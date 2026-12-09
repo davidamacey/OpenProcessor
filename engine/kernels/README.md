@@ -47,7 +47,7 @@ A lane commits source only. The coordinator builds in the pinned image (below), 
 ```bash
 docker build -f docker/kernel-builder/Dockerfile -t op-kernel-builder:oxide-v0.5.0 docker/kernel-builder
 docker/kernel-builder/run.sh fetch                # the one step with network
-docker/kernel-builder/run.sh build ncopy          # PTX and cubins of the area, then check
+docker/kernel-builder/run.sh build ncopy          # PTX and cubins of one area, then check (about 10 s per area)
 docker/kernel-builder/run.sh check --rebuild      # cubins rebuilt with the pinned ptxas, byte for byte
 ```
 
@@ -56,6 +56,23 @@ NVIDIA/cuda-rust), the official stable Rust `1.99.1` it pins (with `rustc-dev`; 
 LLVM 21 and the CUDA 13.0.88 `ptxas`. cudakit-build 0.3.0 drives it unchanged: its pin field
 `cuda_oxide_nightly` is only the `cargo +<toolchain>` string. A pin moves in `projects.rs`, the Dockerfile and the kernel crate together
 (a unit test keeps them equal), followed by a rebuild of every area.
+
+Rebuild one area later with `docker/kernel-builder/run.sh build <area>`. Its closing `check` also looks at the other
+areas, so after a pin move or a merge that adds entry points it reports the areas not yet rebuilt as stale; build
+each in turn and the last one ends green. What `ptxas` reports per entry (registers, stack frame, spills,
+shared memory) is not stored in the manifests: read it with
+`docker run --rm --network none -v "$PWD:/src" op-kernel-builder:oxide-v0.5.0 ptxas -v -arch=sm_75 /src/engine/crates/gpu_kernels_ptx_sm75/ptx/<area>.sm75.ptx -o /dev/null`.
+
+### cuda-oxide rules the first build showed
+
+- A helper that calls `thread::index_1d` must be `#[device]`; unannotated, the call
+  resolves to a host stub that panics and the build stops with "only works inside `#[kernel]` / `#[device]`
+  functions". `#[device]` implies `alwaysinline`, so a separate `#[inline(always)]` only draws an
+  unused-attribute warning.
+- A `#[device]` function takes no `impl Trait` parameter: name the type (`F: Fn(f32) -> f32`).
+- Helpers that use only the `warp::` and `threadIdx_x` intrinsics, shared-memory scratch passed as a raw
+  pointer, libdevice calls and `impl Fn` closures in non-`#[device]` inline helpers (the block reductions of
+  `common.rs`) lower as they are.
 
 ## The areas
 
@@ -80,7 +97,8 @@ warp per query row, heads of 1 to 128 channels, a lane past the end of a head ad
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's
 `groups = c_in`), the conv epilogue has a ReLU (`ACT_RELU`), and `attn_sdpa_*` a `causal` flag (query `i` sees keys `0..=i`).
 All
-areas are `source-only` until the first build in the builder image. Each kernel has a host reference
+nine areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0, with a full `check --rebuild` byte-for-byte proof).
+Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check
 the device source on the host (no GPU, no ptxas) with
@@ -91,9 +109,9 @@ device leg (`--features kernels`, `CUDAKIT_REQUIRE_GPU=1`).
 
 ## The `ncopy` area
 
-`ncopy_u32` is the toolchain's smoke kernel (tolerance class `exact`). It is `source-only` until the
-first build in the image. Until then `crates/gpu_nn/tests/fixtures/ncopy.sm75.ptx`, a hand-written PTX
-checked with `ptxas -arch=sm_75`, stands in for the built artifact in the CPU-only loader-path test
+`ncopy_u32` is the toolchain's smoke kernel (tolerance class `exact`). The CPU-only loader-path test keeps
+using `crates/gpu_nn/tests/fixtures/ncopy.sm75.ptx`, a hand-written PTX checked with `ptxas -arch=sm_75`, on a
+fake device
 (`tests/loader_path.rs`); `tests/kernels_gpu.rs` runs the built one on a device (`--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).
 
@@ -116,5 +134,5 @@ scripts/dev/native_cargo.sh cargo xtask kernels check --project frame-engine   #
 The builder image carries the NVRTC build the engine image used to carry (the `nvidia-cuda-nvrtc` wheel
 pinned in `docker/kernel-builder/Dockerfile`, first on `LD_LIBRARY_PATH`); the xtask refuses any other
 major.minor, and a unit test keeps the wheel pin and `NVRTC_VERSION` equal. `kernels/frame_cubins.toml` is
-`source-only` until the first build; `check` then fails when a `.cu` file changed after its cubins were built,
+`built` since 8 Dec 2026; `check` fails when a `.cu` file changed after its cubins were built,
 a cubin was edited by hand, a file is not declared in `PROGRAMS`, or the embed crate is stale.

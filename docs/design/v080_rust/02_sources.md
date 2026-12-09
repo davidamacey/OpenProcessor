@@ -201,7 +201,9 @@ Empty until P7.0 runs.
 ## F. Kernel language record
 
 Which kernels are cuda-oxide Rust and which are CUDA C, with the reason for each CUDA C kernel.
-Filled by P1.3 (8 Dec): every kernel written so far is cuda-oxide Rust at `918bbde`; none is CUDA C.
+Filled by P1.3 (8 Dec): every kernel written so far is cuda-oxide Rust; none is CUDA C. The first build (lane
+v8-w1-kernels, 8 Dec) compiled all nine areas on cuda-oxide v0.5.0 (`32b93c10`) with no construct that cuda-oxide
+could not express.
 
 | Area | Kernels (FP16 and FP32 unless noted) | Language | Note |
 |---|---|---|---|
@@ -210,13 +212,19 @@ Filled by P1.3 (8 Dec): every kernel written so far is cuda-oxide Rust at `918bb
 | `gelu` | exact-erf GELU | Rust | calls libdevice `__nv_erff` (declared `extern "C"`, resolved by cuda-oxide), so it is an area of its own: a libdevice call changes how cuda-oxide links an area, and the other areas keep the plain `llc` path |
 | `norm` | layer norm, softmax, arg-max, top-k (top-k FP32 only) | Rust | block per row, fixed reduction order; no libdevice (`1 / sqrt(var + eps)`, not `rsqrtf`) |
 
-State: all four areas are `source-only` until the coordinator builds them in the pinned builder image
-(this host's `ptxas` is 13.5, the pin 13.0.88). The device source type-checks on the host with
-`cargo check --features <area>` in `engine/kernels/op-nn-kernels` (nightly-2026-08-28); it has not been
-through cuda-oxide's code generator, so the first build is the first proof that each construct lowers
-(owed, wave 1). Tolerance limits in `engine/kernels/tolerances.toml` are provisional: two of the three
-figures of plan section 7 rung 2 (the host emulation and the planted-defect margins) are measured, the
-device's and the framework's are owed to the wave's GPU legs (`engine/crates/gpu_nn/tests/gpu/`).
+| `conv` | dense, first-layer (u8), depthwise and max-blur convolutions (FP32) | Rust | 46 to 56 registers, no spills at sm_75 |
+| `yolo` | max pool, upsample, position-sensitive attention, DFL, average pool, gather and decode rows, transposed conv, mask, key-point and extra-row kernels (FP32) | Rust | `yolo_decode_rows_f32` and `yolo_kpts_f32` keep a 64-byte stack frame (per-level tables) |
+| `attn` | rotary embedding, scaled dot-product attention (online softmax), row tables | Rust | `sdpa` 48 registers |
+| `clip` | gate product, embedding gather, end-of-text pooling | Rust | |
+| `obb` | oriented-box decode, rotated suppression, row NMS and top-k | Rust | its own area, as `gelu`: `sin`, `cos` and `ln` are libdevice calls, inlined into the PTX |
+
+State: all nine areas are `built` (8 Dec) in `op-kernel-builder:oxide-v0.5.0` (ptxas 13.0.88), with exact cubins
+for sm_75, 80, 86, 89, 90 and 120 beside the sm_75 PTX, and the frame engine's seven CUDA C programs are
+`built` for eight architectures. The device source type-checks on the host with `cargo check --features <area>` in
+`engine/kernels/op-nn-kernels`. No kernel has run on a device yet. Tolerance limits in
+`engine/kernels/tolerances.toml` are provisional: two of the three figures of plan section 7 rung 2 (the host
+emulation and the planted-defect margins) are measured, the device's and the framework's are owed to the wave's GPU
+legs (`engine/crates/gpu_nn/tests/gpu/`).
 
 ## G. Owner decisions this plan rests on (dated)
 
