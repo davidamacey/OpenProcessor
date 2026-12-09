@@ -1454,6 +1454,7 @@ dependencies = [
  "op_local_file",
  "op_storage",
  "png",
+ "ppocr_rs",
  "procfs",
  "prometheus-client",
  "prost",
