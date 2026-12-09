@@ -32,6 +32,24 @@ pub fn tiny() -> (Manifest, Spec) {
     (manifest, spec)
 }
 
+/// The tiny YOLO26 model with every channel count a multiple of 8 (width 0.25, depth 0.33, at most 256 channels: the
+/// tensor-core convolution needs it), written by `make_fixtures.py` with `SCALE = [0.33, 0.25, 256]`;
+/// only its manifest and weights are committed (no goldens: the FP16 tests compare against the
+/// crate's own FP32 path).
+pub fn tiny_w8_dir() -> PathBuf {
+    fixtures().join("tiny_detect_w8")
+}
+
+/// Its manifest and architecture.
+pub fn tiny_w8() -> (Manifest, Spec) {
+    let manifest = Manifest::read(&tiny_w8_dir()).expect("the fixture's model.json");
+    let template = Template::builtin("yolo26", Task::Detect)
+        .expect("the yolo26 template")
+        .with_scale("t", [0.33, 0.25, 256.0]);
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+    (manifest, spec)
+}
+
 /// The goldens `PyTorch` wrote for the tiny model.
 pub fn golden() -> Weights {
     Weights::read(&tiny_dir().join("golden.safetensors")).expect("golden.safetensors")

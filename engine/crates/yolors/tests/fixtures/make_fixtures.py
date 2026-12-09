@@ -14,6 +14,9 @@ Outputs, next to this script by default:
 - ``tiny_detect/golden.safetensors``: the uint8 input ``small`` (2 x 3 x 64 x 64), the output of every
   layer for it (``small/layer.N``, NCHW float32), the head's raw boxes and class logits and the final
   ``[2, 84, 6]`` rows; ``big`` (1 x 3 x 160 x 160) with its heads and its ``[1, 300, 6]`` rows.
+- ``tiny_detect_w8/model.safetensors`` and ``model.json`` (``--w8``): the same model at scale ``t`` = [0.33, 0.25,
+  256], where every convolution reads a multiple of 8 channels; only the manifest and weights are committed (the
+  FP16 tests compare against the crate's own FP32 path, not goldens).
 - ``blocks.safetensors`` and ``blocks.json``: one case per block type, weights ``<case>/<name>``, input
   ``<case>/@input`` and output ``<case>/@output``; ``blocks.json`` holds each case's constructor
   arguments.
@@ -52,6 +55,8 @@ if TYPE_CHECKING:
 SEED = 20261208
 NC = 3
 SCALE = [0.5, 0.03125, 1024]
+# `--w8`: every convolution input a multiple of 8 channels, which the tensor-core convolution needs.
+SCALE_W8 = [0.33, 0.25, 256]
 
 
 def randomise(module: nn.Module, gen: torch.Generator) -> None:
@@ -432,10 +437,20 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--out', type=Path, default=Path(__file__).resolve().parent)
+    ap.add_argument(
+        '--w8',
+        action='store_true',
+        help='write only tiny_detect_w8 (scale t = SCALE_W8: no convolution input narrower than 8 channels)',
+    )
     args = ap.parse_args()
     torch.manual_seed(SEED)
     gen = torch.Generator().manual_seed(SEED)
+    if args.w8:
+        SCALE[:] = SCALE_W8
     model = tiny_model(gen)
+    if args.w8:
+        write_model(args.out / 'tiny_detect_w8', model, fused_copy(model))
+        return
     write_model(args.out / 'tiny_detect', model, fused_copy(model))
     store, meta = blocks(gen)
     save_file(store, str(args.out / 'blocks.safetensors'))
