@@ -80,9 +80,17 @@ pub(crate) const fn gelu() -> AreaPtx {
         )
 }
 
-/// The embedded variants of the `norm` area (source-only: embeds nothing).
+/// The embedded variants of the `norm` area (built).
 pub(crate) const fn norm() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/norm.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
 /// The embedded variants of the `conv` area (source-only: embeds nothing).

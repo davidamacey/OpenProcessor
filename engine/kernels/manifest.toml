@@ -53,7 +53,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "norm"
-state = "source-only"
+state = "built"
 entry_points = [
     "norm_layernorm_f16",
     "norm_layernorm_f32",
