@@ -640,7 +640,7 @@ impl Program {
 }
 
 /// The output size of a convolution of `in_hw`, or a geometry error.
-fn conv_out(
+pub(super) fn conv_out(
     in_hw: (usize, usize),
     k: usize,
     stride: usize,

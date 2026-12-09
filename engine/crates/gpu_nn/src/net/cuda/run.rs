@@ -8,23 +8,26 @@ use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
 use super::face_ops::PreluOp;
-use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::{
-    AttnOp, ConvOp, DecodeOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
+    AttnOp, ConvOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
 };
-use super::nms::{BoxDecodeOp, NmsOp};
+use super::run_heads::{
+    avg_pool, box_decode, decode, distribution, nms, obb_decode, obb_nms, softmax,
+};
+use super::run16::{self, Fp16Kernels};
 use super::segpose;
 use super::transformer::{self, Transformer};
-use super::views::{Table, f32_weights, i32_ids};
+use super::views::{Table, f16_weights, f32_weights, i32_ids};
+use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
-use crate::kernels::yolo::{DecodeInputs, Target, Yolo, YoloNms, YoloTask};
-use crate::kernels::{NnKernels, obb, yolo};
+use crate::kernels::yolo::{Target, Yolo, YoloNms, YoloTask};
+use crate::net::Program;
+use crate::net::fp16::Format;
 use crate::net::host::Arena;
-use crate::net::{Program, RowForm};
 
 /// Why the device runner refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +81,13 @@ pub enum CudaRunError {
     /// The program has CLIP-family steps and the runner was not given their launchers.
     #[error("the program has CLIP-family steps; load the runner with `Runner::with_clip`")]
     ClipNotLoaded,
+    /// The program has FP16 steps and the runner was not given the `convmma` area.
+    #[error("the program has FP16 steps; load the runner with `Runner::with_convmma`")]
+    ConvmmaNotLoaded,
+    /// An FP16 pass produced a value FP16 cannot hold (not finite, or past 65504): the batch must
+    /// be run again in FP32.
+    #[error("an FP16 activation overflowed; the batch must be rerun in FP32")]
+    Fp16Overflow,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -101,16 +111,17 @@ pub(super) fn check_areas(areas: &[NnKernels]) -> Result<(), CudaRunError> {
 #[derive(Debug)]
 pub struct Runner {
     runtime: Arc<NnRuntime>,
-    stream: Arc<CudaStream>,
+    pub(super) stream: Arc<CudaStream>,
     conv: Conv,
-    yolo: Yolo,
+    pub(super) yolo: Yolo,
     yolo_task: YoloTask,
-    yolo_nms: YoloNms,
-    norm: Norm,
+    pub(super) yolo_nms: YoloNms,
+    pub(super) norm: Norm,
     transformer: Option<Transformer>,
     linear: Option<Linear>,
     obb: Option<Obb>,
     clip: Option<ClipKernels>,
+    convmma: Option<Fp16Kernels>,
 }
 
 impl Runner {
@@ -156,7 +167,34 @@ impl Runner {
             linear: None,
             obb: None,
             clip: None,
+            convmma: None,
         })
+    }
+
+    /// [`Self::check_built`] for the area [`Self::with_convmma`] adds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the `convmma` area embeds no variant.
+    pub fn check_convmma_built() -> Result<(), CudaRunError> {
+        check_areas(&[NnKernels::Convmma])
+    }
+
+    /// Adds the `convmma` area (the FP16 tensor-core convolution, attention, layers and casts), so a
+    /// program lowered by [`super::lower16::launches_fp16`] can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it; cudakit's error when it
+    /// is not built for this device or the card is below compute capability 8.0.
+    pub fn with_convmma(mut self) -> Result<Self, CudaRunError> {
+        Self::check_convmma_built()?;
+        self.convmma = Some(Fp16Kernels::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    pub(super) fn convmma(&self) -> Result<&Fp16Kernels, CudaRunError> {
+        self.convmma.as_ref().ok_or(CudaRunError::ConvmmaNotLoaded)
     }
 
     /// [`Self::check_built`] for the area [`Self::with_obb`] adds.
@@ -246,7 +284,7 @@ impl Runner {
         &self.yolo_task
     }
 
-    fn obb(&self) -> Result<&Obb, CudaRunError> {
+    pub(super) fn obb(&self) -> Result<&Obb, CudaRunError> {
         self.obb.as_ref().ok_or(CudaRunError::ObbNotLoaded)
     }
 
@@ -348,6 +386,10 @@ pub struct Bound {
     // Declared before `arena`: the aliases give their pointers back before the memory can go.
     table: Table,
     arena: DeviceArena,
+    /// The pass's overflow word, set by the casts; zeroed at the start of every pass.
+    flag: Option<CudaSlice<u32>>,
+    /// Zeros the two-product attention reads as its bias.
+    zeros: Option<CudaSlice<f32>>,
 }
 
 impl std::fmt::Debug for Bound {
@@ -387,6 +429,9 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_clip) {
             runner.clip()?;
         }
+        if plan.ops.iter().any(Op::needs_convmma) {
+            runner.convmma()?;
+        }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(
                 "the plan needs {} arena bytes, the arena has {}",
@@ -395,10 +440,19 @@ impl Bound {
             )));
         }
         let table = Table::new(&runner.stream, &arena.buffer, &plan.pools)?;
+        let flag = plan
+            .flags
+            .then(|| runner.stream.alloc_zeros::<u32>(1))
+            .transpose()?;
+        let zeros = (plan.zeros > 0)
+            .then(|| runner.stream.alloc_zeros::<f32>(plan.zeros))
+            .transpose()?;
         Ok(Self {
             plan,
             table,
             arena: arena.clone(),
+            flag,
+            zeros,
         })
     }
 
@@ -469,25 +523,7 @@ impl Bound {
                 input.len, plan.input_bytes
             )));
         }
-        if weights.len() != plan.weight_bytes.len() {
-            return Err(CudaRunError::Operands(format!(
-                "{} weights for a program of {}",
-                weights.len(),
-                plan.weight_bytes.len()
-            )));
-        }
-        let mut views = Vec::with_capacity(weights.len());
-        for (i, (w, bytes)) in weights.iter().zip(&plan.weight_bytes).enumerate() {
-            if w.num_bytes() != *bytes {
-                return Err(CudaRunError::Operands(format!(
-                    "weight {i} has {} bytes, the program declares {bytes}",
-                    w.num_bytes()
-                )));
-            }
-            let view = f32_weights(w, bytes / 4)
-                .ok_or_else(|| CudaRunError::Operands(format!("weight {i} is not f32 data")))?;
-            views.push(view);
-        }
+        let (views, halves) = weight_views(weights, plan)?;
         let ids = match plan.vocab {
             Some(_) => Some(i32_ids(&input.buffer, input.len / 4).ok_or_else(|| {
                 CudaRunError::Operands("the input buffer holds fewer ids than uploaded".into())
@@ -496,6 +532,16 @@ impl Bound {
         };
         let input = input.buffer.slice(0..input.len);
         let table = &mut self.table;
+        if let Some(flag) = self.flag.as_mut() {
+            runner.stream.memset_zeros(flag)?;
+        }
+        let fp16 = run16::Pass {
+            runner,
+            wide: &views,
+            halves: &halves,
+            input: &input,
+            zeros: self.zeros.as_ref(),
+        };
         for op in &plan.ops {
             match op {
                 Op::First(f) => first_layer(runner, table, f, (&input, &views))?,
@@ -529,9 +575,33 @@ impl Bound {
                     clip::gather(runner, table, g, (ids, &views))?;
                 }
                 Op::Eot(e) => clip::eot(runner, table, e, ids.as_ref().ok_or_else(no_ids)?)?,
+                Op::First16(f) => fp16.first(table, f)?,
+                Op::ConvMma(c) => fp16.conv(table, c)?,
+                Op::Dw16(c) => fp16.depthwise(table, c)?,
+                Op::Pool16(p) => fp16.pool(table, p)?,
+                Op::AttnFlash(a) => fp16.attn_flash(table, a)?,
+                Op::AttnGemm(a) => fp16.attn_gemm(table, a)?,
+                Op::Cast(c) => fp16.cast(table, c, self.flag.as_mut())?,
             }
         }
         Ok(())
+    }
+
+    /// Waits for the queued pass and says whether an FP16 cast flagged a value FP16 cannot hold.
+    /// Always `false` for a pass with no casts.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] when the copy or the pass failed.
+    pub fn overflowed(&self, runner: &Runner) -> Result<bool, CudaRunError> {
+        match &self.flag {
+            Some(flag) => Ok(runner
+                .stream
+                .clone_dtoh(flag)?
+                .first()
+                .is_some_and(|w| *w != 0)),
+            None => Ok(false),
+        }
     }
 
     /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values.
@@ -703,215 +773,46 @@ fn pool(runner: &Runner, table: &mut Table, p: &PoolOp) -> Result<(), CudaRunErr
     Ok(())
 }
 
-/// The decode, in the order the host runner computes it.
-fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRunError> {
-    let stream = &runner.stream;
-    let yolo::Decode { anchors, nc, k, .. } = d.dims;
-    {
-        let cls = table.f32_read[d.cls].view();
-        let mut index = table.u32_write[d.best_index].view_mut();
-        let mut best = table.f32_write[d.best.write].view_mut();
-        runner
-            .norm
-            .argmax::<f32>(stream, &cls, nc, &mut index, &mut best)?;
+/// The views of every weight: FP32 ones in the first list, FP16 ones in the second. A weight of the
+/// other format has an empty view in each list, so a launcher that reads one in the wrong format
+/// fails its length check instead of reading another format's bytes.
+type WeightViews<'a> = (
+    Vec<cudakit::cudarc::driver::CudaView<'a, f32>>,
+    Vec<cudakit::cudarc::driver::CudaView<'a, u16>>,
+);
+
+fn weight_views<'a>(
+    weights: &[&'a CudaSlice<u8>],
+    plan: &LaunchPlan,
+) -> Result<WeightViews<'a>, CudaRunError> {
+    if weights.len() != plan.weight_bytes.len() {
+        return Err(CudaRunError::Operands(format!(
+            "{} weights for a program of {}",
+            weights.len(),
+            plan.weight_bytes.len()
+        )));
     }
+    let mut wide = Vec::with_capacity(weights.len());
+    let mut halves = Vec::with_capacity(weights.len());
+    for (i, ((w, bytes), format)) in weights
+        .iter()
+        .zip(&plan.weight_bytes)
+        .zip(&plan.weight_formats)
+        .enumerate()
     {
-        let scores = table.f32_read[d.best.read].view();
-        let mut partial = table.u64_write[d.partial_first].view_mut();
-        let mut out = table.u32_write[d.sel1.write].view_mut();
-        runner
-            .norm
-            .topk(stream, &scores, anchors, k, &mut partial, &mut out)?;
-    }
-    {
-        let cls = table.f32_read[d.cls].view();
-        let sel1 = table.u32_read[d.sel1.read].view();
-        let mut cand = table.f32_write[d.cand.write].view_mut();
-        runner
-            .yolo
-            .gather_scores(stream, (&cls, &sel1), &mut cand, d.dims)?;
-    }
-    {
-        let scores = table.f32_read[d.cand.read].view();
-        let mut partial = table.u64_write[d.partial_second].view_mut();
-        let mut out = table.u32_write[d.sel2.write].view_mut();
-        runner
-            .norm
-            .topk(stream, &scores, k * nc, k, &mut partial, &mut out)?;
-    }
-    let boxes = table.f32_read[d.boxes].view();
-    let sel1 = table.u32_read[d.sel1.read].view();
-    let sel2 = table.u32_read[d.sel2.read].view();
-    let mut rows = table.f32_write[d.rows].view_mut();
-    if d.form == RowForm::Oriented {
-        let dims = obb::Dims {
-            batch: d.dims.batch,
-            anchors,
-            nc,
-            k,
+        if w.num_bytes() != *bytes {
+            return Err(CudaRunError::Operands(format!(
+                "weight {i} has {} bytes, the program declares {bytes}",
+                w.num_bytes()
+            )));
+        }
+        let not_data = || CudaRunError::Operands(format!("weight {i} is not {format:?} data"));
+        let (n32, n16) = match format {
+            Format::F32 => (bytes / 4, 0),
+            Format::F16 => (0, bytes / 2),
         };
-        runner
-            .obb()?
-            .rows_topk(stream, (&boxes, &sel1, &sel2), dims, &mut rows)?;
-        return Ok(());
+        wide.push(f32_weights(w, n32).ok_or_else(not_data)?);
+        halves.push(f16_weights(w, n16).ok_or_else(not_data)?);
     }
-    runner.yolo.decode_rows(
-        stream,
-        DecodeInputs {
-            boxes: &boxes,
-            sel1: &sel1,
-            sel2: &sel2,
-            levels: d.levels,
-        },
-        d.dims,
-        &mut rows,
-    )?;
-    Ok(())
-}
-
-fn avg_pool(runner: &Runner, table: &mut Table, p: &AvgPoolOp) -> Result<(), CudaRunError> {
-    let src = table.f32_read[p.src.slot].view();
-    let mut dst = table.f32_write[p.dst.slot].view_mut();
-    runner.yolo.avgpool(
-        &runner.stream,
-        &p.shape,
-        ConvOperand {
-            data: &src,
-            layout: p.src.layout,
-        },
-        Target {
-            data: &mut dst,
-            layout: p.dst.layout,
-        },
-    )?;
-    Ok(())
-}
-
-fn softmax(runner: &Runner, table: &mut Table, s: &SoftmaxOp) -> Result<(), CudaRunError> {
-    let x = table.f32_read[s.src].view();
-    let mut out = table.f32_write[s.dst].view_mut();
-    runner
-        .norm
-        .softmax::<f32>(&runner.stream, &x, s.d, &mut out)?;
-    Ok(())
-}
-
-fn distribution(runner: &Runner, table: &mut Table, d: &DflOp) -> Result<(), CudaRunError> {
-    let src = table.f32_read[d.src.slot].view();
-    let mut dst = table.f32_write[d.dst.slot].view_mut();
-    runner.yolo.dfl(
-        &runner.stream,
-        &d.shape,
-        d.reg_max,
-        (
-            ConvOperand {
-                data: &src,
-                layout: d.src.layout,
-            },
-            Target {
-                data: &mut dst,
-                layout: d.dst.layout,
-            },
-        ),
-    )?;
-    Ok(())
-}
-
-fn obb_decode(runner: &Runner, table: &mut Table, d: &ObbDecodeOp) -> Result<(), CudaRunError> {
-    let (dist, angle) = (
-        table.f32_read[d.dist].view(),
-        table.f32_read[d.angle].view(),
-    );
-    let mut out = table.f32_write[d.out].view_mut();
-    runner.obb()?.decode(
-        &runner.stream,
-        (&dist, &angle),
-        (d.dims, d.levels, d.form),
-        &mut out,
-    )?;
-    Ok(())
-}
-
-/// Argmax, suppression, top-k and rows, in the order the host runner computes them.
-fn obb_nms(runner: &Runner, table: &mut Table, n: &ObbNmsOp) -> Result<(), CudaRunError> {
-    let (stream, dims) = (&runner.stream, n.dims);
-    let obb = runner.obb()?;
-    {
-        let cls = table.f32_read[n.cls].view();
-        let mut index = table.u32_write[n.best_index.write].view_mut();
-        let mut best = table.f32_write[n.best.write].view_mut();
-        runner
-            .norm
-            .argmax::<f32>(stream, &cls, dims.nc, &mut index, &mut best)?;
-    }
-    {
-        let boxes = table.f32_read[n.boxes].view();
-        let best = table.f32_read[n.best.read].view();
-        let class = table.u32_read[n.best_index.read].view();
-        let mut masked = table.f32_write[n.masked.write].view_mut();
-        obb.suppress(stream, (&boxes, &best, &class), (dims, n.rule), &mut masked)?;
-    }
-    {
-        let scores = table.f32_read[n.masked.read].view();
-        let mut partial = table.u64_write[n.partial].view_mut();
-        let mut sel = table.u32_write[n.sel.write].view_mut();
-        runner.norm.topk(
-            stream,
-            &scores,
-            dims.anchors,
-            dims.k,
-            &mut partial,
-            &mut sel,
-        )?;
-    }
-    let boxes = table.f32_read[n.boxes].view();
-    let class = table.u32_read[n.best_index.read].view();
-    let sel = table.u32_read[n.sel.read].view();
-    let mut rows = table.f32_write[n.rows].view_mut();
-    obb.rows_nms(stream, (&boxes, &class, &sel), dims, &mut rows)?;
-    Ok(())
-}
-
-fn box_decode(runner: &Runner, table: &mut Table, d: &BoxDecodeOp) -> Result<(), CudaRunError> {
-    let dist = table.f32_read[d.dist].view();
-    let mut out = table.f32_write[d.out].view_mut();
-    runner
-        .yolo_nms
-        .boxes(&runner.stream, &dist, (d.dims, d.levels), &mut out)?;
-    Ok(())
-}
-
-/// Argmax, greedy suppression and rows, in the order the host runner computes them.
-fn nms(runner: &Runner, table: &mut Table, n: &NmsOp) -> Result<(), CudaRunError> {
-    let (stream, dims) = (&runner.stream, n.dims);
-    {
-        let cls = table.f32_read[n.cls].view();
-        let mut index = table.u32_write[n.best_index.write].view_mut();
-        let mut best = table.f32_write[n.best.write].view_mut();
-        runner
-            .norm
-            .argmax::<f32>(stream, &cls, n.nc, &mut index, &mut best)?;
-    }
-    {
-        let boxes = table.f32_read[n.boxes].view();
-        let best = table.f32_read[n.best.read].view();
-        let class = table.u32_read[n.best_index.read].view();
-        let mut work = table.f32_write[n.work].view_mut();
-        let mut sel = table.u32_write[n.sel.write].view_mut();
-        runner.yolo_nms.suppress(
-            stream,
-            (&boxes, &best, &class),
-            (dims, n.rule, n.scaling),
-            (&mut work, &mut sel),
-        )?;
-    }
-    let boxes = table.f32_read[n.boxes].view();
-    let class = table.u32_read[n.best_index.read].view();
-    let extra = table.f32_read[n.extra].view();
-    let sel = table.u32_read[n.sel.read].view();
-    let mut out = table.f32_write[n.out].view_mut();
-    runner
-        .yolo_nms
-        .rows(stream, (&boxes, &class, &extra, &sel), dims, &mut out)?;
-    Ok(())
+    Ok((wide, halves))
 }

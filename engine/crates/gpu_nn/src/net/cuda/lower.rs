@@ -19,15 +19,18 @@ use super::face_ops::{PreluOp, map_linear, prelu};
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
+use super::lower_vit::{gelu, l2_norm, layer_norm, linear, rope, rows, sdpa};
+use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
 use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
 };
 use crate::kernels::NnKernels;
+use crate::kernels::convmma::Tile;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
+use crate::net::fp16::Format;
 use crate::net::host::Arena;
-use crate::net::vit::{InPlace, L2Norm, LayerNorm, Linear, Rope, Rows, Sdpa};
 use crate::net::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, ProgramInput,
     RowForm, Step, View, WeightId,
@@ -79,12 +82,43 @@ pub struct Pools {
     pub u32_write: Spans,
     /// `u64` spans a launch writes (the top-k scratch keys).
     pub u64_write: Spans,
+    /// FP16 spans (as `u16` bits) a launch reads (the FP16 path).
+    pub u16_read: Spans,
+    /// FP16 spans a launch writes.
+    pub u16_write: Spans,
+}
+
+/// The read and write pools one op's operands are drawn from: the `f32` pair or the FP16 pair.
+pub(super) struct Roles<'a> {
+    /// The pool of spans the op reads.
+    pub(super) read: &'a mut Spans,
+    /// The pool of spans the op writes.
+    pub(super) write: &'a mut Spans,
+}
+
+impl<'a> Roles<'a> {
+    /// The `f32` pools.
+    pub(super) fn f32(pools: &'a mut Pools) -> Self {
+        Self {
+            read: &mut pools.f32_read,
+            write: &mut pools.f32_write,
+        }
+    }
+
+    /// The FP16 pools.
+    pub(super) fn f16(pools: &'a mut Pools) -> Self {
+        Self {
+            read: &mut pools.u16_read,
+            write: &mut pools.u16_write,
+        }
+    }
 }
 
 /// A view as a launcher takes it: the span's index in a pool and the buffer's strides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operand {
-    /// Index into the `f32` pool of the operand's role.
+    /// Index into the pool of the operand's role and element type (`f32`, or FP16 for the ops of
+    /// the FP16 path).
     pub slot: usize,
     /// Strides of the buffer the view belongs to.
     pub layout: Layout,
@@ -364,6 +398,20 @@ pub enum Op {
     Gather(GatherOp),
     /// `clip_eot_f32`.
     Eot(EotOp),
+    /// `convmma_first_u8_f16`.
+    First16(FirstOp),
+    /// The tensor-core convolution, one entry per block tile.
+    ConvMma(ConvMmaOp),
+    /// `convmma_dw_f16`.
+    Dw16(ConvOp),
+    /// `convmma_maxpool5_f16` or `convmma_upsample2_f16`.
+    Pool16(PoolOp),
+    /// `convmma_attn_f16`, the fused attention.
+    AttnFlash(AttnOp),
+    /// The two-product attention: value transpose, two tensor-core products and a softmax.
+    AttnGemm(AttnGemmOp),
+    /// `convmma_cast_f16_f32` or `convmma_cast_f32_f16`.
+    Cast(CastOp),
 }
 
 impl Op {
@@ -398,6 +446,21 @@ impl Op {
         )
     }
 
+    /// Whether the op needs the `convmma` area [`super::Runner::with_convmma`] loads.
+    #[must_use]
+    pub fn needs_convmma(&self) -> bool {
+        matches!(
+            self,
+            Self::First16(_)
+                | Self::ConvMma(_)
+                | Self::Dw16(_)
+                | Self::Pool16(_)
+                | Self::AttnFlash(_)
+                | Self::AttnGemm(_)
+                | Self::Cast(_)
+        )
+    }
+
     /// Whether the op needs the `clip` area [`super::Runner::with_clip`] loads.
     #[must_use]
     pub fn needs_clip(&self) -> bool {
@@ -409,7 +472,7 @@ impl Op {
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Attn, Clip, Conv, Gelu, Norm, Obb, Yolo};
+        use NnKernels::{Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -470,7 +533,27 @@ impl Op {
             Self::Scale(_) => &[(Clip, "clip_scale_f32")],
             Self::Gather(_) => &[(Clip, "clip_gather_f32")],
             Self::Eot(_) => &[(Clip, "clip_eot_f32")],
+            Self::First16(_) => &[(Convmma, "convmma_first_u8_f16")],
+            Self::ConvMma(c) => tile_entry(c.tile),
+            Self::Dw16(_) => &[(Convmma, "convmma_dw_f16")],
+            Self::Pool16(p) if p.upsample => &[(Convmma, "convmma_upsample2_f16")],
+            Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],
+            Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
+            // The two products' tile entries are `AttnGemmOp::tiles`.
+            Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],
+            Self::Cast(c) if c.to == Format::F32 => &[(Convmma, "convmma_cast_f16_f32")],
+            Self::Cast(_) => &[(Convmma, "convmma_cast_f32_f16")],
         }
+    }
+}
+
+fn tile_entry(tile: Tile) -> &'static [(NnKernels, &'static str)] {
+    match tile {
+        Tile::T64x128 => &[(NnKernels::Convmma, "convmma_f16_t64x128")],
+        Tile::T64x64W8 => &[(NnKernels::Convmma, "convmma_f16_t64x64w8")],
+        Tile::T64x64W4 => &[(NnKernels::Convmma, "convmma_f16_t64x64w4")],
+        Tile::T64x32 => &[(NnKernels::Convmma, "convmma_f16_t64x32")],
+        Tile::T32x32 => &[(NnKernels::Convmma, "convmma_f16_t32x32")],
     }
 }
 
@@ -508,6 +591,12 @@ pub struct LaunchPlan {
     pub pools: Pools,
     /// The bytes each weight must have (`WeightId` order).
     pub weight_bytes: Vec<usize>,
+    /// The format each weight is read in: FP16 for the tensor-core convolutions' weights.
+    pub weight_formats: Vec<Format>,
+    /// The zero-bias length the two-product attention reads (0 when no op does).
+    pub zeros: usize,
+    /// Whether an op sets the pass's overflow word (the casts): the pass zeroes it first.
+    pub flags: bool,
     /// The bytes of the input: `batch * 3 * h * w` of `uint8` planes, or `batch * len` four-byte
     /// token ids.
     pub input_bytes: usize,
@@ -544,6 +633,9 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
         ops,
         pools,
         weight_bytes: program.weights.iter().map(|w| w.len * 4).collect(),
+        weight_formats: vec![Format::F32; program.weights.len()],
+        zeros: 0,
+        flags: false,
         input_bytes: program.input.bytes(batch),
         vocab: match program.input {
             ProgramInput::Tokens { vocab, .. } => Some(vocab),
@@ -557,13 +649,25 @@ pub fn launches(program: &Program, plan: &Arena, batch: usize) -> Result<LaunchP
 /// Where each buffer is in the arena for one batch size.
 pub(super) struct Places<'a> {
     pub(super) program: &'a Program,
+    /// The format of every buffer on the FP16 path; `None` means FP32 everywhere.
+    formats: Option<&'a [Format]>,
     plan: &'a Arena,
     pub(super) batch: usize,
-    arena_bytes: u64,
+    pub(super) arena_bytes: u64,
 }
 
 impl<'a> Places<'a> {
     fn new(program: &'a Program, plan: &'a Arena, batch: usize) -> Result<Self, LowerError> {
+        Self::with_formats(program, None, plan, batch)
+    }
+
+    /// Places for the FP16 path: buffer `i` holds `formats[i]` elements.
+    pub(super) fn with_formats(
+        program: &'a Program,
+        formats: Option<&'a [Format]>,
+        plan: &'a Arena,
+        batch: usize,
+    ) -> Result<Self, LowerError> {
         let bad = |message: String| Err(LowerError::Plan(message));
         if plan.offsets.len() != program.buffers.len() {
             return bad(format!(
@@ -574,7 +678,9 @@ impl<'a> Places<'a> {
         }
         let mut end = 0u64;
         for (i, offset) in plan.offsets.iter().enumerate() {
-            let bytes = program.buffer_bytes(BufferId(u32::try_from(i).unwrap_or(u32::MAX)), batch);
+            let id = BufferId(u32::try_from(i).unwrap_or(u32::MAX));
+            let bytes = program.buffer_bytes(id, batch) / 4
+                * formats.map_or(4, |f| f.get(i).map_or(4, |f| f.bytes()));
             let stop = offset.checked_add(bytes);
             if offset % 8 != 0 || stop.is_none_or(|s| s > plan.total_bytes) {
                 return bad(format!(
@@ -586,6 +692,7 @@ impl<'a> Places<'a> {
         }
         Ok(Self {
             program,
+            formats,
             plan,
             batch,
             arena_bytes: end,
@@ -614,12 +721,19 @@ impl<'a> Places<'a> {
         }
     }
 
+    /// Bytes per element of buffer `id`.
+    pub(super) fn element_bytes(&self, id: BufferId) -> u64 {
+        self.formats
+            .and_then(|f| f.get(id.0 as usize))
+            .map_or(4, |f| f.bytes())
+    }
+
     /// `view`: from its first element to the end of its buffer.
     pub(super) fn view(&self, view: View) -> Span {
         let whole = self.whole(view.buf);
         let skip = view.row_off * self.desc(view.buf).c + view.c_off;
         Span {
-            byte: whole.byte + 4 * skip as u64,
+            byte: whole.byte + self.element_bytes(view.buf) * skip as u64,
             len: whole.len - skip,
         }
     }
@@ -632,16 +746,16 @@ pub(super) fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand 
     }
 }
 
-fn lower_step(
+pub(super) fn lower_step(
     at: &Places<'_>,
     pools: &mut Pools,
     (index, step): (usize, &Step),
 ) -> Result<Op, LowerError> {
     Ok(match step {
-        Step::First(f) => Op::First(first(at, pools, f)),
-        Step::Conv(c) => Op::Conv(conv_op(at, pools, c)),
-        Step::MaxPool5(p) => Op::Pool(pool_op(at, pools, p, false)),
-        Step::Upsample2(p) => Op::Pool(pool_op(at, pools, p, true)),
+        Step::First(f) => Op::First(first(at, Roles::f32(pools), f)),
+        Step::Conv(c) => Op::Conv(conv_op(at, Roles::f32(pools), c)),
+        Step::MaxPool5(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, false)),
+        Step::Upsample2(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, true)),
         Step::MaxBlur(m) => Op::MaxBlur(MaxBlurOp {
             shape: MapShape {
                 batch: at.batch,
@@ -653,7 +767,7 @@ fn lower_step(
             weight: m.weight,
             dst: operand(at, &mut pools.f32_write, m.dst),
         }),
-        Step::Attn(a) => Op::Attn(attn(at, pools, a)),
+        Step::Attn(a) => Op::Attn(attn(at, Roles::f32(pools), a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
         Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),
         Step::LayerNorm(n) => Op::LayerNorm(layer_norm(at, pools, index, n)?),
@@ -708,140 +822,7 @@ pub(super) fn whole_buffer(
     }
 }
 
-fn linear(
-    at: &Places<'_>,
-    pools: &mut Pools,
-    step: usize,
-    l: &Linear,
-) -> Result<LinearOp, LowerError> {
-    if l.residual.is_some_and(|r| r != l.dst) {
-        return Err(refuse(
-            step,
-            "a product's residual must be its own output (cuBLASLt reads and writes one c)",
-        ));
-    }
-    let aligned = |v: View| {
-        let layout = at.layout(v.buf);
-        [
-            at.view(v).byte,
-            4 * layout.pix as u64,
-            4 * layout.img as u64,
-        ]
-        .iter()
-        .all(|n| n % MATMUL_ALIGNMENT == 0)
-    };
-    if !aligned(l.src) || !aligned(l.dst) {
-        return Err(refuse(
-            step,
-            "a product's operand, row stride or image stride is not 16-byte aligned",
-        ));
-    }
-    Ok(LinearOp {
-        shape: LinearShape {
-            batch: at.batch,
-            rows: l.rows,
-            k: l.src.c,
-            n: l.dst.c,
-        },
-        src: operand(at, &mut pools.f32_read, l.src),
-        dst: operand(at, &mut pools.f32_write, l.dst),
-        accumulate: l.residual.is_some(),
-        weight: l.weight,
-        bias: l.bias,
-    })
-}
-
-fn layer_norm(
-    at: &Places<'_>,
-    pools: &mut Pools,
-    step: usize,
-    n: &LayerNorm,
-) -> Result<LayerNormOp, LowerError> {
-    whole_buffer(at, step, n.src, n.rows)?;
-    whole_buffer(at, step, n.dst, n.rows)?;
-    Ok(LayerNormOp {
-        src: pools.f32_read.slot(at.view(n.src)),
-        dst: pools.f32_write.slot(at.view(n.dst)),
-        weight: n.weight,
-        bias: n.bias,
-        eps: n.eps,
-    })
-}
-
-fn l2_norm(
-    at: &Places<'_>,
-    pools: &mut Pools,
-    step: usize,
-    n: &L2Norm,
-) -> Result<L2NormOp, LowerError> {
-    whole_buffer(at, step, n.src, n.rows)?;
-    whole_buffer(at, step, n.dst, n.rows)?;
-    Ok(L2NormOp {
-        d: n.src.c,
-        src: pools.f32_read.slot(at.view(n.src)),
-        dst: pools.f32_write.slot(at.view(n.dst)),
-        eps: n.eps,
-    })
-}
-
-fn gelu(
-    at: &Places<'_>,
-    pools: &mut Pools,
-    step: usize,
-    g: &InPlace,
-) -> Result<GeluOp, LowerError> {
-    whole_buffer(at, step, g.x, g.rows)?;
-    Ok(GeluOp {
-        x: pools.f32_write.slot(at.view(g.x)),
-    })
-}
-
-fn rope(at: &Places<'_>, pools: &mut Pools, r: &Rope) -> RopeOp {
-    RopeOp {
-        shape: RopeShape {
-            batch: at.batch,
-            tokens: r.rows,
-            heads: r.heads,
-            head_dim: r.head_dim,
-        },
-        x: operand(at, &mut pools.f32_write, r.x),
-        cos: r.cos,
-        sin: r.sin,
-    }
-}
-
-fn sdpa(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> SdpaOp {
-    SdpaOp {
-        shape: SdpaShape {
-            batch: at.batch,
-            lq: a.lq,
-            lk: a.lk,
-            heads: a.heads,
-            head_dim: a.head_dim,
-            scale: a.scale,
-            causal: a.causal,
-        },
-        q: operand(at, &mut pools.f32_read, a.q),
-        k: operand(at, &mut pools.f32_read, a.k),
-        v: operand(at, &mut pools.f32_read, a.v),
-        out: operand(at, &mut pools.f32_write, a.out),
-    }
-}
-
-fn rows(at: &Places<'_>, pools: &mut Pools, r: &Rows, add: bool) -> RowsOp {
-    RowsOp {
-        add,
-        shape: RowsShape {
-            batch: at.batch,
-            rows: r.rows,
-            c: r.x.c,
-        },
-        x: operand(at, &mut pools.f32_write, r.x),
-        table: r.table,
-    }
-}
-
-fn first(at: &Places<'_>, pools: &mut Pools, f: &FirstConv) -> FirstOp {
+pub(super) fn first(at: &Places<'_>, roles: Roles<'_>, f: &FirstConv) -> FirstOp {
     FirstOp {
         shape: ConvShape {
             batch: at.batch,
@@ -858,11 +839,11 @@ fn first(at: &Places<'_>, pools: &mut Pools, f: &FirstConv) -> FirstOp {
         wc: f.wc,
         act: f.act,
         centred: f.centred,
-        dst: operand(at, &mut pools.f32_write, f.dst),
+        dst: operand(at, &mut *roles.write, f.dst),
     }
 }
 
-fn conv_op(at: &Places<'_>, pools: &mut Pools, c: &Conv) -> ConvOp {
+pub(super) fn conv_op(at: &Places<'_>, roles: Roles<'_>, c: &Conv) -> ConvOp {
     ConvOp {
         depthwise: c.kind == ConvKind::Depthwise,
         shape: ConvShape {
@@ -875,17 +856,17 @@ fn conv_op(at: &Places<'_>, pools: &mut Pools, c: &Conv) -> ConvOp {
             stride: c.stride,
             pad: c.pad,
         },
-        src: operand(at, &mut pools.f32_read, c.src),
-        residual: c.residual.map(|r| operand(at, &mut pools.f32_read, r)),
+        src: operand(at, &mut *roles.read, c.src),
+        residual: c.residual.map(|r| operand(at, &mut *roles.read, r)),
         weight: c.weight,
         bias: c.bias,
         wc: c.wc,
         act: c.act,
-        dst: operand(at, &mut pools.f32_write, c.dst),
+        dst: operand(at, &mut *roles.write, c.dst),
     }
 }
 
-fn pool_op(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> PoolOp {
+pub(super) fn pool_op(at: &Places<'_>, roles: Roles<'_>, p: &Pool, upsample: bool) -> PoolOp {
     PoolOp {
         upsample,
         shape: MapShape {
@@ -894,12 +875,12 @@ fn pool_op(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> Pool
             w: p.in_hw.1,
             c: p.src.c,
         },
-        src: operand(at, &mut pools.f32_read, p.src),
-        dst: operand(at, &mut pools.f32_write, p.dst),
+        src: operand(at, &mut *roles.read, p.src),
+        dst: operand(at, &mut *roles.write, p.dst),
     }
 }
 
-fn attn(at: &Places<'_>, pools: &mut Pools, a: &Attn) -> AttnOp {
+pub(super) fn attn(at: &Places<'_>, roles: Roles<'_>, a: &Attn) -> AttnOp {
     AttnOp {
         shape: AttnShape {
             batch: at.batch,
@@ -909,9 +890,9 @@ fn attn(at: &Places<'_>, pools: &mut Pools, a: &Attn) -> AttnOp {
             head_dim: a.head_dim,
             scale: a.scale,
         },
-        qkv: operand(at, &mut pools.f32_read, a.qkv),
-        ctx: operand(at, &mut pools.f32_write, a.ctx),
-        v: operand(at, &mut pools.f32_write, a.v_out),
+        qkv: operand(at, &mut *roles.read, a.qkv),
+        ctx: operand(at, &mut *roles.write, a.ctx),
+        v: operand(at, &mut *roles.write, a.v_out),
     }
 }
 
