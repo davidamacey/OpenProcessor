@@ -451,7 +451,7 @@ def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    not (REAL_DIR / 'arcface_w600k_r50.onnx').is_file(), reason='the real recogniser is not here'
+    not (REAL_DIR / 'arcface_w600k_r50.onnx').is_file(), reason='the real recognizer is not here'
 )
 def test_the_real_recogniser_converts_and_verifies(tmp_path: Path) -> None:
     src = arcface.load_source(REAL_DIR / 'arcface_w600k_r50.onnx', URL)

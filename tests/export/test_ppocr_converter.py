@@ -325,7 +325,7 @@ def test_the_real_detector_converts_and_verifies(tmp_path: Path) -> None:
 @pytest.mark.skipif(
     not (REAL / 'ppocrv6_rec_medium.onnx').is_file()
     or not (REAL / 'ppocrv6_rec_medium.inference.yml').is_file(),
-    reason='the real recogniser is not on this machine',
+    reason='the real recognizer is not on this machine',
 )
 def test_the_real_recogniser_converts_and_verifies(tmp_path: Path) -> None:
     model = onnx.load(str(REAL / 'ppocrv6_rec_medium.onnx'), load_external_data=False)
