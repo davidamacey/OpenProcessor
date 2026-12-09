@@ -233,14 +233,13 @@ def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path
     this script runs inside
     ``api`` (see the module docstring's ``Usage``), which has no
     docker CLI or docker.sock, and shelling out to
-    ``docker exec <TRITON_CONTAINER> trtexec ...`` also hardcoded the
-    pre-G-01 container name ``triton-server`` -- after the project-name
-    rename it's ``${COMPOSE_PROJECT_NAME}-triton``, so this always
-    printed "triton-server container is not running" even with Triton
-    up. api already depends on ``tensorrt-cu13`` directly (see
+    ``docker exec <model server container> trtexec ...`` also hardcoded a
+    container name that the project-name rename changed, so it always
+    printed "container is not running" even with the server up. api already
+    depends on ``tensorrt-cu13`` directly (see
     requirements.txt; ``export/ultralytics_export.py`` builds YOLO engines
-    the same way), so there's no need for Triton to be running, or even
-    exist, at export time -- only the ONNX file and a GPU.
+    the same way), so there's no need for a model server to be running at
+    export time -- only the ONNX file and a GPU.
     """
     print('\n' + '=' * 60)
     print('Step 3: Convert to TensorRT')

@@ -49,33 +49,21 @@ _RETIRED_HOMES = (
     'tests/installer/test_env_upgrade.py',
 )
 
-_RUST_REMOVAL = 'rust removal after tensor-dyn: the engine settings and the N0 bed still speak the Triton protocol'
-_EXPORT_LANE = 'a later export lane: the TensorRT builders of export/'
-_HELM = 'the Helm chart rework: its GPU pod still runs Triton (templates/triton.yaml)'
-
+_RUST_REMOVAL = (
+    "rust removal after tensor-dyn: the engine settings, gpu_frame's model_server, the region and slab it registers,"
+    ' the Routed calls and the N0 bed still speak the Triton protocol'
+)
 _RUST_REMOVAL_PATHS = (
     'docker/frame-engine/compose.n0.yml',
     'engine/crates/frame_engine/src/settings.rs',
-    'engine/crates/frame_engine/src/stub_picture.rs',
     'engine/crates/frame_engine/tests/golden/settings_cases.json',
     'engine/crates/gpu_frame/src/model_server.rs',
-    'engine/crates/op_engine_client/src/settings.rs',
     'tests/compose/test_n0_bed.py',
-)
-
-_EXPORT_LANE_PATHS = (
-    'export/export_face_recognition.py',
-    'export/export_paddleocr_det.py',
-    'export/export_paddleocr_rec.py',
-    'export/export_scrfd.py',
-    'tests/test_export_paddleocr_rec.py',
 )
 
 #: Path -> the lane that owns it and removes the Triton reference. Shrinks to nothing.
 _OWED: dict[str, str] = {
     **dict.fromkeys(_RUST_REMOVAL_PATHS, _RUST_REMOVAL),
-    **dict.fromkeys(_EXPORT_LANE_PATHS, _EXPORT_LANE),
-    'deploy/helm/openprocessor/values.yaml': _HELM,
 }
 
 _SERVER_PATH = (

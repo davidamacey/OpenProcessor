@@ -669,6 +669,41 @@ retried without new evidence.
   (`export/export_*.py`, `trt_build_settings.py`, `README.md`) are left for a later export lane. Multi-card placement:
   `FRAME_ENGINE_GPU_ID=0,2` is one engine placing each model on its cards; the per-card Triton overlay and its NUMA CPU pinning
   have no replacement yet and, if wanted, are a feature of the engine, not of compose.
+- **Triton-final (lane v8-triton-final, CPU tiers; Python, harness, Helm and the small reds done; the Rust and export removals
+  left):** built: (1) the model resolver (`src/clients/model_server.py`: family list, family cache, `server_for`) is deleted, the engine
+  is the only model server; residency, `ModelControlService` (was `TritonControlService`), the models status route, the
+  promote, unload and periodic reload paths, the serving inventory (the engine's gRPC index), the trainer's incumbent comparison
+  and the bake-off backend (`engine_model.py`) call `EngineControl` at `OP_FRAME_ENGINE_URL`; the TensorRT promote branch
+  (`EngineBuilder`, `model.plan`, the HTTP load, warm-up and unload) and `OP_TRITON_HTTP_URL` are gone, and `promote()` takes a
+  required native converter; (2) `TRITON_URL`, `TRITON_METRICS_URL` and `OP_TRITON_URL` are retired (removed; stripped from an
+  upgraded `.env`) and leave compose and `Settings`; (3) files renamed to engine names (`model_client*`, `model_pool`,
+  `model_router`, `model_deadline`, `sync_model`, `model_control`, `model_promote`, `model_load`, `model_reload`,
+  `unload_marker`, `yolo_labels`), wire and database names (`triton_name`, `kind: 'triton'`, `services.triton`) unchanged because
+  they are contracts; (4) harness: `docker/test/fake_triton.py`, its compose entries and tests are deleted, the stub engine serves
+  the repository seeded by `verify-data-init` (`OP_FRAME_ENGINE_MODEL_DIR`) and a promote's model, the real-engine overlay runs the
+  engine alone on `OP_TEST_MODELS`; (5) Helm: `templates/triton.yaml` is `frame-engine.yaml` (one container, the model repository
+  read-only, `OP_FRAME_ENGINE_URL` for the API pods); (6) the converters' two COCO check photos are bundled in
+  `export/weights/public_photos/` (notice and ATTRIBUTION entry), so a native promote needs no network; (7) the small reds:
+  `matroska-demuxer` in ATTRIBUTION, the full-CLIP converter test skips like its siblings, the frame engine logs to stderr (as
+  `op-server` and `op-segmenter` do; `tracing_subscriber::fmt()` writes stdout by default), the calendar SSRF fixtures and the
+  scrape-job test name `frame-engine`, and the Rust keepalive test no longer reads Triton flags from compose. Tests of removed
+  behaviour are deleted with rows in `tests/parity/ledger/triton-final.tsv`.
+  **Owed (not done, and why):** (a) the Rust removal: `gpu_frame`'s `model_server.rs`, `model_server/`, `region.rs`, `slab.rs`, the
+  `Routed` calls, `OP_FRAME_ENGINE_TRITON_*`, `OP_FRAME_ENGINE_TRANSPORT`, `OP_FRAME_ENGINE_REGION_MIB`,
+  `OP_FRAME_ENGINE_NATIVE_FAMILIES` and the N0 bed. They cannot be cut as deletions: `engine/gpu.rs` and `engine/mod.rs` build the
+  decode lanes around the region registered with the model server (`Gpu { server, calls }`), `photo/fake.rs` and the loadgen's
+  `z_mode` use `Slab`, and the native families are still switched on by `OP_FRAME_ENGINE_NATIVE_FAMILIES` (compose and Helm set
+  it to every family). It needs the lane frames moved to the frame pool first and a GPU run to prove it, so the five
+  `_OWED` entries of `tests/test_no_triton.py` stay, with their reason; their retirement entries (`src/config/retired_env.py`,
+  `contracts/json/retired_env.json`, `scripts/lib/retired_env.sh`) follow the deletion; (b) the `export/` TensorRT builders
+  (`export_*.py`, `trt_utils.py`, `yolo_trt_build.py`, `build_pe_engine.py`, the `model_export` job and its two routes,
+  `engine_builds`): `export/weights/arcface.py` imports constants from `export_face_recognition.py`, and the routes are an API
+  contract, so the deletion is its own lane; the four CLI hint strings that named `triton-server` now name the engine; (c)
+  the per-image author, licence and Flickr URL of the two bundled photos are to be copied from `instances_val2017.json`;
+  (d) the promote request's `fp16` field and the frontend checkbox have no meaning now (a contract and frontend change);
+  (e) the `scripts/bench` Triton readers (`triton_snapshot`, `TritonModels`) and the Triton-HTTP `/metrics` probes of the
+  benchmark suites; (f) live rows pending wave run: the harness with the stub repository (`verify-data-init` seed, a promote through
+  `fake_consumers.py`), `compose.real-engine.yml`, the Helm pod on a cluster, a native promote with a real run.
 
 ### P5.3 Python callers
 - **Files** (per the L0 table): `src/clients/model_residency.py`, `src/services/models/{triton_control,

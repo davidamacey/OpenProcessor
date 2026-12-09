@@ -4,10 +4,9 @@
 this script runs inside
 ``api``, which has no docker CLI or docker.sock, and the old
 ``convert_to_tensorrt_via_trtexec`` shelled out to
-``docker exec <TRITON_CONTAINER> trtexec ...`` -- always failing with
-"triton-server container is not running" (the container is renamed
-``${COMPOSE_PROJECT_NAME}-triton`` post-G-01, and api can't run
-docker commands regardless). ``convert_to_tensorrt_via_python_api``
+``docker exec <model server container> trtexec ...`` -- always failing with
+"container is not running" (the container was renamed by the project-name
+change, and api can't run docker commands regardless). ``convert_to_tensorrt_via_python_api``
 replaces it with the TensorRT Python API directly (same dependency
 ``export/ultralytics_export.py`` already uses in-process), so these tests
 fake ``tensorrt`` itself -- no GPU, no real engine build, no docker.

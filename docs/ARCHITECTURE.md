@@ -591,7 +591,7 @@ revisioned config document, `/curation/serving_profiles`: list, get, put, delete
 activate) names the servers (one per card: `name`, `grpc_url`, `metrics_url`, the card UUIDs),
 the models each keeps resident (`load_list`), the instances per model, the GPU image-prep
 settings and the interactive and bulk priorities. With no profile active the router is the single default server
-(`TRITON_URL`), exactly as before.
+(`OP_FRAME_ENGINE_URL`), exactly as before.
 
 `op.periodic.serving_inventory` (every 60 s) asks each server (the single default server,
 named `default`, when no profile is active) which models are ready and writes

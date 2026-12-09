@@ -157,22 +157,22 @@ also claims its GPU through the arbiter, like training.
 ## Promote
 
 `POST /curation/projects/{project}/train/promote/{job_id}` takes a finished
-run's ONNX export, builds its TensorRT engine (FP16, uint8 input, the same
-recipe as the shipped detectors), places it in the Triton model repository
-(`models/<name>/<version>/model.plan` plus a `tensorrt_plan` `config.pbtxt` and
-a `labels.txt`), asks Triton to load it and runs two warm-up inferences. The
-Triton image serves TensorRT engines only, so the build runs on the
+run's checkpoint (`best.pt`, next to its ONNX export), converts it to the frame engine's own
+format (`model.json` and `model.safetensors`, numerically checked against the checkpoint),
+places it in the model repository (`models/<name>/<version>/` plus a `config.pbtxt` and a
+`labels.txt`), asks the engine to load it and runs two warm-up inferences. The
+conversion needs PyTorch, so it runs on the
 model-export worker (`model-export-worker`, which `--profile training` starts
 with the trainer); while it is down the call answers `503`.
 
 That takes minutes, so the call validates the request (gate, class remap,
 name) and returns `202` with a `promote_id`. Poll
 `GET .../train/promote/{job_id}/jobs/{promote_id}`: `status` moves through
-`queued`, `exporting` (checks of the ONNX), `building` (the TensorRT build),
-`loading` (placing the engine and the Triton load), `warming` (warm-up at
+`queued`, `exporting` (checks of the ONNX), `building` (the conversion),
+`loading` (placing the model and the engine load), `warming` (warm-up at
 batch 1 and the max batch) and ends at `done` (with `result`) or `failed`
 (with `error`). The latest promote also appears as `promote` in
-`GET .../train/status/{job_id}`. A second promote of the same Triton name while
+`GET .../train/status/{job_id}`. A second promote of the same name while
 one is active is `409 job_busy`. A promote that fails leaves the repository as
 it was: no new version, and no model folder without a version.
 
@@ -181,7 +181,7 @@ bypass the gate, send `"force": true` in the JSON body or add `?force=true` to t
 URL; either works (the 422 `override` text names both). A forced promote reports
 `force_used` in the response and the run manifest.
 
-The Triton model is named `{slug}__<triton_name>` (the `default` project's
+The model is named `{slug}__<triton_name>` (the `default` project's
 models have no prefix), so two projects can promote the same name without
 colliding. The name you request is not the served name: the final one is
 returned as `triton_name` in the promote result and in the promote job status,
@@ -225,14 +225,14 @@ example `map50_below_floor` when mAP50 is under `0.65`. A failing gate is a
 whether `force=true` can bypass that particular failure (a run that isn't
 finished can't be forced). Other outcomes: `404` (no job or no ONNX yet),
 `409` (a model with that name exists; pass `overwrite=true`), `503` (no
-model-export worker). A failed engine build or a load Triton refuses ends the
+model-export worker). A failed conversion or a load the engine refuses ends the
 job `failed` with the reason in `error`.
 
 For a subset or single-class run, promote resolves the class remap (from
 the manifest's lineage, then the weights directory) before writing
 `labels.txt`, so a subset model never serves the full registry's names.
 
-Triton runs in explicit model-control mode, so a restart forgets promoted
+The engine runs in explicit model-control mode, so a restart forgets promoted
 models that aren't in its `OP_MODEL_PRELOAD` list. `POST /train/reload_promoted`
 (or `make reload-promoted`) loads
 them again.

@@ -9,8 +9,6 @@ use crate::retry::DEADLINE;
 
 /// The engine's address when `OP_FRAME_ENGINE_URL` is not set (`DEFAULT_URL`).
 pub const DEFAULT_ENGINE_URL: &str = "frame-engine:8001";
-/// The model server's address when `TRITON_URL` is not set (`Settings.triton_url`).
-pub const DEFAULT_MODEL_SERVER_URL: &str = "triton-server:8001";
 /// One photo's whole pipeline plus the engine's waits: the deadline of one call
 /// (`TIMEOUT_SECONDS`).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -84,14 +82,14 @@ pub struct ModelServerSettings {
 }
 
 impl ModelServerSettings {
-    /// `TRITON_URL` (default [`DEFAULT_MODEL_SERVER_URL`]).
+    /// `OP_FRAME_ENGINE_URL` (default [`DEFAULT_ENGINE_URL`]): the engine is the model server.
     ///
     /// # Errors
     ///
     /// [`EnvError`] naming the key when the value is not Unicode.
     pub fn from_env(env: &Env) -> Result<Self, EnvError> {
         Ok(Self {
-            url: address(env, "TRITON_URL", DEFAULT_MODEL_SERVER_URL)?,
+            url: address(env, "OP_FRAME_ENGINE_URL", DEFAULT_ENGINE_URL)?,
         })
     }
 }

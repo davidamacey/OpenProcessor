@@ -113,9 +113,9 @@ All three are jobs; nothing calls a trainer over HTTP.
    models and VLM setups (`POST /curation/projects/{project}/bakeoff/run`); results in `bakeoff_runs`.
 4. **Promote.** `POST /curation/projects/{project}/train/promote/{job_id}` validates synchronously
    (`promote_run.py`, `promote_gate.py`: mAP50 at least 0.65, per-class precision at least 0.50 with at
-   least 5 supporting objects) and queues a `promote` job on `gpu_export`. `triton_promote.py` builds a
-   TensorRT plan in the export image, places `models/<project prefix>/<version>/model.plan` plus
-   `config.pbtxt`, `labels.txt` and `class_remap.json`, stores `models` and `promotions` rows, has the frame engine
+   least 5 supporting objects) and queues a `promote` job on `gpu_export`. `model_promote.py` converts the
+   run's checkpoint in the export image (`model.json` and `model.safetensors`, checked against the checkpoint), places
+   `models/<project prefix>/<version>/` plus `config.pbtxt`, `labels.txt` and `class_remap.json`, stores `models` and `promotions` rows, has the frame engine
    load it and runs two warm-up inferences; a failure leaves the repository as it was.
 5. **Serve and probe.** A promoted model is served at once; `curation-probe-worker` (queue `gpu_probe`)
    writes `probe_predictions` back into review.
