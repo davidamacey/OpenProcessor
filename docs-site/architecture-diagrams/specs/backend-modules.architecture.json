@@ -193,7 +193,7 @@
       ],
       "sources": [
         {
-          "path": "src/clients/triton_pool_core.py",
+          "path": "src/clients/model_pool.py",
           "line": 120
         },
         {

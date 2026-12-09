@@ -12,8 +12,8 @@ Resolution order, cached per model name:
 
 1. ``<models_dir>/<model_name>/labels.txt`` -- one name per line, in id
    order. This is exactly what
-   :func:`src.services.training.triton_promote` writes at promote time
-   (:func:`src.services.training.yolo_triton_config.render_labels_file`),
+   :func:`src.services.training.model_promote` writes at promote time
+   (:func:`src.services.training.yolo_labels.render_labels_file`),
    and what the stock detectors already ship (see
    ``models/yolov11_small_trt_end2end/labels.txt``).
 2. A ``label_filename`` referenced from the model's ``config.pbtxt``

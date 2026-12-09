@@ -134,7 +134,7 @@ async def reload_promoted() -> ReloadPromotedResponse:
     directory, which ends its live promotion, and the scan only reloads
     live promotions.
     """
-    from src.services.training.triton_reload import reload_promoted_models
+    from src.services.training.model_reload import reload_promoted_models
 
     result = await reload_promoted_models(honor_unloaded=False)
     for name in result.get('reloaded', []):

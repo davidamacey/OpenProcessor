@@ -1,0 +1,81 @@
+"""
+Model control: dynamic loading, unloading and reading of the models of the repository.
+
+Every call goes to the frame engine's gRPC repository API
+(:class:`~src.clients.engine_control.EngineControl`, KServe v2 model repository extension). The engine
+refuses a load of a loaded model, so a load of a READY model unloads it first.
+"""
+
+import logging
+from typing import Any
+
+from src.clients.engine_control import EngineControl
+from src.utils.retry import RetryExhaustedError
+from src.utils.upstream_errors import UpstreamError
+
+
+logger = logging.getLogger(__name__)
+
+
+class ModelControlService:
+    """Service for controlling the engine's model repository."""
+
+    async def load_model(self, model_name: str) -> tuple[bool, str]:
+        """Load a model into the engine; a READY model is unloaded first, because the engine
+        refuses a load of a loaded model."""
+        control = EngineControl()
+        try:
+            if await control.is_ready(model_name):
+                await control.unload(model_name)
+            await control.load(model_name)
+        except RetryExhaustedError as e:
+            return False, f'Load refused: {e}'
+        logger.info(f'Loaded model {model_name} into the frame engine')
+        return True, f'Model {model_name} loaded successfully'
+
+    async def unload_model(self, model_name: str) -> tuple[bool, str]:
+        """Unload a model from the engine."""
+        try:
+            await EngineControl().unload(model_name)
+        except RetryExhaustedError as e:
+            return False, f'Unload refused: {e}'
+        logger.info(f'Unloaded model {model_name} from the frame engine')
+        return True, f'Model {model_name} unloaded successfully'
+
+    async def get_repository_index(self) -> list[dict[str, Any]]:
+        """Every model in the repository with its state.
+
+        Raises:
+            UpstreamError: the engine cannot answer. An outage is not an empty repository: callers
+                that can degrade catch it.
+        """
+        try:
+            rows = await EngineControl().index()
+        except RetryExhaustedError as e:
+            logger.warning(f'Failed to get the engine repository index: {e}')
+            raise UpstreamError('frame_engine', 'engine_unavailable') from e
+        return [dict(row) for row in rows]
+
+    async def get_model_statistics(self, model_name: str) -> dict[str, Any]:
+        """The statistics extension's answer for ``model_name``.
+
+        Raises:
+            UpstreamError: the engine cannot answer.
+        """
+        try:
+            return await EngineControl().statistics(model_name)
+        except RetryExhaustedError as e:
+            logger.warning(f'Failed to get statistics of {model_name}: {e}')
+            raise UpstreamError('frame_engine', 'engine_unavailable') from e
+
+    async def get_model_config(self, model_name: str) -> dict[str, Any] | None:
+        """The model's configuration, or ``None`` when the engine cannot give it."""
+        try:
+            return await EngineControl().config(model_name) or None
+        except RetryExhaustedError as e:
+            logger.debug('Could not get model config for %s: %s', model_name, e)
+            return None
+
+    async def server_ready(self) -> bool:
+        """Whether the engine is ready."""
+        return await EngineControl().server_ready()

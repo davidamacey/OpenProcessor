@@ -40,7 +40,7 @@ def base(name: str, **over: Any) -> dict[str, Any]:
         'inference_failed': 0,
         'avg_latency_ms': None,
         'last_error': None,
-        'endpoint': 'http://triton-server:8000',
+        'endpoint': 'http://frame-engine:8001',
         'is_region_protected': False,
         'requires_force_to_unload': False,
         'job_id': '2026-09-27T01-00-00_yolo26n',

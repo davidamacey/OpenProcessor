@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
     from pathlib import Path
 
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
     from src.clients.video_engine import EngineApi
     from src.db.repos.embedding_spaces import SpaceRow
     from src.tasks.runtime.context import JobContext
@@ -344,7 +344,7 @@ async def _follow_ups(
 
 
 async def open_ports(
-    ctx: JobContext, project: uuid.UUID, engine: EngineApi, photo_engine: AsyncTritonPool
+    ctx: JobContext, project: uuid.UUID, engine: EngineApi, photo_engine: AsyncModelPool
 ) -> Ports | None:
     """The ports of this delivery's video (its stills go to ``photo_engine``), or ``None`` when the video is not
     there."""

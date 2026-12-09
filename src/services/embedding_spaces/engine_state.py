@@ -15,9 +15,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.domain.embedding_spaces import EmbeddingSpaceError
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import unserved_models
 from src.services.models.model_wait import load_unloaded_models
-from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -42,7 +42,7 @@ async def require_loaded(names: Sequence[str]) -> None:
     """
     wanted = list(dict.fromkeys(names))
     try:
-        index = await TritonControlService().get_repository_index()
+        index = await ModelControlService().get_repository_index()
     except UpstreamError as exc:
         msg = (
             f'Triton did not answer ({exc.reason}), so its models {", ".join(wanted)} '

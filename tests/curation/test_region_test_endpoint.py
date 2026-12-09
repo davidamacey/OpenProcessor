@@ -301,12 +301,12 @@ class _DetectorEngine:
 def detector(stack: Any, car: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
     """``wheel_det`` is READY in Triton and in the profile."""
     import src.app.resources as resources_module
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def repo_index(_self: Any) -> list[dict[str, Any]]:
         return [{'name': 'wheel_det', 'state': 'READY', 'version': '1'}]
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', repo_index)
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', repo_index)
     engine = _DetectorEngine([[160, 320, 128, 128, 0.9], [480, 320, 128, 128, 0.8]])
     monkeypatch.setattr(region_detector_module, 'call_engine', engine)
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: object())

@@ -76,18 +76,8 @@ class Settings(BaseSettings):
     Application settings with environment variable support.
 
     All settings can be overridden via environment variables.
-    Example: TRITON_URL=localhost:8001 python -m src.main
+    Example: LOG_LEVEL=DEBUG python -m src.main
     """
-
-    # ==========================================================================
-    # Triton Configuration
-    # ==========================================================================
-    triton_url: str = Field(
-        default='frame-engine:8001',
-        description='the frame engine gRPC endpoint that serves the models',
-    )
-
-    triton_grpc_timeout: float = Field(default=30.0, description='gRPC timeout in seconds')
 
     # ==========================================================================
     # Performance Configuration
@@ -150,11 +140,6 @@ class Settings(BaseSettings):
     def max_file_size_bytes(self) -> int:
         """Maximum file size in bytes."""
         return self.max_file_size_mb * 1024 * 1024
-
-    @property
-    def triton_host(self) -> str:
-        """Triton host without port."""
-        return self.triton_url.split(':')[0]
 
     # ==========================================================================
     # Model Configurations (class-level, not from env)

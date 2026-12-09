@@ -42,8 +42,8 @@ from src.tasks.runtime.context import JobResult
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from src.clients.model_pool import AsyncModelPool
     from src.clients.pe_encoder import PEEncoder
-    from src.clients.triton_pool_core import AsyncTritonPool
     from src.services.curation.dataset_import.scan import ScanEntry
     from src.tasks.runtime.context import JobContext
 
@@ -61,8 +61,8 @@ class IngestRuntime:
     """What the ingest service needs that a worker builds for itself: Triton, the frame engine
     and the encoder."""
 
-    pool: AsyncTritonPool
-    engine: AsyncTritonPool
+    pool: AsyncModelPool
+    engine: AsyncModelPool
     pe_encoder: PEEncoder
 
     async def close(self) -> None:

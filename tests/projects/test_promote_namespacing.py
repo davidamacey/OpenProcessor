@@ -22,13 +22,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from curation._promote_start_fake import no_database
-from curation.triton_promote._helpers import FakeEngineBuilder, FakeRecorder, write_float_image_onnx
+from curation.model_promote._helpers import FakeConverter, FakeRecorder, write_float_image_onnx
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.training.job_models import TrainJobStatus
-from src.services.training.triton_promote import TritonPromoter
+from src.services.training.model_promote import ModelPromoter
 
 
 pytestmark = pytest.mark.unbound
@@ -94,8 +94,8 @@ async def test_promote_records_the_namespaced_name(
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
-    promoter = TritonPromoter(triton_models_dir=scratch_models_dir, triton_http_url='http://unused')
+    monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
+    promoter = ModelPromoter(triton_models_dir=scratch_models_dir)
 
     with bind_project(_record('beta')):
         from src.config.curation_accessors import get_curation_config
@@ -110,7 +110,7 @@ async def test_promote_records_the_namespaced_name(
             status=fake_status,
             triton_name=triton_name,
             recorder=recorder,
-            engine_builder=FakeEngineBuilder(),
+            native_converter=FakeConverter(),
         )
 
     assert result.triton_name == 'beta__detector_v3'
@@ -126,8 +126,8 @@ async def test_default_promote_name_is_unprefixed(
     """default's empty model_prefix means its promoted names are exactly
     what the caller requested -- no behavior change for the live
     single-project stack."""
-    monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
-    promoter = TritonPromoter(triton_models_dir=scratch_models_dir, triton_http_url='http://unused')
+    monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
+    promoter = ModelPromoter(triton_models_dir=scratch_models_dir)
 
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import new_project_record
@@ -144,7 +144,7 @@ async def test_default_promote_name_is_unprefixed(
             status=fake_status,
             triton_name=triton_name,
             recorder=FakeRecorder({0: 'car'}),
-            engine_builder=FakeEngineBuilder(),
+            native_converter=FakeConverter(),
         )
     assert result.triton_name == 'detector_v3'
 

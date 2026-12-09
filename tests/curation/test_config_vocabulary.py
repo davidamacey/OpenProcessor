@@ -28,7 +28,7 @@ def _reset_caches():
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def _fake_repo_index() -> list[dict]:
         return [
@@ -36,7 +36,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         ]
 
     monkeypatch.setattr(
-        TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
+        ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
     app = FastAPI()
@@ -147,7 +147,7 @@ def test_a_model_without_classes_is_never_offered_as_a_detector(
     """The detector options of the model-choice table are the models that detect classes: an
     encoder, a face model or an OCR model in the same Triton index is not a detector choice."""
     from src.routers.curation import _models_class_mapping as mapping
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
     from src.services.training.model_classes import ModelClass
 
     async def _repo_index() -> list[dict]:
@@ -159,7 +159,7 @@ def test_a_model_without_classes_is_never_offered_as_a_detector(
     async def _classes(name: str) -> list[ModelClass]:
         return [ModelClass(model_id=0, name='person')] if name == 'my_detector' else []
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', lambda _self: _repo_index())
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _self: _repo_index())
     monkeypatch.setattr(mapping, 'model_classes', _classes)
     body = app_client.get('/curation/projects/default/config/vocabulary').json()
     by_role = {row['role']: row for row in body['model_choices']}

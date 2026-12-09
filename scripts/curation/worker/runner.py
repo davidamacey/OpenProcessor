@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     from aiohttp import web
 
     from scripts.curation.worker.state import _ItemTask
-    from src.clients.triton_pool_core import AsyncTritonPool
 
 
 async def _start_metrics_http_server(*, port: int) -> web.AppRunner:
@@ -94,7 +93,7 @@ def _install_stop_signal_handlers() -> asyncio.Event:
     return stop_event
 
 
-async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
+async def _build_region_embedder() -> Any:
     """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder
     is not ready on the server that serves it."""
     region_embed_engine = None
@@ -107,7 +106,7 @@ async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
         from src.clients.pe_encoder import PE_CROP_MODEL
 
         try:
-            model_ready = await model_residency.is_ready(pool, PE_CROP_MODEL)
+            model_ready = await model_residency.is_ready(PE_CROP_MODEL)
         except TRITON_CALL_ERRORS as exc:
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
             model_ready = False
@@ -183,7 +182,7 @@ async def run(args: argparse.Namespace) -> int:
     # Asked once, at start: the models must be READY first, or the embedder would be switched off
     # for the life of this process because the crop encoder was still loading.
     await wait_while_models_load(stop_event.is_set, sleep_s=args.claim_poll_interval)
-    region_embed_engine = await _build_region_embedder(pool)
+    region_embed_engine = await _build_region_embedder()
 
     started_at = time.monotonic()
 

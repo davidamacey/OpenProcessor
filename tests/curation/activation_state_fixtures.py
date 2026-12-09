@@ -13,14 +13,14 @@ import pytest
 
 @pytest.fixture
 def ready_state(monkeypatch):
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     state = {'ready': {'wheel_detector', 'other_detector'}}
 
     async def _repo():
         return [{'name': n, 'state': 'READY', 'version': '1'} for n in state['ready']]
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', lambda _s: _repo())
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
     return state
 
 

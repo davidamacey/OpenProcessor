@@ -22,27 +22,25 @@ from src.config.project_context import bind_project
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from src.services.training.triton_promote import EngineBuilder, NativeConverter
+    from src.services.training.model_promote import NativeConverter
     from src.tasks.runtime.context import JobContext
 
 REQUESTED_BY = 'job'
 
 
 def make_promote_handler(
-    engine_builder: EngineBuilder, native_converter: NativeConverter | None = None
+    native_converter: NativeConverter,
 ) -> Callable[[JobContext], Awaitable[dict[str, Any]]]:
-    """The ``promote`` handler that builds plans with ``engine_builder`` and, while ``yolo`` is a
-    native family, converts for the frame engine with ``native_converter``."""
+    """The ``promote`` handler that converts the checkpoint for the frame engine with
+    ``native_converter``."""
 
     async def promote(ctx: JobContext) -> dict[str, Any]:
-        return await run_promote(ctx, engine_builder, native_converter)
+        return await run_promote(ctx, native_converter)
 
     return promote
 
 
-async def run_promote(
-    ctx: JobContext, engine_builder: EngineBuilder, native_converter: NativeConverter | None = None
-) -> dict[str, Any]:
+async def run_promote(ctx: JobContext, native_converter: NativeConverter) -> dict[str, Any]:
     """Run one ``promote`` job to its response (an exception fails the job)."""
     from src.services.projects.registry import get_project_registry
     from src.services.training import promote_job
@@ -70,7 +68,5 @@ async def run_promote(
             await ctx.progress(promote_job.RUNNING_PHASES.index(phase), steps, phase)
 
     with bind_project(record):
-        response = await execute_promote(
-            plan, payload, recorder, engine_builder, on_phase, native_converter=native_converter
-        )
+        response = await execute_promote(plan, payload, recorder, native_converter, on_phase)
     return response.model_dump()

@@ -1,6 +1,6 @@
 """Errors raised by the Triton promote/unload pipeline.
 
-Split out of :mod:`src.services.training.triton_promote`.
+Split out of :mod:`src.services.training.model_promote`.
 """
 
 from __future__ import annotations

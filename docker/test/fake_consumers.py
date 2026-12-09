@@ -4,7 +4,7 @@ One module, one Celery app, five fake job kinds: each handler is the production 
 (``src/tasks/runtime``: claim, heartbeat, fenced progress, terminal state) with the work replaced
 by a result that names the queue and the worker host, so a live check can prove which worker
 claimed which job. The ``promote`` kind, which shares ``gpu_export`` with ``model_export``, runs
-its real handler with only the TensorRT build faked::
+its real handler with only the conversion faked::
 
     celery -A fake_consumers:app worker -Q open_vocab    # also autolabel, gpu_export, gpu_eval, gpu_probe
 
@@ -13,6 +13,7 @@ Docs: https://docs.celeryq.dev/en/stable/reference/cli.html#celery-worker (``-Q`
 
 from __future__ import annotations
 
+import json
 import socket
 from typing import TYPE_CHECKING, Any
 
@@ -46,14 +47,16 @@ for _kind in FAKE_KINDS:
     register_job(_kind, _handler(_kind))
 
 
-async def _fake_engine_build(
-    onnx: Path, plan: Path, *, max_batch: int, input_size: int, fp16: bool
-) -> None:
-    """The TensorRT build replaced: the trained ONNX must be readable, the plan is a marker."""
-    del max_batch, input_size, fp16
-    plan.write_bytes(b'fake-plan:' + onnx.read_bytes()[:16])
+async def _fake_convert(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> None:
+    """The conversion replaced (it needs PyTorch): the trained checkpoint must be readable, the
+    model folder is a marker pair the engine's stub loads from the config alone."""
+    out_dir.mkdir(parents=True)
+    (out_dir / 'model.safetensors').write_bytes(b'fake-weights:' + checkpoint.read_bytes()[:16])
+    (out_dir / 'model.json').write_text(
+        json.dumps({'architecture': 'yolo26', 'name': name, 'version': version}), encoding='utf-8'
+    )
 
 
-# The promote runs its real handler (head check, placement, rows, config, Triton load, warm-up
-# against fake-triton); only the engine build, which needs TensorRT, is replaced.
-register_job('promote', make_promote_handler(_fake_engine_build))
+# The promote runs its real handler (head check, placement, rows, config, engine load, warm-up
+# against the engine's stub); only the conversion, which needs PyTorch, is replaced.
+register_job('promote', make_promote_handler(_fake_convert))

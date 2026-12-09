@@ -95,11 +95,10 @@ _.put_one  # src/routers/curation/research_configs.py; route handler (PUT /{kind
 _.delete_one  # src/routers/curation/research_configs.py; route handler (DELETE /{kind}/{name}) registered by decorator inside the factory
 _.get_schema  # src/routers/curation/research_configs.py; route handler (GET /{kind}/schema) registered by decorator inside the factory
 _.__getattr__  # type: ignore[attr-defined]  # src/clients/__init__.py; PEP 562 module attribute hook
-_.ServerLive  # docker/test/fake_triton.py; called by gRPC by Triton's method name
-_.ServerReady  # docker/test/fake_triton.py; called by gRPC by Triton's method name
-_.ModelReady  # docker/test/fake_triton.py; called by gRPC by Triton's method name
-_.RepositoryModelLoad  # docker/test/fake_triton.py; called by gRPC by Triton's method name
-_.ModelInfer  # docker/test/fake_triton.py; called by gRPC by Triton's method name
+_.ServerReady  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
+_.ModelReady  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
+_.RepositoryModelLoad  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
+_.ModelInfer  # tests/clients/_engine_server.py; called by gRPC by the KServe method name
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
 _.trust_env  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: the system's proxy variables are ignored for a CalDAV server
 _.max_redirects  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: caps the redirects it follows itself

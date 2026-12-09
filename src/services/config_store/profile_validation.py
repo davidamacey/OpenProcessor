@@ -56,7 +56,7 @@ async def validate_profile(
 ) -> ValidationReport:
     """Validate a region-profile envelope (``{name, body}``)."""
     from src.schemas.curation.config_common import ValidationReport
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     name_issues = _check_name(name, existing_names=existing_names)
     profile, decode_issues = _decode(name, body)
@@ -74,7 +74,7 @@ async def validate_profile(
         *_check_candidate_source(profile),
     ]
 
-    control = TritonControlService()
+    control = ModelControlService()
     resolved_get_index = get_repository_index or control.get_repository_index
     triton_reachable, states, installed = (
         await _triton_state(resolved_get_index)

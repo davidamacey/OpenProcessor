@@ -24,6 +24,7 @@ from src.schemas.models import (
     ModelLoadResponse,
 )
 from src.services.engine_inference import forget_detector_size
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_export import PYTORCH_MODELS_DIR
 from src.services.models.model_export_jobs import list_export_tasks
 from src.services.models.model_repository import (
@@ -34,8 +35,7 @@ from src.services.models.model_repository import (
     resolve_model_dirs,
 )
 from src.services.models.model_unload_guard import UnloadRefusedError, check_unload
-from src.services.models.triton_control import TritonControlService
-from src.services.training.triton_repo import set_explicitly_unloaded
+from src.services.training.unload_marker import set_explicitly_unloaded
 
 
 logger = logging.getLogger(__name__)
@@ -87,7 +87,7 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
             num_classes = len(labels_file.read_text().strip().split('\n'))
 
     # Check Triton models
-    triton = TritonControlService()
+    triton = ModelControlService()
     models = await triton.get_repository_index()
 
     triton_trt = False
@@ -153,7 +153,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
         )
     model_name = model_dir.name
 
-    triton = TritonControlService()
+    triton = ModelControlService()
     success, message = await triton.load_model(model_name)
 
     if not success:
@@ -181,7 +181,7 @@ async def unload_model(
         await check_unload(model_name, force=force)
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    triton = TritonControlService()
+    triton = ModelControlService()
     success, message = await triton.unload_model(model_name)
 
     if not success:
@@ -215,7 +215,7 @@ async def delete_model(
     refused. A project-promoted model is a 409 ``project_owned_model``.
     """
     _valid_name(model_name)
-    triton = TritonControlService()
+    triton = ModelControlService()
     deleted_files, unloaded = [], False
     model_dirs = resolve_model_dirs(TRITON_MODELS_DIR, model_name)
     for model_dir in model_dirs:
@@ -287,7 +287,7 @@ async def list_models() -> ModelListResponse:
     - Available versions
     - Class count (if labels.txt exists)
     """
-    triton = TritonControlService()
+    triton = ModelControlService()
     ready = await triton.server_ready()
     models = await triton.get_repository_index()
 

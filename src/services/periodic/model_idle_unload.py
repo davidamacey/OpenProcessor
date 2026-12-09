@@ -2,7 +2,7 @@
 
 Scheduled every 60 s only under ``OP_MODEL_ON_DEMAND=true`` with ``OP_MODEL_IDLE_UNLOAD_S`` above 0
 (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
-them to the model servers' control APIs (``src/services/models/triton_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
+them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
 
@@ -34,8 +34,8 @@ from src.services.config_store.project_usage import (
     active_region_profiles,
 )
 from src.services.models import idle_unload as rules
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_unload_guard import region_detector_models
-from src.services.models.triton_control import TritonControlService
 from src.services.periodic import home_sequencer
 from src.services.periodic.runner import tick_lock
 
@@ -47,7 +47,7 @@ class _Triton:
     """Triton's repository index, statistics and model control as the pass asks for them."""
 
     def __init__(self) -> None:
-        self._control = TritonControlService()
+        self._control = ModelControlService()
 
     async def ready_models(self) -> frozenset[str]:
         index = await self._control.get_repository_index()

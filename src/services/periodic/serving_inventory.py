@@ -1,17 +1,17 @@
-"""``op.periodic.serving_inventory``: what each Triton server of the deployment really serves.
+"""``op.periodic.serving_inventory``: what each model server of the deployment really serves.
 
 Every minute the tick reads each server of the active ``serving_profile``, or the single default server
-(``TRITON_URL``, named :data:`~src.clients.triton_router.DEFAULT_SERVER`) when no profile is active, as the
-router serves (docs/ARCHITECTURE.md, "Serving profile and the Triton router"). For each it reads Triton's
-``/v2/repository/index`` for the model states, the Prometheus metrics for the cards it names) and
+(the frame engine at ``OP_FRAME_ENGINE_URL``, named :data:`~src.clients.model_router.DEFAULT_SERVER`) when no
+profile is active, as the router serves (docs/ARCHITECTURE.md, "Serving profile and the model router"). For
+each it reads the engine's repository index (gRPC, :class:`~src.clients.engine_control.EngineControl`) for
+the model states and the Prometheus metrics for the cards it names, and
 writes ``serving_reports`` (one row per server, model and version; a model gone from the index is
 deleted) and refreshes ``gpu_devices.seen_at`` for each card the metrics carry in a ``gpu_uuid``
 label. Rows of a server the deployment no longer has (the default server once a profile is active,
 or a server dropped from the profile) are deleted. A server that does not answer has all its rows marked ``unavailable``: the router sends
 nothing to a server whose report lacks the model, so an unreachable one fails closed.
 
-Triton's ports are those of its image (HTTP 8000); the profile names the gRPC and metrics
-addresses, so the HTTP address is the gRPC host on port 8000. Reads use ``httpx`` and the
+The profile names the gRPC and metrics addresses. The metrics read uses ``httpx`` and the
 metrics text is parsed with ``prometheus_client.parser``
 (https://prometheus.github.io/client_python/parser/).
 """
@@ -24,8 +24,10 @@ import httpx
 from prometheus_client.parser import text_string_to_metric_families
 from sqlalchemy import text
 
-from src.clients.triton_router import DEFAULT_SERVER
-from src.config import get_settings
+from src.clients.engine_control import EngineControl, EngineControlError
+from src.clients.model_router import DEFAULT_SERVER
+from src.config.env import env_int
+from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
@@ -33,8 +35,6 @@ from src.services.config_store.research_kinds import active_serving_profile
 
 logger = get_logger(__name__)
 
-HTTP_PORT = 8000
-METRICS_PORT = 8002
 TIMEOUT_S = 5.0
 _STATES = {'READY': 'ready', 'LOADING': 'loading', 'UNLOADING': 'unloading'}
 
@@ -69,14 +69,22 @@ def gpu_uuids(metrics_text: str) -> set[str]:
     }
 
 
+def _metrics_port() -> int:
+    return env_int('OP_FRAME_ENGINE_METRICS_PORT', 8002, minimum=1, maximum=65535)
+
+
 def servers_of(
     active: tuple[Any, int] | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The servers to read and the instances per model: the active profile's, or the default server."""
     if active is None:
-        url = get_settings().triton_url
+        url = frame_engine_url()
         return [
-            {'name': DEFAULT_SERVER, 'grpc_url': url, 'metrics_url': f'{_host(url)}:{METRICS_PORT}'}
+            {
+                'name': DEFAULT_SERVER,
+                'grpc_url': url,
+                'metrics_url': f'{_host(url)}:{_metrics_port()}',
+            }
         ], {}
     body = active[0].body
     return list(body['servers']), dict(body.get('instances', {}))
@@ -85,11 +93,7 @@ def servers_of(
 async def _read_server(
     client: httpx.AsyncClient, server: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    response = await client.post(
-        f'http://{_host(server["grpc_url"])}:{HTTP_PORT}/v2/repository/index'
-    )
-    response.raise_for_status()
-    index: list[dict[str, Any]] = response.json()
+    index: list[dict[str, Any]] = list(await EngineControl(server['grpc_url']).index())
     metrics = await client.get(f'http://{server["metrics_url"]}/metrics')
     metrics.raise_for_status()
     return index, gpu_uuids(metrics.text)
@@ -108,7 +112,7 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
             name = server['name']
             try:
                 index, uuids = await _read_server(http, server)
-            except (httpx.HTTPError, ValueError) as exc:
+            except (httpx.HTTPError, ValueError, EngineControlError) as exc:
                 unreachable += 1
                 logger.warning('serving_inventory_unreachable', server=name, error=str(exc))
                 async with async_session_factory()() as session, deployment_tx(session, 'serving'):

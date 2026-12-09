@@ -4,8 +4,8 @@ Client modules for external services.
 Provides the unified interface for Triton Inference Server.
 
 Triton Clients:
-- TritonClient: Unified client for all inference pipelines
-- TritonClientManager: Connection pool manager (from triton_client_manager)
+- ModelClient: Unified client for all inference pipelines
+- ModelClientManager: Connection pool manager (from model_client_manager)
 
 The names below load on first access (PEP 562), so a light submodule such as
 ``src.clients.task_queue`` can be imported without pulling in the Triton
@@ -19,12 +19,12 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from src.clients.triton_client import TritonClient
-    from src.clients.triton_client_manager import TritonClientManager
+    from src.clients.model_client import ModelClient
+    from src.clients.model_client_manager import ModelClientManager
 
 _LAZY = {
-    'TritonClient': 'src.clients.triton_client',
-    'TritonClientManager': 'src.clients.triton_client_manager',
+    'ModelClient': 'src.clients.model_client',
+    'ModelClientManager': 'src.clients.model_client_manager',
 }
 
 
@@ -38,6 +38,6 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     # Unified Triton client (NEW)
-    'TritonClient',
-    'TritonClientManager',
+    'ModelClient',
+    'ModelClientManager',
 ]

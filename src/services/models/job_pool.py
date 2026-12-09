@@ -16,21 +16,21 @@ from src.services.serving_router import open_routed_pool
 
 
 if TYPE_CHECKING:
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
     from src.tasks.runtime.context import JobContext
 
 TRITON_CLIENT: Final = 'triton'
 
 
-async def open_triton_pool() -> AsyncTritonPool:
+async def open_triton_pool() -> AsyncModelPool:
     """The pool for this delivery's event loop (a gRPC channel belongs to the loop that opened it); the job
     runtime closes it with the job. Two channels: it only asks readiness and sends loads."""
     return await open_routed_pool(pool_size=2, max_concurrent=8)
 
 
-async def triton_pool_for_job(ctx: JobContext) -> AsyncTritonPool:
+async def triton_pool_for_job(ctx: JobContext) -> AsyncModelPool:
     """The job's Triton pool. The models of the embedding family ``OP_CORE_ENCODER`` does not name load on
     demand on every install (``model_residency.inactive_encoder_models``), and a library may use that
     family, so a job that calls the engine always has the pool a load needs (two channels, closed with the job)."""
-    pool: AsyncTritonPool = await ctx.client(TRITON_CLIENT)
+    pool: AsyncModelPool = await ctx.client(TRITON_CLIENT)
     return pool

@@ -23,9 +23,10 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.app.startup_gate import startup_probes
-from src.clients.triton_client_manager import get_async_triton_client, get_client_pool_stats
+from src.clients.model_client_manager import get_async_model_client, get_client_pool_stats
 from src.config import get_settings
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
+from src.config.frame_engine import frame_engine_url
 from src.core import disk_space
 from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
@@ -34,6 +35,7 @@ from src.services import core_library
 from src.services.core_encoder import install_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
 from src.services.library.video import transcript_link
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import (
     crop_input_problem,
     encoder_input_problem,
@@ -43,7 +45,6 @@ from src.services.models.model_readiness import (
     required_model_names,
     unloaded_ok_model_names,
 )
-from src.services.models.triton_control import TritonControlService
 from src.tasks.runtime.gpu_app import visible_devices
 from src.utils.maintenance_state import read_state
 from src.utils.upstream_errors import UpstreamError
@@ -89,7 +90,7 @@ async def _probe_dependency(name: str) -> tuple[bool, str]:
     """
 
     async def check() -> str:
-        probe = startup_probes(get_settings())[name]
+        probe = startup_probes()[name]
         await asyncio.wait_for(asyncio.to_thread(probe), timeout=_READY_PROBE_TIMEOUT_S)
         return 'ok'
 
@@ -133,7 +134,7 @@ async def _probe_triton() -> tuple[bool, str]:
 
     async def check() -> str:
         client = await asyncio.wait_for(
-            get_async_triton_client(get_settings().triton_url),
+            get_async_model_client(frame_engine_url()),
             timeout=_READY_PROBE_TIMEOUT_S,
         )
         if not await asyncio.wait_for(client.is_server_live(), timeout=_READY_PROBE_TIMEOUT_S):
@@ -155,7 +156,7 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     unloaded_ok = unloaded_ok_model_names(required)
     try:
         index = await asyncio.wait_for(
-            TritonControlService().get_repository_index(),
+            ModelControlService().get_repository_index(),
             timeout=_READY_PROBE_TIMEOUT_S,
         )
     except TimeoutError:
@@ -177,7 +178,7 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
         # The engine's built size is what the API letterboxes crops to: a mismatch would send
         # the server shapes it rejects, or vectors of a size the space was not built at.
         problem = crop_input_problem(
-            await TritonControlService().get_model_config(settings.PE_CROP_MODEL),
+            await ModelControlService().get_model_config(settings.PE_CROP_MODEL),
             settings.PE_CROP_MODEL,
             settings.PE_CROP_SIZE,
         )
@@ -187,7 +188,7 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     core = install_encoder()
     if core.key == 'mobileclip' and core.frame.model in required:
         problem = encoder_input_problem(
-            await TritonControlService().get_model_config(core.frame.model), core.frame.model
+            await ModelControlService().get_model_config(core.frame.model), core.frame.model
         )
         if problem:
             bad = [{'name': core.frame.model, 'state': 'MISCONFIGURED', 'reason': problem}]
@@ -209,7 +210,7 @@ async def _ocr_input_problem(required: list[str]) -> tuple[str, str] | None:
     settings = get_settings().models
     for name in dict.fromkeys((settings.OCR_DET_MODEL, settings.OCR_REC_MODEL)):
         if name in required:
-            problem = ocr_input_problem(await TritonControlService().get_model_config(name), name)
+            problem = ocr_input_problem(await ModelControlService().get_model_config(name), name)
             if problem:
                 return name, problem
     return None
@@ -282,7 +283,7 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     services: dict[str, Any] = {
         'database': {'ok': database_ok, 'detail': database_detail},
         'queue': {'ok': queue_ok, 'detail': queue_detail},
-        'triton': {'ok': triton_ok, 'detail': triton_detail, 'url': settings.triton_url},
+        'triton': {'ok': triton_ok, 'detail': triton_detail, 'url': frame_engine_url()},
     }
     all_ok = database_ok and queue_ok and triton_ok
     if database_ok:
@@ -364,7 +365,7 @@ def root() -> dict[str, Any]:
             'ocr_recognition': settings.models.OCR_REC_MODEL,
         },
         'backend': {
-            'triton_url': f'grpc://{settings.triton_url}',
+            'triton_url': f'grpc://{frame_engine_url()}',
             'gpu_available': len(visible_devices()) > 0,
         },
     }

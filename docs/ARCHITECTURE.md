@@ -143,7 +143,7 @@ in front of PostgreSQL.
   (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (frames and object crops) and `pe_text_encoder`
   (GPU). Each model is a `model.safetensors` and a `model.json` under `models/<name>/<version>/`. The API reads a detector's output format from the model's
   metadata, so YOLO11 and YOLO26 are interchangeable at `/detect`.
-- **One shared gRPC client pool** (`src/clients/triton_pool_core.py`) per process.
+- **One shared gRPC client pool** (`src/clients/model_pool.py`) per process.
   Opening a connection per request defeats the engine's batching, so route
   code takes the shared client, never builds its own.
 - **Preprocessing** (letterbox, normalization) runs in the API on CPU before
@@ -597,9 +597,9 @@ settings and the interactive and bulk priorities. With no profile active the rou
 named `default`, when no profile is active) which models are ready and writes
 `serving_reports`, dropping the rows of servers the deployment no longer has; only `ready` rows count, so a server the inventory could not
 reach gets no call. `src/services/serving_router.py` builds the per-process
-`TritonRouter` from the profile and those reports; every model-server caller (the async pool, the
+`ModelRouter` from the profile and those reports; every model-server caller (the async pool, the
 sync inference, analyze, OCR, embed and visual-search paths, the detection worker) asks the
-router for a server that holds every model it needs (`src/services/sync_triton.py` for the
+router for a server that holds every model it needs (`src/services/sync_model.py` for the
 synchronous callers). A change of the active profile is picked up on the next config poll:
 the old router refuses calls, a new one is built, the pool opens channels to the new servers
 and closes the dropped ones, and a rebuild that fails leaves the old router refusing until

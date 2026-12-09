@@ -218,7 +218,7 @@ async def test_ready_stays_green_while_an_on_demand_model_is_unloaded(
 ) -> None:
     """An idle unload must not turn /ready red: only the preloaded models have to be READY."""
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b,pe_image_encoder')
@@ -235,8 +235,8 @@ async def test_ready_stays_green_while_an_on_demand_model_is_unloaded(
         asked.append(name)
         return _config(['3', '224', '224'])
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     ok, detail, bad = await health._probe_required_models()
     assert (ok, bad) == (True, [])
     assert 'pe_crop_encoder' in detail
@@ -249,7 +249,7 @@ async def test_ready_is_red_when_an_on_demand_model_is_not_in_the_repository(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b')
@@ -257,7 +257,7 @@ async def test_ready_is_red_when_an_on_demand_model_is_not_in_the_repository(
     async def index(_self: object) -> list[dict[str, str]]:
         return [_entry(n, 'READY') for n in mr.required_model_names() if n != 'c']
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
     ok, _detail, bad = await health._probe_required_models()
     assert ok is False
     assert [(b['name'], b['state']) for b in bad] == [('c', 'MISSING')]
@@ -335,7 +335,7 @@ async def test_readiness_refuses_a_crop_engine_of_the_wrong_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_crop_encoder')
 
@@ -345,8 +345,8 @@ async def test_readiness_refuses_a_crop_engine_of_the_wrong_size(
     async def config(_self: object, _name: str) -> dict[str, object]:
         return _config(['3', '336', '336'])
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     ok, detail, bad = await health._probe_required_models()
     assert ok is False
     assert 'PE_CROP_SIZE' in detail
@@ -358,7 +358,7 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_crop_encoder')
 
@@ -368,8 +368,8 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
     async def config(_self: object, _name: str) -> dict[str, object]:
         return _config(['3', '224', '224'])
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     assert (await health._probe_required_models())[0] is True
 
 
@@ -381,7 +381,7 @@ async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
     """An install serving MobileCLIP is not ready while either of its engines is not READY, even
     when every other required model is (the install start waits on this answer)."""
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip', raising=False)
@@ -394,7 +394,7 @@ async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
                 _entry(n, state if n == loading else 'READY') for n in mr.required_model_names()
             ]
 
-        monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+        monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
         ok, detail, bad = await health._probe_required_models()
         assert ok is False
         assert [b['name'] for b in bad] == [loading]
@@ -455,7 +455,7 @@ async def test_readiness_refuses_an_ocr_model_with_a_float_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'paddleocr_rec_trt_uint8')
 
@@ -467,8 +467,8 @@ async def test_readiness_refuses_an_ocr_model_with_a_float_input(
             _config(['3', '224', '224']) if name == 'pe_crop_encoder' else _ocr_config('TYPE_FP32')
         )
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     ok, detail, bad = await health._probe_required_models()
     assert ok is False
     assert 'paddleocr_rec_trt_uint8' in detail
@@ -551,7 +551,7 @@ async def test_ready_stays_green_while_the_inactive_family_is_unloaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.routers import health
-    from src.services.models import triton_control
+    from src.services.models import model_control
 
     required = mr.required_model_names()
     asked: list[str] = []
@@ -566,8 +566,8 @@ async def test_ready_stays_green_while_the_inactive_family_is_unloaded(
         asked.append(name)
         return _config(['3', '224', '224'])
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     ok, detail, bad = await health._probe_required_models()
     assert (ok, bad) == (True, [])
     assert MOBILECLIP[0] in detail

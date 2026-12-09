@@ -14,7 +14,7 @@ a tiled plan (coarse square and tiles) and holds the two answers to each other.
 
 Run (needs the engine, its model server with the uint8 builds, and the served FP32 models):
 
-    OP_TEST_TRITON_GRPC=127.0.0.1:4731 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:4744 \\
+    OP_TEST_MODEL_GRPC=127.0.0.1:4731 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:4744 \\
     OP_TEST_PY_FRAME_ENGINE_GRPC=127.0.0.1:4745 \\
     OP_TEST_FACE_DETECTOR=<uint8 SCRFD> OP_TEST_FACE_RECOGNISER=<uint8 ArcFace> \\
     OP_TEST_FACE_IMAGES=<dir of public JPEGs with faces> \\
@@ -58,7 +58,7 @@ def clients() -> tuple[Any, Any]:
     import tritonclient.grpc as grpcclient
 
     return (
-        grpcclient.InferenceServerClient(_env('OP_TEST_TRITON_GRPC')),
+        grpcclient.InferenceServerClient(_env('OP_TEST_MODEL_GRPC')),
         grpcclient.InferenceServerClient(_env('OP_TEST_FRAME_ENGINE_GRPC')),
     )
 

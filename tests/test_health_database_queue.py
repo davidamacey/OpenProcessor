@@ -49,7 +49,7 @@ def _probes(monkeypatch: pytest.MonkeyPatch, **probes: Callable[[], None]) -> No
     from src.routers import health
 
     table = {'database': _ok, 'queue': _ok, **probes}
-    monkeypatch.setattr(health, 'startup_probes', lambda _settings: table)
+    monkeypatch.setattr(health, 'startup_probes', lambda: table)
 
 
 def test_both_up_is_ready(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

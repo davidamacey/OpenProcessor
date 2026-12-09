@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
     from src.domain.library_rules_schema import RuleFieldSpecRow
@@ -109,7 +109,7 @@ class TextTowerError(RuntimeError):
 class TextTower:
     """What the job needs to encode text: the Triton pool, the encoder over it and a thread to run it on."""
 
-    pool: AsyncTritonPool
+    pool: AsyncModelPool
     pe_encoder: Any
     executor: ThreadPoolExecutor
 

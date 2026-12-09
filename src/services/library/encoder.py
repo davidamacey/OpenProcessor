@@ -36,8 +36,8 @@ from src.services.embedding_spaces import engine_state, switch
 from src.services.embedding_spaces.engine_state import RETRY_AFTER_S
 from src.services.embedding_spaces.switch import Snapshot, run_is_complete, run_is_live
 from src.services.library import settings
+from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import installed_models
-from src.services.models.triton_control import TritonControlService
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -179,7 +179,7 @@ async def built_encoders() -> list[str] | None:
     """The encoders whose Triton models this install has built (listed serving or loadable in the
     repository index); ``None`` when Triton cannot be asked, never an empty list for an outage."""
     try:
-        index = await TritonControlService().get_repository_index()
+        index = await ModelControlService().get_repository_index()
     except UpstreamError:
         return None
     return list(core_encoder.built_encoders(installed_models(index)))
@@ -195,7 +195,7 @@ async def _require_built(encoder: core_encoder.CoreEncoder) -> None:
     """Refuse an encoder whose models this install has not built (409 ``encoder_not_built``), or
     when Triton cannot be asked (503 ``embedding_model_unavailable``: fail closed)."""
     try:
-        index = await TritonControlService().get_repository_index()
+        index = await ModelControlService().get_repository_index()
     except UpstreamError as exc:
         msg = f'Triton did not answer ({exc.reason}), so the models of {encoder.key} cannot be checked'
         raise EmbeddingSpaceError(

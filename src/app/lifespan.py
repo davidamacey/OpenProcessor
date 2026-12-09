@@ -13,10 +13,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.app import startup_gate
 from src.app.resources import AppResources
-from src.clients.triton_pool_core import AsyncTritonPool
-from src.config import Settings, get_settings
+from src.clients.model_pool import AsyncModelPool
 from src.config.api_pools import executor_threads, triton_channels, triton_inflight
 from src.config.direct_upload import check_direct_upload_config
+from src.config.frame_engine import frame_engine_url
 from src.core.dependencies import TritonClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
@@ -82,7 +82,7 @@ async def _check_store_versioning() -> None:
     logger.info('store_bucket_unversioned')
 
 
-async def _start_pools(settings: Settings) -> None:
+async def _start_pools() -> None:
     """The shared CPU executor and the high-throughput async Triton pool."""
     # Sizes are this process's share of the deployment totals (src/config/api_pools.py).
     threads = executor_threads()
@@ -100,12 +100,12 @@ async def _start_pools(settings: Settings) -> None:
     # follows the active serving profile; with none it is the single configured server.
     from src.services.serving_router import build_router
 
-    AppResources.async_triton_pool = AsyncTritonPool(
-        url=settings.triton_url,
+    AppResources.async_triton_pool = AsyncModelPool(
+        url=frame_engine_url(),
         pool_size=channels,
         max_concurrent=inflight,
         verbose=False,
-        router=await build_router(settings.triton_url),
+        router=await build_router(frame_engine_url()),
     )
     await AppResources.async_triton_pool.initialize()
     logger.info('triton_pool_initialized', channels=channels, max_concurrent=inflight)
@@ -330,18 +330,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     - Refuse to start unless the database, queue and Triton answer and the
       database is at this image's schema head
     - Create shared ThreadPoolExecutor for CPU-bound tasks
-    - Create AsyncTritonPool for high-throughput inference
+    - Create AsyncModelPool for high-throughput inference
     - Shared Triton gRPC client auto-created on first use
     - Reconcile orphaned job state left behind by a killed process
 
     Shutdown:
-    - Close AsyncTritonPool
+    - Close AsyncModelPool
     - Shutdown shared ThreadPoolExecutor
     - Close all Triton gRPC connections
     - Dispose the database pools
     """
-    settings = get_settings()
-
     # =========================================================================
     # STARTUP
     # =========================================================================
@@ -353,8 +351,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         _preflight()
         await _check_store_versioning()
         check_direct_upload_config()
-        await startup_gate.require_control_plane(settings)
-        await _start_pools(settings)
+        await startup_gate.require_control_plane()
+        await _start_pools()
         await _check_core_library()
         await _start_background_tasks()
         await _start_event_listener()
@@ -365,7 +363,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     logger.info(
         'service_ready',
-        triton_url=settings.triton_url,
+        engine_url=frame_engine_url(),
     )
 
     yield

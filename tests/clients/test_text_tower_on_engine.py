@@ -1,4 +1,4 @@
-"""A text tower of a native family is called on the frame engine's tensor front, any other on Triton.
+"""A text tower is called on the frame engine's tensor front.
 
 The engine is a real gRPC server (``tests/clients/_engine_server.py``) that holds every request to the
 tensor rules of ``contracts/json/frame_engine_v1.json`` (``tensor_models``, ``tensor_request_rules``).
@@ -14,10 +14,9 @@ import tritonclient.grpc as grpcclient
 from clients._engine_server import CLIP_TEXT, PE_TEXT, Running
 from tritonclient.utils import InferenceServerException
 
-from src.clients import model_server
+from src.clients.model_client_manager import ModelClientManager
 from src.clients.pe_text_backends import PE_TEXT_INPUT, PE_TEXT_OUTPUT, TritonTextBackend
-from src.clients.triton_client_manager import TritonClientManager
-from src.services import sync_triton
+from src.services import sync_model
 
 
 if TYPE_CHECKING:
@@ -26,19 +25,19 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def sync_clients() -> Iterator[None]:
-    sync_triton._triton_client.cache_clear()
+    sync_model._model_client.cache_clear()
     yield
-    TritonClientManager.close_sync_clients()
-    sync_triton._triton_client.cache_clear()
+    ModelClientManager.close_sync_clients()
+    sync_model._model_client.cache_clear()
 
 
-def test_a_native_text_tower_is_called_on_the_engine_and_the_request_meets_the_contract(
+def test_a_text_tower_is_called_on_the_engine_and_the_request_meets_the_contract(
     engine: Running, sync_clients: None
 ) -> None:
     engine.engine.states[CLIP_TEXT] = 'READY'
-    assert sync_triton.routed_url(CLIP_TEXT) == engine.url
+    assert sync_model.engine_client().triton_url == engine.url
     tokens = np.arange(77, dtype=np.int64).reshape(1, 77)
-    vector = sync_triton.routed_triton_client(CLIP_TEXT).encode_text(tokens)
+    vector = sync_model.engine_client().encode_text(tokens)
     assert vector.shape == (512,)
     (request,) = engine.engine.infers  # the engine's own tensor rules accepted it
     assert request.model_name == CLIP_TEXT
@@ -49,21 +48,9 @@ def test_a_native_text_tower_is_called_on_the_engine_and_the_request_meets_the_c
     )
 
 
-def test_a_text_tower_of_a_family_that_is_not_native_still_routes_to_triton(
-    engine: Running, sync_clients: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class Router:
-        def choose(self, *_models: str) -> Any:
-            return type('Route', (), {'url': 'triton-server:8001'})()
-
-    monkeypatch.setattr(sync_triton, '_process_router', lambda: Router())
-    assert sync_triton.routed_url(PE_TEXT) == 'triton-server:8001'
-
-
 def test_the_pe_text_backend_on_the_engine_meets_the_contract_and_a_wrong_dtype_is_refused(
-    engine: Running, sync_clients: None, monkeypatch: pytest.MonkeyPatch
+    engine: Running, sync_clients: None
 ) -> None:
-    monkeypatch.setenv(model_server.NATIVE_FAMILIES_ENV, 'pe')
     engine.engine.states[PE_TEXT] = 'READY'
     from src.clients.pe_encoder import PEEncoder
 
@@ -82,7 +69,7 @@ def test_the_pe_text_backend_on_the_engine_meets_the_contract_and_a_wrong_dtype_
         )  # the contract's datatype rule is live
 
 
-def test_the_embedding_service_client_is_the_engines_for_a_native_text_tower(
+def test_the_embedding_service_client_is_the_engines(
     engine: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import asyncio
@@ -95,7 +82,7 @@ def test_the_embedding_service_client_is_the_engines_for_a_native_text_tower(
         urls.append(url)
         return object()
 
-    monkeypatch.setattr(TritonClientManager, 'get_async_client', get_async_client)
+    monkeypatch.setattr(ModelClientManager, 'get_async_client', get_async_client)
     monkeypatch.setenv('CLIP_TEXT_MODEL', CLIP_TEXT)
     asyncio.run(EmbeddingService()._get_client())
     assert urls == [engine.url]

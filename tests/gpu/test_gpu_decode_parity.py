@@ -9,7 +9,7 @@ whole-frame PE embedding, and the detections.
 Run (GPU tier; needs a frame engine and its Triton with ``pe_image_encoder`` and the detector,
 see docker/test/README.md "GPU tier"):
 
-    OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=<engine host:port> \\
+    OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=<engine host:port> \\
         .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 
 An unreachable Triton or engine FAILS these tests; they are never skipped. The tolerances below
@@ -62,7 +62,7 @@ def _with_orientation(data: bytes, orientation: int) -> bytes:
 
 @pytest.fixture(scope='module')
 def url() -> str:
-    return os.environ.get('OP_TEST_TRITON_GRPC', '127.0.0.1:4601')
+    return os.environ.get('OP_TEST_MODEL_GRPC', '127.0.0.1:<engine port>')
 
 
 @pytest.fixture(scope='module')
@@ -73,8 +73,10 @@ def client(url: str) -> Any:
     try:
         ready = c.is_server_ready()
     except Exception as exc:
-        pytest.fail(f'GPU tier needs a Triton gRPC endpoint at {url} (OP_TEST_TRITON_GRPC): {exc}')
-    assert ready, f'Triton at {url} is not ready'
+        pytest.fail(
+            f'GPU tier needs a model gRPC endpoint (the engine tensor front) at {url} (OP_TEST_MODEL_GRPC): {exc}'
+        )
+    assert ready, f'the model endpoint at {url} is not ready'
     for model in (PE_MODEL, DETECTOR):
         if not c.is_model_ready(model):
             c.load_model(model)  # explicit model control

@@ -19,7 +19,6 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
-from src.config.env import env_str
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._models_class_mapping import (
@@ -44,15 +43,14 @@ from src.services.models.model_unload_guard import (
     is_region_protected_model,
     models_run_by_other_projects,
 )
-from src.services.models.server_status import probe_servers
+from src.services.models.server_status import probe_engine
+from src.services.training.model_promote import UnloadResult, unload_promoted_model
 from src.services.training.promote_errors import ModelNotPromotedError, PromoteError
 from src.services.training.promoted_models import (
     _core_models,
     discover_promoted_models,
     project_owns_model,
 )
-from src.services.training.triton_promote import UnloadResult, unload_triton_model
-from src.services.training.triton_repo import resolve_triton_http_url
 
 
 async def _models_other_projects_run() -> frozenset[str]:
@@ -108,10 +106,7 @@ async def models_status(
     ``project``, ``shared`` and ``class_mapping`` (§5.5: its classes
     matched by name onto this project's registry).
     """
-    probes = await probe_servers(
-        resolve_triton_http_url(),
-        env_str('TRITON_METRICS_URL', 'http://triton-server:8002/metrics'),
-    )
+    probe = await probe_engine()
 
     used_elsewhere = await _models_other_projects_run()
 
@@ -125,8 +120,6 @@ async def models_status(
         promoted_at: str | None = None,
         optional: bool = False,
     ) -> dict[str, Any]:
-        # each model's row comes from the server that holds it (the frame engine for a native family)
-        probe = probes.for_model(name)
         in_index = name in probe.states
         state = probe.states.get(name, {})
         ready = state.get('state') == 'READY'
@@ -254,7 +247,7 @@ async def models_status(
 # Unload / remove a promoted model
 # =============================================================================
 #
-# Mirrors src/services/training/triton_promote.py's promote() path (same
+# Mirrors src/services/training/model_promote.py's promote() path (same
 # Triton /v2/repository/models/<name>/{load,unload} control endpoint, same
 # on-disk model repo) but in reverse, with guardrails a promote doesn't
 # need: unloading the wrong model breaks live serving instantly, where a
@@ -339,7 +332,7 @@ async def unload_model(
             )
 
     try:
-        result: UnloadResult = await unload_triton_model(model_name)
+        result: UnloadResult = await unload_promoted_model(model_name)
     except ModelNotPromotedError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PromoteError as exc:

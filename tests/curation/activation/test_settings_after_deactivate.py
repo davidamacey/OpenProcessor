@@ -15,12 +15,12 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 def test_settings_reactivate_after_off(app_client, monkeypatch, axis):
     from src.config import DetectionProfile
     from src.services.detection import profile_registry
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     async def _repo():
         return [{'name': 'wheel_detector', 'state': 'READY', 'version': '1'}]
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', lambda _s: _repo())
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
     profile_registry._reset_registry_for_tests()
     profile_registry.register_profile(
         DetectionProfile(name='wheel', detector_model='wheel_detector', text_reader='none'),

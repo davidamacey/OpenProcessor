@@ -27,7 +27,7 @@ class _Triton:
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', tmp_path / 'models')
     monkeypatch.setattr(models_lifecycle, 'PYTORCH_MODELS_DIR', tmp_path / 'pytorch_models')
-    monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
 
     async def _no_other_projects() -> dict[str, frozenset[str]]:
         return {}

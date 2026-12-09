@@ -16,11 +16,7 @@ import grpc
 import pytest
 from tritonclient.grpc import service_pb2, service_pb2_grpc
 
-from src.clients.triton_pool_core import (
-    GRPC_CHANNEL_OPTIONS,
-    RECONNECT_MAX_BACKOFF_MS,
-    AsyncTritonPool,
-)
+from src.clients.model_pool import GRPC_CHANNEL_OPTIONS, RECONNECT_MAX_BACKOFF_MS, AsyncModelPool
 
 
 class _Live(service_pb2_grpc.GRPCInferenceServiceServicer):
@@ -60,7 +56,7 @@ def test_reconnect_backoff_options_are_bounded() -> None:
 async def test_pool_reaches_restarted_server_within_bound() -> None:
     async def scenario() -> float:
         server, port = await _serve(0)
-        pool = AsyncTritonPool(f'127.0.0.1:{port}', pool_size=1)
+        pool = AsyncModelPool(f'127.0.0.1:{port}', pool_size=1)
         await pool.initialize()
         try:
             assert await pool.health_check()

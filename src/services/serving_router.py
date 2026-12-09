@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from src.clients.triton_pool_core import AsyncTritonPool
-from src.clients.triton_router import TritonRouter
-from src.config import get_settings
+from src.clients.model_pool import AsyncModelPool
+from src.clients.model_router import ModelRouter
+from src.config.frame_engine import frame_engine_url
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
 
@@ -42,29 +42,29 @@ async def ready_models() -> dict[str, set[str]]:
     return ready
 
 
-async def _router_for(default_url: str, active: tuple[Any, int] | None) -> TritonRouter:
+async def _router_for(default_url: str, active: tuple[Any, int] | None) -> ModelRouter:
     if active is None:
-        return TritonRouter.single(default_url)
+        return ModelRouter.single(default_url)
     doc, revision = active
-    router = TritonRouter(
+    router = ModelRouter(
         {s['name']: s['grpc_url'] for s in doc.body['servers']}, profile_revision=revision
     )
     await refresh_ready(router)
     return router
 
 
-async def build_router(default_url: str) -> TritonRouter:
+async def build_router(default_url: str) -> ModelRouter:
     """The router for the active profile, or the single default server when none is active."""
     return await _router_for(default_url, await active_serving_profile())
 
 
 async def open_routed_pool(
     *, pool_size: int, max_concurrent: int, verbose: bool = False, url: str | None = None
-) -> AsyncTritonPool:
+) -> AsyncModelPool:
     """An initialized pool whose router follows the active serving profile; ``url`` is the
-    default server when no profile is active (the deployment's ``TRITON_URL`` unless given)."""
-    url = url or get_settings().triton_url
-    pool = AsyncTritonPool(
+    default server when no profile is active (the deployment's ``OP_FRAME_ENGINE_URL`` unless given)."""
+    url = url or frame_engine_url()
+    pool = AsyncModelPool(
         url=url,
         pool_size=pool_size,
         max_concurrent=max_concurrent,
@@ -75,13 +75,13 @@ async def open_routed_pool(
     return pool
 
 
-async def refresh_ready(router: TritonRouter) -> None:
+async def refresh_ready(router: ModelRouter) -> None:
     """Re-read the ready rows; the single default server follows no reports and is left alone."""
     if router.follows_reports:
         router.update_ready(await ready_models())
 
 
-async def sync_router(pool: AsyncTritonPool) -> None:
+async def sync_router(pool: AsyncModelPool) -> None:
     """Bring the pool's router up to date: rebuild it when the active profile revision moved
     (refusing calls until the new one is in place), else re-read the ready rows."""
     active = await active_serving_profile()
@@ -93,7 +93,7 @@ async def sync_router(pool: AsyncTritonPool) -> None:
     await pool.adopt_router(await _router_for(pool.url, active))
 
 
-def refresh_tick(pool: AsyncTritonPool) -> Callable[[], Awaitable[None]]:
+def refresh_tick(pool: AsyncModelPool) -> Callable[[], Awaitable[None]]:
     """The periodic router sync to ride an existing poll loop."""
 
     async def tick() -> None:

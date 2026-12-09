@@ -1,4 +1,4 @@
-"""The live harness can run the real Triton and frame engine, and the pieces a real engine needs are in files, not in a
+"""The live harness can run the real frame engine, and the pieces a real engine needs are in files, not in a
 private overlay (gate op-gate34, harness findings). Offline: the compose files are read, nothing starts."""
 
 from __future__ import annotations
@@ -25,10 +25,10 @@ def _env(service: dict[str, Any]) -> dict[str, Any]:
     return env
 
 
-def test_the_fake_triton_stack_names_the_seeded_classifier_and_every_carrier_is_cleared_by_the_real_engine() -> (
+def test_the_stub_stack_names_the_seeded_classifier_and_every_carrier_is_cleared_by_the_real_engine() -> (
     None
 ):
-    """``seeded_classifier`` exists only in the fake Triton: a real Triton answers every ingest 503 ``engine_unavailable``."""
+    """``seeded_classifier`` exists only in the stub engine's repository: the real engine answers every ingest 503 ``engine_unavailable``."""
     carriers = {n for n, s in _services('compose.yml').items() if SECONDARY in _env(s)}
     assert {'api', 'jobs-worker', 'detection-worker'} <= carriers
     assert {_env(s)[SECONDARY] for n, s in _services('compose.yml').items() if n in carriers} == {
@@ -51,24 +51,19 @@ def test_no_other_overlay_sets_the_seeded_classifier() -> None:
             assert value in (None, ''), f'{path.name} {name}'
 
 
-def test_the_real_engine_overlay_runs_the_products_triton_and_the_gpu_pipeline_on_one_gpu() -> None:
-    services = _services('compose.real-engine.yml')
-    triton, engine = services['fake-triton'], services['frame-engine']
-    assert triton['image'].startswith('op-local/openprocessor-triton:')
-    assert '--model-control-mode=explicit' in triton['command']
-    assert triton['volumes'] == ['${OP_TEST_TRITON_MODELS:?set OP_TEST_TRITON_MODELS}:/models:ro']
+def test_the_real_engine_overlay_runs_the_gpu_pipeline_on_one_gpu() -> None:
+    engine = _services('compose.real-engine.yml')['frame-engine']
     assert engine['command'] == ['--pipeline', 'gpu']
-    for service in (triton, engine):
-        (device,) = service['deploy']['resources']['reservations']['devices']
-        assert device['driver'] == 'nvidia'
-        assert device['device_ids'] == ['${OP_TEST_GPU_ID:-0}']
-    assert engine['depends_on']['fake-triton']['condition'] == 'service_healthy'
+    assert engine['volumes'] == ['${OP_TEST_MODELS:?set OP_TEST_MODELS}:/models:ro']
+    (device,) = engine['deploy']['resources']['reservations']['devices']
+    assert device['driver'] == 'nvidia'
+    assert device['device_ids'] == ['${OP_TEST_GPU_ID:-0}']
 
 
 def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call() -> None:
-    preload = _env(_services('compose.real-engine.yml')['fake-triton'])['OP_MODEL_PRELOAD'].split(
-        ','
-    )
+    preload = _env(_services('compose.real-engine.yml')['frame-engine'])[
+        'OP_FRAME_ENGINE_PRELOAD'
+    ].split(',')
     assert {
         'yolov11_small_trt_end2end',
         'scrfd_10g_bnkps',

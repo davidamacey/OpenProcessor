@@ -31,7 +31,6 @@ RETIRED_ENV: dict[str, str] = {
     ),
     'OP_DB_BACKUP_DIR': 'OP_BACKUP_DIR',
     'OP_DB_BACKUP_KEEP': (f'{_REMOVED} retention is set per backup target on the Backup page'),
-    'OP_TRITON_URL': 'TRITON_URL',
     'OP_MAX_REFINE_MEMBERS': (
         f'{_REMOVED} the per-cluster AHC refine is gone; the assist loop splits a node itself'
     ),
@@ -114,6 +113,10 @@ RETIRED_ENV: dict[str, str] = {
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
     'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
+    **dict.fromkeys(
+        ('OP_TRITON_URL', 'TRITON_URL', 'TRITON_METRICS_URL'),
+        f'{_REMOVED} the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address',
+    ),
     'OP_TRITON_HTTP_URL': (
         f'{_REMOVED} the engine has no HTTP model server; a promoted model is loaded through its '
         'repository calls at OP_FRAME_ENGINE_URL'

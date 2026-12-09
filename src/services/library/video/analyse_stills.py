@@ -41,7 +41,7 @@ from src.utils.upstream_errors import UpstreamError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
     from src.domain.processing_plan import Branch
     from src.domain.quality_signals import QualityValues
     from src.domain.video_track_join import Box
@@ -138,7 +138,7 @@ class StillAnalyser:
         self,
         values: LibraryValues,
         *,
-        pool: AsyncTritonPool,
+        pool: AsyncModelPool,
         video_image_id: uuid.UUID,
         photo_key: int,
         face_analyser: int,
@@ -206,7 +206,7 @@ class PosterResult:
 async def poster(
     jpeg: bytes,
     *,
-    pool: AsyncTritonPool,
+    pool: AsyncModelPool,
     project_key: int,
     image_id: uuid.UUID,
     encoder: CoreEncoder,

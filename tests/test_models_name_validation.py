@@ -40,7 +40,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         models_lifecycle, 'PYTORCH_MODELS_DIR', tmp_path / 'repo' / 'pytorch_models'
     )
-    monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
 
     async def _no_other_projects() -> dict[str, frozenset[str]]:
         return {}

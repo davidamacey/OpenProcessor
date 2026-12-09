@@ -147,8 +147,8 @@ print(','.join(loaded) + '|' + ','.join(layers))
 
 
 def test_the_incumbent_comparison_imports_only_what_the_trainer_image_carries() -> None:
-    """``incumbent_compare`` asks the model resolver which server holds the incumbent; the resolver
-    and the engine's address (``src.config``) must not drag the web stack into the image."""
+    """``incumbent_compare`` reads the engine's address (``src.config``); it must not drag the web
+    stack into the image."""
     result = subprocess.run(
         [sys.executable, '-I', '-c', _COMPARE_PROBE, str(REPO_ROOT), str(TRAINER)],
         capture_output=True,
@@ -157,7 +157,3 @@ def test_the_incumbent_comparison_imports_only_what_the_trainer_image_carries() 
         timeout=120,
     )
     assert result.stdout.strip() == '|'
-
-
-def test_the_trainer_image_carries_the_model_resolver() -> None:
-    assert 'src/clients/model_server.py ./src/clients/model_server.py' in _stage('trainer')

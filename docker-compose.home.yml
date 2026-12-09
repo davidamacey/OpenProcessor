@@ -129,7 +129,6 @@ services:
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
       OP_MODEL_REPO: /models
-      TRITON_URL: frame-engine:8001
       OP_FRAME_ENGINE_URL: frame-engine:8001
       OP_FRAME_ENGINE_NATIVE_FAMILIES: ${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       # The front's internal listener (never published) and bulk_ingest_run's batches.

@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tritonclient.utils import InferenceServerException
 
-from src.clients.triton_deadline import (
+from src.clients.model_deadline import (
     TRITON_SYNC_CLIENT_TIMEOUT_S,
     ainfer_with_deadline,
     infer_with_deadline,

@@ -6,7 +6,7 @@ emit a per-class delta. The frontend renders that as a "does this beat what we
 serve today?" panel.
 
 This is **informational, not a promote gate** -- the real gate lives in
-``src/services/training/triton_promote.py``. The evaluator here is deliberately
+``src/services/training/model_promote.py``. The evaluator here is deliberately
 lightweight (greedy IoU matching at a fixed score threshold, no 101-point COCO
 interpolation), and it samples at most
 :data:`COMPARE_MAX_IMAGES` test images so a 50k holdout doesn't turn into an
@@ -17,15 +17,14 @@ list is empty, which is the default):
 
 ``OP_TRAIN_INCUMBENT_MODELS``
     Comma-separated model names to probe, in preference order. The first
-    one reported ``READY`` by the server that holds it (Triton's repository index, or the
-    engine's ``ModelReady``) is used. Unset means "no
+    one the frame engine reports ``READY`` (its ``ModelReady``) is used. Unset means "no
     incumbent configured" -- the comparison is skipped and ``compare`` stays
     ``null``, which is what a fresh deployment with nothing to compare against
     should see.
-``OP_TRITON_HTTP_URL``
-    Triton HTTP endpoint. Default ``http://triton-server:8000``.
+``OP_FRAME_ENGINE_URL``
+    The frame engine's gRPC address. Default ``frame-engine:8001``.
 ``OP_MODEL_REPO``
-    Triton model repository, if it is mounted into the trainer container. Used
+    The model repository, if it is mounted into the trainer container. Used
     only to read the incumbent's ``labels.txt`` so per-class rows carry names
     instead of bare ids. Default ``/models``; a missing dir is not an error.
 ``OP_TRAIN_COMPARE_MAX_IMAGES``
@@ -41,9 +40,9 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from src.clients.model_server import ModelServer, engine_url_for, server_for
+from src.config.frame_engine import frame_engine_url
 
 
 if TYPE_CHECKING:
@@ -58,7 +57,6 @@ def _env_models() -> tuple[str, ...]:
     return tuple(tok.strip() for tok in raw.split(',') if tok.strip())
 
 
-TRITON_HTTP_URL = os.environ.get('OP_TRITON_HTTP_URL', 'http://triton-server:8000')
 TRITON_MODEL_REPO = Path(os.environ.get('OP_MODEL_REPO', '/models'))
 COMPARE_MAX_IMAGES = int(os.environ.get('OP_TRAIN_COMPARE_MAX_IMAGES', '200'))
 COMPARE_INPUT_SIZE = int(os.environ.get('OP_TRAIN_COMPARE_INPUT_SIZE', '640'))
@@ -84,28 +82,6 @@ def _require_feedable(model: str, datatype: str | None) -> None:
         raise IncumbentInferenceError(
             f'{model} takes {datatype} images; only FP32 and UINT8 can be fed'
         )
-
-
-def incumbent_input_datatype(triton_model: str, http_url: str = TRITON_HTTP_URL) -> str:
-    """Datatype of the incumbent's ``images`` input from Triton's model metadata.
-
-    KServe v2 ``GET /v2/models/{name}`` lists each input's ``datatype``
-    (KServe v2 inference protocol, "Model Metadata", as served by Triton). The in-graph-normalised
-    engines this repo builds take ``UINT8`` pixels; an older engine takes ``FP32`` 0..1.
-    """
-    import requests
-
-    try:
-        resp = requests.get(f'{http_url}/v2/models/{triton_model}', timeout=10)
-        resp.raise_for_status()
-        inputs = {t['name']: t['datatype'] for t in resp.json()['inputs']}
-        datatype = inputs['images']
-    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
-        raise IncumbentInferenceError(
-            f'cannot read the input metadata of {triton_model}: {exc}'
-        ) from exc
-    _require_feedable(triton_model, datatype)
-    return str(datatype)
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +212,7 @@ def per_class_from_val_results(val_results: Any) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Incumbent-side: Triton probe + inference + lightweight scoring
+# Incumbent-side: engine probe + inference + lightweight scoring
 # ---------------------------------------------------------------------------
 
 
@@ -245,7 +221,7 @@ def _engine_ready(model: str) -> bool:
     import tritonclient.grpc as grpcclient
     from tritonclient.utils import InferenceServerException
 
-    url = engine_url_for(model)
+    url = frame_engine_url()
     try:
         return bool(
             grpcclient.InferenceServerClient(url=url).is_model_ready(
@@ -257,39 +233,18 @@ def _engine_ready(model: str) -> bool:
         return False
 
 
-def _triton_ready_names(http_url: str) -> set[str] | None:
-    """The models Triton lists READY; ``None`` when it cannot be asked."""
-    try:
-        import requests
-    except ImportError:  # pragma: no cover - requests is in the trainer image
-        return None
-    try:
-        resp = requests.post(f'{http_url}/v2/repository/index', timeout=5)
-        resp.raise_for_status()
-        return {entry.get('name') for entry in resp.json() if entry.get('state') == 'READY'}
-    except (requests.RequestException, ValueError) as exc:  # a failed probe means "no incumbent"
-        log.warning('compare: triton repository probe failed: %s', exc)
-        return None
+def resolve_incumbent_model_name() -> str | None:
+    """Return the first configured incumbent that the frame engine reports as READY.
 
-
-def resolve_incumbent_model_name(http_url: str = TRITON_HTTP_URL) -> str | None:
-    """Return the first configured incumbent that its server reports as READY.
-
-    A model is asked of the server that holds it: the frame engine for a native family
-    (:func:`src.clients.model_server.server_for`), Triton otherwise. ``None`` when no incumbent is
-    configured, a server cannot be asked, or none of the candidates is loaded.
+    ``None`` when no incumbent is configured, the engine cannot be asked, or none of the candidates
+    is loaded.
     """
     candidates = _env_models()
     if not candidates:
         log.info('compare: no OP_TRAIN_INCUMBENT_MODELS configured; skipping comparison')
         return None
-    on_triton = [c for c in candidates if server_for(c) is ModelServer.TRITON]
-    triton_ready = _triton_ready_names(http_url) if on_triton else set()
     for cand in candidates:
-        if server_for(cand) is ModelServer.ENGINE:
-            if _engine_ready(cand):
-                return cand
-        elif triton_ready is not None and cand in triton_ready:
+        if _engine_ready(cand):
             return cand
     log.info('compare: no incumbent model is READY (tried %s)', list(candidates))
     return None
@@ -299,9 +254,9 @@ def fetch_incumbent_class_names(
     triton_model: str,
     model_repo: Path = TRITON_MODEL_REPO,
 ) -> dict[int, str]:
-    """Read the incumbent's ``labels.txt`` from the Triton model repository.
+    """Read the incumbent's ``labels.txt`` from the model repository.
 
-    Triton's HTTP API does not serve ``labels.txt``, so this only works when the
+    The engine's API does not serve ``labels.txt``, so this only works when the
     model repo is mounted into the trainer container (``OP_MODEL_REPO``).
     Returns ``{}`` when it isn't -- per-class rows then carry numeric ids, which
     is a cosmetic degradation, not an error.
@@ -355,49 +310,9 @@ def list_test_images(data_yaml_path: Path) -> tuple[list[Path], list[Path]]:
 Detection = tuple[float, float, float, float, float, int]
 
 
-class _Incumbent(Protocol):
-    """One incumbent over one transport: the pixel type it takes and one inference."""
-
-    datatype: str
-
-    def infer(self, chw: np.ndarray) -> np.ndarray:
-        """The fused ``output0`` rows of one image, ``[rows, 6]``."""
-        ...
-
-
-class _HttpIncumbent:
-    """Triton's HTTP v2 ``infer`` with a JSON envelope, so the trainer image needs no gRPC client for it."""
-
-    def __init__(self, model: str, http_url: str) -> None:
-        self.model = model
-        self.url = f'{http_url}/v2/models/{model}/infer'
-        self.datatype = incumbent_input_datatype(model, http_url)
-
-    def infer(self, chw: np.ndarray) -> np.ndarray:
-        import numpy as np
-        import requests
-
-        payload = {
-            'inputs': [
-                {
-                    'name': 'images',
-                    'shape': list(chw.shape),
-                    'datatype': self.datatype,
-                    'data': chw.flatten().tolist(),
-                }
-            ],
-            'outputs': [{'name': 'output0'}],
-        }
-        resp = requests.post(self.url, json=payload, timeout=INFER_TIMEOUT_S)
-        resp.raise_for_status()
-        outputs_by_name = {o['name']: o for o in resp.json().get('outputs', [])}
-        if 'output0' not in outputs_by_name:
-            raise IncumbentInferenceError(f'{self.model} returned no output0 tensor')
-        return np.asarray(outputs_by_name['output0']['data'], dtype=np.float64).reshape(-1, 6)
-
-
 class _EngineIncumbent:
-    """The frame engine's tensor ``ModelInfer`` (KServe v2 gRPC): the engine has no HTTP front."""
+    """One incumbent on the frame engine's tensor ``ModelInfer`` (KServe v2 gRPC): the pixel type
+    it takes and one inference."""
 
     def __init__(self, model: str) -> None:
         import tritonclient.grpc as grpcclient
@@ -405,7 +320,7 @@ class _EngineIncumbent:
 
         self.model = model
         self._grpc = grpcclient
-        self._client = grpcclient.InferenceServerClient(url=engine_url_for(model))
+        self._client = grpcclient.InferenceServerClient(url=frame_engine_url())
         try:
             metadata = self._client.get_model_metadata(model, client_timeout=READY_TIMEOUT_S)
         except InferenceServerException as exc:
@@ -437,24 +352,15 @@ class _EngineIncumbent:
         return np.asarray(output, dtype=np.float64).reshape(-1, 6)
 
 
-def _open_incumbent(model: str, http_url: str) -> _Incumbent:
-    """The transport of the server that holds ``model``."""
-    if server_for(model) is ModelServer.ENGINE:
-        return _EngineIncumbent(model)
-    return _HttpIncumbent(model, http_url)
-
-
 def run_incumbent_inference(
     image_paths: list[Path],
     triton_model: str,
-    http_url: str = TRITON_HTTP_URL,
     max_images: int = COMPARE_MAX_IMAGES,
 ) -> list[list[Detection]]:
     """Run the incumbent over a sample of the test images.
 
     Returns per-image detections as ``[(x1, y1, x2, y2, score, class_id), ...]``
-    in the *original* image's pixel space. The call goes to the server that holds the model (the
-    frame engine over gRPC for a native family, Triton over its HTTP v2 ``infer`` otherwise), and
+    in the *original* image's pixel space. The call goes to the frame engine over gRPC and
     sends the pixels in the datatype the incumbent's metadata declares. Any inference error raises
     :class:`IncumbentInferenceError`. Reads the fused ``output0`` tensor (``[1, 300, 6]`` rows
     ``x1, y1, x2, y2, score, class`` in letterbox pixels, zero-padded) this repo's
@@ -463,11 +369,10 @@ def run_incumbent_inference(
     try:
         import cv2
         import numpy as np
-        import requests
     except ImportError as exc:
         raise IncumbentInferenceError(f'missing deps for incumbent inference: {exc}') from exc
 
-    incumbent = _open_incumbent(triton_model, http_url)
+    incumbent = _EngineIncumbent(triton_model)
     out: list[list[Detection]] = []
     sample = image_paths[:max_images]
 
@@ -508,7 +413,7 @@ def run_incumbent_inference(
                 if row[4] > 0.0
             ]
             out.append(dets)
-        except (requests.RequestException, KeyError, ValueError) as exc:
+        except (KeyError, ValueError) as exc:
             raise IncumbentInferenceError(f'incumbent infer failed for {img_path}: {exc}') from exc
     return out
 

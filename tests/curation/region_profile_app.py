@@ -58,10 +58,10 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]
 
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     monkeypatch.setattr(
-        TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
+        ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
     app = FastAPI()

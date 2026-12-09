@@ -110,7 +110,7 @@ def test_the_model_test_route_answers_a_good_photo_and_refuses_an_unreadable_one
         return [{'name': 'mine_trt_end2end', 'state': 'READY'}]
 
     monkeypatch.setattr(
-        'src.services.models.triton_control.TritonControlService.get_repository_index', index
+        'src.services.models.model_control.ModelControlService.get_repository_index', index
     )
     engine.outputs = detect_outputs([[0.1, 0.2, 0.5, 0.8]], [0.9], [0])
     ok = client.post('/models/mine/test', files={'file': ('a.jpg', jpeg, 'image/jpeg')})

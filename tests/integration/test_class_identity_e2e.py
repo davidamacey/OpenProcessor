@@ -48,7 +48,7 @@ from projects.combine.world import RecordWorld
 from integration.record_export import export_project
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 from src.services.training.class_remap import resolve_class_remap
-from src.services.training.yolo_triton_config import render_labels_file
+from src.services.training.yolo_labels import render_labels_file
 
 
 if TYPE_CHECKING:
@@ -247,7 +247,7 @@ def step_stub_train_manifest(dense_mapping: dict[int, int], names: list[str]) ->
 
 # =============================================================================
 # Step 5: "promote" — resolve_class_remap() + render_labels_file(), the
-# real functions triton_promote.TritonPromoteService.promote() calls.
+# real functions model_promote.ModelPromoter.promote() calls.
 # =============================================================================
 
 

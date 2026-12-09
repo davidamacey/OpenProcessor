@@ -2,7 +2,7 @@
 
 Every photo of an ingest goes to the frame engine (plan 13a, section 3: no API-side decode for a
 project whose profile has no secondary detector), here the native stub with ``--stub-decode``: one
-box per picture and a vector from the picture's colour layout, the same ones ``fake_triton.py``
+box per picture and a vector from the picture's colour layout, the same ones the engine's stub (``stub_picture.rs``)
 gives the host path. So every route runs its whole path: the engine call, dedup by content hash,
 write the photo and item rows and report counts. An engine that refuses is
 ``test_live_engine_unavailable.py``. A fresh project has no region profile, which is

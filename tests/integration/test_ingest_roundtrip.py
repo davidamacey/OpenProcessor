@@ -40,7 +40,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def fake_triton() -> FakeTritonPool:
+def fake_pool() -> FakeTritonPool:
     return FakeTritonPool()
 
 
@@ -51,18 +51,18 @@ def engine() -> Engine:
 
 @pytest.fixture
 def client(
-    fake_triton: FakeTritonPool,
+    fake_pool: FakeTritonPool,
     engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     photo_front: PhotoFront,
 ) -> Iterator[TestClient]:
-    with curation_app(fake_triton, monkeypatch, engine=engine) as c:
+    with curation_app(fake_pool, monkeypatch, engine=engine) as c:
         yield c
 
 
 def test_ingest_batch_then_indexed_docs_and_status(
     client: TestClient,
-    fake_triton: FakeTritonPool,
+    fake_pool: FakeTritonPool,
     engine: Engine,
     photo_front: PhotoFront,
     record_rows: Record,
@@ -98,7 +98,7 @@ def test_ingest_batch_then_indexed_docs_and_status(
     # End to end through the router: two images are two engine requests (13a: the per-photo
     # flow), and the host sends no detector call of its own.
     assert len(engine.calls) == 2
-    assert fake_triton.batch_sizes == []
+    assert fake_pool.batch_sizes == []
 
 
 def test_ingest_batch_rejects_the_removed_label_fields(

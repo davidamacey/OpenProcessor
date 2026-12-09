@@ -163,7 +163,7 @@
     },
     {
       "name": "OP_TRITON_URL",
-      "was": "renamed to TRITON_URL"
+      "was": "removed: the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     },
     {
       "name": "SEGMENTER_COMPILE",
@@ -200,6 +200,14 @@
     {
       "name": "TRITON_METRICS_PORT",
       "was": "removed: there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the engine's metrics"
+    },
+    {
+      "name": "TRITON_METRICS_URL",
+      "was": "removed: the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
+    },
+    {
+      "name": "TRITON_URL",
+      "was": "removed: the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     }
   ],
   "source": "src/config/retired_env.py"

@@ -39,20 +39,20 @@ def test_route_refuses_an_ocr_model_and_removes_nothing(
     method: str, path: str, force: bool, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     from src.routers import models_lifecycle as public
-    from src.services.training import triton_promote
+    from src.services.training import model_promote
 
     removers = [AsyncMock(return_value=(True, ''))]
-    monkeypatch.setattr(public.TritonControlService, 'unload_model', removers[0])
+    monkeypatch.setattr(public.ModelControlService, 'unload_model', removers[0])
     monkeypatch.setattr(public, 'TRITON_MODELS_DIR', tmp_path / 'models')
     (tmp_path / 'models' / 'paddleocr_det_trt_uint8').mkdir(parents=True)
     curation_unload = AsyncMock()
-    monkeypatch.setattr('src.routers.curation.models.unload_triton_model', curation_unload)
+    monkeypatch.setattr('src.routers.curation.models.unload_promoted_model', curation_unload)
 
     async def _owns(_name: str) -> bool:
         return True
 
     monkeypatch.setattr('src.routers.curation.models.project_owns_model', _owns)
-    monkeypatch.setattr(triton_promote, 'unload_triton_model', curation_unload)
+    monkeypatch.setattr(model_promote, 'unload_promoted_model', curation_unload)
     removers.append(curation_unload)
 
     url = path.replace('{project}', 'default').replace('{model_name}', 'paddleocr_det_trt_uint8')

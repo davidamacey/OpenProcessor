@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._project_deps import install_project_exception_handlers
 from src.services.embedding_spaces import engine_state
-from src.services.models import triton_control
+from src.services.models import model_control
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -36,7 +36,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> list[int]:
             raise answer
         return answer
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', index)
     return calls
 
 

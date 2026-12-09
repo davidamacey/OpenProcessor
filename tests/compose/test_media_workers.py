@@ -218,7 +218,7 @@ def test_the_analysis_worker_receives_every_setting_of_the_worker_that_runs_the_
     missing = names(services[ingest]) - own - names(services[ANALYSE])
     assert missing == set()
     assert 'env_file' in services[ANALYSE]
-    assert {'OP_CORE_ENCODER', 'OP_STORAGE_URL', 'OP_DB_HOST', 'TRITON_URL'} <= names(
+    assert {'OP_CORE_ENCODER', 'OP_STORAGE_URL', 'OP_DB_HOST', 'OP_FRAME_ENGINE_URL'} <= names(
         services[ANALYSE]
     )
 

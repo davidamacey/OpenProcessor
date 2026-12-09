@@ -2,10 +2,11 @@
 
 The fake trainer (``docker/test/fake_trainer.py``) writes a real tiny detector ONNX
 (``docker/test/fake_onnx.py``: the NMS-free ``[N, 300, 6]`` head). The promote then runs its real
-handler on the ``gpu_export`` consumer (``fake_consumers.py``): head check, engine build (the one
-faked step: TensorRT is not in the harness), plan placement, ``config.pbtxt`` and ``labels.txt``,
-Triton load and warm-up inference. Triton is ``fake_triton.py``, which loads only a
-``tensorrt_plan`` model with a ``model.plan``, as the shipped TensorRT-only image does.
+handler on the ``gpu_export`` consumer (``fake_consumers.py``): head check, conversion (the one
+faked step: PyTorch is not in the harness), placement of ``model.json`` and ``model.safetensors``,
+``config.pbtxt`` and ``labels.txt``, the engine load and warm-up inference. The engine is the stub
+pipeline, which loads a model of its repository from the ``config.pbtxt`` alone and answers the
+dynamic tensor rules of that config.
 """
 
 from __future__ import annotations

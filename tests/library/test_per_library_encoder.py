@@ -246,7 +246,7 @@ def _triton(monkeypatch: pytest.MonkeyPatch, index: list[dict[str, str]] | None)
                 raise UpstreamError('triton', 'unreachable')
             return index
 
-    monkeypatch.setattr(encoder, 'TritonControlService', Control)
+    monkeypatch.setattr(encoder, 'ModelControlService', Control)
 
 
 @pytest.mark.asyncio

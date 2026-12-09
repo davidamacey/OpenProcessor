@@ -9,7 +9,7 @@ import grpc
 import pytest
 from tritonclient.utils import InferenceServerException
 
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients.model_pool import AsyncModelPool
 from src.utils.retry import is_retryable_error
 
 
@@ -50,7 +50,7 @@ class _Client:
 
 
 async def _calls(error: Exception) -> int:
-    pool = AsyncTritonPool(url='unused:1', pool_size=1, max_concurrent=2)
+    pool = AsyncModelPool(url='unused:1', pool_size=1, max_concurrent=2)
     client = _Client(error)
     pool._clients = [client]
     pool._semaphore = asyncio.Semaphore(2)

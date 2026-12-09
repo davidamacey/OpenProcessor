@@ -97,17 +97,17 @@ def test_region_drain_surfaces_stall_reason_when_a_dependency_is_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.config import DetectionProfile
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     monkeypatch.setattr(
         'src.services.detection.profile_registry.region_profile_or_neutral',
         lambda: DetectionProfile(name='active', detector_model='det_v1', segmenter_name=''),
     )
 
-    async def _empty_index(self: TritonControlService) -> list[dict[str, str]]:
+    async def _empty_index(self: ModelControlService) -> list[dict[str, str]]:
         return []
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', _empty_index)
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', _empty_index)
 
     _pending_items(monkeypatch, detection=42, verification=0)
     r = _client(AsyncMock()).get('/curation/projects/default/ingest/region_drain')

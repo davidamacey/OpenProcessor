@@ -11,11 +11,11 @@ import numpy as np
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.grpc import InferInput, InferRequestedOutput
 
+from src.clients.model_client_manager import ModelClientManager
+from src.clients.model_deadline import ainfer_with_deadline
 from src.clients.model_residency import ensure_loaded
-from src.clients.model_server import engine_url_for
-from src.clients.triton_client_manager import TritonClientManager
-from src.clients.triton_deadline import ainfer_with_deadline
 from src.config import get_settings
+from src.config.frame_engine import frame_engine_url
 from src.utils.cache import clip_text_tokens, get_text_cache
 
 
@@ -31,7 +31,7 @@ class EmbeddingService:
 
     Provides efficient text encoding (512-dim, L2-normalized).
 
-    Uses native async gRPC for Triton batching.
+    Uses native async gRPC to the frame engine.
     """
 
     def __init__(self) -> None:
@@ -40,11 +40,9 @@ class EmbeddingService:
         self.embedding_dim = EMBEDDING_DIM
 
     async def _get_client(self) -> grpcclient_aio.InferenceServerClient:
-        """Get async Triton client (lazy init)."""
+        """Get the async engine client (lazy init)."""
         if self._triton_client is None:
-            # the text tower of a native family is the frame engine's, not Triton's
-            url = engine_url_for(self.settings.models.CLIP_TEXT_MODEL) or self.settings.triton_url
-            self._triton_client = await TritonClientManager.get_async_client(url)
+            self._triton_client = await ModelClientManager.get_async_client(frame_engine_url())
         return self._triton_client
 
     # =========================================================================
@@ -54,7 +52,7 @@ class EmbeddingService:
         """
         Encode text to 512-dim MobileCLIP embedding.
 
-        Uses MobileCLIP2-S2 text encoder via Triton.
+        Uses the MobileCLIP2-S2 text encoder on the engine.
         Tokenizer is cached singleton (~500ms savings on first call).
 
         Args:
@@ -83,7 +81,7 @@ class EmbeddingService:
 
         output = InferRequestedOutput('text_embeddings')
 
-        await ensure_loaded(client, self.settings.models.CLIP_TEXT_MODEL)
+        await ensure_loaded(self.settings.models.CLIP_TEXT_MODEL)
         response = await ainfer_with_deadline(
             client, self.settings.models.CLIP_TEXT_MODEL, [input_tensor], [output]
         )

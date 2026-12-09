@@ -320,7 +320,7 @@ def leak_env(
         return []
 
     monkeypatch.setattr(
-        'src.services.models.triton_control.TritonControlService.get_repository_index',
+        'src.services.models.model_control.ModelControlService.get_repository_index',
         _empty_repository,
     )
     had_encoder = hasattr(app.state, 'pe_encoder')

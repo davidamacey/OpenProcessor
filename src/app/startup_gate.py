@@ -11,6 +11,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from src.clients import task_queue
+from src.config.frame_engine import frame_engine_url
 from src.db.schema_check import (
     Clock,
     ProbeFailed,
@@ -22,8 +23,6 @@ from src.db.schema_check import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from src.config import Settings
 
 
 def _queue_probe() -> None:
@@ -49,15 +48,15 @@ def _triton_probe(url: str) -> Callable[[], None]:
     return probe
 
 
-def startup_probes(settings: Settings) -> dict[str, Callable[[], None]]:
+def startup_probes() -> dict[str, Callable[[], None]]:
     return {
         'database': database_probe,
         'queue': _queue_probe,
-        'triton': _triton_probe(settings.triton_url),
+        'triton': _triton_probe(frame_engine_url()),
     }
 
 
-async def require_control_plane(settings: Settings, clock: Clock | None = None) -> None:
+async def require_control_plane(clock: Clock | None = None) -> None:
     """Wait for the dependencies, then check the schema head. Raises to refuse the start."""
-    await asyncio.to_thread(wait_for_dependencies, startup_probes(settings), clock=clock)
+    await asyncio.to_thread(wait_for_dependencies, startup_probes(), clock=clock)
     await asyncio.to_thread(check_control_plane)

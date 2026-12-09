@@ -187,7 +187,7 @@ def test_a_webcal_link_is_stored_as_https(repos: Repos) -> None:
     ('url', 'code'),
     [
         ('http://cal.example.org/a.ics', 'calendar_url_denied'),
-        ('https://triton-server/a.ics', 'calendar_url_denied'),
+        ('https://frame-engine/a.ics', 'calendar_url_denied'),
         ('https://127.0.0.1/a.ics', 'calendar_url_denied'),
         ('https://169.254.169.254/latest', 'calendar_url_denied'),
         ('https://nowhere.example.org/a.ics', 'ics_unreachable'),

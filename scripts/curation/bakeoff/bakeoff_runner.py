@@ -102,7 +102,6 @@ _OPT_FLAGS = {
     'imgsz': '--imgsz',
     'device': '--device',
     'mode': '--mode',
-    'triton_url': '--triton-url',
     'triton_model': '--triton-model',
     'training_data': '--training-data',
 }

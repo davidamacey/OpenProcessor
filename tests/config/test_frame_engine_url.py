@@ -7,26 +7,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from clients._model_repo import write_model
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_the_resolver_names_the_engine_without_loading_the_web_stack(tmp_path: Path) -> None:
-    write_model(tmp_path, 'cars_det', 'yolo11')
+def test_the_address_is_read_without_loading_the_web_stack() -> None:
     probe = (
         'import sys\n'
-        'from src.clients.model_server import engine_url_for\n'
-        "print(engine_url_for('cars_det'))\n"
+        'from src.config.frame_engine import frame_engine_url\n'
+        'print(frame_engine_url())\n'
         "print(sorted(m for m in sys.modules if m.startswith(('src.core', 'src.clients.frame_engine'))))\n"
     )
-    env = {
-        'PYTHONPATH': str(ROOT),
-        'OP_MODEL_REPO': str(tmp_path),
-        'OP_FRAME_ENGINE_NATIVE_FAMILIES': 'yolo',
-        'OP_FRAME_ENGINE_URL': 'fe:8001',
-    }
+    env = {'PYTHONPATH': str(ROOT), 'OP_FRAME_ENGINE_URL': 'fe:8001'}
     out = subprocess.run(
         [sys.executable, '-c', probe],
         capture_output=True,

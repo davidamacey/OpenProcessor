@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Comprehensive system test suite for Triton API.
+Comprehensive system test suite for the OpenProcessor API.
 
 Tests all core functionality:
-- Service health (API, Triton)
+- Service health (API, models)
 - Individual model endpoints
 - Full ingest pipeline
 - Search and query functionality
@@ -31,12 +31,11 @@ import requests
 # G-26: read the ports THIS deployment's docker-compose.yml/.env actually
 # publish, not hardcoded defaults -- a remapped API_PORT (e.g. a second
 # isolated stack) must not silently test the wrong stack. Override via
-# real environment variables: API_PORT, TRITON_HTTP_PORT, or OP_API for the API's whole origin
+# real environment variables: API_PORT or OP_API for the API's whole origin
 # (the name the chapter 4 gate scripts and the live harness use; it wins over API_PORT).
 API_BASE = os.environ.get('OP_API', '').rstrip('/') or (
     f'http://localhost:{os.environ.get("API_PORT", "4603")}'
 )
-TRITON_BASE = f'http://localhost:{os.environ.get("TRITON_HTTP_PORT", "4600")}'
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -144,7 +143,7 @@ def test_endpoint(name: str, method: str, url: str, **kwargs) -> dict[str, Any] 
             return None
 
         if response.status_code in [200, 201, 202]:  # Accept 200 OK, 201 Created, 202 Accepted
-            # Some endpoints return empty body (e.g. Triton health)
+            # Some endpoints return empty body (e.g. a bare liveness probe)
             if response.text:
                 try:
                     data = response.json()
@@ -185,26 +184,8 @@ def test_health_checks() -> bool:
     if not data:
         return False
 
-    # Triton health (returns empty body on success)
-    data = test_endpoint('Triton Health', 'GET', f'{TRITON_BASE}/v2/health/ready')
-    if data is None:  # None means failure, {} means success with no body
-        return False
-
-    # List Triton models
-    response = requests.post(f'{TRITON_BASE}/v2/repository/index', timeout=10)
-    if response.status_code == 200:
-        models = response.json()
-        ready_models = [m['name'] for m in models if m.get('state') == 'READY']
-        print_test(
-            'Triton Models',
-            'PASS',
-            f'{len(ready_models)} models ready: {", ".join(ready_models[:3])}...',
-        )
-    else:
-        print_test('Triton Models', 'FAIL', 'Could not list models')
-        return False
-
-    return True
+    # The engine's models, from the models route
+    return bool(test_endpoint('Models', 'GET', f'{API_BASE}/models'))
 
 
 # =============================================================================
@@ -487,7 +468,7 @@ def test_text_search() -> bool:
 def run_all_tests(skip_ingest: bool = False) -> bool:
     """Run all tests and report results."""
     print('\n' + '=' * 80)
-    print('TRITON API - COMPREHENSIVE SYSTEM TEST SUITE'.center(80))
+    print('OPENPROCESSOR API - COMPREHENSIVE SYSTEM TEST SUITE'.center(80))
     print('=' * 80)
 
     # Phase 0: Ensure test images exist
@@ -543,7 +524,7 @@ def run_all_tests(skip_ingest: bool = False) -> bool:
 
 def main() -> int:
     """Main entry point."""
-    parser = argparse.ArgumentParser(description='Comprehensive Triton API test suite')
+    parser = argparse.ArgumentParser(description='Comprehensive OpenProcessor API test suite')
     parser.add_argument(
         '--skip-ingest',
         action='store_true',

@@ -11,7 +11,7 @@ for_promote`` path, still reachable as the legacy fallback for a run with
 no resolvable remap) silently shifted every class name after the gap.
 
 These tests exercise ``POST /curation/train/promote/{job_id}`` end to end
-(``promote_yolo26_to_triton`` mocked, same pattern as
+(``promote_yolo26`` mocked, same pattern as
 ``test_promote_registry_pin.py``) so the assertion is on the exact
 ``class_id_to_name`` map the router hands to the promoter.
 """

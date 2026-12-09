@@ -108,7 +108,6 @@ BACKEND_OPTION_ARGS: dict[str, str] = {
     'providers': 'ort_providers',
     'coords_normalized': 'coords_normalized',
     'compute_units': 'coreml_compute_units',
-    'triton_url': 'triton_url',
     'primary_weights': 'primary_weights',
     'primary_classes': 'primary_classes',
     'primary_imgsz': 'primary_imgsz',
@@ -155,7 +154,6 @@ def build_parser() -> argparse.ArgumentParser:
     # (a cascade deployment mode). Applies to ANY backend.
     p.add_argument('--mode', choices=['full', 'crop'], default='full')
     # Triton backend
-    p.add_argument('--triton-url', default='localhost:4601')
     p.add_argument(
         '--triton-model', help='Triton model name to score (required for --backend triton)'
     )

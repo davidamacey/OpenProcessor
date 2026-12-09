@@ -393,11 +393,11 @@ def test_deleting_the_model_the_active_profile_names_is_refused(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from src.services.training.triton_promote import UnloadResult
+    from src.services.training.model_promote import UnloadResult
 
     client, *_ = world
     unload = AsyncMock(return_value=UnloadResult('wheel_det', True, True))
-    monkeypatch.setattr('src.routers.curation.models.unload_triton_model', unload)
+    monkeypatch.setattr('src.routers.curation.models.unload_promoted_model', unload)
     _activate(client, 'mine', 'wheel_det')
 
     refused = client.delete('/curation/projects/default/models/wheel_det')

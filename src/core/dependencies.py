@@ -12,8 +12,8 @@ import tritonclient.grpc as grpcclient
 import tritonclient.grpc.aio as grpcclient_aio
 from fastapi import Depends
 
-from src.clients.triton_client_manager import TritonClientManager
-from src.config.settings import get_settings
+from src.clients.model_client_manager import ModelClientManager
+from src.config.frame_engine import frame_engine_url
 
 
 logger = logging.getLogger(__name__)
@@ -34,10 +34,6 @@ class AppState:
         self.pytorch_models: dict[str, Any] = {}
         self._triton_async_client: grpcclient_aio.InferenceServerClient | None = None
 
-    @property
-    def triton_url(self) -> str:
-        return get_settings().triton_url
-
 
 # Global app state - initialized in lifespan
 app_state = AppState()
@@ -56,15 +52,15 @@ class TritonClientFactory:
     @staticmethod
     def get_sync_client() -> grpcclient.InferenceServerClient:
         """Get sync Triton gRPC client with connection pooling."""
-        return TritonClientManager.get_sync_client(app_state.triton_url)
+        return ModelClientManager.get_sync_client(frame_engine_url())
 
     @staticmethod
     async def get_async_client() -> grpcclient_aio.InferenceServerClient:
         """Get async Triton gRPC client (lazy initialization)."""
         if app_state._triton_async_client is None:
-            logger.info(f'Initializing async Triton client ({app_state.triton_url})...')
-            app_state._triton_async_client = await TritonClientManager.get_async_client(
-                app_state.triton_url
+            logger.info(f'Initializing async engine client ({frame_engine_url()})...')
+            app_state._triton_async_client = await ModelClientManager.get_async_client(
+                frame_engine_url()
             )
             logger.info('Async Triton client ready (batching enabled)')
         return app_state._triton_async_client
@@ -72,7 +68,7 @@ class TritonClientFactory:
     @staticmethod
     async def close_all() -> None:
         """Close all Triton connections."""
-        await TritonClientManager.close_all()
+        await ModelClientManager.close_all()
         app_state._triton_async_client = None
         logger.info('All Triton connections closed')
 

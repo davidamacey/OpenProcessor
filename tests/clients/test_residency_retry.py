@@ -1,9 +1,9 @@
 """An engine call that fails because the idle unload took its model is run once more after the model loads.
 
-Triton's model management guide (explicit mode) does not say what a request sees while its model is
+The model management guide (explicit mode) does not say what a request sees while its model is
 unloaded, so the call site does not rely on it: ``model_residency.call_reloading`` checks the plan's
 models after a failed call and, only when one was not READY and has been loaded, runs the call a second
-time. The fake client below is the Triton side; nothing here needs a server.
+time. The fake control below is the engine's repository side; nothing here needs a server.
 """
 
 from __future__ import annotations
@@ -12,13 +12,14 @@ from typing import Any
 
 import pytest
 
-from src.clients import frame_engine, model_residency as residency
+from src.clients import engine_control, frame_engine, model_residency as residency
 from src.domain import frame_engine_wire as wire
 from src.services import engine_inference
 
 
 class _Triton:
-    """The Triton pool: models in ``ready`` are READY; a load makes one READY."""
+    """The engine's repository: models in ``ready`` are READY; a load makes one READY. Installed in
+    place of ``EngineControl`` by the autouse fixture below."""
 
     def __init__(self, ready: set[str] | None = None, *, fail_load: str | None = None) -> None:
         self.ready = set(ready or ())
@@ -26,15 +27,19 @@ class _Triton:
         self.loads: list[str] = []
         self.asked = 0
 
-    async def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+    async def is_ready(self, name: str) -> bool:
         self.asked += 1
         return name in self.ready
 
-    async def load_model(self, name: str, client_timeout: float | None = None) -> None:
+    async def load(self, name: str) -> None:
         self.loads.append(name)
         if self.fail_load == name:
             raise RuntimeError(f'failed to load {name}')
         self.ready.add(name)
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> _Triton:
+        monkeypatch.setattr(engine_control, 'EngineControl', lambda *_a, **_k: self)
+        return self
 
 
 class _Calls:
@@ -65,11 +70,8 @@ def _never_ok(outcome: Any) -> bool:
     return isinstance(outcome, Exception) or outcome == 'failed'
 
 
-async def _reload(
-    triton: _Triton, calls: _Calls, models: tuple[str, ...] = ('arcface_w600k_r50_uint8',)
-) -> Any:
+async def _reload(calls: _Calls, models: tuple[str, ...] = ('arcface_w600k_r50_uint8',)) -> Any:
     return await residency.call_reloading(
-        lambda: triton,
         models,
         calls,
         errors=(frame_engine.EngineCallError,),
@@ -83,13 +85,13 @@ def _on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_model_and_retries_once() -> (
-    None
-):
-    triton = _Triton()
+async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_model_and_retries_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    triton = _Triton().install(monkeypatch)
     calls = _Calls([_outage()], answer='photo analyzed')
 
-    result = await _reload(triton, calls)
+    result = await _reload(calls)
 
     assert result == 'photo analyzed'
     assert triton.loads == ['arcface_w600k_r50_uint8']
@@ -97,76 +99,83 @@ async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_mode
 
 
 @pytest.mark.asyncio
-async def test_a_second_failure_fails_the_call_and_there_is_no_third_try() -> None:
-    triton = _Triton()
+async def test_a_second_failure_fails_the_call_and_there_is_no_third_try(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Triton().install(monkeypatch)
     calls = _Calls([_outage(), _outage(), _outage()])
 
     with pytest.raises(frame_engine.EngineCallError):
-        await _reload(triton, calls)
+        await _reload(calls)
 
     assert calls.runs == 2
 
 
 @pytest.mark.asyncio
-async def test_a_failure_with_every_model_ready_is_not_an_unload_and_is_not_retried() -> None:
-    triton = _Triton(ready={'arcface_w600k_r50_uint8'})
+async def test_a_failure_with_every_model_ready_is_not_an_unload_and_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    triton = _Triton(ready={'arcface_w600k_r50_uint8'}).install(monkeypatch)
     calls = _Calls([_outage()])
 
     with pytest.raises(frame_engine.EngineCallError):
-        await _reload(triton, calls)
+        await _reload(calls)
 
     assert calls.runs == 1
     assert triton.loads == []
 
 
 @pytest.mark.asyncio
-async def test_a_failed_branch_after_an_unload_loads_the_model_and_retries_once() -> None:
-    triton = _Triton()
+async def test_a_failed_branch_after_an_unload_loads_the_model_and_retries_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Triton().install(monkeypatch)
     calls = _Calls(['failed'], answer='analysed')
 
-    result = await _reload(triton, calls)
+    result = await _reload(calls)
 
     assert result == 'analysed'
     assert calls.runs == 2
 
 
 @pytest.mark.asyncio
-async def test_a_good_answer_asks_triton_nothing() -> None:
-    triton = _Triton()
+async def test_a_good_answer_asks_the_engine_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    triton = _Triton().install(monkeypatch)
     calls = _Calls([], answer='analysed')
 
-    await _reload(triton, calls)
+    await _reload(calls)
 
     assert triton.asked == 0
     assert calls.runs == 1
 
 
 @pytest.mark.asyncio
-async def test_without_on_demand_a_failure_is_raised_and_the_pool_is_not_fetched(
+async def test_without_on_demand_a_failure_is_raised_and_the_engine_is_not_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
 
-    def no_client() -> _Triton:
-        raise AssertionError('the Triton pool was asked for')
-
+    triton = _Triton().install(monkeypatch)
     calls = _Calls([_outage()])
 
     with pytest.raises(frame_engine.EngineCallError):
         await residency.call_reloading(
-            no_client, ('m',), calls, errors=(frame_engine.EngineCallError,), failed=_never_ok
+            ('m',), calls, errors=(frame_engine.EngineCallError,), failed=_never_ok
         )
 
+    assert triton.asked == 0
     assert calls.runs == 1
 
 
 @pytest.mark.asyncio
-async def test_a_load_that_fails_raises_its_own_error_and_runs_the_call_no_more() -> None:
-    triton = _Triton(fail_load='arcface_w600k_r50_uint8')
+async def test_a_load_that_fails_raises_its_own_error_and_runs_the_call_no_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Triton(fail_load='arcface_w600k_r50_uint8').install(monkeypatch)
     calls = _Calls([_outage()])
 
     with pytest.raises(RuntimeError, match='failed to load arcface_w600k_r50_uint8'):
-        await _reload(triton, calls)
+        await _reload(calls)
 
     assert calls.runs == 1
 
@@ -184,9 +193,7 @@ class _Answer:
         self.branches = branches
 
 
-def _wire_the_call(
-    monkeypatch: pytest.MonkeyPatch, triton: _Triton, outcomes: list[Any]
-) -> list[object]:
+def _wire_the_call(monkeypatch: pytest.MonkeyPatch, outcomes: list[Any]) -> list[object]:
     pools: list[object] = []
 
     async def process(pool: object, *_a: Any, **_k: Any) -> Any:
@@ -197,7 +204,6 @@ def _wire_the_call(
         return outcome
 
     monkeypatch.setattr(frame_engine, 'process', process)
-    monkeypatch.setattr(engine_inference, 'triton_pool', lambda: triton)
     return pools
 
 
@@ -205,11 +211,9 @@ def _wire_the_call(
 async def test_the_engine_call_site_retries_a_failed_face_branch_once_after_the_models_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton()
+    triton = _Triton().install(monkeypatch)
     good = _Answer({'faces': ('ok', '')})
-    pools = _wire_the_call(
-        monkeypatch, triton, [_Answer({'faces': ('failed', 'no versions')}), good]
-    )
+    pools = _wire_the_call(monkeypatch, [_Answer({'faces': ('failed', 'no versions')}), good])
     engine_pool = object()
 
     answer: Any = await engine_inference.process_reloading(engine_pool, b'jpeg', _plan())  # type: ignore[arg-type]
@@ -223,11 +227,11 @@ async def test_the_engine_call_site_retries_a_failed_face_branch_once_after_the_
 async def test_an_overloaded_engine_is_not_taken_for_an_unload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton()
+    triton = _Triton().install(monkeypatch)
     busy = frame_engine.EngineCallError(
         'overload', overloaded=True, code='RESOURCE_EXHAUSTED', budget_spent=True
     )
-    pools = _wire_the_call(monkeypatch, triton, [busy])
+    pools = _wire_the_call(monkeypatch, [busy])
 
     with pytest.raises(frame_engine.EngineCallError):
         await engine_inference.process_reloading(object(), b'jpeg', _plan())  # type: ignore[arg-type]
@@ -237,12 +241,12 @@ async def test_an_overloaded_engine_is_not_taken_for_an_unload(
 
 
 @pytest.mark.asyncio
-async def test_run_loads_the_models_of_a_plan_through_triton_not_through_the_engine_pool(
+async def test_run_loads_the_models_of_a_plan_through_the_repository_calls_not_the_photo_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The engine's gRPC front answers ``ModelReady`` for its own model only; a model asked of it is
-    never READY and cannot be loaded there."""
-    triton = _Triton()
+    """The photo pool carries the photo call only; the plan's models are loaded by the repository
+    calls of the engine."""
+    triton = _Triton().install(monkeypatch)
     engine_pool = _Triton()
 
     async def fit_batches(plan: Any) -> Any:
@@ -251,7 +255,7 @@ async def test_run_loads_the_models_of_a_plan_through_triton_not_through_the_eng
     async def decode_input(photo: Any) -> Any:
         return photo
 
-    _wire_the_call(monkeypatch, triton, [_Answer({'faces': ('ok', '')})])
+    _wire_the_call(monkeypatch, [_Answer({'faces': ('ok', '')})])
     monkeypatch.setattr(engine_inference, 'fit_batches', fit_batches)
     monkeypatch.setattr(engine_inference, 'decode_input', decode_input)
 

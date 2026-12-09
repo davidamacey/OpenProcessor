@@ -20,7 +20,7 @@ from src.clients import frame_engine
 from src.domain import frame_engine_wire as wire
 from src.services import engine_inference
 from src.services.curation import ingest_gpu_decode
-from src.services.models import triton_control
+from src.services.models import model_control
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -45,7 +45,7 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         answer: dict[str, Any] | None = state['config']
         return answer
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     engine_inference._served.clear()
     yield state
     engine_inference._served.clear()

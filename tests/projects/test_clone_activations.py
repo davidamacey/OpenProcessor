@@ -173,7 +173,7 @@ async def test_clone_refuses_a_profile_whose_detector_is_private_to_the_source_p
     monkeypatch, model_registry_fake
 ) -> None:
     from src.services.config_store.profile_validation import validate_profile
-    from src.services.models.triton_control import TritonControlService
+    from src.services.models.model_control import ModelControlService
 
     model_registry_fake.promote('alpha__wheel_det', owner='alpha', labels=['wheel'])
 
@@ -183,7 +183,7 @@ async def test_clone_refuses_a_profile_whose_detector_is_private_to_the_source_p
     async def _repo():
         return [{'name': 'alpha__wheel_det', 'state': 'READY', 'version': '1'}]
 
-    monkeypatch.setattr(TritonControlService, 'get_repository_index', lambda _s: _repo())
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
 
     client = Fake()
     source, target = _record('alpha'), _record('beta')

@@ -1,5 +1,5 @@
-"""The trainer's incumbent comparison asks the server that holds the incumbent: a native detector is probed and
-scored on the frame engine over gRPC (``docker/trainer/incumbent_compare.py``), against a real gRPC engine."""
+"""The trainer's incumbent comparison asks the frame engine: the detector is probed and
+scored over gRPC (``docker/trainer/incumbent_compare.py``), against a real gRPC engine."""
 
 from __future__ import annotations
 
@@ -23,13 +23,10 @@ def _image(tmp_path: Path, w: int, h: int) -> Path:
     return path
 
 
-def test_a_native_incumbent_is_found_ready_on_the_engine_and_triton_is_not_asked(
+def test_an_incumbent_is_found_ready_on_the_engine(
     engine: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
     monkeypatch.setenv('OP_TRAIN_INCUMBENT_MODELS', YOLO)
-    monkeypatch.setattr(requests, 'post', lambda *_a, **_k: pytest.fail('Triton was asked'))
     assert incumbent_compare.resolve_incumbent_model_name() is None  # not loaded yet
     engine.engine.states[YOLO] = 'READY'
     assert incumbent_compare.resolve_incumbent_model_name() == YOLO
@@ -43,7 +40,7 @@ def test_an_engine_that_cannot_be_asked_leaves_no_incumbent(
     assert incumbent_compare.resolve_incumbent_model_name() is None
 
 
-def test_a_native_incumbent_is_scored_with_uint8_pixels_and_its_boxes_return_in_image_pixels(
+def test_an_incumbent_is_scored_with_uint8_pixels_and_its_boxes_return_in_image_pixels(
     engine: Running, tmp_path: Path
 ) -> None:
     engine.engine.states[YOLO] = 'READY'

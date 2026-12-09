@@ -17,7 +17,7 @@ from fastapi import FastAPI
 
 from src.app import lifespan as lifespan_module
 from src.app.resources import AppResources
-from src.clients.triton_router import TritonRouter
+from src.clients.model_router import ModelRouter
 
 
 class World:
@@ -39,8 +39,8 @@ def _async_step(world: World, name: str, result: Any = None):
     return _run
 
 
-async def _single_router(url: str) -> TritonRouter:
-    return TritonRouter.single(url)
+async def _single_router(url: str) -> ModelRouter:
+    return ModelRouter.single(url)
 
 
 def _sync_step(world: World, name: str, result: Any = None):
@@ -137,7 +137,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
             'shutdown_config_store_poll',
             _async_step(w, 'config_store_shutdown'),
         ),
-        ('src.app.lifespan', 'AsyncTritonPool', FakePool),
+        ('src.app.lifespan', 'AsyncModelPool', FakePool),
         ('src.services.core_library', 'core_library_problem', _async_step(w, 'core_library')),
         ('src.services.core_library', 'ensure_core_library', _api_never_creates_core),
         (

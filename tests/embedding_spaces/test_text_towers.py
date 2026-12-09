@@ -114,23 +114,22 @@ def test_the_clip_tower_normalises_rows_and_reports_readiness(
         def encode_text(self, _tokens: Any) -> np.ndarray:
             return np.full(512, 2.0, dtype=np.float32)
 
-    monkeypatch.setattr(clip_module, 'routed_triton_client', lambda *_a, **_k: Client())
+    monkeypatch.setattr(clip_module, 'engine_client', lambda: Client())
     monkeypatch.setattr(clip_module, 'clip_text_tokens', lambda _t: None)
     rows = clip_module.ClipTextEncoder().encode_text(['a', 'b'])
     assert rows.shape == (2, 512)
     assert np.linalg.norm(rows, axis=1) == pytest.approx([1.0, 1.0], abs=1e-5)
 
 
-def test_the_clip_tower_is_not_ready_when_no_server_holds_its_model(
+def test_the_clip_tower_is_not_ready_when_the_engine_cannot_be_reached(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.clients.triton_router import NoServerError
+    from src.utils.retry import RetryExhaustedError
 
-    def none_ready(_model: str) -> str:
-        msg = 'no server'
-        raise NoServerError(msg)
+    def unreachable(_url: str) -> str:
+        raise RetryExhaustedError('engine down')
 
-    monkeypatch.setattr(clip_module, 'routed_url', none_ready)
+    monkeypatch.setattr(clip_module.ModelClientManager, 'get_sync_client', unreachable)
     assert clip_module.ClipTextEncoder().ensure_text_ready() is False
 
 

@@ -11,7 +11,7 @@ import pytest
 from src.routers import models_lifecycle
 from src.routers.curation.train import promote as promote_router
 from src.services import engine_inference
-from src.services.models import triton_control
+from src.services.models import model_control
 
 
 if TYPE_CHECKING:
@@ -33,14 +33,14 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, int]]:
     async def config(_self: object, _name: str) -> dict[str, Any]:
         return _config(state['size'])
 
-    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
     engine_inference._served.clear()
     yield state
     engine_inference._served.clear()
 
 
 async def _size() -> int:
-    return (await engine_inference.detector_spec(MODEL, pool=object())).input_size  # type: ignore[arg-type]
+    return (await engine_inference.detector_spec(MODEL)).input_size
 
 
 @pytest.mark.asyncio
@@ -60,7 +60,7 @@ async def test_the_load_route_drops_the_kept_size(
     monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', tmp_path)
     monkeypatch.setattr(models_lifecycle, 'set_explicitly_unloaded', lambda *_a: None)
     monkeypatch.setattr(
-        triton_control.TritonControlService, 'load_model', AsyncMock(return_value=(True, 'ok'))
+        model_control.ModelControlService, 'load_model', AsyncMock(return_value=(True, 'ok'))
     )
     assert await _size() == 640
     served['size'] = 1280
@@ -76,7 +76,7 @@ async def test_the_unload_route_drops_the_kept_size(
     monkeypatch.setattr(models_lifecycle, 'set_explicitly_unloaded', lambda *_a: None)
     monkeypatch.setattr(models_lifecycle, 'check_unload', AsyncMock())
     monkeypatch.setattr(
-        triton_control.TritonControlService, 'unload_model', AsyncMock(return_value=(True, 'ok'))
+        model_control.ModelControlService, 'unload_model', AsyncMock(return_value=(True, 'ok'))
     )
     assert await _size() == 640
     served['size'] = 1280
@@ -89,7 +89,7 @@ async def test_the_reload_route_drops_the_size_of_every_reloaded_model(
     served: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        'src.services.training.triton_reload.reload_promoted_models',
+        'src.services.training.model_reload.reload_promoted_models',
         AsyncMock(return_value={'status': 'ok', 'reloaded': [MODEL], 'failed': []}),
     )
     assert await _size() == 640

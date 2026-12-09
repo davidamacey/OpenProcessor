@@ -38,7 +38,7 @@ def test_an_empty_setting_is_the_same_as_none(monkeypatch: pytest.MonkeyPatch) -
 def test_with_the_overlay_the_entry_runs_every_15_seconds_and_expires_with_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_GPU_ARBITER_CONTAINERS', 'vlm,triton-server@2')
+    monkeypatch.setenv('OP_GPU_ARBITER_CONTAINERS', 'vlm,frame-engine@2')
     entry = build_schedule()['gpu_arbiter']
     assert entry == {'task': TASK, 'schedule': 15.0, 'options': {'expires': 15}}
 

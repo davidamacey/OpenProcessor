@@ -243,7 +243,7 @@ async def test_the_state_comes_from_the_repository_index(monkeypatch: pytest.Mon
         {'name': 'a', 'state': 'READY', 'reason': ''},
         {'name': 'b', 'state': 'LOADING', 'reason': ''},
     ]
-    monkeypatch.setattr(model_wait, 'TritonControlService', lambda: _Index(index))
+    monkeypatch.setattr(model_wait, 'ModelControlService', lambda: _Index(index))
     state = await read_models_state()
     assert (state.ready, state.required) == (1, 3)
     assert [m['name'] for m in state.waiting] == ['b', 'c']
@@ -255,7 +255,7 @@ async def test_the_state_comes_from_the_repository_index(monkeypatch: pytest.Mon
 async def test_an_unreachable_index_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a'])
     down = _Index(None, UpstreamError('triton', 'triton_unavailable'))
-    monkeypatch.setattr(model_wait, 'TritonControlService', lambda: down)
+    monkeypatch.setattr(model_wait, 'ModelControlService', lambda: down)
     state = await read_models_state()
     assert not state.all_ready
     assert 'cannot be asked' in state.summary()
@@ -362,7 +362,7 @@ async def test_the_state_lists_the_on_demand_models_that_are_not_ready(
         {'name': 'b', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
         {'name': 'c', 'state': 'UNAVAILABLE', 'reason': 'failed to load: bad plan'},
     ]
-    monkeypatch.setattr(model_wait, 'TritonControlService', lambda: _Index(index))
+    monkeypatch.setattr(model_wait, 'ModelControlService', lambda: _Index(index))
     state = await read_models_state()
     assert state.unloaded == ('b',)
     assert [m['name'] for m in state.waiting] == ['c']

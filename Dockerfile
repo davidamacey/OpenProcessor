@@ -515,8 +515,6 @@ COPY --chown=appuser:appuser src/tasks/__init__.py ./src/tasks/__init__.py
 COPY --chown=appuser:appuser src/tasks/runtime/ ./src/tasks/runtime/
 COPY --chown=appuser:appuser src/clients/__init__.py ./src/clients/__init__.py
 COPY --chown=appuser:appuser src/clients/s3_client.py ./src/clients/s3_client.py
-# which server holds a model (incumbent_compare asks it); imports src.config only
-COPY --chown=appuser:appuser src/clients/model_server.py ./src/clients/model_server.py
 COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
 COPY --chown=appuser:appuser src/db/ ./src/db/
 COPY --chown=appuser:appuser src/config/ ./src/config/

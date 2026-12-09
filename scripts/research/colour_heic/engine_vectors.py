@@ -25,7 +25,7 @@ from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
-    from src.clients.triton_pool_core import AsyncTritonPool
+    from src.clients.model_pool import AsyncModelPool
 
 ARMS = ('srgb', 'on', 'off')
 PLAN = wire.EnginePlan(
@@ -34,7 +34,7 @@ PLAN = wire.EnginePlan(
 
 
 async def arm_vectors(
-    pool: AsyncTritonPool, front: PhotoPathClient, folder: Path, names: list[str]
+    pool: AsyncModelPool, front: PhotoPathClient, folder: Path, names: list[str]
 ) -> np.ndarray:
     """One vector per name; any photo the front or the engine refuses stops the run."""
     keys = [file_key(str(folder / n)) for n in names]

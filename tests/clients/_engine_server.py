@@ -94,6 +94,11 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             self.calls.append((call, name))
 
     @override
+    def ServerReady(self, request: Any, context: Any) -> Any:
+        self._note('server_ready', '')
+        return service_pb2.ServerReadyResponse(ready=True)
+
+    @override
     def ModelReady(self, request: Any, context: Any) -> Any:
         self._note('ready', request.name)
         time.sleep(self.ready_delay_s)

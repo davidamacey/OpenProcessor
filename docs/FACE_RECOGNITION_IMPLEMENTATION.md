@@ -68,7 +68,7 @@ ARCFACE_REF_LANDMARKS = [
 | File | Purpose |
 |------|---------|
 | `src/clients/fast_face_client.py` | Primary face client: SCRFD detect → align → ArcFace embed |
-| `src/clients/triton_client.py` | Triton gRPC inference for SCRFD and ArcFace |
+| `src/clients/model_client.py` | Triton gRPC inference for SCRFD and ArcFace |
 | `src/utils/scrfd_decode.py` | Anchor generation, bbox decode, NMS |
 | `src/utils/face_align.py` | Umeyama similarity transform, ArcFace alignment |
 | `src/routers/faces.py` | API endpoints: /faces/detect, /recognize, /verify, /search, /identify |
