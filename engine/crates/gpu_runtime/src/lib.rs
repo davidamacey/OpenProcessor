@@ -42,6 +42,7 @@ pub mod nvml;
 pub mod planner;
 pub mod plans;
 pub mod registry;
+pub mod residency;
 pub mod runner;
 pub mod select;
 pub mod staging;
@@ -69,6 +70,7 @@ pub use nvml::{
 pub use planner::{ALIGNMENT, MemoryPlan, PlanError, TensorLife};
 pub use plans::{PlanStore, PlanStoreError};
 pub use registry::{ModelHandle, ModelRegistry, RegistryError, RuntimeSettings, Unload};
+pub use residency::ModelStatus;
 pub use runner::{ModelRunner, RunnerError, RunnerHandle, SubmitError};
 pub use select::{DeviceSelection, SelectedDevice, VisibleDevices};
 pub use staging::{Download, Mode, NoSink, PinnedBlock, PinnedPool, TransferSink, Upload};

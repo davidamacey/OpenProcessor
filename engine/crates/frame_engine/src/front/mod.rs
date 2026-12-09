@@ -21,6 +21,7 @@
 //! keepalive and no ping policy: h2 answers every ping (so the API's idle pings every 30 s never
 //! draw a GOAWAY).
 
+mod repository;
 mod response;
 mod serve;
 mod tensor;
@@ -38,11 +39,15 @@ use crate::pipeline::{ImageInput, Photo, Pipeline, RequestState};
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::model_metadata_response::TensorMetadata;
 use crate::proto::{
-    ModelInferRequest, ModelInferResponse, ModelMetadataRequest, ModelMetadataResponse,
-    ModelReadyRequest, ModelReadyResponse, ServerLiveRequest, ServerLiveResponse,
-    ServerReadyRequest, ServerReadyResponse,
+    ModelConfigRequest, ModelConfigResponse, ModelInferRequest, ModelInferResponse,
+    ModelMetadataRequest, ModelMetadataResponse, ModelReadyRequest, ModelReadyResponse,
+    ModelStatisticsRequest, ModelStatisticsResponse, RepositoryIndexRequest,
+    RepositoryIndexResponse, RepositoryModelLoadRequest, RepositoryModelLoadResponse,
+    RepositoryModelUnloadRequest, RepositoryModelUnloadResponse, ServerLiveRequest,
+    ServerLiveResponse, ServerReadyRequest, ServerReadyResponse,
 };
 use crate::pyfmt::repr_str;
+use crate::repository::ModelRepository;
 use crate::wire::contract::contract;
 use crate::wire::request::parse_request;
 
@@ -57,6 +62,8 @@ pub struct FrontConfig {
 
 struct State<P> {
     pipeline: Arc<P>,
+    /// The model repository behind the repository calls; none answers them `UNIMPLEMENTED`.
+    repository: Option<Arc<dyn ModelRepository>>,
     metrics: Arc<Metrics>,
     cap: Arc<InFlightCap>,
     draining: std::sync::atomic::AtomicBool,
@@ -94,8 +101,29 @@ impl<P: Pipeline> Front<P> {
         metrics: Arc<Metrics>,
         config: FrontConfig,
     ) -> (Self, FrontHandle<P>) {
+        Self::build(pipeline, metrics, config, None)
+    }
+
+    /// [`Front::new`] that also answers the repository calls and the readiness of the models in
+    /// `repository` (plan 6.4).
+    pub fn with_repository(
+        pipeline: Arc<P>,
+        metrics: Arc<Metrics>,
+        config: FrontConfig,
+        repository: Arc<dyn ModelRepository>,
+    ) -> (Self, FrontHandle<P>) {
+        Self::build(pipeline, metrics, config, Some(repository))
+    }
+
+    fn build(
+        pipeline: Arc<P>,
+        metrics: Arc<Metrics>,
+        config: FrontConfig,
+        repository: Option<Arc<dyn ModelRepository>>,
+    ) -> (Self, FrontHandle<P>) {
         let state = Arc::new(State {
             pipeline,
+            repository,
             metrics,
             cap: InFlightCap::new(config.max_in_flight),
             draining: std::sync::atomic::AtomicBool::new(false),
@@ -180,12 +208,15 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
     ) -> Result<Response<ModelReadyResponse>, Status> {
         let request = request.into_inner();
         let c = contract();
-        let served = request.name == c.model.name
-            || (tensor::model(&request.name).is_some()
-                && self.state.pipeline.tensor_model_ready(&request.name));
-        let ready = served
-            && c.model_ready.versions_accepted.contains(&request.version)
-            && self.state.ready();
+        let ready = if request.name == c.model.name {
+            c.model_ready.versions_accepted.contains(&request.version) && self.state.ready()
+        } else if tensor::model(&request.name).is_some() {
+            self.state.pipeline.tensor_model_ready(&request.name)
+                && c.model_ready.versions_accepted.contains(&request.version)
+                && self.state.ready()
+        } else {
+            self.repository_ready(&request.name)
+        };
         Ok(Response::new(ModelReadyResponse { ready }))
     }
 
@@ -226,6 +257,51 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
                 .map(|t| tensor_metadata(&t.name, &t.datatype, &t.shape))
                 .collect(),
         }))
+    }
+
+    async fn model_config(
+        &self,
+        request: Request<ModelConfigRequest>,
+    ) -> Result<Response<ModelConfigResponse>, Status> {
+        self.repository_model_config(request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn model_statistics(
+        &self,
+        request: Request<ModelStatisticsRequest>,
+    ) -> Result<Response<ModelStatisticsResponse>, Status> {
+        self.repository_model_statistics(request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn repository_index(
+        &self,
+        request: Request<RepositoryIndexRequest>,
+    ) -> Result<Response<RepositoryIndexResponse>, Status> {
+        self.repository_model_index(request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn repository_model_load(
+        &self,
+        request: Request<RepositoryModelLoadRequest>,
+    ) -> Result<Response<RepositoryModelLoadResponse>, Status> {
+        self.repository_load(request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn repository_model_unload(
+        &self,
+        request: Request<RepositoryModelUnloadRequest>,
+    ) -> Result<Response<RepositoryModelUnloadResponse>, Status> {
+        self.repository_unload(request.into_inner())
+            .await
+            .map(Response::new)
     }
 
     async fn model_infer(

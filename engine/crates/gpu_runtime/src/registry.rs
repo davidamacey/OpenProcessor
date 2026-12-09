@@ -37,6 +37,7 @@ use crate::arena::ScratchArena;
 use crate::device::DeviceBackend;
 use crate::governor::{EvictingGovernor, ModelId};
 use crate::model::{Job, LoadContext, LoadError, Model, ModelBuilder};
+use crate::residency::ModelStatus;
 use crate::runner::{ModelRunner, RunnerError, RunnerHandle, SubmitError};
 use crate::unit::UnitRunner;
 use crate::weights::WeightStore;
@@ -140,6 +141,18 @@ struct Entry {
     residency: Residency,
     /// The loaded model's runner and its typed submitter, while it is loaded.
     live: Option<Live>,
+    /// Why the last load was refused; cleared when a load succeeds.
+    reason: Option<String>,
+}
+
+impl Entry {
+    fn status(&self) -> ModelStatus {
+        ModelStatus {
+            state: self.residency.state(),
+            reason: self.reason.clone(),
+            leases: self.residency.leases(),
+        }
+    }
 }
 
 struct Live {
@@ -239,6 +252,22 @@ impl<D: DeviceBackend> ModelRegistry<D> {
         self.0.lock().get(id).map(|e| e.residency.state())
     }
 
+    /// A model's standing, if it was ever loaded.
+    #[must_use]
+    pub fn status(&self, id: &ModelId) -> Option<ModelStatus> {
+        self.0.lock().get(id).map(Entry::status)
+    }
+
+    /// The standing of every model the registry has seen, in name order.
+    #[must_use]
+    pub fn statuses(&self) -> Vec<(ModelId, ModelStatus)> {
+        self.0
+            .lock()
+            .iter()
+            .map(|(id, entry)| (id.clone(), entry.status()))
+            .collect()
+    }
+
     /// Load a model: size the scratch arena for it, read and verify its weights, start its runner
     /// and run one warm-up batch per preferred size. The model serves calls only when this
     /// returns.
@@ -264,6 +293,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             let entry = entries.entry(id.clone()).or_insert_with(|| Entry {
                 residency: Residency::new(),
                 live: None,
+                reason: None,
             });
             entry.residency.clone()
         };
@@ -277,6 +307,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             Ok(live) => {
                 if let Some(entry) = self.0.lock().get_mut(id) {
                     entry.live = Some(live);
+                    entry.reason = None;
                 }
                 // `begin_load` succeeded above and nothing else moves a loading model.
                 residency
@@ -289,6 +320,9 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 Ok(())
             }
             Err(source) => {
+                if let Some(entry) = self.0.lock().get_mut(id) {
+                    entry.reason = Some(source.to_string());
+                }
                 residency
                     .fail_load()
                     .map_err(|source| RegistryError::State {

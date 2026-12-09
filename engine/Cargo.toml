@@ -95,6 +95,8 @@ png = "=0.18.1"
 prometheus-client = "=0.26.0"
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 prost = "=0.14.6"
+# `DynamicMessage::parse_text_format` reads `models/*/config.pbtxt` (https://docs.rs/prost-reflect/0.16.5).
+prost-reflect = { version = "=0.16.5", default-features = false, features = ["text-format"] }
 protox = "=0.10.0"
 rcgen = { version = "=0.14.10", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false }
