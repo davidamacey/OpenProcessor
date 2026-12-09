@@ -5,13 +5,13 @@ title: Introduction
 
 # Introduction
 
-OpenProcessor is a **self-hosted visual AI backend built on NVIDIA Triton
-Inference Server**. One FastAPI service (`api`, port `4603`) puts
-TensorRT-accelerated detection, face recognition, image/text embeddings,
+OpenProcessor is a **self-hosted visual AI backend built on a native Rust
+frame engine**. One API (`api`, port `4603`) puts
+GPU-accelerated detection, face recognition, image/text embeddings,
 OCR and vector search behind a single REST API. An optional
 **curation subsystem** adds an active-learning dataset backend on top of
 the same models: ingest, clustering, review queues, VLM-assisted labeling,
-export, training, model comparison and promotion back into Triton.
+export, training, model comparison and promotion back into the model repository.
 
 ## What you can do with it
 
@@ -46,11 +46,10 @@ The `/curation` surface has a single, unversioned prefix. See the
 
 ## How the pieces fit
 
-- **`triton-server`** serves every model from `models/` in explicit
-  model-control mode, so models load, unload and get promoted at runtime.
+- **`frame-engine`** decodes each photo once on the GPU and serves every model from `models/`
+  (mounted read-only), so models load, unload and get promoted at runtime.
 - **`api`** does request validation, preprocessing, orchestration and
-  response shaping, and talks to Triton over one shared gRPC client so
-  concurrent requests reach Triton's dynamic batcher together.
+  response shaping, and talks to the frame engine over one shared gRPC client.
 - **`postgres`** stores records, vectors and recognized text for search,
   and each curation project's items, classes and config.
 - **Opt-in compose profiles** add the curation workers, a SAM 3 segmenter,
@@ -114,7 +113,7 @@ required to use OpenProcessor.
 - An NVIDIA GPU with 8 GB+ VRAM (Ampere or newer), 16 GB RAM, 16 CPU cores
   at minimum; see [GPU sizing](../deployment/gpu-sizing.mdx).
 - Docker with Compose v2 and the NVIDIA Container Toolkit.
-- Roughly 30-60 minutes on first start for one-time TensorRT compilation;
+- Roughly 30-60 minutes on first start for the first model downloads;
   later starts take seconds.
 
 Next: [Choose your path](./choose-your-path.mdx) to pick between the

@@ -57,8 +57,7 @@ Details are on [Projects](../guides/projects.mdx) and
 
 The installer and `scripts/setup.sh` write these keys from the selected GPU
 profile (`minimal`, `small`, `standard` or `full`; see [GPU sizing](../deployment/gpu-sizing.mdx)).
-The profile is applied **when it is chosen**: it sets the Triton model
-instance counts and batch size in the model configs, and sets the frame engine's
+The profile is applied **when it is chosen**: it sets the frame engine's
 sizes. The API runs 32 uvicorn workers and every service that sets
 `shm_size` uses `8g`, whatever the profile.
 
@@ -72,7 +71,7 @@ Choose the profile at install time: pass `--profile NAME` to the installer,
 or run `scripts/setup.sh --profile=NAME --force` in a checkout (`--force`
 rewrites `.env`, keeping your settings). Then check the result with
 `./openprocessor gpu plan`. In a checkout, `./openprocessor profile <name>`
-switches an existing install: it rewrites the Triton configs and sets
+switches an existing install: it sets
 `GPU_PROFILE` and the frame engine's sizes in `.env`.
 
 ## GPU ids
@@ -82,8 +81,7 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 
 | Variable | Default | Service |
 |---|---|---|
-| `FRAME_ENGINE_GPU_ID` | `0` (a comma list such as `0,2` also runs the PE image encoder on the other cards) | `triton-server` |
-| `FRAME_ENGINE_GPU_ID` | `FRAME_ENGINE_GPU_ID` | `frame-engine` (GPU decode and prep; keep it on Triton's card) |
+| `FRAME_ENGINE_GPU_ID` | `0` (a comma list such as `0,2` also runs the PE image encoder on the other cards) | `frame-engine` (GPU decode, prep and every model) |
 | `API_GPU_ID` | `0` | `api` (torch fallbacks, CUDA-side preprocessing) |
 | `EVALUATOR_GPU_ID` | `0` | `curation-evaluator` |
 | `SEGMENTER_GPU_ID` | `0` | `segmenter` |
@@ -96,7 +94,6 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 | Variable | Default | Service |
 |---|---|---|
 | `API_PORT` | `4603` | API (all endpoints) |
-| `TRITON_HTTP_PORT` / `TRITON_GRPC_PORT` / `TRITON_METRICS_PORT` | `4600` / `4601` / `4602` | Triton |
 | `PROMETHEUS_PORT` / `GRAFANA_PORT` / `LOKI_PORT` | `4604` / `4605` / `4606` | Monitoring profile |
 | `DCGM_PORT` | `4610` | DCGM GPU metrics |
 | `MLFLOW_PORT` | `4609` | MLflow (training profile) |
@@ -106,7 +103,7 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 | `FLOWER_PORT` | `4615` | Flower, the Celery monitor (monitoring profile) |
 | `DOCS_PORT` | `4616` | The local docs site (`docker-compose.docs.yml` overlay) |
 | `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. Sign-in is not hardening for the open internet, so set `0.0.0.0` (or a non-loopback address) only on a trusted network or behind a reverse proxy with authentication and TLS; see [Security](../deployment/security.mdx) |
-| `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus and MLflow, so LAN browsers can follow the resource links without exposing Triton, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
+| `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus and MLflow, so LAN browsers can follow the resource links without exposing the frame engine, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
 
 ## Stack isolation
 
@@ -129,9 +126,9 @@ See [Running a second, isolated stack](../getting-started/second-stack.mdx).
 |---|---|
 | `YOLO_MODEL` | Default detector for `/detect` and `/analyze`, e.g. `yolo26_small_trt` (any request can still pass `model_name`) |
 
-The other Triton model names (`FACE_DETECT_MODEL`, `ARCFACE_MODEL`,
+The other model names (`FACE_DETECT_MODEL`, `ARCFACE_MODEL`,
 `CLIP_*_MODEL`, `OCR_*_MODEL`, `PE_*_MODEL`) are on
-[Advanced configuration](./advanced.mdx#triton-model-names).
+[Advanced configuration](./advanced.mdx#model-names).
 
 ## The minimum for curation
 
@@ -141,7 +138,7 @@ curation deployment actually sets:
 
 | Variable | Why |
 |---|---|
-| `OP_INGEST_PRIMARY_DETECTOR_MODEL` | **Required for ingest** (it `503`s without one): the Triton end2end model that proposes items, e.g. `yolov11_small_trt_end2end` |
+| `OP_INGEST_PRIMARY_DETECTOR_MODEL` | **Required for ingest** (it `503`s without one): the end2end model that proposes items, e.g. `yolov11_small_trt_end2end` |
 | `OP_INGEST_PRIMARY_CLASS_IDS` | Retired and ignored with a warning. Narrow ingest per project with the ingest policy instead |
 | `OP_INGEST_PRIMARY_ASSIGNS_CLASS` | `false` (default): detections are unlabeled proposals. `true` only if the detector was trained on your class registry |
 | `OP_SOURCE_ROOT_HOST` | Host directory mounted read-only at `/data/source` in four services: `api`, `curation-detection-worker`, `curation-auto-label-worker` and `curation-assist-loop-worker`. A source checkout defaults to `./data/source`; the installer writes `./data`. Without the worker mounts thumbnails 404 and the VLM stage labels nothing. Recreate all four after changing it with `./openprocessor start` (or `make up && make curation-up` in a checkout); `./openprocessor restart` does not re-read `.env`. Paths you pass to ingest are container paths under `/data/source`; more roots: [Ingest a large folder](../guides/ingest-large-folder.mdx#a-second-share) |

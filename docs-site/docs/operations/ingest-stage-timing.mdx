@@ -7,7 +7,7 @@ title: Ingest stage timing
 
 The frame engine (the `frame-engine` service, `engine/crates/frame_engine/`) decodes a photo on
 the GPU, runs the detector, builds the crop and frame squares for the embedding
-model, and encodes the crop JPEGs, calling the models in Triton as a client.
+model, and encodes the crop JPEGs, running every model itself.
 Stage timing says where the time of one image goes inside it, so a throughput
 change can be attributed to a stage rather than guessed.
 
@@ -96,16 +96,15 @@ stack:
 - `ingest_profile.py` wraps it with the fixed measurement protocol (3
   repetitions, cache dropped, GPU sampled every 0.5 s, policy `all`, stage
   `ingest`) and adds the CPU seconds of the Python API container (`api-py`)
-  and of the Rust front (`api`), each under its own name, and the Triton
+  and of the Rust front (`api`), each under its own name, and the frame engine
   container's CPU.
 
 ```bash
 .venv/bin/python scripts/bench/ingest_profile.py run setB MANIFEST \
   --api-url http://127.0.0.1:4603 \
-  --triton-metrics-url http://127.0.0.1:4602/metrics \
   --frame-engine-metrics-url http://127.0.0.1:4613/metrics \
   --path-map HOST_DIR=CONTAINER_DIR \
-  --api-container NAME --front-container NAME --triton-container NAME \
+  --api-container NAME --front-container NAME \
   --out-root artifacts_local/bench/v070/sp0
 
 .venv/bin/python scripts/bench/ingest_profile.py table \
@@ -113,7 +112,7 @@ stack:
 ```
 
 `table` prints one block per row: median images per second (with range), GPU
-and CPU use, the API's pipeline stages, Triton queue and compute times, and
+and CPU use, the API's pipeline stages, the frame engine's stage times, and
 the frame engine stages with mean milliseconds per image and share. It
 holds aggregates only. A row that was `noisy` is an upper bound on time and a
 lower bound on throughput; repeat it on a quiet host before quoting it.
@@ -126,7 +125,7 @@ Run with the stack's real GPU, and never on a card another job is using.
 ## What was measured, and what it meant
 
 Current speed numbers are on [Measured performance](../reference/performance.mdx). The throughput
-rows measured on the Triton Python-backend model the frame engine replaced (`gpu_image_prep`) are
+rows measured on the model server the frame engine replaced (`gpu_image_prep`) are
 kept as a record in the SPF section of
 [`v070_measurement_log.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/research/v070_measurement_log.md)
 and in [`PERFORMANCE.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PERFORMANCE.md).

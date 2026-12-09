@@ -24,7 +24,7 @@ The installer then:
    `2` core only, `3` curation with the Cropwright web UI, `4` everything, `5` a
    custom comma-separated list. Dependencies are added automatically; an invalid
    answer asks again and the third one exits with a usage error. The plan picks
-   the `full` Triton profile only for a card with 40 GB or more free (see
+   the `full` profile only for a card with 40 GB or more free (see
    [GPU sizing](../deployment/gpu-sizing.mdx)). It prints the plan: the placement,
    a `MEM` line per placed service and an `OFF` line for what is left out. An
    install recorded as 0.6.x or older is refused before anything is changed
@@ -33,8 +33,8 @@ The installer then:
    digests from `images.lock`, and the GPU plan. It never
    changes a value you set yourself;
 4. pulls the images and checks each digest against `images.lock`;
-5. exports the TensorRT engines inside the containers (engines already on disk
-   that Triton loads are kept, not rebuilt), starts everything and runs a health
+5. fetches the verified model files (files already on disk that match their
+   hash are kept), starts everything and runs a health
    check;
 6. prints a summary with the URLs, the
    security note and the management commands.
@@ -50,7 +50,7 @@ Not sure which tiers to pick? See [Choose your path](./choose-your-path.mdx).
 
 | Tier | What you get | Extra images | Needs |
 |---|---|---|---|
-| `core` | Triton, the API (port 4603), PostgreSQL, Valkey | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
+| `core` | the frame engine, the API (port 4603), PostgreSQL, Valkey | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
 | `curation` | curation workers, PE-Core embeddings, evaluator | + ~0.3 GB | + ~2 GB VRAM; implies `core` |
 | `segmenter` | SAM 3 segmenter | + ~8 GB | 2-8 GB VRAM; a HuggingFace token with SAM 3 access (gated); implies `curation` |
 | `vlm` | local vLLM serving a model from the VLM catalog | + ~19 GB | ~23 GB VRAM for the default; implies `curation` |
@@ -94,7 +94,7 @@ that names the tiers and the installer command to run.
 
 **One folder for the model files.** `--model-cache DIR` (or `OP_MODEL_CACHE_DIR`) holds the Hugging Face
 hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`);
-installs that name the same folder share one copy, and it may sit on a NAS. The built engines (`./models`)
+installs that name the same folder share one copy, and it may sit on a NAS. The model files (`./models`)
 and the data (`./data`) stay per install. Models are pinned to a commit; with all of them cached,
 `--offline-models` starts the stack with no call to the Hugging Face hub. Details:
 [INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
@@ -211,4 +211,4 @@ install directory. What each does, the backups and the data backup are in
 | 8 | health check or model setup failed: check `./openprocessor logs`, then `--repair` |
 | 9 | consent not given: re-run with `--yes` or the consent variable |
 
-There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: the API refuses to start without Triton, so there is no mode without it.
+There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: the API refuses to start without the frame engine, so there is no mode without it.

@@ -15,7 +15,7 @@ Valkey.
   installer writes `min(nproc, 32)`; compose passes it as `WEB_CONCURRENCY`).
 - For several replicas set `API_WORKERS=1` and raise `OP_API_REPLICAS`, then
   put a proxy in front of the replicas.
-- The database, thread and Triton-channel pools are split from deployment
+- The database, thread and model-server-channel pools are split from deployment
   totals per process, so the worker count is a tuning knob and not a connection
   multiplier. Keep the total of `API_WORKERS * OP_API_REPLICAS` API processes
   plus every worker process under `OP_PG_MAX_CONNECTIONS` (default 400), or use

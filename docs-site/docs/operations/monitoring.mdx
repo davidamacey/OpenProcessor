@@ -40,7 +40,6 @@ run without authentication, like the API.
 
 | Job | Target | Metrics |
 | --- | --- | --- |
-| `triton` | `triton-server:8002` | Triton's `nv_*` series: per-model request, queue and compute time, batch execution, pending requests, GPU utilization and memory. |
 | `frame-engine` | `frame-engine:8002` | The frame engine's `op_frame_engine_*` series: stage timing, requests in flight, shared-memory region use, budget waits, overloads, region registrations, failed model calls and image outcomes ([Ingest stage timing](./ingest-stage-timing.mdx)). Two series cover large photos: `op_frame_engine_host_decode_bytes_in_use` (gauge, bytes of the host decode budget `OP_FRAME_ENGINE_HOST_DECODE_MIB` held right now; near the budget means decodes wait) and `op_frame_engine_reduced_decodes_total{container}` (counter, photos decoded reduced because they were above `OP_FRAME_ENGINE_MAX_MEGAPIXELS`). |
 | `video-engine` | `video-engine-0:8002`, `video-engine-1:8002` | The video engines' `op_video_engine_*` series (compose profiles `video` and `video-second-gpu`; a profile that is not started is a down target): frames decoded and inferred, stills, windows, refusals by code, decode errors, slots busy ([the series](#the-video-engines-series)). Published on loopback as ports 4618 and 4619. |
 | `api` | `api-py:4613` | The Python API's `/metrics`: `http_request_duration_seconds` of every request it answers, which is every request except the ones the Rust front answers itself. The API port answers 404 for `/metrics` and everything under it; a script reads these series inside the stack at `http://api-py:4613/metrics`. |
@@ -155,7 +154,7 @@ age means a queue's worker is down or saturated; see [Jobs](jobs.mdx).
 ## Logs with Loki
 
 Alloy (`monitoring/alloy-config.alloy`) discovers containers through the
-Docker socket, keeps this project's `triton-server`, `api` and `api-py` services plus
+Docker socket, keeps this project's `frame-engine`, `api` and `api-py` services plus
 the detection, VLM and auto-label workers and the segmenter, labels each stream
 with `container`, `stream` and `job` (`triton`, `fastapi` or `worker`), and pushes
 it to Loki. In Grafana's **Explore** view, pick the Loki data source and
@@ -270,7 +269,7 @@ port you want linked (Grafana 4605, Prometheus 4604, MLflow
 4609, plus 4602 and 4610 for the raw metrics), and the UI ports must not be
 bound to `127.0.0.1`, or the browser cannot connect. Set `OP_UI_BIND_ADDRESS=0.0.0.0`
 (or a LAN IP) to open only those three UIs; it defaults to `OP_BIND_ADDRESS`, and
-DCGM, Loki, Triton metrics and the model APIs stay on `OP_BIND_ADDRESS`.
+DCGM, Loki, frame engine metrics and the model APIs stay on `OP_BIND_ADDRESS`.
 The resource-link host is derived from the request host the browser used, with the
 port from the published port. Security: Grafana ships `admin`/`admin` (set
 `GF_SECURITY_ADMIN_PASSWORD` before exposing it); MLflow and Prometheus have no login of their own (the gateway sub-paths need an administrator). Behind a single-origin reverse
@@ -316,7 +315,7 @@ and MLflow have no login: anyone who reaches the gateway port reaches them (see
 | Grafana | `/grafana/` | `GF_SERVER_SERVE_FROM_SUB_PATH`; websocket on `/grafana/api/live/`; login required |
 | Prometheus | `/prometheus/` | `--web.external-url` and `--web.route-prefix` `/prometheus/`; no auth |
 | MLflow | `/mlflow/` | Prefix stripped by the gateway; run links are `/mlflow/#/experiments/<id>/runs/<run>`; no auth |
-| Triton metrics, DCGM | not routed | Stay on their own loopback ports; no resource link when `OP_*_PORT` is 0 |
+| Frame engine metrics, DCGM | not routed | Stay on their own loopback ports; no resource link when `OP_*_PORT` is 0 |
 
 `make dev-up` starts the dev stack; the monitoring profile is opt-in
 (`make dev-monitoring-up` adds it), as DCGM reserves every GPU and Alloy reads
@@ -324,7 +323,7 @@ the Docker socket.
 
 ## Model status without Grafana
 
-For a quick check, the API reports each Triton model's state directly:
+For a quick check, the API reports each model's state directly:
 
 ```bash
 curl -s http://localhost:4603/models/ | jq -c '.models[] | {name, status, backend, max_batch_size}'
@@ -332,8 +331,8 @@ curl -s http://localhost:4603/models/ | jq -c '.models[] | {name, status, backen
 
 <Screenshot
   name="backend-models.png"
-  alt="Terminal showing GET /models/: each Triton model with its status, backend and max batch size"
-  caption="GET /models/ on a public-sample-data stack. Models listed as UNKNOWN are in the model repository but not loaded (Triton runs in explicit model-control mode)"
+  alt="Terminal showing GET /models/: each model with its status, backend and max batch size"
+  caption="GET /models/ on a public-sample-data stack. Models listed as UNKNOWN are in the model repository but not loaded (the frame engine loads the preload list at start)"
 />
 
 `GET /curation/projects/{project}/models/status` adds the curation roles

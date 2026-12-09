@@ -50,10 +50,10 @@ Per-project prompt packs, region profiles, activations and the keymap live
 in each project's own `configs` index, not in an environment variable. See
 [Settings and config store](../guides/settings-and-config.mdx).
 
-## Triton model names
+## Model names
 
 Swap a served model without a code change, for example a retrained ArcFace
-under a different Triton model name. Leave them unset for the stock names.
+under a different model name. Leave them unset for the stock names.
 
 | Variable | Stock value |
 |---|---|
@@ -70,7 +70,7 @@ under a different Triton model name. Leave them unset for the stock names.
 `OP_IMAGE_REPO` and `OP_IMAGE_TAG` are on the basic page. Each built
 service also has an override that wins over both: `OP_API_IMAGE` (the Python API)
 and `OP_SERVER_IMAGE` (the Rust front on the API port),
-`OP_EXPORT_IMAGE` (the model-export image), `OP_TRITON_IMAGE`, `OP_ML_IMAGE`,
+`OP_EXPORT_IMAGE` (the model-export image), `OP_ML_IMAGE`,
 `OP_SEGMENTER_IMAGE`, `OP_FRAME_ENGINE_IMAGE` and
 `OP_TRAINER_IMAGE`. The installer sets them to digest-pinned references; a
 checkout rarely needs them.
@@ -261,7 +261,7 @@ Stored per-project packs are managed through the API; see
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_PE_TEXT_BACKEND` | `auto` | `auto`, `onnx`, `triton`, `torch`. `auto` uses in-process ONNX Runtime when `OP_PE_TEXT_ONNX_PATH` exists, else Triton's `OP_PE_TEXT_TRITON_MODEL` if ready, else PyTorch. One ONNX Runtime session per uvicorn worker adds a lot of RSS |
+| `OP_PE_TEXT_BACKEND` | `auto` | `auto`, `onnx`, `triton`, `torch`. `auto` uses in-process ONNX Runtime when `OP_PE_TEXT_ONNX_PATH` exists, else the frame engine's `OP_PE_TEXT_TRITON_MODEL` if ready, else PyTorch. One ONNX Runtime session per uvicorn worker adds a lot of RSS |
 | `OP_PE_TEXT_ONNX_PATH` | `/app/pytorch_models/pe_text_encoder.onnx` | |
 | `OP_PE_TEXT_TRITON_MODEL` | `pe_text_encoder` | |
 | `OP_PE_TEXT_ORT_THREADS` | ORT default | |
@@ -303,10 +303,9 @@ See [Dataset import](../guides/dataset-import.mdx) and
 | `OP_TRAIN_PRESETS_PATH` | unset | Extra class-subset presets for `GET .../train/presets` |
 | `OP_TRAIN_TMP_ROOT` | `/tmp` | Trainer scratch (tmpfs in the container) |
 | `OP_TRAIN_TEXT_CLASS_NAMES` | unset | Orientation-sensitive classes; disables horizontal flip for runs that train one |
-| `OP_TRAIN_INCUMBENT_MODELS` | unset | Triton models to compare a finished run against (first READY wins) |
+| `OP_TRAIN_INCUMBENT_MODELS` | unset | Models to compare a finished run against (first READY wins) |
 | `OP_TRAIN_COMPARE_MAX_IMAGES` / `OP_TRAIN_COMPARE_INPUT_SIZE` | `200` / `640` | |
-| `OP_MODEL_REPO` | `/models` | Must match the directory Triton serves, or a promoted model lands where Triton never looks |
-| `OP_TRITON_HTTP_URL` | `http://triton-server:8000` | |
+| `OP_MODEL_REPO` | `/models` | Must match the directory the frame engine mounts at `/models`, or a promoted model lands where it never looks |
 | `OP_API_BASE_URL` | `http://api:8000` | Where the trainer posts a campaign's auto-promote |
 | `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `OP_MLFLOW_MODEL_NAME`, `OP_MLFLOW_CONFUSION_MATRIX_EVERY` | | MLflow; every hook degrades to a warning when unreachable. A project's runs use the experiment `openprocessor-{slug}` |
 | `OP_MLFLOW_PUBLIC_URL` | unset | Browser-reachable MLflow base for served `mlflow_run_url` |
@@ -411,11 +410,10 @@ and parser fields for you (see [VLM selection](../guides/vlm-selection.mdx)).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HF_TOKEN` | required | SAM 3 weights are gated on HuggingFace |
-| `SEGMENTER_DEVICE` | `cuda:0` | |
-| `SEGMENTER_INSTANCES` | `2` | See [GPU sizing](../deployment/gpu-sizing.mdx#segmenter) |
-| `SEGMENTER_SHARED_WEIGHTS` | `1` | Instances share one weight copy |
-| `SEGMENTER_COMPILE` / `SEGMENTER_ENABLE_MASKS` | `0` / `1` | |
+| `HF_TOKEN` | installer only | SAM 3 weights are gated on HuggingFace; the installer fetches them on the host into `${OP_MODEL_CACHE_DIR}/sam3`, hash-pinned, and the container never sees the token |
+| `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32` |
+| `SEGMENTER_MODEL_DIR` | `/models/sam3` | The three SAM 3 files, mounted read-only |
+| `SEGMENTER_LISTEN_PORT` / `SEGMENTER_LOG_LEVEL` | | Listen port and log level |
 
 :::tip[The most common VLM misconfiguration]
 `OP_VLM_MAX_IMAGES_PER_CALL` (client) and `VLM_LIMIT_MM_IMAGES` (vLLM's

@@ -11,7 +11,7 @@ it. Every diagram has a written page; read the page for the detail and the diagr
 
 | Group | Diagram | Page |
 |---|---|---|
-| System | System overview: clients, the Rust front, the Python API, Triton, the image engine, PostgreSQL, Valkey, every worker family and the optional tiers | [System overview](../developer-guide/system-overview.mdx) |
+| System | System overview: clients, the Rust front, the Python API, the image engine, PostgreSQL, Valkey, every worker family and the optional tiers | [System overview](../developer-guide/system-overview.mdx) |
 | System | Backend modules: `src/` packages, the layer rules and the path from route to repository | [Backend modules](../developer-guide/backend-modules.mdx) |
 | System | Data model: an ERD of the main tables of the PostgreSQL schema (head `0068`) | [The data model](../developer-guide/data-model.mdx) |
 | System | Deployment tiers: compose layers, profiles, footprints and the installer | [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) |
@@ -33,9 +33,9 @@ gates](../developer-guide/code-quality.md).
    api (Rust front, op-server) ---- every route it does not own ---->  api-py (FastAPI) --- job rows ---> Celery workers
         |  uploads, photo-path calls                                       |    |                         (Valkey broker)
         v                                                                  |    v
-   frame-engine (Rust)  -- model calls -->  triton-server (TensorRT, GPU)
-   decodes each photo once on the GPU                  |
-        |                                              v
+   frame-engine (Rust, GPU)
+   decodes each photo once, serves every model  |
+        |                                       v
         +--------- writes ------------------>  postgres (record, vectors, events, jobs)
 
  tiers:  core + cropwright (+ render, video) = the photo library
@@ -58,9 +58,7 @@ tiers can be added to a library-only install later, with no re-ingest
 
 ## What comes next
 
-The image engine is moving to standalone Rust crates with our own GPU kernels, one crate per model family, with
-TensorRT kept only as the measuring stick until each family passes its speed and parity gates. It is a plan, not
-code: [v0.8.0 native Rust media backend plan](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md)
+The image engine serves every model itself, with standalone Rust crates and our own GPU kernels, one crate per model family. The plan: [v0.8.0 native Rust media backend plan](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md)
 (the summary is on [The image engine](../developer-guide/image-engine.mdx#next-standalone-rust-gpu-crates)). Other
 work in progress is on the [Roadmap](../about/roadmap.mdx).
 
