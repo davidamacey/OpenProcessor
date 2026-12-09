@@ -130,6 +130,23 @@ impl CudaDevice {
         let index =
             usize::try_from(ordinal).map_err(|_| GpuError::NoDevice { ordinal, visible })?;
         let context = CudaContext::new(index).map_err(driver("cuDevicePrimaryCtxRetain"))?;
+        Self::open_on(selected, context)
+    }
+
+    /// Open the selected device on an existing context (the kernel runtime's), with a copy stream
+    /// of its own.
+    ///
+    /// cudarc keeps its per-buffer event-tracking flag on the context object, and a graph capture
+    /// pauses it on the capturing runtime's context only: a weight uploaded through another
+    /// `CudaContext` of the same card would make cuBLASLt wait on an event recorded outside the
+    /// capture (`CUDA_ERROR_STREAM_CAPTURE_ISOLATION`). The engine therefore opens the weight
+    /// store's device on the runtime's context (cudakit 0.3.0 `graph.rs`, `EventTrackingPause`).
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::CardMismatch`] when the context is not on the card selection proved; a failed
+    /// driver call.
+    pub fn open_on(selected: &SelectedDevice, context: Arc<CudaContext>) -> Result<Self, GpuError> {
         check_opened(&context, selected)?;
         let stream = context.new_stream().map_err(driver("cuStreamCreate"))?;
         Ok(Self { context, stream })

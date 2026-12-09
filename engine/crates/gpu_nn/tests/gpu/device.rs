@@ -11,6 +11,7 @@ use gpu_parity::Agreement;
 use half::f16;
 
 use crate::common::{cmp16, cmp32, round16, round32};
+use crate::scaled::cmp16_scaled;
 
 /// The device runtime, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
 pub fn open() -> Result<Option<NnRuntime>, Error> {
@@ -37,6 +38,8 @@ pub trait Host: Element + ValidAsZeroBits + Default {
     fn round(oracle: impl Iterator<Item = f64>) -> Vec<Self::H>;
     /// The agreement of two host tensors.
     fn compare(got: &[Self::H], want: &[Self::H]) -> Agreement;
+    /// The agreement judged with the per-element error scale (FP32 has no scaled figure).
+    fn compare_scaled(got: &[Self::H], want: &[Self::H], scale: &[f64]) -> Agreement;
 }
 
 impl Host for u16 {
@@ -62,6 +65,10 @@ impl Host for u16 {
     fn compare(got: &[f16], want: &[f16]) -> Agreement {
         cmp16(got, want)
     }
+
+    fn compare_scaled(got: &[f16], want: &[f16], scale: &[f64]) -> Agreement {
+        cmp16_scaled(got, want, scale)
+    }
 }
 
 impl Host for f32 {
@@ -85,6 +92,10 @@ impl Host for f32 {
     }
 
     fn compare(got: &[Self], want: &[Self]) -> Agreement {
+        cmp32(got, want)
+    }
+
+    fn compare_scaled(got: &[Self], want: &[Self], _scale: &[f64]) -> Agreement {
         cmp32(got, want)
     }
 }
