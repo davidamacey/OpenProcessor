@@ -3,11 +3,12 @@
 use cudakit::Error;
 use gpu_nn::kernels::norm::{LayerNormParams, Norm, TopkSizes};
 use gpu_nn::reference::emulate;
-use gpu_nn::reference::norm::{layernorm, softmax};
+use gpu_nn::reference::norm::softmax;
 use gpu_nn::reference::select::{argmax, topk};
 
 use crate::common::{passes, values};
 use crate::device::{Host, hosts, open, widened};
+use crate::scaled::layernorm_oracle;
 
 const EPS: f32 = 1e-5;
 
@@ -37,20 +38,14 @@ fn layernorm_rows<T: Host>(runtime: &Rt, k: &Norm) -> Result<(), Error> {
             &mut out.as_view_mut(),
         )?;
         let got = T::down(&stream.clone_dtoh(&out)?);
-        let want = T::round(
-            layernorm(
-                &widened::<T>(&x),
-                &widened::<T>(&w),
-                &widened::<T>(&b),
-                f64::from(EPS),
-            )
-            .into_iter(),
-        );
+        let (oracle, scale) =
+            layernorm_oracle(&widened::<T>(&x), &widened::<T>(&w), &widened::<T>(&b), EPS);
+        let want = T::round(oracle.into_iter());
         let name = format!("norm_layernorm_{}", T::SUFFIX);
         passes(
             &name,
             &format!("{count} rows of {d}"),
-            &T::compare(&got, &want),
+            &T::compare_scaled(&got, &want, &scale),
         );
         eprintln!(
             "{name} device against emulation: {:?}",
