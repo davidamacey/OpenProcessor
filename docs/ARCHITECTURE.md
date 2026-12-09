@@ -23,7 +23,7 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 12. [Cluster partitions](#cluster-partitions)
 13. [Near-duplicates](#near-duplicates)
 14. [The auto-label loop record](#the-auto-label-loop-record)
-15. [Serving profile and the Triton router](#serving-profile-and-the-triton-router)
+15. [Serving profile and the model-server router](#serving-profile-and-the-model-server-router)
 16. [Workers, jobs and events](#workers-jobs-and-events)
 17. [Concurrency and the lock rule](#concurrency-and-the-lock-rule)
 18. [Export, training and promotion](#export-training-and-promotion)
@@ -45,7 +45,7 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
   | Rust front|--------+
   +-----------+        v
               +-----------+  gRPC   +----------------+
-              |  api-py   |-------->| triton-server  |  TensorRT engines (GPU)
+              |  api-py   |-------->| frame-engine   |  models and decode (GPU)
               | (FastAPI) |         +----------------+
               |           |  HTTP   +----------------+
               |           |  SQL    +----------------+
@@ -92,8 +92,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
-| `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | Serves the TensorRT models. Explicit model control; loads the list in the compose command; a missing engine leaves that model unloaded instead of killing the server |
-| `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and calls the TensorRT models in `triton-server` as a client; inputs travel as slices of one CUDA shared-memory region registered with Triton. `engine/crates/frame_engine/`, `docker/frame-engine/` |
+| `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`, a VRAM ledger). `engine/crates/frame_engine/`, `docker/frame-engine/` |
 | `api` | none | 4603 | The Rust front (`op-server api`, `engine/crates/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
 | `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
 | `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record, and the record of the photos, items, vectors and recognised text. Row-level security scopes every project query. Internal only |
@@ -106,8 +105,8 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `cluster-worker` | `curation` | | Celery worker for the `cluster` queue (clustering runs, one task per child process) |
 | `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Stream workers: the region cascade over pending items and the VLM class and verification loop. Replicas share projects through claims in PostgreSQL |
 | `curation-auto-label-worker`, `curation-assist-loop-worker` | `curation` | | Celery workers for the `autolabel` and `assist_loop` queues |
-| `model-export` | `setup` | | One-shot engine-build toolchain (TensorRT, ModelOpt, the export scripts and the model-repo seed): the `export` target of the root `Dockerfile`, which shares its runtime layers with `api`. `models install`, `export` and the `make` export targets run it |
-| `model-export-worker` | `export` | | The same image as a long-running Celery worker (queue `gpu_export`) for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job, the worker builds the engine and loads it into Triton (503 from the routes while it is down) |
+| `model-export` | `setup` | | One-shot export toolchain (ModelOpt, the export scripts and the model-repo seed): the `export` target of the root `Dockerfile`, which shares its runtime layers with `api`. `models install`, `export` and the `make` export targets run it |
+| `model-export-worker` | `export` | | The same image as a long-running Celery worker (queue `gpu_export`) for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job, the worker builds the model files and loads them into the frame engine (503 from the routes while it is down) |
 | `curation-evaluator` | `evaluator` | | Runs bake-off jobs (queue `gpu_eval`) |
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt, `docker/segmenter/` |
 | `curation-trainer` | `training` | | Runs training jobs (queue `gpu_train`), `docker/trainer/` |
@@ -116,7 +115,6 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `cropwright` | `cropwright` | 5184 (`OP_CROPWRIGHT_PORT`) | The Cropwright web UI (nginx serving `frontend/`); proxies the API, and with `OP_GATEWAY_SUBPATHS=true` the monitoring UIs, so that one port is the only one published beyond loopback |
 | Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in only |
 | `s3-local`, `s3-local-init`, `s3-local-setup` | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: a local S3 server (Silo, a maintained MinIO fork) holding the bucket `openprocessor`; the one-shot services fix the volume owner and make the bucket, a user limited to it, the `incoming/` lifecycle rule and the browser CORS rule |
-| `triton-sdk` | `benchmark` | | Benchmark client |
 
 Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
 file), `openprocessor-state` (training runs and other state files), `openprocessor-store` (uploaded
@@ -138,38 +136,31 @@ in front of PostgreSQL.
 
 ## Inference path
 
-- **Triton models** (`models/`): `yolov11_small_trt_end2end` (fused `[300, 6]`),
+- **Models** (`models/`, served by the frame engine): `yolov11_small_trt_end2end` (fused `[300, 6]`),
   `yolo26_small_trt` (fused `[300, 6]`), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
   `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder`,
   `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
-  (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (TensorRT; frames and object crops) and `pe_text_encoder`
-  (TensorRT FP16, GPU). Dynamic batching is on; preferred sizes and instance counts are in each
-  `config.pbtxt`. The two detectors run two instances; the PaddleOCR pair, the plate detector and reader and the
-  MobileCLIP text tower run one, because a second instance of a plan only costs its memory
-  (`triton_instance_cap` in `scripts/lib/config.sh` keeps them at one on every GPU profile). The batching queue
-  delays are short so a single photo does not wait for a batch: 5 ms for the detectors and ArcFace, 2 ms for the image
-  encoders (PE, the PE crop encoder and MobileCLIP), with the preferred sizes kept; a bulk ingest fills the batches
-  anyway (Triton user guide, "Dynamic Batcher"). The API reads a detector's output format from Triton
+  (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (frames and object crops) and `pe_text_encoder`
+  (GPU). Each model is a `model.safetensors` and a `model.json` under `models/<name>/<version>/`. The API reads a detector's output format from the model's
   metadata, so YOLO11 and YOLO26 are interchangeable at `/detect`.
 - **One shared gRPC client pool** (`src/clients/triton_pool_core.py`) per process.
-  Opening a connection per request defeats Triton's dynamic batching, so route
+  Opening a connection per request defeats the engine's batching, so route
   code takes the shared client, never builds its own.
 - **Preprocessing** (letterbox, normalization) runs in the API on CPU before
   the request. Keep the API layer to validation and decoding; the models own the
   rest. The exception is photo ingest: every photo goes
   to the frame engine (`frame-engine`), which decodes it once (on the GPU for a baseline
   JPEG, on the CPU inside the engine for any other image), builds the detector input,
-  the PE vectors, the blur scores and the crop JPEGs there and calls the models in
-  Triton as a client. The API never decodes the photo; while the engine is down the
+  the PE vectors, the blur scores and the crop JPEGs there and runs the models itself. The API never decodes the photo; while the engine is down the
   ingest answers 503 with `Retry-After`. Each photo moves on its own from the engine's
   answer to its write; the database work runs in at most three commit groups per request.
   Flow, failure table and rules: [the frame engine and the ingest flow](../docs-site/docs/architecture/frame-engine-and-ingest.mdx); numbers: [Measured performance](../docs-site/docs/reference/performance.mdx).
 - **Thread safety.** Ultralytics model objects keep internal state. The code
   creates a thin client wrapper per request rather than sharing one instance
   across threads. The wrapper is only a gRPC front, not a loaded model.
-- **PE-Core text** embeddings come from the Triton `pe_text_encoder` only, so
+- **PE-Core text** embeddings come from the `pe_text_encoder` on the frame engine only, so
   every uvicorn worker shares one instance; there is no in-process fallback, and
-  a search answers 503 naming the Triton model when it is not ready. See
+  a search answers 503 naming the model when it is not ready. See
   [export/README.md](../export/README.md#pe-core-encoders-curation-embeddings).
 
 ---
@@ -223,7 +214,7 @@ A project is a named, isolated dataset workspace. The project records are rows i
 | Exports, bake-off eval sets | `OP_PROJECTS_DATA_ROOT/<slug>/` (default `./data/projects/<slug>/`) |
 | Uploads | `OP_STATE_DIR/projects/<slug>/` |
 | MLflow experiment | `openprocessor-<slug>` |
-| Promoted Triton models | prefixed `<slug>__` (the `default` project has no prefix) |
+| Promoted models | prefixed `<slug>__` (the `default` project has no prefix) |
 
 Names are computed once when the project is created and stored in the record;
 a later env change never remaps a live project.
@@ -278,7 +269,7 @@ in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 | `image_contents`, `near_dup_*` | The exact-duplicate key and near-duplicate runs, groups, edges and decisions |
 | `assist_loop_*`, `vlm_usage_hourly` | The auto-label loop record and VLM usage |
 | `privacy_purges` | Counts-only record of every purge of stored faces or text |
-| `models`, `model_shares`, `training_runs`, `bakeoff_runs`, `serving_reports` | Promoted models, sharing, training and bake-off runs, which Triton server holds which model |
+| `models`, `model_shares`, `training_runs`, `bakeoff_runs`, `serving_reports` | Promoted models, sharing, training and bake-off runs, which model server holds which model |
 | `photos`, `items`, `claims`, `detections`, `region_boxes`, `item_state`, `box_state`, `sum_deltas` and the summary tables, `project_data_sizes` (kept row sizes of the counted tables), `vec.*` | The storage record: photos and their items, the claim log, machine results, the folded current state, tallies and one vector table per embedding space |
 
 **Items** are rows in `items`; an item's class, boxes, flags and revisions are the fold of its
@@ -473,7 +464,7 @@ time. Single-target forms:
 ## Embedding spaces
 
 An encoder build is a **model version** (`embedding_model_versions`: model key, version,
-modalities, native dimension, distance, precision, the Triton models that serve it, the engine
+modalities, native dimension, distance, precision, the models that serve it, the engine
 parity against the reference, licence). One vector table of one project, written by one
 model version for one target at one dimension, is a **space** (`embedding_spaces`). The registry
 stores the table's name (`vector_table`, `vec.v<lock_key>_<target code>_<space_key>`); every reader
@@ -593,9 +584,9 @@ The cluster-sampled auto-label loop keeps its whole record in PostgreSQL (`assis
 
 ---
 
-## Serving profile and the Triton router
+## Serving profile and the model-server router
 
-Triton can run as one server or several. The deployment-wide **serving profile** (a
+The model server (the frame engine) can run as one server or several. The deployment-wide **serving profile** (a
 revisioned config document, `/curation/serving_profiles`: list, get, put, delete,
 activate) names the servers (one per card: `name`, `grpc_url`, `metrics_url`, the card UUIDs),
 the models each keeps resident (`load_list`), the instances per model, the GPU image-prep
@@ -606,7 +597,7 @@ settings and the interactive and bulk priorities. With no profile active the rou
 named `default`, when no profile is active) which models are ready and writes
 `serving_reports`, dropping the rows of servers the deployment no longer has; only `ready` rows count, so a server the inventory could not
 reach gets no call. `src/services/serving_router.py` builds the per-process
-`TritonRouter` from the profile and those reports; every Triton caller (the async pool, the
+`TritonRouter` from the profile and those reports; every model-server caller (the async pool, the
 sync inference, analyze, OCR, embed and visual-search paths, the detection worker) asks the
 router for a server that holds every model it needs (`src/services/sync_triton.py` for the
 synchronous callers). A change of the active profile is picked up on the next config poll:
@@ -723,8 +714,7 @@ overwrite it. A cluster a person named or anchored keeps its members in a re-run
   The trainer writes checkpoints and a manifest with lineage (dataset hash, code
   versions, evaluation).
 - **Promotion.** `POST /curation/projects/{project}/train/promote/{job_id}`
-  builds the run's TensorRT engine on the model-export worker (the Triton image
-  serves TensorRT plans only) and installs it into Triton under `<slug>__<name>`,
+  builds the run's model files on the model-export worker and installs them into the model repository under `<slug>__<name>`,
   with a `labels.txt` and,
   for a class-subset run, the class remap. A subset run with no resolvable
   remap is refused. Another project can use the model through
@@ -781,11 +771,10 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
 
 ## Scaling notes
 
-- One GPU runs Triton, the segmenter and a local VLM only when VRAM allows;
-  `.env` GPU keys place each service. Instance counts per Triton model are in
-  the `config.pbtxt` files; raise them for hot paths when VRAM is free.
+- One GPU runs the frame engine, the segmenter and a local VLM only when VRAM allows;
+  `.env` GPU keys place each service.
 - The API scales by uvicorn workers within one host: `API_WORKERS` in `.env` feeds
-  `WEB_CONCURRENCY` (the installer writes `min(nproc, 32)`). The database, thread and Triton pools
+  `WEB_CONCURRENCY` (the installer writes `min(nproc, 32)`). The database, thread and model-server pools
   are split from deployment totals per process (`src/config/api_pools.py`, formulas in
   [INSTALLATION.md](../INSTALLATION.md#api-worker-count)), so the count is a tuning knob and
   several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.
@@ -805,4 +794,3 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
 
 - [FastAPI concurrency](https://fastapi.tiangolo.com/async/)
 - [Ultralytics thread-safe inference](https://docs.ultralytics.com/guides/yolo-thread-safe-inference/)
-- [NVIDIA Triton optimization guide](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/optimization.html)

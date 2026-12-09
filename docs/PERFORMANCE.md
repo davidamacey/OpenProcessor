@@ -3989,8 +3989,6 @@ number's method is in the section that reports it. Keep a result only with its s
 baseline before a change, run the same command after it, and compare latency (average, p95, p99),
 throughput and error rate. The shared rules are in [Baseline protocol](#baseline-protocol).
 
-For model-level load tests use Triton's `perf_analyzer` from the `triton-sdk` service (compose profile `benchmark`).
-
 ---
 
 ## Profiling

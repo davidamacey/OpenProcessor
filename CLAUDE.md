@@ -38,7 +38,7 @@ and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not 
 ## Project overview
 
 OpenProcessor is a backend for computer-vision dataset curation and training
-with a fast inference API on NVIDIA Triton underneath. Port 4603 is the Rust
+with a fast inference API on the native Rust frame engine underneath. Port 4603 is the Rust
 front (`api`, `engine/crates/op_server`): it answers `/live` and `/metrics/front` and
 forwards every other request to the FastAPI app (`api-py`, not published).
 
@@ -60,7 +60,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `src/core/` | App-wide plumbing: CORS, dependencies, error handlers, logging, metrics, request origin, upload limits |
 | `src/routers/` | Core routers; `src/routers/curation/` holds the curation routers (thin HTTP adapters) |
 | `src/services/` | Logic with no FastAPI dependency: `curation/`, `config_store/`, `projects/`, `labeling/` (VLM), `detection/`, `training/` |
-| `src/clients/` | Triton, the frame engine, the object store (`storage/`), the task queue, ExifTool, the PE encoder |
+| `src/clients/` | the frame engine, the object store (`storage/`), the task queue, ExifTool, the PE encoder |
 | `src/db/` | PostgreSQL control plane: SQLAlchemy models, Alembic migrations (`migrations/versions/`), repositories (`repos/`), the session helpers `project_tx` and `deployment_tx` (`session.py`) |
 | `src/tasks/` | Celery app, the task modules (one per job family), the beat schedule and the reaper; routes for them are in `src/config/task_routes/` |
 | `src/config/` | `CurationConfig`, `DetectionProfile`, `RegionStatus`, project records and context, job kinds, task routes, retired-env guard |
@@ -72,9 +72,9 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `scripts/curation/` | Worker entry points, ingest walkers, import client, backfills, `bakeoff/` |
 | `scripts/` | `setup.sh`, `lib/` (shell libraries, VLM catalog reader), `release/`, `codegen/`, `datasets/`, `docs/`, `examples/`, `bench/`, `research/`, `validation/` |
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
-| `models/` | Triton model repository (`config.pbtxt` per model; `.plan` engines are built, not committed) |
+| `models/` | Model repository the frame engine mounts read-only at `/models` (`<name>/<version>/model.safetensors` and `model.json`; fetched and verified at install, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
-| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image and copies `docker/triton/start.sh`, which turns `OP_MODEL_PRELOAD` into `--load-model` flags; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
+| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
@@ -93,8 +93,7 @@ connection pooler for PostgreSQL.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
-| `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | TensorRT models, explicit model control |
-| `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame, calling the Triton models as a client (`engine/crates/frame_engine/`); must share Triton's card (`FRAME_ENGINE_GPU_ID`); ingest answers 503 `engine_unavailable` while it is down |
+| `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame; mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (`engine/crates/frame_engine/`; preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`); runs on `FRAME_ENGINE_GPU_ID`; ingest answers 503 `engine_unavailable` while it is down |
 | `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`engine/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its engines on first start |
 | `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
 | `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
@@ -113,7 +112,6 @@ connection pooler for PostgreSQL.
 | `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), https when a certificate is mounted |
 | `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
 | `s3-local` (with `s3-local-init`, `s3-local-setup`) | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: the local S3 server that holds the product's own files |
-| `triton-sdk` | `benchmark` | | Benchmark client |
 
 **Tiers.** The installer's `--tiers` (`OP_TIERS`, written to `.env`) picks the compose profiles. The photo
 library alone is `core,cropwright,render` (no `curation`, `vlm`, `segmenter`, `trainer`; `cropwright` and
@@ -134,17 +132,17 @@ root-owned empty folders there: set `OP_SECRETS_DIR` to the main checkout's `sec
 ## Commands
 
 ```bash
-make up                  # core stack (Triton + API + PostgreSQL)
+make up                  # core stack (frame engine + API + PostgreSQL)
 make up-monitoring       # core plus monitoring
 make down
-make logs-api            # the front and the Python API; also logs-triton
+make logs-api            # the front and the Python API
 make restart-api         # restarts api-py; route/endpoint changes need it
 make status              # health of all services
 make curation-up         # start the curation workers
 make test                # pytest suite
 make contracts           # regenerate contracts/ after an API or wire change
 make contracts-check
-make models-list         # Triton model states
+make models-list         # model states
 make help                # every target
 ```
 
@@ -157,7 +155,7 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`, `quarantine on|off|status`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`
 and `setup` need a checkout. Benchmarks run through the `make bench-*`
-targets and Triton's `perf_analyzer`. Details:
+targets. Details:
 [INSTALLATION.md](INSTALLATION.md#the-openprocessor-cli).
 
 Python source is mounted into `api-py` in a checkout, so most edits are live;
@@ -246,7 +244,7 @@ body. The core route list is in [README.md](README.md#api-endpoints).
   the API never decodes an ingest photo and has no fallback decode. Each photo moves
   on its own to its write, in at most three commit groups; a photo is stored whole or not at
   all; transient failures (`engine_unavailable`, `database_busy`) use no bulk-run attempt.
-  A loaded Triton model is unloaded, awaited and then loaded, never reloaded in place.
+  A loaded model is unloaded, awaited and then loaded, never reloaded in place.
   Flow, tests and rules: `docs-site/docs/architecture/frame-engine-and-ingest.mdx`.
 - **Wire contract.** One serializer (`src/services/curation/wire.py`) maps
   storage to the fixed wire names. After changing a route or model run
@@ -296,7 +294,7 @@ a browser; type checks do not prove a feature works.
 ## Configuration
 
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
-block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
+block lists the keys the curation tiers need. Ports: API 4603,
 Prometheus 4604, Grafana 4605, Loki 4606,
 MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
