@@ -133,6 +133,12 @@ pub const ENTRIES: &[&str] = &[
     "convmma_f16_t32x32",
     "convmma_attn_f16",
     "convmma_vtrans_f16",
+    "convmma_first_u8_f16",
+    "convmma_dw_f16",
+    "convmma_maxpool5_f16",
+    "convmma_upsample2_f16",
+    "convmma_cast_f16_f32",
+    "convmma_cast_f32_f16",
 ];
 
 /// The parameter list every tile entry shares (`tests/kernel_abi.rs` compares it with the device

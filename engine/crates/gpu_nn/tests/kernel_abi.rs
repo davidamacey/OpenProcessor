@@ -3,7 +3,9 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{attn, clip, conv, convmma, elementwise, gelu, norm, obb, yolo};
+use gpu_nn::kernels::{
+    attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, yolo,
+};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -36,9 +38,11 @@ const OBB_DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/de
 const OBB_SUPPRESS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/suppress.rs");
 const OBB_ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/rows.rs");
 
+const COMMON: &str = include_str!("../../../kernels/op-nn-kernels/src/common.rs");
 const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/mod.rs");
 const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
 const CONVMMA_ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/attn_flash.rs");
+const CONVMMA_LAYERS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/layers.rs");
 const CONVMMA_VTRANS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/vtrans.rs");
 
 const ROPE: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rope.rs");
@@ -46,7 +50,9 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 32] = [
+const SOURCES: [&str; 34] = [
+    COMMON,
+    CONVMMA_LAYERS,
     CONVMMA_MOD,
     CONVMMA_CONV,
     CONVMMA_ATTN,
@@ -84,18 +90,78 @@ const SOURCES: [&str; 32] = [
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
 /// comma.
 fn source_signature(name: &str) -> String {
-    // The five convolution tiles are one `tile_entry!` macro whose `pub fn $name(` is their one signature.
-    let needle = if name.starts_with("convmma_f16_t") {
-        "pub fn $name(".to_owned()
-    } else {
-        format!("pub fn {name}(")
-    };
-    let (source, start) = SOURCES
-        .iter()
-        .find_map(|source| source.find(&needle).map(|at| (*source, at + needle.len())))
-        .unwrap_or_else(|| panic!("no kernel `{name}` in the device sources"));
+    let (source, start, substitutions) = locate(name);
     let end = source[start..].find(')').map_or(start, |at| start + at);
-    normalise(&source[start..end])
+    let mut text = source[start..end].to_owned();
+    for (placeholder, value) in substitutions {
+        text = text.replace(&placeholder, &value);
+    }
+    normalise(&text)
+}
+
+/// Where the parameters of kernel `name` start: in its own `pub fn name(`, or, for a kernel made by
+/// a `<kind>_entry!(name, ..)` macro invocation, in the macro's `pub fn $name(` with the invocation's
+/// arguments substituted for the macro's placeholders.
+fn locate(name: &str) -> (&'static str, usize, Vec<(String, String)>) {
+    let direct = format!("pub fn {name}(");
+    if let Some((source, at)) = SOURCES
+        .iter()
+        .find_map(|source| source.find(&direct).map(|at| (*source, at)))
+    {
+        return (source, at + direct.len(), Vec::new());
+    }
+    let invocation = format!("({name},");
+    let (macro_name, args) = SOURCES
+        .iter()
+        .find_map(|source| {
+            source.match_indices(&invocation).find_map(|(at, _)| {
+                let before = &source[..at];
+                let macro_name = before
+                    .strip_suffix('!')?
+                    .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .next()?;
+                macro_name.ends_with("_entry").then(|| {
+                    let rest = &source[at + 1..];
+                    let list = &rest[..rest.find(')').unwrap_or(rest.len())];
+                    (
+                        macro_name.to_owned(),
+                        list.split(',')
+                            .map(|a| a.trim().to_owned())
+                            .collect::<Vec<_>>(),
+                    )
+                })
+            })
+        })
+        .unwrap_or_else(|| panic!("no kernel `{name}` in the device sources"));
+    let definition = format!("macro_rules! {macro_name} {{");
+    let (source, at) = SOURCES
+        .iter()
+        .find_map(|source| source.find(&definition).map(|at| (*source, at)))
+        .unwrap_or_else(|| panic!("no macro `{macro_name}` for kernel `{name}`"));
+    let pattern_start = source[at..]
+        .find("($")
+        .map(|p| at + p + 1)
+        .expect("a pattern");
+    let pattern = &source
+        [pattern_start..pattern_start + source[pattern_start..].find(')').expect("a pattern end")];
+    let placeholders: Vec<String> = pattern
+        .split(',')
+        .map(|p| p.trim().split(':').next().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(
+        placeholders.len(),
+        args.len(),
+        "{name}: arguments of {macro_name}"
+    );
+    let signature = source[pattern_start..]
+        .find("pub fn $name(")
+        .map(|p| pattern_start + p + "pub fn $name(".len())
+        .expect("a kernel in the macro");
+    (
+        source,
+        signature,
+        placeholders.into_iter().zip(args).collect(),
+    )
 }
 
 fn normalise(parameters: &str) -> String {
@@ -206,7 +272,17 @@ fn the_convmma_launchers_follow_the_device_signatures() {
         .iter()
         .map(|t| (t.entry().to_owned(), normalise(convmma::TILE_ABI)))
         .collect();
-    check(convmma::ENTRIES, &[tiles, plain(convmma::ABI)]);
+    check(
+        convmma::ENTRIES,
+        &[tiles, plain(convmma::ABI), plain(convmma_layers::ABI)],
+    );
+}
+
+#[test]
+fn the_convmma_layer_entries_are_the_area_entries_of_their_file() {
+    for name in convmma_layers::LAYER_ENTRIES {
+        assert!(convmma::ENTRIES.contains(name), "{name}");
+    }
 }
 
 #[test]

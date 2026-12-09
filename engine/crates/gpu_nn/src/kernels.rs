@@ -47,6 +47,11 @@ pub mod convmma;
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
+pub mod convmma_layers;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
 pub mod elementwise;
 pub mod gelu;
 pub mod launch;
