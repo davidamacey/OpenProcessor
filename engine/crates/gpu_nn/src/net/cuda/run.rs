@@ -2,8 +2,10 @@
 //! for one batch size with its slices made, which launches one forward pass per call.
 
 mod device_input;
+mod handoff;
 
 pub use device_input::{DeviceSource, expect_total};
+pub use handoff::{Completion, Consumed, ReadyEvent};
 
 use std::sync::Arc;
 

@@ -9,8 +9,8 @@ use std::time::Duration;
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, Job, JobError, LoadContext, LoadError, Model, ModelBuilder,
-    ModelRegistry, NoSink, PinnedPool, PlanError, ResidentTensor, RuntimeSettings, ScratchArena,
-    ScratchSlot, Sha256Digest, VramBudget, WeightFile, WeightStore,
+    ModelRegistry, NoSink, PinnedPool, ResidentTensor, RuntimeSettings, Sha256Digest, VramBudget,
+    WeightFile, WeightStore,
 };
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, Submission, SystemClock};
 
@@ -21,11 +21,10 @@ pub struct Stack {
     pub dev: Arc<FakeDevice>,
     pub gov: Arc<EvictingGovernor>,
     pub store: Arc<WeightStore<FakeDevice>>,
-    pub arena: ScratchArena<FakeDevice>,
     pub registry: ModelRegistry<FakeDevice>,
 }
 
-pub fn stack(budget_bytes: u64, slots: usize) -> Stack {
+pub fn stack(budget_bytes: u64) -> Stack {
     let dev = Arc::new(FakeDevice::new(budget_bytes, budget_bytes));
     let budget = VramBudget {
         budget_bytes,
@@ -42,16 +41,12 @@ pub fn stack(budget_bytes: u64, slots: usize) -> Stack {
         Arc::new(NoSink),
         Duration::from_secs(2),
     ));
-    let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&gov), slots).unwrap();
     let registry = ModelRegistry::new(
         Arc::clone(&dev),
         Arc::clone(&gov),
         Arc::clone(&store),
-        arena.clone(),
         Arc::new(SystemClock),
         RuntimeSettings {
-            slot_wait: Duration::from_millis(500),
-            resize_wait: Duration::from_millis(500),
             setup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
         },
@@ -60,7 +55,6 @@ pub fn stack(budget_bytes: u64, slots: usize) -> Stack {
         dev,
         gov,
         store,
-        arena,
         registry,
     }
 }
@@ -156,11 +150,7 @@ impl Model<FakeDevice> for TestModel {
     type Job = TestJob;
     type Key = u32;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<FakeDevice>,
-        batch: &Batch<TestJob, u32>,
-    ) -> Result<Vec<u32>, Fault> {
+    fn run(&mut self, batch: &Batch<TestJob, u32>) -> Result<Vec<u32>, Fault> {
         let n = batch.items.len();
         self.behaviour.batches.lock().unwrap().push(n);
         if self.behaviour.always_oom.load(Ordering::SeqCst)
@@ -176,30 +166,21 @@ impl Model<FakeDevice> for TestModel {
         Ok(batch.items.iter().map(|i| i.item.value * 2).collect())
     }
 
-    fn warm_up(
-        &mut self,
-        _scratch: &mut ScratchSlot<FakeDevice>,
-        batch_size: u32,
-    ) -> Result<(), Fault> {
+    fn warm_up(&mut self, batch_size: u32) -> Result<(), Fault> {
         self.behaviour.warmups.lock().unwrap().push(batch_size);
         Ok(())
     }
 }
 
-/// Builds a [`TestModel`] from a safetensors file; scratch grows with the batch size.
+/// Builds a [`TestModel`] from a safetensors file.
 pub struct TestBuilder {
     pub path: PathBuf,
     pub manifest: Vec<(String, Sha256Digest)>,
-    pub scratch_per_job: u64,
     pub behaviour: Arc<Behaviour>,
 }
 
 impl ModelBuilder<FakeDevice> for TestBuilder {
     type Model = TestModel;
-
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        Ok(self.scratch_per_job * u64::from(batch_size))
-    }
 
     fn build(&self, ctx: &LoadContext<'_, FakeDevice>) -> Result<TestModel, LoadError> {
         let file = WeightFile::open(&self.path)?;

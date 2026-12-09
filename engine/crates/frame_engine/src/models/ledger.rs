@@ -1,5 +1,5 @@
 //! One ledger for the card (plan 6.3): the frame pool's device cap is a lease of the same
-//! [`EvictingGovernor`] the weights and the scratch arena lease from, so a load that does not fit
+//! [`EvictingGovernor`] the weights and the sessions' arenas lease from, so a load that does not fit
 //! beside the frame pool is refused with the governor's arithmetic, and a pool that does not fit
 //! beside the loaded models refuses the start, instead of two budgets that each say yes.
 //!

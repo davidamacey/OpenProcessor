@@ -1,5 +1,5 @@
 //! The in-process runtime of the engine, built once at start (card P2.4, plan 6.3): the card's one
-//! ledger, the weight store, the scratch arena, the model registry, the `InProcess` filling of
+//! ledger, the weight store, the model registry, the `InProcess` filling of
 //! [`gpu_frame::ModelCalls`] and the repository the front serves.
 //!
 //! Generic over the card, so the order of the start and its refusals are tested on a fake one;
@@ -9,25 +9,28 @@
 //! The start leases the frame pool from the ledger first ([`crate::models::ledger`]): a pool that
 //! does not fit the card refuses the start with the governor's arithmetic, and every model loaded
 //! afterwards is refused the same way when it does not fit beside the pool. The engine loads no
-//! model by itself: preload, on demand and idle unload are the API's policy and arrive as
-//! repository calls.
+//! model unasked: on demand and idle unload are the API's policy and arrive as repository calls,
+//! and the models of `OP_FRAME_ENGINE_PRELOAD` load before the front serves, each refused one
+//! refusing the start.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    ArenaError, DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink,
-    PinnedPool, RuntimeSettings, ScratchArena, VramBudget, VramError, VramProbe, WeightStore,
+    DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink, PinnedPool,
+    RuntimeSettings, VramBudget, VramError, VramProbe, WeightStore,
 };
 use gpu_sched::SystemClock;
 use ppocr_rs::buckets::Shape;
 
 use crate::models::families::{Family, NativeFamilies, Sessions};
 use crate::models::ledger::{FramePool, lease_frame_pool};
+use crate::models::stub::StubFamilies;
 use crate::models::{InProcess, ModelEvents, ModelMetrics, Queueing, Residents};
-use crate::repository::NativeRepository;
+use crate::repository::{NativeRepository, PreloadError};
 
 /// Bytes of each pinned staging block the weight upload goes through.
 const STAGING_BLOCK_BYTES: usize = 4 << 20;
@@ -38,6 +41,9 @@ const STAGING_WAIT: Duration = Duration::from_secs(30);
 /// How long an unload waits for the calls that hold the model before it reports it.
 const UNLOAD_GRACE: Duration = Duration::from_secs(30);
 
+/// The memory of the fake card a stub engine's repository loads onto.
+const STUB_CARD_BYTES: u64 = 1 << 30;
+
 /// What the start needs from the settings.
 #[derive(Debug, Clone)]
 pub struct NativeConfig {
@@ -45,8 +51,6 @@ pub struct NativeConfig {
     pub pool_bytes: u64,
     /// Card memory left out of the ledger (the CUDA context, the libraries' workspaces).
     pub reserve_bytes: u64,
-    /// Concurrent forward passes the scratch arena serves.
-    pub scratch_slots: usize,
     /// The model repository: `<name>/config.pbtxt` and `<name>/<version>/model.json`.
     pub model_dir: PathBuf,
     /// The families that run in this process.
@@ -55,6 +59,8 @@ pub struct NativeConfig {
     pub call_timeout: Duration,
     /// The OCR shape buckets the detector and recogniser are lowered at.
     pub ocr_shapes: Vec<Shape>,
+    /// The models loaded before the engine serves, in order.
+    pub preload: Vec<String>,
 }
 
 /// What reads the card's memory: the ledger's view of other processes, and the frame pool's own
@@ -84,9 +90,9 @@ pub enum StartError {
     /// Pinned staging could not be allocated.
     #[error("pinned staging: {0}")]
     Staging(GpuError),
-    /// The scratch arena could not be built.
-    #[error("scratch arena: {0}")]
-    Arena(ArenaError),
+    /// A model of the start list was refused.
+    #[error(transparent)]
+    Preload(PreloadError),
     /// The model repository cannot be read.
     #[error("model repository {path}: {why}")]
     Repository {
@@ -125,7 +131,7 @@ where
     D: DeviceBackend,
     D::Buffer: Sync,
 {
-    /// Build the ledger, lease the frame pool, build the store, the arena, the registry and the
+    /// Build the ledger, lease the frame pool, build the store, the registry and the
     /// repository.
     ///
     /// # Errors
@@ -139,48 +145,14 @@ where
         sessions: Arc<dyn Sessions<D>>,
         metrics: &ModelMetrics,
     ) -> Result<Self, StartError> {
-        let (_, total) = dev
-            .mem_info()
-            .map_err(|e| StartError::Ledger(e.to_string()))?;
-        let governor = Arc::new(
-            EvictingGovernor::new(
-                VramBudget {
-                    budget_bytes: total,
-                    headroom_bytes: cfg.reserve_bytes,
-                    reserved_external_bytes: 0,
-                },
-                probes.vram,
-            )
-            .map_err(|e| StartError::Ledger(e.to_string()))?
-            .with_events(Arc::new(ModelEvents(metrics.clone()))),
-        );
+        let governor = ledger_of(&*dev, probes.vram, cfg.reserve_bytes, metrics)?;
         let frame_pool = lease_frame_pool(&governor, cfg.pool_bytes, probes.pool).map_err(|e| {
             StartError::FramePool {
                 bytes: cfg.pool_bytes,
                 source: e,
             }
         })?;
-        let staging = Arc::new(
-            PinnedPool::new(Arc::clone(&dev), STAGING_BLOCK_BYTES, STAGING_BLOCKS)
-                .map_err(StartError::Staging)?,
-        );
-        let weights = Arc::new(WeightStore::new(
-            Arc::clone(&dev),
-            Arc::clone(&governor),
-            staging,
-            Arc::new(NoSink),
-            STAGING_WAIT,
-        ));
-        let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&governor), cfg.scratch_slots)
-            .map_err(StartError::Arena)?;
-        let registry = ModelRegistry::new(
-            Arc::clone(&dev),
-            Arc::clone(&governor),
-            Arc::clone(&weights),
-            arena.clone(),
-            Arc::new(SystemClock),
-            RuntimeSettings::default(),
-        );
+        let (registry, weights) = registry_over(&dev, &governor)?;
         let names = native_models(&cfg.model_dir, &cfg.families)?;
         let families = NativeFamilies::new(
             sessions,
@@ -195,13 +167,12 @@ where
             metrics.clone(),
             UNLOAD_GRACE,
         );
+        repository
+            .preload(&cfg.preload)
+            .map_err(StartError::Preload)?;
         let process = Arc::new(InProcess::new(
             registry,
-            Residents {
-                governor,
-                weights,
-                arena,
-            },
+            Residents { governor, weights },
             cfg.call_timeout,
             Queueing::default(),
         ));
@@ -212,6 +183,97 @@ where
             names,
         })
     }
+}
+
+/// The card's one ledger: its whole memory less `reserve_bytes`, counting loads and unloads in
+/// `metrics`.
+///
+/// # Errors
+///
+/// [`StartError::Ledger`] when the card's memory cannot be read or the budget leaves nothing.
+pub(crate) fn ledger_of<D: DeviceBackend>(
+    dev: &D,
+    vram: Arc<dyn VramProbe>,
+    reserve_bytes: u64,
+    metrics: &ModelMetrics,
+) -> Result<Arc<EvictingGovernor>, StartError> {
+    let (_, total) = dev
+        .mem_info()
+        .map_err(|e| StartError::Ledger(e.to_string()))?;
+    let governor = EvictingGovernor::new(
+        VramBudget {
+            budget_bytes: total,
+            headroom_bytes: reserve_bytes,
+            reserved_external_bytes: 0,
+        },
+        vram,
+    )
+    .map_err(|e| StartError::Ledger(e.to_string()))?
+    .with_events(Arc::new(ModelEvents(metrics.clone())));
+    Ok(Arc::new(governor))
+}
+
+/// The repository a stub engine serves: a fake card of 1 GiB, the stub family over it
+/// ([`StubFamilies`]) and the same [`NativeRepository`] as the real engine, over `dir`, with
+/// `preload` loaded. A model loads and unloads, lists and answers `ModelReady` and `ModelConfig`
+/// from its `config.pbtxt` alone; no card, kernel or weight file is involved.
+///
+/// # Errors
+///
+/// [`StartError`]: the card's ledger, or a model of `preload` was refused.
+pub fn stub_repository(
+    dir: &Path,
+    preload: &[String],
+    metrics: &ModelMetrics,
+) -> Result<NativeRepository<FakeDevice>, StartError> {
+    let dev = Arc::new(FakeDevice::new(STUB_CARD_BYTES, STUB_CARD_BYTES));
+    let vram = Arc::new(FakeProbe::new(STUB_CARD_BYTES, STUB_CARD_BYTES));
+    let governor = ledger_of(&*dev, vram, 0, metrics)?;
+    let (registry, _) = registry_over(&dev, &governor)?;
+    let repository = NativeRepository::new(
+        dir.to_owned(),
+        registry,
+        Arc::new(StubFamilies::new(governor, metrics.clone())),
+        metrics.clone(),
+        UNLOAD_GRACE,
+    );
+    repository.preload(preload).map_err(StartError::Preload)?;
+    Ok(repository)
+}
+
+/// The weight store and the registry of one card over its governor: pinned staging, then the store
+/// that uploads through it, then the registry that loads into both.
+///
+/// # Errors
+///
+/// [`StartError::Staging`] when the pinned blocks cannot be allocated.
+pub(crate) fn registry_over<D>(
+    dev: &Arc<D>,
+    governor: &Arc<EvictingGovernor>,
+) -> Result<(ModelRegistry<D>, Arc<WeightStore<D>>), StartError>
+where
+    D: DeviceBackend,
+    D::Buffer: Sync,
+{
+    let staging = Arc::new(
+        PinnedPool::new(Arc::clone(dev), STAGING_BLOCK_BYTES, STAGING_BLOCKS)
+            .map_err(StartError::Staging)?,
+    );
+    let weights = Arc::new(WeightStore::new(
+        Arc::clone(dev),
+        Arc::clone(governor),
+        staging,
+        Arc::new(NoSink),
+        STAGING_WAIT,
+    ));
+    let registry = ModelRegistry::new(
+        Arc::clone(dev),
+        Arc::clone(governor),
+        Arc::clone(&weights),
+        Arc::new(SystemClock),
+        RuntimeSettings::default(),
+    );
+    Ok((registry, weights))
 }
 
 /// The models of the repository whose latest version is of an enabled family, by name.
@@ -331,11 +393,11 @@ mod tests {
         NativeConfig {
             pool_bytes: pool_mib * MIB,
             reserve_bytes: 0,
-            scratch_slots: 1,
             model_dir: dir.to_owned(),
             families: families.to_vec(),
             call_timeout: Duration::from_secs(10),
             ocr_shapes: default_ocr_shapes(),
+            preload: Vec::new(),
         }
     }
 
@@ -378,6 +440,74 @@ mod tests {
                 Err(crate::repository::RepositoryError::NotNative(_))
             ),
             "{refused:?}"
+        );
+    }
+
+    fn preloading(dir: &Path, models: &[&str]) -> NativeConfig {
+        NativeConfig {
+            preload: models.iter().map(|m| (*m).to_owned()).collect(),
+            ..config(dir, 16, &[Family::Pe])
+        }
+    }
+
+    #[tokio::test]
+    async fn the_models_of_the_preload_list_are_loaded_when_the_start_returns() {
+        use crate::repository::ModelRepository;
+        let dir = repository(false);
+        let native = start(&preloading(dir.path(), &["pe_crop_encoder"]), 64).expect("starts");
+        assert!(native.repository.is_ready("pe_crop_encoder"));
+        let unlisted = start(&config(dir.path(), 16, &[Family::Pe]), 64).expect("starts");
+        assert!(
+            !unlisted.repository.is_ready("pe_crop_encoder"),
+            "nothing loads unasked"
+        );
+    }
+
+    #[test]
+    fn a_preloaded_model_that_is_unknown_or_no_enabled_familys_refuses_the_start_with_the_reason() {
+        let dir = repository(false);
+        let unknown = start(&preloading(dir.path(), &["missing"]), 64)
+            .err()
+            .expect("refused");
+        let StartError::Preload(p) = &unknown else {
+            panic!("a preload refusal: {unknown}");
+        };
+        assert_eq!(p.model, "missing");
+        assert!(
+            matches!(p.reason, crate::repository::RepositoryError::NotFound(_)),
+            "{unknown}"
+        );
+        let other = start(&preloading(dir.path(), &["yolov11_small_trt_end2end"]), 64)
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(&other, StartError::Preload(p)
+                if matches!(p.reason, crate::repository::RepositoryError::NotNative(_))),
+            "{other}"
+        );
+        assert!(
+            other.to_string().contains("yolov11_small_trt_end2end"),
+            "{other}"
+        );
+    }
+
+    #[test]
+    fn a_preloaded_model_over_the_ledger_refuses_the_start_with_the_arithmetic() {
+        let dir = repository(false);
+        // 64 MiB card, 48 MiB left out, a 16 MiB pool: nothing is left for the model's arena
+        let cfg = NativeConfig {
+            reserve_bytes: 48 * MIB,
+            ..preloading(dir.path(), &["pe_crop_encoder"])
+        };
+        let refused = start(&cfg, 64).err().expect("refused");
+        assert!(
+            matches!(&refused, StartError::Preload(p)
+                if matches!(p.reason, crate::repository::RepositoryError::OverBudget(_))),
+            "{refused}"
+        );
+        assert!(
+            refused.to_string().contains("preload pe_crop_encoder"),
+            "{refused}"
         );
     }
 

@@ -29,7 +29,7 @@ fn load(
 
 #[test]
 fn a_tensor_two_models_carry_is_resident_once_and_freed_with_the_last_holder() {
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let dir = tempfile::tempdir().unwrap();
     let shared = tensor("backbone", 1000, 7);
     // Two files, two models: the same bytes under the same name, plus a tensor of their own.
@@ -72,7 +72,7 @@ fn a_tensor_two_models_carry_is_resident_once_and_freed_with_the_last_holder() {
 
 #[test]
 fn the_bytes_reach_the_card_in_block_sized_pieces() {
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let dir = tempfile::tempdir().unwrap();
     let bytes: Vec<u8> = (0..=199u8).collect();
     let (path, d) = write_file(
@@ -96,7 +96,7 @@ fn the_bytes_reach_the_card_in_block_sized_pieces() {
 
 #[test]
 fn a_hash_mismatch_is_refused_naming_both_hashes_and_nothing_is_leased() {
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let dir = tempfile::tempdir().unwrap();
     let (path, d) = write_file(dir.path(), "m.safetensors", &[tensor("w", 300, 5)]);
     let wrong = Sha256Digest::of(b"some other bytes");
@@ -123,7 +123,7 @@ fn a_hash_mismatch_is_refused_naming_both_hashes_and_nothing_is_leased() {
 
 #[test]
 fn a_resident_copy_is_not_reused_for_a_file_that_does_not_match_its_manifest() {
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let dir = tempfile::tempdir().unwrap();
     let (good, dg) = write_file(dir.path(), "good.safetensors", &[tensor("w", 300, 5)]);
     let (bad, _) = write_file(dir.path(), "bad.safetensors", &[tensor("w", 300, 6)]);
@@ -137,7 +137,7 @@ fn a_resident_copy_is_not_reused_for_a_file_that_does_not_match_its_manifest() {
 
 #[test]
 fn a_tensor_beyond_the_budget_is_refused_with_its_name_and_the_arithmetic() {
-    let s = stack(1000, 1);
+    let s = stack(1000);
     let dir = tempfile::tempdir().unwrap();
     let (path, d) = write_file(
         dir.path(),
@@ -202,7 +202,7 @@ fn digests_parse_from_hex_and_print_back() {
 fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
     // The weights of a family are computed at load (re-laid, tables), not read from a file: the
     // store hashes what it was given and keys it like a file's tensor.
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let values: Vec<f32> = (0..250).map(|i| i as f32 / 8.0).collect();
     let a = s
         .store
@@ -228,7 +228,7 @@ fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
 
 #[test]
 fn computed_f16_values_are_resident_once_at_two_bytes_each() {
-    let s = stack(10 * MIB, 1);
+    let s = stack(10 * MIB);
     let bits: Vec<u16> = (0..250).map(|i| 0x3c00 + i).collect();
     let a = s
         .store

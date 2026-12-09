@@ -36,7 +36,6 @@ fn builder(
         TestBuilder {
             path,
             manifest,
-            scratch_per_job: 1000,
             behaviour: Arc::clone(&behaviour),
         },
         behaviour,
@@ -67,7 +66,7 @@ fn submit_all(
 
 #[test]
 fn a_loaded_model_answers_and_warms_up_once_per_batch_size() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(8, &[4])).unwrap();
@@ -77,8 +76,6 @@ fn a_loaded_model_answers_and_warms_up_once_per_batch_size() {
         vec![4, 8],
         "one warm-up per preferred size and the maximum"
     );
-    // The arena was sized for the largest batch (8 jobs of 1000 bytes), exactly.
-    assert_eq!(s.arena.slot_bytes(), 8000);
     let rxs = submit_all(&s, &id("m"), &[1, 2, 3]);
     let got: Vec<u32> = rxs.iter().map(|r| recv(r).unwrap()).collect();
     assert_eq!(got, vec![2, 4, 6]);
@@ -86,10 +83,10 @@ fn a_loaded_model_answers_and_warms_up_once_per_batch_size() {
 
 #[test]
 fn a_load_beyond_the_budget_is_refused_with_a_reason_and_leaves_nothing_behind() {
-    let s = stack(10_000, 1);
+    let s = stack(10_000);
     let dir = tempfile::tempdir().unwrap();
-    let (b, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 4000, 1)]);
-    // 8 jobs of 1000 bytes of scratch plus 4000 of weights is 12000 bytes on a 10000-byte card.
+    let (b, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 12_000, 1)]);
+    // 12000 bytes of weights on a 10000-byte card.
     let err = s.registry.load(&id("big"), b, batcher(8, &[])).unwrap_err();
     let RegistryError::Load { source, .. } = &err else {
         panic!("expected a refused load, got {err}");
@@ -101,8 +98,8 @@ fn a_load_beyond_the_budget_is_refused_with_a_reason_and_leaves_nothing_behind()
         matches!(
             source,
             VramError::OverBudget {
-                requested: 4000,
-                leased: 8000,
+                requested: 12_000,
+                leased: 0,
                 usable: 10_000,
                 ..
             }
@@ -114,12 +111,8 @@ fn a_load_beyond_the_budget_is_refused_with_a_reason_and_leaves_nothing_behind()
         Some(ResidencyState::Absent),
         "as it was"
     );
-    assert_eq!(
-        s.gov.snapshot().leased_bytes() - 8000,
-        0,
-        "only the arena stays (it was sized first)"
-    );
-    assert_eq!(s.dev.live_bytes(), 8000);
+    assert_eq!(s.gov.snapshot().leased_bytes(), 0);
+    assert_eq!(s.dev.live_bytes(), 0);
     assert!(
         matches!(
             s.registry.acquire::<TestJob, u32>(&id("big")),
@@ -130,21 +123,8 @@ fn a_load_beyond_the_budget_is_refused_with_a_reason_and_leaves_nothing_behind()
 }
 
 #[test]
-fn a_scratch_size_beyond_the_budget_is_refused_before_any_weight_is_read() {
-    let s = stack(5000, 1);
-    let dir = tempfile::tempdir().unwrap();
-    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 10, 1)]);
-    let err = s.registry.load(&id("m"), b, batcher(8, &[])).unwrap_err();
-    assert!(
-        matches!(&err, RegistryError::Load { source, .. } if matches!(**source, LoadError::Arena(_))),
-        "{err}"
-    );
-    assert_eq!(s.gov.snapshot().leased_bytes(), 0);
-}
-
-#[test]
 fn a_hash_mismatch_refuses_the_load_naming_both_hashes() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (mut b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     let wrong = Sha256Digest::of(b"not the file");
@@ -161,7 +141,7 @@ fn a_hash_mismatch_refuses_the_load_naming_both_hashes() {
 
 #[test]
 fn a_load_that_fails_can_be_retried() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (mut b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     let right = b.manifest[0].1;
@@ -171,7 +151,6 @@ fn a_load_that_fails_can_be_retried() {
     let good = TestBuilder {
         path,
         manifest: vec![("w".to_owned(), right)],
-        scratch_per_job: 1000,
         behaviour: Behaviour::new(),
     };
     s.registry.load(&id("m"), good, batcher(4, &[])).unwrap();
@@ -181,7 +160,7 @@ fn a_load_that_fails_can_be_retried() {
 
 #[test]
 fn two_models_share_one_copy_of_a_tensor_and_the_last_unload_frees_it() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let shared = tensor("backbone", 1000, 9);
     let (a, _) = builder(
@@ -217,7 +196,7 @@ fn two_models_share_one_copy_of_a_tensor_and_the_last_unload_frees_it() {
 
 #[test]
 fn an_unload_drains_the_calls_in_flight_and_refuses_new_ones() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
@@ -249,7 +228,7 @@ fn an_unload_drains_the_calls_in_flight_and_refuses_new_ones() {
 
 #[test]
 fn a_drain_that_outlasts_its_grace_is_reported_not_forced() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
@@ -274,7 +253,7 @@ fn a_drain_that_outlasts_its_grace_is_reported_not_forced() {
 
 #[test]
 fn a_model_loads_again_after_an_unload() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
@@ -298,7 +277,7 @@ fn a_model_loads_again_after_an_unload() {
 
 #[test]
 fn a_call_with_the_wrong_types_or_for_an_unknown_model_is_refused() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
@@ -314,7 +293,7 @@ fn a_call_with_the_wrong_types_or_for_an_unknown_model_is_refused() {
 
 #[test]
 fn a_batch_that_runs_out_of_memory_shrinks_the_cap_once_and_is_retried_in_pieces() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     behaviour.oom_above.store(4, Ordering::SeqCst);
@@ -342,7 +321,7 @@ fn a_batch_that_runs_out_of_memory_shrinks_the_cap_once_and_is_retried_in_pieces
 
 #[test]
 fn a_unit_that_runs_out_of_memory_twice_fails_only_its_own_jobs() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
@@ -360,7 +339,7 @@ fn a_unit_that_runs_out_of_memory_twice_fails_only_its_own_jobs() {
 
 #[test]
 fn a_model_that_panics_fails_its_unit_and_the_runner_goes_on() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     behaviour.panic_value.store(13, Ordering::SeqCst);
@@ -373,7 +352,7 @@ fn a_model_that_panics_fails_its_unit_and_the_runner_goes_on() {
 
 #[test]
 fn a_full_queue_hands_the_job_back_with_a_retry_hint() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     let mut cfg = batcher(4, &[]);
@@ -397,7 +376,7 @@ fn a_full_queue_hands_the_job_back_with_a_retry_hint() {
 
 #[test]
 fn a_job_whose_deadline_passes_while_queued_is_answered_expired() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     let mut cfg = batcher(4, &[]);
@@ -418,7 +397,7 @@ fn a_job_whose_deadline_passes_while_queued_is_answered_expired() {
 
 #[test]
 fn after_a_shrink_later_batches_are_cut_to_the_cap_before_they_run() {
-    let s = stack(MIB, 1);
+    let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
@@ -436,31 +415,20 @@ fn after_a_shrink_later_batches_are_cut_to_the_cap_before_they_run() {
 }
 
 #[test]
-fn a_unit_that_finds_every_scratch_slot_busy_fails_with_a_retryable_answer() {
-    let s = stack(MIB, 1);
-    let dir = tempfile::tempdir().unwrap();
-    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
-    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
-    let slot = s.arena.acquire(Duration::from_secs(1)).unwrap();
-    let rx = submit_all(&s, &id("m"), &[1]);
-    assert_eq!(recv(&rx[0]), Err(JobError::ScratchBusy));
-    drop(slot);
-    let rx = submit_all(&s, &id("m"), &[2]);
-    assert_eq!(recv(&rx[0]).unwrap(), 4);
-}
-
-#[test]
 fn the_status_of_a_model_names_its_state_its_calls_and_why_a_load_failed() {
-    let s = stack(10_000, 1);
+    let s = stack(10_000);
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(s.registry.status(&id("m")), None, "never seen");
 
-    let (big, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 4000, 1)]);
+    let (big, _) = builder(&s, dir.path(), "big.safetensors", &[tensor("w", 12_000, 1)]);
     s.registry.load(&id("m"), big, batcher(8, &[])).unwrap_err();
     let failed = s.registry.status(&id("m")).unwrap();
     assert_eq!(failed.state, ResidencyState::Absent);
     assert!(
-        failed.reason.as_deref().is_some_and(|r| r.contains("4000")),
+        failed
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("12000")),
         "the reason carries the budget arithmetic: {failed:?}"
     );
 

@@ -10,11 +10,15 @@ use std::sync::Arc;
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_runtime::{
-    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, PlanError, ScratchSlot,
+    DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
+    ModelId, ModelRegistry,
 };
 use gpu_sched::Batch;
 
 use super::job::{InferJob, Outputs, ShapeKey, datatype_size, rows};
+use super::metrics::{Metered, ModelMetrics};
+use crate::proto::DataType;
+use crate::repository::{Families, FamilyError, LoadRequest};
 
 /// One output tensor the stub gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,13 +31,14 @@ pub struct StubOutput {
     pub trailing: Vec<i64>,
 }
 
-/// What the stub model is: the outputs it can give and the scratch a call needs.
+/// What the stub model is: the outputs it can give.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StubSpec {
     /// The outputs, in the model's order.
     pub outputs: Vec<StubOutput>,
-    /// Scratch bytes per job of a batch; sizes the arena exactly as a family's plan would.
-    pub scratch_per_job: u64,
+    /// Device bytes the model leases from the ledger while it is loaded, as a family's session
+    /// leases its arena; zero leases nothing.
+    pub workspace_bytes: u64,
 }
 
 /// Why a call cannot be answered; the model's refusal, not a fault of the card.
@@ -130,28 +135,102 @@ fn check_inputs(job: &InferJob) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The families of a stub engine: every model of the repository loads as the stub family, whose
+/// outputs are the ones its `config.pbtxt` declares. It reads no weights and runs no kernel, so a
+/// repository of configs alone (the tracked `models/` folders, or a test's) can be loaded,
+/// unloaded and listed through the same [`crate::repository::NativeRepository`] as the real one.
+pub struct StubFamilies {
+    governor: Arc<EvictingGovernor>,
+    metrics: ModelMetrics,
+    workspace_bytes: u64,
+}
+
+impl StubFamilies {
+    /// The stub family over `governor`, counting loads in `metrics`.
+    pub fn new(governor: Arc<EvictingGovernor>, metrics: ModelMetrics) -> Self {
+        Self {
+            governor,
+            metrics,
+            workspace_bytes: 0,
+        }
+    }
+
+    /// The same, each model leasing `bytes` from the ledger while loaded, so a card too small for
+    /// it refuses the load as the real families do.
+    #[must_use]
+    pub fn leasing(mut self, bytes: u64) -> Self {
+        self.workspace_bytes = bytes;
+        self
+    }
+}
+
+/// The KServe name of a config's data type (`TYPE_FP32` is `FP32`).
+fn kserve_datatype(data_type: i32) -> String {
+    DataType::try_from(data_type)
+        .map_or("INVALID", |t| t.as_str_name())
+        .trim_start_matches("TYPE_")
+        .to_owned()
+}
+
+impl<D: DeviceBackend> Families<D> for StubFamilies {
+    fn load(
+        &self,
+        registry: &ModelRegistry<D>,
+        request: LoadRequest<'_>,
+    ) -> Result<(), FamilyError> {
+        let outputs = request
+            .config
+            .proto()
+            .output
+            .iter()
+            .map(|o| StubOutput {
+                name: o.name.clone(),
+                datatype: kserve_datatype(o.data_type),
+                trailing: o.dims.clone(),
+            })
+            .collect();
+        let spec = StubSpec {
+            outputs,
+            workspace_bytes: self.workspace_bytes,
+        };
+        registry
+            .load(
+                &ModelId::new(request.name),
+                Metered::new(
+                    StubBuilder::new(spec, Arc::clone(&self.governor)),
+                    request.name,
+                    self.metrics.clone(),
+                ),
+                request.batcher,
+            )
+            .map_err(FamilyError::Registry)
+    }
+}
+
 /// Builds the stub model; it reads no weights.
 pub struct StubBuilder {
     spec: StubSpec,
+    governor: Arc<EvictingGovernor>,
 }
 
 impl StubBuilder {
-    /// A builder of the model `spec` describes.
-    pub fn new(spec: StubSpec) -> Self {
-        Self { spec }
+    /// A builder of the model `spec` describes; its workspace is leased from `governor`.
+    pub fn new(spec: StubSpec, governor: Arc<EvictingGovernor>) -> Self {
+        Self { spec, governor }
     }
 }
 
 impl<D: DeviceBackend> ModelBuilder<D> for StubBuilder {
     type Model = StubModel<D>;
 
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        Ok(self.spec.scratch_per_job * u64::from(batch_size))
-    }
-
     fn build(&self, ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
+        let lease = match self.spec.workspace_bytes {
+            0 => None,
+            bytes => Some(self.governor.lease_workspace(ctx.id, bytes)?),
+        };
         Ok(StubModel {
             spec: self.spec.clone(),
+            _lease: lease,
             _device: Arc::clone(ctx.device),
         })
     }
@@ -160,6 +239,7 @@ impl<D: DeviceBackend> ModelBuilder<D> for StubBuilder {
 /// The stub model: answers each call of a batch by itself, in order.
 pub struct StubModel<D: DeviceBackend> {
     spec: StubSpec,
+    _lease: Option<Lease>,
     _device: Arc<D>,
 }
 
@@ -167,15 +247,10 @@ impl<D: DeviceBackend> Model<D> for StubModel<D> {
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<D>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let mut answers = Vec::with_capacity(batch.items.len());
         for item in &batch.items {
             let job = &item.item;
-            job.wait_ready().map_err(Fault::Failed)?;
             check_inputs(job).map_err(|e| Fault::Failed(e.to_string()))?;
             answers.push(
                 answer(&self.spec, rows(&job.inputs), &job.outputs)
@@ -204,7 +279,7 @@ mod tests {
                     trailing: vec![4],
                 },
             ],
-            scratch_per_job: 64,
+            workspace_bytes: 0,
         }
     }
 

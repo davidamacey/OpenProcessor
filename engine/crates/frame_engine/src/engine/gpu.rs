@@ -24,6 +24,7 @@ use gpu_frame::{
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
+use super::slots::{Frame, Input, WaitOnDrop};
 use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::colour_names;
@@ -34,7 +35,7 @@ use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
-use crate::models::{Held, InProcess, Routed};
+use crate::models::{Handoff, Held, InProcess, Routed};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
     CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
@@ -44,63 +45,8 @@ use crate::photo::source::Origin;
 use crate::pipeline::{PipelineError, TensorCall, call_failure};
 use crate::scale::Scale;
 
-/// A decoded, oriented frame: interleaved RGB on the card, and the budget it holds.
-pub struct Frame {
-    buf: DeviceBuf,
-    width: u32,
-    height: u32,
-    // after `buf`: the bytes are freed (in order on their stream) before the budget is credited
-    _hold: Box<dyn Send + Sync>,
-}
-
-impl DeviceRange for Frame {
-    fn device_addr(&self) -> u64 {
-        self.buf.device_addr()
-    }
-
-    fn byte_len(&self) -> usize {
-        self.buf.byte_len()
-    }
-}
-
-impl FrameRef for Frame {
-    fn width(&self) -> u32 {
-        self.width
-    }
-
-    fn height(&self) -> u32 {
-        self.height
-    }
-}
-
 /// The two weight sets of each resample, per write.
 type SetsPerWrite = Vec<Vec<[Arc<WeightSet<DeviceBuf>>; 2]>>;
-
-/// Waits for a stream when dropped.
-struct WaitOnDrop(Arc<Stream>);
-
-impl Drop for WaitOnDrop {
-    fn drop(&mut self) {
-        let _ = self.0.synchronize();
-    }
-}
-
-/// One model input: its slice of the region and, with the body transport, the slice's bytes
-/// copied to the host by the job that wrote it, after that job's stream wait (`with_body`).
-pub struct Input {
-    slice: gpu_frame::Slice,
-    body: Option<bytes::Bytes>,
-}
-
-impl DeviceRange for Input {
-    fn device_addr(&self) -> u64 {
-        self.slice.device_addr()
-    }
-
-    fn byte_len(&self) -> usize {
-        self.slice.byte_len()
-    }
-}
 
 /// What every pool thread reads.
 struct Shared {
@@ -114,6 +60,9 @@ struct Shared {
     stage_sync: bool,
     /// `OP_FRAME_ENGINE_TRANSPORT=body`: written inputs are copied to the host.
     body: bool,
+    /// Whether a launch job hands its inputs to the in-process models by event (the model server
+    /// reads them in another process, so with it the job waits for its stream).
+    handoff: bool,
 }
 
 /// The written inputs handed back by a job whose stream was waited for; with the body transport
@@ -211,6 +160,30 @@ impl ModelCalls for Calls {
     }
 }
 
+impl Calls {
+    /// One model call whose input a launch job may have handed off by event. The in-process models
+    /// wait for the event on their own streams; the model server reads the slot in another process,
+    /// so for it the host waits for the writer first, on the blocking pool.
+    async fn infer_after<'a>(
+        &'a self,
+        call: InferCall<'a>,
+        ready: Option<Arc<Handoff>>,
+    ) -> Result<Vec<OutputTensor>, CallError> {
+        if let Self::Routed(routed) = self
+            && routed.is_native(call.model)
+        {
+            return routed.native().0.infer_after(call, ready).await;
+        }
+        if let Some(ready) = ready {
+            tokio::task::spawn_blocking(move || ready.wait_host())
+                .await
+                .map_err(|e| CallError::Unavailable(format!("the writer's wait: {e}")))?
+                .map_err(|e| CallError::Unavailable(format!("the writer's wait: {e}")))?;
+        }
+        self.infer(call).await
+    }
+}
+
 /// The in-process runtime a [`Gpu`] routes to: the filling and the models it serves.
 pub struct NativeCalls {
     /// The in-process filling.
@@ -269,6 +242,7 @@ impl Gpu {
                 .collect(),
             stage_sync: cfg.stage_sync,
             body: cfg.body,
+            handoff: native.is_some(),
         });
         let launch = launch_pool(ctx, cfg.launch_threads, lanes.encoders())?;
         let finish = {
@@ -491,7 +465,7 @@ fn decode_on_lane(
     } = job;
     let stream = Arc::clone(lane.stream());
     // declared after what it guards, so it waits before they drop, on every path
-    let _wait = WaitOnDrop(Arc::clone(&stream));
+    let _wait = WaitOnDrop::new(Arc::clone(&stream));
     let mut clock = JobClock::new(request);
     let sets = {
         let mut cache = shared.lane_weights[lane.index()]
@@ -539,12 +513,7 @@ fn decode_on_lane(
             });
         }
     };
-    let frame = Frame {
-        buf,
-        width,
-        height,
-        _hold: hold,
-    };
+    let frame = Frame::new(buf, (width, height), hold);
     write_inputs(shared, &stream, &frame, &writes, &sets, &mut clock)?;
     lane.synchronize().map_err(|e| match e {
         DecodeError::Cuda(c) => GpuFault::from(c),
@@ -603,7 +572,7 @@ fn launch_on_thread(
         signals,
         request,
     } = job;
-    let _wait = WaitOnDrop(Arc::clone(&t.stream));
+    let mut wait = WaitOnDrop::new(Arc::clone(&t.stream));
     let mut clock = JobClock::new(request);
     let sets = weight_sets(shared, &mut t.weights, &t.stream, &writes)?;
     write_inputs(shared, &t.stream, &*frame, &writes, &sets, &mut clock)?;
@@ -614,8 +583,26 @@ fn launch_on_thread(
         }
         None => None,
     };
+    // Nothing on the host reads this job's work (no sums, no picture, no body, no stage timing),
+    // so when the models run in process the job records an event and returns: the model's stream
+    // waits for it on the device, and the frame, which this stream read, is not freed before it.
+    let handed = if shared.handoff
+        && blur.is_empty()
+        && quality.is_none()
+        && !shared.body
+        && !shared.stage_sync
+    {
+        let event = Arc::new(t.stream.record()?);
+        frame.fence(Arc::clone(&event));
+        wait.disarm();
+        Some(event)
+    } else {
+        None
+    };
     let sums = if blur.is_empty() {
-        t.stream.synchronize()?;
+        if handed.is_none() {
+            t.stream.synchronize()?;
+        }
         Vec::new()
     } else {
         // the sums are read back after a wait for the stream, which covers the squares too
@@ -625,9 +612,19 @@ fn launch_on_thread(
                 .lap_sums(&shared.frames, &t.stream, &mut t.staging, &*frame, &blur)
         })?
     };
+    let hand = |mut input: Input| {
+        input.ready = handed.as_ref().map(|e| Handoff::of(Arc::clone(e)));
+        input
+    };
     Ok(Launched {
-        inputs: with_body(shared, &t.stream, writes.into_iter().map(|w| w.input))?,
-        warped: with_body(shared, &t.stream, warps.into_iter().map(|w| w.input))?,
+        inputs: with_body(shared, &t.stream, writes.into_iter().map(|w| w.input))?
+            .into_iter()
+            .map(&hand)
+            .collect(),
+        warped: with_body(shared, &t.stream, warps.into_iter().map(|w| w.input))?
+            .into_iter()
+            .map(&hand)
+            .collect(),
         blur: sums,
         signals: quality,
         stages: clock.stages,
@@ -674,7 +671,7 @@ fn render_on_thread(
         placeholder,
         request,
     } = job;
-    let _wait = WaitOnDrop(Arc::clone(&t.stream));
+    let _wait = WaitOnDrop::new(Arc::clone(&t.stream));
     let mut clock = JobClock::new(request);
     let tools = RenderTools {
         kernels: &shared.kernels,
@@ -852,12 +849,12 @@ impl Device for Gpu {
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Input, SliceError> {
         let slice = self.server.region().slice(bytes, wait).await?;
-        Ok(Input { slice, body: None })
+        Ok(Input::new(slice))
     }
 
     fn slice_now(&self, bytes: usize) -> Result<Input, Refused> {
         let slice = self.server.region().slice_now(bytes)?;
-        Ok(Input { slice, body: None })
+        Ok(Input::new(slice))
     }
 
     fn decode(
@@ -950,12 +947,15 @@ impl Device for Gpu {
                 body: slice.body.as_ref(),
             }];
             self.calls
-                .infer(InferCall {
-                    model: &model,
-                    inputs: &inputs,
-                    outputs: &outputs,
-                    deadline,
-                })
+                .infer_after(
+                    InferCall {
+                        model: &model,
+                        inputs: &inputs,
+                        outputs: &outputs,
+                        deadline,
+                    },
+                    slice.ready.clone(),
+                )
                 .await
         };
         (answer, slice)

@@ -11,9 +11,10 @@
 //!   with its job running it waits, for at most [`DRAIN_BOUND`], for the unit to finish. This is
 //!   the one blocking wait in the path; it lasts a unit's run, milliseconds, and it replaces
 //!   handing a freed slice to a writer under a running kernel.
-//! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Ready`] event, so the
-//!   model waits for the kernels that filled its input on the device instead of the host waiting
-//!   for them before it asks.
+//! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Handoff`]: the model's stream
+//!   waits for the kernels that filled its input on the device (`cuStreamWaitEvent`) instead of
+//!   the host waiting for them before it asks, and the model leaves the event of its read for the
+//!   writer to gate the slot's reuse on.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -23,13 +24,13 @@ use std::time::Duration;
 use gpu_frame::model_calls::call_timeout;
 use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::{
-    EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, ScratchArena,
-    SubmitError, WeightStore,
+    EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
+    WeightStore,
 };
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::time::Instant;
 
-use super::job::{Flight, InferJob, InputSpan, Ready, ShapeKey};
+use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey};
 use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
@@ -59,8 +60,6 @@ pub struct Residents<D: gpu_runtime::DeviceBackend> {
     pub governor: Arc<EvictingGovernor>,
     /// The resident weights.
     pub weights: Arc<WeightStore<D>>,
-    /// The scratch slots.
-    pub arena: ScratchArena<D>,
 }
 
 /// The in-process filling.
@@ -99,7 +98,20 @@ where
         &self.registry
     }
 
-    /// One call, queued as `queueing`, whose inputs are still being written by `ready`.
+    /// One call, queued as the filling's default, whose input is still being written behind `ready`.
+    ///
+    /// # Errors
+    ///
+    /// As [`ModelCalls::infer`].
+    pub async fn infer_after(
+        &self,
+        call: InferCall<'_>,
+        ready: Option<Arc<Handoff>>,
+    ) -> Result<Vec<OutputTensor>, CallError> {
+        self.infer_with(call, self.queueing, ready).await
+    }
+
+    /// One call, queued as `queueing`, whose inputs are still being written behind `ready`.
     ///
     /// # Errors
     ///
@@ -108,7 +120,7 @@ where
         &self,
         call: InferCall<'_>,
         queueing: Queueing,
-        ready: Option<Arc<dyn Ready>>,
+        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
         let inputs = call
             .inputs
@@ -134,7 +146,7 @@ where
         outputs: Vec<String>,
         deadline: Instant,
         queueing: Queueing,
-        ready: Option<Arc<dyn Ready>>,
+        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
         let bound =
             call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
@@ -179,13 +191,10 @@ where
         }
     }
 
-    /// Set the card gauges (`scratch_slots_busy`, `weight_store_bytes`, each model's
+    /// Set the card gauges (`weight_store_bytes`, each model's
     /// `device_bytes`) from what the runtime holds now; the health tick calls it.
     pub fn sample(&self, metrics: &ModelMetrics, models: &[String]) {
         let to_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
-        metrics
-            .scratch_slots_busy
-            .set(i64::try_from(self.residents.arena.busy_slots()).unwrap_or(i64::MAX));
         metrics
             .weight_store_bytes
             .set(to_i64(self.residents.weights.resident_bytes()));
@@ -266,7 +275,7 @@ fn registry_refusal(e: RegistryError) -> CallError {
 /// What a job's failure means to the caller.
 pub(crate) fn job_refusal(model: &str, e: &JobError) -> CallError {
     match e {
-        JobError::OutOfMemory | JobError::ScratchBusy => CallError::Overload {
+        JobError::OutOfMemory => CallError::Overload {
             retry_after: Duration::from_millis(100),
             detail: format!("{model}: {e}"),
         },

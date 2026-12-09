@@ -17,6 +17,7 @@
 mod gpu;
 mod gpu_native;
 pub mod native;
+mod slots;
 
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
@@ -29,8 +30,9 @@ use gpu_frame::{Context, DeviceCap, FramePool, InputMode, ModelServer, ModelServ
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
-pub use self::gpu::{Frame, Gpu, GpuConfig, NativeCalls};
+pub use self::gpu::{Gpu, GpuConfig, NativeCalls};
 use self::native::Native;
+pub use self::slots::Frame;
 use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
 use crate::lane_budget;

@@ -8,7 +8,7 @@ mod service;
 pub mod statistics;
 
 pub use config::{ConfigError, ServingConfig};
-pub use native::{Families, FamilyError, LoadRequest, NativeRepository};
+pub use native::{Families, FamilyError, LoadRequest, NativeRepository, PreloadError};
 pub use service::{IndexEntry, ModelRepository, RepositoryError};
 
 #[cfg(test)]

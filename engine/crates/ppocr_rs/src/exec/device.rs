@@ -11,8 +11,8 @@
 //! no fallback to the host path. The shapes are chosen when the session loads (the registry's
 //! shape list, `crate::buckets`); a call at another shape is refused, never run at a near one.
 //!
-//! The model registry's scratch slot and the governor lease for the arena come with the engine
-//! wiring (card P2.4); until then the arena is allocated here and not counted by the governor.
+//! The governor's lease for the arena is taken by the engine's builder before the session opens
+//! (`frame_engine::models::wired`); the session allocates the arena itself.
 
 mod from_device;
 

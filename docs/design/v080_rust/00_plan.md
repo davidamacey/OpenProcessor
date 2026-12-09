@@ -268,8 +268,9 @@ dropped call is cancelled before dispatch, its outputs discarded after.
 
 - **Weight store**, content-addressed by the per-tensor sha256 in `model.json`: identical tensors are
   resident once per GPU (PE 336/224 if hashes match; the photo and video detector are one model).
-- **Activations planned exactly** per batch shape at load; scratch arena with K slots
-  (`OP_FRAME_ENGINE_SCRATCH_SLOTS`, from the footprint table: K = 1 serialises models on a tiny card).
+- **Activations planned exactly** per batch shape at load; each session owns its arena, leased from the
+  one ledger for the model's life (captured graphs bake buffer addresses, so a shared scratch slot cannot
+  hold them; the shared `ScratchArena` and `OP_FRAME_ENGINE_SCRATCH_SLOTS` were removed in lane v8-p24b-handoff).
 - **States** absent, loading, ready, draining, unloaded; calls hold a refcount; unload drains (bounded);
   promoted models never unloaded (unchanged). Removes the Triton unload race.
 - **One ledger**: NVML total minus other processes minus `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, covering the
@@ -301,9 +302,9 @@ passing verification and whose hashes match (fail closed, naming both hashes).
   window short; every GPU tier runs under `compute-sanitizer` memcheck and racecheck on the short sets.
 - New metrics (Triton's names are not imitated): `op_frame_engine_model_inference_count`, `_exec_count`,
   `_queue_seconds`, `_compute_seconds`, `_device_bytes`, `_load_seconds`, `_loads_total`,
-  `_unloads_total`, `op_frame_engine_scratch_slots_busy`, `op_frame_engine_weight_store_bytes`.
+  `_unloads_total`, `op_frame_engine_weight_store_bytes`.
 - New settings: `OP_FRAME_ENGINE_NATIVE_FAMILIES` (gating only, retired at the switch),
-  `OP_FRAME_ENGINE_MODEL_DIR`, `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`,
+  `OP_FRAME_ENGINE_MODEL_DIR`, `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`,
   `OP_MODEL_PRELOAD`, `OP_MODEL_ON_DEMAND`, `OP_MODEL_IDLE_UNLOAD_S`.
 - Retired at the switch (into `src/config/retired_env.py` with "removed:" messages, refused by the
   engine through `engine/crates/op_config/src/retired.rs`): `OP_FRAME_ENGINE_TRITON_URL`,

@@ -26,7 +26,7 @@ pub mod yolo;
 
 pub use config::NativeSettings;
 pub use in_process::{DRAIN_BOUND, InProcess, Queueing, Residents};
-pub use job::{DeviceEvent, InferJob, InputSpan, Ready, ShapeKey};
+pub use job::{EventHandle, Handoff, InferJob, InputSpan, ShapeKey};
 pub use metrics::{Metered, ModelEvents, ModelMetrics};
 pub use routed::{Held, Routed};
 
