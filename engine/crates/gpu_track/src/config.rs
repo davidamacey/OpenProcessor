@@ -169,8 +169,8 @@ pub struct DataAssociation {
     pub min_size_similarity: f32,
     /// `minMatchingScore4Iou`.
     pub min_iou: f32,
-    /// `minMatchingScore4VisualSimilarity`. Read for the `NvDCF` lane; the `NvSORT`-equivalent has no
-    /// visual term.
+    /// `minMatchingScore4VisualSimilarity`. Applies to a pair a visual tracker scored; the
+    /// `NvSORT`-equivalent has no visual term.
     pub min_visual_similarity: f32,
     /// `matchingScoreWeight4VisualSimilarity`. As above.
     pub weight_visual_similarity: f32,
@@ -196,7 +196,7 @@ pub struct StateEstimatorConfig {
     pub process_noise_vel: f64,
     /// `measurementNoiseVar4Detector`.
     pub measurement_noise_detector: f64,
-    /// `measurementNoiseVar4Tracker`. Read for the `NvDCF` lane.
+    /// `measurementNoiseVar4Tracker`: the variance of a visual tracker's localization.
     pub measurement_noise_tracker: f64,
 }
 
@@ -366,8 +366,8 @@ impl TrackerConfig {
         }
     }
 
-    /// The pair score of the full-score stage: `IoU` and size similarity; the visual term is the
-    /// `NvDCF` lane's.
+    /// The pair score of the full-score stage: `IoU`, size similarity and, for a target a visual
+    /// tracker located, the visual similarity.
     #[must_use]
     pub fn score_rule(&self) -> ScoreRule {
         let a = &self.association;
@@ -377,6 +377,8 @@ impl TrackerConfig {
             min_iou: a.min_iou,
             min_size: a.min_size_similarity,
             min_overall: a.min_overall,
+            weight_visual: a.weight_visual_similarity,
+            min_visual: a.min_visual_similarity,
         }
     }
 

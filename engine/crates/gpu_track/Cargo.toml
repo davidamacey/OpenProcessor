@@ -1,6 +1,6 @@
 [package]
 name = "gpu_track"
-description = "Multi-object tracker core: bbox Kalman filter, greedy cascaded association, target lifecycle with shadow tracking, and the NvSORT-equivalent tracker"
+description = "Multi-object tracker core: bbox Kalman filter, greedy cascaded association, target lifecycle with shadow tracking, the NvSORT-equivalent tracker and the correlation-filter visual tracker (NvDCF-equivalent)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,9 @@ workspace = true
 [dependencies]
 # Fixed-size matrices for the Kalman filter (https://docs.rs/nalgebra/0.35.0); the pin the engine already uses.
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
+# The host references and emulations of the `track` kernels (`gpu_nn::reference::track`), which the host
+# backend of the visual tracker runs. Loads CUDA at run time only, so this crate builds without a toolkit.
+gpu_nn = { path = "../gpu_nn" }
 thiserror.workspace = true
 
 [dev-dependencies]

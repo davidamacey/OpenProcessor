@@ -699,6 +699,27 @@ retried without new evidence.
 - **Files:** `engine/crates/gpu_track/src/dcf/`, its kernels in area `track` (feature extraction, FFT
   correlation; cuFFT through cudakit only if measured faster).
 - **Tests:** kernel references; replay on captured fixtures (GPU owed). Opus if it fails twice.
+- **Result (CPU tiers, lane v8-p74-nvdcf):** the visual tracker is built and judged on the host. `gpu_track::dcf` (params from
+  the `VisualTracker` keys and `searchRegionPaddingScale`, `Dcf` over a `VisualBackend`, `CpuBackend` on the f32 emulation) plugs
+  into the tracker through `visual::Visual` (`SortTracker::step_with`, `step_predict_only_with`): a missed target stays active
+  while the response peak is at least `minTrackerConfidence` (the P7.3 open point "goes inactive at once" is closed for a
+  tracker with a visual tracker; `step` without one is unchanged), the response map looked up at a detection is the visual
+  similarity of the pair (`matchingScoreWeight4VisualSimilarity`, `minMatchingScore4VisualSimilarity`), the localization is a
+  second Kalman measurement (`measurementNoiseVar4Tracker`), and a filter learns on matched or confidently tracked targets only.
+  Area `track` (`engine/kernels/op-nn-kernels/src/track/`, `track_{features,fft_lines,train,respond,weights,peak}_f32`, no
+  libdevice call) is `built` for sm_75 with cubins for sm_75/80/86/89/90/120; `ptxas -v`: no spills, 38 to 72 registers;
+  `check --rebuild` is byte-identical. The FFT is our own radix-2, one thread per row or column; cuFFT through cudakit was not
+  used (cudakit 0.3.0's `libraries` feature enables cuBLAS, cuBLASLt and cuDNN, not cuFFT, and adding FFI was ruled out).
+  The feature side is the nearest power of two to the documented 12 to 36 (16 for levels 1 and 2, 32 for 3 to 5). Tests, red
+  first: kernel numerics and planted defects (`gpu_nn/tests/numerics_track.rs`), ABI table, config keys, the filter on
+  translated synthetic patches (`gpu_track/tests/dcf.rs`), the tracker against a scripted visual tracker
+  (`tests/visual_seam.rs`), and replay of `crossing.jsonl` and `interval.jsonl` with frames drawn from the records' ground truth
+  (`tests/replay.rs`: no id switch, the dropout bridged, ends on the expected frames). **Owed, pending wave run:** the device leg
+  (`gpu_nn/tests/gpu/track.rs`, `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`; the tolerance rows are provisional until it
+  adds the device's figure); a device `VisualBackend` over `gpu_nn::kernels::track` (it needs the video engine's device-frame
+  hand-off, P7.2, and an RGB conversion of the decoded NV12 frame); replay on real DeepStream captures (lane v8-p7-video) with
+  the black-box comparison of plan section 9.3, including the colour-name table, confidence definition and learning policy
+  listed in the `dcf` module documentation; a measured comparison of the line FFT with a shared-memory block FFT.
 
 ### P7.5 Video switch
 - After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in

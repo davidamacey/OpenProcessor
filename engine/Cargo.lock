@@ -1840,6 +1840,7 @@ dependencies = [
 name = "gpu_track"
 version = "0.7.0"
 dependencies = [
+ "gpu_nn",
  "nalgebra",
  "serde",
  "serde_json",
