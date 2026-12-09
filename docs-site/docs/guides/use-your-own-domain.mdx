@@ -14,7 +14,7 @@ step 1.
 
 ## Before you start
 
-- **An item detector** in Triton that proposes your objects. A stock 80-class COCO YOLO works
+- **An item detector** in the model repository that proposes your objects. A stock 80-class COCO YOLO works
   to start and keeps its full vocabulary (do not set a class-id filter). Activate an
   [ingest profile](./ingest-profiles.mdx) for the project, or set
   `OP_INGEST_PRIMARY_DETECTOR_MODEL`. See [Model export](../getting-started/model-export.mdx).
@@ -164,7 +164,7 @@ curl -s "$API/train/runs"
 
 `start` returns 201 with `job_id` and the preflight report; a blocking preflight check is
 422 unless `force=true`. Copy profile defaults from `GET .../train/profiles` into
-`hyperparameters`. When the run finishes, promote it to Triton:
+`hyperparameters`. When the run finishes, promote it to the model repository:
 
 ```bash
 curl -s --max-time 300 -X POST "$API/train/promote/JOB_ID?wait=true" \
@@ -174,7 +174,7 @@ curl -s --max-time 300 -X POST "$API/train/promote/JOB_ID?wait=true" \
 Promote is gated on the run's metrics (`force` in the body or `?force=true` bypasses). A
 subset or single-class run needs its class remap, and promote refuses rather than serve the
 full registry as the trained subset. After promoting a region detector, set `detector_model`
-in the region profile to its Triton name, then reprocess. Compare detectors with the bake-off
+in the region profile to its model name, then reprocess. Compare detectors with the bake-off
 routes under `.../bakeoff/`. See [Training and promote](../operations/training-and-promote.mdx)
 and [Curation workflow](../operations/curation-workflow.mdx).
 

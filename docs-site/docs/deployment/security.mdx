@@ -18,7 +18,7 @@ never map its ports to a public interface.
 
 - `DELETE /query/image/{id}` deletes indexed data with no confirmation.
 - `DELETE /curation/projects/{project}/models/{model_name}` unloads a
-  promoted model from Triton and removes it.
+  promoted model from the model repository and removes it.
 - `DELETE /curation/projects/{project}` deletes a project's indexes and
   files. It needs `?confirm=<slug>` and is refused for the `default` project,
   but a signed-in caller with access to the project can do it.

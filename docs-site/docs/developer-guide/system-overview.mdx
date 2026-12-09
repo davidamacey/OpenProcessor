@@ -57,8 +57,7 @@ browser / phone / curl
 
 | Role | Services | What they do |
 |---|---|---|
-| Model serving | `triton-server` (4600 HTTP, 4601 gRPC, 4602 metrics) | TensorRT plans of every model in `models/`; explicit model control; promote loads here |
-| Image engine | `frame-engine` (Rust, `engine/crates/frame_engine`) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, calls Triton as a client |
+| Image engine and model serving | `frame-engine` (Rust, `engine/crates/frame_engine`; 8001 gRPC, 4613 metrics) | KServe v2 gRPC server: decodes a photo once on the GPU, runs every branch, mounts `models/` read-only at `/models` and serves every model itself; promote loads here |
 | Video engine | `video-engine-0`, `video-engine-1` (profiles `video`, `video-second-gpu`) | C++ on DeepStream, one process per card, `engine/video_engine`; built locally, never pushed (NVIDIA license) |
 | Control plane | `postgres`, `valkey`, `db-migrate`, `volumes-init` | PostgreSQL 18 with VectorChord; Valkey as the Celery broker and event wake-ups; Alembic once at start; the shared volumes populated once |
 | Workers | `jobs-worker`, `interactive-worker`, `periodic-worker`, `backup-worker`, `open-vocab-worker`, `library-worker`, `library-scan-worker`, `media-remux-worker`, `media-transcode-worker`, `media-analyse-worker`, `jobs-beat` | One Celery consumer per queue family, same API image; `jobs-beat` is the single scheduler. [Jobs and leases](./jobs-and-leases.mdx) |
@@ -68,7 +67,6 @@ browser / phone / curl
 | Rendering | `library-render` (profile `render`) | Slideshow renders and music beat analysis on queue `media_render` |
 | Monitoring (profile `monitoring`) | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `dcgm-exporter`, `valkey-exporter`, `flower` | Metrics, logs, GPU series, Celery view |
 | Local S3 (profile `s3local`) | `s3-local`, `s3-local-init`, `s3-local-setup` | An S3-compatible store for trying the bucket layouts |
-| Benchmark | `triton-sdk` (profile `benchmark`) | `perf_analyzer` client |
 
 The full per-service table with ports and profiles is
 [Compose profiles](../getting-started/compose-profiles.mdx); sizing is

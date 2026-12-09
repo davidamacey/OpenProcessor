@@ -39,7 +39,7 @@ What it does, in order:
    from `images.lock`, the GPU plan and the API worker count. It never changes
    a value you set yourself.
 5. Pulls the images and checks each one's digest against `images.lock`.
-6. Exports the TensorRT engines inside the containers, starts everything and
+6. Fetches the verified model files, starts everything and
    runs a health check, then makes the service API keys (`user service-keys`
    below; the workers it changes restart), then loads the GeoNames place names (see
    `places install` below; a host without network access only gets a warning).
@@ -137,24 +137,17 @@ new models, and the photos, faces, places and memories you already have stay. `c
 `--dry-run` to either command to see the plan first.
 
 **What the plan says.** Before it starts anything the installer prints the GPU plan. Each `MEM` line is the
-planned card memory of one service (Triton models, the PE encoders, the MobileCLIP2-S2 engines, the frame
+planned card memory of one service (the models the frame engine serves, the PE encoders, the MobileCLIP2-S2 encoders, the frame
 engine, and the VLM only when its tier is on); these are planned figures, not measured peaks. The `ENC` line
 names the library encoder and its license. The `OFF` line names what the plan leaves out and why, for example
 `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
-The profile follows the free memory of the Triton card (`full` at 40 GB or more free, `standard` at 16 GB,
+The profile follows the free memory of the frame engine's card (`full` at 40 GB or more free, `standard` at 16 GB,
 `small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
 12 GB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
 (below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
 library encoder; plate text needs the `curation` tier.
 
-**Engine builds on the Triton card.** The API container builds the TensorRT engines on Triton's own card, so
-`--gpu-plan triton=N` is refused when that card has less free memory than the biggest build the plan installs
-needs, and the sentence names the group. The build workspace follows the profile: `minimal` and `small` build
-with the small target's 2 GB workspace (a limit on the builder's scratch memory, not a requirement), the other
-profiles with 4 GB, or 8 GB for the PE encoders and the OCR recognizer. The floor is that workspace plus what the
-builder holds beside it: on `minimal` and `small` 4 GB for the detector, the face models, MobileCLIP2-S2 and OCR,
-and 10 GB for the PE encoders; on `standard` and `full` 6 GB, OCR 10 GB and PE 16 GB. A library-only plan with
-`--encoder mobileclip` therefore builds, OCR included, on a card with 9 GB free. `--force` keeps the placement anyway; the automatic placement only warns.
+**No engine build.** The installer fetches the model files (`model.safetensors` and `model.json` per model, hash-verified) into `models/`; nothing is compiled on the card at install, and `./openprocessor models install` and `models repair` fetch or re-fetch them. The frame engine loads them at start.
 
 **Encoders.** A library searches, groups and finds near-duplicates with one encoder. `OP_CORE_ENCODER` in
 `.env` is the encoder of the built-in `core` library and the default of every library; each library can
@@ -169,7 +162,7 @@ license applies) so a later switch is a re-embed with no install. `--serve pe|mo
 serves (`./setup-openprocessor.sh --encoder both --serve mobileclip`); without it PE serves unless
 `OP_CORE_ENCODER=mobileclip` is in the environment or `.env`. `--serve` with `--encoder pe` or `mobileclip` must
 name that same encoder, else the installer stops with exit 2. With no `--encoder`, PE is used where it fits
-the Triton card next to the profile's models; where it does not, an unattended run stops with exit 9 and the
+the frame engine's card next to the profile's models; where it does not, an unattended run stops with exit 9 and the
 words of the license (`--yes` is not consent) and an interactive run asks you to type `accept`.
 `--encoder pe` on a card where PE does not fit is refused. A re-run keeps the encoder in `.env`. Changing it
 (`--encoder` with the other value) means each library needs a re-embed (`POST
@@ -187,8 +180,7 @@ the source weights) are large and the same for every install. Name one folder on
 `--model-cache DIR` (or `OP_MODEL_CACHE_DIR` in `.env`) and every install that names the same folder shares
 one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
 `DIR/pytorch_models`. The folder may be on a NAS; it must be writable by the user who runs the installer.
-What stays beside each install: the built TensorRT engines (`./models`, since an engine belongs to one
-card and one TensorRT version) and the data (`./data`). Every downloaded model has a pinned revision (a
+What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model) and the data (`./data`). Every downloaded model has a pinned revision (a
 commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
 call to the Hugging Face hub.
@@ -209,7 +201,7 @@ Every flag also has an environment variable (the flag wins).
 | `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
-| `--profile NAME` | `GPU_PROFILE` | Triton instance profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the Triton card) |
+| `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card) |
 | `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
@@ -251,7 +243,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research license). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while Triton does not list its two engines as `READY` (a default install holds only their `config.pbtxt`): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose engines are missing. Workspaces (curation projects) always use PE; every library follows this setting, and changing it is a re-embed per library (the `--encoder` section above), not a re-ingest.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research license). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. A switch to `mobileclip` is also refused, before anything changes, while the frame engine does not list its two encoders as `READY` (a default install holds only the files of the groups it installed): `db-migrate` stops with the models named and the command `./openprocessor models install --only mobileclip`. `/ready` answers 503 for an active encoder whose model files are missing. Workspaces (curation projects) always use PE; every library follows this setting, and changing it is a re-embed per library (the `--encoder` section above), not a re-ingest.
 
 Consent variables for unattended runs:
 
@@ -312,7 +304,7 @@ To open a share link from outside your home network, set `OP_PUBLIC_URL` to the 
 ### Use it from other computers on your network
 
 The web app (Cropwright) is published on every network interface by default, the way a homelab or a small office
-wants it; the API, Triton, the database and every other service stay on `127.0.0.1` (`OP_BIND_ADDRESS`), and the
+wants it; the API, the frame engine, the database and every other service stay on `127.0.0.1` (`OP_BIND_ADDRESS`), and the
 web app's own nginx is the only way in: the API answers only to a signed-in person. See where it is published and
 switch between "this computer only" and "my network" with no file edit:
 
@@ -431,7 +423,7 @@ front of Cropwright, set `OP_TRUSTED_PROXIES` (the installer does not).
 ### Control-plane-only mode (removed in 0.7.0)
 
 `--control-plane-only` (and `OP_CONTROL_PLANE_ONLY`) no longer exists. Every service needs its
-dependencies and the API refuses to start without Triton, so a stack without Triton cannot run.
+dependencies and the API refuses to start without the frame engine, so a stack without it cannot run.
 The installer and `./openprocessor` refuse the flag, and an upgrade of an install that was made
 with it stops before changing anything. Install on a host with an NVIDIA GPU and the NVIDIA
 container runtime, or stay on 0.6.0.
@@ -520,7 +512,7 @@ configuration), the state files (dataset imports, uploads of workspace projects,
 promoted models' ONNX files. *Copied when you switch it on:* uploaded originals, folders of originals you name, the
 `.env` and compose files. *Never copied:* `secrets/` (you keep it: the recovery sheet lists the files), thumbnails, previews
 and crops (made again on a view), prepared video versions, exported zips and print files (made again by their jobs),
-`events`, TensorRT engines, Valkey and monitoring data. Photos in a bucket store are checked for presence, not copied;
+`events`, model files, Valkey and monitoring data. Photos in a bucket store are checked for presence, not copied;
 turn on the bucket's versioning and replication.
 
 **The 3-2-1 rule** (three copies, two kinds of media, one off site; stated on the Immich
@@ -560,16 +552,16 @@ must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker
 ### Footprint: tiny, small or standard
 
 The footprint is the host-wide size of the install: how many containers run, how much memory the database,
-the queue and the API may take, and which models Triton keeps loaded. It is `OP_FOOTPRINT` in `.env`.
+the queue and the API may take, and which models the frame engine keeps loaded. It is `OP_FOOTPRINT` in `.env`.
 
 | Footprint | For | Needs at least | Layout |
 |---|---|---|---|
-| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the Triton card | home layout: two merged workers, models loaded on demand, staged ingest |
+| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout: two merged workers, models loaded on demand, staged ingest |
 | `small` | a homelab or a small cloud box | 14 GiB of RAM, 7 GiB free VRAM | home layout |
 | `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | one container per queue (the layout before footprints) |
 
 `--footprint auto`, the default on a fresh install, picks the largest one the host holds: the RAM Docker gets
-(`MemTotal`, which under WSL2 is the WSL VM's limit, not the laptop's) and the free VRAM of the Triton card. A host
+(`MemTotal`, which under WSL2 is the WSL VM's limit, not the laptop's) and the free VRAM of the frame engine's card. A host
 below even `tiny` is refused with exit code 4 and the sentence names the short resource; `--force` installs anyway.
 An explicit `--footprint` below its floors is refused the same way. On WSL2 the refusal prints the `.wslconfig`
 line that gives the VM the memory. The install prints a `FOOT` line with the choice, and the `OFF` line names what
@@ -578,7 +570,7 @@ acceptance of Apple's license, as on any install. A re-run or an upgrade keeps t
 made before footprints existed stays `standard`. A home footprint cannot be combined with the Docker-socket GPU
 arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
 
-The footprint's values (worker counts, PostgreSQL and Valkey memory, Triton preload list) are written into
+The footprint's values (worker counts, PostgreSQL and Valkey memory, model preload list) are written into
 `.env`; one you edited yourself is kept. `./openprocessor footprint` shows the footprint, its layout and the
 values in force, and `./openprocessor footprint set tiny|small|standard|auto` re-runs the installer with it,
 rewrites the values and restarts the services; it is refused while a training, probe or bake-off run holds the GPUs. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
@@ -598,7 +590,7 @@ Each process takes an equal share of three deployment totals, so more workers do
 |---|---|
 | `OP_DB_API_CONNECTIONS_TOTAL` (128) | `max(1, total // (API_WORKERS * OP_API_REPLICAS))` database connections |
 | 2048 executor threads | `max(4, 2048 // API_WORKERS)` threads (64 at 32 workers) |
-| 128 Triton gRPC channels, 2048 in-flight calls | `max(1, 128 // API_WORKERS)` channels, `max(8, 2048 // API_WORKERS)` in flight (4 and 64 at 32 workers) |
+| 128 frame engine gRPC channels, 2048 in-flight calls | `max(1, 128 // API_WORKERS)` channels, `max(8, 2048 // API_WORKERS)` in flight (4 and 64 at 32 workers) |
 
 With several replicas set `API_WORKERS=1` and raise `OP_API_REPLICAS`: jobs, events and claims live in PostgreSQL and
 Valkey, so a replica needs nothing else. The uvicorn `--limit-concurrency=512` stays a per-process limit.
@@ -656,7 +648,7 @@ the folder `${OP_DATA_DIR}/store`, which must be owned by uid 1000 (the front an
 A service of your own may also join a network another project owns, declared `external: true`
 in `docker-compose.local.yml` (for example the network of an S3 test bucket in a second project). The
 installer's compose check lists only the networks this stack creates, and still requires exactly one,
-`<project>_triton_net`.
+`<project>_op_net`.
 
 Then `./openprocessor start` (or `make up`) recreates the services. Check the merged result with
 `docker compose -p <project> -f docker-compose.yml -f docker-compose.local.yml config`.
@@ -671,13 +663,13 @@ directory created. Run `./openprocessor help` for the list.
 
 | Command | What it does |
 |---|---|
-| `start` / `stop` | `docker compose up -d` / `down` for this install. `start` then waits until the Triton models are loaded and `/ready` answers 200, printing `models READY n of m` while it waits. The wait is bounded by `OP_READY_TIMEOUT` seconds (default 3600); when the models are still loading at the bound it says so and exits 2 (the services keep loading; `./openprocessor status` shows them), and a model that cannot load (missing engine, failed load) exits 1 naming it |
+| `start` / `stop` | `docker compose up -d` / `down` for this install. `start` then waits until the frame engine's models are loaded and `/ready` answers 200, printing `models READY n of m` while it waits. The wait is bounded by `OP_READY_TIMEOUT` seconds (default 3600); when the models are still loading at the bound it says so and exits 2 (the services keep loading; `./openprocessor status` shows them), and a model that cannot load (missing file, failed load) exits 1 naming it |
 | `restart [service]` | with a service: recreate it from the current compose files and `.env` (`up -d --force-recreate --no-deps <service>`), so a changed `.env` key or mount takes effect; its dependencies are left running. Without one: `docker compose restart` of every service, which keeps the old containers and does **not** apply configuration changes (use `start` for that) |
 | `logs [service] [-f]` | last 100 lines of a service (50 of all), or follow with `-f` |
-| `status` | containers, then API, Triton and Grafana health on this install's ports, then GPU memory |
+| `status` | containers, then API, frame engine and Grafana health on this install's ports, then GPU memory |
 | `health` | print the API `/health` JSON |
-| `models [status]` / `models list` | prints each engine's build stamp and its state against this release (`[CURRENT]`, `[STALE]` with what changed and `./openprocessor models repair --only GROUP`, `[MISSING]` with `models install --only GROUP`), then the Triton model repository index and each model's state. The engine states are read from `.install/precision.tsv` and `models/`, so they print when Triton is down |
-| `models install [--only GROUP]` / `models repair` | export and load model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `identity_text_detector`, `identity_text`, `pe`; see [Plate model groups](#plate-model-groups); the `pe` group builds the frame, crop and text encoders); skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date (every engine stamp in `.install/precision.tsv` must match the GPU architecture and the exported ONNX, when the ONNX is present) and re-runs failed ones; engines already in `models/` are loaded into Triton and adopted if it accepts them, and only a missing, stale or refused engine is rebuilt (a GPU profile change alone does not rebuild); an unreachable Triton stops the run instead of rebuilding. An engine adopted without its ONNX is stamped with hash `-`; the first run that finds the ONNX and the model READY pins the real hash (the engine is kept, later ONNX changes rebuild it). Each stamp also records the ONNX file the engine was built from (`onnx=` in its flags), so a release that pins another file (the PP-OCRv6 medium models replaced the small ones) makes the engine stale even when the new file is not downloaded yet; a stamp written before that token is judged by the hash only, except the OCR pair, which is stale once. A group whose rebuild fails while its old engines are still loaded does not fail the run: those engines keep serving, the group is recorded as `stale`, `models install` and `models repair` exit 1 and the installer's summary names the repair command Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). First it restores the `max_batch_size` of a uint8 engine config (faces, PaddleOCR) to the value in its `config.pbtxt.backup`, which an install made before the 0.7.0 fix may have raised so that Triton leaves the model UNAVAILABLE and text profiles answer 422 `ocr_model_not_ready`; the installer's upgrade does the same, with `--skip-models` too. Restart Triton afterwards (`./openprocessor restart triton-server`) if the model stays unloaded |
+| `models [status]` / `models list` | prints the model repository index and each model's state against this release (`[CURRENT]`, `[STALE]`, `[MISSING]` with `models install --only GROUP`), read from `models/` so it prints when the frame engine is down |
+| `models install [--only GROUP]` / `models repair` | fetch the verified `model.safetensors` and `model.json` pairs of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `identity_text_detector`, `identity_text`, `pe`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` fetches again what is missing or does not match its hash. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand) |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
@@ -689,7 +681,7 @@ directory created. Run `./openprocessor help` for the list.
 | `user service-keys [--rotate] [--service NAME]` | make or rotate the API keys of the services that call the API (the detection worker and the VLM worker), in the API image, into `secrets/service_keys/<name>`; the installer makes the files empty first so Docker never creates a directory there, and runs this command once the stack is healthy (a live key is kept, so a re-run changes nothing; a worker whose key was made or replaced is restarted). Restart the service after you rotate its key |
 | `ocr purge [--dry-run] [--yes]` | report or delete every line in the core text index (`visual_search_ocr`); curation projects keep their text in their own indexes, which project delete removes (see [SECURITY.md](SECURITY.md#stored-recognized-text)) |
 | `places install [--force]` | fetch the GeoNames place names (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low` and the alternate names `alternateNamesV2` from download.geonames.org, license CC BY 4.0, credited in [ATTRIBUTION.md](ATTRIBUTION.md)) and load them into the database, in the API image. The boundaries name the country of a photo that is far from every town (Antarctica, Greenland's ice, the outback). The alternate names of the first-level regions (English, no language given and the search languages; never a historic name or an abbreviation) and the few in `examples/place_aliases.json` let a typed "Algarve" or "Faro District" name the region; an install loaded before they were added gets them with `places install --force`, which also places the library again. A database that holds towns but no boundaries (an install from before they were added) counts as not loaded, so one `places install` without `--force` brings them in and places the library again. The installer runs it once after the stack is healthy; a data set that is already loaded is left alone unless `--force`. Without it no photo gets a place name: `GET {library}` serves `places_data_set` as `null` until a data set is loaded. On a host with no network the installer warns `places: not loaded` and finishes; run the command later from a host that has network access |
-| `export <model>` / `download <model>` | export to TensorRT / download weights. Targets include `all`, `essential`, `status`; `export` also takes `yolo`, `scrfd`, `arcface`, `clip-image`, `clip-text`, `ocr`; `download` also takes `ocr` |
+| `export <model>` / `download <model>` | export a model to its repository files / download weights. Targets include `all`, `essential`, `status`; `export` also takes `yolo`, `scrfd`, `arcface`, `clip-image`, `clip-text`, `ocr`; `download` also takes `ocr` |
 | `curation [up\|down\|logs\|status]` | start, stop, follow or list the curation workers (`status` is the default) |
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print the `footprint:`, `storage:` and `upload:` lines, then `.env` with every token, key, secret and password redacted |
@@ -701,9 +693,9 @@ directory created. Run `./openprocessor help` for the list.
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
 | `update` | in a checkout: pull images and rebuild; in an install directory: same as `upgrade` |
-| `profile [minimal\|small\|standard\|full] [gpu_id]` | show the Triton instance profile in `.env`, or switch to one: rewrites `models/*/config.pbtxt` and sets `GPU_PROFILE` and the frame engine's sizes in `.env` (checkout only; restart `triton-server` after; see [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx#switching-profile-later)) |
+| `profile [minimal\|small\|standard\|full] [gpu_id]` | show the model profile in `.env`, or switch to one: sets `GPU_PROFILE` and the frame engine's sizes in `.env` (checkout only; restart `frame-engine` after; see [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx#switching-profile-later)) |
 | `test [quick\|full\|visual]` | smoke test, `tests/test_full_system.py`, or visual validation (checkout only; `full` and `visual` need `.venv`) |
-| `clean [cache\|models\|exports\|all]` | remove caches, downloaded weights, or TensorRT plans (asks first) |
+| `clean [cache\|models\|exports\|all]` | remove caches, downloaded weights, or exported model files (asks first) |
 | `setup [flags]` | run `scripts/setup.sh` (checkout only) |
 | `version` | print the CLI version |
 
@@ -796,20 +788,16 @@ API_GPU_ID=0
 
 Rules, all enforced:
 
-- The ids are host indexes from `nvidia-smi`. Triton sees the listed cards
+- The ids are host indexes from `nvidia-smi`. The frame engine sees the listed cards
   numbered in host order, so the **lowest id is the primary card**: the
-  detector, face, MobileCLIP and OCR models stay there (their configs pin
-  `gpus: [ 0 ]`), and `API_GPU_ID` should name it. Every other listed card runs
-  only the two encoders (the frame encoder and the crop encoder), one instance
-  of each, about 1.5 GB for the frame encoder and 0.75 GB for the crop encoder, 1 GB with `PE_CROP_SIZE=336` (`GPU_MIB_PER_INSTANCE` in
-  `models/pe_image_encoder/config.pbtxt` and `models/pe_crop_encoder/config.pbtxt`).
-- One Triton, one dynamic-batcher queue: whichever card is free takes the next
+  detector, face, MobileCLIP and OCR models stay there, and `API_GPU_ID` should
+  name it. Every other listed card runs only the two encoders (the frame encoder and the crop encoder),
+  one instance of each, about 1.5 GB for the frame encoder and 0.75 GB for the crop encoder, 1 GB with `PE_CROP_SIZE=336`.
+- One frame engine, one batcher queue: whichever card is free takes the next
   batch, so a slower card simply takes fewer. The API and its clients are
   unchanged.
-- All listed cards must share one compute capability, because they load one
-  TensorRT plan. Cards of different models with the same capability (an RTX A6000
-  and an RTX 3080 Ti) load it, with a TensorRT warning in the Triton log that a
-  plan is not portable across device models.
+- All listed cards must share one compute capability. Cards of different models with the
+  same capability (an RTX A6000 and an RTX 3080 Ti) work together.
 - Fail closed. `./openprocessor gpu plan` exits 1 for an id the host does not
   have, a repeated id, mixed compute capabilities, or a card with less than the
   encoder's budget free; the installer refuses the same cases (`--force` only
@@ -856,7 +844,7 @@ docker compose --profile video up -d video-engine-0      # one card (VIDEO_ENGIN
 docker compose --profile video-second-gpu up -d video-engine-1   # a second card (default 2)
 ```
 
-The first start builds the engine's TensorRT models (a few minutes); it is ready when `docker compose ps`
+The first start builds the video engine's TensorRT engines (a few minutes); it is ready when `docker compose ps`
 shows it healthy. The one-minute dispatch tick then queues every waiting video, newest first. `OP_VIDEO_ANALYSE=off`
 registers videos and never analyses them (for a machine with no card), and `OP_VIDEO_ENGINE_URLS` lists the engines'
 `host:port` addresses. More: [docker/video-engine/README.md](docker/video-engine/README.md).
@@ -881,7 +869,7 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor &
 | `--yes`, `-y` | skip confirmation prompts and accept the defaults |
 | `--profile=NAME` | force a GPU profile: `minimal`, `small`, `standard` or `full` (see [GPU profiles](docs-site/docs/deployment/gpu-sizing.mdx#gpu-profiles)) |
 | `--gpu=ID` | use this GPU (default 0) |
-| `--skip-export` | skip the TensorRT export (models already exported) |
+| `--skip-export` | skip the model export step (models already in place) |
 | `--skip-download` | skip the model download |
 | `--skip-start` | do not start the services |
 | `--force` | overwrite an existing `.env` (otherwise setup never touches one) |
@@ -899,13 +887,12 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor &
 3. Creates the working directories.
 4. Downloads the model weights from public sources (about 500 MB for all, about
    250 MB for the essential set). A failed download is a warning; export retries it.
-5. Pulls the `api` and `triton-server` images from Docker Hub. If the pull fails
+5. Pulls the `api` and `frame-engine` images from Docker Hub. If the pull fails
    it builds them from the Dockerfiles instead.
-6. Generates the Triton model configs and `.env` (the API worker count is sized
+6. Generates `.env` (the API worker count is sized
    from the CPU count, as for the installer; see [API worker count](#api-worker-count)).
-7. Exports the models to TensorRT (the `minimal` profile exports the essential
-   set only). The script estimates 45 to 60 minutes for all models, once; the
-   engines are cached on disk.
+7. Prepares the model files in `models/` (the `minimal` profile prepares the essential
+   set only); they are kept on disk.
 8. Starts the services and runs a smoke test.
 
 ### Working in a checkout
@@ -931,8 +918,8 @@ To run the steps yourself instead of `setup.sh`:
    `mkdir -p pytorch_models logs cache/huggingface outputs test_results`.
 2. `./openprocessor download all` (or `essential`; `download status` checks it).
 3. `cp env.template .env` and edit it.
-4. `./openprocessor start` (or `make up`): the `triton-server` container must be
-   running for the export. This also starts the rest of the core stack.
+4. `./openprocessor start` (or `make up`): this starts the core stack, including the
+   `frame-engine` container.
 5. `./openprocessor export all` (or `essential`; `export status` checks it). Commands are in
    the [CLI table](#the-openprocessor-cli).
 6. `./openprocessor start` again, then `make curation-up` if you want the curation workers.
@@ -964,37 +951,31 @@ Common cases:
   The installer never falls back to CPU silently.
 - **Port in use**: interactively the installer offers the next free port;
   unattended it takes it and warns. `--port-base N` moves the whole block.
-- **No GPU**: there is no CPU inference path (every model except the text
-  encoder is a TensorRT engine). The installer exits 4 and `--control-plane-only` is
+- **No GPU**: there is no CPU inference path (every model runs on the GPU). The installer exits 4 and `--control-plane-only` is
   refused (removed in 0.7.0).
 - **Failed model groups**: the summary lists them with
   `./openprocessor models install --only <group>` to retry each one.
-- **Disk**: the installer warns if it cannot check free space; the Triton
-  image alone is about 30 GB.
+- **Disk**: the installer warns if it cannot check free space; the images and the model files need tens of GB.
 - **GPU out of memory ("CUDA out of memory", services crash)**: use a smaller
   profile (`--profile minimal` on the installer; in a checkout
   `./openprocessor profile minimal`, or `scripts/setup.sh --profile=minimal --force`).
   Or move other GPU services to another card: set `SEGMENTER_GPU_ID`,
   `VLM_GPU_ID` and `API_GPU_ID` in `.env`, run `./openprocessor gpu plan`, then
   `./openprocessor start`. `nvidia-smi` shows what else holds the GPU.
-- **TensorRT export hangs or fails**: the export needs the `triton-server`
-  container running (it builds the engines with `trtexec` there) and frees GPU
-  memory by unloading models first. Stop other GPU processes, then
-  `./openprocessor start` and `./openprocessor export all`. Compare the driver
-  (`nvidia-smi`) with the container's
-  (`docker compose -p <project> exec triton-server nvidia-smi`).
+- **A model download or export fails**: stop other GPU processes, then `./openprocessor start` and
+  `./openprocessor models repair`. Compare the driver (`nvidia-smi`) with the container's
+  (`docker compose -p <project> exec frame-engine nvidia-smi`).
 - **Photo ingest answers 503 `engine_unavailable`**: the frame engine (the service that
   decodes photos) is down, not ready or overloaded and nothing of the request was stored. Send it
   again after `Retry-After`; a bulk run does this itself. `./openprocessor status` and
   `./openprocessor logs frame-engine` show why:
   [The frame engine](docs-site/docs/operations/frame-engine.mdx).
-- **Triton shows "UNAVAILABLE" for models**: `./openprocessor export status`
-  shows which exports exist, `./openprocessor logs triton-server` the reason,
-  and `ls -la models/*/config.pbtxt` confirms the configs are there.
+- **A model shows as not ready**: `./openprocessor models status` shows which model files exist,
+  `./openprocessor logs frame-engine` the reason, and `ls -la models/*/*/model.safetensors` confirms the files are there.
 - **"Permission denied" from Docker**: `sudo usermod -aG docker $USER`, then log
   out and back in. `ls -la /var/run/docker.sock` shows the socket permissions.
 - **Services will not start** (`docker compose up` fails): check port conflicts
-  (`lsof -i :4603` for the API, `lsof -i :4600` for Triton) and disk space
+  (`lsof -i :4603` for the API, `lsof -i :4613` for the frame engine metrics) and disk space
   (`df -h`). Run `docker compose -p <project> up` without `-d` to see the output.
 
 ---
@@ -1026,11 +1007,10 @@ takes a restore point first (the install's own `backup now`, in its own images a
 started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails. A later refusal (a failed image check, the GPU plan, a missing image) before the new version is started puts the release files, `.env` and `state.json` back from the backup it took first, so the install stays on the version it had; the message says so, and `--rollback` does the same by hand. An install with no backup place
 gets a warning and no restore point (run `./openprocessor backup init`).
 
-An upgrade also rebuilds every TensorRT engine whose build stamp no longer matches the release (another
-pinned ONNX, TensorRT, recipe or build setting) with the same code as `models install`, before it checks
-health. If a rebuild cannot run or fails, the upgrade still completes: the engine keeps serving its old
-build, the summary ends with `STALE model groups` and the command `./openprocessor models repair --only
-<group>`, and `./openprocessor models status` lists the engine as `[STALE]` until it is rebuilt.
+An upgrade also fetches every model file that no longer matches the release, with the same code as `models install`, before it checks
+health. If a fetch fails, the upgrade still completes: the engine keeps serving the old
+files, the summary ends with `STALE model groups` and the command `./openprocessor models repair --only
+<group>`, and `./openprocessor models status` lists the model as `[STALE]` until it is fetched.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the
@@ -1071,7 +1051,7 @@ make dev-restart            # reload the source in api and the workers
 
 The processes import their source once at start, so restart them after every
 pull. `make rebuild` rebuilds the containers without cache. After major updates
-you may need to re-export the TensorRT models (`./openprocessor export all`, then
+you may need to fetch the model files again (`./openprocessor models repair`, then
 `./openprocessor restart`).
 
 To remove a checkout's stack:
@@ -1088,7 +1068,7 @@ Use your own project name in place of `openprocessor` if you set
 
 ```bash
 rm -rf pytorch_models/*.pt pytorch_models/*.onnx
-rm -rf models/*/1/model.plan
+rm -rf models/*/*/model.safetensors
 rm -rf .env docker-compose.local.yml
 rm -rf cache/ logs/ outputs/ test_results/
 ```

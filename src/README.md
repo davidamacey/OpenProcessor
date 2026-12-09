@@ -1,7 +1,7 @@
 # OpenProcessor API - Source Code
 
 One FastAPI service on port **4603** serves the inference API and the curation
-subsystem. All inference runs on NVIDIA Triton with TensorRT engines.
+subsystem. All inference runs on the native frame engine (a model server over gRPC).
 
 Route lists and request examples are in the [top-level README](../README.md#api-endpoints);
 the curation routes are in [`contracts/openapi/curation.json`](../contracts/openapi/curation.json)
@@ -24,7 +24,7 @@ src/
 │   ├── curation/, config_store/, projects/, labeling/ (VLM), detection/, training/
 │   ├── face_identity/, near_duplicates/
 │   └── inference.py, embedding.py, analyze_pipeline.py, ...
-├── clients/             # Triton clients and pool, the frame-engine client, the task queue
+├── clients/             # Model-server clients and pool, the frame-engine client, the task queue
 ├── domain/              # Pure rules shared by clients and services
 ├── schemas/             # Pydantic wire models
 ├── config/              # settings.py, curation config, project context, retired-env guard
@@ -46,7 +46,7 @@ The layer rules (routers import services and clients, never the reverse;
 handlers, the core routers (`/health`, `/detect`, `/faces`, `/persons`,
 `/embed`, `/search`, `/ingest`, `/analyze`, `/clusters`, `/query`, `/ocr`,
 `/models`), the `/v1` twin of the core routes and the `/curation` routers.
-Shared resources (the Triton pool, the executor) live in `src/app/resources.py`;
+Shared resources (the model-server pool, the executor) live in `src/app/resources.py`;
 `src/core/dependencies.py` hands them to handlers.
 
 ---
@@ -62,7 +62,7 @@ variables are rejected at startup (`src/config/retired_env.py`).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TRITON_URL` | `frame-engine:8001` | Triton gRPC address |
+| `TRITON_URL` | `frame-engine:8001` | Frame engine gRPC address |
 | `MAX_FILE_SIZE_MB` | `50` | Maximum size of each uploaded file |
 | `SLOW_REQUEST_THRESHOLD_MS` | `100` | Log slow requests |
 
@@ -74,7 +74,7 @@ Use the stack from the repository root (`make up`, see
 [CLAUDE.md](../CLAUDE.md#commands)); a checkout mounts `src/` into the `api`
 container, so most edits are live. Restart `api` after route changes.
 
-Standalone, with Triton and PostgreSQL already running (call the venv binary
+Standalone, with the frame engine and PostgreSQL already running (call the venv binary
 directly, never `source .venv/bin/activate`):
 
 ```bash

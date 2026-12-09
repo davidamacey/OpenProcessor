@@ -16,7 +16,7 @@ Examples assume `API=http://localhost:4603` and project `cars`.
 
 - **Item and region.** An item is a crop from the primary detector; the region stage looks
   for sub-regions inside it. With no active profile, region detection is off.
-- **Legs.** A detector leg (Triton model `detector_model`) and a segmenter leg (text prompt
+- **Legs.** A detector leg (model `detector_model`) and a segmenter leg (text prompt
   `segmenter_text_prompt`). At least one is required; if the segmenter is the only leg, the
   prompt is mandatory.
 - **Scope and count.** `parent_classes` lists item class names that get the region stage
@@ -106,13 +106,13 @@ unreachable or not-ready dependencies are errors instead of warnings. The respon
 | `no_candidate_source` | error | Neither a detector model nor a segmenter prompt |
 | `segmenter_prompt_empty` | error if sole leg, else warning | Empty prompt |
 | `segmenter_prompt_too_long`, `..._too_many_phrases`, `..._multiline` | error | Over the prompt limits |
-| `detector_model_not_found` | error | Model not in the Triton repository |
+| `detector_model_not_found` | error | Model not in the model repository |
 | `detector_model_not_ready` | warning, error for activation; bypassable | Model not READY |
 | `detector_model_unusable` | warning on save, error for activation | The model has no `output0` tensor (for example a YOLO end-to-end model), so every item would end `no_region_box` |
 | `detector_model_not_shared`, `detector_model_other_project`, `detector_model_classes_unmapped` | error, warning | Model belongs to another project and is not shared / is shared / has classes with no name match here |
 | `triton_unreachable`, `segmenter_unreachable`, `ocr_model_not_ready` | warning, error for activation; bypassable | Dependency down |
 | `segmenter_not_configured` | warning | `OP_SEGMENTER_URL` is not set |
-| `ocr_model_not_found` | error | OCR model not in Triton |
+| `ocr_model_not_found` | error | OCR model not in the model repository |
 | `ocr_model_unusable` | error (warning on save when the configuration cannot be read) | An OCR model whose `x` input is not `TYPE_UINT8`: the engine sends it uint8 pixels |
 | `vlm_not_configured` | warning | A text mode needs a VLM and none is configured; it falls back to OCR |
 | `text_fields_ignored`, `display_name_missing`, `parent_class_unknown` | warning | Ignored text fields; UI will say "Regions"; class not in the registry |

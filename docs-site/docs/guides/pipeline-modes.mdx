@@ -23,7 +23,7 @@ project's ingest policy, its VLM activation and VLM policy, and
 | Knob | Where | Effect |
 |---|---|---|
 | Compose profiles | `COMPOSE_PROFILES` or `--profile` | Which services exist. See [Compose profiles](../getting-started/compose-profiles.mdx). |
-| GPU profile | `./openprocessor profile` | Triton instance counts and batch sizes only. See [GPU sizing](../deployment/gpu-sizing.mdx#gpu-profiles). |
+| GPU profile | `./openprocessor profile` | Frame engine model sizes only. See [GPU sizing](../deployment/gpu-sizing.mdx#gpu-profiles). |
 | Ingest policy | `GET`/`PUT .../ingest/policy` | What is stored, `embedding.mode` (`all`, `selected`, `lazy`, `none`), `clustering.automatic`. See [Ingest policy](./ingest-policy.mdx). |
 | VLM activation | `POST .../vlm/endpoints/{name}/activate`, `.../vlm/endpoints/deactivate` | Which VLM a project calls. A new project has none. |
 | VLM policy | `GET`/`PUT .../vlm/policy` | `scope` (`all`, `uncertain`, `representatives`, `off`), `per_cluster`, `max_crops_per_day`, `sample_frac`. See [VLM selection](./vlm-selection.mdx#scope-and-budget). |
@@ -38,7 +38,7 @@ project's ingest policy, its VLM activation and VLM policy, and
 Boxes and classes from the detector, stored in a project, with no embedding or
 clustering work. No worker is needed and no VLM runs.
 
-**Stateless, nothing stored.** Needs only Triton and the API:
+**Stateless, nothing stored.** Needs only the frame engine and the API:
 
 ```bash
 curl -s -X POST $API/detect -F "image=@000000000139.jpg"

@@ -19,7 +19,7 @@ Compose project, not a curation project.
 `docker-compose.yml` sets `name: ${COMPOSE_PROJECT_NAME:-openprocessor}`,
 and every `container_name` is `${COMPOSE_PROJECT_NAME:-openprocessor}-<role>`.
 Give the second clone its own name and it gets its own container names,
-network (`<name>_triton_net`) and named volumes automatically:
+network (`<name>_op_net`) and named volumes automatically:
 
 ```bash
 # second clone's .env
@@ -40,9 +40,7 @@ second clone so nothing collides:
 
 ```bash
 API_PORT=4703
-TRITON_HTTP_PORT=4700
-TRITON_GRPC_PORT=4701
-TRITON_METRICS_PORT=4702
+FRAME_ENGINE_METRICS_PORT=4713
 PROMETHEUS_PORT=4704
 GRAFANA_PORT=4705
 LOKI_PORT=4706
@@ -55,7 +53,7 @@ OP_CROPWRIGHT_PORT=5284
 
 `make` reads `.env` too (`-include .env`), so `make up`, `make test-detect`
 and friends target the remapped ports without extra flags. The HTTP test
-scripts read `API_PORT` and `TRITON_HTTP_PORT` from the
+scripts read `API_PORT` from the
 environment.
 
 ## 3. Image tag

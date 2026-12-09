@@ -118,7 +118,7 @@ screenshot depends on a host's projects, paths or banners (the list is
 
 The stack is the live harness (`docker/test/compose.yml`) plus the
 `compose.docs-shots.yml` overlay: the API, Cropwright, and stand-ins
-for the VLM, the segmenter and the trainer. It needs no GPU and no Triton. Use
+for the VLM, the segmenter and the trainer. It needs no GPU and no frame engine. Use
 your own compose project name and ports so it cannot touch another stack:
 
 ```bash
@@ -160,7 +160,7 @@ What is real and what is a stand-in, so nobody reads a number off these images:
   (`docker/test/fake_trainer.sh`) runs no model, and the per-class table and
   confusion matrix of the results screenshot are illustrative numbers written by
   `scripts/curation/seed_docs_run_results.py`; the cluster grid's embedding
-  vectors are synthetic (`scripts/curation/seed_docs_embeddings.py`). Triton is
+  vectors are synthetic (`scripts/curation/seed_docs_embeddings.py`). The frame engine is
   absent, so the status chip and the Resources menu show monitoring services as
   not running.
 
@@ -264,7 +264,7 @@ PYTHON=.venv/bin/python scripts/docs/create-workflow-gif.sh
 
 The frames run in this order, each with a caption bar: a terminal session
 (`/detect` on a public COCO image, `/embed/text`, the curation ingest
-limits and status), Swagger UI, Triton model status, the Grafana
+limits and status), Swagger UI, model status, the Grafana
 dashboards, Prometheus targets, MLflow runs and a run comparison,
 and two closing frames from the Cropwright
 screenshots above. Each tool's frames are skipped when its URL is unset

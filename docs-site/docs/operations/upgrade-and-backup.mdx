@@ -47,7 +47,7 @@ From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. C
 
 ```bash
 ./openprocessor status       # frame-engine: healthy
-./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the Triton card
+./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the frame engine's card
 ```
 
 ## Upgrade an installed directory
@@ -86,17 +86,17 @@ Afterwards:
 ./openprocessor models status
 ```
 
-`models status` lists every engine against the release you installed: `[CURRENT]`, `[STALE]` (the
-release pins another ONNX file, TensorRT, recipe or build setting; the line says what changed) or
-`[MISSING]`. The upgrade rebuilds stale engines itself. If a rebuild cannot run, the upgrade still
-finishes and the old engine keeps serving; the summary and `models status` then name the group, and
-you rebuild it when a GPU is free:
+`models status` lists every model against the release you installed: `[CURRENT]`, `[STALE]` (the
+release pins other model files; the line says what changed) or
+`[MISSING]`. The upgrade fetches stale model files itself. If a fetch cannot run, the upgrade still
+finishes and the old files keep serving; the summary and `models status` then name the group, and
+you fetch it again:
 
 ```bash
 ./openprocessor models repair --only ocr   # the group named in the line
 ```
 
-If the Triton image changed, rebuild the TensorRT engines:
+If the frame engine image changed, fetch the model files again:
 
 ```bash
 ./openprocessor models install
@@ -149,8 +149,8 @@ It restores the newest backup of a **different version** than the one
 installed and re-pins that version's images. Backups made by a same-version
 re-run or a repair are skipped. The files it replaces are kept in
 `.install/rollback-undo/`. Rollback restores release files and `.env`; it does
-not restore database data. It restarts the stack unless you add `--no-start`; if the Triton image changed,
-rebuild engines with `./openprocessor models install`. If you also need the data from before the
+not restore database data. It restarts the stack unless you add `--no-start`; if the frame engine image changed,
+fetch the model files again with `./openprocessor models install`. If you also need the data from before the
 upgrade, restore your data backup (below).
 
 ## Installs older than 0.7.0
@@ -190,7 +190,7 @@ back, `./setup-openprocessor.sh --rollback` restores them from that backup.
 | Uploaded originals | volume `openprocessor-store` (the folder `${OP_DATA_DIR}/store` with `OP_DATA_DIR`) | no |
 | Training and auto-label job files | volume `openprocessor-jobs` | no |
 | MLflow runs | volume `mlflow_data` | no |
-| Triton model repository, promoted models | `models/` | no |
+| Model repository, promoted models | `models/` | no |
 | Hugging Face and vLLM caches | `cache/` | no |
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) | no |
 

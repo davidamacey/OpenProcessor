@@ -30,7 +30,7 @@ These phases ship with 0.7.0.
 
 | Phase | Checks |
 |---|---|
-| `health` | `/health` serves `services.models.ok == true`; `/live` and `/` answer 200. The models entry is absent when Triton is unreachable, which only `--control-plane-only` accepts |
+| `health` | `/health` serves `services.models.ok == true`; `/live` and `/` answer 200. The models entry is absent when the frame engine is unreachable, which only `--control-plane-only` accepts |
 | `cluster` | After clustering, `/curation/projects/{project}/clusters` serves the requested `sort` in order, honors a `flag` filter taken from `flag_vocabulary`, reports `total`, and every card has `label_agreement` and no `label_purity`. `/curation/projects/{project}/clusters/{cluster_id}/facets` counts equal the matching filtered `/curation/projects/{project}/crops` totals |
 | `label_ops` | Batch-labels a few unvalidated crops, finds the `op_id` in `/curation/projects/{project}/label_ops`, runs a dry-run undo (nothing written), a real undo (items back to their earlier class), and a second undo that answers 409 `already_undone`. Holdout and validated items must be identical before and after. Skips when the route is absent or there are fewer than 2 candidate crops |
 | `loop` | Optional. Dry-runs the auto-label loop and checks that it queues nothing and serves the plan shape. Skips with no active VLM or when the loop routes are not in the build |

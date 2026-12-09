@@ -16,7 +16,7 @@ list, get, put, delete, activate, the active read and the schema.
 
 | Preset | Path | Scope | What it holds |
 |---|---|---|---|
-| Serving profile | `/curation/serving_profiles` (no project) | Deployment | Triton servers, which models stay resident, instances, image-prep and priorities |
+| Serving profile | `/curation/serving_profiles` (no project) | Deployment | Model servers, which models stay resident, instances, image-prep and priorities |
 | Cluster profile | `$B/cluster_profiles` | Project | Cluster method (`ivf`, `minibatch_kmeans`), embedding field, refresh rule, `activation`, `backend`; active per axis (`clustering_item`, `clustering_region_box`) |
 | Assist-loop preset | `$B/assist_loop_presets` | Project | The cluster-sampled auto-label loop: gate, recursion, budget, `on_budget`, concurrency |
 | Near-duplicate profile | `$B/near_dup_profiles` | Project | `dedup_cosine`, `leak_cosine`, `max_group_size`, `k` for the `image` and `item` levels |

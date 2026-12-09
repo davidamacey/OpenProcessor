@@ -19,13 +19,13 @@ curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setu
 
 This installs the latest published release into `./openprocessor/`: no git
 clone, no image build, no host Python. It asks which **tiers** you want,
-picks GPUs, pulls digest-pinned images, exports the TensorRT engines inside
+picks GPUs, pulls digest-pinned images, fetches the verified model files inside
 the containers, starts everything and runs a health check. First install
-takes 30-60 minutes, mostly image pulls and TensorRT export.
+takes 30-60 minutes, mostly image pulls and model downloads.
 
 | Tier | What you get |
 |---|---|
-| `core` | Triton, the API (port 4603), PostgreSQL, Valkey |
+| `core` | the frame engine, the API (port 4603), PostgreSQL, Valkey |
 | `curation` | curation workers, PE-Core embeddings, evaluator (implies `core`) |
 | `segmenter` | SAM 3 segmenter (gated HuggingFace token) |
 | `vlm` | local vLLM serving a catalog model |
@@ -56,7 +56,7 @@ cd openprocessor
 ```
 
 Expected: the pretty-printed API `/health` JSON. `status` is `ready` and
-both `database` and `triton` report `"ok": true`:
+both `database` and `triton` (the model server, now the frame engine) report `"ok": true`:
 
 ```json
 {
@@ -100,8 +100,7 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor
 `scripts/setup.sh` pulls the pre-built images, detects your GPU and picks a
 profile (`minimal`, `small`, `standard`, `full`), writes `.env` (it never overwrites an
 existing `.env` unless you pass `--force`, and a forced rewrite keeps your
-settings), downloads the base weights, runs the one-time TensorRT
-export, starts the core services and runs smoke tests.
+settings), downloads the base weights, starts the core services and runs smoke tests.
 
 Useful flags (all from `./scripts/setup.sh --help`):
 
@@ -117,7 +116,7 @@ Useful flags (all from `./scripts/setup.sh --help`):
 Manage a checkout with `make`:
 
 ```bash
-make up                # core stack (Triton + API + PostgreSQL + Valkey)
+make up                # core stack (frame engine + API + PostgreSQL + Valkey)
 make curation-up       # the curation workers (compose profile "curation")
 make status            # health of all services
 make down
@@ -302,12 +301,12 @@ one; drop `run_vlm=true` to cluster without a VLM.
   `docs/PERFORMANCE.md`).
 - **Switching detectors.** Set `OP_INGEST_PRIMARY_DETECTOR_MODEL` (and
   `OP_INGEST_PRIMARY_LABELS_PATH` if the model directory has no `labels.txt`)
-  in `.env`, then recreate `api`. The model must be loaded in Triton and
+  in `.env`, then recreate `api`. The model must be loaded in the frame engine and
   serve the end2end four-tensor output. This sets the deployment default; a
   project can run its own through an
   [ingest profile](../guides/ingest-profiles.mdx).
 - **Ingest returns `503`** until `OP_INGEST_PRIMARY_DETECTOR_MODEL` is set
-  and that model is loaded in Triton. The installer sets it; a checkout does
+  and that model is loaded in the frame engine. The installer sets it; a checkout does
   not.
 - **`OP_SOURCE_ROOT_HOST`** is the host side of a fixed `/data/source`
   mount. The walker's `--folder` must be a *container* path under it,
@@ -316,7 +315,7 @@ one; drop `run_vlm=true` to cluster without a VLM.
   changing them (`./openprocessor start` or `make up`); a restart is not
   enough.
 - `GET /curation/projects/{project}/health` reports `degraded` until at
-  least one class exists and Triton and the database are reachable.
+  least one class exists and the frame engine and the database are reachable.
 
 <Screenshot
   name="project-switcher-1600.png"

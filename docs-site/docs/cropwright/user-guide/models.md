@@ -5,7 +5,7 @@ title: Models
 
 # Model registry (`/p/<project>/models`)
 
-Live status of every inference service the backend uses — Triton models and
+Live status of every inference service the backend uses — frame engine models and
 external services such as the VLM and segmenter — with inference counts and
 latency.
 

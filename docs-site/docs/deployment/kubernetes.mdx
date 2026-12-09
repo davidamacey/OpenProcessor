@@ -16,9 +16,9 @@ The chart is checked by rendering (`helm lint`, `helm template`, kubeconform) an
 | Need | Why |
 |---|---|
 | KEDA 2.19 or newer | scales each worker on the length of its queue ([Redis Lists scaler](https://keda.sh/docs/2.21/scalers/redis-lists/)); without it set `keda.enabled=false` and every worker stays at its minimum |
-| NVIDIA device plugin or GPU Operator | advertises `nvidia.com/gpu`; Triton and the frame engine share one card in one pod |
+| NVIDIA device plugin or GPU Operator | advertises `nvidia.com/gpu`; the frame engine holds one card in one pod |
 | A ReadWriteMany storage class | the state, store and model volumes are shared by many pods |
-| TensorRT engines in the `models` volume | engines are built for one GPU type; build them on a node of the same family (`./openprocessor models install`) and copy `models/` to the volume |
+| Model files in the `models` volume | the safetensors files are the same for every GPU type; fetch them once (`./openprocessor models install`) and copy `models/` to the volume |
 
 ## Install
 
@@ -32,7 +32,7 @@ Open the host name; the install owner's setup link comes from `kubectl exec` int
 
 ## How it scales
 
-Each queue group has its own Deployment and, when its minimum and maximum differ, a KEDA scaler on that queue. The API scales on CPU. Triton is one pod per GPU node.
+Each queue group has its own Deployment and, when its minimum and maximum differ, a KEDA scaler on that queue. The API scales on CPU. The frame engine is one pod per GPU node.
 
 A running task is invisible to the queue length, so scale-down is slow and soft: a worker gets at least the grace period of its compose service, finishes running tasks on shutdown, and the long kinds (`jobs`, `library`, `library_scan`) keep one replica. A task longer than six hours is redelivered by the broker.
 

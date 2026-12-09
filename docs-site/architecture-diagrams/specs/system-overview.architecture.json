@@ -15,7 +15,7 @@
           "engine",
           "triton"
         ],
-        "note": "A request crosses the Rust front, the Python API, the engine and Triton; state is PostgreSQL."
+        "note": "A request crosses the Rust front, the Python API, the engine and its models; state is PostgreSQL."
       },
       {
         "id": "jobs",
@@ -278,8 +278,8 @@
     {
       "id": "triton",
       "type": "backend",
-      "label": "triton-server",
-      "sublabel": "TensorRT models",
+      "label": "frame-engine models",
+      "sublabel": "safetensors models",
       "pos": [
         660,
         500
@@ -292,7 +292,7 @@
         {
           "path": "docker-compose.yml",
           "line": 118,
-          "label": "triton-server"
+          "label": "frame-engine models"
         },
         {
           "path": "models/pe_image_encoder/config.pbtxt",

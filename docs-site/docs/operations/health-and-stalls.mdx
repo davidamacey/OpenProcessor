@@ -9,23 +9,23 @@ title: Health and stall reasons
 
 | Route | Use | Behavior |
 |---|---|---|
-| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or database doesn't restart the API |
-| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
+| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded frame engine or database doesn't restart the API |
+| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when the frame engine responds, every required model is `READY` in its repository, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
-| `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside Triton's `:8002` metrics |
-| `GET /connection_pool_info` | Shared Triton gRPC client stats | |
-| `GET /` | Service info | Versions, loaded model names, Triton URL, GPU availability |
+| `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside the frame engine's `:8002` metrics |
+| `GET /connection_pool_info` | Shared frame engine gRPC client stats | |
+| `GET /` | Service info | Versions, loaded model names, frame engine URL, GPU availability |
 
 ### Required models
 
-Triton runs with `--exit-on-error=false`, so a model whose engine is missing
-or fails to load leaves the server live while that model is `UNAVAILABLE`.
-`/ready` and `/health` read Triton's repository index and answer `503` with
+A model whose files are missing
+or fail to load leaves the engine live while that model is `UNAVAILABLE`.
+`/ready` and `/health` read the engine's repository index and answer `503` with
 `status: "not_ready"` when a required model has no `READY` version. The
 failing models are named in `services.models.not_ready`
-(`{name, state, reason}`; `state` is `MISSING` for a model Triton does not
-list) and in `services.models.detail`. When Triton itself is unreachable the
+(`{name, state, reason}`; `state` is `MISSING` for a model the engine does not
+list) and in `services.models.detail`. When the frame engine itself is unreachable the
 `models` entry is absent: `services.triton` already fails. `services.models.required`
 is the number of required models, so a client can show `READY n of required`.
 `/live` and `GET /` stay `200` either way.
@@ -33,10 +33,9 @@ is the number of required models, so a client can show `READY n of required`.
 ### Starting while the models load
 
 The container healthcheck of `api-py` asks `/live` and the front's asks `GET /`
-(both free of dependencies), so a stack that is up but still loading its Triton
+(both free of dependencies), so a stack that is up but still loading its
 models is healthy to Docker: `docker compose up` and the services that wait on the
-API do not fail. Loading TensorRT engines can take minutes (about 31 minutes on
-a loaded host). `./openprocessor start` and the installer then wait on `/ready`,
+API do not fail. Loading models can take minutes. `./openprocessor start` and the installer then wait on `/ready`,
 printing `models READY n of m: waiting for ...`, for at most `OP_READY_TIMEOUT`
 seconds (default 3600). At the bound they say the models are still loading and
 exit 2 (`start`) or 8 (installer); the services keep loading, and
@@ -76,8 +75,8 @@ Two routes report on curation:
 
 | `status` | When |
 |---|---|
-| `ok` | Triton and the database reachable, the project's class registry is readable, and the active VLM is reachable |
-| `degraded` | The database is reachable but something else isn't: Triton down, or the VLM unreachable |
+| `ok` | The frame engine and the database reachable, the project's class registry is readable, and the active VLM is reachable |
+| `degraded` | The database is reachable but something else isn't: the frame engine down, or the VLM unreachable |
 | `down` | The database is unreachable |
 
 The `vlm` block reports the project's active endpoint (reachability,
@@ -86,7 +85,7 @@ model, last error). A deployment with no VLM configured therefore reads
 
 `GET /curation/projects/{project}/models/status` lists every model the
 pipeline depends on (item detector, region detector, OCR, PE encoders,
-promoted models) with Triton's state, plus one row per registered VLM
+promoted models) with the frame engine's state, plus one row per registered VLM
 endpoint (`kind: "vlm"`, with `active`) and the segmenter service.
 
 A project that is `archived` is read-only (`409 project_read_only` on
@@ -112,7 +111,7 @@ dependency the active region profile needs, and a human-readable
     "unavailable_since": null, "detail": "READY"},
    {"role": "segmenter", "model": "segmenter", "ready": false,
     "unavailable_since": "2026-09-25T14:02:11+00:00",
-    "detail": "not in Triton repository index (never loaded)"}
+    "detail": "not in the repository index (never loaded)"}
  ],
  "stall_reason": "3516 item(s) awaiting region detection; segmenter unavailable since 2026-09-25T14:02:11+00:00"}
 ```
@@ -122,7 +121,7 @@ dependency the active region profile needs, and a human-readable
   momentary zero between batches doesn't read as "done". Use it as the
   gate before the next clustering pass.
 - `region_dependencies` is checked from the API process directly against
-  Triton's repository index. It is empty when no region profile is
+  the repository index. It is empty when no region profile is
   configured (the neutral case, not a stall).
 - `stall_reason` is `null` when nothing is pending, or when every
   dependency is ready (the worker just hasn't caught up yet).

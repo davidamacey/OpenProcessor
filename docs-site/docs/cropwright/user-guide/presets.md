@@ -12,7 +12,7 @@ refusals are in the [Presets guide](../../guides/presets.mdx).
 
 | Kind | Scope | What it sets |
 |---|---|---|
-| Serving profiles | The whole deployment | Which Triton servers run, which models stay loaded, instances, image preparation, priorities |
+| Serving profiles | The whole deployment | Which model servers run, which models stay loaded, instances, image preparation, priorities |
 | Cluster profiles | This project | How clusters are built, active for items and for region boxes separately |
 | Assist-loop presets | This project | The cluster-sampled auto-label loop: gate, recursion, budget, concurrency |
 | Near-duplicate profiles | This project | The cosine cuts that decide duplicates and leaks, per level |

@@ -19,7 +19,7 @@ and the plans 13, 13a and 15 beside it. This page describes what is merged.
 `engine/crates/frame_engine/` is a separate process written in Rust (service `frame-engine`, image
 `openprocessor-frame-engine`, `docker/frame-engine/`; the binary is `op-frame-engine`). It is a KServe v2 gRPC server (model name
 `frame_engine`, protocol version 1, wire constants in `src/domain/frame_engine_wire.py`) and a
-Triton **client**: a fault in decode or kernels never reaches the model server.
+model server: it mounts the model repository and runs every model branch itself.
 
 One request is one photo and a **plan** (`EnginePlan`): which branches to run, the detector and
 encoder to call, optional stored boxes. Per photo (`engine/crates/frame_engine/src/engine/`, `photo/`):
@@ -45,16 +45,12 @@ encoder to call, optional stored boxes. Per photo (`engine/crates/frame_engine/s
 
 Branches live in `engine/crates/frame_engine/src/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
 `ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
-slices of one CUDA shared-memory region registered with this card's Triton
-(`settings.rs`, `OP_FRAME_ENGINE_TRANSPORT=cuda`), so no pixels cross the host. `OP_FRAME_ENGINE_TRANSPORT=body` sends
-them in the request instead.
+slices of the card's memory, so no pixels cross the host.
 
-**Readiness and reconnect.** Ready means Triton answers and the region is registered
-(`health.rs`, `front/`). A model-server restart is survived without an engine restart: a call that finds the
-region missing re-registers once and is resent, and the health check re-registers too. A failed
+**Readiness and reconnect.** Ready means the engine's models are loaded and the card answers
+(`health.rs`, `front/`). A failed
 call asks for a health probe; readiness follows the probe, not the failed call. A lost CUDA
-context refuses work as retryable, turns readiness false and exits for a restart. Every model call
-has a deadline (`OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) and every request one
+context refuses work as retryable, turns readiness false and exits for a restart. Every request has a deadline
 (`OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`); the API client's call timeout (120 s) is longer.
 
 **Reading a photo by key.** Besides `image`, the engine (`engine/crates/frame_engine`) accepts an optional `source` input: a JSON document naming a
@@ -70,7 +66,7 @@ is `read_by_key` in `contracts/json/frame_engine_v1.json`.
 
 ## The API side
 
-`src/clients/frame_engine.py` is the client (one request per photo through the shared Triton pool
+`src/clients/frame_engine.py` is the client (one request per photo through the shared model-server pool
 code, no pool retry; an overload answer is retried three times). `src/services/curation/ingest_gpu_decode.py`
 builds the plan and maps the answer to items; `engine_ready` keeps a readiness verdict for 5 s
 per detector shape per process and drops it on the first failed call; a probe the transport refuses is
@@ -154,8 +150,8 @@ an attempt**; a `Retry-After` can lengthen the wait.
 # Offline: geometry, budget, transport, settings, branches (no GPU, no Docker)
 cd native && cargo test -p frame_engine
 # Ingest flow: tests/curation/ (unit); database tier: make test-db
-# GPU parity against a running Triton and engine (docker/test/README.md): -m gpu
-OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
+# GPU parity against a running engine (docker/test/README.md): -m gpu
+OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
     .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 ```
 

@@ -26,7 +26,7 @@ curl -s -X POST $B/coco/activate -H 'content-type: application/json' -d '{}'
 
 | Field | Meaning |
 |---|---|
-| `detectors[].model` | A Triton model name. A served model name appears once in the list and contains no `@`. |
+| `detectors[].model` | A model name. A served model name appears once in the list and contains no `@`. |
 | `output` | `fused` (default): the model serves the end2end outputs. `raw`: it serves the raw `output0` tensor and its boxes are suppressed by the engine. The first entry must be `fused`. |
 | `version` | Model version, default `1`. |
 | `input_size` | Letterbox size, 32 to 4096. Empty inherits the deployment value. |
@@ -43,14 +43,14 @@ name through the ingest policy), and its `class_source` prefix stays `item` /
 ## Saving and activating
 
 Saving checks the shape only, so a profile may name a model that is not loaded yet.
-Activating checks Triton: the model must be loaded and ready and serve the outputs ingest
-reads (422 `validation_failed` with the reasons otherwise). `force` bypasses only a Triton
+Activating checks the frame engine: the model must be loaded and ready and serve the outputs ingest
+reads (422 `validation_failed` with the reasons otherwise). `force` bypasses only a model server
 outage (`triton_unreachable`).
 
 `GET .../ingest_profiles/active` names the active revision; `POST .../deactivate` returns
 the project to the deployment settings; `POST .../active/rollback` re-activates the
 previous revision. The shipped template `coco80` (`?include_templates=true`) is read-only:
-clone it. A profile in use cannot be deleted. Deleting the Triton model an active profile
+clone it. A profile in use cannot be deleted. Deleting the model an active profile
 names is refused (`detector_in_use`) unless forced. Project clone carries profiles and the
 activation with the `ingest_profile` axis.
 

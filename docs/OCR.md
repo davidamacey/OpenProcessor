@@ -1,6 +1,6 @@
 # PP-OCRv6 OCR Documentation
 
-Complete guide for deploying and using PP-OCRv6 text detection and recognition on NVIDIA Triton Inference Server.
+Complete guide for deploying and using PP-OCRv6 text detection and recognition on the native frame engine.
 
 ---
 
@@ -22,7 +22,7 @@ Complete guide for deploying and using PP-OCRv6 text detection and recognition o
 
 ## Architecture Overview
 
-The text path is the frame engine's `ocr` branch, which calls two Triton models:
+The text path is the frame engine's `ocr` branch, which runs two models itself:
 
 ```text
                               +-------------------+
@@ -34,7 +34,7 @@ The text path is the frame engine's `ocr` branch, which calls two Triton models:
               |                                                 |
     +---------v-----------------+              +----------------v----------+
     | paddleocr_det_trt_uint8   |              | paddleocr_rec_trt_uint8   |
-    |    (TensorRT)             |              |    (TensorRT)             |
+    |    (safetensors)          |              |    (safetensors)          |
     |   DB++ Detection          |              | SVTR-LCNet Recog          |
     +---------------------------+              +---------------------------+
 ```
@@ -52,7 +52,7 @@ The medium tier is the one shipped. On 400 public photos with word boxes it foun
 
 ### Data Flow
 
-1. **Input**: Raw image bytes (JPEG/PNG), decoded once by the API; the same oriented frame is sent to Triton and reported as `image_size`
+1. **Input**: Raw image bytes (JPEG/PNG), decoded once by the API; the same oriented frame is sent to the engine and reported as `image_size`
 2. **Preprocessing**: Decode with EXIF orientation applied (transparency composited onto white), scale so the long side is 640 to 960 px, then stretch each axis to its own multiple of 32 (no padding, as PaddleOCR's `DetResizeForTest`); the detector graph normalizes with the ImageNet mean and std (`(x/255 - mean) / std`, the detector's `inference.yml`)
 3. **Detection**: Probability map identifying text regions
 4. **Post-processing**: Threshold, contour detection, box expansion (unclip) in the engine (a port of Clipper's polygon offset, `engine/crates/frame_engine/src/branches/ocr/offset.rs`)
@@ -103,39 +103,20 @@ The recognition model uses `ppocrv6_dict.txt` with 18708 characters:
 
 ## Prerequisites
 
-### Hardware Requirements
-
-- NVIDIA GPU with at least 4GB VRAM
-- Recommended: RTX 3000/4000 series or A-series datacenter GPUs
-- 16GB+ system RAM for TensorRT engine building
-
-### Software Requirements
-
-- Docker with NVIDIA Container Toolkit
-- NVIDIA GPU with TensorRT 11 support (Triton 26.11)
-- Python 3.10+ with the following packages:
-  - `onnx`, `onnxruntime-gpu`
+- Docker with the NVIDIA Container Toolkit and an NVIDIA GPU with at least 4 GB of free VRAM.
+- The model files of the `ocr` group in `models/` (see Setup).
 
 ---
 
 ## Setup and Deployment
 
-### Step 1: Download and export
+### Step 1: Fetch the model files
 
-Engines are built inside the `model-export` container. `./openprocessor models install`
-does this for a normal install. To build the OCR engines by hand:
-
-```bash
-./scripts/export_paddleocr.sh all        # download, build both engines
-./scripts/export_paddleocr.sh download   # ONNX files only (also: trt, det, rec, reload, status, clean)
-```
-
-or run the Python exporters directly, as in [export/README.md](../export/README.md#pp-ocrv6-text-recognition).
-The builds use TensorRT 11 strongly-typed mode and the `--memPoolSize`-style workspace
-(`export/trt_build_settings.py`: detection 4 GB, recognition 8 GB). The dynamic shapes are
-detection `1x3x32x32` to `4x3x960x960` (opt `736x736`) and recognition `1x3x48x48` to
-`64x3x48x2048` (opt `32x3x48x320`). The old `--workspace=<MB>` flag causes
-`Cudnn Error: CUDNN_STATUS_NOT_SUPPORTED`.
+`./openprocessor models install --only ocr` (or `models repair`) fetches the verified
+`model.safetensors` and `model.json` of both models into `models/<name>/<version>/`; the frame engine
+mounts `models/` read-only at `/models`. The export scripts in [export/README.md](../export/README.md#pp-ocrv6-text-recognition)
+make the files from the PP-OCRv6 ONNX files when you build them yourself. The dynamic shapes are
+detection `1x3x32x32` to `4x3x960x960` and recognition `1x3x48x48` to `64x3x48x2048`.
 
 ### Step 3: Setup Dictionary
 
@@ -151,24 +132,15 @@ wc -l models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt
 
 ### Step 4: Deploy and Test
 
-#### Restart Triton
+#### Restart the frame engine
 
 ```bash
-# Reload all models
-docker compose restart triton-server
-
-# Or load specific models via API
-curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt_uint8/load
-curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt_uint8/load
+docker compose restart frame-engine
 ```
 
-#### Verify Models Loaded
+#### Verify models loaded
 
-```bash
-curl -s localhost:4600/v2/models | jq '.models[] | select(.name | startswith("paddle") or startswith("ocr"))'
-```
-
-Expected output:
+`./openprocessor models status` lists each model's state; both OCR models should be `READY`:
 
 ```json
 {"name": "paddleocr_det_trt_uint8", "state": "READY"}
@@ -188,12 +160,9 @@ curl -X POST http://localhost:4603/ocr/predict -F "image=@your_image.jpg"
 
 ## Configuration
 
-The Triton configs are the source of truth; read them rather than a copy here.
+The engine's settings (`engine/crates/frame_engine/src/models/config.rs`) are the source of truth; read them rather than a copy here.
 
-The batch size, instance count, GPU and queue delay of each model are in its file:
-`models/paddleocr_det_trt_uint8/config.pbtxt` and `models/paddleocr_rec_trt_uint8/config.pbtxt` (`tensorrt_plan`, dynamic
-batching). Both models ship one instance: a second one holds its own plan memory and gave no throughput
-(the installer's profile pass keeps them at one on every profile, `triton_instance_cap` in `scripts/lib/config.sh`).
+Which models load at start is `OP_MODEL_PRELOAD`; with `OP_MODEL_ON_DEMAND=true` the OCR pair loads on the first call that needs it and `OP_MODEL_IDLE_UNLOAD_S` unloads it again when idle.
 
 The branch returns up to `max_lines` texts per image: the quadrilaterals, texts, detection scores,
 recognition scores (the mean over a line's characters) and `ocr_char_min` (the lowest single-character probability
@@ -270,49 +239,7 @@ for text, score in zip(result['texts'], result['rec_scores']):
 
 ## Performance Tuning
 
-### Optimizing Detection
-
-| Parameter | Tuning |
-|-----------|--------|
-| `max_batch_size` | Increase for batch processing |
-| `instance_count` | Match to GPU utilization |
-| `max_queue_delay` | Lower for latency, higher for throughput |
-
-### Optimizing Recognition
-
-| Parameter | Tuning |
-|-----------|--------|
-| `max_batch_size` | Increase for batch processing |
-| `instance_count` | Increase on 24 GB+ cards for parallel crops |
-| Dynamic width | Narrow the range (set in the engine build) if text length is known |
-
-### Memory Optimization
-
-1. **Reduce max shapes** if you know image sizes:
-
-   ```bash
-   --maxShapes=x:4x3x640x640  # Instead of 960x960 (the client scales up to 960 px)
-   ```
-
-2. **Precision** follows the ONNX dtypes (TensorRT 11 builds are strongly typed; there is no `--fp16` switch)
-
-3. **Enable CUDA graphs** for repeated inference:
-
-   ```protobuf
-   optimization {
-     cuda {
-       graphs: true
-     }
-   }
-   ```
-
-### Throughput
-
 Measured `/ocr/predict` throughput and latency are in [PERFORMANCE.md](PERFORMANCE.md); this page holds no numbers.
-
---------------|------------|---------------|
-| Single image | 15-20 RPS | 50-70ms |
-| Batch (4 images) | 40-50 RPS | 100-150ms |
 
 ---
 
@@ -333,7 +260,7 @@ the text detector's input and every text line are cut from that resident full-re
 Outputs (`ocr_quads` `[n, 8]` in source pixels, `ocr_texts`, `ocr_scores`, `ocr_char_min`, `ocr_det_scores`, `ocr_overflow`): `src/domain/frame_engine_wire.py`. A photo with no text costs the detector call and
 nothing else; past `max_lines` the lowest detector scores are dropped and counted in `ocr_overflow`.
 
-Device memory (RTX A6000, TensorRT 11, the plans run at their profile maximum, and loaded into Triton; the table is for two instances each, the shipped config runs one): the detector profile is 1 x 1920 x 1920 (one call per photo)
+Device memory (measured on an RTX A6000 on the earlier Triton model server, the TensorRT plans at their profile maximum; the table is for two instances each, the shipped config runs one): the detector profile is 1 x 1920 x 1920 (one call per photo)
 and the recogniser's 16 x 48 x 2048 (`UINT8_MAX_BATCH` in the two exporters; the wire's `ocr.batch` and `ocr.det_max_side` are bounded by the same numbers). One execution context needs 385 MiB
 (detector) and 734 MiB (recogniser) on top of 32 MiB of weights each; the model server's process grew by 828 MiB for the detector and 1,552 MiB for the recogniser, 2.4 GB for the pair
 (1.2 GB at one instance each). Larger profiles only reserve memory the branch never uses: 4 x 1920 and 64 x 2048 cost 3.3 GB and 5.9 GB loaded (9.3 GB the pair). For comparison the FP32 pair
@@ -393,61 +320,30 @@ In the engine the plan carries `ocr.line_reader` (model, input height and width,
 #### HTTP status of an OCR failure
 
 `POST /ocr/predict` answers `422` when the image cannot be decoded or is too small, and `502`
-when Triton or the OCR pipeline fails; Triton being unreachable after retries is `503`. An image
+when the frame engine or the OCR pipeline fails; the frame engine being unreachable after retries is `503`. An image
 with no text is a `200` with `num_texts: 0`. `POST /analyze` and `/analyze/batch` keep the rest of
 the analysis and set `ocr_error` when OCR failed (`faces_error` likewise when the face stage failed). `POST /ocr/batch` lists a failed image under
 `failures`.
 
-#### "Cudnn Error: CUDNN_STATUS_NOT_SUPPORTED"
-
-**Cause**: Insufficient TensorRT workspace memory.
-
-**Solution**: Use correct syntax for workspace allocation:
-
-```bash
-# TensorRT 10 and 11 syntax:
---memPoolSize=workspace:4G
-
-# Not:
---workspace=4096  # Deprecated
-```
-
-#### "Engine deserialization failed"
-
-**Cause**: TensorRT engine was built with different GPU or TensorRT version.
-
-**Solution**: Rebuild the engine on the target GPU:
-
-```bash
-rm models/paddleocr_det_trt_uint8/1/model.plan
-rm models/paddleocr_rec_trt_uint8/1/model.plan
-./scripts/export_paddleocr.sh trt
-```
-
 #### "Model not found: paddleocr_det_trt_uint8"
 
-**Cause**: Model not loaded or config error.
+**Cause**: Model files missing or the model not loaded.
 
 **Solution**:
 
-1. Check model files exist:
+1. Check the model files exist:
 
    ```bash
-   ls -la models/paddleocr_det_trt_uint8/1/model.plan
-   ls -la models/paddleocr_rec_trt_uint8/1/model.plan
+   ls -la models/paddleocr_det_trt_uint8/*/model.safetensors models/paddleocr_rec_trt_uint8/*/model.safetensors
    ```
 
-2. Check Triton logs:
+2. Check the engine log:
 
    ```bash
-   docker compose logs triton-server | grep -i error
+   docker compose logs frame-engine | grep -i error
    ```
 
-3. Reload models:
-
-   ```bash
-   curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt_uint8/load
-   ```
+3. Fetch the files again: `./openprocessor models repair --only ocr`.
 
 #### Empty OCR Results
 
@@ -470,15 +366,8 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 
 **Cause**: Multiple models competing for GPU memory.
 
-**Solution**:
-
-1. Unload unused models:
-
-   ```bash
-   curl -X POST localhost:4600/v2/repository/models/yolov11_small_trt/unload
-   ```
-
-2. Reduce instance count in config.pbtxt
+**Solution**: preload fewer models with `OP_MODEL_PRELOAD` and set `OP_MODEL_ON_DEMAND=true` (see
+[Ingest load profile](../docs-site/docs/operations/ingest-load-profile.mdx)).
 
 ---
 
@@ -488,12 +377,12 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 
 ```text
 models/
-├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
+├── paddleocr_det_trt_uint8/      # the engine's detector (model.safetensors, model.json)
 ├── paddleocr_rec_trt_uint8/      # the engine's recogniser
-│   ├── config.pbtxt, built plan
+│   ├── model.safetensors, model.json
 │   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
-├── identity_text_reader/         # the plate reader, a line reader (config.pbtxt, built plan)
-└── identity_text_detector/       # the plate detector of the default install (config.pbtxt, labels.txt, built plan)
+├── identity_text_reader/         # the plate reader, a line reader (model.safetensors, model.json)
+└── identity_text_detector/       # the plate detector of the default install (model.safetensors, model.json, labels.txt)
 ```
 
 ### Source Files
@@ -501,15 +390,15 @@ models/
 ```text
 export/
 ├── download_paddleocr.py         # Download ONNX models
-├── export_paddleocr_det.py       # Export detection to TRT
-└── export_paddleocr_rec.py       # Export recognition to TRT
+├── export_paddleocr_det.py       # Export the detection model
+└── export_paddleocr_rec.py       # Export the recognition model
 
 scripts/
 └── export_paddleocr.sh           # Automated export script
 
 src/
 ├── services/ocr_service.py       # OCR service wrapper
-└── clients/triton_client.py      # Triton gRPC client
+└── clients/triton_client.py      # model-server gRPC client
 ```
 
 ---
@@ -517,8 +406,6 @@ src/
 ## References
 
 - [PaddleOCR GitHub](https://github.com/PaddlePaddle/PaddleOCR)
-- [Triton Inference Server Documentation](https://docs.nvidia.com/deeplearning/triton-inference-server/)
-- [TensorRT Developer Guide](https://docs.nvidia.com/deeplearning/tensorrt/developer-guide/)
 
 ---
 

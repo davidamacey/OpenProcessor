@@ -17,10 +17,10 @@ disk. Details and the move procedure: [Storage and sizing](../operations/storage
 
 Every service has a `mem_reservation` (a soft floor, never a kill limit). Hard memory limits are not set because model
 servers pin host memory unpredictably; set them in a compose override if you
-share the host. Typical reservations: Triton 4 GB, trainer 8 GB, VLM 8 GB,
+share the host. Typical reservations: frame engine 4 GB, trainer 8 GB, VLM 8 GB,
 segmenter 4 GB, API 2 GB, workers 0.5 to 2 GB.
 
-GPU memory is planned by the installer per card (Triton, segmenter, VLM, trainer);
+GPU memory is planned by the installer per card (frame engine, segmenter, VLM, trainer);
 see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 
 ## Disk

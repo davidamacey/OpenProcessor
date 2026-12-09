@@ -2,7 +2,7 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "A photo from request to stored: the engine and Triton",
+    "title": "A photo from request to stored: the engine and its models",
     "repository": {
       "url": "https://github.com/davidamacey/OpenProcessor.git",
       "revision": "9a5b1d103d7ba5965c4da18aff064ae5cade7cc2",
@@ -31,7 +31,7 @@
     },
     {
       "id": "triton",
-      "label": "Triton"
+      "label": "Models"
     },
     {
       "id": "record",
@@ -169,7 +169,7 @@
       "type": "backend",
       "label": "TensorRT models",
       "sublabel": "CUDA shared memory",
-      "tag": "Triton",
+      "tag": "Models",
       "sources": [
         {
           "path": "docker-compose.yml",
@@ -299,7 +299,7 @@
       "title": "Core routes",
       "items": [
         "/detect, /faces, /embed, /ocr and /analyze use the same engine call",
-        "Query text is encoded in Triton by the API directly"
+        "Query text is encoded by the frame engine"
       ]
     }
   ]

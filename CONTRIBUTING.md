@@ -137,7 +137,7 @@ with `--dynamic`) as `yolov5n_640.onnx` and `yolov5n_dynamic.onnx` in the cache,
 are AGPL-3.0 and used for tests only.
 
 `tests/test_full_system.py` and `tests/validate_visual_results.py` hit the running stack over HTTP and read
-their ports from the environment (`API_PORT`, `TRITON_HTTP_PORT`; defaults 4603/4600):
+their ports from the environment (`API_PORT`; default 4603):
 
 ```bash
 mkdir -p test_results
@@ -227,14 +227,13 @@ keep the old values).
 
 ## Building and scanning images
 
-Two production Dockerfiles at the repo root: `Dockerfile` (the FastAPI `api`
-image, with `export` and `evaluator` targets; base `python:3.13-slim-trixie`) and
-`Dockerfile.triton` (Triton; base `nvcr.io/nvidia/tritonserver:26.11-py3`). The `api` image
+The production Python Dockerfile at the repo root is `Dockerfile` (the FastAPI `api`
+image, with `export` and `evaluator` targets; base `python:3.13-slim-trixie`). The `api` image
 stays on Python 3.13 because `faiss-gpu-cu12` requires Python below 3.14; the trainer is a target of the same `Dockerfile` and runs on 3.13 too.
-`scripts/docker-build-push.sh` builds, scans and pushes these two. It does not know the other
-release images (the Rust front `openprocessor-server`, `export`, `evaluator`, the segmenter, the
-frame engine, the trainer, Cropwright): a release is cut with `scripts/release/build_and_publish.sh`,
-which builds all of them.
+A release is cut with `scripts/release/build_and_publish.sh`, the one release builder: it builds
+every published image (the `api`, the Rust front `openprocessor-server`, `export`, `evaluator`, the
+segmenter, the frame engine, the trainer, Cropwright), scans them and, with `--push`, pushes them
+(`--dry-run` builds only; read the header of the script for the flags).
 
 The Cropwright entrypoint rewrites nginx's config at container start, so a config nginx refuses
 shows only as a restart loop. After the image audit, `build_and_publish.sh` runs
@@ -250,25 +249,11 @@ before anything is pushed. It needs no network: every `proxy_pass` is the variab
 [`proxy_busy_buffers_size`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_busy_buffers_size);
 `tests/release/test_cropwright_nginx_smoke.py` checks that rule offline on `frontend/nginx.conf`.
 
-```bash
-./scripts/docker-build-push.sh all      # build and push to Docker Hub (also: api, triton)
-./scripts/docker-build-push.sh local    # build locally without pushing
-./scripts/docker-build-push.sh scan     # build locally and scan, no push
-VERSION=v1.0.0 ./scripts/docker-build-push.sh all
-```
-
 Scanning (`scripts/security-scan.sh`) uses free tools: Hadolint (Dockerfile lint),
 Dockle (CIS Docker Benchmark), Trivy and Grype (vulnerabilities) and Syft (SBOM).
 `./scripts/security-scan.sh install` installs them, `all` or `api` scans, and the
 reports land in `security-reports/` as `*-hadolint.txt`, `*-dockle.json`,
 `*-sbom.json`, `*-trivy.json/txt` and `*-grype.json/txt`.
-
-In CI, fail the build on findings, or skip the scan for a faster build:
-
-```bash
-FAIL_ON_SECURITY_ISSUES=true FAIL_ON_CRITICAL=true ./scripts/docker-build-push.sh all
-SKIP_SECURITY_SCAN=true ./scripts/docker-build-push.sh all
-```
 
 ## Documentation checks
 
