@@ -36,6 +36,8 @@ _CHECKPOINT_URL = (
     'bafb0f76541d399057e980a25947f67acec76575/PE-Core-L14-336.pt'
 )
 _LN_EPS = 1e-5
+# What a full ``CLIP`` (the checkpoint's class: the text tower plus the image tower) holds beside the text tower.
+_OTHER_TOWER = frozenset({'logit_scale'})
 
 
 def tool_versions() -> dict[str, str]:
@@ -83,7 +85,7 @@ def describe(model: Any) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
     tensors = {
         name: clip_text.f32(value)
         for name, value in model.state_dict().items()
-        if name != 'attn_mask'
+        if name != 'attn_mask' and name not in _OTHER_TOWER and not name.startswith('visual.')
     }
     return spec, tensors
 
@@ -113,7 +115,7 @@ def from_model(model: Any, source: common.SourceEntry, scale: str) -> clip_text.
                 captured['embedded'] = (
                     model.token_embedding(batch) + model.positional_embedding[: batch.shape[1]]
                 ).numpy()[0]
-                pooled = model(batch)
+                pooled = getattr(model, 'encode_text', model)(batch)
         finally:
             for handle in handles:
                 handle.remove()

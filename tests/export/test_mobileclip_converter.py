@@ -186,6 +186,44 @@ def test_text_tower_converts_and_verifies(
     assert common.require_loadable(tmp_path) == done
 
 
+def test_the_text_tower_of_a_full_clip_is_converted_without_the_image_tower(
+    tmp_path: Path,
+) -> None:
+    """The real PE-Core checkpoint is a ``CLIP`` (the text tower and the image tower in one class): the file
+    holds the text tower only, and the check reaches the text forward (``CLIP.forward`` takes an image)."""
+    import torch
+
+    module = pe.import_pe(PERCEPTION)
+    from core.vision_encoder.config import PEConfig, PETextConfig
+
+    text = _tiny().TEXT
+    vision = PEConfig(
+        patch_size=4, width=32, layers=1, heads=1, mlp_ratio=2.0, output_dim=text['out'],
+        image_size=16, use_cls_token=True, pool_type='attn', attn_pooler_heads=1,
+    )  # fmt: skip
+    towers = PETextConfig(
+        context_length=text['context'], width=text['dim'], heads=text['heads'],
+        layers=text['layers'], output_dim=text['out'], vocab_size=text['vocab'],
+    )  # fmt: skip
+    clip = module.CLIP(vision, towers)
+    gen = torch.Generator().manual_seed(3)
+    for name, p in clip.named_parameters():
+        if name.startswith('visual.') or name == 'logit_scale':
+            continue
+        noise = torch.randn(p.shape, generator=gen)
+        if p.ndim == 1:
+            p.data = (1.0 if 'ln' in name and name.endswith('weight') else 0.0) + 0.1 * noise
+        elif 'embedding' in name:
+            p.data = 0.5 * noise
+        else:
+            p.data = noise * p.shape[0] ** -0.5
+    src = pe_text.from_model(clip, SOURCE, 'tiny')
+    assert not [n for n in src.tensors if n.startswith('visual.') or n == 'logit_scale']
+    done = _verify_text(src, tmp_path)
+    assert done.verification.passed
+    assert set(done.tensors) == set(clip_text.expected_shapes(done.spec))
+
+
 def test_the_two_towers_differ_where_the_products_do(
     mc_text: clip_text.TextLoaded, pe_text_src: clip_text.TextLoaded
 ) -> None:
