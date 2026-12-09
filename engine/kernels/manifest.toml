@@ -21,7 +21,7 @@ entry_points = ["ncopy_u32"]
 [[area]]
 project = "op-nn"
 name = "elementwise"
-state = "source-only"
+state = "built"
 entry_points = [
     "elementwise_relu_f16",
     "elementwise_relu_f32",

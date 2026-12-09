@@ -54,9 +54,17 @@ pub(crate) const fn ncopy() -> AreaPtx {
         )
 }
 
-/// The embedded variants of the `elementwise` area (source-only: embeds nothing).
+/// The embedded variants of the `elementwise` area (built).
 pub(crate) const fn elementwise() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/elementwise.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
 /// The embedded variants of the `gelu` area (source-only: embeds nothing).
