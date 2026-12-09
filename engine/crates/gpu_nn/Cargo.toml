@@ -35,11 +35,11 @@ kernels-sm80 = ["kernels-sm75", "dep:gpu_kernels_ptx_sm80"]
 kernels-sm120 = ["kernels-sm80", "dep:gpu_kernels_ptx_sm120"]
 
 # cargo-shear reads source text. The generated `kernels/embedded.rs` names a tier crate only once an area
-# ships that tier and is built (engine/kernels/manifest.toml), so until then the crate looks unused: sm75
-# until the first `cargo xtask kernels build`, sm80 and sm120 until an area ships them. The build that
-# first names a crate removes it from this list.
+# ships that tier and is built (engine/kernels/manifest.toml), so until then the crate looks unused: sm80 and
+# sm120 until an area ships them (sm75 left this list with the first build, ncopy). The build that first
+# names a crate removes it from this list.
 [package.metadata.cargo-shear]
-ignored = ["gpu_kernels_ptx_sm75", "gpu_kernels_ptx_sm80", "gpu_kernels_ptx_sm120"]
+ignored = ["gpu_kernels_ptx_sm80", "gpu_kernels_ptx_sm120"]
 
 # Needs a built area and a device: `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels`.
 [[test]]

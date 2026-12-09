@@ -54,6 +54,23 @@ pub struct Contract {
     /// The faults of the optional `derived` input, in the order the engine checks them; the last
     /// one, `derived_write_failed`, is logged and counted, never answered as a gRPC error.
     pub derived_faults: Vec<String>,
+    /// The models answered as one plain tensor call (the text towers), beside `frame_engine`.
+    pub tensor_models: Vec<TensorModel>,
+    /// The refusals of a tensor call, with their message templates (`{model}`, `{name}`, ...).
+    pub tensor_request_rules: Vec<RequestRule>,
+}
+
+/// A model served as one tensor call: Triton's configuration of it, as the contract tables it.
+#[derive(Debug, Deserialize)]
+pub struct TensorModel {
+    /// The model's name in requests.
+    pub name: String,
+    /// The most rows one request may carry; a request's first dimension is the batch.
+    pub max_batch_size: i64,
+    /// The inputs in order; `shape` leaves out the batch dimension and `-1` is a free dimension.
+    pub inputs: Vec<Tensor>,
+    /// The outputs in order, shaped the same way.
+    pub outputs: Vec<Tensor>,
 }
 
 /// The `read_by_key` extension: an input the Python engine does not have.
@@ -188,6 +205,11 @@ pub struct PlanRules {
 }
 
 impl Contract {
+    /// The tensor model `name`, when the front serves it as a tensor call.
+    pub fn tensor_model(&self, name: &str) -> Option<&TensorModel> {
+        self.tensor_models.iter().find(|m| m.name == name)
+    }
+
     /// The tensor of an input or output by name.
     pub fn tensor(&self, name: &str) -> Option<&Tensor> {
         self.outputs.iter().find(|t| t.name == name)

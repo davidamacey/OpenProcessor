@@ -4,12 +4,12 @@
 //! The batch size is not a parameter: the launcher checks both buffers hold `n * c * h * w`
 //! elements, and a thread's batch index follows from its position.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// `dst[n][h][w][c] = src[n][c][h][w]`, one thread per element of the NHWC destination.
-#[inline(always)]
+#[device]
 fn to_nhwc<A: Act>(src: &[A], dst: &mut DisjointSlice<A>, c: u32, h: u32, w: u32) {
     let (c, h, w) = (c as usize, h as usize, w as usize);
     let i = thread::index_1d().get();
@@ -22,7 +22,7 @@ fn to_nhwc<A: Act>(src: &[A], dst: &mut DisjointSlice<A>, c: u32, h: u32, w: u32
 }
 
 /// `dst[n][c][h][w] = src[n][h][w][c]`, one thread per element of the NCHW destination.
-#[inline(always)]
+#[device]
 fn to_nchw<A: Act>(src: &[A], dst: &mut DisjointSlice<A>, c: u32, h: u32, w: u32) {
     let (c, h, w) = (c as usize, h as usize, w as usize);
     let i = thread::index_1d().get();

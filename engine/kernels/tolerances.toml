@@ -260,6 +260,18 @@ class = "exact"
 [kernels.attn_setrows_f32]
 class = "exact"
 
+# K10, the axis-aligned NMS of the YOLO11 head (card P4.1). The box decode is one IEEE operation per
+# coordinate, as `yolo_decode_rows_f32`; the suppression's output is a selection (anchor and score
+# bits) that must equal the f64 oracle's, and the rows are index lookups and copies.
+[kernels.yolo_boxes_f32]
+class = "exact"
+
+[kernels.yolo_nms_f32]
+class = "exact"
+
+[kernels.yolo_rows_nms_f32]
+class = "exact"
+
 # The `obb` area and the pooling of the classification head (card P4.1), figures from
 # `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test numerics_obb` on the host emulation; each limit
 # is twice the largest figure and PROVISIONAL until the wave's device legs add the device's (the
@@ -397,4 +409,35 @@ reason = "probabilities rounded to FP16 before the value product: relative L2 up
 
 # A gather: the value transpose copies FP16 values.
 [kernels.convmma_vtrans_f16]
+class = "exact"
+
+# The FP16 layers around the convolution (card P2.3, the FP16 lowering), host emulation against the f64
+# oracle on the same FP16 values; the device's figure joins at the wave.
+# First layer: 27 FP32 terms after a division, then SiLU and one FP16 rounding: zero elements differ
+# on 960, so the class's one-rounding limit stands.
+[kernels.convmma_first_u8_f16]
+class = "one_rounding"
+
+# Depthwise, 9 FP32 terms, SiLU, a residual, one FP16 rounding: one or two elements of 4,320 are one
+# FP16 step off (relative L2 up to 1.0e-6, max_abs up to 6.1e-5); twice that.
+[kernels.convmma_dw_f16]
+class = "fused"
+max_ulp = 2
+max_differing_fraction = 1e-3
+max_rel_l2 = 2.1e-6
+max_abs = 1.3e-4
+reason = "a sum of 9 FP32 products, SiLU and a residual rounded once to FP16: one FP16 step off in up to 4.6e-4 of the elements, relative L2 up to 1.0e-6, max_abs up to 6.1e-5 emulated, twice that here; the device figure is pending"
+
+# Data movement and comparisons of FP16 values, and exact casts: bit-equal.
+[kernels.convmma_maxpool5_f16]
+class = "exact"
+
+[kernels.convmma_upsample2_f16]
+class = "exact"
+
+[kernels.convmma_cast_f16_f32]
+class = "exact"
+
+# FP32 to FP16 is one correctly rounded conversion, the same as the oracle's.
+[kernels.convmma_cast_f32_f16]
 class = "exact"

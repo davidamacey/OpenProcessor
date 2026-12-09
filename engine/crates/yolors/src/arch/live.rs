@@ -410,12 +410,13 @@ fn postprocess(
             Module::Detect | Module::Obb { .. } | Module::Segment { .. } | Module::Pose { .. },
             "topk",
         ) if end2end && post.max_det == MAX_DET && !post.agnostic => Ok(None),
-        (Module::Detect | Module::Segment { .. } | Module::Pose { .. }, "nms")
-            if !end2end && post.max_det == MAX_DET && post.agnostic =>
+        (
+            Module::Detect | Module::Segment { .. } | Module::Pose { .. } | Module::Obb { .. },
+            "nms",
+        ) if !end2end
+            && post.max_det == MAX_DET
+            && (post.agnostic || matches!(last, Module::Obb { .. })) =>
         {
-            Ok(None)
-        }
-        (Module::Obb { .. }, "nms") if !end2end && post.max_det == MAX_DET => {
             let (Some(conf), Some(iou)) = (post.conf, post.iou) else {
                 return Err(SpecError::Live(
                     "an nms recipe without its score floor and overlap threshold".to_owned(),

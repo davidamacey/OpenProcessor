@@ -17,16 +17,16 @@
 //! same buffer is race free. Applied to the query and key channels of the fused `qkv` product
 //! as `heads = 2 * attention heads` heads; the value channels are not touched.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// Rotates every `(j, j + head_dim / 2)` pair of `heads` heads of `n` tokens of `batch` images.
-#[inline(always)]
 #[expect(
     clippy::too_many_arguments,
     reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
 )]
+#[device]
 fn run<A: Act>(
     x: &mut DisjointSlice<A>,
     cos: &[f32],

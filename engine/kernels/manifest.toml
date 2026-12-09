@@ -15,13 +15,13 @@
 [[area]]
 project = "op-nn"
 name = "ncopy"
-state = "source-only"
+state = "built"
 entry_points = ["ncopy_u32"]
 
 [[area]]
 project = "op-nn"
 name = "elementwise"
-state = "source-only"
+state = "built"
 entry_points = [
     "elementwise_relu_f16",
     "elementwise_relu_f32",
@@ -44,7 +44,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "gelu"
-state = "source-only"
+state = "built"
 entry_points = [
     "gelu_erf_f16",
     "gelu_erf_f32",
@@ -53,7 +53,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "norm"
-state = "source-only"
+state = "built"
 entry_points = [
     "norm_layernorm_f16",
     "norm_layernorm_f32",
@@ -70,7 +70,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "conv"
-state = "source-only"
+state = "built"
 entry_points = [
     "conv_nhwc_f32",
     "conv_first_u8_f32",
@@ -82,7 +82,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "yolo"
-state = "source-only"
+state = "built"
 entry_points = [
     "yolo_maxpool5_f32",
     "yolo_upsample2_f32",
@@ -96,12 +96,15 @@ entry_points = [
     "yolo_kpts_f32",
     "yolo_mask_logits_f32",
     "yolo_masks_f32",
+    "yolo_boxes_f32",
+    "yolo_nms_f32",
+    "yolo_rows_nms_f32",
 ]
 
 [[area]]
 project = "op-nn"
 name = "attn"
-state = "source-only"
+state = "built"
 entry_points = [
     "attn_rope_f16",
     "attn_rope_f32",
@@ -116,7 +119,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "obb"
-state = "source-only"
+state = "built"
 entry_points = [
     "obb_decode_f32",
     "obb_suppress_f32",
@@ -127,7 +130,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "clip"
-state = "source-only"
+state = "built"
 entry_points = [
     "clip_scale_f32",
     "clip_gather_f32",
@@ -146,4 +149,10 @@ entry_points = [
     "convmma_f16_t32x32",
     "convmma_attn_f16",
     "convmma_vtrans_f16",
+    "convmma_first_u8_f16",
+    "convmma_dw_f16",
+    "convmma_maxpool5_f16",
+    "convmma_upsample2_f16",
+    "convmma_cast_f16_f32",
+    "convmma_cast_f32_f16",
 ]

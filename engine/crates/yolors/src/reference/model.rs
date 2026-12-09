@@ -2,13 +2,13 @@
 //! output (the cut points the `PyTorch` fixtures record), then the one-to-one head and its decode.
 
 use super::blocks::{Block, BlockKind, C3k2Mode};
-use super::decode::{Level, postprocess};
+use super::decode::Level;
 use super::ops::{Act, concat, conv2d, upsample2};
 use super::oriented;
 use super::tasks;
 use super::tensor::{Tensor, Weights};
 use crate::arch::spec::{Module, Spec};
-use gpu_nn::shape::AngleForm;
+use gpu_nn::shape::{AngleForm, Suppress};
 
 /// A forward pass.
 #[derive(Debug, Clone)]
@@ -236,6 +236,19 @@ fn classify_head(w: &Weights, name: &str, x: &Tensor) -> HeadOut {
     }
 }
 
+/// The recipe and the network input's side a one-to-many head's NMS runs with; `None` for the one-to-one head.
+///
+/// # Panics
+///
+/// When a one-to-many spec has no recipe (the lowering refuses it before a reference is asked for rows).
+fn suppression(spec: &Spec, net_h: usize) -> Option<(&Suppress, usize)> {
+    match (spec.end2end, spec.nms.as_ref()) {
+        (true, _) => None,
+        (false, Some(rule)) => Some((rule, net_h)),
+        (false, None) => panic!("the spec has no suppression recipe"),
+    }
+}
+
 /// The detection head and the oriented-box heads, which read three levels.
 fn levels_head(
     spec: &Spec,
@@ -281,7 +294,7 @@ fn levels_head(
         kpts: None,
     };
     let dist = oriented::distances(&boxes, spec.reg_max);
-    let nms = (!spec.end2end).then_some(net_h);
+    let nms = suppression(spec, net_h);
     let inputs = (&dist, &probs, &geometry[..]);
     let (rows, task) = match module {
         Module::Segment { proto26, .. } => {
@@ -294,7 +307,7 @@ fn levels_head(
             (rows, Some((None, None, Some(raw))))
         }
         Module::Obb { .. } => (Tensor::new(vec![0], Vec::new()), None),
-        _ => return plain(postprocess(&boxes, &probs, &geometry)),
+        _ => return plain(tasks::detect((&dist, &probs), &geometry, nms)),
     };
     if let Some((coeffs, protos, kpts)) = task {
         return HeadOut {

@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use bytes::Bytes;
-use gpu_frame::CancelToken;
+use gpu_frame::{CallError, CancelToken, OutputTensor};
 use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
@@ -88,6 +88,48 @@ pub enum PipelineError {
     ContextLost(String),
     /// Anything else: `INTERNAL`, details starting with the engine's error prefix.
     Engine(String),
+}
+
+/// One input of a tensor call, as the request carried it: the raw little-endian bytes of the
+/// tensor, a slice of the request message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostTensor {
+    /// The input's name in the model's configuration.
+    pub name: String,
+    /// The KServe datatype (`INT64`, ...).
+    pub datatype: String,
+    /// The shape, batch first.
+    pub shape: Vec<i64>,
+    /// The elements, row-major, as many bytes as the shape and datatype call for.
+    pub data: Bytes,
+}
+
+/// One call of a tensor model (a text tower), already checked against the contract's table.
+#[derive(Debug)]
+pub struct TensorCall {
+    /// The model's name.
+    pub model: String,
+    /// The inputs in the model's order.
+    pub inputs: Vec<HostTensor>,
+    /// The outputs to answer, in this order.
+    pub outputs: Vec<String>,
+    /// When the request must be answered by.
+    pub deadline: tokio::time::Instant,
+}
+
+/// What a failed model call means to the caller of `model`: a busy model is an overload (retried),
+/// a gone server or an unknown model `UNAVAILABLE`, a refusal by the model an engine error.
+pub fn call_failure(model: &str, error: CallError) -> PipelineError {
+    match error {
+        CallError::Overload { .. } => PipelineError::Overload(Overload {
+            cause: "model".into(),
+            detail: format!("{model}: {error}"),
+        }),
+        CallError::Model { code, message } if code != "NotFound" => {
+            PipelineError::Engine(format!("{model}: model error {code}: {message}"))
+        }
+        other => PipelineError::ModelServerUnavailable(format!("{model}: {other}")),
+    }
 }
 
 /// What one admitted photo is answered with.
@@ -217,6 +259,25 @@ pub trait Pipeline: Send + Sync + 'static {
     /// `derived_store_missing`, as `INVALID_ARGUMENT`.
     fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
         Err(RequestError::missing_store())
+    }
+
+    /// Whether the tensor model `model` can be called now. The default serves none.
+    fn tensor_model_ready(&self, _model: &str) -> bool {
+        false
+    }
+
+    /// One call of a tensor model, its inputs already checked. The future is dropped when the
+    /// request ends early. The default serves none, so a pipeline that does not fails closed.
+    fn infer_tensors(
+        &self,
+        call: TensorCall,
+    ) -> impl Future<Output = Result<Vec<OutputTensor>, PipelineError>> + Send {
+        async move {
+            Err(PipelineError::Engine(format!(
+                "{}: this pipeline serves no tensor models",
+                call.model
+            )))
+        }
     }
 
     /// The answer for one admitted photo. The future is dropped when the request ends early.

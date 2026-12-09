@@ -4,10 +4,10 @@ of `yolors`: a tiny YOLO26 and a tiny YOLO11 model of each task, random weights 
 verified by the converter itself (`export/weights/yolo.py`, which also reads the live graph into
 `model.json`'s `spec`), with PyTorch's output at every layer, the raw head and the served answer.
 
-    .venv/bin/python make_task_fixtures.py [--out DIR]
+    .venv/bin/python make_task_fixtures.py [--out DIR] [--only NAME ...]
 
-For each of `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, `tiny_seg26`, `tiny_seg11`, `tiny_pose26` and
-`tiny_pose11`:
+For each of `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, `tiny_seg26`, `tiny_seg11`, `tiny_pose26`,
+`tiny_pose11` and `tiny_detect11` (the YOLO11 detector, whose rows are `NMSModel`'s, the oracle of kernel K10):
 
 - ``model.safetensors`` and ``model.json``: batch norm folded, the head's own branch names;
 - ``golden.safetensors``: the uint8 input ``small/input`` (2 x 3 x 64 x 64, as floats), the output of every
@@ -39,7 +39,13 @@ import ultralytics
 import yaml
 from make_fixtures import converter, randomise
 from safetensors.torch import save_file
-from ultralytics.nn.tasks import ClassificationModel, OBBModel, PoseModel, SegmentationModel
+from ultralytics.nn.tasks import (
+    ClassificationModel,
+    DetectionModel,
+    OBBModel,
+    PoseModel,
+    SegmentationModel,
+)
 
 
 SEED = 20261209
@@ -58,6 +64,7 @@ CASES = [
     ('tiny_seg11', '11/yolo11-seg.yaml', SegmentationModel, 'segment', 3, 'yolo11'),
     ('tiny_pose26', '26/yolo26-pose.yaml', PoseModel, 'pose', 2, 'yolo26'),
     ('tiny_pose11', '11/yolo11-pose.yaml', PoseModel, 'pose', 2, 'yolo11'),
+    ('tiny_detect11', '11/yolo11.yaml', DetectionModel, 'detect', 3, 'yolo11'),
 ]
 KPT_SHAPES = {
     'yolo26': (5, 3),
@@ -73,7 +80,9 @@ def build(case: tuple, gen: torch.Generator):
     cfg['scales']['t'] = SCALE
     cfg['scale'] = 't'
     cfg['nc'] = nc
-    suffix = {'obb': '-obb', 'classify': '-cls', 'segment': '-seg', 'pose': '-pose'}[task]
+    suffix = {'obb': '-obb', 'classify': '-cls', 'segment': '-seg', 'pose': '-pose', 'detect': ''}[
+        task
+    ]
     cfg['yaml_file'] = f'{family}t{suffix}.yaml'
     extra = {'data_kpt_shape': KPT_SHAPES[family]} if task == 'pose' else {}
     model = kind(copy.deepcopy(cfg), ch=3, nc=nc, verbose=False, **extra)
@@ -94,7 +103,7 @@ def build(case: tuple, gen: torch.Generator):
         for name in ('cv3', 'one2one_cv3'):
             for seq in getattr(head, name, None) or ():
                 seq[-1].bias.data = torch.randn(seq[-1].bias.shape, generator=gen) * 0.5 - 0.3
-    if task in ('segment', 'pose'):
+    if task in ('segment', 'pose', 'detect'):
         # Positive side distances (boxes with an inside to crop masks to), scores that cross the floor, raw
         # keypoints and coefficients spread enough for the decode forms and the masks to matter.
         for name in ('cv2', 'one2one_cv2'):
@@ -189,8 +198,16 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('--out', type=Path, default=Path(__file__).resolve().parent)
+    ap.add_argument(
+        '--only',
+        nargs='*',
+        default=[],
+        help='write only these fixtures (the others stay as committed)',
+    )
     args = ap.parse_args()
     for n, case in enumerate(CASES):
+        if args.only and case[0] not in args.only:
+            continue
         gen = torch.Generator().manual_seed(SEED + 100 * n)
         torch.manual_seed(SEED + n)
         write(args.out / case[0], case, build(case, gen))

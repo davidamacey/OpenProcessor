@@ -41,6 +41,7 @@ mod face_ops;
 mod graph;
 mod heads;
 pub mod lower;
+mod nms;
 mod run;
 mod segpose;
 mod transformer;
@@ -59,5 +60,6 @@ pub use lower::{
     LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
     launches,
 };
+pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};

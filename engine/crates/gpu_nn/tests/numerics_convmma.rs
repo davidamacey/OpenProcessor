@@ -405,3 +405,166 @@ fn the_operands_struct_names_what_the_kernel_reads() {
     // sum = 8 * 0.25 = 2; 2 * 0.5 + 1 = 2.
     assert!(out.iter().all(|v| (v.to_f32() - 2.0).abs() < 1e-6));
 }
+
+// ---- the FP16 layers around the convolution (card P2.3, the FP16 lowering) ----
+
+use gpu_nn::reference::conv::{conv_first_u8, dwconv};
+use gpu_nn::reference::yolo::{maxpool5 as maxpool5_oracle, upsample2 as upsample2_oracle};
+use gpu_nn::shape::MapShape;
+
+fn bytes(len: usize, seed: u32) -> Vec<u8> {
+    values(len, seed, 0.0, 255.999)
+        .into_iter()
+        .map(|v| v as u8)
+        .collect()
+}
+
+#[test]
+fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
+    let s = shape(2, (11, 9), (3, 16), (3, 2, 1));
+    let wc = 8;
+    let src = bytes(2 * 3 * 11 * 9, 3);
+    let weight = halves(&values(16 * 9 * wc, 4, -0.5, 0.5));
+    let bias = values(16, 5, -1.0, 1.0);
+    let got = convmma::first_u8(&s, &src, (&weight, wc), &bias, (Activation::Silu, false));
+    let want = round16(
+        conv_first_u8::<f64>(
+            &s,
+            &src,
+            &wide(&weight),
+            wc,
+            &wide32(&bias),
+            Activation::Silu,
+            false,
+        )
+        .into_iter(),
+    );
+    passes("convmma_first_u8_f16", "3x3 s2 silu", &cmp16(&got, &want));
+    // The centred form `(v - 127.5) / 255` is its own row (its own pixels: the FP32 sums of the
+    // kernel and the f64 oracle can land on opposite sides of an FP16 rounding boundary, which on
+    // 960 values the row's differing fraction does not allow for), and differs from the plain one.
+    let src_c = bytes(2 * 3 * 11 * 9, 13);
+    let centred = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, true));
+    let centred_want = round16(
+        conv_first_u8::<f64>(
+            &s,
+            &src_c,
+            &wide(&weight),
+            wc,
+            &wide32(&bias),
+            Activation::Silu,
+            true,
+        )
+        .into_iter(),
+    );
+    passes(
+        "convmma_first_u8_f16",
+        "3x3 s2 silu centred",
+        &cmp16(&centred, &centred_want),
+    );
+    let plain = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, false));
+    caught(
+        "convmma_first_u8_f16",
+        "the plain scale where the centred one is asked",
+        &cmp16(&plain, &centred_want),
+    );
+    // A kernel that divides by 256 instead of 255 is 0.4 % off.
+    let scaled: Vec<f16> = got
+        .iter()
+        .map(|v| f16::from_f32(v.to_f32() * 0.996))
+        .collect();
+    caught(
+        "convmma_first_u8_f16",
+        "a divisor of 256",
+        &cmp16(&scaled, &want),
+    );
+}
+
+#[test]
+fn the_fp16_depthwise_conv_agrees_with_the_oracle_with_a_residual_and_a_multiplier() {
+    for (name, c_in, c_out, residual) in [("plain", 24, 24, true), ("multiplier 2", 12, 24, false)]
+    {
+        let s = shape(2, (9, 10), (c_in, c_out), (3, 1, 1));
+        let src_layout = Layout::dense(9, 10, c_in);
+        let src = halves(&values(2 * 9 * 10 * c_in, 7, -2.0, 2.0));
+        let weight = values(9 * c_out, 8, -0.5, 0.5);
+        let bias = values(c_out, 9, -1.0, 1.0);
+        let res = halves(&values(2 * 9 * 10 * c_out, 10, -1.0, 1.0));
+        let res_layout = Layout::dense(9, 10, c_out);
+        let got = convmma::dw(
+            &s,
+            (&src, src_layout),
+            (&weight, c_out),
+            &bias,
+            Activation::Silu,
+            residual.then_some(Residual {
+                data: &res,
+                layout: res_layout,
+            }),
+        );
+        let (src64, res64) = (wide(&src), wide(&res));
+        let want = round16(
+            dwconv::<f64>(
+                &s,
+                &ConvOperands {
+                    src: &src64,
+                    src_layout,
+                    weight: &wide32(&weight),
+                    wc: c_out,
+                    bias: &wide32(&bias),
+                    act: Activation::Silu,
+                    residual: residual.then_some(Residual {
+                        data: &res64,
+                        layout: res_layout,
+                    }),
+                },
+            )
+            .into_iter(),
+        );
+        passes("convmma_dw_f16", name, &cmp16(&got, &want));
+    }
+}
+
+#[test]
+fn pools_upsample_and_casts_are_exact_and_the_flag_names_an_overflow() {
+    let m = MapShape {
+        batch: 2,
+        h: 7,
+        w: 9,
+        c: 8,
+    };
+    let layout = Layout::dense(7, 9, 8);
+    let mut raw = values(2 * 7 * 9 * 8, 12, -3.0, 3.0);
+    raw[40] = f32::NAN;
+    let src = halves(&raw);
+    let pooled = convmma::maxpool5(&m, &src, layout);
+    let want = round16(maxpool5_oracle::<f64>(&m, &wide(&src), layout).into_iter());
+    // NaN compares unequal in value, so compare the bits.
+    let bits = |v: &[f16]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(&pooled),
+        bits(&want),
+        "the pool copies the winning bits"
+    );
+    let up = convmma::upsample2(&m, &src, layout);
+    assert_eq!(bits(&up), bits(&upsample2_oracle(&m, &src, layout)));
+    // The casts: exact one way, the flag only for what FP16 cannot hold.
+    let finite = halves(&values(100, 13, -50.0, 50.0));
+    let (wide_values, flag) = convmma::cast_to_f32(&finite);
+    assert!(!flag);
+    assert!(
+        finite
+            .iter()
+            .zip(&wide_values)
+            .all(|(h, f)| h.to_f32().to_bits() == f.to_bits())
+    );
+    let (_, flag) = convmma::cast_to_f32(&[f16::INFINITY]);
+    assert!(flag, "an infinity from an overflowed layer raises the flag");
+    let (narrow, flag) = convmma::cast_to_f16(&values(100, 14, -60_000.0, 60_000.0));
+    assert!(!flag);
+    assert_eq!(narrow.len(), 100);
+    let (_, flag) = convmma::cast_to_f16(&[1.0, 70_000.0]);
+    assert!(flag, "70,000 does not fit FP16");
+    let (_, flag) = convmma::cast_to_f16(&[f32::NAN]);
+    assert!(flag);
+}

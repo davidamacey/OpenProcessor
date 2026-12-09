@@ -133,6 +133,12 @@ pub const ENTRIES: &[&str] = &[
     "convmma_f16_t32x32",
     "convmma_attn_f16",
     "convmma_vtrans_f16",
+    "convmma_first_u8_f16",
+    "convmma_dw_f16",
+    "convmma_maxpool5_f16",
+    "convmma_upsample2_f16",
+    "convmma_cast_f16_f32",
+    "convmma_cast_f32_f16",
 ];
 
 /// The parameter list every tile entry shares (`tests/kernel_abi.rs` compares it with the device
@@ -372,7 +378,8 @@ impl ConvMma {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a degenerate shape, `c_in` or a stride or offset that is not a
-    /// multiple of 8, a weight stride below the row length or a residual with several groups;
+    /// multiple of 8, a weight stride below the row length, a residual with several groups or
+    /// `Activation::ReluAfterResidual`;
     /// [`Error::BufferLength`] when a view or the weights do not cover what the shape touches; a
     /// launch error.
     pub fn conv(
@@ -385,6 +392,12 @@ impl ConvMma {
         let context = "convmma";
         let (g, s) = (&args.geometry, &args.geometry.shape);
         let (oh, ow) = s.out_size().map_err(|e| unsupported(context, e))?;
+        if args.act == Activation::ReluAfterResidual {
+            return Err(unsupported(
+                context,
+                "the tensor-core epilogue has no ReLU after the residual",
+            ));
+        }
         let (res, has_res) = check_conv(args, (dst.len(), dst_layout))?;
         let scalars = [
             s.batch,

@@ -1,0 +1,562 @@
+//! The tracker configuration: the keys `tracker_nvdcf_perf.yml` sets, read from the YAML file.
+//!
+//! Key names, groups and defaults are those of the Gst-nvtracker documentation, "Configuration
+//! File Settings" (`DeepStream` 9.2): `BaseConfig`, `TargetManagement`, `DataAssociator`,
+//! `StateEstimator`. The file is the OpenCV-style `YAML` 1.0 subset `DeepStream` reads: a `%YAML:1.0`
+//! line (no space, no `---`), then groups of `key: value` scalars with `#` comments. A strict
+//! YAML 1.2 parser refuses that header and the files hold nothing else, so the reader here is a
+//! line reader; it fails closed on a key or shape it does not know.
+//!
+//! Groups this crate does not read (`TrajectoryManagement`, `VisualTracker`) are skipped whole: the
+//! visual tracker is the `NvDCF` lane's. A key the file leaves out takes the documented default.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use crate::assoc::ScoreRule;
+use crate::kalman::NoiseParams;
+use crate::lifecycle::{LifecycleError, LifecycleParams, expiry_exceeds_shadow_age};
+
+/// A refused configuration.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    /// The file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Io {
+        /// The file.
+        path: String,
+        /// The cause.
+        source: std::io::Error,
+    },
+    /// A line is not part of the supported YAML subset.
+    #[error("line {line}: {reason}")]
+    Syntax {
+        /// 1-based line number.
+        line: usize,
+        /// What is wrong.
+        reason: String,
+    },
+    /// A key is not one the tracker documentation lists for its group.
+    #[error("line {line}: unknown key {key} in {section}")]
+    UnknownKey {
+        /// 1-based line number.
+        line: usize,
+        /// The group.
+        section: String,
+        /// The key.
+        key: String,
+    },
+    /// A key is given twice in one group.
+    #[error("line {line}: {key} is set twice in {section}")]
+    DuplicateKey {
+        /// 1-based line number of the second one.
+        line: usize,
+        /// The group.
+        section: String,
+        /// The key.
+        key: String,
+    },
+    /// A value is not of the key's type or outside its range.
+    #[error("line {line}: {section}.{key} = {value}: expected {expected}")]
+    BadValue {
+        /// 1-based line number.
+        line: usize,
+        /// The group.
+        section: String,
+        /// The key.
+        key: String,
+        /// The text given.
+        value: String,
+        /// What was expected.
+        expected: &'static str,
+    },
+    /// A documented option this tracker does not implement.
+    #[error("line {line}: {section}.{key} = {value} is not supported: {reason}")]
+    Unsupported {
+        /// 1-based line number.
+        line: usize,
+        /// The group.
+        section: String,
+        /// The key.
+        key: String,
+        /// The text given.
+        value: String,
+        /// Why.
+        reason: &'static str,
+    },
+}
+
+/// `associationMatcherType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatcherType {
+    /// One greedy matching of every detection against every target.
+    Greedy,
+    /// The three-stage cascade (confirmed, tentative, probation targets).
+    Cascaded,
+}
+
+/// The `BaseConfig` group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BaseConfig {
+    /// `minDetectorConfidence`: a detection below it is not considered.
+    pub min_detector_confidence: f32,
+    /// `checkClassMatch`: only same-class objects are associated.
+    pub check_class_match: bool,
+}
+
+/// The `TargetManagement` group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TargetManagement {
+    /// `enableBboxUnClipping`. Read and kept; the `NvSORT`-equivalent does not apply it.
+    pub enable_bbox_unclipping: bool,
+    /// `maxTargetsPerStream`: a new detection is discarded at the cap, shadow targets included.
+    pub max_targets_per_stream: u32,
+    /// `minIouDiff4NewTarget`: a new detection overlapping a target at least this much is discarded.
+    pub min_iou_diff_for_new_target: f32,
+    /// `minTrackerConfidence`: below it a visually tracked target goes to shadow mode.
+    pub min_tracker_confidence: f32,
+    /// `probationAge`.
+    pub probation_age: u32,
+    /// `maxShadowTrackingAge`.
+    pub max_shadow_tracking_age: u32,
+    /// `earlyTerminationAge`.
+    pub early_termination_age: u32,
+}
+
+/// The `DataAssociator` group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DataAssociation {
+    /// `associationMatcherType`.
+    pub matcher: MatcherType,
+    /// `minMatchingScore4Overall`.
+    pub min_overall: f32,
+    /// `minMatchingScore4SizeSimilarity`.
+    pub min_size_similarity: f32,
+    /// `minMatchingScore4Iou`.
+    pub min_iou: f32,
+    /// `minMatchingScore4VisualSimilarity`. Read for the `NvDCF` lane; the `NvSORT`-equivalent has no
+    /// visual term.
+    pub min_visual_similarity: f32,
+    /// `matchingScoreWeight4VisualSimilarity`. As above.
+    pub weight_visual_similarity: f32,
+    /// `matchingScoreWeight4SizeSimilarity`.
+    pub weight_size_similarity: f32,
+    /// `matchingScoreWeight4Iou`.
+    pub weight_iou: f32,
+    /// `tentativeDetectorConfidence`: a detection below it (and not below the detector floor) is
+    /// tentative.
+    pub tentative_detector_confidence: f32,
+    /// `minMatchingScore4TentativeIou`.
+    pub min_tentative_iou: f32,
+}
+
+/// The `StateEstimator` group (the simple bbox Kalman filter, `stateEstimatorType: 1`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateEstimatorConfig {
+    /// `processNoiseVar4Loc`.
+    pub process_noise_loc: f64,
+    /// `processNoiseVar4Size`.
+    pub process_noise_size: f64,
+    /// `processNoiseVar4Vel`.
+    pub process_noise_vel: f64,
+    /// `measurementNoiseVar4Detector`.
+    pub measurement_noise_detector: f64,
+    /// `measurementNoiseVar4Tracker`. Read for the `NvDCF` lane.
+    pub measurement_noise_tracker: f64,
+}
+
+/// A whole tracker configuration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackerConfig {
+    /// `BaseConfig`.
+    pub base: BaseConfig,
+    /// `TargetManagement`.
+    pub targets: TargetManagement,
+    /// `DataAssociator`.
+    pub association: DataAssociation,
+    /// `StateEstimator`.
+    pub estimator: StateEstimatorConfig,
+}
+
+impl Default for TrackerConfig {
+    /// The defaults of the documentation's key tables; `minDetectorConfidence` and the visual
+    /// terms, which the tables give none for, are 0.
+    fn default() -> Self {
+        Self {
+            base: BaseConfig {
+                min_detector_confidence: 0.0,
+                check_class_match: true,
+            },
+            targets: TargetManagement {
+                enable_bbox_unclipping: false,
+                max_targets_per_stream: 30,
+                min_iou_diff_for_new_target: 0.5,
+                min_tracker_confidence: 0.6,
+                probation_age: 5,
+                max_shadow_tracking_age: 38,
+                early_termination_age: 2,
+            },
+            association: DataAssociation {
+                matcher: MatcherType::Greedy,
+                min_overall: 0.0,
+                min_size_similarity: 0.0,
+                min_iou: 0.0,
+                min_visual_similarity: 0.0,
+                weight_visual_similarity: 0.0,
+                weight_size_similarity: 0.0,
+                weight_iou: 1.0,
+                tentative_detector_confidence: 0.5,
+                min_tentative_iou: 0.0,
+            },
+            estimator: StateEstimatorConfig {
+                process_noise_loc: 2.0,
+                process_noise_size: 1.0,
+                process_noise_vel: 0.1,
+                measurement_noise_detector: 4.0,
+                measurement_noise_tracker: 16.0,
+            },
+        }
+    }
+}
+
+impl TrackerConfig {
+    /// Reads a configuration file.
+    ///
+    /// # Errors
+    /// [`ConfigError::Io`] when the file cannot be read, otherwise as [`TrackerConfig::parse`].
+    pub fn from_file(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Self::parse(&text)
+    }
+
+    /// Reads a configuration from text.
+    ///
+    /// # Errors
+    /// A [`ConfigError`] naming the line for any key, value or shape outside the supported subset.
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let mut config = Self::default();
+        let mut seen_sections = BTreeSet::new();
+        let mut seen_keys = BTreeSet::new();
+        let mut section: Option<String> = None;
+        for (index, raw) in text.lines().enumerate() {
+            let line = index + 1;
+            let content = raw.split('#').next().unwrap_or_default().trim_end();
+            if content.trim().is_empty() || content == "---" {
+                continue;
+            }
+            if let Some(directive) = content.strip_prefix('%') {
+                if section.is_some() || !directive.starts_with("YAML") {
+                    return Err(syntax(
+                        line,
+                        "only a %YAML directive before the first group is supported",
+                    ));
+                }
+                continue;
+            }
+            if content.contains('\t') {
+                return Err(syntax(line, "tabs are not allowed"));
+            }
+            if content.starts_with(' ') {
+                let Some(name) = section.as_deref() else {
+                    return Err(syntax(line, "a key before any group"));
+                };
+                let entry = entry_of(line, content)?;
+                if !seen_keys.insert(entry.key.clone()) {
+                    return Err(ConfigError::DuplicateKey {
+                        line,
+                        section: name.to_owned(),
+                        key: entry.key,
+                    });
+                }
+                config.apply(name, &entry)?;
+            } else {
+                let name = content
+                    .strip_suffix(':')
+                    .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric()))
+                    .ok_or_else(|| syntax(line, "expected a group name ending in a colon"))?;
+                if !seen_sections.insert(name.to_owned()) {
+                    return Err(syntax(line, "a group is given twice"));
+                }
+                seen_keys.clear();
+                section = Some(name.to_owned());
+            }
+        }
+        Ok(config)
+    }
+
+    /// The lifecycle keys.
+    #[must_use]
+    pub fn lifecycle_params(&self) -> LifecycleParams {
+        LifecycleParams {
+            probation_age: self.targets.probation_age,
+            early_termination_age: self.targets.early_termination_age,
+            max_shadow_tracking_age: self.targets.max_shadow_tracking_age,
+            min_tracker_confidence: self.targets.min_tracker_confidence,
+        }
+    }
+
+    /// The filter's process noise.
+    #[must_use]
+    pub fn noise_params(&self) -> NoiseParams {
+        NoiseParams {
+            process_loc: self.estimator.process_noise_loc,
+            process_size: self.estimator.process_noise_size,
+            process_vel: self.estimator.process_noise_vel,
+        }
+    }
+
+    /// The pair score of the full-score stage: `IoU` and size similarity; the visual term is the
+    /// `NvDCF` lane's.
+    #[must_use]
+    pub fn score_rule(&self) -> ScoreRule {
+        let a = &self.association;
+        ScoreRule {
+            weight_iou: a.weight_iou,
+            weight_size: a.weight_size_similarity,
+            min_iou: a.min_iou,
+            min_size: a.min_size_similarity,
+            min_overall: a.min_overall,
+        }
+    }
+
+    /// Checks the video service's expiry against this tracker's shadow age (a target in shadow
+    /// tracking must not be ended by the safety net, which would split one object in two).
+    ///
+    /// # Errors
+    /// [`LifecycleError::ExpiryNotAboveShadowAge`] when `expiry_frames` does not exceed
+    /// `maxShadowTrackingAge`.
+    pub fn check_expiry(&self, expiry_frames: u32) -> Result<(), LifecycleError> {
+        let max_shadow = self.targets.max_shadow_tracking_age;
+        if expiry_exceeds_shadow_age(expiry_frames, max_shadow) {
+            Ok(())
+        } else {
+            Err(LifecycleError::ExpiryNotAboveShadowAge {
+                expiry: expiry_frames,
+                max_shadow,
+            })
+        }
+    }
+
+    fn apply(&mut self, section: &str, e: &Entry) -> Result<(), ConfigError> {
+        match section {
+            "BaseConfig" => self.apply_base(e),
+            "TargetManagement" => self.apply_targets(e),
+            "DataAssociator" => self.apply_association(e),
+            "StateEstimator" => self.apply_estimator(e),
+            "TrajectoryManagement" | "VisualTracker" => Ok(()),
+            other => Err(syntax(e.line, &format!("unknown group {other}"))),
+        }
+    }
+
+    fn apply_base(&mut self, e: &Entry) -> Result<(), ConfigError> {
+        let s = "BaseConfig";
+        match e.key.as_str() {
+            "minDetectorConfidence" => self.base.min_detector_confidence = e.unit(s)?,
+            "checkClassMatch" => self.base.check_class_match = e.flag(s)?,
+            // Selects the frame numbering of a multi-stream batch; one stream per tracker here.
+            "useBatchNumForFrameId" => {}
+            _ => return Err(e.unknown(s)),
+        }
+        Ok(())
+    }
+
+    fn apply_targets(&mut self, e: &Entry) -> Result<(), ConfigError> {
+        let s = "TargetManagement";
+        let t = &mut self.targets;
+        match e.key.as_str() {
+            "enableBboxUnClipping" => t.enable_bbox_unclipping = e.flag(s)?,
+            "maxTargetsPerStream" => {
+                t.max_targets_per_stream = e.count(s)?;
+                if t.max_targets_per_stream == 0 {
+                    return Err(e.bad(s, "a whole number from 1"));
+                }
+            }
+            "minIouDiff4NewTarget" => t.min_iou_diff_for_new_target = e.unit(s)?,
+            "minTrackerConfidence" => t.min_tracker_confidence = e.unit(s)?,
+            "probationAge" => t.probation_age = e.count(s)?,
+            "maxShadowTrackingAge" => t.max_shadow_tracking_age = e.count(s)?,
+            "earlyTerminationAge" => t.early_termination_age = e.count(s)?,
+            // Ids are deterministic here, and the output options are debugging aids.
+            "preserveStreamUpdateOrder"
+            | "outputTerminatedTracks"
+            | "outputShadowTracks"
+            | "outputVisibility"
+            | "terminatedTrackFilename" => {}
+            _ => return Err(e.unknown(s)),
+        }
+        Ok(())
+    }
+
+    fn apply_association(&mut self, e: &Entry) -> Result<(), ConfigError> {
+        let s = "DataAssociator";
+        let a = &mut self.association;
+        match e.key.as_str() {
+            "dataAssociatorType" => {
+                if e.count(s)? != 0 {
+                    return Err(e.unsupported(s, "only the default associator (0) exists"));
+                }
+            }
+            "associationMatcherType" => {
+                a.matcher = match e.count(s)? {
+                    0 => MatcherType::Greedy,
+                    1 => MatcherType::Cascaded,
+                    _ => return Err(e.bad(s, "0 (greedy) or 1 (cascaded)")),
+                };
+            }
+            "minMatchingScore4Overall" => a.min_overall = e.unit(s)?,
+            "minMatchingScore4SizeSimilarity" => a.min_size_similarity = e.unit(s)?,
+            "minMatchingScore4Iou" => a.min_iou = e.unit(s)?,
+            "minMatchingScore4VisualSimilarity" => a.min_visual_similarity = e.unit(s)?,
+            "matchingScoreWeight4VisualSimilarity" => a.weight_visual_similarity = e.weight(s)?,
+            "matchingScoreWeight4SizeSimilarity" => a.weight_size_similarity = e.weight(s)?,
+            "matchingScoreWeight4Iou" => a.weight_iou = e.weight(s)?,
+            "tentativeDetectorConfidence" => a.tentative_detector_confidence = e.unit(s)?,
+            "minMatchingScore4TentativeIou" => a.min_tentative_iou = e.unit(s)?,
+            _ => return Err(e.unknown(s)),
+        }
+        Ok(())
+    }
+
+    fn apply_estimator(&mut self, e: &Entry) -> Result<(), ConfigError> {
+        let s = "StateEstimator";
+        let t = &mut self.estimator;
+        match e.key.as_str() {
+            "stateEstimatorType" => {
+                if e.count(s)? != 1 {
+                    return Err(e.unsupported(s, "only the simple bbox filter (1) is implemented"));
+                }
+            }
+            "useAspectRatio" => {
+                if e.flag(s)? {
+                    return Err(e.unsupported(s, "the aspect-ratio state is not implemented"));
+                }
+            }
+            // A value of zero or more makes the noise proportional to the box height; the
+            // documented "unset" value is negative.
+            "noiseWeightVar4Loc" | "noiseWeightVar4Vel" => {
+                if e.float(s)? >= 0.0 {
+                    return Err(e.unsupported(s, "height-proportional noise is not implemented"));
+                }
+            }
+            "processNoiseVar4Loc" => t.process_noise_loc = e.variance(s)?,
+            "processNoiseVar4Size" => t.process_noise_size = e.variance(s)?,
+            "processNoiseVar4Vel" => t.process_noise_vel = e.variance(s)?,
+            "measurementNoiseVar4Detector" => t.measurement_noise_detector = e.variance(s)?,
+            "measurementNoiseVar4Tracker" => t.measurement_noise_tracker = e.variance(s)?,
+            _ => return Err(e.unknown(s)),
+        }
+        Ok(())
+    }
+}
+
+fn syntax(line: usize, reason: &str) -> ConfigError {
+    ConfigError::Syntax {
+        line,
+        reason: reason.to_owned(),
+    }
+}
+
+/// One `key: value` line.
+struct Entry {
+    line: usize,
+    key: String,
+    value: String,
+}
+
+fn entry_of(line: usize, content: &str) -> Result<Entry, ConfigError> {
+    let (key, value) = content
+        .trim()
+        .split_once(':')
+        .ok_or_else(|| syntax(line, "expected key: value"))?;
+    let (key, value) = (key.trim(), value.trim());
+    if key.is_empty() || value.is_empty() {
+        return Err(syntax(line, "expected key: value with a scalar value"));
+    }
+    Ok(Entry {
+        line,
+        key: key.to_owned(),
+        value: value.to_owned(),
+    })
+}
+
+impl Entry {
+    fn bad(&self, section: &str, expected: &'static str) -> ConfigError {
+        ConfigError::BadValue {
+            line: self.line,
+            section: section.to_owned(),
+            key: self.key.clone(),
+            value: self.value.clone(),
+            expected,
+        }
+    }
+
+    fn unknown(&self, section: &str) -> ConfigError {
+        ConfigError::UnknownKey {
+            line: self.line,
+            section: section.to_owned(),
+            key: self.key.clone(),
+        }
+    }
+
+    fn unsupported(&self, section: &str, reason: &'static str) -> ConfigError {
+        ConfigError::Unsupported {
+            line: self.line,
+            section: section.to_owned(),
+            key: self.key.clone(),
+            value: self.value.clone(),
+            reason,
+        }
+    }
+
+    fn float(&self, section: &str) -> Result<f64, ConfigError> {
+        self.value
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| self.bad(section, "a number"))
+    }
+
+    fn unit(&self, section: &str) -> Result<f32, ConfigError> {
+        let v = self.float(section)?;
+        if (0.0..=1.0).contains(&v) {
+            Ok(v as f32)
+        } else {
+            Err(self.bad(section, "a number from 0 to 1"))
+        }
+    }
+
+    fn weight(&self, section: &str) -> Result<f32, ConfigError> {
+        let v = self.float(section)?;
+        if v >= 0.0 {
+            Ok(v as f32)
+        } else {
+            Err(self.bad(section, "a number from 0"))
+        }
+    }
+
+    fn variance(&self, section: &str) -> Result<f64, ConfigError> {
+        let v = self.float(section)?;
+        if v > 0.0 {
+            Ok(v)
+        } else {
+            Err(self.bad(section, "a number above 0"))
+        }
+    }
+
+    fn count(&self, section: &str) -> Result<u32, ConfigError> {
+        self.value
+            .parse::<u32>()
+            .map_err(|_| self.bad(section, "a whole number from 0"))
+    }
+
+    fn flag(&self, section: &str) -> Result<bool, ConfigError> {
+        match self.value.as_str() {
+            "0" => Ok(false),
+            "1" => Ok(true),
+            _ => Err(self.bad(section, "0 or 1")),
+        }
+    }
+}

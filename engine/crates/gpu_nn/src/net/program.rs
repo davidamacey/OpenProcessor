@@ -1,6 +1,7 @@
 //! The types of a [`Program`] and its validation.
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
+use super::nms::{BoxDecode, Nms};
 use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
 use crate::shape::{Activation, Levels};
 
@@ -252,6 +253,10 @@ pub enum Step {
     ObbDecode(ObbDecode),
     /// Rotated Fast-NMS and its rows.
     ObbNms(ObbNms),
+    /// The box decode of every anchor of an axis-aligned head.
+    BoxDecode(BoxDecode),
+    /// Greedy NMS and its rows.
+    Nms(Nms),
     /// The prototype head's 2x transposed convolution.
     ConvT2(ConvT2),
     /// The end-to-end rows with the extras of their anchors.
@@ -456,6 +461,8 @@ impl Program {
             | Step::AddRows(_)
             | Step::SetRows(_)
             | Step::L2Norm(_) => self.check_vit(step, s),
+            Step::BoxDecode(d) => self.check_box_decode(step, d),
+            Step::Nms(n) => self.check_nms(step, n),
             Step::ConvT2(t) => self.check_convt2(step, t),
             Step::RowsExtra(r) => self.check_rows_extra(step, r),
             Step::Keypoints(k) => self.check_keypoints(step, k),
@@ -754,6 +761,21 @@ impl Step {
                     b.scratch,
                     b.rows,
                 ]
+            }
+            Self::BoxDecode(d) => vec![d.dist, d.out],
+            Self::Nms(n) => {
+                let b = &n.buffers;
+                let mut ids = vec![
+                    n.cls,
+                    n.boxes,
+                    b.best,
+                    b.best_index,
+                    b.work,
+                    b.sel,
+                    n.out.buf,
+                ];
+                ids.extend(n.extra);
+                ids
             }
             Self::ConvT2(t) => vec![t.src.buf, t.dst.buf],
             Self::RowsExtra(r) => vec![r.rows6, r.sel1, r.sel2, r.extra, r.out.buf],

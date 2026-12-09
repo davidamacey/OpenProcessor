@@ -5,50 +5,157 @@
 //! area embeds nothing, so loading it fails with a typed error.
 
 use cudakit::AreaPtx;
+use cudakit::PtxTier;
 
-/// The embedded variants of the `ncopy` area (source-only: embeds nothing).
+/// Embeds a variant under exactly the features for which it is the best shipped PTX;
+/// cudakit-build checks every call's masks against the area declarations.
+macro_rules! tier_ptx {
+    ($($variant:tt)*) => {
+        cudakit::embed_tier!(shipped_ptx, shipped_cubin; $($variant)*)
+    };
+}
+
+/// A shipped ptx file from the tier crate that carries it. Const context only: a
+/// run-time call would link every file of every enabled tier crate.
+#[expect(
+    clippy::panic,
+    reason = "const evaluation only: a missing artifact fails the build, never a request"
+)]
+const fn shipped_ptx(path: &str) -> &'static str {
+    if let Some(found) = gpu_kernels_ptx_sm75::ptx(path) {
+        return found;
+    }
+    panic!("no enabled tier crate ships this ptx file")
+}
+
+/// A shipped cubin file from the tier crate that carries it. Const context only: a
+/// run-time call would link every file of every enabled tier crate.
+#[expect(
+    clippy::panic,
+    reason = "const evaluation only: a missing artifact fails the build, never a request"
+)]
+const fn shipped_cubin(path: &str) -> &'static [u8] {
+    if let Some(found) = gpu_kernels_ptx_sm75::cubin(path) {
+        return found;
+    }
+    panic!("no enabled tier crate ships this cubin file")
+}
+
+/// The embedded variants of the `ncopy` area (built).
 pub(crate) const fn ncopy() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/ncopy.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `elementwise` area (source-only: embeds nothing).
+/// The embedded variants of the `elementwise` area (built).
 pub(crate) const fn elementwise() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/elementwise.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `gelu` area (source-only: embeds nothing).
+/// The embedded variants of the `gelu` area (built).
 pub(crate) const fn gelu() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/gelu.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `norm` area (source-only: embeds nothing).
+/// The embedded variants of the `norm` area (built).
 pub(crate) const fn norm() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/norm.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `conv` area (source-only: embeds nothing).
+/// The embedded variants of the `conv` area (built).
 pub(crate) const fn conv() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/conv.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `yolo` area (source-only: embeds nothing).
+/// The embedded variants of the `yolo` area (built).
 pub(crate) const fn yolo() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/yolo.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `attn` area (source-only: embeds nothing).
+/// The embedded variants of the `attn` area (built).
 pub(crate) const fn attn() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/attn.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `obb` area (source-only: embeds nothing).
+/// The embedded variants of the `obb` area (built).
 pub(crate) const fn obb() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/obb.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
-/// The embedded variants of the `clip` area (source-only: embeds nothing).
+/// The embedded variants of the `clip` area (built).
 pub(crate) const fn clip() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/clip.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
 /// The embedded variants of the `convmma` area (source-only: embeds nothing).

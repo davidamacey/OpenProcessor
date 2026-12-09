@@ -284,14 +284,26 @@ retried without new evidence.
   (`reference::convmma`), launchers, tolerance rows and ABI tests; `yolors::plan::tune` (key = one image's layer shape, never a
   batch), `weights::fp16` (dense weights FP16 at load, refuses an overflow), `plan::arena(.., Precision)`, CLI `info --precision`
   and `tune`; `gpu_nn::net::cuda::CapturedSession` (one graph per batch size, captured once at load) under `DeviceSession`;
-  `docker/bench/yolocu/Dockerfile` (yolo.cu at its pinned commit, the measured CUDA C arm). **Not built, owed to a follow-up lane:**
-  the FP16 *lowering* of the device runner (`net::cuda::lower` and `run` are FP32: FP16 pools and views, a `ConvMma` op, FP16
-  variants of the first-layer, depthwise, pool, upsample and decode kernels, the FP16 weight upload). Until then `DeviceSession`
-  runs FP32 and nothing launches `convmma`. **Pending wave run:** build of `convmma` in the builder image (flips the area to
-  `built`); `tests/gpu` legs of the area (device against emulation and oracle, the tolerance rows' device figures, `compute-sanitizer`);
-  graph capture and replay on a card (replay equals the eager pass, BI-1 through graphs); the measured tune (tile per layer shape,
-  persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm timed against TensorRT and `convmma` at 1, 8 and 64
-  (Y-spike decision rule); WG timing.
+  `docker/bench/yolocu/Dockerfile` (yolo.cu at its pinned commit, the measured CUDA C arm).
+  **Slice 1 (6e98dbceea):** FP16 first-layer, depthwise, max-pool and upsample kernels, FP16/FP32 cast kernels with a device overflow
+  flag (a non-finite stored value sets `flag[0]`), host emulations, tolerance rows. **Slice 2 (ba393ba3e0):** the FP16 host runner
+  (`run_fp16`, `HostSession::run_at` returning `Outcome {answers, precision, fell_back}`): every FP16 step rounds and flags, an
+  overflow is the typed `HostError::Fp16Overflow` and the batch reruns in FP32; the heads (decode, DFL, softmax, NMS, masks) are an
+  FP32 island behind cast kernels (ranking and ties are where FP16 loses; the cost is small); a conv with `c_in % 8 != 0` is refused
+  (no tensor-core form); attention takes arm B at key_dim 32 and head_dim 64, arm A where tokens and key_dim are multiples of 8,
+  else the FP32 kernel with casts. Measured on the `tiny_detect_w8` fixture: FP16 vs FP32 score within 1e-3, box within 3.5e-2.
+  **Not built, owed (slice 3, the device lowering):** `net::cuda::lower` and `run` are FP32 (span byte math assumes 4 bytes per
+  element). Needed: a per-buffer element size in the places and span checks; u16 pools and views; a `ConvMma` op with the tile
+  injected by `yolors` (`gpu_nn` cannot depend on it); ops for the FP16 first/depthwise/pool/upsample/attention steps; f32 island
+  scratch in the arena for the casts; FP16 weight upload from `weights::fp16` (refusals by tensor name); the overflow flag read after
+  a replay and the FP32 rerun through `CapturedSession`; `Precision::Fp16` in `DeviceSession`; red-first tests (device lowering equals
+  the host FP16 emulation per step, spans fit the arena, upload refusals, an overflowing activation yields the typed result).
+  Until then `DeviceSession` runs FP32 and nothing launches `convmma`. **Follow-up:** coalesced FP16 epilogue stores (the speakrs
+  author measured 5.3%). **Pending wave run:** build of `convmma` (area and layers) in the builder image on both cuda-oxide pins
+  (918bbde and v0.5.0), which flips the area to `built`; `tests/gpu` legs of the area (device against emulation and oracle, the
+  tolerance rows' device figures, `compute-sanitizer`); graph capture and replay on a card (replay equals the eager pass, BI-1 through
+  graphs); the measured tune (tile per layer shape, persisted table); rungs 2 to 4 and the COCO mAP bar on YOLO26 s; the yolo.cu arm
+  timed against TensorRT and `convmma` at 1, 8 and 64 (Y-spike decision rule); WG timing.
 
 ### P2.4 Y3: in the engine
 - **Goal:** `InProcess` serves the YOLO models; input slots leased to `prep.cu`; event hand-off to round 2;
@@ -397,6 +409,19 @@ retried without new evidence.
   size at 640 x 640 (the answer holds 300 masks of input size, 123 MB an image: the engine wiring decides how many
   rows leave the card).
 
+- **Result (lane v8-k10-nms, CPU tiers):** K10, the axis-aligned NMS, and with it the YOLO11 detect, segment and pose heads. Device
+  source in the `yolo` area (no libdevice call, so no area of its own, unlike the rotated NMS): `yolo_boxes_f32`, `yolo_nms_f32` (one
+  block per image, greedy: the best live candidate is kept and the ones it overlaps above 0.7 are dropped, `k` rounds, lower anchor on
+  equal scores, boxes as `multiplier * (box / size)` with the class shift of class-wise NMS) and `yolo_rows_nms_f32`; `gpu_nn` has the
+  launchers, the steps `BoxDecode` and `Nms`, both runners, `reference::nms` and `shape::Scaling`; `yolors` has `heads/detect_dfl.rs`
+  and the NMS tail of `segment` and `pose` (the spec now records the recipe of every one-to-many head). Findings: `NMSModel` is
+  `torchvision.ops.nms`, which is greedy (the rotated head's `fast_nms` is not); the detect path has no `max_det * 5` top-k
+  (`tests/export/test_yolo_converter.py` `test_nms_export_has_no_top_k_before_nms`, Ultralytics 8.4.220 `engine/exporter.py`); two boxes
+  without area overlap as NaN and suppress nothing; `tiny_detect11` is the new YOLO11 detector fixture (`make_task_fixtures.py --only`).
+  The plate detector is YOLO26 n (one-to-one head) and lowers through the decode alone, pinned by `tests/detect_nms.rs`. Owed (pending
+  wave run): the kernel build in the builder image, the device legs (`tests/gpu/`, `tests/device_gpu.rs`) and the provisional
+  `exact` rows of `tolerances.toml`, which the device leg confirms.
+
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
 - **Files:** `engine/crates/faces_rs/**`, `export/weights/{scrfd,arcface}.py`, engine wiring.
@@ -446,9 +471,15 @@ retried without new evidence.
   pooling; source only), the channel multiplier of `conv_dw_f32`, ReLU in the conv epilogue, `causal` on `attn_sdpa_*`, the
   steps `ChannelScale`, `Gather`, `PoolEot` (the pixel mean is the `GlobalPool` of P4.1a), `Program::input` (planar `uint8` or
   token ids with a vocabulary), `run_tokens`, `Runner::with_clip` and `Bound::upload_ids`. `models/clip.rs` is a
-  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the tensor
-  `ModelInfer` front and its contract, the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
+  `ModelBuilder` (scratch from the plan) that refuses to build until the registry wiring (P2.4). Owed: the builder-image build of `clip`, `conv`, `attn`, the device legs (`gpu_nn`
   `tests/gpu/clip.rs` and `net_cuda.rs`, `vit_rs` `tests/clip_device_gpu.rs`), and the wave-3 gate.
+  **Result (lane v8-p44c-front, CPU tiers):** the tensor `ModelInfer` is in the front (`front/tensor.rs`): KServe v2 binary
+  tensors (`raw_input_contents`, little-endian, row-major) for the two text towers, checked against `tensor_models` of
+  `contracts/json/frame_engine_v1.json` (count, names, datatype, shape, batch 1 to `max_batch_size`, byte size; unknown model
+  `NOT_FOUND`, a wrong request `INVALID_ARGUMENT` with the contract's text), `ModelReady` and `ModelMetadata` for them,
+  `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
+  region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
+  the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
 
 ## Phase 5: residency and the switch
 

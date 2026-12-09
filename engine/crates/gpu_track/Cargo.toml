@@ -1,0 +1,21 @@
+[package]
+name = "gpu_track"
+description = "Multi-object tracker core: bbox Kalman filter, greedy cascaded association, target lifecycle with shadow tracking, and the NvSORT-equivalent tracker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Fixed-size matrices for the Kalman filter (https://docs.rs/nalgebra/0.35.0); the pin the engine already uses.
+nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

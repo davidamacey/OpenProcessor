@@ -218,6 +218,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
     'gpu_trt': frozenset({'gpu_runtime'}),
     'gpu_video': frozenset(),
+    # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's
+    # kernels (plan section 6.7, `dcf/`) are the reason for the row.
     'gpu_track': frozenset({'gpu_runtime', 'gpu_nn'}),
     'op_segment': frozenset(),
     'op_segmenter': frozenset({'op_segment', 'op_config'}),

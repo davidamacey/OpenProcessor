@@ -23,6 +23,7 @@ use gpu_frame::{
 };
 use tokio::sync::Notify;
 
+use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::colour_names;
 use crate::branches::crops::{self, CropJpeg};
@@ -30,7 +31,7 @@ use crate::branches::derivatives::{self, InterleaveKernel, RenderTools, Rendered
 use crate::branches::faces::warp::FaceWarpKernel;
 use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
-use crate::fault::{GpuFault, note_memory_failure};
+use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
@@ -38,6 +39,7 @@ use crate::photo::device::{
     Write,
 };
 use crate::photo::source::Origin;
+use crate::pipeline::{PipelineError, TensorCall, call_failure};
 use crate::scale::Scale;
 
 /// A decoded, oriented frame: interleaved RGB on the card, and the budget it holds.
@@ -710,6 +712,95 @@ fn crop_on_thread(
         copy_seconds: copied,
         encode_seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// What a failure on the card means to a tensor call.
+fn tensor_fault(fault: GpuFault) -> PipelineError {
+    match fault {
+        GpuFault::OutOfMemory(why) => PipelineError::Overload(Overload {
+            cause: "budget".into(),
+            detail: why,
+        }),
+        GpuFault::ContextLost(why) => PipelineError::ContextLost(why),
+        GpuFault::Failed(why) => PipelineError::Engine(why),
+    }
+}
+
+impl Gpu {
+    /// One call of a tensor model (a text tower): each input is written into a slice of the
+    /// region by a finish thread (the network runtime never touches the card), then the model
+    /// server is called as for a photo's model input, so the same call serves whatever fills
+    /// [`ModelCalls`] (the in-process runtime reads the slice in place).
+    ///
+    /// # Errors
+    ///
+    /// The region has no room within the call's deadline (overload), the copy fails on the card,
+    /// or the model call fails.
+    pub async fn infer_host(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
+        let TensorCall {
+            model,
+            inputs,
+            outputs,
+            deadline,
+        } = call;
+        let region = self.server.region();
+        let mut slices = Vec::with_capacity(inputs.len());
+        for input in &inputs {
+            let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let slice = region
+                .slice(input.data.len(), wait)
+                .await
+                .map_err(|e| match e {
+                    SliceError::Overload { .. } => PipelineError::Overload(Overload {
+                        cause: "slab".into(),
+                        detail: format!("{model}: {e}"),
+                    }),
+                    SliceError::TooLarge { .. } => PipelineError::Engine(format!("{model}: {e}")),
+                })?;
+            slices.push(slice);
+        }
+        let host: Vec<bytes::Bytes> = inputs.iter().map(|i| i.data.clone()).collect();
+        let handle = self
+            .finish
+            .submit(&CancelToken::new(), move |t: &mut FinishThread| {
+                for (slice, bytes) in slices.iter().zip(&host) {
+                    t.stream.copy_from_host(slice, 0, bytes)?;
+                }
+                t.stream.synchronize()?;
+                Ok::<_, GpuFault>(slices)
+            })
+            .map_err(|e| job_failed(&model, &e))?;
+        let slices = handle
+            .wait()
+            .await
+            .map_err(|e| job_failed(&model, &e))?
+            .map_err(tensor_fault)?;
+        let tensors: Vec<InputTensor<'_>> = inputs
+            .iter()
+            .zip(&slices)
+            .map(|(input, slice)| InputTensor {
+                name: &input.name,
+                datatype: &input.datatype,
+                shape: &input.shape,
+                slice,
+                body: Some(&input.data),
+            })
+            .collect();
+        let wanted: Vec<&str> = outputs.iter().map(String::as_str).collect();
+        // the slices stay alive until the call is over (they are dropped after this await)
+        self.server
+            .infer(InferCall {
+                model: &model,
+                inputs: &tensors,
+                outputs: &wanted,
+                deadline,
+            })
+            .await
+            .map_err(|e| {
+                self.call_failed(&e);
+                call_failure(&model, e)
+            })
+    }
 }
 
 impl Device for Gpu {

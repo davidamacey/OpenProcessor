@@ -8,7 +8,7 @@
 //! output element; an empty batch launches nothing.
 
 use cudakit::cudarc::driver::{
-    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+    CudaFunction, CudaStream, CudaView, CudaViewMut, DeviceRepr, LaunchConfig, PushKernelArg,
 };
 use cudakit::{Error, check_len};
 
@@ -107,6 +107,95 @@ pub(super) fn check_holds(context: &'static str, need: usize, have: usize) -> Re
     Ok(())
 }
 
+/// Checks a first-layer launch (`conv_first_u8_f32`, `convmma_first_u8_f16`): 3 planes, and the
+/// source, weights, bias and destination lengths (in that order) against the shape; the output size.
+pub(super) fn check_first_u8(
+    context: &'static str,
+    (shape, wc): (&ConvShape, usize),
+    [src, weight, bias, dst]: [usize; 4],
+    dst_layout: Layout,
+) -> Result<(usize, usize), Error> {
+    let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
+    if shape.c_in != 3 || wc < 3 {
+        return Err(unsupported(
+            context,
+            "the first layer reads 3 planes with wc >= 3",
+        ));
+    }
+    check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
+    check_holds(context, shape.c_out * shape.k * shape.k * wc, weight)?;
+    check_holds(context, shape.c_out, bias)?;
+    check_holds(
+        context,
+        view_len(dst_layout, shape.batch, oh * ow, shape.c_out),
+        dst,
+    )?;
+    Ok((oh, ow))
+}
+
+/// Launches a first-layer kernel (`conv_first_u8_f32` or `convmma_first_u8_f16`): the checks of
+/// [`check_first_u8`], then the four slices and fourteen scalars both kernels share, over weights of
+/// element type `W` and an output of element type `D`.
+pub(super) fn launch_first_u8<W: DeviceRepr, D: DeviceRepr>(
+    (function, context): (&CudaFunction, &'static str),
+    stream: &CudaStream,
+    shape: &ConvShape,
+    src: &CudaView<'_, u8>,
+    weights: (&CudaView<'_, W>, usize, &CudaView<'_, f32>),
+    (act, centred): (Activation, bool),
+    (dst, dst_layout): (&mut CudaViewMut<'_, D>, Layout),
+) -> Result<(), Error> {
+    let (weight, wc, bias) = weights;
+    let (oh, ow) = check_first_u8(
+        context,
+        (shape, wc),
+        [src.len(), weight.len(), bias.len(), dst.len()],
+        dst_layout,
+    )?;
+    let scalars = [
+        shape.batch,
+        shape.h,
+        shape.w,
+        wc,
+        oh,
+        ow,
+        shape.c_out,
+        shape.k,
+        shape.stride,
+        shape.pad,
+        dst_layout.pix,
+        dst_layout.img,
+        act.code() as usize,
+        usize::from(centred),
+    ];
+    let words = scalars_of(context, &scalars)?;
+    let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
+    let lens = [
+        src.len() as u64,
+        weight.len() as u64,
+        bias.len() as u64,
+        dst.len() as u64,
+    ];
+    let mut launch = stream.launch_builder(function);
+    launch
+        .arg(src)
+        .arg(&lens[0])
+        .arg(weight)
+        .arg(&lens[1])
+        .arg(bias)
+        .arg(&lens[2])
+        .arg(&mut *dst)
+        .arg(&lens[3]);
+    for word in &words {
+        launch.arg(word);
+    }
+    // SAFETY: the kernel is a first-layer entry of `ABI`: four slices (pointer, `u64` length) then
+    // fourteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w` bytes and the
+    // other views were checked against the shape; one thread per output element.
+    unsafe { launch.launch(grid) }?;
+    Ok(())
+}
+
 /// The `conv` kernels, loaded for one device.
 #[derive(Debug)]
 pub struct Conv {
@@ -189,66 +278,15 @@ impl Conv {
         (act, centred): (Activation, bool),
         dst: (&mut CudaViewMut<'_, f32>, Layout),
     ) -> Result<(), Error> {
-        let context = "conv_first_u8";
-        let (weight, wc, bias) = weights;
-        let (dst, dst_layout) = dst;
-        let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
-        if shape.c_in != 3 || wc < 3 {
-            return Err(unsupported(
-                context,
-                "the first layer reads 3 planes with wc >= 3",
-            ));
-        }
-        check_len(context, shape.batch * 3 * shape.h * shape.w, src.len())?;
-        check_holds(context, shape.c_out * shape.k * shape.k * wc, weight.len())?;
-        check_holds(context, shape.c_out, bias.len())?;
-        check_holds(
-            context,
-            view_len(dst_layout, shape.batch, oh * ow, shape.c_out),
-            dst.len(),
-        )?;
-        let scalars = [
-            shape.batch,
-            shape.h,
-            shape.w,
-            wc,
-            oh,
-            ow,
-            shape.c_out,
-            shape.k,
-            shape.stride,
-            shape.pad,
-            dst_layout.pix,
-            dst_layout.img,
-            act.code() as usize,
-            usize::from(centred),
-        ];
-        let words = scalars_of(context, &scalars)?;
-        let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
-        let lens = [
-            src.len() as u64,
-            weight.len() as u64,
-            bias.len() as u64,
-            dst.len() as u64,
-        ];
-        let mut launch = stream.launch_builder(&self.first);
-        launch
-            .arg(src)
-            .arg(&lens[0])
-            .arg(weight)
-            .arg(&lens[1])
-            .arg(bias)
-            .arg(&lens[2])
-            .arg(&mut *dst)
-            .arg(&lens[3]);
-        for word in &words {
-            launch.arg(word);
-        }
-        // SAFETY: the kernel is `conv_first_u8_f32` of `ABI`: four slices (pointer, `u64` length)
-        // then fourteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w`
-        // bytes and the other views were checked against the shape; one thread per output element.
-        unsafe { launch.launch(grid) }?;
-        Ok(())
+        launch_first_u8(
+            (&self.first, "conv_first_u8"),
+            stream,
+            shape,
+            src,
+            weights,
+            (act, centred),
+            dst,
+        )
     }
 
     /// A depthwise convolution, weights `[k * k][wc]` over the output channels: output channel `o`

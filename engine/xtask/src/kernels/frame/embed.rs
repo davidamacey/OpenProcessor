@@ -4,7 +4,8 @@
 //! The file is generated from the manifest state, so the build commit changes no hand-written
 //! code, and `check` fails when the file and the state disagree. A source-only crate has empty
 //! tables, so loading fails with the typed "no image for this architecture" error instead of a
-//! missing file.
+//! missing file. The text is what rustfmt writes for it (the fixture of `embeds` is checked by the
+//! `cargo fmt` hook), so an entry must stay short enough for one line.
 
 use std::fmt::Write as _;
 
@@ -37,7 +38,7 @@ pub(crate) fn render(built: bool) -> String {
             for arch in ARCHES {
                 let _ = writeln!(
                     out,
-                    "    ({arch}, &include_bytes!(\"../{}\")[..]),",
+                    "    ({arch}, include_bytes!(\"../{}\")),",
                     cubin_path(program, arch)
                 );
             }
@@ -71,7 +72,7 @@ mod tests {
             PROGRAMS.len() * ARCHES.len()
         );
         assert!(
-            text.contains("(86, &include_bytes!(\"../cubins/sm_86/ocr_warp.cubin\")[..]),"),
+            text.contains("(86, include_bytes!(\"../cubins/sm_86/ocr_warp.cubin\")),"),
             "{text}"
         );
     }

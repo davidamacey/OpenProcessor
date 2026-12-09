@@ -4,7 +4,10 @@ Two files under ``contracts/json/``, read by the native engine and by its contra
 
 * ``frame_engine_v1.json``: the tensors, datatypes and shapes, the statuses and their order, the
   plan faults, the outputs of each branch, the decode routes, the request validation rules and the
-  ping policy of protocol version 1. Every list that exists as a constant in the Python wire module
+  ping policy of protocol version 1. It also carries the front's tensor models (``tensor_models``,
+  ``tensor_request_rules``, ``tensor_check_order``): the models whose ``ModelInfer`` is one plain
+  tensor call with no plan, the two text towers, tabled from their Triton ``config.pbtxt`` files
+  (pinned by ``tests/test_frame_engine_contract.py``) and answered in the KServe v2 binary layout. Every list that exists as a constant in the Python wire module
   or the API's channel options is read from there; what exists only in the engine's front (which
   the layering rule keeps this script from importing: the shapes, the order of its checks, the
   request validation messages, the server's ping interval) is written out here, each pinned to
@@ -43,6 +46,10 @@ SOURCES = [
     'src/domain/derived_keys.py',
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
+    'src/clients/pe_text_backends.py',
+    'models/pe_text_encoder/config.pbtxt',
+    'models/mobileclip2_s2_text_encoder/config.pbtxt',
+    'engine/crates/frame_engine/src/front/tensor.rs',
     'engine/crates/frame_engine/src/front/mod.rs',
     'scripts/codegen/frame_engine_plan_cases.py',
     'scripts/codegen/frame_engine_source_cases.py',
@@ -105,6 +112,70 @@ CHECK_ORDER: list[dict[str, str]] = [
     {'check': 'not_ready', 'status': 'UNAVAILABLE'},
     {'check': 'in_flight_cap', 'status': 'RESOURCE_EXHAUSTED'},
 ]
+
+#: The refusals of a tensor ``ModelInfer`` (``engine/crates/frame_engine/src/front/tensor.rs``): each
+#: answers ``INVALID_ARGUMENT`` with the message as its detail; ``{model}``, ``{name}``, ``{got}``,
+#: ``{want}``, ``{max}`` and ``{expected}`` are filled in by the front. The wording follows Triton's,
+#: the status is the contract.
+TENSOR_REQUEST_RULES: list[dict[str, str]] = [
+    {'id': 'tensor_input_count',
+     'message': "expected {expected} inputs but got {got} inputs for model '{model}'"},
+    {'id': 'tensor_unknown_input',
+     'message': "unexpected inference input '{name}' for model '{model}'"},
+    {'id': 'tensor_missing_input',
+     'message': "missing inference input '{name}' for model '{model}'"},
+    {'id': 'tensor_unknown_output',
+     'message': "unexpected inference output '{name}' for model '{model}'"},
+    {'id': 'tensor_datatype',
+     'message': "inference input data-type is '{got}', model expects '{want}' for '{name}'"},
+    {'id': 'tensor_shape',
+     'message': "unexpected shape for input '{name}' for model '{model}'. "
+                'Expected {want}, got {got}'},
+    {'id': 'tensor_batch_size',
+     'message': "inference request batch-size must be from 1 to {max} for '{model}'"},
+    {'id': 'tensor_batch_mismatch',
+     'message': "input '{name}' batch size does not match the other inputs for '{model}'"},
+    {'id': 'tensor_byte_size',
+     'message': "input byte size mismatch for input '{name}' for model '{model}'. "
+                'Expected {want}, got {got}'},
+]  # fmt: skip
+
+#: The checks of a tensor ``ModelInfer``, in the order the front runs them (no in-flight cap: a
+#: text query is not a photo; the model's own bounded queue answers ``RESOURCE_EXHAUSTED``).
+TENSOR_CHECK_ORDER: list[dict[str, str]] = [
+    {'check': 'unknown_model', 'status': 'NOT_FOUND'},
+    {'check': 'request', 'status': 'INVALID_ARGUMENT'},
+    {'check': 'not_ready', 'status': 'UNAVAILABLE'},
+]
+
+
+def tensor_models() -> list[dict[str, Any]]:
+    """The models whose ``ModelInfer`` is one plain tensor call, answered beside ``frame_engine``
+    (card P4.4): the PE text tower and the MobileCLIP text tower. ``shape`` leaves out the batch
+    dimension, as a Triton ``config.pbtxt`` does (``-1`` is a free dimension); a request's first
+    dimension is the batch, from 1 to ``max_batch_size``. Pinned to each model's ``config.pbtxt``
+    by ``tests/test_frame_engine_contract.py``."""
+    from src.clients import pe_text_backends as pe
+    from src.config.settings import TritonModelConfig
+
+    def tensor(name: str, datatype: str, *shape: int) -> dict[str, Any]:
+        return {'name': name, 'datatype': datatype, 'shape': list(shape)}
+
+    return [
+        {
+            'name': pe.PE_TEXT_TRITON_MODEL,
+            'max_batch_size': 32,
+            'inputs': [tensor(pe.PE_TEXT_INPUT, 'INT64', -1)],
+            'outputs': [tensor(pe.PE_TEXT_OUTPUT, 'FP32', 1024)],
+        },
+        {
+            'name': TritonModelConfig.CLIP_TEXT_MODEL,
+            'max_batch_size': 64,
+            'inputs': [tensor('text_tokens', 'INT64', 77)],
+            'outputs': [tensor('text_embeddings', 'FP32', 512)],
+        },
+    ]
+
 
 #: The request faults of ``parse_request`` (``engine/crates/frame_engine/src/wire/request.rs``). Every one answers
 #: ``INVALID_ARGUMENT`` with the message below as its detail (``{name}`` is the input's name); the
@@ -262,6 +333,9 @@ def render_protocol() -> dict[str, Any]:
         },
         'check_order': CHECK_ORDER,
         'request_rules': REQUEST_RULES,
+        'tensor_models': tensor_models(),
+        'tensor_request_rules': TENSOR_REQUEST_RULES,
+        'tensor_check_order': TENSOR_CHECK_ORDER,
         'boxes_zero_rows_allowed': True,
         'read_by_key': READ_BY_KEY,
         'failure_statuses': FAILURE_STATUSES,

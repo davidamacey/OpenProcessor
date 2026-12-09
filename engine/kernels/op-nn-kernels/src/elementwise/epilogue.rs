@@ -5,13 +5,13 @@
 //! correctly rounded sum (a double rounding through FP32 is innocuous for the sum of two FP16
 //! values, and FP64 for two FP32), so both kernels are bit-exact against the f64 reference.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::Act;
 
 /// `x[i] += bias[(i / plane) % channels]`; `plane` is `H * W` for NCHW and 1 for a channels-last
 /// layout or a matrix whose columns are the channels.
-#[inline(always)]
+#[device]
 fn bias<A: Act>(x: &mut DisjointSlice<A>, bias: &[A], plane: u32, channels: u32) {
     let i = thread::index_1d().get();
     if let Some(slot) = x.get_mut(thread::index_1d()) {
@@ -21,7 +21,7 @@ fn bias<A: Act>(x: &mut DisjointSlice<A>, bias: &[A], plane: u32, channels: u32)
 }
 
 /// `x[i] += residual[i]`.
-#[inline(always)]
+#[device]
 fn residual<A: Act>(x: &mut DisjointSlice<A>, residual: &[A]) {
     let i = thread::index_1d().get();
     if let Some(slot) = x.get_mut(thread::index_1d()) {

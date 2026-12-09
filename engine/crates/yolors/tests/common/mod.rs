@@ -32,6 +32,24 @@ pub fn tiny() -> (Manifest, Spec) {
     (manifest, spec)
 }
 
+/// The tiny YOLO26 model with every channel count a multiple of 8 (width 0.25, depth 0.33, at most 256 channels: the
+/// tensor-core convolution needs it), written by `make_fixtures.py` with `SCALE = [0.33, 0.25, 256]`;
+/// only its manifest and weights are committed (no goldens: the FP16 tests compare against the
+/// crate's own FP32 path).
+pub fn tiny_w8_dir() -> PathBuf {
+    fixtures().join("tiny_detect_w8")
+}
+
+/// Its manifest and architecture.
+pub fn tiny_w8() -> (Manifest, Spec) {
+    let manifest = Manifest::read(&tiny_w8_dir()).expect("the fixture's model.json");
+    let template = Template::builtin("yolo26", Task::Detect)
+        .expect("the yolo26 template")
+        .with_scale("t", [0.33, 0.25, 256.0]);
+    let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+    (manifest, spec)
+}
+
 /// The goldens `PyTorch` wrote for the tiny model.
 pub fn golden() -> Weights {
     Weights::read(&tiny_dir().join("golden.safetensors")).expect("golden.safetensors")
@@ -109,4 +127,38 @@ pub fn task_model(name: &str) -> (Manifest, Spec) {
 /// The goldens `PyTorch` wrote for a tiny oriented-box or classification model.
 pub fn task_golden(name: &str) -> Weights {
     Weights::read(&task_dir(name).join("golden.safetensors")).expect("golden.safetensors")
+}
+
+/// Rows `[x1, y1, x2, y2, score, class, extras..]` (or an oriented row) as the same set, each matched by class
+/// and by values within `2e-3 + 2e-4 * |value|`. Two scores that `PyTorch`'s f32 and this crate's f64 sums
+/// leave a rounding apart may swap places, which is why the order is not compared.
+pub fn same_rows(what: &str, got: &[Vec<f32>], want: &[Vec<f32>]) -> Result<(), String> {
+    if got.len() != want.len() {
+        return Err(format!("{what}: {} rows against {}", got.len(), want.len()));
+    }
+    let mut free = vec![true; got.len()];
+    for w in want {
+        let at = got.iter().enumerate().position(|(i, g)| {
+            free[i]
+                && (g[5] - w[5]).abs() < 0.5
+                && g.iter()
+                    .zip(w)
+                    .all(|(a, b)| (a - b).abs() <= 2e-3 + 2e-4 * b.abs())
+        });
+        match at {
+            Some(i) => free[i] = false,
+            None => return Err(format!("{what}: no row matches {w:?}")),
+        }
+    }
+    Ok(())
+}
+
+/// The rows of one image of a served `[n, k, width]` tensor that hold a detection (a score above zero).
+pub fn served_rows(rows: &Tensor, image: usize) -> Vec<Vec<f32>> {
+    let (k, width) = (rows.shape[1], rows.shape[2]);
+    rows.data[image * k * width..(image + 1) * k * width]
+        .chunks(width)
+        .filter(|r| r[4] > 0.0)
+        .map(<[f32]>::to_vec)
+        .collect()
 }
