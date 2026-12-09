@@ -16,11 +16,8 @@ use gpu_runtime::{
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
 
-use super::clip::ClipBuilder;
-use super::identity_text::{IdentityTextBuilder, IdentityTextError};
 use super::in_process::{Queueing, job_refusal};
 use super::job::{InferJob, InputSpan, Outputs, Ready, ShapeKey, rows};
-use super::pe::{PeBuilder, PeError};
 use super::stub::{StubBuilder, StubOutput, StubSpec, answer};
 use super::{DeviceEvent, InProcess, Metered, ModelEvents, Residents, Routed};
 use crate::metrics::Metrics;
@@ -63,15 +60,20 @@ struct Card {
 }
 
 fn card() -> Card {
-    let dev = Arc::new(FakeDevice::new(8 * MIB, 8 * MIB));
+    card_of(8 * MIB)
+}
+
+/// A fake card with `bytes` of memory and a ledger over all of it.
+fn card_of(bytes: u64) -> Card {
+    let dev = Arc::new(FakeDevice::new(bytes, bytes));
     let metrics = Metrics::new();
     let budget = VramBudget {
-        budget_bytes: 8 * MIB,
+        budget_bytes: bytes,
         headroom_bytes: 0,
         reserved_external_bytes: 0,
     };
     let gov = Arc::new(
-        EvictingGovernor::new(budget, Arc::new(FakeProbe::new(8 * MIB, 8 * MIB)))
+        EvictingGovernor::new(budget, Arc::new(FakeProbe::new(bytes, bytes)))
             .expect("a budget")
             .with_events(Arc::new(ModelEvents(metrics.models.clone()))),
     );
@@ -241,6 +243,7 @@ async fn a_batch_of_rows_is_answered_by_rows() {
     let c = card();
     load_stub(&c, "det");
     let input = |rows: i64| InputSpan {
+        host: None,
         name: "images".into(),
         datatype: "UINT8".into(),
         shape: vec![rows, 3, 2, 2],
@@ -671,165 +674,4 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
-// ---------------------------------------------------------------------------------------------
-// The PE image encoder family (card P3.1): wiring only, so the tests are the memory plan it
-// reports and the refusal it gives.
-
-/// A PE manifest: the real model's attributes, or a small tower with the same structure when the
-/// fake card's 8 MiB must hold its scratch.
-fn pe_manifest(real: bool) -> vit_rs::manifest::Manifest {
-    let (width, layers, heads, patch, pretrain, pool_heads, buckets) = if real {
-        (1024, 24, 16, 14, 336, 8, [336, 224])
-    } else {
-        (64, 2, 1, 14, 28, 2, [28, 14])
-    };
-    vit_rs::manifest::Manifest::parse(
-        &serde_json::json!({
-            "name": "pe",
-            "architecture": "pe",
-            "scale": "core-l14-336",
-            "input_shape": [3, pretrain, pretrain],
-            "file": {"name": "model.safetensors", "sha256": "0".repeat(64)},
-            "tensors": {},
-            "verification": {"passed": true},
-            "spec": {
-                "family": "pe", "width": width, "layers": layers, "heads": heads, "mlp_ratio": 4.0,
-                "patch_size": patch, "pretrain_image_size": pretrain, "output_dim": width,
-                "pool_heads": pool_heads, "pool_mlp_ratio": 4.0, "ln_eps": 1e-5,
-                "rope_theta": 10000.0, "use_cls_token": true, "use_abs_posemb": true,
-                "use_rope2d": true, "pool_type": "attn", "ls_init_value": null,
-                "buckets": buckets,
-            },
-        })
-        .to_string(),
-    )
-    .expect("a PE manifest")
-}
-
-#[test]
-fn the_pe_builder_reports_the_scratch_of_the_plan_of_its_bucket() {
-    let manifest = pe_manifest(true);
-    let scratch = |size: usize, batch: u32| {
-        let builder = PeBuilder::new(&manifest, size).expect("a bucket");
-        ModelBuilder::<FakeDevice>::scratch_bytes(&builder, batch).expect("a plan")
-    };
-    assert!(scratch(336, 1) > 0);
-    assert!(
-        scratch(336, 8) > scratch(336, 1),
-        "a batch needs more than one image"
-    );
-    assert!(
-        scratch(336, 4) > scratch(224, 4),
-        "the 336 bucket has more tokens"
-    );
-}
-
-#[test]
-fn a_size_that_is_not_a_bucket_of_the_manifest_is_refused_at_construction() {
-    let error = PeBuilder::new(&pe_manifest(true), 280).expect_err("not a bucket");
-    assert!(matches!(
-        error,
-        PeError::Spec(vit_rs::SpecError::UnsupportedBucket { size: 280, .. })
-    ));
-}
-
-#[test]
-fn loading_a_pe_model_is_refused_until_the_device_session_is_wired() {
-    let c = card();
-    let builder = PeBuilder::new(&pe_manifest(false), 14).expect("a bucket");
-    let error = c
-        .registry
-        .load(&ModelId::new("pe_crop_encoder"), builder, batcher(8))
-        .expect_err("no wired device session");
-    let text = error.to_string();
-    assert!(
-        text.contains("device session is not wired") && text.contains("model server"),
-        "{text}"
-    );
-}
-
-#[test]
-fn loading_a_clip_tower_is_refused_until_the_device_session_is_wired() {
-    let c = card();
-    for (folder, model) in [
-        ("tiny_mci", "mobileclip2_s2_image_encoder"),
-        ("tiny_mc_text", "mobileclip2_s2_text_encoder"),
-        ("tiny_pe_text", "pe_text_encoder"),
-    ] {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../vit_rs/tests/fixtures")
-            .join(folder);
-        let manifest = vit_rs::manifest::Manifest::read(&dir).expect("the fixture's model.json");
-        let builder = ClipBuilder::new(&manifest).expect("a tower");
-        let error = c
-            .registry
-            .load(&ModelId::new(model), builder, batcher(8))
-            .expect_err("no wired device session");
-        let text = error.to_string();
-        assert!(
-            text.contains("device session is not wired") && text.contains("model server"),
-            "{folder}: {text}"
-        );
-    }
-}
-
-fn reader_manifest(architecture: &str) -> vit_rs::manifest::Manifest {
-    let alphabet: Vec<String> = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-        .chars()
-        .map(String::from)
-        .collect();
-    vit_rs::manifest::Manifest::parse(
-        &serde_json::json!({
-            "name": "identity_text_reader",
-            "architecture": architecture,
-            "scale": "cct-s-v2-global",
-            "input_shape": [3, 64, 128],
-            "class_names": alphabet,
-            "file": {"name": "model.safetensors", "sha256": "0".repeat(64)},
-            "tensors": {},
-            "verification": {"passed": true},
-            "spec": {
-                "family": "cct", "input_channels": 3, "input_height": 64, "input_width": 128,
-                "stem_channels": [48, 80, 96, 112], "patch": 2, "grid_height": 16,
-                "grid_width": 32, "tokens": 512, "width": 112, "heads": 2, "mlp_ratio": 1.0,
-                "layers": 5, "post_layers": 3, "reducer_heads": 4, "slots": 10, "classes": 37,
-                "pad_char": "_",
-            },
-        })
-        .to_string(),
-    )
-    .expect("a reader manifest")
-}
-
-#[test]
-fn the_identity_text_builder_reports_the_scratch_of_its_plan_and_a_batch_needs_more() {
-    let builder = IdentityTextBuilder::new(&reader_manifest("cct")).expect("a reader");
-    let scratch =
-        |batch: u32| ModelBuilder::<FakeDevice>::scratch_bytes(&builder, batch).expect("a plan");
-    assert!(scratch(1) > 0);
-    assert!(scratch(8) > scratch(1), "a batch needs more than one crop");
-}
-
-#[test]
-fn a_manifest_that_is_not_the_reader_is_refused_at_construction() {
-    let error = IdentityTextBuilder::new(&reader_manifest("pe")).expect_err("not a reader");
-    assert!(matches!(
-        error,
-        IdentityTextError::Spec(vit_rs::SpecError::UnknownArchitecture(_))
-    ));
-}
-
-#[test]
-fn loading_the_reader_is_refused_until_the_device_session_is_wired() {
-    let c = card();
-    let builder = IdentityTextBuilder::new(&reader_manifest("cct")).expect("a reader");
-    let error = c
-        .registry
-        .load(&ModelId::new("identity_text_reader"), builder, batcher(8))
-        .expect_err("no wired device session");
-    let text = error.to_string();
-    assert!(
-        text.contains("device session is not wired") && text.contains("model server"),
-        "{text}"
-    );
-}
+mod family;

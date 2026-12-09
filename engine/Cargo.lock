@@ -1513,6 +1513,7 @@ dependencies = [
  "turbojpeg",
  "turbojpeg-sys",
  "vit_rs",
+ "yolors",
 ]
 
 [[package]]

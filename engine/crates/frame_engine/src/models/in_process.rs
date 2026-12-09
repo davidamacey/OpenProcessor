@@ -113,7 +113,7 @@ where
         let inputs = call
             .inputs
             .iter()
-            .map(|t| InputSpan::of(t.name, t.datatype, t.shape, t.slice))
+            .map(|t| InputSpan::of(t.name, t.datatype, t.shape, t.slice).with_host(t.body.cloned()))
             .collect();
         self.call(
             call.model,

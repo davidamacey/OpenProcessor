@@ -1,30 +1,21 @@
-//! The SCRFD detector and the ArcFace recogniser as families of the in-process path (card P4.2):
-//! wiring only, behind the existing [`gpu_runtime::ModelBuilder`] trait.
+//! The SCRFD detector and the ArcFace recogniser as families of the in-process path (card P4.2,
+//! wired by P2.4): behind the existing [`gpu_runtime::ModelBuilder`] trait.
 //!
 //! [`FacesBuilder`] reads a converted model's manifest, names which network it is, checks its spec
 //! (`faces_rs::scrfd::ScrfdSpec`, `faces_rs::arcface::ArcfaceSpec`) and lowers it at the manifest's
-//! input size. It answers what the registry asks before it reads a weight, `scratch_bytes`, from the
-//! family's own memory plan of the lowered program ([`faces_rs::plan::arena`]), and refuses to build:
-//! [`faces_rs::exec::DeviceSession`] exists (its device legs are the wave's), but the registry's
-//! scratch slot, governor lease and weight store reach it only with the engine wiring (card P2.4), so
-//! until then no face model is served natively and the frame engine keeps calling the model server for
-//! `scrfd_10g_bnkps_uint8` and `arcface_w600k_r50_uint8`. The refusal is typed ([`FacesError`]) and
-//! names what is missing; there is no silent fallback to another path. The anchors, the box decode,
-//! the non-maximum suppression, the alignment and the embedding's normalisation stay where they are.
-
-use std::marker::PhantomData;
+//! input size, for the memory plan of the session's arena. The wired session is
+//! [`faces_rs::exec::DeviceSession`]; [`super::rows::ScrfdForward`] answers the nine head tensors
+//! and [`super::rows::EmbedForward`] the recogniser's `output`. The anchors, the box decode, the
+//! non-maximum suppression, the alignment and the embedding's normalisation stay where they are.
 
 use faces_rs::SpecError;
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use gpu_nn::net::Program;
-use gpu_runtime::{
-    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, PlanError, ScratchSlot,
-};
-use gpu_sched::Batch;
+use gpu_runtime::DeviceBackend;
 
-use super::job::{InferJob, Outputs, ShapeKey};
+use super::wired::{SessionPlan, WiredBuilder, Wiring, largest_arena};
 
 /// Why a face model is not served natively.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -33,14 +24,6 @@ pub enum FacesError {
     /// The manifest or its spec is not a network this build knows, or it cannot be lowered.
     #[error("face manifest: {0}")]
     Spec(#[from] SpecError),
-    /// `faces_rs::exec::DeviceSession` exists but the registry does not build it yet: it needs the
-    /// model's scratch slot, the governor lease and the weight store of the engine wiring (P2.4).
-    #[error(
-        "the face device session is not wired into the model registry yet (faces_rs has \
-         `exec::DeviceSession`); `scrfd_10g_bnkps_uint8` and `arcface_w600k_r50_uint8` stay on the \
-         model server"
-    )]
-    DeviceSessionNotWired,
 }
 
 /// Which network a manifest describes, with its checked spec.
@@ -52,21 +35,46 @@ pub enum Network {
     Recogniser(Box<ArcfaceSpec>),
 }
 
-/// Builds one face network.
-#[derive(Debug, Clone)]
-pub struct FacesBuilder {
+/// The memory plan of one face network's session, which network it is and its input size.
+pub struct FacesPlan {
     network: Network,
     program: Program,
+    size: (usize, usize),
 }
 
-impl FacesBuilder {
+impl FacesPlan {
+    /// The network and its spec.
+    #[must_use]
+    pub fn network(&self) -> &Network {
+        &self.network
+    }
+
+    /// The input height and width.
+    #[must_use]
+    pub fn input_hw(&self) -> (usize, usize) {
+        self.size
+    }
+}
+
+impl SessionPlan for FacesPlan {
+    fn arena_bytes(&self, max_batch: u32) -> Result<u64, String> {
+        largest_arena([&self.program], max_batch, |p, b| {
+            faces_rs::plan::arena(p, b).map(|a| a.total_bytes)
+        })
+    }
+}
+
+/// Builds one face network.
+pub type FacesBuilder<D> = WiredBuilder<D, FacesPlan>;
+
+impl<D: DeviceBackend> FacesBuilder<D> {
     /// A builder of the network `manifest` describes, lowered at the manifest's input size.
     ///
     /// # Errors
     ///
     /// [`FacesError::Spec`] when the manifest is neither the detector nor the recogniser, its spec is
     /// one this build does not take, or the network cannot be lowered at its input size.
-    pub fn new(manifest: &Manifest) -> Result<Self, FacesError> {
+    pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, FacesError> {
         let size = match manifest.input_shape.as_slice() {
             [3, h, w] => (*h, *w),
             other => {
@@ -89,54 +97,19 @@ impl FacesBuilder {
             }
             other => return Err(SpecError::UnknownArchitecture(other.to_owned()).into()),
         };
-        Ok(Self {
+        let plan = FacesPlan {
             network,
             program: lowered.program,
-        })
-    }
-
-    /// The network and its spec.
-    #[must_use]
-    pub fn network(&self) -> &Network {
-        &self.network
-    }
-}
-
-impl<D: DeviceBackend> ModelBuilder<D> for FacesBuilder {
-    type Model = FacesModel<D>;
-
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        faces_rs::plan::arena(&self.program, batch_size as usize).map(|arena| arena.total_bytes)
-    }
-
-    fn build(&self, _ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
-        Err(LoadError::Failed(
-            FacesError::DeviceSessionNotWired.to_string(),
-        ))
-    }
-}
-
-/// The model type of the builder; nothing constructs one until the session is wired.
-pub struct FacesModel<D: DeviceBackend> {
-    _device: PhantomData<D>,
-}
-
-impl<D: DeviceBackend> Model<D> for FacesModel<D> {
-    type Job = InferJob;
-    type Key = ShapeKey;
-
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<D>,
-        _batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
-        Err(Fault::Failed(FacesError::DeviceSessionNotWired.to_string()))
+            size,
+        };
+        Ok(Self::with_plan(plan, wiring))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::wired::test_support::{assert_arena_follows_plan, wiring};
 
     fn fixture(name: &str) -> Manifest {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -148,9 +121,9 @@ mod tests {
     #[test]
     fn each_network_is_named_and_lowered() {
         for (folder, is_detector) in [("tiny_scrfd", true), ("tiny_arcface", false)] {
-            let builder = FacesBuilder::new(&fixture(folder)).expect("a network");
+            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
             assert_eq!(
-                matches!(builder.network(), Network::Detector(_)),
+                matches!(builder.plan().network(), Network::Detector(_)),
                 is_detector,
                 "{folder}"
             );
@@ -158,30 +131,15 @@ mod tests {
     }
 
     #[test]
-    fn the_scratch_of_each_network_is_its_memory_plan_and_grows_with_the_batch() {
+    fn the_arena_of_each_network_is_its_largest_memory_plan_and_grows_with_the_batch() {
         for folder in ["tiny_scrfd", "tiny_arcface"] {
-            let builder = FacesBuilder::new(&fixture(folder)).expect("a network");
-            let scratch = |batch: u32| {
-                ModelBuilder::<gpu_runtime::fake::FakeDevice>::scratch_bytes(&builder, batch)
-                    .expect("a plan")
-            };
-            let plan = |batch: usize| {
-                faces_rs::plan::arena(&builder.program, batch)
+            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
+            assert_arena_follows_plan(folder, &builder, |batch| {
+                faces_rs::plan::arena(&builder.plan().program, batch)
                     .expect("a plan")
                     .total_bytes
-            };
-            assert_eq!(scratch(1), plan(1), "{folder}");
-            assert_eq!(scratch(4), plan(4), "{folder}");
-            assert!(scratch(4) > scratch(1), "{folder}");
+            });
         }
-    }
-
-    #[test]
-    fn the_refusal_to_build_names_the_models_that_stay_on_the_server() {
-        let builder = FacesBuilder::new(&fixture("tiny_scrfd")).expect("a network");
-        let message = FacesError::DeviceSessionNotWired.to_string();
-        assert!(message.contains("scrfd_10g_bnkps_uint8") && message.contains("model server"));
-        assert!(matches!(builder.network(), Network::Detector(_)));
     }
 
     #[test]
@@ -199,7 +157,7 @@ mod tests {
         let mut manifest = fixture("tiny_scrfd");
         manifest.input_shape = vec![1, 3, 64, 64];
         assert!(matches!(
-            FacesBuilder::new(&manifest),
+            FacesBuilder::new(&manifest, wiring(4)),
             Err(FacesError::Spec(SpecError::Manifest(_)))
         ));
     }

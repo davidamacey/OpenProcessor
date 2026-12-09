@@ -1,0 +1,226 @@
+//! The YOLO detectors (YOLO11, YOLO26, the plate detector) as a family of the in-process path
+//! (card P2.4): wiring only, behind the existing [`gpu_runtime::ModelBuilder`] trait.
+//!
+//! [`YoloBuilder`] reads a converted model's manifest, checks its architecture is a detector
+//! (`yolors::arch::Spec`) and lowers it at the manifest's input size, for the memory plan of the
+//! session's arena. The wired session is [`yolors::exec::DeviceSession`]: the card runs the
+//! network and its decode and NMS, and [`YoloForward`] gives the answer as the model server's
+//! `output0`, `[rows, 300, 6]` rows of `[x1, y1, x2, y2, score, class]` in input pixels, zero padded,
+//! which is what `branches::detect` reads.
+
+use gpu_nn::net::Program;
+use gpu_nn::net::cuda::DeviceSource;
+use gpu_runtime::{DeviceBackend, Fault};
+use yolors::arch::{Spec, Task, lower};
+use yolors::manifest::Manifest;
+use yolors::plan::{self, Precision};
+use yolors::{Answer, AnswerShape, SpecError};
+
+use super::job::{InferJob, Outputs};
+use super::wired::{
+    Forward, SessionPlan, WiredBuilder, Wiring, dim, first_inputs, fp32, largest_arena,
+};
+
+/// Rows the detector's `output0` carries per image (`dims: [300, 6]` of the tracked configs).
+pub const OUTPUT_ROWS: usize = 300;
+/// The name of the detector's output.
+pub const OUTPUT: &str = "output0";
+
+/// Why a detector is not served natively.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum YoloError {
+    /// The manifest or its spec is not a network this build knows, or it cannot be lowered.
+    #[error("yolo manifest: {0}")]
+    Spec(#[from] SpecError),
+    /// The network is not a box detector (the families of this model name serve boxes).
+    #[error("{0:?} is not a box detector")]
+    Task(Task),
+}
+
+/// The memory plan of one detector's session.
+pub struct YoloPlan {
+    program: Program,
+}
+
+impl SessionPlan for YoloPlan {
+    fn arena_bytes(&self, max_batch: u32) -> Result<u64, String> {
+        largest_arena([&self.program], max_batch, |p, b| {
+            plan::arena(p, b, Precision::Fp32).map(|a| a.total_bytes)
+        })
+    }
+}
+
+/// Builds one YOLO detector.
+pub type YoloBuilder<D> = WiredBuilder<D, YoloPlan>;
+
+impl<D: DeviceBackend> YoloBuilder<D> {
+    /// A builder of the detector `manifest` describes.
+    ///
+    /// # Errors
+    ///
+    /// [`YoloError::Spec`] when the manifest is not a YOLO network this build takes;
+    /// [`YoloError::Task`] when it is not a box detector.
+    pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, YoloError> {
+        let spec = Spec::from_manifest(manifest)?;
+        Self::with_spec(manifest, &spec, wiring)
+    }
+
+    /// A builder of the detector `spec` (already checked against the family's template) at the
+    /// manifest's input size.
+    ///
+    /// # Errors
+    ///
+    /// [`YoloError::Spec`] when the manifest has no input size or `spec` cannot be lowered;
+    /// [`YoloError::Task`] when it is not a box detector.
+    pub fn with_spec(
+        manifest: &Manifest,
+        spec: &Spec,
+        wiring: Wiring<D>,
+    ) -> Result<Self, YoloError> {
+        let hw = manifest.input_hw()?;
+        let task = AnswerShape::of(spec, hw).task;
+        if task != Task::Detect {
+            return Err(YoloError::Task(task));
+        }
+        let program = lower(spec, hw)?.program;
+        Ok(Self::with_plan(YoloPlan { program }, wiring))
+    }
+}
+
+/// A detector's session as the forward pass reads it: `batch` images from device ranges.
+pub trait DetectRun: Send + 'static {
+    /// Each image's answer.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure, as the runtime's [`Fault`].
+    fn detect(&mut self, batch: usize, parts: &[DeviceSource]) -> Result<Vec<Answer>, Fault>;
+}
+
+impl DetectRun for Box<dyn DetectRun> {
+    fn detect(&mut self, batch: usize, parts: &[DeviceSource]) -> Result<Vec<Answer>, Fault> {
+        (**self).detect(batch, parts)
+    }
+}
+
+/// The forward pass of a detector: calls batched into one run, answered as `output0`.
+pub struct YoloForward<R: DetectRun> {
+    run: R,
+}
+
+impl<R: DetectRun> YoloForward<R> {
+    /// The forward pass over `run`.
+    pub fn new(run: R) -> Self {
+        Self { run }
+    }
+}
+
+impl<R: DetectRun> Forward for YoloForward<R> {
+    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+        let (parts, rows) = first_inputs(jobs)?;
+        let batch: usize = rows.iter().sum();
+        let answers = self.run.detect(batch, &parts)?;
+        if answers.len() != batch {
+            return Err(Fault::Failed(format!(
+                "a detector answered {} images of {batch}",
+                answers.len()
+            )));
+        }
+        let mut at = 0;
+        rows.iter()
+            .map(|&n| {
+                let values = pack(&answers[at..at + n])?;
+                at += n;
+                Ok(vec![fp32(
+                    OUTPUT,
+                    vec![dim(n), dim(OUTPUT_ROWS), 6],
+                    &values,
+                )])
+            })
+            .collect()
+    }
+}
+
+/// The rows of `answers` as the server's `output0`: `[x1, y1, x2, y2, score, class]` per detection,
+/// best first, then zeros up to [`OUTPUT_ROWS`] per image.
+///
+/// # Errors
+///
+/// [`Fault::Failed`] for an answer that is not a detector's or has more rows than the output holds.
+pub fn pack(answers: &[Answer]) -> Result<Vec<f32>, Fault> {
+    let mut out = vec![0.0; answers.len() * OUTPUT_ROWS * 6];
+    for (image, answer) in answers.iter().enumerate() {
+        let detections = answer
+            .detections()
+            .ok_or_else(|| Fault::Failed("a detector gave another task's answer".into()))?;
+        if detections.rows.len() > OUTPUT_ROWS {
+            return Err(Fault::Failed(format!(
+                "{} detections for an output of {OUTPUT_ROWS} rows",
+                detections.rows.len()
+            )));
+        }
+        let base = image * OUTPUT_ROWS * 6;
+        for (k, d) in detections.rows.iter().enumerate() {
+            let row = &mut out[base + k * 6..base + (k + 1) * 6];
+            row[..4].copy_from_slice(&d.bbox);
+            row[4] = d.score;
+            row[5] = d.class as f32;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use yolors::{Detection, Detections};
+
+    use super::*;
+
+    fn answer(rows: &[([f32; 4], f32, u32)]) -> Answer {
+        Answer::Detections(Detections {
+            rows: rows
+                .iter()
+                .map(|&(bbox, score, class)| Detection { bbox, score, class })
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn detections_are_packed_as_the_servers_padded_rows() {
+        let packed = pack(&[
+            answer(&[
+                ([1.0, 2.0, 3.0, 4.0], 0.9, 7),
+                ([5.0, 6.0, 7.0, 8.0], 0.5, 2),
+            ]),
+            answer(&[]),
+        ])
+        .expect("packs");
+        assert_eq!(packed.len(), 2 * OUTPUT_ROWS * 6);
+        assert_eq!(
+            &packed[..12],
+            &[1.0, 2.0, 3.0, 4.0, 0.9, 7.0, 5.0, 6.0, 7.0, 8.0, 0.5, 2.0]
+        );
+        assert!(packed[12..].iter().all(|v| *v == 0.0), "zero padding");
+        // and the branch's own filter (a row without a score is padding) reads them back
+        let first = &packed[..OUTPUT_ROWS * 6];
+        let back = yolors::Detections::from_rows(
+            &first
+                .chunks(6)
+                .filter(|r| r[4] > 0.0)
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(back.rows.len(), 2);
+        assert_eq!(back.rows[1].class, 2);
+    }
+
+    #[test]
+    fn more_rows_than_the_output_holds_or_another_task_is_refused() {
+        let many = answer(&vec![([0.0; 4], 1.0, 0); OUTPUT_ROWS + 1]);
+        assert!(pack(&[many]).is_err());
+        let other = Answer::Classes(yolors::Classification::from_padded(&[0.5, 0.5], 2));
+        assert!(pack(&[other]).is_err());
+    }
+}

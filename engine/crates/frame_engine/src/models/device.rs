@@ -1,0 +1,300 @@
+//! The card's sessions for the families (card P2.4): [`CudaSessions`] opens the device session of
+//! each family crate on the engine's card, through the card's weight store (a tensor two models
+//! share is resident once) and the one kernel runtime.
+//!
+//! Nothing here runs without a card; the device legs (a session per family against its host
+//! reference) are the wave's (`tests/gpu`). A refused weight stays the governor's refusal
+//! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
+
+use std::sync::Arc;
+
+use gpu_nn::kernels::NnRuntime;
+use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
+use prometheus_client::metrics::counter::Counter;
+use yolors::plan::Precision;
+use yolors::plan::tune::TuneTable;
+use yolors::{Answer, exec::Outcome};
+
+use super::clip::TextRun;
+use super::families::{Folder, Sessions};
+use super::metrics::{ByModel, ModelMetrics};
+use super::rows::RowsRun;
+use super::wired::fault;
+use super::yolo::DetectRun;
+
+/// The device sessions of the engine's card.
+pub struct CudaSessions {
+    runtime: Arc<NnRuntime>,
+    precision: Precision,
+    tiles: TuneTable,
+    metrics: ModelMetrics,
+}
+
+impl CudaSessions {
+    /// Sessions on `runtime`'s card; the YOLO detectors run at `precision` (FP32 until the gate
+    /// proves FP16) and count their FP32 reruns in `metrics`.
+    pub fn new(runtime: Arc<NnRuntime>, precision: Precision, metrics: ModelMetrics) -> Self {
+        Self {
+            runtime,
+            precision,
+            tiles: TuneTable::new(),
+            metrics,
+        }
+    }
+}
+
+/// A failed session build as the load's. A weight the store refused keeps its kind, at the call
+/// sites, so the repository answers it as over budget with the governor's arithmetic.
+fn failed(error: impl std::fmt::Display) -> LoadError {
+    LoadError::Failed(error.to_string())
+}
+
+/// A YOLO device session at one precision, counting the batches that fell back to FP32.
+struct YoloDevice {
+    session: yolors::exec::DeviceSession,
+    precision: Precision,
+    fallbacks: Counter,
+}
+
+impl DetectRun for YoloDevice {
+    fn detect(
+        &mut self,
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Vec<Answer>, Fault> {
+        let Outcome {
+            answers, fell_back, ..
+        } = self
+            .session
+            .run_from_device_at(self.precision, batch, parts)
+            .map_err(|e| fault(&e))?;
+        if fell_back {
+            self.fallbacks.inc();
+        }
+        Ok(answers)
+    }
+}
+
+impl Sessions<CudaDevice> for CudaSessions {
+    fn yolo(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &yolors::manifest::Manifest,
+    ) -> Result<Box<dyn DetectRun>, LoadError> {
+        let spec = yolors::arch::Spec::from_manifest(manifest).map_err(failed)?;
+        let hw = manifest.input_hw().map_err(failed)?;
+        let session = yolors::exec::DeviceSession::with_precision(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            yolors::exec::ModelFiles {
+                folder: &at.dir,
+                manifest,
+                spec: &spec,
+            },
+            (hw, at.max_batch),
+            (self.precision, &self.tiles),
+        )
+        .map_err(|e| match e {
+            yolors::exec::DeviceError::Store(w) => LoadError::Weights(w),
+            other => failed(other),
+        })?;
+        let fallbacks = self
+            .metrics
+            .fp16_fallbacks
+            .get_or_create(&ByModel {
+                model: ctx.id.as_str().to_owned(),
+            })
+            .clone();
+        Ok(Box::new(YoloDevice {
+            session,
+            precision: self.precision,
+            fallbacks,
+        }))
+    }
+
+    fn pe(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &vit_rs::manifest::Manifest,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let spec = vit_rs::arch::PeSpec::from_manifest(manifest).map_err(failed)?;
+        let session = vit_rs::exec::DeviceSession::new(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            vit_rs::exec::ModelFiles {
+                folder: &at.dir,
+                manifest,
+                spec: &spec,
+            },
+            at.max_batch,
+        )
+        .map_err(vit_failed)?;
+        Ok(Box::new(session))
+    }
+
+    fn clip_image(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &vit_rs::manifest::Manifest,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let spec = vit_rs::mobileclip::MciSpec::from_manifest(manifest).map_err(failed)?;
+        let session = vit_rs::clip::DeviceSession::image(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            vit_rs::exec::ModelFiles {
+                folder: &at.dir,
+                manifest,
+                spec: &spec,
+            },
+            at.max_batch,
+        )
+        .map_err(vit_failed)?;
+        Ok(Box::new(session))
+    }
+
+    fn clip_text(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &vit_rs::manifest::Manifest,
+    ) -> Result<Box<dyn TextRun>, LoadError> {
+        let spec = vit_rs::text::TextSpec::from_manifest(manifest).map_err(failed)?;
+        let session = vit_rs::clip::DeviceSession::text(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            (
+                vit_rs::exec::ModelFiles {
+                    folder: &at.dir,
+                    manifest,
+                    spec: &spec,
+                },
+                spec.context_length,
+            ),
+            at.max_batch,
+        )
+        .map_err(vit_failed)?;
+        Ok(Box::new(session))
+    }
+
+    fn plate(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &vit_rs::manifest::Manifest,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let spec = vit_rs::cct::CctSpec::from_manifest(manifest).map_err(failed)?;
+        let session = vit_rs::cct::exec::DeviceSession::new(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            vit_rs::cct::exec::ModelFiles {
+                folder: &at.dir,
+                manifest,
+                spec: &spec,
+            },
+            at.max_batch,
+        )
+        .map_err(vit_failed)?;
+        Ok(Box::new(session))
+    }
+
+    fn faces(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let hw = match manifest.input_shape.as_slice() {
+            [3, h, w] => (*h, *w),
+            other => return Err(LoadError::Failed(format!("input_shape {other:?}"))),
+        };
+        let (lowered, plan) = if manifest.architecture == "scrfd" {
+            let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
+            (
+                faces_rs::scrfd::lower(&spec, hw).map_err(failed)?,
+                spec.tensors(),
+            )
+        } else {
+            let spec = faces_rs::arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
+            (
+                faces_rs::arcface::lower(&spec, hw).map_err(failed)?,
+                spec.tensors(),
+            )
+        };
+        let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
+        let session = faces_rs::exec::DeviceSession::new(
+            &self.runtime,
+            (ctx.weights, ctx.id),
+            (lowered, &ckpt),
+            at.max_batch,
+        )
+        .map_err(|e| match e {
+            faces_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
+            other => failed(other),
+        })?;
+        Ok(Box::new(session))
+    }
+
+    fn ocr(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        manifest: &ppocr_rs::manifest::Manifest,
+        shapes: &[ppocr_rs::buckets::Shape],
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        use ppocr_rs::buckets::Shape;
+        let owner = (ctx.weights, ctx.id);
+        let session = if manifest.architecture == "ppocr_det" {
+            let spec = ppocr_rs::DetSpec::from_manifest(manifest).map_err(failed)?;
+            let ckpt =
+                ppocr_rs::weights::read(&at.dir, manifest, &ppocr_rs::tensors::det_tensors(&spec))
+                    .map_err(failed)?;
+            let hw: Vec<(usize, usize)> = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Det { h, w } => Some((*h, *w)),
+                    Shape::Rec { .. } => None,
+                })
+                .collect();
+            ppocr_rs::exec::DeviceSession::det(
+                &self.runtime,
+                owner,
+                (&spec, &ckpt, &hw),
+                at.max_batch,
+            )
+        } else {
+            let spec = ppocr_rs::RecSpec::from_manifest(manifest).map_err(failed)?;
+            let ckpt =
+                ppocr_rs::weights::read(&at.dir, manifest, &ppocr_rs::tensors::rec_tensors(&spec))
+                    .map_err(failed)?;
+            let widths: Vec<usize> = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rec { w } => Some(*w),
+                    Shape::Det { .. } => None,
+                })
+                .collect();
+            ppocr_rs::exec::DeviceSession::rec(
+                &self.runtime,
+                owner,
+                (&spec, &ckpt, &widths),
+                at.max_batch,
+            )
+        }
+        .map_err(|e| match e {
+            ppocr_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
+            other => failed(other),
+        })?;
+        Ok(Box::new(session))
+    }
+}
+
+/// The PE, CLIP and plate sessions share one error type.
+fn vit_failed(error: vit_rs::exec::DeviceError) -> LoadError {
+    match error {
+        vit_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
+        other => failed(other),
+    }
+}

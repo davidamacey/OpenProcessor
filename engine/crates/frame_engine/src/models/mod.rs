@@ -8,7 +8,9 @@
 
 pub mod clip;
 pub mod config;
+pub mod device;
 pub mod faces;
+pub mod families;
 pub mod identity_text;
 pub mod in_process;
 pub mod job;
@@ -17,13 +19,16 @@ pub mod metrics;
 pub mod ocr;
 pub mod pe;
 pub mod routed;
+pub mod rows;
 pub mod stub;
+pub mod wired;
+pub mod yolo;
 
 pub use config::NativeSettings;
 pub use in_process::{DRAIN_BOUND, InProcess, Queueing, Residents};
 pub use job::{DeviceEvent, InferJob, InputSpan, Ready, ShapeKey};
 pub use metrics::{Metered, ModelEvents, ModelMetrics};
-pub use routed::Routed;
+pub use routed::{Held, Routed};
 
 #[cfg(test)]
 mod tests;
