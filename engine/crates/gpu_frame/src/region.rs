@@ -13,7 +13,8 @@
 //!   before the importer closed it is undefined behaviour (CUDA documentation of
 //!   `cuIpcCloseMemHandle`), so "unregister, then free" is the only order this type allows.
 //! * A slice goes back to the slab when dropped. Its holder drops it only after its call ended
-//!   and the stream that wrote it was waited for.
+//!   and the stream that wrote it was waited for, or hands it back behind a gate
+//!   ([`Slice::release_after`]): the slot is then not reused before the device is done reading it.
 
 use std::fmt;
 use std::mem::MaybeUninit;
@@ -24,7 +25,7 @@ use std::time::Duration;
 use cudakit::cudarc::driver::{result, sys};
 
 use crate::cuda::{Context, CudaError, DeviceRange};
-use crate::slab::{ALIGN, Refused, Slab, SlabUsage, SliceError};
+use crate::slab::{ALIGN, Gate, Refused, Slab, SlabUsage, SliceError};
 
 /// The size of a CUDA IPC memory handle (`CU_IPC_HANDLE_SIZE`).
 pub const IPC_HANDLE_BYTES: usize = 64;
@@ -155,11 +156,16 @@ impl Region {
     /// [`SliceError::Overload`] when no room freed within `wait`.
     pub async fn slice(&self, bytes: usize, wait: Duration) -> Result<Slice, SliceError> {
         let offset = self.mem.slab.take(bytes, wait).await?;
-        Ok(Slice {
+        Ok(self.slice_at(offset, bytes))
+    }
+
+    fn slice_at(&self, offset: usize, len: usize) -> Slice {
+        Slice {
             mem: self.mem.clone(),
             offset,
-            len: bytes,
-        })
+            len,
+            gate: None,
+        }
     }
 
     /// A slice of `bytes` when the region has a block for it now, never waiting.
@@ -170,11 +176,7 @@ impl Region {
     /// the slab's state at the refusal.
     pub fn slice_now(&self, bytes: usize) -> Result<Slice, Refused> {
         let offset = self.mem.slab.take_now(bytes)?;
-        Ok(Slice {
-            mem: self.mem.clone(),
-            offset,
-            len: bytes,
-        })
+        Ok(self.slice_at(offset, bytes))
     }
 
     /// The same for a pool thread.
@@ -185,11 +187,7 @@ impl Region {
     /// [`SliceError::Overload`] when no room freed within `wait`.
     pub fn slice_blocking(&self, bytes: usize, wait: Duration) -> Result<Slice, SliceError> {
         let offset = self.mem.slab.take_blocking(bytes, wait)?;
-        Ok(Slice {
-            mem: self.mem.clone(),
-            offset,
-            len: bytes,
-        })
+        Ok(self.slice_at(offset, bytes))
     }
 
     /// What the slab holds now.
@@ -218,6 +216,7 @@ pub struct Slice {
     mem: Arc<RegionMemory>,
     offset: usize,
     len: usize,
+    gate: Option<Arc<dyn Gate>>,
 }
 
 impl fmt::Debug for Slice {
@@ -230,6 +229,13 @@ impl fmt::Debug for Slice {
 }
 
 impl Slice {
+    /// Hand the slice back to the slab when dropped only once `gate` is complete: the device may
+    /// still be reading it (a model's queued copy out of the slot), and nothing may be written
+    /// into the slot before. The slot returns at once when the gate is already complete.
+    pub fn release_after(&mut self, gate: Arc<dyn Gate>) {
+        self.gate = Some(gate);
+    }
+
     /// The offset inside the region (the model call's `shared_memory_offset`).
     pub fn offset(&self) -> usize {
         self.offset
@@ -258,6 +264,9 @@ impl DeviceRange for Slice {
 
 impl Drop for Slice {
     fn drop(&mut self) {
-        self.mem.slab.give(self.offset, self.len);
+        match self.gate.take() {
+            Some(gate) => self.mem.slab.give_after(self.offset, self.len, gate),
+            None => self.mem.slab.give(self.offset, self.len),
+        }
     }
 }
