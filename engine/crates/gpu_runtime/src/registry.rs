@@ -3,7 +3,7 @@
 // Changes: the registry never evicts by itself, so the eviction policy, minimum residency, load order
 // and wait answers are gone (the policy is the caller's: preload, on demand and idle unload are
 // Python's and arrive as load and unload calls); a model's state is `gpu_sched`'s residency machine
-// with leased calls and a bounded drain; the runner thread, the scratch arena and the weight store
+// with leased calls and a bounded drain; the runner thread and the weight store
 // are built here; the out-of-memory rule lives with the runner (`unit.rs`).
 
 //! The model registry: which models are on the card, and their lifecycle (plan 6.3).
@@ -25,6 +25,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -33,7 +34,6 @@ use gpu_sched::{
     ResidencyError, ResidencyState, Submission,
 };
 
-use crate::arena::ScratchArena;
 use crate::device::DeviceBackend;
 use crate::governor::{EvictingGovernor, ModelId};
 use crate::model::{Job, LoadContext, LoadError, Model, ModelBuilder};
@@ -45,10 +45,6 @@ use crate::weights::WeightStore;
 /// The registry's time limits; every wait in the runtime is bounded by one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeSettings {
-    /// How long a unit waits for a scratch slot before its jobs get `ScratchBusy`.
-    pub slot_wait: Duration,
-    /// How long a load waits for the slots to come back before it grows the arena.
-    pub resize_wait: Duration,
     /// How long a runner's setup (the warm-up batches) may take.
     pub setup_timeout: Duration,
     /// How long an unload waits for the runner thread to stop.
@@ -58,8 +54,6 @@ pub struct RuntimeSettings {
 impl Default for RuntimeSettings {
     fn default() -> Self {
         Self {
-            slot_wait: Duration::from_secs(5),
-            resize_wait: Duration::from_secs(10),
             setup_timeout: Duration::from_secs(120),
             shutdown_timeout: Duration::from_secs(30),
         }
@@ -117,7 +111,7 @@ pub enum RegistryError {
 /// Where an unload stands after [`ModelRegistry::complete_unload`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unload {
-    /// The model is unloaded; its weights and scratch lease are back with the governor.
+    /// The model is unloaded; its weights and workspace leases are back with the governor.
     Done,
     /// Calls still hold the model and the grace period has not run out.
     Waiting {
@@ -164,7 +158,6 @@ struct Shared<D: DeviceBackend> {
     dev: Arc<D>,
     gov: Arc<EvictingGovernor>,
     weights: Arc<WeightStore<D>>,
-    arena: ScratchArena<D>,
     clock: Arc<dyn Clock>,
     settings: RuntimeSettings,
     entries: Mutex<BTreeMap<ModelId, Entry>>,
@@ -225,13 +218,12 @@ impl<D: DeviceBackend> fmt::Debug for ModelRegistry<D> {
 }
 
 impl<D: DeviceBackend> ModelRegistry<D> {
-    /// A registry over one card's governor, weight store and scratch arena.
+    /// A registry over one card's governor and weight store.
     #[must_use]
     pub fn new(
         dev: Arc<D>,
         gov: Arc<EvictingGovernor>,
         weights: Arc<WeightStore<D>>,
-        arena: ScratchArena<D>,
         clock: Arc<dyn Clock>,
         settings: RuntimeSettings,
     ) -> Self {
@@ -239,7 +231,6 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             dev,
             gov,
             weights,
-            arena,
             clock,
             settings,
             entries: Mutex::default(),
@@ -268,7 +259,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             .collect()
     }
 
-    /// Load a model: size the scratch arena for it, read and verify its weights, start its runner
+    /// Load a model: read and verify its weights, start its runner
     /// and run one warm-up batch per preferred size. The model serves calls only when this
     /// returns.
     ///
@@ -347,14 +338,6 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             source: Box::new(source),
         };
         let sizes = batch_sizes(cfg);
-        let mut scratch = 0;
-        for &size in &sizes {
-            scratch = scratch.max(builder.scratch_bytes(size).map_err(|e| fail(e.into()))?);
-        }
-        shared
-            .arena
-            .ensure(scratch, shared.settings.resize_wait)
-            .map_err(|e| fail(e.into()))?;
         let model = builder
             .build(&LoadContext {
                 id,
@@ -364,10 +347,9 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             .map_err(fail)?;
         let mut unit = UnitRunner {
             model,
-            arena: shared.arena.clone(),
             cap: shared.gov.class_cap(id),
-            slot_wait: shared.settings.slot_wait,
             id: id.clone(),
+            _device: PhantomData,
         };
         let setup = move || {
             for size in sizes {

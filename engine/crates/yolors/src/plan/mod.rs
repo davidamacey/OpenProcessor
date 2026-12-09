@@ -4,9 +4,10 @@
 //! `gpu_nn`'s [`session`] packs the buffers (through [`gpu_runtime::planner::plan`]: buffers whose
 //! steps do not overlap share bytes, "greedy by size" as TensorFlow Lite's and ONNX Runtime's
 //! planners do); the arena a model needs for a batch is exactly [`Arena::total_bytes`], which
-//! `ModelBuilder::scratch_bytes` returns. The FP16 plan packs the buffers of an [`Fp16Program`] (two
-//! bytes for what the tensor-core kernels touch, four for the FP32 island, plus the casts' and the
-//! attention's scratch) through the same function.
+//! the engine's builder leases from the card's ledger (`frame_engine::models::wired`). The FP16
+//! plan packs the buffers of an [`Fp16Program`] (two bytes for what the tensor-core kernels touch,
+//! four for the FP32 island, plus the casts' and the attention's scratch) through the same
+//! function.
 
 pub mod tune;
 

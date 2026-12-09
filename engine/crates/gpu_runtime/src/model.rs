@@ -2,19 +2,18 @@
 //! a job is answered.
 //!
 //! A family crate (`yolors`, `faces_rs`, `vit_rs`, `ppocr_rs`) implements [`ModelBuilder`] and
-//! [`Model`]. The runtime owns everything else: the thread, the batcher, the scratch slot, the
-//! out-of-memory rule and the lifecycle. A family never touches the governor, the arena or the
-//! registry directly.
+//! [`Model`]. The runtime owns everything else: the thread, the batcher, the out-of-memory rule
+//! and the lifecycle. A family's session owns its activations (captured graphs bake the addresses
+//! of their buffers), so it leases their bytes from the governor when it is built; it never
+//! touches the registry directly.
 
 use std::hash::Hash;
 use std::sync::Arc;
 
 use gpu_sched::Batch;
 
-use crate::arena::{ArenaError, ScratchSlot};
 use crate::device::DeviceBackend;
 use crate::governor::{ModelId, VramError};
-use crate::planner::PlanError;
 use crate::weights::{WeightError, WeightStore};
 
 /// Why a job got no answer from its model.
@@ -24,9 +23,6 @@ pub enum JobError {
     /// The unit ran out of device memory twice (once at full size, once after the shrink).
     #[error("the unit ran out of device memory")]
     OutOfMemory,
-    /// Every scratch slot stayed busy for the whole wait; retry later.
-    #[error("no scratch slot came free in time")]
-    ScratchBusy,
     /// The caller's deadline passed while the job was queued.
     #[error("the job's deadline passed before it ran")]
     Expired,
@@ -69,14 +65,13 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
     /// batch.
     type Key: Clone + Eq + Hash + Send + 'static;
 
-    /// Run one batch inside `scratch` and return one output per job, in order.
+    /// Run one batch and return one output per job, in order.
     ///
     /// # Errors
     ///
     /// [`Fault::OutOfMemory`] to ask for the shrink-and-retry rule; [`Fault::Failed`] otherwise.
     fn run(
         &mut self,
-        scratch: &mut ScratchSlot<D>,
         batch: &Batch<Self::Job, Self::Key>,
     ) -> Result<Vec<<Self::Job as Job>::Output>, Fault>;
 
@@ -86,8 +81,8 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
     /// # Errors
     ///
     /// The same as [`Self::run`]; a failure refuses the load.
-    fn warm_up(&mut self, scratch: &mut ScratchSlot<D>, batch_size: u32) -> Result<(), Fault> {
-        let _ = (scratch, batch_size);
+    fn warm_up(&mut self, batch_size: u32) -> Result<(), Fault> {
+        let _ = batch_size;
         Ok(())
     }
 }
@@ -109,15 +104,9 @@ pub enum LoadError {
     /// A tensor was refused: hash, budget or card.
     #[error(transparent)]
     Weights(#[from] WeightError),
-    /// The scratch arena could not take the planned size.
-    #[error(transparent)]
-    Arena(#[from] ArenaError),
     /// The governor refused a lease.
     #[error(transparent)]
     Vram(#[from] VramError),
-    /// The memory plan is invalid.
-    #[error(transparent)]
-    Plan(#[from] PlanError),
     /// The warm-up batch failed.
     #[error("warm-up of a {batch_size}-job batch failed: {fault}")]
     WarmUp {
@@ -135,15 +124,6 @@ pub enum LoadError {
 pub trait ModelBuilder<D: DeviceBackend>: Send + Sync + 'static {
     /// The model built.
     type Model: Model<D>;
-
-    /// Bytes of scratch a forward pass of `batch_size` jobs needs, from the family's
-    /// [`crate::planner::plan`] of its activations. Called for every preferred size and the maximum, so the
-    /// arena is sized exactly before any weight is read.
-    ///
-    /// # Errors
-    ///
-    /// The plan cannot be made.
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError>;
 
     /// Read the weights through `ctx.weights` and build the model.
     ///

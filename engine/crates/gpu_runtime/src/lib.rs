@@ -9,8 +9,9 @@
 //!   arithmetic. It never frees anything: unloading is the registry's.
 //! - **Memory.** [`PinnedPool`] stages every host-device copy; [`WeightStore`] keeps each tensor
 //!   (safetensors, mapped, verified by SHA-256) resident once however many models carry it;
-//!   [`plan`](planner::plan) packs a forward pass's activations by liveness and [`ScratchArena`]
-//!   serves the packed size to K concurrent passes.
+//!   [`plan`](planner::plan) packs a forward pass's activations by liveness. A model's activations
+//!   are its own: a family's session leases its arena from the governor, because captured graphs
+//!   bake the addresses of their buffers.
 //! - **Models.** A family implements [`Model`] and [`ModelBuilder`]; [`ModelRegistry`] loads it
 //!   (hash-verified, budget-checked, warmed), runs it on its own thread behind a [`gpu_sched`]
 //!   batcher, applies the out-of-memory rule, and unloads it by draining.
@@ -24,7 +25,6 @@
 
 #![deny(unsafe_code)]
 
-pub mod arena;
 pub mod caps;
 pub mod card;
 pub mod checkpoint;
@@ -53,7 +53,6 @@ pub mod weights;
 
 pub mod fake;
 
-pub use arena::{ArenaError, ScratchArena, ScratchSlot};
 pub use caps::ClassCap;
 pub use card::{CardRef, CudaCard, CudaIdentity, NvmlCard, PciAddress, VerifiedCard};
 pub use cuda::{CudaDevice, CudaPinned, DriverIdentity};

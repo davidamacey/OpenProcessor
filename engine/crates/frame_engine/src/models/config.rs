@@ -1,8 +1,7 @@
 //! The settings of the in-process models (plan sections 6.3 and 6.5), read with the engine's other
 //! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: which model families run in this
 //! process while the families are gated, where their files are, the precision of the YOLO
-//! detectors, how much card memory stays out of the ledger and how many scratch slots the arena
-//! serves.
+//! detectors, how much card memory stays out of the ledger and which models load at start.
 //!
 //! A value that is set but malformed or out of range refuses the start, as every other setting.
 
@@ -16,8 +15,8 @@ use crate::settings::{Env, SettingsError, refuse};
 const NATIVE_FAMILIES: &str = "OP_FRAME_ENGINE_NATIVE_FAMILIES";
 const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
+const PRELOAD: &str = "OP_FRAME_ENGINE_PRELOAD";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
-const SCRATCH_SLOTS: &str = "OP_FRAME_ENGINE_SCRATCH_SLOTS";
 
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
@@ -39,9 +38,10 @@ pub struct NativeSettings {
     /// `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`: card memory left out of the ledger, for the CUDA
     /// context, the libraries' workspaces and what the other processes of the card grow into.
     pub vram_reserve_mib: u32,
-    /// `OP_FRAME_ENGINE_SCRATCH_SLOTS`: concurrent forward passes the scratch arena serves; one
-    /// serialises every model on the card.
-    pub scratch_slots: u32,
+    /// `OP_FRAME_ENGINE_PRELOAD`: the models loaded before the engine serves, in this order, as
+    /// Triton's `--load-model` loads them in explicit mode. A model that is refused (unknown, no
+    /// native family, over the ledger) refuses the start with the reason. Needs `MODEL_DIR`.
+    pub preload: Vec<String>,
 }
 
 impl Default for NativeSettings {
@@ -51,7 +51,7 @@ impl Default for NativeSettings {
             yolo_fp16: false,
             model_dir: None,
             vram_reserve_mib: 1024,
-            scratch_slots: 2,
+            preload: Vec::new(),
         }
     }
 }
@@ -74,12 +74,20 @@ impl NativeSettings {
                 families.len()
             ));
         }
+        let preload = read_preload(env)?;
+        if !preload.is_empty() && model_dir.is_none() {
+            return refuse(format!(
+                "{PRELOAD} names {} model(s) but {MODEL_DIR} is not set: the engine would have \
+                 no repository to load them from",
+                preload.len()
+            ));
+        }
         Ok(Self {
             families,
             yolo_fp16: read_precision(env)?,
+            preload,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
-            scratch_slots: env.int(SCRATCH_SLOTS, d.scratch_slots, 1, 16)?,
         })
     }
 }
@@ -123,6 +131,28 @@ fn read_families(env: &Env<'_>) -> Result<Vec<Family>, SettingsError> {
         }
     }
     Ok(chosen.into_iter().collect())
+}
+
+fn read_preload(env: &Env<'_>) -> Result<Vec<String>, SettingsError> {
+    let Some(raw) = env.raw(PRELOAD) else {
+        return Ok(Vec::new());
+    };
+    let mut names: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let name = part.trim();
+        if !valid_name(name) {
+            return refuse(format!(
+                "{PRELOAD}={}: {} is not a model name (letters, digits, `_`, `-` and `.`)",
+                repr_str(&raw),
+                repr_str(name)
+            ));
+        }
+        if names.iter().any(|n| n == name) {
+            return refuse(format!("{PRELOAD}: {} is listed twice", repr_str(name)));
+        }
+        names.push(name.to_owned());
+    }
+    Ok(names)
 }
 
 fn read_precision(env: &Env<'_>) -> Result<bool, SettingsError> {
@@ -170,13 +200,8 @@ mod tests {
         let s = read(&[]).expect("defaults");
         assert_eq!(s, NativeSettings::default());
         assert_eq!(
-            (
-                s.families.len(),
-                s.yolo_fp16,
-                s.vram_reserve_mib,
-                s.scratch_slots
-            ),
-            (0, false, 1024, 2)
+            (s.families.len(), s.yolo_fp16, s.vram_reserve_mib),
+            (0, false, 1024)
         );
     }
 
@@ -211,6 +236,34 @@ mod tests {
     }
 
     #[test]
+    fn the_preload_list_is_trimmed_ordered_and_needs_its_directory() {
+        let s = read(&[
+            (PRELOAD, " yolov11_small_trt_end2end , pe_crop_encoder"),
+            (MODEL_DIR, "/models"),
+        ])
+        .expect("reads");
+        assert_eq!(s.preload, ["yolov11_small_trt_end2end", "pe_crop_encoder"]);
+        assert!(read(&[]).expect("defaults").preload.is_empty());
+        let why = read(&[(PRELOAD, "pe_crop_encoder")]).expect_err("no directory");
+        assert!(why.contains(MODEL_DIR), "{why}");
+    }
+
+    #[test]
+    fn a_preload_entry_that_is_no_model_name_or_is_repeated_is_refused() {
+        let dir = (MODEL_DIR, "/models");
+        for (list, want) in [
+            ("a,,b", "not a model name"),
+            ("a,", "not a model name"),
+            ("../etc", "not a model name"),
+            ("a b", "not a model name"),
+            ("a,b,a", "listed twice"),
+        ] {
+            let why = read(&[(PRELOAD, list), dir]).expect_err(list);
+            assert!(why.contains(PRELOAD) && why.contains(want), "{list}: {why}");
+        }
+    }
+
+    #[test]
     fn the_yolo_precision_is_fp32_or_fp16() {
         assert!(!read(&[(YOLO_PRECISION, "fp32")]).expect("reads").yolo_fp16);
         assert!(read(&[(YOLO_PRECISION, "fp16")]).expect("reads").yolo_fp16);
@@ -231,15 +284,13 @@ mod tests {
     }
 
     #[test]
-    fn the_reserve_and_the_slots_are_ranged() {
-        let s = read(&[(VRAM_RESERVE_MIB, "0"), (SCRATCH_SLOTS, "16")]).expect("edges");
-        assert_eq!((s.vram_reserve_mib, s.scratch_slots), (0, 16));
+    fn the_reserve_is_ranged() {
+        let s = read(&[(VRAM_RESERVE_MIB, "0")]).expect("edges");
+        assert_eq!(s.vram_reserve_mib, 0);
         for (name, value) in [
             (VRAM_RESERVE_MIB, "-1"),
             (VRAM_RESERVE_MIB, "65537"),
             (VRAM_RESERVE_MIB, "lots"),
-            (SCRATCH_SLOTS, "0"),
-            (SCRATCH_SLOTS, "17"),
         ] {
             let why = read(&[(name, value)]).expect_err(value);
             assert!(why.contains(name), "{name}={value}: {why}");

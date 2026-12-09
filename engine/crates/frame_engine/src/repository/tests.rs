@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, ScratchArena,
-    VramBudget, WeightStore,
+    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget,
+    WeightStore,
 };
 use gpu_sched::SystemClock;
 use tonic::{Code, Request};
@@ -15,11 +15,13 @@ use tonic::{Code, Request};
 use super::{
     Families, FamilyError, LoadRequest, ModelRepository, NativeRepository, RepositoryError,
 };
+use crate::engine::native::{StartError, stub_repository};
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
+use crate::models::ModelEvents;
 use crate::models::job::{InferJob, ShapeKey};
-use crate::models::stub::{StubBuilder, StubOutput, StubSpec};
-use crate::models::{Metered, ModelEvents};
+use crate::models::stub::StubFamilies;
+use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::{
     ModelConfigRequest, ModelReadyRequest, ModelStatisticsRequest, RepositoryIndexRequest,
@@ -37,12 +39,11 @@ dynamic_batching { preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100
 instance_group [ { count: 1 kind: KIND_GPU } ]
 "#;
 
-/// Serves every model named `stub*` with the stub family (1000 bytes of scratch per job).
-struct StubFamilies {
-    metrics: crate::models::ModelMetrics,
-}
+/// Serves every model named `stub*` with the stub family (a workspace of 4000 bytes); the
+/// others are no native family's.
+struct OnlyStubs(StubFamilies);
 
-impl Families<FakeDevice> for StubFamilies {
+impl Families<FakeDevice> for OnlyStubs {
     fn load(
         &self,
         registry: &ModelRegistry<FakeDevice>,
@@ -51,21 +52,7 @@ impl Families<FakeDevice> for StubFamilies {
         if !request.name.starts_with("stub") {
             return Err(FamilyError::NotNative);
         }
-        let spec = StubSpec {
-            outputs: vec![StubOutput {
-                name: "output0".into(),
-                datatype: "FP32".into(),
-                trailing: vec![2],
-            }],
-            scratch_per_job: 1000,
-        };
-        registry
-            .load(
-                &ModelId::new(request.name),
-                Metered::new(StubBuilder::new(spec), request.name, self.metrics.clone()),
-                request.batcher,
-            )
-            .map_err(FamilyError::Registry)
+        self.0.load(registry, request)
     }
 }
 
@@ -106,16 +93,12 @@ fn card(budget: u64, models: &[&str]) -> Card {
         Arc::new(NoSink),
         Duration::from_secs(1),
     ));
-    let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&gov), 1).expect("arena");
     let registry = ModelRegistry::new(
         dev,
         Arc::clone(&gov),
         weights,
-        arena,
         Arc::new(SystemClock),
         RuntimeSettings {
-            slot_wait: Duration::from_secs(5),
-            resize_wait: Duration::from_millis(500),
             setup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
         },
@@ -123,9 +106,9 @@ fn card(budget: u64, models: &[&str]) -> Card {
     let repo = NativeRepository::new(
         dir.path().to_path_buf(),
         registry.clone(),
-        Arc::new(StubFamilies {
-            metrics: metrics.models.clone(),
-        }),
+        Arc::new(OnlyStubs(
+            StubFamilies::new(Arc::clone(&gov), metrics.models.clone()).leasing(4000),
+        )),
         metrics.models.clone(),
         Duration::from_secs(30),
     );
@@ -249,13 +232,13 @@ async fn an_unload_waits_for_the_calls_that_hold_the_model() {
         row(&c.repo.index(false).await.unwrap(), "stub_a").1,
         "UNAVAILABLE"
     );
-    // the shared scratch arena keeps its size for the next model; the model's own lease is gone
-    assert_eq!(c.governor.snapshot().leased_weights_bytes, 0);
+    // the model's leases are gone with it
+    assert_eq!(c.governor.snapshot().leased_bytes(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_load_beyond_the_budget_is_refused_with_the_arithmetic_and_the_index_says_why() {
-    // 4 jobs of 1000 bytes of scratch do not fit 3000 bytes
+    // a workspace of 4000 bytes does not fit 3000 bytes
     let c = card(3000, &["stub_a"]);
     let refused = c.repo.load("stub_a").await.expect_err("over budget");
     let RepositoryError::OverBudget(ref why) = refused else {
@@ -404,6 +387,159 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
         .await
         .expect_err("unknown");
     assert_eq!(missing.code(), Code::NotFound);
+}
+
+/// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
+fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
+    let metrics = Metrics::new();
+    let repository = stub_repository(dir, preload, &metrics.models).expect("a stub repository");
+    let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));
+    let repository = pipeline.repository().expect("the stub serves one");
+    Front::with_repository(
+        pipeline,
+        metrics,
+        FrontConfig {
+            max_in_flight: 4,
+            request_deadline_seconds: 30.0,
+        },
+        repository,
+    )
+    .0
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as_the_real_one() {
+    let c = card(8 * MIB, &["stub_a", "other"]);
+    let front = stub_front(c.dir.path(), &[]);
+    let ready = |name: &str| ModelReadyRequest {
+        name: name.into(),
+        version: String::new(),
+    };
+    let is_ready = |name: &'static str| {
+        let front = &front;
+        async move {
+            front
+                .model_ready(Request::new(ready(name)))
+                .await
+                .unwrap()
+                .into_inner()
+                .ready
+        }
+    };
+    let index = front
+        .repository_index(Request::new(RepositoryIndexRequest::default()))
+        .await
+        .expect("index")
+        .into_inner();
+    let listed: Vec<(&str, &str)> = index
+        .models
+        .iter()
+        .map(|m| (m.name.as_str(), m.state.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [("other", ""), ("stub_a", "")],
+        "nothing loaded yet"
+    );
+    assert!(!is_ready("stub_a").await);
+
+    // any model of the repository loads: the stub family has no file to read
+    for model in ["stub_a", "other"] {
+        front
+            .repository_model_load(Request::new(RepositoryModelLoadRequest {
+                model_name: model.into(),
+                ..Default::default()
+            }))
+            .await
+            .expect("loads");
+    }
+    assert!(is_ready("stub_a").await && is_ready("other").await);
+    let ready_only = front
+        .repository_index(Request::new(RepositoryIndexRequest {
+            ready: true,
+            ..Default::default()
+        }))
+        .await
+        .expect("index")
+        .into_inner();
+    assert_eq!(ready_only.models.len(), 2);
+    let config = front
+        .model_config(Request::new(ModelConfigRequest {
+            name: "stub_a".into(),
+            version: String::new(),
+        }))
+        .await
+        .expect("config")
+        .into_inner()
+        .config
+        .expect("a config");
+    assert_eq!(config.name, "stub_a");
+
+    let again = front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: "stub_a".into(),
+            ..Default::default()
+        }))
+        .await
+        .expect_err("loaded already");
+    assert_eq!(again.code(), Code::FailedPrecondition);
+
+    front
+        .repository_model_unload(Request::new(RepositoryModelUnloadRequest {
+            model_name: "stub_a".into(),
+            ..Default::default()
+        }))
+        .await
+        .expect("unloads");
+    assert!(!is_ready("stub_a").await && is_ready("other").await);
+    let missing = front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: "nope".into(),
+            ..Default::default()
+        }))
+        .await
+        .expect_err("unknown");
+    assert_eq!(missing.code(), Code::NotFound);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stub_engines_preload_list_is_loaded_before_it_serves_and_an_unknown_model_refuses_it()
+{
+    let c = card(8 * MIB, &["stub_a", "stub_b"]);
+    let front = stub_front(c.dir.path(), &["stub_b".to_owned()]);
+    let ready = |name: &str| ModelReadyRequest {
+        name: name.into(),
+        version: String::new(),
+    };
+    assert!(
+        front
+            .model_ready(Request::new(ready("stub_b")))
+            .await
+            .unwrap()
+            .into_inner()
+            .ready
+    );
+    assert!(
+        !front
+            .model_ready(Request::new(ready("stub_a")))
+            .await
+            .unwrap()
+            .into_inner()
+            .ready,
+        "only the listed model"
+    );
+    let refused = stub_repository(
+        c.dir.path(),
+        &["missing".to_owned()],
+        &Metrics::new().models,
+    )
+    .err()
+    .expect("refused");
+    assert!(
+        matches!(&refused, StartError::Preload(p) if p.model == "missing"),
+        "{refused}"
+    );
+    assert!(refused.to_string().contains("preload missing"), "{refused}");
 }
 
 #[tokio::test]

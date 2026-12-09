@@ -68,5 +68,8 @@ pub use lower::{
 };
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
-pub use run::{Bound, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Runner, expect_total};
+pub use run::{
+    Bound, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource, ReadyEvent,
+    Runner, expect_total,
+};
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};

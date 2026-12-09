@@ -7,19 +7,19 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant as StdInstant};
 
 use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
-use gpu_runtime::fake::{FakeDevice, FakeEvent, FakeProbe};
+use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, JobError, LoadContext, LoadError, Model, ModelBuilder, ModelId,
-    ModelRegistry, NoSink, PinnedPool, PlanError, RuntimeSettings, ScratchArena, ScratchSlot,
-    VramBudget, WeightStore,
+    ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
 
 use super::in_process::{Queueing, job_refusal};
-use super::job::{InferJob, InputSpan, Outputs, Ready, ShapeKey, rows};
+use super::job::{EventHandle, Handoff, InferJob, InputSpan, Outputs, ShapeKey, rows};
 use super::stub::{StubBuilder, StubOutput, StubSpec, answer};
-use super::{DeviceEvent, InProcess, Metered, ModelEvents, Residents, Routed};
+use super::wired::{Forward, SessionPlan, WiredBuilder, Wiring, first_inputs, fp32};
+use super::{InProcess, Metered, ModelEvents, Residents, Routed};
 use crate::metrics::Metrics;
 
 const MIB: u64 = 1 << 20;
@@ -38,7 +38,7 @@ fn spec() -> StubSpec {
                 trailing: vec![3],
             },
         ],
-        scratch_per_job: 1000,
+        workspace_bytes: 0,
     }
 }
 
@@ -55,7 +55,6 @@ struct Card {
     registry: ModelRegistry<FakeDevice>,
     process: Arc<InProcess<FakeDevice>>,
     metrics: Arc<Metrics>,
-    dev: Arc<FakeDevice>,
     governor: Arc<EvictingGovernor>,
 }
 
@@ -86,16 +85,12 @@ fn card_of(bytes: u64) -> Card {
         Arc::new(NoSink),
         Duration::from_secs(1),
     ));
-    let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&gov), 1).expect("arena");
     let registry = ModelRegistry::new(
         Arc::clone(&dev),
         Arc::clone(&gov),
         Arc::clone(&weights),
-        arena.clone(),
         Arc::new(SystemClock),
         RuntimeSettings {
-            slot_wait: Duration::from_secs(10),
-            resize_wait: Duration::from_millis(500),
             setup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
         },
@@ -105,7 +100,6 @@ fn card_of(bytes: u64) -> Card {
         Residents {
             governor: gov,
             weights,
-            arena,
         },
         Duration::from_secs(10),
         Queueing::default(),
@@ -114,7 +108,6 @@ fn card_of(bytes: u64) -> Card {
         registry,
         process,
         metrics,
-        dev,
         governor,
     }
 }
@@ -123,7 +116,11 @@ fn load_stub(c: &Card, name: &str) {
     c.registry
         .load(
             &ModelId::new(name),
-            Metered::new(StubBuilder::new(spec()), name, c.metrics.models.clone()),
+            Metered::new(
+                StubBuilder::new(spec(), Arc::clone(&c.governor)),
+                name,
+                c.metrics.models.clone(),
+            ),
             batcher(8),
         )
         .expect("the stub loads");
@@ -320,11 +317,7 @@ impl Model<FakeDevice> for GateModel {
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<FakeDevice>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let _ = self
             .0
             .entered
@@ -361,10 +354,6 @@ struct GateBuilder {
 
 impl ModelBuilder<FakeDevice> for GateBuilder {
     type Model = GateModel;
-
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        Ok(1000 * u64::from(batch_size))
-    }
 
     fn build(&self, _ctx: &LoadContext<'_, FakeDevice>) -> Result<GateModel, LoadError> {
         Ok(GateModel(Gate {
@@ -518,7 +507,6 @@ fn a_failed_unit_is_told_to_the_caller_by_what_it_means() {
         _ => false,
     };
     assert!(retry(JobError::OutOfMemory), "no room on the card: retry");
-    assert!(retry(JobError::ScratchBusy), "every slot busy: retry");
     assert_eq!(job_refusal("m", &JobError::Expired), CallError::Deadline);
     for e in [JobError::Failed("boom".into()), JobError::Panicked] {
         let refused = job_refusal("m", &e);
@@ -529,55 +517,149 @@ fn a_failed_unit_is_told_to_the_caller_by_what_it_means() {
     }
 }
 
-struct Counting(AtomicUsize);
+/// The device's answer to "is the model's read of the slot done", set by hand.
+struct Read(std::sync::atomic::AtomicBool);
 
-impl Ready for Counting {
-    fn wait(&self) -> Result<(), String> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+impl gpu_nn::net::cuda::Completion for Read {
+    fn is_complete(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
     }
 }
 
-struct Sticky;
+/// A session as the engine's streams see it: it logs what it asks of the card, in order. The real
+/// one makes its stream wait for each part's event, copies the part into its input, records the
+/// event of that read and replays its graph.
+struct LoggedSession {
+    log: Arc<Mutex<Vec<String>>>,
+    read: Arc<Read>,
+}
 
-impl Ready for Sticky {
-    fn wait(&self) -> Result<(), String> {
-        Err("sticky error 700".into())
+impl Forward for LoggedSession {
+    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+        let (parts, _) = first_inputs(jobs)?;
+        let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        for part in &parts {
+            if let Some(ready) = part.ready {
+                log.push(format!("stream_wait {}", ready.raw()));
+            }
+        }
+        log.push("copy".into());
+        for part in &parts {
+            if let Some(consumed) = &part.consumed {
+                consumed.queued(self.read.clone());
+            }
+        }
+        log.push("run".into());
+        Ok(jobs
+            .iter()
+            .map(|_| vec![fp32("out", vec![1, 1], &[0.0])])
+            .collect())
+    }
+}
+
+struct SmallArena;
+
+impl SessionPlan for SmallArena {
+    fn arena_bytes(&self, _max_batch: u32) -> Result<u64, String> {
+        Ok(256)
+    }
+}
+
+/// `det` loaded as a [`LoggedSession`]; the log and the read it will report.
+fn load_logged(c: &Card) -> (Arc<Mutex<Vec<String>>>, Arc<Read>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let read = Arc::new(Read(std::sync::atomic::AtomicBool::new(false)));
+    let (l, r) = (Arc::clone(&log), Arc::clone(&read));
+    let wiring = Wiring {
+        governor: Arc::clone(&c.governor),
+        max_batch: 4,
+        open: Arc::new(move |_| {
+            Ok(Box::new(LoggedSession {
+                log: Arc::clone(&l),
+                read: Arc::clone(&r),
+            }) as Box<dyn Forward>)
+        }),
+    };
+    c.registry
+        .load(
+            &ModelId::new("det"),
+            WiredBuilder::with_plan(SmallArena, wiring),
+            batcher(8),
+        )
+        .expect("the session loads");
+    (log, read)
+}
+
+/// The writer's event, a number to the session double.
+struct Writer(usize);
+
+impl EventHandle for Writer {
+    fn raw_handle(&self) -> usize {
+        self.0
+    }
+
+    fn wait_host(&self) -> Result<(), String> {
+        Err("the in-process models never wait on the host".into())
+    }
+}
+
+fn image_input() -> InputSpan {
+    InputSpan {
+        name: "images".into(),
+        datatype: "UINT8".into(),
+        shape: vec![1, 3, 2, 2],
+        addr: 0x1000,
+        len: 12,
+        host: None,
     }
 }
 
 #[tokio::test]
-async fn the_model_waits_for_the_writers_event_before_it_reads() {
+async fn the_model_orders_its_stream_after_the_writers_event_and_the_host_waits_for_neither() {
     let c = card();
-    load_stub(&c, "det");
-    let call = || InferCall {
-        model: "det",
-        inputs: &[],
-        outputs: &["output0"],
-        deadline: deadline(),
-    };
-    let writer = Arc::new(Counting(AtomicUsize::new(0)));
-    let ready: Arc<dyn Ready> = writer.clone();
+    let (log, read) = load_logged(&c);
+    // the writer records its event after the fills; the call goes out at once, with no host wait
+    log.lock().expect("lock").push("record 7".into());
+    let handoff = Handoff::of(Arc::new(Writer(7)));
     c.process
-        .infer_with(call(), Queueing::default(), Some(ready))
+        .call(
+            "det",
+            vec![image_input()],
+            vec!["out".into()],
+            deadline(),
+            Queueing::default(),
+            Some(Arc::clone(&handoff)),
+        )
         .await
-        .expect("answers once the writer is done");
-    assert_eq!(writer.0.load(Ordering::SeqCst), 1, "one wait per call");
-    let refused = c
-        .process
-        .infer_with(call(), Queueing::default(), Some(Arc::new(Sticky)))
-        .await
-        .expect_err("a failed wait fails the call");
-    assert!(
-        matches!(&refused, CallError::Model { message, .. } if message.contains("sticky")),
-        "{refused:?}"
+        .expect("answers");
+    assert_eq!(
+        *log.lock().expect("lock"),
+        ["record 7", "stream_wait 7", "copy", "run"],
+        "the wait on the device comes after the writer's record and before the read"
     );
-    // the backend's own events work as writers too
-    let event: Arc<dyn Ready> = Arc::new(DeviceEvent::new(Arc::clone(&c.dev), FakeEvent(7)));
+    // the session queued its read of the slot: the slot is the writer's again only when it is done
+    let gate = handoff.slot_gate().expect("the read was queued");
+    assert!(!gate.is_complete());
+    read.0.store(true, Ordering::SeqCst);
+    assert!(gate.is_complete());
+}
+
+#[tokio::test]
+async fn a_call_with_no_writer_pending_waits_for_nothing_and_leaves_no_read_to_gate_on() {
+    let c = card();
+    let (log, _read) = load_logged(&c);
     c.process
-        .infer_with(call(), Queueing::default(), Some(event))
+        .call(
+            "det",
+            vec![image_input()],
+            vec!["out".into()],
+            deadline(),
+            Queueing::default(),
+            None,
+        )
         .await
-        .expect("a device event");
+        .expect("answers");
+    assert_eq!(*log.lock().expect("lock"), ["copy", "run"]);
 }
 
 #[tokio::test]
@@ -618,7 +700,6 @@ async fn every_series_counts_what_the_models_did() {
     for want in [
         "op_frame_engine_model_inference_count_total{model=\"det\"} 3",
         "op_frame_engine_model_loads_total{model=\"det\"} 1",
-        "op_frame_engine_scratch_slots_busy 0",
         "op_frame_engine_weight_store_bytes 0",
     ] {
         assert!(text.contains(want), "{want} missing:\n{text}");
@@ -640,7 +721,7 @@ async fn every_series_counts_what_the_models_did() {
             "op_frame_engine_model_load_seconds_total{model=\"det\"}"
         ) >= 0.0
     );
-    // the stub holds no weights, and the scratch arena's bytes are the arena's, not a model's
+    // the stub holds no weights, so its leased bytes are the workspace it leases
     assert_eq!(
         line_value(&text, "op_frame_engine_model_device_bytes{model=\"det\"}"),
         0.0

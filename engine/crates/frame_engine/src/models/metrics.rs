@@ -7,8 +7,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 
 use gpu_runtime::{
-    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, ModelId, PlanError,
-    RuntimeEvents, ScratchSlot,
+    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, ModelId, RuntimeEvents,
 };
 use gpu_sched::Batch;
 use prometheus_client::encoding::EncodeLabelSet;
@@ -47,8 +46,8 @@ pub struct ModelMetrics {
     pub queue_seconds: Family<ByModel, Seconds>,
     /// Seconds batches ran (`op_frame_engine_model_compute_seconds`).
     pub compute_seconds: Family<ByModel, Seconds>,
-    /// Device bytes of weights leased to the model; the scratch arena is shared and has its own
-    /// lease (`op_frame_engine_model_device_bytes`).
+    /// Device bytes leased to the model: its weights and its session's arena
+    /// (`op_frame_engine_model_device_bytes`).
     pub device_bytes: Family<ByModel, Gauge>,
     /// Seconds spent building models (`op_frame_engine_model_load_seconds`).
     pub load_seconds: Family<ByModel, Seconds>,
@@ -58,8 +57,6 @@ pub struct ModelMetrics {
     pub unloads: Family<ByModel, Counter>,
     /// FP16 batches that overflowed and were rerun in FP32 (`op_frame_engine_model_fp16_fallbacks`).
     pub fp16_fallbacks: Family<ByModel, Counter>,
-    /// Scratch slots in use (`op_frame_engine_scratch_slots_busy`).
-    pub scratch_slots_busy: Gauge,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
     pub weight_store_bytes: Gauge,
 }
@@ -123,11 +120,6 @@ impl ModelMetrics {
             self.device_bytes.clone(),
         );
         registry.register(
-            "op_frame_engine_scratch_slots_busy",
-            "Scratch slots of the in-process models in use",
-            self.scratch_slots_busy.clone(),
-        );
-        registry.register(
             "op_frame_engine_weight_store_bytes",
             "Bytes of weights resident on the card, a tensor shared by models counted once",
             self.weight_store_bytes.clone(),
@@ -179,10 +171,6 @@ where
 {
     type Model = MeteredModel<B::Model>;
 
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        self.inner.scratch_bytes(batch_size)
-    }
-
     fn build(&self, ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
         let started = Instant::now();
         let inner = self.inner.build(ctx)?;
@@ -213,13 +201,9 @@ where
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        scratch: &mut ScratchSlot<D>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let started = Instant::now();
-        let ran = self.inner.run(scratch, batch);
+        let ran = self.inner.run(batch);
         let m = &self.metrics;
         m.compute_seconds
             .get_or_create(&self.model)
@@ -236,7 +220,7 @@ where
         ran
     }
 
-    fn warm_up(&mut self, scratch: &mut ScratchSlot<D>, batch_size: u32) -> Result<(), Fault> {
-        self.inner.warm_up(scratch, batch_size)
+    fn warm_up(&mut self, batch_size: u32) -> Result<(), Fault> {
+        self.inner.warm_up(batch_size)
     }
 }

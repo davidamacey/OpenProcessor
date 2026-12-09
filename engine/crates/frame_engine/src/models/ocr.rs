@@ -119,7 +119,6 @@ impl<D: DeviceBackend> OcrBuilder<D> {
 
 #[cfg(test)]
 mod tests {
-    use gpu_runtime::ModelBuilder;
 
     use super::*;
     use crate::models::wired::test_support::wiring;
@@ -164,12 +163,6 @@ mod tests {
         assert!(plan(64, 96, 3) > plan(64, 96, 1));
         let small = OcrBuilder::new(&fixture("tiny_det"), &[det(32, 32)], wiring(3)).expect("det");
         assert!(small.session_bytes().expect("a plan") < builder.session_bytes().expect("a plan"));
-        assert_eq!(
-            ModelBuilder::<gpu_runtime::fake::FakeDevice>::scratch_bytes(&builder, 3)
-                .expect("a plan"),
-            0,
-            "a session owns its arena"
-        );
     }
 
     #[test]

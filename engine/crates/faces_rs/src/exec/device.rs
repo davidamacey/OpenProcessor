@@ -7,8 +7,8 @@
 //! own launches ([`Bound`]). The kernel areas are checked before anything is allocated, and a binary
 //! without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
 //!
-//! The model registry's scratch slots and the governor lease for the arena come with the engine
-//! wiring (card P2.4); until then the arena is allocated here and not counted by the governor.
+//! The governor's lease for the arena is taken by the engine's builder before the session opens
+//! (`frame_engine::models::wired`); the session allocates the arena itself.
 
 mod from_device;
 
