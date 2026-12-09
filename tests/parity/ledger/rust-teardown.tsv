@@ -43,3 +43,4 @@ tests/bench/test_frame_engine_hold_scripts.py::test_an_unknown_option_and_a_miss
 tests/bench/test_frame_engine_hold_scripts.py::test_the_scripts_are_shellcheck_clean	gone: the N0 comparison bed (Triton, the native and the Python engine on one card) and its hold scripts are deleted with the model server
 tests/bench/test_frame_engine_hold_scripts.py::test_an_engines_regions_are_counted_by_its_instance_not_by_the_shared_prefix	gone: the N0 comparison bed (Triton, the native and the Python engine on one card) and its hold scripts are deleted with the model server
 tests/bench/test_frame_engine_stand_ins.py::test_serving_still_mounts_the_stand_in_directory_read_only	gone: the N0 bed that served the stand-ins is deleted
+tests/test_no_triton.py::test_an_owed_path_still_names_triton	gone: no path is owed: the last five (the engine settings, its golden, gpu_frame model_server.rs, the N0 bed and its test) no longer name Triton

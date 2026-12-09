@@ -5,10 +5,8 @@ settings and ports) out of the tracked tree. Records may name them: ``CHANGELOG.
 ``docs/design/``, the research and review notes, the measurement and release records of past versions
 (``docs/benchmarks/``, ``docs/releases/``, ``docs/PERFORMANCE.md``), the third-party credits in
 ``ATTRIBUTION.md``, the parity ledgers, and the generated test-duration table. The retired lists and the
-tests that pin the refusal may spell the retired names, because they must.
-
-``_OWED`` lists the paths another lane still owns that name Triton, each with the owner; the list only
-shrinks. A path of the lane that wrote this guard is never listed here.
+tests that pin the refusal may spell the retired names, because they must. No path is owed any more:
+the engine's own Triton protocol went with lane v8-rust-teardown.
 """
 
 from __future__ import annotations
@@ -16,7 +14,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import pytest
 from compose._helpers import _load_yaml
 
 
@@ -48,23 +45,6 @@ _RETIRED_HOMES = (
     'tests/compose/test_engine_callers_env.py',
     'tests/installer/test_env_upgrade.py',
 )
-
-_RUST_REMOVAL = (
-    "rust removal after tensor-dyn: the engine settings, gpu_frame's model_server, the region and slab it registers,"
-    ' the Routed calls and the N0 bed still speak the Triton protocol'
-)
-_RUST_REMOVAL_PATHS = (
-    'docker/frame-engine/compose.n0.yml',
-    'engine/crates/frame_engine/src/settings.rs',
-    'engine/crates/frame_engine/tests/golden/settings_cases.json',
-    'engine/crates/gpu_frame/src/model_server.rs',
-    'tests/compose/test_n0_bed.py',
-)
-
-#: Path -> the lane that owns it and removes the Triton reference. Shrinks to nothing.
-_OWED: dict[str, str] = {
-    **dict.fromkeys(_RUST_REMOVAL_PATHS, _RUST_REMOVAL),
-}
 
 _SERVER_PATH = (
     r'triton-server|tritonserver|Dockerfile\.triton|docker/triton|openprocessor-triton|triton_net'
@@ -100,17 +80,8 @@ def test_the_triton_image_files_are_not_tracked() -> None:
 
 
 def test_nothing_names_a_triton_server_path() -> None:
-    hits = _git_grep(_SERVER_PATH, allowed=(*_RECORDS, *_RETIRED_HOMES, *_OWED))
+    hits = _git_grep(_SERVER_PATH, allowed=(*_RECORDS, *_RETIRED_HOMES))
     assert hits == [], 'a Triton server path outside the records:\n' + '\n'.join(hits)
-
-
-@pytest.mark.parametrize('path', sorted(_OWED))
-def test_an_owed_path_still_names_triton(path: str) -> None:
-    """An entry that no longer names Triton is deleted from ``_OWED``, so the list shrinks."""
-    hits = _git_grep(_SERVER_PATH, allowed=())
-    assert any(h.startswith(f'{path}:') for h in hits), (
-        f'{path} is clean: remove it from _OWED ({_OWED[path]})'
-    )
 
 
 def test_no_compose_file_of_the_product_has_a_triton_service_image_network_or_volume() -> None:
