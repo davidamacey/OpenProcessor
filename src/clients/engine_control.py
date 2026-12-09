@@ -20,9 +20,6 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
-import tritonclient.grpc.aio as grpcclient_aio
-from tritonclient.utils import InferenceServerException
-
 from src.utils.retry import RetryExhaustedError
 
 
@@ -43,7 +40,17 @@ class EngineControlError(RetryExhaustedError):
     (``src/core/error_handlers.py``) and the callers that catch ``TRITON_CALL_ERRORS`` catch it."""
 
 
+def _failures() -> tuple[type[Exception], ...]:
+    # tritonclient is imported on the first call, not at import: the Celery app imports this module
+    # and must stay free of it (tests/tasks/test_no_cuda_import.py).
+    from tritonclient.utils import InferenceServerException
+
+    return (InferenceServerException, OSError, TimeoutError)
+
+
 def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
+    from tritonclient.utils import InferenceServerException
+
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
     return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc)
@@ -53,6 +60,8 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
 async def _client(url: str | None) -> AsyncIterator[Any]:
     # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the Triton pool,
     # which imports ``model_residency``, which imports this module.
+    import tritonclient.grpc.aio as grpcclient_aio
+
     from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS, frame_engine_url
 
     client = grpcclient_aio.InferenceServerClient(
@@ -85,7 +94,7 @@ class EngineControl:
                 answer = await client.get_model_repository_index(
                     as_json=True, client_timeout=READ_TIMEOUT_S
                 )
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('index', '', exc) from exc
         return _rows(answer)
 
@@ -95,7 +104,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 return bool(await client.is_model_ready(name, client_timeout=READY_TIMEOUT_S))
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('ready', name, exc) from exc
 
     async def load(self, name: str) -> None:
@@ -103,7 +112,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 await client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('load', name, exc) from exc
 
     async def unload(self, name: str) -> None:
@@ -111,7 +120,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 await client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('unload', name, exc) from exc
 
     async def config(self, name: str) -> dict[str, Any]:
@@ -121,7 +130,7 @@ class EngineControl:
                 answer = await client.get_model_config(
                     name, as_json=True, client_timeout=READ_TIMEOUT_S
                 )
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('config', name, exc) from exc
         config = answer.get('config') if isinstance(answer, dict) else None
         return config if isinstance(config, dict) else {}
@@ -134,6 +143,6 @@ class EngineControl:
                 answer = await client.get_inference_statistics(
                     name, as_json=True, client_timeout=READ_TIMEOUT_S
                 )
-        except (InferenceServerException, OSError, TimeoutError) as exc:
+        except _failures() as exc:
             raise _fail('statistics', name, exc) from exc
         return answer if isinstance(answer, dict) else {}

@@ -34,7 +34,6 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.clients.engine_control import EngineControl, EngineControlError
 from src.clients.model_server import ModelServer, server_for
 from src.config.env import env_int, env_str
 from src.config.footprint import triton_on_demand
@@ -43,6 +42,8 @@ from src.config.settings import TritonModelConfig
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable
+
+    from src.clients.engine_control import EngineControl
 
 
 #: tritonclient ``client_timeout`` (the longest the call may take end to end, DEADLINE_EXCEEDED
@@ -132,6 +133,10 @@ async def _ready_after_failed_load(control: EngineControl, model_name: str) -> b
 
 
 async def _ensure_loaded_on_engine(model_name: str) -> bool:
+    # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
+    # Celery app imports this module (tests/tasks/test_no_cuda_import.py).
+    from src.clients.engine_control import EngineControl, EngineControlError
+
     control = EngineControl()
     if await control.is_ready(model_name):
         return False
@@ -149,6 +154,8 @@ async def is_ready(client: Any, model_name: str) -> bool:
     (:class:`~src.clients.engine_control.EngineControlError` for the engine; the Triton pool answers
     ``False`` on any error, as its ``is_model_ready`` always did)."""
     if server_for(model_name) is ModelServer.ENGINE:
+        from src.clients.engine_control import EngineControl
+
         return await EngineControl().is_ready(model_name)
     return bool(await client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S))
 
