@@ -11,18 +11,31 @@
 //!   fit, rotation), the track book and the window builder: the rules of the C++ engine's `core/`,
 //!   ported with their tests;
 //! - [`stills`]: the still encoder seam and its size rule;
-//! - [`device`]: the files and decoders of the real service (an MP4 demuxer, NVDEC);
-//! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run.
+//! - [`device`]: the files and decoders of the real service (the MP4 and Matroska demuxers, NVDEC);
+//! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run;
+//! - [`analyser`] and [`analysers`]: the analysis of one video (shown frame, detectors, tracker) over
+//!   the card seam [`analyser::Pixels`], and the factory the service takes;
+//! - [`convert`] and [`kernel`]: the decoded frame (NV12 or P016) to the shown RGB frame, `video.cu`
+//!   and its host reference;
+//! - [`card`]: the real card side, over the photo engine's resources;
+//! - [`settings`], [`models`] and [`wiring`]: the settings, what the detectors' manifests tell, and
+//!   the start inside the engine process.
 //!
 //! Decoding, analysis (orient, detect, track, encode) and demuxing are traits here, so the rules
 //! above are tested with stubs and no card; the device legs are `gpu_video::session::NvdecDecoder`
-//! and the engine's analyser over the resident detector.
+//! and [`card::GpuPixels`] over the resident detectors.
 
+pub mod analyser;
+pub mod analysers;
+pub mod card;
 pub mod convert;
 pub mod device;
 pub mod kernel;
+pub mod models;
 pub mod proto;
 pub mod sampling;
 pub mod service;
+pub mod settings;
 pub mod slots;
 pub mod stills;
+pub mod wiring;
