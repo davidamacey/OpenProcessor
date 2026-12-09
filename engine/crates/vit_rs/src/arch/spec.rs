@@ -73,13 +73,7 @@ impl PeSpec {
     /// [`SpecError::Spec`] for a malformed or inconsistent attribute; [`SpecError::NotBuilt`] for
     /// a form of the family this crate does not build.
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, SpecError> {
-        if manifest.architecture != "pe" {
-            return Err(SpecError::UnknownArchitecture(
-                manifest.architecture.clone(),
-            ));
-        }
-        let spec: Self = serde_json::from_value(manifest.spec.clone())
-            .map_err(|e| SpecError::Spec(e.to_string()))?;
+        let spec: Self = manifest.spec_of("pe")?;
         spec.check()?;
         Ok(spec)
     }
@@ -192,6 +186,6 @@ impl PeSpec {
 }
 
 /// Whether the attention kernel takes a head of `width` channels (1 to its widest).
-fn attention_head(width: usize) -> bool {
+pub(crate) fn attention_head(width: usize) -> bool {
     width > 0 && width <= MAX_HEAD_DIM
 }

@@ -86,7 +86,8 @@ fn the_lowered_program_on_the_host_matches_the_reference_rows() {
         let found = session.run(n, &bytes(image)).expect("a run");
         let want = forward(&spec, &w, image).rows;
         let k = want.shape[1];
-        for (i, d) in found.iter().enumerate() {
+        for (i, answer) in found.iter().enumerate() {
+            let d = answer.detections().expect("a detector's answer");
             assert_eq!(d.rows.len(), k, "{name}: rows of image {i}");
             let got: Vec<f32> = d
                 .rows
@@ -123,8 +124,12 @@ fn an_image_alone_or_in_a_batch_gives_the_same_bits() {
     let all = bytes(image);
     let together = session.run(2, &all).expect("a batch");
     let alone = session.run(1, &all[..all.len() / 2]).expect("one image");
-    assert_eq!(together[0].rows.len(), alone[0].rows.len());
-    for (a, b) in together[0].rows.iter().zip(&alone[0].rows) {
+    let (together, alone) = (
+        together[0].detections().expect("a detector's answer"),
+        alone[0].detections().expect("a detector's answer"),
+    );
+    assert_eq!(together.rows.len(), alone.rows.len());
+    for (a, b) in together.rows.iter().zip(&alone.rows) {
         assert_eq!(a.bbox.map(f32::to_bits), b.bbox.map(f32::to_bits));
         assert_eq!((a.score.to_bits(), a.class), (b.score.to_bits(), b.class));
     }

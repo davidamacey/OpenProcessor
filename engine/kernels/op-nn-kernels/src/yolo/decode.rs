@@ -18,8 +18,7 @@
 
 use cuda_device::{DisjointSlice, kernel, thread};
 
-/// Feature levels the decode knows (P3, P4, P5).
-pub const LEVELS: usize = 3;
+use crate::common::cell;
 
 /// `cand[i][r * nc + c] = cls[i][sel1[i][r]][c]`; one thread per candidate element, over
 /// `batch * k * nc` threads. `sel1` is the first selection's `(id, score bits)` pairs, `2 * k`
@@ -44,26 +43,6 @@ pub fn yolo_gather_scores_f32(
     let anchor = sel1[2 * (image * k + rank)] as usize;
     // SAFETY: `i` is below the candidate count the launcher sized `cand` for; this thread owns it.
     unsafe { *cand.as_mut_ptr().add(i) = cls[(image * anchors + anchor) * nc + c] };
-}
-
-/// The level of anchor `a` and its cell: `(stride, x, y)` from the three levels' widths and the
-/// anchor offsets of levels 1 and 2.
-#[inline(always)]
-fn cell(
-    a: usize,
-    widths: [usize; LEVELS],
-    offsets: [usize; LEVELS],
-    strides: [f32; LEVELS],
-) -> (f32, usize, usize) {
-    let level = if a >= offsets[2] {
-        2
-    } else if a >= offsets[1] {
-        1
-    } else {
-        0
-    };
-    let local = a - offsets[level];
-    (strides[level], local % widths[level], local / widths[level])
 }
 
 /// One output row `[x1, y1, x2, y2, score, class]` per `(image, rank)`; one thread per row, over

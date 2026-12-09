@@ -7,8 +7,12 @@ the attributes the forward pass uses, its children. A module class that is not o
 convolution here (``common.fold_batch_norm``, float64 arithmetic), so the written tensors are what the engine
 runs and the numeric check against the unfolded source model proves the fold too.
 
-Sources: Ultralytics 8.4.220 ``nn/modules/{conv,block,head}.py`` and ``nn/tasks.py`` (``DetectionModel``,
-``parse_model``); ``src/domain/model_families.py`` for the head kind and the served post-processing recipe.
+Three tasks are converted: ``detect``, ``obb`` (the ``OBB`` head of YOLO11 and the ``OBB26`` head of YOLO26) and
+``classify`` (the ``Classify`` head). ``segment`` and ``pose`` are read by ``read_task`` and refused here.
+
+Sources: Ultralytics 8.4.220 ``nn/modules/{conv,block,head}.py`` (``Detect``, ``OBB``, ``OBB26``, ``Classify``)
+and ``nn/tasks.py`` (``DetectionModel``, ``OBBModel``, ``ClassificationModel``, ``parse_model``);
+``src/domain/model_families.py`` for the head kind and the served post-processing recipe.
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ from ultralytics.nn.modules.head import (
     Segment,
     Segment26,
 )
-from ultralytics.nn.tasks import DetectionModel
+from ultralytics.nn.tasks import ClassificationModel, DetectionModel, OBBModel
 
 from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, ONE2ONE, head_kind_of
 from weights.common import ConversionError, fold_batch_norm
@@ -41,7 +45,7 @@ from weights.common import ConversionError, fold_batch_norm
 
 Tensors = dict[str, np.ndarray]
 Desc = dict[str, Any]
-_FAMILY = re.compile(r'^(yolo(?:v)?\d+)[a-z]*(?:u)?\.ya?ml$')
+_FAMILY = re.compile(r'^(yolo(?:v)?\d+)[a-z]*(?:u)?(?:-(?:cls|obb))?\.ya?ml$')
 
 
 def _pair(value: Any) -> list[int]:
@@ -115,6 +119,14 @@ def _plain_conv(
     return 'Conv2d', _conv_attrs(m, path), {}
 
 
+def _linear(m: nn.Linear, path: str, tensors: Tensors | None) -> tuple[str, dict[str, Any], dict]:
+    if m.bias is None:
+        raise ConversionError(f'{path}: a linear layer without bias')
+    if tensors is not None:
+        tensors[f'{path}.weight'], tensors[f'{path}.bias'] = _f32(m.weight), _f32(m.bias)
+    return 'Linear', {'in_features': int(m.in_features), 'out_features': int(m.out_features)}, {}
+
+
 def _container(
     m: nn.Module, path: str, tensors: Tensors | None
 ) -> tuple[str, dict[str, Any], dict]:
@@ -141,6 +153,7 @@ _READERS: dict[type, Callable[..., Any]] = {
     Conv: _conv_block,
     DWConv: _conv_block,
     nn.Conv2d: _plain_conv,
+    nn.Linear: _linear,
     nn.Sequential: _container,
     nn.ModuleList: _container,
     Bottleneck: _with(lambda m: {'add': bool(m.add)}, 'cv1', 'cv2'),
@@ -188,11 +201,7 @@ def describe_module(m: nn.Module, path: str, tensors: Tensors | None) -> Desc:
     return desc
 
 
-def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
-    if type(head) is not Detect:
-        raise ConversionError(f'{path}: head {type(head).__name__} is not supported (detect only)')
-    end2end = head_kind_of(head) == ONE2ONE and getattr(head, 'one2one_cv2', None) is not None
-    prefix = 'one2one_' if end2end else ''
+def _dfl_check(head: Any, path: str) -> None:
     if head.reg_max > 1:
         dfl_module: Any = head.dfl
         dfl = dfl_module.conv.weight.detach().cpu().reshape(-1)
@@ -200,7 +209,19 @@ def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
             raise ConversionError(f'{path}.dfl: the integral weights are not 0..reg_max-1')
     elif not isinstance(head.dfl, nn.Identity):
         raise ConversionError(f'{path}.dfl: reg_max 1 needs an identity DFL')
-    attrs = {
+
+
+def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
+    """The detection head, or the oriented-box head of either family (same branches plus the angle's)."""
+    kind = type(head)
+    if kind not in (Detect, OBB, OBB26):
+        raise ConversionError(
+            f'{path}: head {kind.__name__} is not supported (detect, obb and classify only)'
+        )
+    end2end = head_kind_of(head) == ONE2ONE and getattr(head, 'one2one_cv2', None) is not None
+    prefix = 'one2one_' if end2end else ''
+    _dfl_check(head, path)
+    attrs: dict[str, Any] = {
         'nc': int(head.nc),
         'nl': int(head.nl),
         'reg_max': int(head.reg_max),
@@ -213,8 +234,38 @@ def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
         f'{prefix}cv2': getattr(head, f'{prefix}cv2'),
         f'{prefix}cv3': getattr(head, f'{prefix}cv3'),
     }
+    if kind is not Detect:
+        if int(head.ne) != 1:
+            raise ConversionError(
+                f'{path}: an OBB head with {head.ne} extra values is not supported'
+            )
+        # YOLO11's `OBB` shifts a sigmoid, `(sigmoid - 0.25) * pi`; YOLO26's `OBB26` uses the raw value.
+        attrs['ne'] = 1
+        attrs['angle_branch'] = f'{prefix}cv4'
+        attrs['angle'] = 'raw' if kind is OBB26 else 'sigmoid_shifted'
+        kids[f'{prefix}cv4'] = getattr(head, f'{prefix}cv4')
     return {
-        'type': 'Detect',
+        'type': kind.__name__,
+        'attrs': attrs,
+        'children': {n: describe_module(c, f'{path}.{n}', tensors) for n, c in kids.items()},
+    }
+
+
+def _classify_head(head: Any, path: str, tensors: Tensors | None) -> Desc:
+    """``Classify``: ``Conv`` to 1280 channels, global average pool, ``Linear`` (``Dropout(p=0.0)`` is identity)."""
+    if type(head) is not Classify:
+        raise ConversionError(f'{path}: the last layer is {type(head).__name__}, not Classify')
+    if float(head.drop.p) != 0.0:
+        raise ConversionError(f'{path}.drop: dropout {head.drop.p} is not the identity')
+    pool: Any = head.pool
+    if not isinstance(pool, nn.AdaptiveAvgPool2d) or _pair(pool.output_size) != [1, 1]:
+        raise ConversionError(f'{path}.pool: only AdaptiveAvgPool2d(1) is supported')
+    if head.linear.in_features != head.conv.conv.out_channels:
+        raise ConversionError(f'{path}: the linear layer does not read the convolution')
+    attrs = {'nc': int(head.linear.out_features), 'c_hidden': int(head.conv.conv.out_channels)}
+    kids = {'conv': head.conv, 'linear': head.linear}
+    return {
+        'type': 'Classify',
         'attrs': attrs,
         'children': {n: describe_module(c, f'{path}.{n}', tensors) for n, c in kids.items()},
     }
@@ -283,13 +334,39 @@ def class_names(model: Any) -> list[str]:
     return [str(names[i]) for i in range(len(names))]
 
 
+_MODELS: dict[str, type] = {
+    'detect': DetectionModel,
+    'obb': OBBModel,
+    'classify': ClassificationModel,
+}
+CONVERTED_TASKS = tuple(_MODELS)
+_HEAD_TYPES = {'detect': ('Detect',), 'obb': ('OBB', 'OBB26'), 'classify': ('Classify',)}
+
+
+def _postprocess(task: str, head: Desc) -> Desc:
+    """How the served answer is made from the head: the recipe ``model.json`` records."""
+    if task == 'classify':
+        return {'kind': 'softmax', 'max_det': 0, 'agnostic': False}
+    if head['attrs']['end2end']:
+        return {'kind': 'topk', 'max_det': MAX_DET, 'agnostic': False}
+    # Detect serves class-agnostic NMS (one object, one class); an oriented box keeps Ultralytics' predict
+    # default, class-aware, so the class offset of `non_max_suppression` is part of the contract.
+    return {
+        'kind': 'nms',
+        'max_det': MAX_DET,
+        'conf': NMS_CONF,
+        'iou': NMS_IOU,
+        'agnostic': task == 'detect',
+    }
+
+
 def describe_model(model: Any, imgsz: int, with_tensors: bool = True) -> tuple[Desc, Tensors]:
-    """``(spec, tensors)`` of a loaded (unfused, eval) detection model; ``tensors`` empty when not wanted."""
+    """``(spec, tensors)`` of a loaded (unfused, eval) model; ``tensors`` empty when not wanted."""
     info = read_task(model)
-    if info.task != 'detect' or type(model) is not DetectionModel:
+    if info.task not in _MODELS or type(model) is not _MODELS[info.task]:
         raise ConversionError(
-            f'task {info.task} {info.attrs} is read, but only detect models are converted '
-            f'({type(model).__name__})'
+            f'task {info.task} {info.attrs} is read, but only {", ".join(CONVERTED_TASKS)} models '
+            f'are converted ({type(model).__name__})'
         )
     net: Any = model
     tensors: Tensors | None = {} if with_tensors else None
@@ -298,20 +375,15 @@ def describe_model(model: Any, imgsz: int, with_tensors: bool = True) -> tuple[D
         if m.i != index:
             raise ConversionError(f'layer {index} reports index {m.i}')
         path = f'model.{index}'
-        desc = (
-            _head(m, path, tensors)
-            if index == len(net.model) - 1
-            else describe_module(m, path, tensors)
-        )
+        if index < len(net.model) - 1:
+            desc = describe_module(m, path, tensors)
+        elif info.task == 'classify':
+            desc = _classify_head(m, path, tensors)
+        else:
+            desc = _head(m, path, tensors)
         layers.append({'index': index, 'from': m.f, **desc})
-    head = layers[-1]['attrs']
-    if layers[-1]['type'] != 'Detect':
-        raise ConversionError('the last layer is not a Detect head')
-    post = (
-        {'kind': 'topk', 'max_det': MAX_DET, 'agnostic': False}
-        if head['end2end']
-        else {'kind': 'nms', 'max_det': MAX_DET, 'conf': NMS_CONF, 'iou': NMS_IOU, 'agnostic': True}
-    )
+    if layers[-1]['type'] not in _HEAD_TYPES[info.task]:
+        raise ConversionError(f'the last layer is not a {info.task} head')
     spec: Desc = {
         'family': family_of(net),
         'scale': str(net.yaml.get('scale', '')),
@@ -319,7 +391,7 @@ def describe_model(model: Any, imgsz: int, with_tensors: bool = True) -> tuple[D
             'size': [imgsz, imgsz],
             'channels': int(net.yaml.get('channels', net.yaml.get('ch', 3))),
         },
-        'postprocess': post,
+        'postprocess': _postprocess(info.task, layers[-1]),
         'layers': layers,
     }
     return spec, tensors or {}

@@ -3,7 +3,7 @@
 //! arguments, which no CPU test of a launch could see), the entry lists equal the tables, and the
 //! constants the launch shapes share with the device crate agree.
 
-use gpu_nn::kernels::{attn, conv, elementwise, gelu, norm, yolo};
+use gpu_nn::kernels::{attn, conv, elementwise, gelu, norm, obb, yolo};
 use gpu_nn::reference::emulate;
 
 const ACTIVATION: &str =
@@ -23,16 +23,41 @@ const POOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/pool.rs
 const ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/attn.rs");
 const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs");
 const DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/decode.rs");
+const AVGPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/avgpool.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
+
+const OBB_DECODE: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/decode.rs");
+const OBB_SUPPRESS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/suppress.rs");
+const OBB_ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/obb/rows.rs");
 
 const ROPE: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rope.rs");
 const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs");
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 18] = [
-    ACTIVATION, EPILOGUE, LAYOUT, IM2COL, GELU, LAYERNORM, L2, SOFTMAX, SELECT, CONV, POOL, ATTN,
-    DFL, DECODE, YOLO_MOD, ROPE, SDPA, ROWS,
+const SOURCES: [&str; 22] = [
+    ACTIVATION,
+    EPILOGUE,
+    LAYOUT,
+    IM2COL,
+    GELU,
+    LAYERNORM,
+    L2,
+    SOFTMAX,
+    SELECT,
+    CONV,
+    POOL,
+    ATTN,
+    DFL,
+    DECODE,
+    AVGPOOL,
+    OBB_DECODE,
+    OBB_SUPPRESS,
+    OBB_ROWS,
+    YOLO_MOD,
+    ROPE,
+    SDPA,
+    ROWS,
 ];
 
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
@@ -142,6 +167,41 @@ fn the_attention_launch_shape_shares_the_vit_device_constants() {
 #[test]
 fn the_yolo_launchers_follow_the_device_signatures() {
     check(yolo::ENTRIES, &[plain(yolo::ABI)]);
+}
+
+#[test]
+fn the_obb_launchers_follow_the_device_signatures() {
+    check(obb::ENTRIES, &[plain(obb::ABI)]);
+}
+
+#[test]
+fn the_angle_form_codes_are_the_device_constants() {
+    use gpu_nn::shape::AngleForm;
+    let code = |name: &str| {
+        let needle = format!("pub const {name}: u32 = ");
+        let at = OBB_DECODE
+            .find(&needle)
+            .unwrap_or_else(|| panic!("no `{name}`"))
+            + needle.len();
+        OBB_DECODE[at..]
+            .chars()
+            .take_while(|c| *c != ';')
+            .collect::<String>()
+            .trim()
+            .parse::<u32>()
+            .unwrap_or_else(|_| panic!("`{name}` is not a literal"))
+    };
+    assert_eq!(
+        code("FORM_SIGMOID_SHIFTED"),
+        AngleForm::SigmoidShifted.code()
+    );
+    assert_eq!(code("FORM_RAW"), AngleForm::Raw.code());
+}
+
+#[test]
+fn the_obb_class_offset_is_the_reference_constant() {
+    // `non_max_suppression`'s `max_wh`; the launcher passes the reference's number to the kernel.
+    assert!((gpu_nn::reference::obb::CLASS_OFFSET - 7680.0).abs() < f32::EPSILON);
 }
 
 #[test]

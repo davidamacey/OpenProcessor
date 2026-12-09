@@ -1,0 +1,7 @@
+{
+  "classes": 5,
+  "family": "yolo26",
+  "min_rows_with_detections": 0,
+  "scale": "t",
+  "task": "classify"
+}

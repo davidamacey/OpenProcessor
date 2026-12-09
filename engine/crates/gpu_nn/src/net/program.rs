@@ -1,5 +1,6 @@
 //! The types of a [`Program`] and its validation.
 
+use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use crate::shape::{Activation, Levels};
 
 /// A buffer of a program: an index into [`Program::buffers`].
@@ -169,8 +170,19 @@ pub struct DecodeBuffers {
     pub scratch: BufferId,
 }
 
+/// What the end-to-end decode writes per selected (anchor, class).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowForm {
+    /// `[x1, y1, x2, y2, score, class]` from side distances `boxes` `[anchors][4]` (the detection head).
+    Boxes,
+    /// `[x, y, w, h, score, class, angle]` from decoded oriented boxes `boxes` `[anchors][5]` (the
+    /// `OBB26` head, `obb_rows_topk_f32`).
+    Oriented,
+}
+
 /// The end-to-end decode of the detection head: class probabilities `cls` `[anchors][nc]` and
-/// distances `boxes` `[anchors][4]` to rows `[x1, y1, x2, y2, score, class]`.
+/// distances `boxes` `[anchors][4]` to rows `[x1, y1, x2, y2, score, class]`, or, for the oriented
+/// form, decoded boxes `[anchors][5]` to rows of seven.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Decode {
     /// The class probabilities, anchors level by level.
@@ -185,8 +197,10 @@ pub struct Decode {
     pub k: usize,
     /// The three levels.
     pub levels: Levels,
-    /// The decode's own buffers.
+    /// The decode's own buffers (`rows` has six or seven channels by [`Self::form`]).
     pub buffers: DecodeBuffers,
+    /// Axis-aligned or oriented rows.
+    pub form: RowForm,
 }
 
 /// One launch of a forward pass.
@@ -222,6 +236,16 @@ pub enum Step {
     SetRows(super::vit::Rows),
     /// L2 normalisation of every token.
     L2Norm(super::vit::L2Norm),
+    /// The mean of a map's pixels per channel.
+    GlobalPool(GlobalPool),
+    /// Softmax over the channels of every token.
+    Softmax(Softmax),
+    /// The distribution-focal decode of the box channels.
+    Dfl(Dfl),
+    /// The oriented-box decode of every anchor.
+    ObbDecode(ObbDecode),
+    /// Rotated Fast-NMS and its rows.
+    ObbNms(ObbNms),
 }
 
 /// Why a program is not runnable.
@@ -367,7 +391,19 @@ impl Program {
             Step::MaxBlur(m) => self.check_max_blur(step, m),
             Step::Attn(a) => self.check_attn(step, a),
             Step::Decode(d) => self.check_decode(step, d),
-            _ => self.check_vit(step, s),
+            Step::GlobalPool(p) => self.check_global_pool(step, p),
+            Step::Softmax(x) => self.check_softmax(step, x),
+            Step::Dfl(d) => self.check_dfl(step, d),
+            Step::ObbDecode(d) => self.check_obb_decode(step, d),
+            Step::ObbNms(n) => self.check_obb_nms(step, n),
+            Step::Linear(_)
+            | Step::LayerNorm(_)
+            | Step::Gelu(_)
+            | Step::Rope(_)
+            | Step::Sdpa(_)
+            | Step::AddRows(_)
+            | Step::SetRows(_)
+            | Step::L2Norm(_) => self.check_vit(step, s),
         }
     }
 
@@ -474,7 +510,11 @@ impl Program {
     fn check_decode(&self, step: usize, d: &Decode) -> Result<(), ProgramError> {
         let cls = self.buffer(step, d.cls)?;
         let boxes = self.buffer(step, d.boxes)?;
-        if cls.rows != d.anchors || cls.c != d.nc || boxes.rows != d.anchors || boxes.c != 4 {
+        let (box_c, row_c) = match d.form {
+            RowForm::Boxes => (4, 6),
+            RowForm::Oriented => (5, 7),
+        };
+        if cls.rows != d.anchors || cls.c != d.nc || boxes.rows != d.anchors || boxes.c != box_c {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the decode's inputs disagree with its sizes",
@@ -494,7 +534,7 @@ impl Program {
             (b.sel1, 2 * d.k, 1),
             (b.cand, d.k * d.nc, 1),
             (b.sel2, 2 * d.k, 1),
-            (b.rows, d.k, 6),
+            (b.rows, d.k, row_c),
         ] {
             let have = self.buffer(step, id)?;
             if have.rows != rows || have.c != c {
@@ -615,6 +655,23 @@ impl Step {
             Self::Gelu(g) => vec![g.x.buf],
             Self::Rope(r) => vec![r.x.buf],
             Self::Sdpa(a) => vec![a.q.buf, a.k.buf, a.v.buf, a.out.buf],
+            Self::GlobalPool(p) => vec![p.src.buf, p.dst.buf],
+            Self::Softmax(x) => vec![x.src.buf, x.dst.buf],
+            Self::Dfl(d) => vec![d.src.buf, d.dst.buf],
+            Self::ObbDecode(d) => vec![d.dist, d.angle, d.out],
+            Self::ObbNms(n) => {
+                let b = &n.buffers;
+                vec![
+                    n.cls,
+                    n.boxes,
+                    b.best,
+                    b.best_index,
+                    b.masked,
+                    b.sel,
+                    b.scratch,
+                    b.rows,
+                ]
+            }
             Self::AddRows(r) | Self::SetRows(r) => vec![r.x.buf],
         }
     }

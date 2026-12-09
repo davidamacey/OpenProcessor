@@ -16,8 +16,10 @@ pub mod cct;
 mod error;
 pub mod exec;
 pub mod manifest;
+pub mod mobileclip;
 pub mod plan;
 pub mod reference;
+pub mod text;
 pub mod weights;
 
 pub use error::SpecError;

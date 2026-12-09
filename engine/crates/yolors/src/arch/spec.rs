@@ -14,6 +14,7 @@
 //! [`Module`] ([`SpecError::UnknownModule`]). The manifest's tensor table is held to the result
 //! by [`crate::weights::check_manifest`] (the converter rule of diana, "fail closed on a shape").
 
+use gpu_nn::shape::{AngleForm, Suppress};
 use serde::Deserialize;
 
 use super::live;
@@ -103,6 +104,10 @@ pub enum Module {
         n: usize,
         /// The input is added to the output (the module's `add`: shortcut and equal channels).
         add: bool,
+        /// `cv1` has the `SiLU` activation: a row of the yaml with at most two arguments is a
+        /// legacy one (YOLO11's), which `parse_model` of 8.4.220 gives the default activation;
+        /// YOLO26's `SPPF` row spells four and keeps `cv1` linear.
+        silu: bool,
     },
     /// `C2PSA`: position-sensitive attention blocks on half the channels.
     C2psa {
@@ -120,6 +125,26 @@ pub enum Module {
     Concat,
     /// The detection head over the listed layers.
     Detect,
+    /// The oriented-box head over the listed layers (`OBB` of YOLO11, `OBB26` of YOLO26).
+    Obb {
+        /// What its angle branch outputs.
+        angle: AngleForm,
+    },
+    /// The classification head: a 1x1 `Conv` to [`CLASSIFY_HIDDEN`] channels, the mean over the
+    /// map, a linear layer and a softmax.
+    Classify,
+}
+
+/// The width of the classification head's convolution (`c_ = 1280` in `Classify.__init__`, the
+/// size of EfficientNet-B0's last layer).
+pub const CLASSIFY_HIDDEN: usize = 1280;
+
+impl Module {
+    /// Whether the module is a head: the last layer, which turns feature maps into the answer.
+    #[must_use]
+    pub const fn is_head(&self) -> bool {
+        matches!(self, Self::Detect | Self::Obb { .. } | Self::Classify)
+    }
 }
 
 /// One layer: its inputs (absolute layer indices, `-1` resolved) and its module.
@@ -141,20 +166,45 @@ pub struct Template {
     end2end: bool,
     scales: std::collections::BTreeMap<String, [f64; 3]>,
     layers: Vec<(Vec<i64>, f64, String, Vec<serde_json::Value>)>,
+    heads: std::collections::BTreeMap<String, (Vec<i64>, f64, String, Vec<serde_json::Value>)>,
 }
 
 impl Template {
-    /// The built-in template of `architecture`.
+    /// The built-in template of `architecture` for `task`: the rows of the family's yaml, then the
+    /// task's head row. The two classification yamls of Ultralytics 8.4.220 (`yolo11-cls.yaml`,
+    /// `yolo26-cls.yaml`) are the same graph, so one body serves both families.
     ///
     /// # Errors
     ///
-    /// [`SpecError::UnknownArchitecture`] for a family this crate has no template for.
-    pub fn builtin(architecture: &str) -> Result<Self, SpecError> {
-        let text = match architecture {
-            "yolo26" => include_str!("templates/yolo26.json"),
-            other => return Err(SpecError::UnknownArchitecture(other.to_owned())),
+    /// [`SpecError::UnknownArchitecture`] for a family this crate has no template for;
+    /// [`SpecError::TaskNotBuilt`] for a task the family has no head row for (segment, pose).
+    pub fn builtin(architecture: &str, task: Task) -> Result<Self, SpecError> {
+        let text = match (architecture, task) {
+            ("yolo26" | "yolo11", Task::Classify) => include_str!("templates/cls.json"),
+            ("yolo26", _) => include_str!("templates/yolo26.json"),
+            ("yolo11", _) => include_str!("templates/yolo11.json"),
+            (other, _) => return Err(SpecError::UnknownArchitecture(other.to_owned())),
         };
-        Self::parse(text)
+        let mut template = Self::parse(text)?;
+        if task == Task::Classify {
+            architecture.clone_into(&mut template.family);
+        }
+        template.for_task(task)
+    }
+
+    /// The template with the head row of `task` appended to its layers.
+    ///
+    /// # Errors
+    ///
+    /// [`SpecError::TaskNotBuilt`] when the template has no head row for `task`.
+    pub fn for_task(mut self, task: Task) -> Result<Self, SpecError> {
+        let head = self
+            .heads
+            .remove(task.name())
+            .ok_or(SpecError::TaskNotBuilt { task })?;
+        self.layers.push(head);
+        self.heads.clear();
+        Ok(self)
     }
 
     /// A template from its JSON text (a custom family or a test's variant).
@@ -193,6 +243,9 @@ pub struct Spec {
     /// The head's stride per level; empty for a spec built from a template alone, which knows no
     /// input size.
     pub strides: Vec<usize>,
+    /// The suppression of a head that needs one (the one-to-many oriented-box head); `None` for
+    /// the NMS-free heads and a template alone, which does not know the recipe.
+    pub nms: Option<Suppress>,
     /// The layers, backbone then head.
     pub layers: Vec<Layer>,
 }
@@ -215,7 +268,8 @@ impl Spec {
     /// As [`Self::from_manifest_with`]; [`SpecError::UnknownArchitecture`] for a family with no
     /// template.
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, SpecError> {
-        Self::from_manifest_with(manifest, &Template::builtin(&manifest.architecture)?)
+        let task = Task::parse(manifest.task.as_deref().unwrap_or(""))?;
+        Self::from_manifest_with(manifest, &Template::builtin(&manifest.architecture, task)?)
     }
 
     /// The architecture the manifest's `spec` describes, which `template` (at the manifest's scale
@@ -314,6 +368,7 @@ impl Spec {
             reg_max: template.reg_max,
             end2end: template.end2end,
             strides: Vec::new(),
+            nms: None,
             layers,
         })
     }
@@ -363,6 +418,14 @@ impl Row<'_> {
             .and_then(serde_json::Value::as_u64)
             .map(|v| v as usize)
             .ok_or_else(|| self.bad(format!("argument {at} is not a count")))
+    }
+
+    fn count_or(&self, at: usize, default: usize) -> Result<usize, SpecError> {
+        self.args.get(at).map_or(Ok(default), |v| {
+            v.as_u64()
+                .map(|v| v as usize)
+                .ok_or_else(|| self.bad(format!("argument {at} is not a count")))
+        })
     }
 
     fn flag(&self, at: usize, default: bool) -> Result<bool, SpecError> {
@@ -433,8 +496,9 @@ impl Row<'_> {
                 let module = Module::Sppf {
                     c_out: c,
                     k: self.int(1)?,
-                    n: self.int(2)?,
+                    n: self.count_or(2, 3)?,
                     add: self.flag(3, false)? && first == c,
+                    silu: self.args.len() <= 2,
                 };
                 (module, c)
             }
@@ -459,6 +523,15 @@ impl Row<'_> {
             ),
             "Concat" => (Module::Concat, from.iter().map(c_in).sum()),
             "Detect" => (Module::Detect, nc),
+            "OBB" | "OBB26" => {
+                let angle = if self.name == "OBB26" {
+                    AngleForm::Raw
+                } else {
+                    AngleForm::SigmoidShifted
+                };
+                (Module::Obb { angle }, nc)
+            }
+            "Classify" => (Module::Classify, nc),
             other => {
                 return Err(SpecError::UnknownModule {
                     layer: self.index,

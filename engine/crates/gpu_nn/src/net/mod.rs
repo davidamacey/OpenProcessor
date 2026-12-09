@@ -15,11 +15,12 @@
 //! [`Program::validate`] before anything runs.
 
 pub mod cuda;
+pub mod heads;
 pub mod host;
 mod program;
 pub mod vit;
 
 pub use program::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, MaxBlur, Pool,
-    Program, ProgramError, Step, View, WeightDesc, WeightId,
+    Program, ProgramError, RowForm, Step, View, WeightDesc, WeightId,
 };

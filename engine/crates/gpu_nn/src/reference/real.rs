@@ -20,11 +20,25 @@ pub trait Real:
     const ONE: Self;
     /// Negative infinity.
     const NEG_INFINITY: Self;
+    /// Pi.
+    const PI: Self;
     /// An FP32 value in this type (exact).
     fn from_f32(value: f32) -> Self;
     /// `e^self`.
     #[must_use]
     fn exp(self) -> Self;
+    /// `ln(self)`.
+    #[must_use]
+    fn ln(self) -> Self;
+    /// `sin(self)`, radians.
+    #[must_use]
+    fn sin(self) -> Self;
+    /// `cos(self)`, radians.
+    #[must_use]
+    fn cos(self) -> Self;
+    /// The square root.
+    #[must_use]
+    fn sqrt(self) -> Self;
     /// Whether the value is NaN.
     fn is_nan(self) -> bool;
 }
@@ -35,6 +49,7 @@ macro_rules! real {
             const ZERO: Self = 0.0;
             const ONE: Self = 1.0;
             const NEG_INFINITY: Self = <$t>::NEG_INFINITY;
+            const PI: Self = std::f64::consts::PI as $t;
 
             fn from_f32(value: f32) -> Self {
                 Self::from(value)
@@ -42,6 +57,22 @@ macro_rules! real {
 
             fn exp(self) -> Self {
                 <$t>::exp(self)
+            }
+
+            fn ln(self) -> Self {
+                <$t>::ln(self)
+            }
+
+            fn sin(self) -> Self {
+                <$t>::sin(self)
+            }
+
+            fn cos(self) -> Self {
+                <$t>::cos(self)
+            }
+
+            fn sqrt(self) -> Self {
+                <$t>::sqrt(self)
             }
 
             fn is_nan(self) -> bool {

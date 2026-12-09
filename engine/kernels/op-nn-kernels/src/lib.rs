@@ -35,5 +35,7 @@ pub mod gelu;
 pub mod ncopy;
 #[cfg(feature = "norm")]
 pub mod norm;
+#[cfg(feature = "obb")]
+pub mod obb;
 #[cfg(feature = "yolo")]
 pub mod yolo;

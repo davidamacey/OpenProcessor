@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::manifest::Manifest;
@@ -127,16 +128,73 @@ fn session(folder: &Path) -> Result<(Manifest, Spec, HostSession), Failure> {
 fn run(folder: &Path, raw: &Path, batch: usize, top: usize) -> Result<(), Failure> {
     let (_, spec, session) = session(folder)?;
     let input = std::fs::read(raw)?;
-    for (i, found) in session.run(batch, &input)?.iter().enumerate() {
-        for d in found.rows.iter().take(top) {
-            let name = spec
-                .class_names
-                .get(d.class as usize)
-                .map_or("?", String::as_str);
-            println!("{i} {name} {:.4} {:?}", d.score, d.bbox);
+    let name_of = |class: u32| {
+        spec.class_names
+            .get(class as usize)
+            .map_or("?", String::as_str)
+    };
+    for (i, answer) in session.run(batch, &input)?.iter().enumerate() {
+        match answer {
+            Answer::Detections(found) => {
+                for d in found.rows.iter().take(top) {
+                    println!("{i} {} {:.4} {:?}", name_of(d.class), d.score, d.bbox);
+                }
+            }
+            Answer::Oriented(found) => {
+                for d in found.rows.iter().take(top) {
+                    println!(
+                        "{i} {} {:.4} {:?} angle {:.4}",
+                        name_of(d.class),
+                        d.score,
+                        d.rbox,
+                        d.angle
+                    );
+                }
+            }
+            Answer::Classes(found) => {
+                for (class, p) in found.top_k(top) {
+                    println!("{i} {} {p:.4}", name_of(class));
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// The values of one image's answer in the layout of the reference's `rows`.
+fn flatten(answer: &Answer) -> Vec<f32> {
+    match answer {
+        Answer::Detections(found) => found
+            .rows
+            .iter()
+            .flat_map(|d| {
+                [
+                    d.bbox[0],
+                    d.bbox[1],
+                    d.bbox[2],
+                    d.bbox[3],
+                    d.score,
+                    d.class as f32,
+                ]
+            })
+            .collect(),
+        Answer::Oriented(found) => found
+            .rows
+            .iter()
+            .flat_map(|d| {
+                [
+                    d.rbox[0],
+                    d.rbox[1],
+                    d.rbox[2],
+                    d.rbox[3],
+                    d.score,
+                    d.class as f32,
+                    d.angle,
+                ]
+            })
+            .collect(),
+        Answer::Classes(found) => found.probs.clone(),
+    }
 }
 
 fn parity(folder: &Path, golden: &Path, prefix: &str) -> Result<(), Failure> {
@@ -151,24 +209,14 @@ fn parity(folder: &Path, golden: &Path, prefix: &str) -> Result<(), Failure> {
         &Weights::read(&folder.join(&manifest.file.name))?,
         input,
     );
+    let per_image = reference.rows.data.len() / n;
     let mut worst = 0.0f32;
     for (image, found) in host.iter().enumerate() {
-        let k = reference.rows.shape[1];
-        for (r, d) in found.rows.iter().enumerate() {
-            let want = &reference.rows.data[(image * k + r) * 6..(image * k + r) * 6 + 6];
-            let got = [
-                d.bbox[0],
-                d.bbox[1],
-                d.bbox[2],
-                d.bbox[3],
-                d.score,
-                d.class as f32,
-            ];
-            worst = got
-                .iter()
-                .zip(want)
-                .fold(worst, |a, (g, w)| a.max((g - w).abs()));
-        }
+        let want = &reference.rows.data[image * per_image..(image + 1) * per_image];
+        worst = flatten(found)
+            .iter()
+            .zip(want)
+            .fold(worst, |a, (g, w)| a.max((g - w).abs()));
     }
     println!("max abs difference {worst:e} over {n} images");
     Ok(())

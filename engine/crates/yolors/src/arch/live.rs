@@ -15,13 +15,14 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::spec::{Layer, Module, Spec, Task, resolve_from};
+use super::spec::{CLASSIFY_HIDDEN, Layer, Module, Spec, Task, resolve_from};
 use crate::SpecError;
-use crate::heads::detect_e2e::MAX_DET;
+use crate::heads::MAX_DET;
 use crate::manifest::Manifest;
+use gpu_nn::shape::{AngleForm, Suppress};
 
 /// `spec` of `model.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LiveSpec {
     /// The family, `yolo26`.
     pub family: String,
@@ -44,15 +45,22 @@ pub struct LiveInput {
     pub channels: usize,
 }
 
-/// The post-processing of a [`LiveSpec`]: `topk` for the one-to-one head, `nms` otherwise.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// The post-processing of a [`LiveSpec`]: `topk` for the one-to-one head, `nms` for the
+/// one-to-many one, `softmax` for a classifier.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LivePost {
-    /// `topk` or `nms`.
+    /// `topk`, `nms` or `softmax`.
     pub kind: String,
-    /// Rows kept.
+    /// Rows kept (0 for a classifier).
     pub max_det: usize,
     /// Whether the selection ignores classes.
     pub agnostic: bool,
+    /// The score floor of an `nms` recipe.
+    #[serde(default)]
+    pub conf: Option<f32>,
+    /// The overlap threshold of an `nms` recipe.
+    #[serde(default)]
+    pub iou: Option<f32>,
 }
 
 /// `from` of a layer as Ultralytics stores it: an index or a list of them.
@@ -348,8 +356,13 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
             module: &l.module.kind,
         };
         let (module, c_out) = module_of(&at, &l.module, (c_in, &from, &layers, manifest))?;
-        if matches!(module, Module::Detect) {
-            head = Some(detect_attrs(&at, &l.module, from.len(), manifest)?);
+        if matches!(module, Module::Detect | Module::Obb { .. }) {
+            head = Some(detect_attrs(
+                &at,
+                &l.module,
+                (&module, from.len()),
+                manifest,
+            )?);
         }
         layers.push(Layer {
             from,
@@ -357,28 +370,65 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
             c_out,
         });
     }
-    let Some(head) = head else {
-        return live_error("no Detect head".to_owned());
+    let last = layers
+        .last()
+        .map(|l| l.module.clone())
+        .ok_or_else(|| SpecError::Live("the model has no layers".to_owned()))?;
+    let (reg_max, end2end, strides) = match (&last, head) {
+        (Module::Classify, None) => (1, false, Vec::new()),
+        (Module::Detect | Module::Obb { .. }, Some(h)) => (h.reg_max, h.end2end, h.strides),
+        _ => return live_error("the last layer is not a head of the task".to_owned()),
     };
-    if live.postprocess.kind != if head.end2end { "topk" } else { "nms" }
-        || live.postprocess.max_det != MAX_DET
-        || (head.end2end && live.postprocess.agnostic)
-    {
-        return live_error(format!(
-            "postprocess {:?} does not fit the head (end2end {}), {MAX_DET} rows",
-            live.postprocess, head.end2end
-        ));
-    }
+    let nms = postprocess(&live.postprocess, (&last, end2end))?;
     Ok(Spec {
         family: manifest.architecture.clone(),
         task,
         scale: manifest.scale.clone(),
         class_names: manifest.class_names.clone(),
-        reg_max: head.reg_max,
-        end2end: head.end2end,
-        strides: head.strides,
+        reg_max,
+        end2end,
+        strides,
+        nms,
         layers,
     })
+}
+
+/// Checks the recipe the manifest records against the head and returns the suppression an `nms`
+/// recipe carries.
+fn postprocess(
+    post: &LivePost,
+    (last, end2end): (&Module, bool),
+) -> Result<Option<Suppress>, SpecError> {
+    let bad = || {
+        SpecError::Live(format!(
+            "postprocess {post:?} does not fit the head (end2end {end2end}), {MAX_DET} rows"
+        ))
+    };
+    match (last, post.kind.as_str()) {
+        (Module::Classify, "softmax") if post.max_det == 0 && !post.agnostic => Ok(None),
+        (Module::Detect | Module::Obb { .. }, "topk")
+            if end2end && post.max_det == MAX_DET && !post.agnostic =>
+        {
+            Ok(None)
+        }
+        (Module::Detect, "nms") if !end2end && post.max_det == MAX_DET && post.agnostic => Ok(None),
+        (Module::Obb { .. }, "nms") if !end2end && post.max_det == MAX_DET => {
+            let (Some(conf), Some(iou)) = (post.conf, post.iou) else {
+                return Err(SpecError::Live(
+                    "an nms recipe without its score floor and overlap threshold".to_owned(),
+                ));
+            };
+            if !(0.0..=1.0).contains(&conf) || !(0.0..=1.0).contains(&iou) {
+                return Err(bad());
+            }
+            Ok(Some(Suppress {
+                conf,
+                iou,
+                agnostic: post.agnostic,
+            }))
+        }
+        _ => Err(bad()),
+    }
 }
 
 /// The head's attributes.
@@ -391,19 +441,23 @@ struct Head {
 fn detect_attrs(
     at: &At<'_>,
     m: &LiveModule,
-    inputs: usize,
+    (module, inputs): (&Module, usize),
     manifest: &Manifest,
 ) -> Result<Head, SpecError> {
     at.same("the class count", at.count(m, "nc")?, manifest.num_classes)?;
     at.same("the level count", at.count(m, "nl")?, inputs)?;
     let end2end = at.flag(m, "end2end")?;
-    let (box_branch, cls_branch) = if end2end {
-        ("one2one_cv2", "one2one_cv3")
-    } else {
-        ("cv2", "cv3")
-    };
-    for (key, want) in [("box_branch", box_branch), ("cls_branch", cls_branch)] {
-        if m.attrs.get(key).and_then(Value::as_str) != Some(want) {
+    let prefix = if end2end { "one2one_" } else { "" };
+    let mut branches = vec![
+        ("box_branch", format!("{prefix}cv2")),
+        ("cls_branch", format!("{prefix}cv3")),
+    ];
+    if matches!(module, Module::Obb { .. }) {
+        at.same("the extra values of an oriented box", at.count(m, "ne")?, 1)?;
+        branches.push(("angle_branch", format!("{prefix}cv4")));
+    }
+    for (key, want) in &branches {
+        if m.attrs.get(*key).and_then(Value::as_str) != Some(want.as_str()) {
             return Err(at.bad(format!("`{key}` is not `{want}`")));
         }
     }
@@ -465,12 +519,23 @@ fn module_of(
             let cv2 = at.child(m, "cv2")?;
             let c_out = at.count(cv2, "c2")?;
             let hidden = at.count(at.child(m, "cv1")?, "c2")?;
-            conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, hidden, "identity"))?;
+            let silu = at.child(m, "cv1")?.attrs.get("act").and_then(Value::as_str) == Some("silu");
+            let first_act = if silu { "silu" } else { "identity" };
+            conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, hidden, first_act))?;
             conv1x1(at, cv2, "cv2", (hidden * (n + 1), c_out, "silu"))?;
             if add && c_in != c_out {
                 return Err(at.bad("a shortcut over different channel counts"));
             }
-            Ok((Module::Sppf { c_out, k, n, add }, c_out))
+            Ok((
+                Module::Sppf {
+                    c_out,
+                    k,
+                    n,
+                    add,
+                    silu,
+                },
+                c_out,
+            ))
         }
         "C2PSA" => {
             let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
@@ -503,9 +568,62 @@ fn module_of(
             Ok((Module::Concat, widths.iter().sum()))
         }
         "Detect" => Ok((Module::Detect, manifest.num_classes)),
+        "OBB" | "OBB26" => obb_module(at, m, manifest),
+        "Classify" => classify_module(at, m, (c_in, manifest)),
         other => Err(SpecError::UnknownModule {
             layer: at.layer,
             module: other.to_owned(),
         }),
     }
+}
+
+/// An `OBB` or `OBB26` head: YOLO11's shifts a sigmoid, YOLO26's keeps the raw value; the class says
+/// which, and the converter's attribute must agree (a mislabelled angle is a wrong box).
+fn obb_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    manifest: &Manifest,
+) -> Result<(Module, usize), SpecError> {
+    let (name, form) = match m.kind.as_str() {
+        "OBB26" => ("raw", AngleForm::Raw),
+        _ => ("sigmoid_shifted", AngleForm::SigmoidShifted),
+    };
+    if m.attrs.get("angle").and_then(Value::as_str) != Some(name) {
+        return Err(at.bad(format!("the angle form of a {} is `{name}`", m.kind)));
+    }
+    Ok((Module::Obb { angle: form }, manifest.num_classes))
+}
+
+/// The `Classify` head: a 1x1 `Conv` to [`CLASSIFY_HIDDEN`] channels and a `Linear` to the classes.
+fn classify_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    (c_in, manifest): (usize, &Manifest),
+) -> Result<(Module, usize), SpecError> {
+    let nc = at.count(m, "nc")?;
+    at.same("the class count", nc, manifest.num_classes)?;
+    at.same(
+        "the hidden width",
+        at.count(m, "c_hidden")?,
+        CLASSIFY_HIDDEN,
+    )?;
+    conv1x1(
+        at,
+        at.child(m, "conv")?,
+        "conv",
+        (c_in, CLASSIFY_HIDDEN, "silu"),
+    )?;
+    let linear = at.child(m, "linear")?;
+    at.expect(linear, "Linear", "the classifier")?;
+    at.same(
+        "the classifier inputs",
+        at.count(linear, "in_features")?,
+        CLASSIFY_HIDDEN,
+    )?;
+    at.same(
+        "the classifier outputs",
+        at.count(linear, "out_features")?,
+        nc,
+    )?;
+    Ok((Module::Classify, nc))
 }

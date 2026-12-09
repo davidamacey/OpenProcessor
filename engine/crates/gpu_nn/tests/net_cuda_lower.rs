@@ -345,7 +345,10 @@ fn a_product_is_one_launch_per_image_with_the_views_strides() {
         4 * 32,
         "the images are a whole stream apart"
     );
-    assert!(ops.iter().filter(|o| o.needs_transformer()).count() >= 10);
+    // The products need cuBLASLt (`with_linear`), the rest of the vision-transformer steps the
+    // `gelu` and `attn` areas (`with_transformer`).
+    assert!(ops.iter().filter(|o| o.needs_transformer()).count() >= 5);
+    assert!(ops.iter().filter(|o| o.needs_linear()).count() >= 5);
     assert!(!ops[2].needs_transformer(), "layer norm is the norm area's");
 }
 

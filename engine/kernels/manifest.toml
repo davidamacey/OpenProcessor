@@ -87,6 +87,7 @@ entry_points = [
     "yolo_upsample2_f32",
     "yolo_attn_f32",
     "yolo_dfl_f32",
+    "yolo_avgpool_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
 ]
@@ -104,4 +105,15 @@ entry_points = [
     "attn_addrows_f32",
     "attn_setrows_f16",
     "attn_setrows_f32",
+]
+
+[[area]]
+project = "op-nn"
+name = "obb"
+state = "source-only"
+entry_points = [
+    "obb_decode_f32",
+    "obb_suppress_f32",
+    "obb_rows_nms_f32",
+    "obb_rows_topk_f32",
 ]

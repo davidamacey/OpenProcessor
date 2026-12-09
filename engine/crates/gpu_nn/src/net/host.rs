@@ -7,17 +7,20 @@
 //! scatters the result into the destination view.
 
 use crate::reference::conv::{ConvOperands, Residual, conv, conv_first_u8, dwconv, max_blur};
+use crate::reference::emulate;
+use crate::reference::obb::{self, rows_nms, rows_topk};
 use crate::reference::select::topk;
 use crate::reference::yolo::{
-    Ranked, attn_emulate, decode_rows, gather_scores, maxpool5, upsample2,
+    Ranked, attn_emulate, avgpool, decode_rows, dfl, gather_scores, maxpool5, upsample2,
 };
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
 mod vit;
 
+use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError, Step,
-    View,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError,
+    RowForm, Step, View,
 };
 
 /// Why a host run did not start or finish.
@@ -187,7 +190,19 @@ pub fn run_with(
             Step::Upsample2(p) => pool(&mut mem, p, true),
             Step::Attn(a) => attention(&mut mem, a),
             Step::Decode(d) => decode(&mut mem, d),
-            other => vit::run(&mut mem, weights, other),
+            Step::GlobalPool(p) => global_pool(&mut mem, p),
+            Step::Softmax(x) => softmax(&mut mem, x),
+            Step::Dfl(d) => distribution(&mut mem, d),
+            Step::ObbDecode(d) => obb_decode(&mut mem, d),
+            Step::ObbNms(n) => obb_nms(&mut mem, n),
+            other @ (Step::Linear(_)
+            | Step::LayerNorm(_)
+            | Step::Gelu(_)
+            | Step::Rope(_)
+            | Step::Sdpa(_)
+            | Step::AddRows(_)
+            | Step::SetRows(_)
+            | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
         }
     }
     let out = program.output;
@@ -397,7 +412,10 @@ fn decode(mem: &mut Memory<'_>, d: &Decode) {
     for image in cand.chunks(d.k * d.nc) {
         second.push(topk(image, d.k * d.nc, d.k));
     }
-    let rows = decode_rows(&boxes, d.anchors, d.nc, &d.levels, (&first, &second));
+    let rows = match d.form {
+        RowForm::Boxes => decode_rows(&boxes, d.anchors, d.nc, &d.levels, (&first, &second)),
+        RowForm::Oriented => rows_topk(&boxes, (d.anchors, d.nc), (&first, &second)),
+    };
     mem.write_words(
         b.best,
         &best.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
@@ -421,4 +439,80 @@ fn pairs(rankings: &[Ranked]) -> Vec<u32> {
         .flatten()
         .flat_map(|(id, score)| [*id, score.to_bits()])
         .collect()
+}
+
+/// The values of a whole buffer.
+fn floats(mem: &Memory<'_>, id: BufferId) -> Vec<f32> {
+    mem.read_words(id)
+        .iter()
+        .map(|w| f32::from_bits(*w))
+        .collect()
+}
+
+fn bits(values: &[f32]) -> Vec<u32> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
+fn global_pool(mem: &mut Memory<'_>, p: &GlobalPool) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: p.in_hw.0,
+        w: p.in_hw.1,
+        c: p.src.c,
+    };
+    let (src, base) = mem.read(p.src);
+    let out = avgpool(&shape, &src[base..], mem.layout(p.src.buf));
+    mem.write(p.dst, 1, &out);
+}
+
+fn softmax(mem: &mut Memory<'_>, s: &Softmax) {
+    let (src, base) = mem.read(s.src);
+    let layout = mem.layout(s.src.buf);
+    let mut x = Vec::with_capacity(mem.batch * s.rows * s.src.c);
+    for n in 0..mem.batch {
+        for t in 0..s.rows {
+            let at = base + layout.at(n, t, 0);
+            x.extend_from_slice(&src[at..at + s.src.c]);
+        }
+    }
+    let out = emulate::softmax(&x, s.src.c);
+    mem.write(s.dst, s.rows, &out);
+}
+
+fn distribution(mem: &mut Memory<'_>, d: &Dfl) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: d.pixels,
+        w: 1,
+        c: d.src.c,
+    };
+    let (src, base) = mem.read(d.src);
+    let out = dfl(&shape, &src[base..], mem.layout(d.src.buf), d.reg_max);
+    mem.write(d.dst, d.pixels, &out);
+}
+
+fn obb_decode(mem: &mut Memory<'_>, d: &ObbDecode) {
+    let (dist, angle) = (floats(mem, d.dist), floats(mem, d.angle));
+    let out = obb::decode((&dist, &angle), (mem.batch, d.anchors), &d.levels, d.form);
+    mem.write_words(d.out, &bits(&out));
+}
+
+/// Arg-max, rotated suppression, the top-k over the survivors and their rows, image by image.
+fn obb_nms(mem: &mut Memory<'_>, n: &ObbNms) {
+    let b = &n.buffers;
+    let (cls, boxes) = (floats(mem, n.cls), floats(mem, n.boxes));
+    let best_of: Vec<(u32, f32)> = topk(&cls, n.nc, 1);
+    let best: Vec<f32> = best_of.iter().map(|(_, v)| *v).collect();
+    let class: Vec<u32> = best_of.iter().map(|(i, _)| *i).collect();
+    let masked = obb::suppress((&boxes, &best, &class), (mem.batch, n.anchors), &n.rule);
+    let sel: Vec<Ranked> = masked
+        .chunks(n.anchors)
+        .map(|image| topk(image, n.anchors, n.k))
+        .collect();
+    let rows = rows_nms((&boxes, &class), n.anchors, &sel);
+    mem.write_words(b.best, &bits(&best));
+    mem.write_words(b.best_index, &class);
+    mem.write_words(b.masked, &bits(&masked));
+    mem.write_words(b.sel, &pairs(&sel));
+    mem.write_words(b.rows, &bits(&rows));
 }

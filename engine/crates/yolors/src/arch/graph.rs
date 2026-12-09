@@ -13,6 +13,8 @@
 //! `.weight` and `.bias`), so the tensor table of a manifest is checked name by name against
 //! [`Lowered::weights`].
 
+use gpu_nn::net::heads::{Dfl, GlobalPool, Softmax};
+use gpu_nn::net::vit::Linear;
 use gpu_nn::net::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, Step, View, WeightDesc,
     WeightId,
@@ -39,6 +41,18 @@ pub enum WeightLayout {
     },
     /// `[oc]` unchanged.
     Bias,
+    /// A linear layer `[n][k]` with its outputs padded with zero rows to `n_pad` (a multiple of
+    /// four, cuBLASLt's 16-byte alignment of the logits' image stride).
+    Linear {
+        /// The padded output count.
+        n_pad: usize,
+    },
+    /// The bias of a padded linear layer: `[n]` extended to `n_pad` with minus infinity, so the
+    /// padded logits are minus infinity and the softmax gives them probability zero.
+    LinearBias {
+        /// The padded output count.
+        n_pad: usize,
+    },
 }
 
 /// One tensor the architecture needs: its checkpoint name, its shape there and its layout.
@@ -247,6 +261,61 @@ impl Lowering {
         (weight, bias)
     }
 
+    /// Emits the linear layer `<name>.weight` `[n][k]` and `<name>.bias` `[n]` from `src` (`k`
+    /// channels, one pixel) to `dst` (`n_pad` channels, `n` rounded up to a multiple of four),
+    /// padded as [`WeightLayout::Linear`] says.
+    pub fn linear(&mut self, name: &str, n: usize, (src, dst): (Map, Map)) {
+        let (k, n_pad) = (src.view.c, dst.view.c);
+        let weight = self.weight(
+            format!("{name}.weight"),
+            vec![n, k],
+            WeightLayout::Linear { n_pad },
+            n_pad * k,
+        );
+        let bias = self.weight(
+            format!("{name}.bias"),
+            vec![n],
+            WeightLayout::LinearBias { n_pad },
+            n_pad,
+        );
+        self.steps.push(Step::Linear(Linear {
+            src: src.view,
+            dst: dst.view,
+            residual: None,
+            weight,
+            bias,
+            rows: 1,
+        }));
+    }
+
+    /// Emits the mean over a map's pixels per channel.
+    pub fn global_pool(&mut self, src: Map, dst: Map) {
+        self.steps.push(Step::GlobalPool(GlobalPool {
+            src: src.view,
+            dst: dst.view,
+            in_hw: src.hw,
+        }));
+    }
+
+    /// Emits the softmax over the channels of a one-pixel map.
+    pub fn softmax(&mut self, src: Map, dst: Map) {
+        self.steps.push(Step::Softmax(Softmax {
+            src: src.view,
+            dst: dst.view,
+            rows: 1,
+        }));
+    }
+
+    /// Emits the distribution-focal decode of `src` (`4 * reg_max` channels) into `dst` (4).
+    pub fn dfl(&mut self, src: Map, dst: Map, reg_max: usize) {
+        self.steps.push(Step::Dfl(Dfl {
+            src: src.view,
+            dst: dst.view,
+            pixels: src.hw.0 * src.hw.1,
+            reg_max,
+        }));
+    }
+
     /// Emits a 5x5 max pool.
     pub fn maxpool5(&mut self, src: Map, dst: Map) {
         self.steps.push(Step::MaxPool5(Pool {
@@ -384,7 +453,7 @@ pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError
                     hw,
                 }
             }
-            None if matches!(layer.module, Module::Concat | Module::Detect) => values[i],
+            None if matches!(layer.module, Module::Concat) || layer.module.is_head() => values[i],
             None => lw.new_map(hw, layer.c_out),
         };
         let input = |at: usize| {
@@ -397,7 +466,7 @@ pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError
         };
         match &layer.module {
             Module::Concat => {}
-            Module::Detect => return heads::lower(lw, spec, &values, (i, layer)),
+            head if head.is_head() => return heads::lower(lw, spec, &values, (i, layer)),
             module => {
                 let name = format!("model.{i}");
                 blocks::lower(&mut lw, module, &name, input(0), out)?;

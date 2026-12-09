@@ -5,7 +5,8 @@
 //!
 //! Module layout (card phase 2): [`arch`] (`spec`, `graph`, `blocks/`), [`heads`], [`weights`],
 //! [`plan`], [`exec`], [`mod@reference`], and the `yolors` command (`src/bin/yolors.rs`).
-//! YOLO26 detect is built; every other task is refused with a typed error.
+//! YOLO26 detect, the oriented-box and the classification heads of both families are built; every
+//! other task is refused with a typed error.
 //!
 //! The crate names no driver and no kernel: it lowers to a `gpu_nn::net::Program` and
 //! `gpu_nn` runs it (plan section 4.2).
@@ -22,5 +23,7 @@ pub mod plan;
 pub mod reference;
 pub mod weights;
 
-pub use detections::{Detection, Detections};
+pub use detections::{
+    Answer, Classification, Detection, Detections, OrientedDetection, OrientedDetections,
+};
 pub use error::SpecError;

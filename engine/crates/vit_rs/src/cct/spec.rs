@@ -66,13 +66,7 @@ impl CctSpec {
     /// inconsistent attribute (or class names that are not the alphabet the head is), and
     /// [`SpecError::NotBuilt`] for a form of the reader this crate does not build.
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, SpecError> {
-        if manifest.architecture != "cct" {
-            return Err(SpecError::UnknownArchitecture(
-                manifest.architecture.clone(),
-            ));
-        }
-        let spec: Self = serde_json::from_value(manifest.spec.clone())
-            .map_err(|e| SpecError::Spec(e.to_string()))?;
+        let spec: Self = manifest.spec_of("cct")?;
         spec.check(&manifest.class_names)?;
         Ok(spec)
     }

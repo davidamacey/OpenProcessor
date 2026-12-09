@@ -34,7 +34,7 @@ pub fn tiny_cct() -> (Manifest, CctSpec, Checkpoint) {
 
 /// ONNX Runtime's tensors of the tiny reader.
 pub fn golden() -> Golden {
-    Golden::from_dir(&cct_dir())
+    Golden::open(&cct_dir())
 }
 
 /// `[c][h][w]` as `[h * w][c]`.

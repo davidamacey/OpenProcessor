@@ -2,17 +2,18 @@
 
 The YOLO family of the native engine (plan section 4.1, card P2.2): the architecture of a converted
 model, its weights, the memory plan of a forward pass, execution on `gpu_nn`, and an FP32 host
-reference of every block. YOLO26 **detect** is built; every other task is refused with a typed error.
+reference of every block. Built: YOLO26 **detect**, **classify** and **obb** (oriented boxes) of both families
+(YOLO26 and YOLO11); segment, pose and YOLO11 detect are refused with a typed error.
 
 | Module | What it does |
 |---|---|
 | `manifest` | the part of `model.json` this crate reads (architecture, scale, **task**, input shape, class names, tensor table, verification) |
-| `arch::live`, `arch::spec` | `Spec` from the manifest's `spec` (the live graph the P2.1 converter read); the family's built-in template (`templates/yolo26.json`, the Ultralytics yaml, resolved the way `parse_model` does) only checks it, and a difference is `SpecError::Disagrees`; `Task` is an enum; an unknown module, family, scale or task is a `SpecError` |
+| `arch::live`, `arch::spec` | `Spec` from the manifest's `spec` (the live graph the P2.1 converter read); the built-in template of the family and task (`templates/{yolo26,yolo11,cls}.json`: the Ultralytics yaml rows plus the task's head row, resolved the way `parse_model` does) only checks it, and a difference is `SpecError::Disagrees`; `Task` is an enum; an unknown module, family, scale or task is a `SpecError` |
 | `arch::graph`, `arch::blocks` | lowering to a `gpu_nn::net::Program`: one launch per convolution, pool, upsample or attention; residuals fused into the convolution, concatenations and splits as channel views |
-| `heads` | `detect_e2e` (the one-to-one head, decode to `[rows, 6]`); `check_task` refuses the tasks without a head |
+| `heads` | `detect_e2e` (the one-to-one head, decode to `[rows, 6]`); `classify` (1x1 `Conv` to 1280, mean, `Linear` padded to a multiple of four classes, softmax); `obb` (`cv2`/`cv3`/`cv4` branches, DFL for YOLO11, `dist2rbox`, then the one-to-one top-k of YOLO26's `OBB26` or the rotated Fast-NMS of YOLO11's `OBB`, rows `[x, y, w, h, score, class, angle]`); `check_task` refuses the tasks without a head |
 | `weights` | safetensors mapped and checked against the manifest (names, shapes, dtype, SHA-256), `OIHW` to `OHWI`, input channels padded to a multiple of 8 |
 | `plan` | the arena of a batch from the buffers' liveness (`gpu_runtime::planner`) |
-| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets; `DeviceSession`: the same program on a card through `gpu_nn::net::cuda`, weights through the `WeightStore`, one arena allocation per session |
+| `exec` | `HostSession`: the program on the host runner of `gpu_nn`, with the plan's arena offsets, answering [`Answer`] per image (detections, oriented detections or class probabilities by the model's task); `DeviceSession`: the same program on a card through `gpu_nn::net::cuda`, weights through the `WeightStore`, one arena allocation per session |
 | `reference` | the FP32 NCHW forward of every block and of the whole model, the oracle of the tests |
 | `src/bin/yolors.rs` | `info`, `run`, `parity` (host); `bench` and `tune` refuse until the device legs are measured |
 
@@ -40,6 +41,7 @@ PyTorch's output at every layer, one case per block, and decode goldens with del
 `tests/decode_goldens.rs` is rung 1 (decode bit-identical to `Detect.postprocess`),
 `src/arch/tests.rs` judges every block (reference against PyTorch, lowering against reference),
 `tests/model_fixture.rs` the whole model, `tests/spec_refusals.rs` and `tests/manifest_spec.rs` every typed refusal,
+`tests/task_heads.rs` the oriented-box and classification models of both families (tiny fixtures `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, written by `make_task_fixtures.py` through the converter): spec, reference against `PyTorch`, top-k order and keep sets through the host runner, batch invariance, planted angle form and tensor, device lowering;
 `tests/device_lowering.rs` the device runner's view offsets against the host runner's (any machine) and
 `tests/device_gpu.rs` the device session against the host one (pending wave run: `--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).
@@ -47,5 +49,4 @@ PyTorch's output at every layer, one case per block, and decode goldens with del
 ## Not built yet
 
 The device executor's GPU gate (rungs 2 and 3, batch invariance on the card, sanitizer: the code is
-built, the runs are owed), the FP16 path and CUDA graphs, `tune.rs`, the pinned output ring, the DFL head (YOLO11), the other
-tasks. See `docs/design/v080_rust/01_lane_cards.md`, phase 2.
+built, the runs are owed; the same for the classification and oriented-box models in `tests/device_gpu.rs`), the FP16 path and CUDA graphs, `tune.rs`, the pinned output ring, the YOLO11 detect head (DFL, K10 NMS: the DFL step and the rotated NMS exist for OBB), segment and pose. See `docs/design/v080_rust/01_lane_cards.md`, phase 2.

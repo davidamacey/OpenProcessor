@@ -66,7 +66,7 @@ fn an_unknown_family_scale_or_task_is_refused() {
     ));
     let odd_task = Manifest::parse(&with(&text, "\"task\": \"detect\"", "\"task\": \"depth\""))
         .expect("a manifest");
-    let template = Template::builtin("yolo26")
+    let template = Template::builtin("yolo26", Task::Detect)
         .expect("template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
     assert_eq!(
@@ -80,7 +80,7 @@ fn a_manifest_without_a_task_is_not_read_as_a_detector() {
     let text = manifest_text();
     let stripped = with(&text, "  \"task\": \"detect\",\n", "");
     let manifest = Manifest::parse(&stripped).expect("a manifest");
-    let template = Template::builtin("yolo26")
+    let template = Template::builtin("yolo26", Task::Detect)
         .expect("template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
     assert_eq!(
@@ -90,11 +90,11 @@ fn a_manifest_without_a_task_is_not_read_as_a_detector() {
 }
 
 #[test]
-fn every_task_but_detect_is_a_typed_refusal_not_a_detector() {
-    let template = Template::builtin("yolo26")
+fn segment_and_pose_are_a_typed_refusal_not_a_detector() {
+    let template = Template::builtin("yolo26", Task::Detect)
         .expect("template")
         .with_scale("t", [0.5, 0.03125, 1024.0]);
-    for task in [Task::Segment, Task::Pose, Task::Classify, Task::Obb] {
+    for task in [Task::Segment, Task::Pose] {
         let text = with(
             &manifest_text(),
             "\"task\": \"detect\"",
@@ -112,6 +112,34 @@ fn every_task_but_detect_is_a_typed_refusal_not_a_detector() {
             SpecError::TaskNotBuilt { task }
         );
     }
+}
+
+#[test]
+fn no_family_has_a_template_for_segment_or_pose_and_no_yolo11_detect_is_lowered() {
+    for task in [Task::Segment, Task::Pose] {
+        assert_eq!(
+            Template::builtin("yolo26", task).expect_err("no head row"),
+            SpecError::TaskNotBuilt { task }
+        );
+        assert_eq!(
+            Template::builtin("yolo11", task).expect_err("no head row"),
+            SpecError::TaskNotBuilt { task }
+        );
+    }
+    assert_eq!(
+        Template::builtin("yolo99", Task::Obb).expect_err("no such family"),
+        SpecError::UnknownArchitecture("yolo99".to_owned())
+    );
+    // The one-to-many detect head has its template (the YOLO11 yaml) but no decode and no NMS yet.
+    let (manifest, mut spec) = tiny();
+    spec.family = "yolo11".to_owned();
+    spec.end2end = false;
+    spec.reg_max = 16;
+    assert!(matches!(
+        lower(&spec, (64, 64)).expect_err("not built"),
+        SpecError::NotBuilt(m) if m.contains("one-to-one")
+    ));
+    assert_eq!(manifest.architecture, "yolo26");
 }
 
 #[test]

@@ -1,6 +1,7 @@
-//! The launchers of the vision-transformer steps: the `gelu` and `attn` areas and the cuBLASLt
-//! linear layer, loaded together by [`super::Runner::with_transformer`] so a detection-only runner
-//! needs none of them built. Layer norm and L2 normalisation come from the `norm` area, which every
+//! The launchers of the vision-transformer steps: the `gelu` and `attn` areas, loaded by
+//! [`super::Runner::with_transformer`] so a detection-only runner needs none of them built (the
+//! cuBLASLt linear layer is the runner's own, [`super::Runner::with_linear`], because the
+//! classification head needs it without them). Layer norm and L2 normalisation come from the `norm` area, which every
 //! runner has.
 //!
 //! Every function takes the lowered op and the table of device slices ([`Table`]) and checks
@@ -19,7 +20,7 @@ use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::attn::{Attn, Operand, SdpaOperands, Target};
 use crate::kernels::gelu::Gelu;
-use crate::kernels::linear::{Linear, LinearOperands};
+use crate::kernels::linear::LinearOperands;
 use crate::kernels::norm::LayerNormParams;
 
 /// The areas a transformer program needs besides the runner's own.
@@ -30,23 +31,16 @@ pub(super) const AREAS: [NnKernels; 2] = [NnKernels::Gelu, NnKernels::Attn];
 pub(super) struct Transformer {
     gelu: Gelu,
     attn: Attn,
-    linear: Linear,
 }
 
 impl Transformer {
-    /// Loads the areas and prepares cuBLASLt on `runtime`'s card.
+    /// Loads the areas on `runtime`'s card.
     pub(super) fn load(runtime: &NnRuntime) -> Result<Self, CudaRunError> {
         check_areas(&AREAS)?;
         Ok(Self {
             gelu: Gelu::load(runtime)?,
             attn: Attn::load(runtime)?,
-            linear: Linear::load(runtime.gpu())?,
         })
-    }
-
-    /// The linear layers' plan cache, for the engine to restore persisted algorithms into.
-    pub(super) fn plans(&self) -> &cudakit::MatmulCache {
-        self.linear.plans()
     }
 }
 
@@ -58,10 +52,9 @@ pub(super) fn linear(
     l: &LinearOp,
     weights: &Weights<'_>,
 ) -> Result<(), CudaRunError> {
-    let t = runner.transformer()?;
     let src = table.f32_read[l.src.slot].view();
     let mut dst = table.f32_write[l.dst.slot].view_mut();
-    t.linear.run(
+    runner.linear()?.run(
         runner.runtime().gpu(),
         &l.shape,
         LinearOperands {

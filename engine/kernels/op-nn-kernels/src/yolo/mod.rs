@@ -3,6 +3,7 @@
 //!
 //! - [`pool`]: the 5x5 max pool of SPPF (K5) and the nearest 2x upsample (K6);
 //! - [`attn`]: position-sensitive attention of C2PSA and the C3k2 `attn` blocks (K7);
+//! - [`avgpool`]: the global average pool of the classification head's tail (K13);
 //! - [`dfl`]: the distribution-focal box decode of the YOLO11 head (K8);
 //! - [`decode`]: the end-to-end head's candidate gather and box rows (K9; the two top-k selections
 //!   are the `norm` area's `norm_topk_*` and `norm_argmax_*`).
@@ -13,6 +14,7 @@
 //! launchers: `gpu_nn::kernels::yolo`.
 
 pub mod attn;
+pub mod avgpool;
 pub mod decode;
 pub mod dfl;
 pub mod pool;

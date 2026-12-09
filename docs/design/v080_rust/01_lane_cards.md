@@ -357,6 +357,15 @@ retried without new evidence.
   boxes, `data.yaml`); no `task=classify` or `task=obb` path was found (no classification folder-per-class dataset
   export, no oriented-box labels, no promotion of those tasks). Adding them is owed to the classifier-on-crops
   feature and to whichever lane takes cls and obb promotion; P4.1 only makes the promotion step task-aware.
+- **Result (lane v8-p41a-clsobb, CPU tiers):** classify (K13) and OBB (K14, K15) for YOLO26 and YOLO11: the
+  converter writes and verifies both (tiny synthetic models at 1e-4, `export/weights/yolo*.py`); `gpu_nn` has the
+  kernels (`yolo_avgpool_f32`; the new `obb` area: `obb_decode_f32`, `obb_suppress_f32`, `obb_rows_nms_f32`,
+  `obb_rows_topk_f32`, source-only), the steps and both runners; `yolors` has `heads/{classify,obb}.rs`, templates
+  for YOLO11 and the classification body, and `Answer`. Findings: `regularize_rboxes` is defined and never called
+  in 8.4.220 (not applied); `torch.argsort(descending=True)` in `fast_nms` is unstable for ties (engine rule: lower
+  index); `fast_nms` is not greedy NMS. Owed: the GPU rows (`tests/gpu/obb.rs`, `tests/device_gpu.rs`), the kernel
+  build and the provisional tolerances. Still to build for segment and pose: heads, mask assembly and keypoint decode (K11),
+  their converter readers, templates and the fixtures.
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.

@@ -110,10 +110,27 @@ pub fn rope_interleaved(
 /// When the operands are not the sizes the shape says.
 #[must_use]
 pub fn attention(
+    qkv: (&[f32], &[f32], &[f32]),
+    heads: usize,
+    head_dim: usize,
+    scale: f64,
+) -> Vec<f32> {
+    attention_masked(qkv, heads, head_dim, scale, false)
+}
+
+/// [`attention`] with an optional causal mask: query `i` attends to keys `0..=i` only
+/// (`is_causal=True`), as the text tower of PE does.
+///
+/// # Panics
+///
+/// When the operands are not the sizes the shape says, or `causal` with more queries than keys.
+#[must_use]
+pub fn attention_masked(
     (q, k, v): (&[f32], &[f32], &[f32]),
     heads: usize,
     head_dim: usize,
     scale: f64,
+    causal: bool,
 ) -> Vec<f32> {
     let width = heads * head_dim;
     let (lq, lk) = (q.len() / width, k.len() / width);
@@ -123,7 +140,9 @@ pub fn attention(
         for h in 0..heads {
             let base = h * head_dim;
             let query = &q[qi * width + base..qi * width + base + head_dim];
-            let scores: Vec<f64> = (0..lk)
+            let visible = if causal { qi + 1 } else { lk };
+            assert!(visible <= lk, "a causal mask needs a key for every query");
+            let scores: Vec<f64> = (0..visible)
                 .map(|j| {
                     let key = &k[j * width + base..j * width + base + head_dim];
                     scale

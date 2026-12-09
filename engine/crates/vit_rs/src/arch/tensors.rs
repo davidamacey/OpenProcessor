@@ -43,11 +43,22 @@ fn mlp(prefix: &str, w: usize, hidden: usize) -> [TensorPlan; 4] {
     ]
 }
 
-fn norm(prefix: &str, w: usize) -> [TensorPlan; 2] {
+pub(crate) fn norm(prefix: &str, w: usize) -> [TensorPlan; 2] {
     [
         t(format!("{prefix}.weight"), &[w]),
         t(format!("{prefix}.bias"), &[w]),
     ]
+}
+
+/// One pre-norm residual block under `prefix`: two layer norms, the fused attention projections and
+/// the MLP of hidden width `hidden` (the checkpoint's `resblocks.N`, shared by both towers).
+pub(crate) fn block_tensors(prefix: &str, w: usize, hidden: usize) -> Vec<TensorPlan> {
+    let mut out = Vec::new();
+    out.extend(norm(&format!("{prefix}.ln_1"), w));
+    out.extend(projections(&format!("{prefix}.attn"), w));
+    out.extend(norm(&format!("{prefix}.ln_2"), w));
+    out.extend(mlp(&format!("{prefix}.mlp"), w, hidden));
+    out
 }
 
 /// Every tensor of the vision tower, in the order of the checkpoint's modules.
@@ -62,11 +73,11 @@ pub fn expected_tensors(spec: &PeSpec) -> Vec<TensorPlan> {
     ];
     out.extend(norm("ln_pre", w));
     for i in 0..spec.layers {
-        let block = format!("transformer.resblocks.{i}");
-        out.extend(norm(&format!("{block}.ln_1"), w));
-        out.extend(projections(&format!("{block}.attn"), w));
-        out.extend(norm(&format!("{block}.ln_2"), w));
-        out.extend(mlp(&format!("{block}.mlp"), w, spec.mlp_width()));
+        out.extend(block_tensors(
+            &format!("transformer.resblocks.{i}"),
+            w,
+            spec.mlp_width(),
+        ));
     }
     out.extend(norm("ln_post", w));
     out.push(t("attn_pool.probe", &[1, 1, w]));
