@@ -9,9 +9,11 @@ mod decode;
 mod model;
 mod ops;
 pub mod oriented;
+mod tasks;
 mod tensor;
 
 pub use blocks::{Block, BlockKind, C3k2Mode};
 pub use decode::{Level, postprocess};
 pub use model::{Forward, forward};
+pub use tasks::masks_of;
 pub use tensor::{Tensor, Weights};

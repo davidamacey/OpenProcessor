@@ -106,6 +106,7 @@ pub fn lower(
             (nc, k),
             (&geometry, RowForm::Oriented),
         )
+        .rows
     } else {
         let rule = spec.nms.ok_or_else(|| {
             SpecError::NotBuilt(

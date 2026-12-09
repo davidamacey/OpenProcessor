@@ -46,7 +46,18 @@ PyTorch's output at every layer, one case per block, and decode goldens with del
 `tests/device_gpu.rs` the device session against the host one (pending wave run: `--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).
 
+## Segment and pose (YOLO26)
+
+`heads/segment.rs` and `heads/pose.rs` lower YOLO26's one-to-one heads: the detection branches, a coefficient
+or keypoint branch, the prototype head (`heads/proto.rs`: `Proto26`, the 2x transposed convolution is the
+`ConvT2` step), then `RowsExtra` appends each selected anchor's coefficients or decoded keypoints to the rows
+and `Masks` is `process_mask(upsample=True)`. The answer of a segmentation model is one buffer per image,
+300 rows of `[x1, y1, x2, y2, score, class, coefficients..]` followed by the row's packed 0/1 mask at the
+network input's size ([`Segmentations`](src/detections.rs)); a pose answer is rows with keypoints.
+`tests/segpose_heads.rs` holds the reference, the host runner and the device lowering against Ultralytics'
+goldens (`tests/fixtures/make_task_fixtures.py`, masks from `scripts/native_parity/oracle_yolo_task.py`).
+
 ## Not built yet
 
 The device executor's GPU gate (rungs 2 and 3, batch invariance on the card, sanitizer: the code is
-built, the runs are owed; the same for the classification and oriented-box models in `tests/device_gpu.rs`), the FP16 path and CUDA graphs, `tune.rs`, the pinned output ring, the YOLO11 detect head (DFL, K10 NMS: the DFL step and the rotated NMS exist for OBB), segment and pose. See `docs/design/v080_rust/01_lane_cards.md`, phase 2.
+built, the runs are owed; the same for the classification and oriented-box models in `tests/device_gpu.rs`), the FP16 path and CUDA graphs, `tune.rs`, the pinned output ring, the one-to-many heads of YOLO11: detect, segment and pose (DFL step and K10, the axis-aligned NMS: the DFL step and the rotated NMS exist for OBB; the YOLO11 segment and pose models convert, parse and run in the reference, the lowering refuses them naming K10). See `docs/design/v080_rust/01_lane_cards.md`, phase 2.

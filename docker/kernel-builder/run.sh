@@ -11,10 +11,10 @@
 #        docker/kernel-builder/run.sh -h | --help
 #
 # `fetch` is the one step with network: it runs `cargo fetch --locked` for engine/Cargo.lock
-# (host target only) and for each kernel crate's own Cargo.lock (with the pinned nightly), in the
+# (host target only) and for each kernel crate's own Cargo.lock (with the pinned toolchain), in the
 # image, into a registry and git cache under .claude/tmp/. Every other call mounts that cache over
 # the image's and runs `cargo --offline --locked xtask kernels <args>` with `--network none`
-# and CARGO_NET_OFFLINE=true, so the nested nightly builds cudakit-build starts stay offline too.
+# and CARGO_NET_OFFLINE=true, so the nested kernel builds cudakit-build starts stay offline too.
 # Run `fetch` again after a Cargo.lock changes; an offline run names the crate it lacks.
 # The image's CARGO_HOME (/opt/rust/cargo) stays in place for its bin/ and cuda-oxide/ (the
 # codegen backend cargo-oxide built there); only registry/ and git/ come from the cache.
@@ -22,7 +22,7 @@
 # https://doc.rust-lang.org/cargo/reference/config.html (net.offline).
 #
 # Environment:
-#   KERNEL_BUILDER_IMAGE   default op-kernel-builder:918bbde (docker/kernel-builder/Dockerfile)
+#   KERNEL_BUILDER_IMAGE   default op-kernel-builder:oxide-v0.5.0 (docker/kernel-builder/Dockerfile)
 #   KERNEL_BUILDER_CARGO   the fetched cache, default <checkout>/.claude/tmp/kernel-builder-cargo
 #   KERNEL_BUILDER_TARGET  CARGO_TARGET_DIR inside the container, default
 #                          /src/.claude/tmp/cargo-target/kernel-builder (/src is the checkout)
@@ -40,7 +40,7 @@ case "${1:-}" in
 esac
 
 repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
-image="${KERNEL_BUILDER_IMAGE:-op-kernel-builder:918bbde}"
+image="${KERNEL_BUILDER_IMAGE:-op-kernel-builder:oxide-v0.5.0}"
 cache="${KERNEL_BUILDER_CARGO:-$repo/.claude/tmp/kernel-builder-cargo}"
 target="${KERNEL_BUILDER_TARGET:-/src/.claude/tmp/cargo-target/kernel-builder}"
 

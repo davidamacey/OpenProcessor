@@ -193,3 +193,60 @@ fn the_device_answers_are_the_host_answers_for_the_oriented_and_classification_m
         );
     }
 }
+
+/// The segmentation and pose models on the card: the answers are the host session's (the keep set, the
+/// coefficients and keypoints within the product's summation order, the masks but for the pixels a fused
+/// multiply-add may flip), and an image alone is an image in a batch.
+#[test]
+fn the_device_answers_are_the_host_answers_for_the_segmentation_and_pose_models() {
+    let Some(card) = card() else { return };
+    for name in ["tiny_seg26", "tiny_pose26"] {
+        let (manifest, spec) = task_model(name);
+        let image = bytes(common::task_golden(name).get("small/input"));
+        let lowered = lower(&spec, (64, 64)).expect("lowers");
+        let plan = weights::load(&task_dir(name), &manifest, &lowered.weights).expect("weights");
+        let (host, _) = HostSession::new(&spec, (64, 64), plan).expect("a host session");
+        let want = host.run(2, &image).expect("host run");
+        let mut device = DeviceSession::new(
+            &card.runtime,
+            (&card.store, &ModelId::new(name)),
+            ModelFiles {
+                folder: &task_dir(name),
+                manifest: &manifest,
+                spec: &spec,
+            },
+            ((64, 64), 2),
+        )
+        .expect("a device session");
+        let got = device.run(2, &image).expect("device run");
+        for (g, w) in got.iter().zip(&want) {
+            match (g, w) {
+                (Answer::Segmented(g), Answer::Segmented(w)) => {
+                    assert_eq!(g.rows.len(), w.rows.len(), "{name}");
+                    for (a, b) in g.rows.iter().zip(&w.rows) {
+                        assert_eq!(a.detection.class, b.detection.class, "{name}");
+                        let off = a.mask.iter().zip(&b.mask).filter(|(x, y)| x != y).count();
+                        assert!(
+                            off * 1000 <= a.mask.len(),
+                            "{name}: {off} mask pixels differ"
+                        );
+                    }
+                }
+                (Answer::Posed(g), Answer::Posed(w)) => {
+                    assert_eq!(g.rows.len(), w.rows.len(), "{name}");
+                    for (a, b) in g.rows.iter().zip(&w.rows) {
+                        for (x, y) in a.keypoints.iter().zip(&b.keypoints) {
+                            assert!(
+                                (x.x - y.x).abs() < 1e-2 && (x.y - y.y).abs() < 1e-2,
+                                "{name}"
+                            );
+                        }
+                    }
+                }
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+        let alone = device.run(1, &image[..image.len() / 2]).expect("one image");
+        assert_eq!(alone[0], got[0], "{name}: alone or in a batch");
+    }
+}

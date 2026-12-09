@@ -29,6 +29,7 @@ pub fn relayout(values: &[f32], plan: &WeightPlan) -> Vec<f32> {
         WeightLayout::Bias => values.to_vec(),
         WeightLayout::Dense { wc } => dense(values, &plan.shape, wc),
         WeightLayout::Depthwise { wc } => depthwise(values, &plan.shape, wc),
+        WeightLayout::Transposed2 { wc } => transposed2(values, &plan.shape, wc),
         WeightLayout::Linear { n_pad } => {
             let mut out = values.to_vec();
             out.resize(n_pad * plan.shape[1], 0.0);
@@ -53,6 +54,20 @@ fn dense(values: &[f32], shape: &[usize], wc: usize) -> Vec<f32> {
                     out[((oc * kh + ky) * kw + kx) * wc + ic] =
                         values[((oc * i + ic) * kh + ky) * kw + kx];
                 }
+            }
+        }
+    }
+    out
+}
+
+/// `[ic][oc][2][2]` to `[tap][oc][wc]`, `tap = a * 2 + b`.
+fn transposed2(values: &[f32], shape: &[usize], wc: usize) -> Vec<f32> {
+    let (ic, oc) = (shape[0], shape[1]);
+    let mut out = vec![0.0; 4 * oc * wc];
+    for c in 0..ic {
+        for o in 0..oc {
+            for tap in 0..4 {
+                out[(tap * oc + o) * wc + c] = values[(c * oc + o) * 4 + tap];
             }
         }
     }

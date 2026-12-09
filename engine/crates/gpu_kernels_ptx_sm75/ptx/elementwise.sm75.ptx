@@ -6,18 +6,1521 @@
 .target sm_75
 .address_size 64
 
-	// .globl	biasfEB6_               // -- Begin function biasfEB6_
-.global .align 1 .b8 _$_str[11] = {95, 95, 67, 85, 68, 65, 95, 70, 84, 90};
-                                        // @biasfEB6_
-.visible .func biasfEB6_(
-	.param .b64 biasfEB6__param_0,
-	.param .b64 biasfEB6__param_1,
-	.param .b64 biasfEB6__param_2,
-	.param .b32 biasfEB6__param_3,
-	.param .b32 biasfEB6__param_4
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6_
+                                        // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_4
 )
 {
-	.reg .pred 	%p<15>;
+	.reg .pred 	%p<17>;
+	.reg .b32 	%r<21>;
+	.reg .b64 	%rd<30>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r6, %ctaid.x;
+	mov.u32 	%r7, %ntid.x;
+	mov.u32 	%r8, %tid.x;
+	mul.wide.u32 	%rd17, %r6, %r7;
+	cvt.u64.u32 	%rd18, %r8;
+	add.s64 	%rd1, %rd17, %rd18;
+	mov.u32 	%r9, %ntid.y;
+	mov.u32 	%r10, %nctaid.y;
+	mov.u32 	%r11, %ntid.z;
+	mov.u32 	%r12, %nctaid.z;
+	setp.ne.b32 	%p1, %r11, 1;
+	setp.ne.b32 	%p2, %r12, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r9, 1;
+	setp.ne.b32 	%p5, %r10, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd29, 0;
+	@%p7 bra 	$L__BB0_15;
+	bra.uni 	$L__BB0_13;
+$L__BB0_1:                              // %bb3
+	ld.param.b32 	%r5, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_4];
+	ld.param.b32 	%r4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_3];
+	setp.eq.b32 	%p10, %r4, 0;
+	setp.eq.b32 	%p11, %r5, 0;
+	or.pred 	%p12, %p10, %p11;
+	@%p12 bra 	$L__BB0_16;
+	bra.uni 	$L__BB0_2;
+$L__BB0_2:                              // %bb8
+	selp.b64 	%rd2, -1, %rd1, %p7;
+	cvt.u64.u32 	%rd4, %r4;
+	and.b64 	%rd23, %rd2, -4294967296;
+	setp.ne.b64 	%p13, %rd23, 0;
+	@%p13 bra 	$L__BB0_4;
+	bra.uni 	$L__BB0_3;
+$L__BB0_3:
+	cvt.u32.u64 	%r13, %rd4;
+	cvt.u32.u64 	%r14, %rd2;
+	div.u32 	%r15, %r14, %r13;
+	cvt.u64.u32 	%rd27, %r15;
+	bra.uni 	$L__BB0_5;
+$L__BB0_4:
+	div.u64 	%rd27, %rd2, %rd4;
+$L__BB0_5:
+	ld.b32 	%r20, [%rd29];
+	cvt.u64.u32 	%rd3, %r5;
+	and.b64 	%rd24, %rd27, -4294967296;
+	setp.ne.b64 	%p14, %rd24, 0;
+	@%p14 bra 	$L__BB0_7;
+	bra.uni 	$L__BB0_6;
+$L__BB0_6:
+	cvt.u32.u64 	%r16, %rd3;
+	cvt.u32.u64 	%r17, %rd27;
+	rem.u32 	%r18, %r17, %r16;
+	cvt.u64.u32 	%rd28, %r18;
+	bra.uni 	$L__BB0_8;
+$L__BB0_7:
+	rem.u64 	%rd28, %rd27, %rd3;
+$L__BB0_8:
+	setp.geu.f32 	%p15, %r20, 0f00000000;
+	@%p15 bra 	$L__BB0_11;
+	bra.uni 	$L__BB0_9;
+$L__BB0_9:                              // %bb9
+	ld.param.b64 	%rd15, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_2];
+	setp.ge.u64 	%p16, %rd28, %rd15;
+	@%p16 bra 	$L__BB0_17;
+	bra.uni 	$L__BB0_10;
+$L__BB0_10:                             // %bb11
+	ld.param.b64 	%rd14, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_1];
+	shl.b64 	%rd25, %rd28, 2;
+	add.s64 	%rd26, %rd14, %rd25;
+	ld.b32 	%r19, [%rd26];
+	mul.f32 	%r20, %r20, %r19;
+$L__BB0_11:                             // %bb14
+	st.b32 	[%rd29], %r20;
+$L__BB0_12:                             // %bb17
+	ret;
+$L__BB0_13:                             // %bb19
+	ld.param.b64 	%rd13, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6__param_0];
+	ld.b64 	%rd20, [%rd13+8];
+	setp.ge.u64 	%p8, %rd1, %rd20;
+	@%p8 bra 	$L__BB0_15;
+	bra.uni 	$L__BB0_14;
+$L__BB0_14:                             // %bb20
+	ld.b64 	%rd21, [%rd13];
+	shl.b64 	%rd22, %rd1, 2;
+	add.s64 	%rd29, %rd21, %rd22;
+$L__BB0_15:                             // %bb23
+	setp.eq.b64 	%p9, %rd29, 0;
+	@%p9 bra 	$L__BB0_12;
+	bra.uni 	$L__BB0_1;
+$L__BB0_16:                             // %bb26
+	trap; exit;
+$L__BB0_17:                             // %bb27
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_4
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6_
+{
+	.reg .pred 	%p<17>;
+	.reg .b16 	%rs<7>;
+	.reg .b32 	%r<16>;
+	.reg .b64 	%rd<30>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r3, %ctaid.x;
+	mov.u32 	%r4, %ntid.x;
+	mov.u32 	%r5, %tid.x;
+	mul.wide.u32 	%rd17, %r3, %r4;
+	cvt.u64.u32 	%rd18, %r5;
+	add.s64 	%rd1, %rd17, %rd18;
+	mov.u32 	%r6, %ntid.y;
+	mov.u32 	%r7, %nctaid.y;
+	mov.u32 	%r8, %ntid.z;
+	mov.u32 	%r9, %nctaid.z;
+	setp.ne.b32 	%p1, %r8, 1;
+	setp.ne.b32 	%p2, %r9, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r6, 1;
+	setp.ne.b32 	%p5, %r7, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd29, 0;
+	@%p7 bra 	$L__BB1_15;
+	bra.uni 	$L__BB1_13;
+$L__BB1_1:                              // %bb3
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_4];
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_3];
+	setp.eq.b32 	%p10, %r1, 0;
+	setp.eq.b32 	%p11, %r2, 0;
+	or.pred 	%p12, %p10, %p11;
+	@%p12 bra 	$L__BB1_16;
+	bra.uni 	$L__BB1_2;
+$L__BB1_2:                              // %bb8
+	selp.b64 	%rd2, -1, %rd1, %p7;
+	cvt.u64.u32 	%rd4, %r1;
+	and.b64 	%rd23, %rd2, -4294967296;
+	setp.ne.b64 	%p13, %rd23, 0;
+	@%p13 bra 	$L__BB1_4;
+	bra.uni 	$L__BB1_3;
+$L__BB1_3:
+	cvt.u32.u64 	%r10, %rd4;
+	cvt.u32.u64 	%r11, %rd2;
+	div.u32 	%r12, %r11, %r10;
+	cvt.u64.u32 	%rd27, %r12;
+	bra.uni 	$L__BB1_5;
+$L__BB1_4:
+	div.u64 	%rd27, %rd2, %rd4;
+$L__BB1_5:
+	ld.b16 	%rs6, [%rd29];
+	cvt.u64.u32 	%rd3, %r2;
+	and.b64 	%rd24, %rd27, -4294967296;
+	setp.ne.b64 	%p14, %rd24, 0;
+	@%p14 bra 	$L__BB1_7;
+	bra.uni 	$L__BB1_6;
+$L__BB1_6:
+	cvt.u32.u64 	%r13, %rd3;
+	cvt.u32.u64 	%r14, %rd27;
+	rem.u32 	%r15, %r14, %r13;
+	cvt.u64.u32 	%rd28, %r15;
+	bra.uni 	$L__BB1_8;
+$L__BB1_7:
+	rem.u64 	%rd28, %rd27, %rd3;
+$L__BB1_8:
+	mov.b16 	%rs4, 0x0000;
+	setp.geu.f16 	%p15, %rs6, %rs4;
+	@%p15 bra 	$L__BB1_11;
+	bra.uni 	$L__BB1_9;
+$L__BB1_9:                              // %bb9
+	ld.param.b64 	%rd15, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_2];
+	setp.ge.u64 	%p16, %rd28, %rd15;
+	@%p16 bra 	$L__BB1_17;
+	bra.uni 	$L__BB1_10;
+$L__BB1_10:                             // %bb11
+	ld.param.b64 	%rd14, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_1];
+	shl.b64 	%rd25, %rd28, 1;
+	add.s64 	%rd26, %rd14, %rd25;
+	ld.b16 	%rs5, [%rd26];
+	mul.f16 	%rs6, %rs6, %rs5;
+$L__BB1_11:                             // %bb14
+	st.b16 	[%rd29], %rs6;
+$L__BB1_12:                             // %bb17
+	ret;
+$L__BB1_13:                             // %bb19
+	ld.param.b64 	%rd13, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6__param_0];
+	ld.b64 	%rd20, [%rd13+8];
+	setp.ge.u64 	%p8, %rd1, %rd20;
+	@%p8 bra 	$L__BB1_15;
+	bra.uni 	$L__BB1_14;
+$L__BB1_14:                             // %bb20
+	ld.b64 	%rd21, [%rd13];
+	shl.b64 	%rd22, %rd1, 1;
+	add.s64 	%rd29, %rd21, %rd22;
+$L__BB1_15:                             // %bb23
+	setp.eq.b64 	%p9, %rd29, 0;
+	@%p9 bra 	$L__BB1_12;
+	bra.uni 	$L__BB1_1;
+$L__BB1_16:                             // %bb26
+	trap; exit;
+$L__BB1_17:                             // %bb27
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6__param_0
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6_
+{
+	.reg .pred 	%p<11>;
+	.reg .b32 	%r<10>;
+	.reg .b64 	%rd<13>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd12, 0;
+	@%p7 bra 	$L__BB2_5;
+	bra.uni 	$L__BB2_3;
+$L__BB2_1:                              // %bb2
+	ld.b32 	%r8, [%rd12];
+	setp.lt.f32 	%p10, %r8, 0f00000000;
+	selp.f32 	%r9, 0f00000000, %r8, %p10;
+	st.b32 	[%rd12], %r9;
+$L__BB2_2:                              // %bb8
+	ret;
+$L__BB2_3:                              // %bb10
+	ld.param.b64 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6__param_0];
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd6, %r1, %r2;
+	cvt.u64.u32 	%rd7, %r3;
+	add.s64 	%rd1, %rd6, %rd7;
+	ld.b64 	%rd9, [%rd4+8];
+	setp.ge.u64 	%p8, %rd1, %rd9;
+	@%p8 bra 	$L__BB2_5;
+	bra.uni 	$L__BB2_4;
+$L__BB2_4:                              // %bb11
+	ld.b64 	%rd10, [%rd4];
+	shl.b64 	%rd11, %rd1, 2;
+	add.s64 	%rd12, %rd10, %rd11;
+$L__BB2_5:                              // %bb14
+	setp.eq.b64 	%p9, %rd12, 0;
+	@%p9 bra 	$L__BB2_2;
+	bra.uni 	$L__BB2_1;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6__param_0
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6_
+{
+	.reg .pred 	%p<10>;
+	.reg .b32 	%r<22>;
+	.reg .b64 	%rd<13>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd12, 0;
+	@%p7 bra 	$L__BB3_5;
+	bra.uni 	$L__BB3_3;
+$L__BB3_1:                              // %bb2
+	ld.b32 	%r8, [%rd12];
+	fma.rn.f32 	%r9, %r8, 0fBBBB989D, 0f3F000000;
+	cvt.sat.f32.f32 	%r10, %r9;
+	mov.b32 	%r11, 0f4B400001;
+	mov.b32 	%r12, 0f437C0000;
+	fma.rm.f32 	%r13, %r10, %r12, %r11;
+	add.f32 	%r14, %r13, 0fCB40007F;
+	neg.f32 	%r15, %r14;
+	fma.rn.f32 	%r16, %r8, 0fBFB8AA3B, %r15;
+	fma.rn.f32 	%r17, %r8, 0fB2A57060, %r16;
+	shl.b32 	%r18, %r13, 23;
+	ex2.approx.ftz.f32 	%r19, %r17;
+	fma.rn.f32 	%r20, %r19, %r18, 0f3F800000;
+	div.rn.f32 	%r21, %r8, %r20;
+	st.b32 	[%rd12], %r21;
+$L__BB3_2:                              // %bb8
+	ret;
+$L__BB3_3:                              // %bb10
+	ld.param.b64 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6__param_0];
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd6, %r1, %r2;
+	cvt.u64.u32 	%rd7, %r3;
+	add.s64 	%rd1, %rd6, %rd7;
+	ld.b64 	%rd9, [%rd4+8];
+	setp.ge.u64 	%p8, %rd1, %rd9;
+	@%p8 bra 	$L__BB3_5;
+	bra.uni 	$L__BB3_4;
+$L__BB3_4:                              // %bb11
+	ld.b64 	%rd10, [%rd4];
+	shl.b64 	%rd11, %rd1, 2;
+	add.s64 	%rd12, %rd10, %rd11;
+$L__BB3_5:                              // %bb14
+	setp.eq.b64 	%p9, %rd12, 0;
+	@%p9 bra 	$L__BB3_2;
+	bra.uni 	$L__BB3_1;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6__param_0
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6_
+{
+	.reg .pred 	%p<11>;
+	.reg .b16 	%rs<4>;
+	.reg .b32 	%r<8>;
+	.reg .b64 	%rd<13>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd12, 0;
+	@%p7 bra 	$L__BB4_5;
+	bra.uni 	$L__BB4_3;
+$L__BB4_1:                              // %bb2
+	ld.b16 	%rs1, [%rd12];
+	mov.b16 	%rs2, 0x0000;
+	setp.lt.f16 	%p10, %rs1, %rs2;
+	selp.b16 	%rs3, 0x0000, %rs1, %p10;
+	st.b16 	[%rd12], %rs3;
+$L__BB4_2:                              // %bb8
+	ret;
+$L__BB4_3:                              // %bb10
+	ld.param.b64 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6__param_0];
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd6, %r1, %r2;
+	cvt.u64.u32 	%rd7, %r3;
+	add.s64 	%rd1, %rd6, %rd7;
+	ld.b64 	%rd9, [%rd4+8];
+	setp.ge.u64 	%p8, %rd1, %rd9;
+	@%p8 bra 	$L__BB4_5;
+	bra.uni 	$L__BB4_4;
+$L__BB4_4:                              // %bb11
+	ld.b64 	%rd10, [%rd4];
+	shl.b64 	%rd11, %rd1, 1;
+	add.s64 	%rd12, %rd10, %rd11;
+$L__BB4_5:                              // %bb14
+	setp.eq.b64 	%p9, %rd12, 0;
+	@%p9 bra 	$L__BB4_2;
+	bra.uni 	$L__BB4_1;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6__param_0
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6_
+{
+	.reg .pred 	%p<10>;
+	.reg .b16 	%rs<3>;
+	.reg .b32 	%r<22>;
+	.reg .b64 	%rd<13>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd12, 0;
+	@%p7 bra 	$L__BB5_5;
+	bra.uni 	$L__BB5_3;
+$L__BB5_1:                              // %bb2
+	ld.b16 	%rs1, [%rd12];
+	cvt.f32.f16 	%r8, %rs1;
+	fma.rn.f32 	%r9, %r8, 0fBBBB989D, 0f3F000000;
+	cvt.sat.f32.f32 	%r10, %r9;
+	mov.b32 	%r11, 0f4B400001;
+	mov.b32 	%r12, 0f437C0000;
+	fma.rm.f32 	%r13, %r10, %r12, %r11;
+	add.f32 	%r14, %r13, 0fCB40007F;
+	neg.f32 	%r15, %r14;
+	fma.rn.f32 	%r16, %r8, 0fBFB8AA3B, %r15;
+	fma.rn.f32 	%r17, %r8, 0fB2A57060, %r16;
+	shl.b32 	%r18, %r13, 23;
+	ex2.approx.ftz.f32 	%r19, %r17;
+	fma.rn.f32 	%r20, %r19, %r18, 0f3F800000;
+	div.rn.f32 	%r21, %r8, %r20;
+	cvt.rn.f16.f32 	%rs2, %r21;
+	st.b16 	[%rd12], %rs2;
+$L__BB5_2:                              // %bb8
+	ret;
+$L__BB5_3:                              // %bb10
+	ld.param.b64 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6__param_0];
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd6, %r1, %r2;
+	cvt.u64.u32 	%rd7, %r3;
+	add.s64 	%rd1, %rd6, %rd7;
+	ld.b64 	%rd9, [%rd4+8];
+	setp.ge.u64 	%p8, %rd1, %rd9;
+	@%p8 bra 	$L__BB5_5;
+	bra.uni 	$L__BB5_4;
+$L__BB5_4:                              // %bb11
+	ld.b64 	%rd10, [%rd4];
+	shl.b64 	%rd11, %rd1, 1;
+	add.s64 	%rd12, %rd10, %rd11;
+$L__BB5_5:                              // %bb14
+	setp.eq.b64 	%p9, %rd12, 0;
+	@%p9 bra 	$L__BB5_2;
+	bra.uni 	$L__BB5_1;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_5,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_6,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_7,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_8,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_9,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_10,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_11,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_12,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_13,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_14,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_15
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6_
+{
+	.reg .pred 	%p<27>;
+	.reg .b32 	%r<38>;
+	.reg .b64 	%rd<89>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r13, %ctaid.x;
+	mov.u32 	%r14, %ntid.x;
+	mov.u32 	%r15, %tid.x;
+	mul.wide.u32 	%rd45, %r13, %r14;
+	cvt.u64.u32 	%rd46, %r15;
+	add.s64 	%rd8, %rd45, %rd46;
+	mov.u32 	%r16, %ntid.y;
+	mov.u32 	%r17, %nctaid.y;
+	mov.u32 	%r18, %ntid.z;
+	mov.u32 	%r19, %nctaid.z;
+	setp.ne.b32 	%p1, %r18, 1;
+	setp.ne.b32 	%p2, %r19, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r16, 1;
+	setp.ne.b32 	%p5, %r17, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd88, 0;
+	@%p7 bra 	$L__BB6_29;
+	bra.uni 	$L__BB6_27;
+$L__BB6_1:                              // %bb3
+	ld.param.b32 	%r4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_7];
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_5];
+	cvt.u64.u32 	%rd3, %r3;
+	ld.param.b32 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_6];
+	cvt.u64.u32 	%rd5, %r4;
+	mul.lo.s64 	%rd51, %rd4, %rd3;
+	mul.lo.s64 	%rd10, %rd51, %rd5;
+	setp.eq.b64 	%p10, %rd10, 0;
+	@%p10 bra 	$L__BB6_30;
+	bra.uni 	$L__BB6_2;
+$L__BB6_2:                              // %bb5
+	selp.b64 	%rd9, -1, %rd8, %p7;
+	or.b64 	%rd52, %rd9, %rd10;
+	and.b64 	%rd53, %rd52, -4294967296;
+	setp.ne.b64 	%p11, %rd53, 0;
+	@%p11 bra 	$L__BB6_4;
+	bra.uni 	$L__BB6_3;
+$L__BB6_3:
+	cvt.u32.u64 	%r20, %rd10;
+	cvt.u32.u64 	%r21, %rd9;
+	div.u32 	%r22, %r21, %r20;
+	cvt.u64.u32 	%rd83, %r22;
+	bra.uni 	$L__BB6_5;
+$L__BB6_4:
+	div.u64 	%rd83, %rd9, %rd10;
+$L__BB6_5:
+	setp.eq.b32 	%p12, %r3, 0;
+	@%p12 bra 	$L__BB6_31;
+	bra.uni 	$L__BB6_6;
+$L__BB6_6:                              // %bb9
+	mul.lo.s64 	%rd54, %rd83, %rd10;
+	sub.s64 	%rd15, %rd9, %rd54;
+	or.b64 	%rd55, %rd15, %rd3;
+	and.b64 	%rd56, %rd55, -4294967296;
+	setp.ne.b64 	%p13, %rd56, 0;
+	@%p13 bra 	$L__BB6_8;
+	bra.uni 	$L__BB6_7;
+$L__BB6_7:
+	cvt.u32.u64 	%r23, %rd3;
+	cvt.u32.u64 	%r24, %rd15;
+	div.u32 	%r25, %r24, %r23;
+	cvt.u64.u32 	%rd84, %r25;
+	bra.uni 	$L__BB6_9;
+$L__BB6_8:
+	div.u64 	%rd84, %rd15, %rd3;
+$L__BB6_9:
+	setp.eq.b32 	%p14, %r4, 0;
+	@%p14 bra 	$L__BB6_32;
+	bra.uni 	$L__BB6_10;
+$L__BB6_10:                             // %bb13
+	ld.param.b32 	%r12, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_15];
+	or.b64 	%rd58, %rd84, %rd5;
+	and.b64 	%rd59, %rd58, -4294967296;
+	setp.ne.b64 	%p15, %rd59, 0;
+	@%p15 bra 	$L__BB6_12;
+	bra.uni 	$L__BB6_11;
+$L__BB6_11:
+	cvt.u32.u64 	%r26, %rd5;
+	cvt.u32.u64 	%r27, %rd84;
+	div.u32 	%r28, %r27, %r26;
+	cvt.u64.u32 	%rd85, %r28;
+	bra.uni 	$L__BB6_13;
+$L__BB6_12:
+	div.u64 	%rd85, %rd84, %rd5;
+$L__BB6_13:
+	setp.eq.b32 	%p16, %r12, 0;
+	@%p16 bra 	$L__BB6_33;
+	bra.uni 	$L__BB6_14;
+$L__BB6_14:                             // %bb17
+	ld.param.b32 	%r11, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_14];
+	setp.eq.b32 	%p17, %r11, 0;
+	@%p17 bra 	$L__BB6_34;
+	bra.uni 	$L__BB6_15;
+$L__BB6_15:                             // %bb21
+	cvt.u64.u32 	%rd6, %r11;
+	cvt.u64.u32 	%rd7, %r12;
+	or.b64 	%rd61, %rd83, %rd7;
+	and.b64 	%rd62, %rd61, -4294967296;
+	setp.ne.b64 	%p18, %rd62, 0;
+	@%p18 bra 	$L__BB6_17;
+	bra.uni 	$L__BB6_16;
+$L__BB6_16:
+	cvt.u32.u64 	%r29, %rd7;
+	cvt.u32.u64 	%r30, %rd83;
+	div.u32 	%r31, %r30, %r29;
+	cvt.u64.u32 	%rd86, %r31;
+	bra.uni 	$L__BB6_18;
+$L__BB6_17:
+	div.u64 	%rd86, %rd83, %rd7;
+$L__BB6_18:
+	ld.param.b32 	%r9, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_12];
+	ld.param.b32 	%r7, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_10];
+	ld.param.b32 	%r5, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_8];
+	or.b64 	%rd64, %rd86, %rd6;
+	and.b64 	%rd65, %rd64, -4294967296;
+	setp.ne.b64 	%p19, %rd65, 0;
+	@%p19 bra 	$L__BB6_20;
+	bra.uni 	$L__BB6_19;
+$L__BB6_19:
+	cvt.u32.u64 	%r32, %rd6;
+	cvt.u32.u64 	%r33, %rd86;
+	div.u32 	%r34, %r33, %r32;
+	cvt.u64.u32 	%rd87, %r34;
+	bra.uni 	$L__BB6_21;
+$L__BB6_20:
+	div.u64 	%rd87, %rd86, %rd6;
+$L__BB6_21:
+	mul.lo.s64 	%rd66, %rd87, %rd6;
+	sub.s64 	%rd67, %rd86, %rd66;
+	cvt.u64.u32 	%rd68, %r5;
+	cvt.u64.u32 	%rd69, %r9;
+	mul.lo.s64 	%rd70, %rd85, %rd69;
+	cvt.u64.u32 	%rd71, %r7;
+	sub.s64 	%rd72, %rd70, %rd71;
+	mad.lo.s64 	%rd36, %rd67, %rd68, %rd72;
+	setp.lt.s64 	%p20, %rd36, 0;
+	mov.b32 	%r37, 0f00000000;
+	@%p20 bra 	$L__BB6_25;
+	bra.uni 	$L__BB6_22;
+$L__BB6_22:                             // %bb24
+	mul.lo.s64 	%rd60, %rd85, %rd5;
+	mul.lo.s64 	%rd63, %rd86, %rd7;
+	ld.param.b32 	%r10, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_13];
+	ld.param.b32 	%r8, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_11];
+	ld.param.b32 	%r6, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_9];
+	ld.param.b32 	%rd1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_3];
+	ld.param.b32 	%rd2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_4];
+	sub.s64 	%rd25, %rd84, %rd60;
+	sub.s64 	%rd30, %rd83, %rd63;
+	cvt.u64.u32 	%rd73, %r6;
+	cvt.u64.u32 	%rd74, %r10;
+	mul.lo.s64 	%rd75, %rd25, %rd74;
+	cvt.u64.u32 	%rd76, %r8;
+	sub.s64 	%rd77, %rd75, %rd76;
+	mad.lo.s64 	%rd37, %rd30, %rd73, %rd77;
+	setp.ge.u64 	%p21, %rd36, %rd1;
+	setp.lt.s64 	%p22, %rd37, 0;
+	setp.ge.u64 	%p23, %rd37, %rd2;
+	or.pred 	%p24, %p21, %p23;
+	or.pred 	%p25, %p24, %p22;
+	@%p25 bra 	$L__BB6_25;
+	bra.uni 	$L__BB6_23;
+$L__BB6_23:                             // %bb27
+	ld.param.b64 	%rd42, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_1];
+	mul.lo.s64 	%rd57, %rd84, %rd3;
+	sub.s64 	%rd20, %rd15, %rd57;
+	mad.lo.s64 	%rd79, %rd87, %rd1, %rd36;
+	mad.lo.s64 	%rd80, %rd79, %rd2, %rd37;
+	mad.lo.s64 	%rd38, %rd80, %rd3, %rd20;
+	setp.ge.u64 	%p26, %rd38, %rd42;
+	@%p26 bra 	$L__BB6_35;
+	bra.uni 	$L__BB6_24;
+$L__BB6_24:                             // %bb29
+	ld.param.b64 	%rd41, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_0];
+	shl.b64 	%rd81, %rd38, 2;
+	add.s64 	%rd82, %rd41, %rd81;
+	ld.b32 	%r37, [%rd82];
+$L__BB6_25:                             // %bb31
+	st.b32 	[%rd88], %r37;
+$L__BB6_26:                             // %bb33
+	ret;
+$L__BB6_27:                             // %bb35
+	ld.param.b64 	%rd43, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6__param_2];
+	ld.b64 	%rd48, [%rd43+8];
+	setp.ge.u64 	%p8, %rd8, %rd48;
+	@%p8 bra 	$L__BB6_29;
+	bra.uni 	$L__BB6_28;
+$L__BB6_28:                             // %bb36
+	ld.b64 	%rd49, [%rd43];
+	shl.b64 	%rd50, %rd8, 2;
+	add.s64 	%rd88, %rd49, %rd50;
+$L__BB6_29:                             // %bb39
+	setp.eq.b64 	%p9, %rd88, 0;
+	@%p9 bra 	$L__BB6_26;
+	bra.uni 	$L__BB6_1;
+$L__BB6_30:                             // %bb42
+	trap; exit;
+$L__BB6_31:                             // %bb44
+	trap; exit;
+$L__BB6_32:                             // %bb46
+	trap; exit;
+$L__BB6_33:                             // %bb48
+	trap; exit;
+$L__BB6_34:                             // %bb50
+	trap; exit;
+$L__BB6_35:                             // %bb52
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_5,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_6,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_7,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_8,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_9,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_10,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_11,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_12,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_13,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_14,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_15
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6_
+{
+	.reg .pred 	%p<27>;
+	.reg .b16 	%rs<6>;
+	.reg .b32 	%r<33>;
+	.reg .b64 	%rd<89>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r11, %ctaid.x;
+	mov.u32 	%r12, %ntid.x;
+	mov.u32 	%r13, %tid.x;
+	mul.wide.u32 	%rd45, %r11, %r12;
+	cvt.u64.u32 	%rd46, %r13;
+	add.s64 	%rd8, %rd45, %rd46;
+	mov.u32 	%r14, %ntid.y;
+	mov.u32 	%r15, %nctaid.y;
+	mov.u32 	%r16, %ntid.z;
+	mov.u32 	%r17, %nctaid.z;
+	setp.ne.b32 	%p1, %r16, 1;
+	setp.ne.b32 	%p2, %r17, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r14, 1;
+	setp.ne.b32 	%p5, %r15, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd88, 0;
+	@%p7 bra 	$L__BB7_29;
+	bra.uni 	$L__BB7_27;
+$L__BB7_1:                              // %bb3
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_7];
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_5];
+	cvt.u64.u32 	%rd3, %r1;
+	ld.param.b32 	%rd4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_6];
+	cvt.u64.u32 	%rd5, %r2;
+	mul.lo.s64 	%rd51, %rd4, %rd3;
+	mul.lo.s64 	%rd10, %rd51, %rd5;
+	setp.eq.b64 	%p10, %rd10, 0;
+	@%p10 bra 	$L__BB7_30;
+	bra.uni 	$L__BB7_2;
+$L__BB7_2:                              // %bb5
+	selp.b64 	%rd9, -1, %rd8, %p7;
+	or.b64 	%rd52, %rd9, %rd10;
+	and.b64 	%rd53, %rd52, -4294967296;
+	setp.ne.b64 	%p11, %rd53, 0;
+	@%p11 bra 	$L__BB7_4;
+	bra.uni 	$L__BB7_3;
+$L__BB7_3:
+	cvt.u32.u64 	%r18, %rd10;
+	cvt.u32.u64 	%r19, %rd9;
+	div.u32 	%r20, %r19, %r18;
+	cvt.u64.u32 	%rd83, %r20;
+	bra.uni 	$L__BB7_5;
+$L__BB7_4:
+	div.u64 	%rd83, %rd9, %rd10;
+$L__BB7_5:
+	setp.eq.b32 	%p12, %r1, 0;
+	@%p12 bra 	$L__BB7_31;
+	bra.uni 	$L__BB7_6;
+$L__BB7_6:                              // %bb9
+	mul.lo.s64 	%rd54, %rd83, %rd10;
+	sub.s64 	%rd15, %rd9, %rd54;
+	or.b64 	%rd55, %rd15, %rd3;
+	and.b64 	%rd56, %rd55, -4294967296;
+	setp.ne.b64 	%p13, %rd56, 0;
+	@%p13 bra 	$L__BB7_8;
+	bra.uni 	$L__BB7_7;
+$L__BB7_7:
+	cvt.u32.u64 	%r21, %rd3;
+	cvt.u32.u64 	%r22, %rd15;
+	div.u32 	%r23, %r22, %r21;
+	cvt.u64.u32 	%rd84, %r23;
+	bra.uni 	$L__BB7_9;
+$L__BB7_8:
+	div.u64 	%rd84, %rd15, %rd3;
+$L__BB7_9:
+	setp.eq.b32 	%p14, %r2, 0;
+	@%p14 bra 	$L__BB7_32;
+	bra.uni 	$L__BB7_10;
+$L__BB7_10:                             // %bb13
+	ld.param.b32 	%r10, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_15];
+	or.b64 	%rd58, %rd84, %rd5;
+	and.b64 	%rd59, %rd58, -4294967296;
+	setp.ne.b64 	%p15, %rd59, 0;
+	@%p15 bra 	$L__BB7_12;
+	bra.uni 	$L__BB7_11;
+$L__BB7_11:
+	cvt.u32.u64 	%r24, %rd5;
+	cvt.u32.u64 	%r25, %rd84;
+	div.u32 	%r26, %r25, %r24;
+	cvt.u64.u32 	%rd85, %r26;
+	bra.uni 	$L__BB7_13;
+$L__BB7_12:
+	div.u64 	%rd85, %rd84, %rd5;
+$L__BB7_13:
+	setp.eq.b32 	%p16, %r10, 0;
+	@%p16 bra 	$L__BB7_33;
+	bra.uni 	$L__BB7_14;
+$L__BB7_14:                             // %bb17
+	ld.param.b32 	%r9, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_14];
+	setp.eq.b32 	%p17, %r9, 0;
+	@%p17 bra 	$L__BB7_34;
+	bra.uni 	$L__BB7_15;
+$L__BB7_15:                             // %bb21
+	cvt.u64.u32 	%rd6, %r9;
+	cvt.u64.u32 	%rd7, %r10;
+	or.b64 	%rd61, %rd83, %rd7;
+	and.b64 	%rd62, %rd61, -4294967296;
+	setp.ne.b64 	%p18, %rd62, 0;
+	@%p18 bra 	$L__BB7_17;
+	bra.uni 	$L__BB7_16;
+$L__BB7_16:
+	cvt.u32.u64 	%r27, %rd7;
+	cvt.u32.u64 	%r28, %rd83;
+	div.u32 	%r29, %r28, %r27;
+	cvt.u64.u32 	%rd86, %r29;
+	bra.uni 	$L__BB7_18;
+$L__BB7_17:
+	div.u64 	%rd86, %rd83, %rd7;
+$L__BB7_18:
+	ld.param.b32 	%r7, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_12];
+	ld.param.b32 	%r5, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_10];
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_8];
+	or.b64 	%rd64, %rd86, %rd6;
+	and.b64 	%rd65, %rd64, -4294967296;
+	setp.ne.b64 	%p19, %rd65, 0;
+	@%p19 bra 	$L__BB7_20;
+	bra.uni 	$L__BB7_19;
+$L__BB7_19:
+	cvt.u32.u64 	%r30, %rd6;
+	cvt.u32.u64 	%r31, %rd86;
+	div.u32 	%r32, %r31, %r30;
+	cvt.u64.u32 	%rd87, %r32;
+	bra.uni 	$L__BB7_21;
+$L__BB7_20:
+	div.u64 	%rd87, %rd86, %rd6;
+$L__BB7_21:
+	mul.lo.s64 	%rd66, %rd87, %rd6;
+	sub.s64 	%rd67, %rd86, %rd66;
+	cvt.u64.u32 	%rd68, %r3;
+	cvt.u64.u32 	%rd69, %r7;
+	mul.lo.s64 	%rd70, %rd85, %rd69;
+	cvt.u64.u32 	%rd71, %r5;
+	sub.s64 	%rd72, %rd70, %rd71;
+	mad.lo.s64 	%rd36, %rd67, %rd68, %rd72;
+	setp.lt.s64 	%p20, %rd36, 0;
+	mov.b16 	%rs5, 0;
+	@%p20 bra 	$L__BB7_25;
+	bra.uni 	$L__BB7_22;
+$L__BB7_22:                             // %bb24
+	mul.lo.s64 	%rd60, %rd85, %rd5;
+	mul.lo.s64 	%rd63, %rd86, %rd7;
+	ld.param.b32 	%r8, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_13];
+	ld.param.b32 	%r6, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_11];
+	ld.param.b32 	%r4, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_9];
+	ld.param.b32 	%rd1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_3];
+	ld.param.b32 	%rd2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_4];
+	sub.s64 	%rd25, %rd84, %rd60;
+	sub.s64 	%rd30, %rd83, %rd63;
+	cvt.u64.u32 	%rd73, %r4;
+	cvt.u64.u32 	%rd74, %r8;
+	mul.lo.s64 	%rd75, %rd25, %rd74;
+	cvt.u64.u32 	%rd76, %r6;
+	sub.s64 	%rd77, %rd75, %rd76;
+	mad.lo.s64 	%rd37, %rd30, %rd73, %rd77;
+	setp.ge.u64 	%p21, %rd36, %rd1;
+	setp.lt.s64 	%p22, %rd37, 0;
+	setp.ge.u64 	%p23, %rd37, %rd2;
+	or.pred 	%p24, %p21, %p23;
+	or.pred 	%p25, %p24, %p22;
+	@%p25 bra 	$L__BB7_25;
+	bra.uni 	$L__BB7_23;
+$L__BB7_23:                             // %bb27
+	ld.param.b64 	%rd42, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_1];
+	mul.lo.s64 	%rd57, %rd84, %rd3;
+	sub.s64 	%rd20, %rd15, %rd57;
+	mad.lo.s64 	%rd79, %rd87, %rd1, %rd36;
+	mad.lo.s64 	%rd80, %rd79, %rd2, %rd37;
+	mad.lo.s64 	%rd38, %rd80, %rd3, %rd20;
+	setp.ge.u64 	%p26, %rd38, %rd42;
+	@%p26 bra 	$L__BB7_35;
+	bra.uni 	$L__BB7_24;
+$L__BB7_24:                             // %bb29
+	ld.param.b64 	%rd41, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_0];
+	shl.b64 	%rd81, %rd38, 1;
+	add.s64 	%rd82, %rd41, %rd81;
+	ld.b16 	%rs5, [%rd82];
+$L__BB7_25:                             // %bb31
+	st.b16 	[%rd88], %rs5;
+$L__BB7_26:                             // %bb33
+	ret;
+$L__BB7_27:                             // %bb35
+	ld.param.b64 	%rd43, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6__param_2];
+	ld.b64 	%rd48, [%rd43+8];
+	setp.ge.u64 	%p8, %rd8, %rd48;
+	@%p8 bra 	$L__BB7_29;
+	bra.uni 	$L__BB7_28;
+$L__BB7_28:                             // %bb36
+	ld.b64 	%rd49, [%rd43];
+	shl.b64 	%rd50, %rd8, 1;
+	add.s64 	%rd88, %rd49, %rd50;
+$L__BB7_29:                             // %bb39
+	setp.eq.b64 	%p9, %rd88, 0;
+	@%p9 bra 	$L__BB7_26;
+	bra.uni 	$L__BB7_1;
+$L__BB7_30:                             // %bb42
+	trap; exit;
+$L__BB7_31:                             // %bb44
+	trap; exit;
+$L__BB7_32:                             // %bb46
+	trap; exit;
+$L__BB7_33:                             // %bb48
+	trap; exit;
+$L__BB7_34:                             // %bb50
+	trap; exit;
+$L__BB7_35:                             // %bb52
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_5
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6_
+{
+	.reg .pred 	%p<17>;
+	.reg .b32 	%r<21>;
+	.reg .b64 	%rd<52>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ctaid.x;
+	mov.u32 	%r5, %ntid.x;
+	mov.u32 	%r6, %tid.x;
+	mul.wide.u32 	%rd28, %r4, %r5;
+	cvt.u64.u32 	%rd29, %r6;
+	add.s64 	%rd4, %rd28, %rd29;
+	mov.u32 	%r7, %ntid.y;
+	mov.u32 	%r8, %nctaid.y;
+	mov.u32 	%r9, %ntid.z;
+	mov.u32 	%r10, %nctaid.z;
+	setp.ne.b32 	%p1, %r9, 1;
+	setp.ne.b32 	%p2, %r10, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r7, 1;
+	setp.ne.b32 	%p5, %r8, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd51, 0;
+	@%p7 bra 	$L__BB8_18;
+	bra.uni 	$L__BB8_16;
+$L__BB8_1:                              // %bb3
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_5];
+	setp.eq.b32 	%p10, %r3, 0;
+	@%p10 bra 	$L__BB8_19;
+	bra.uni 	$L__BB8_2;
+$L__BB8_2:                              // %bb5
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_4];
+	cvt.u64.u32 	%rd3, %r3;
+	selp.b64 	%rd5, -1, %rd4, %p7;
+	or.b64 	%rd34, %rd5, %rd3;
+	and.b64 	%rd35, %rd34, -4294967296;
+	setp.ne.b64 	%p11, %rd35, 0;
+	@%p11 bra 	$L__BB8_4;
+	bra.uni 	$L__BB8_3;
+$L__BB8_3:
+	cvt.u32.u64 	%r11, %rd3;
+	cvt.u32.u64 	%r12, %rd5;
+	div.u32 	%r13, %r12, %r11;
+	cvt.u64.u32 	%rd48, %r13;
+	bra.uni 	$L__BB8_5;
+$L__BB8_4:
+	div.u64 	%rd48, %rd5, %rd3;
+$L__BB8_5:
+	setp.eq.b32 	%p12, %r2, 0;
+	@%p12 bra 	$L__BB8_20;
+	bra.uni 	$L__BB8_6;
+$L__BB8_6:                              // %bb9
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_3];
+	setp.eq.b32 	%p13, %r1, 0;
+	@%p13 bra 	$L__BB8_21;
+	bra.uni 	$L__BB8_7;
+$L__BB8_7:                              // %bb13
+	cvt.u64.u32 	%rd1, %r1;
+	cvt.u64.u32 	%rd2, %r2;
+	mul.lo.s64 	%rd36, %rd48, %rd3;
+	or.b64 	%rd37, %rd48, %rd2;
+	and.b64 	%rd38, %rd37, -4294967296;
+	setp.ne.b64 	%p14, %rd38, 0;
+	@%p14 bra 	$L__BB8_9;
+	bra.uni 	$L__BB8_8;
+$L__BB8_8:
+	cvt.u32.u64 	%r14, %rd2;
+	cvt.u32.u64 	%r15, %rd48;
+	div.u32 	%r16, %r15, %r14;
+	cvt.u64.u32 	%rd49, %r16;
+	bra.uni 	$L__BB8_10;
+$L__BB8_9:
+	div.u64 	%rd49, %rd48, %rd2;
+$L__BB8_10:
+	ld.param.b64 	%rd25, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_1];
+	sub.s64 	%rd10, %rd5, %rd36;
+	mul.lo.s64 	%rd39, %rd49, %rd2;
+	sub.s64 	%rd15, %rd48, %rd39;
+	or.b64 	%rd40, %rd49, %rd1;
+	and.b64 	%rd41, %rd40, -4294967296;
+	setp.ne.b64 	%p15, %rd41, 0;
+	@%p15 bra 	$L__BB8_12;
+	bra.uni 	$L__BB8_11;
+$L__BB8_11:
+	cvt.u32.u64 	%r17, %rd1;
+	cvt.u32.u64 	%r18, %rd49;
+	div.u32 	%r19, %r18, %r17;
+	cvt.u64.u32 	%rd50, %r19;
+	bra.uni 	$L__BB8_13;
+$L__BB8_12:
+	div.u64 	%rd50, %rd49, %rd1;
+$L__BB8_13:
+	mul.lo.s64 	%rd42, %rd50, %rd1;
+	sub.s64 	%rd43, %rd49, %rd42;
+	mad.lo.s64 	%rd44, %rd50, %rd2, %rd15;
+	mad.lo.s64 	%rd45, %rd44, %rd3, %rd10;
+	mad.lo.s64 	%rd21, %rd45, %rd1, %rd43;
+	setp.ge.u64 	%p16, %rd21, %rd25;
+	@%p16 bra 	$L__BB8_22;
+	bra.uni 	$L__BB8_14;
+$L__BB8_14:                             // %bb17
+	ld.param.b64 	%rd24, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_0];
+	shl.b64 	%rd46, %rd21, 2;
+	add.s64 	%rd47, %rd24, %rd46;
+	ld.b32 	%r20, [%rd47];
+	st.b32 	[%rd51], %r20;
+$L__BB8_15:                             // %bb19
+	ret;
+$L__BB8_16:                             // %bb21
+	ld.param.b64 	%rd26, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6__param_2];
+	ld.b64 	%rd31, [%rd26+8];
+	setp.ge.u64 	%p8, %rd4, %rd31;
+	@%p8 bra 	$L__BB8_18;
+	bra.uni 	$L__BB8_17;
+$L__BB8_17:                             // %bb22
+	ld.b64 	%rd32, [%rd26];
+	shl.b64 	%rd33, %rd4, 2;
+	add.s64 	%rd51, %rd32, %rd33;
+$L__BB8_18:                             // %bb25
+	setp.eq.b64 	%p9, %rd51, 0;
+	@%p9 bra 	$L__BB8_15;
+	bra.uni 	$L__BB8_1;
+$L__BB8_19:                             // %bb28
+	trap; exit;
+$L__BB8_20:                             // %bb30
+	trap; exit;
+$L__BB8_21:                             // %bb32
+	trap; exit;
+$L__BB8_22:                             // %bb34
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_5
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6_
+{
+	.reg .pred 	%p<17>;
+	.reg .b16 	%rs<2>;
+	.reg .b32 	%r<20>;
+	.reg .b64 	%rd<52>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ctaid.x;
+	mov.u32 	%r5, %ntid.x;
+	mov.u32 	%r6, %tid.x;
+	mul.wide.u32 	%rd28, %r4, %r5;
+	cvt.u64.u32 	%rd29, %r6;
+	add.s64 	%rd4, %rd28, %rd29;
+	mov.u32 	%r7, %ntid.y;
+	mov.u32 	%r8, %nctaid.y;
+	mov.u32 	%r9, %ntid.z;
+	mov.u32 	%r10, %nctaid.z;
+	setp.ne.b32 	%p1, %r9, 1;
+	setp.ne.b32 	%p2, %r10, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r7, 1;
+	setp.ne.b32 	%p5, %r8, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd51, 0;
+	@%p7 bra 	$L__BB9_18;
+	bra.uni 	$L__BB9_16;
+$L__BB9_1:                              // %bb3
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_5];
+	setp.eq.b32 	%p10, %r3, 0;
+	@%p10 bra 	$L__BB9_19;
+	bra.uni 	$L__BB9_2;
+$L__BB9_2:                              // %bb5
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_4];
+	cvt.u64.u32 	%rd3, %r3;
+	selp.b64 	%rd5, -1, %rd4, %p7;
+	or.b64 	%rd34, %rd5, %rd3;
+	and.b64 	%rd35, %rd34, -4294967296;
+	setp.ne.b64 	%p11, %rd35, 0;
+	@%p11 bra 	$L__BB9_4;
+	bra.uni 	$L__BB9_3;
+$L__BB9_3:
+	cvt.u32.u64 	%r11, %rd3;
+	cvt.u32.u64 	%r12, %rd5;
+	div.u32 	%r13, %r12, %r11;
+	cvt.u64.u32 	%rd48, %r13;
+	bra.uni 	$L__BB9_5;
+$L__BB9_4:
+	div.u64 	%rd48, %rd5, %rd3;
+$L__BB9_5:
+	setp.eq.b32 	%p12, %r2, 0;
+	@%p12 bra 	$L__BB9_20;
+	bra.uni 	$L__BB9_6;
+$L__BB9_6:                              // %bb9
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_3];
+	setp.eq.b32 	%p13, %r1, 0;
+	@%p13 bra 	$L__BB9_21;
+	bra.uni 	$L__BB9_7;
+$L__BB9_7:                              // %bb13
+	cvt.u64.u32 	%rd1, %r1;
+	cvt.u64.u32 	%rd2, %r2;
+	mul.lo.s64 	%rd36, %rd48, %rd3;
+	or.b64 	%rd37, %rd48, %rd2;
+	and.b64 	%rd38, %rd37, -4294967296;
+	setp.ne.b64 	%p14, %rd38, 0;
+	@%p14 bra 	$L__BB9_9;
+	bra.uni 	$L__BB9_8;
+$L__BB9_8:
+	cvt.u32.u64 	%r14, %rd2;
+	cvt.u32.u64 	%r15, %rd48;
+	div.u32 	%r16, %r15, %r14;
+	cvt.u64.u32 	%rd49, %r16;
+	bra.uni 	$L__BB9_10;
+$L__BB9_9:
+	div.u64 	%rd49, %rd48, %rd2;
+$L__BB9_10:
+	ld.param.b64 	%rd25, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_1];
+	sub.s64 	%rd10, %rd5, %rd36;
+	mul.lo.s64 	%rd39, %rd49, %rd2;
+	sub.s64 	%rd15, %rd48, %rd39;
+	or.b64 	%rd40, %rd49, %rd1;
+	and.b64 	%rd41, %rd40, -4294967296;
+	setp.ne.b64 	%p15, %rd41, 0;
+	@%p15 bra 	$L__BB9_12;
+	bra.uni 	$L__BB9_11;
+$L__BB9_11:
+	cvt.u32.u64 	%r17, %rd1;
+	cvt.u32.u64 	%r18, %rd49;
+	div.u32 	%r19, %r18, %r17;
+	cvt.u64.u32 	%rd50, %r19;
+	bra.uni 	$L__BB9_13;
+$L__BB9_12:
+	div.u64 	%rd50, %rd49, %rd1;
+$L__BB9_13:
+	mul.lo.s64 	%rd42, %rd50, %rd1;
+	sub.s64 	%rd43, %rd49, %rd42;
+	mad.lo.s64 	%rd44, %rd50, %rd2, %rd15;
+	mad.lo.s64 	%rd45, %rd44, %rd3, %rd10;
+	mad.lo.s64 	%rd21, %rd45, %rd1, %rd43;
+	setp.ge.u64 	%p16, %rd21, %rd25;
+	@%p16 bra 	$L__BB9_22;
+	bra.uni 	$L__BB9_14;
+$L__BB9_14:                             // %bb17
+	ld.param.b64 	%rd24, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_0];
+	shl.b64 	%rd46, %rd21, 1;
+	add.s64 	%rd47, %rd24, %rd46;
+	ld.b16 	%rs1, [%rd47];
+	st.b16 	[%rd51], %rs1;
+$L__BB9_15:                             // %bb19
+	ret;
+$L__BB9_16:                             // %bb21
+	ld.param.b64 	%rd26, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6__param_2];
+	ld.b64 	%rd31, [%rd26+8];
+	setp.ge.u64 	%p8, %rd4, %rd31;
+	@%p8 bra 	$L__BB9_18;
+	bra.uni 	$L__BB9_17;
+$L__BB9_17:                             // %bb22
+	ld.b64 	%rd32, [%rd26];
+	shl.b64 	%rd33, %rd4, 1;
+	add.s64 	%rd51, %rd32, %rd33;
+$L__BB9_18:                             // %bb25
+	setp.eq.b64 	%p9, %rd51, 0;
+	@%p9 bra 	$L__BB9_15;
+	bra.uni 	$L__BB9_1;
+$L__BB9_19:                             // %bb28
+	trap; exit;
+$L__BB9_20:                             // %bb30
+	trap; exit;
+$L__BB9_21:                             // %bb32
+	trap; exit;
+$L__BB9_22:                             // %bb34
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_5
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6_
+{
+	.reg .pred 	%p<17>;
+	.reg .b32 	%r<21>;
+	.reg .b64 	%rd<52>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ctaid.x;
+	mov.u32 	%r5, %ntid.x;
+	mov.u32 	%r6, %tid.x;
+	mul.wide.u32 	%rd28, %r4, %r5;
+	cvt.u64.u32 	%rd29, %r6;
+	add.s64 	%rd4, %rd28, %rd29;
+	mov.u32 	%r7, %ntid.y;
+	mov.u32 	%r8, %nctaid.y;
+	mov.u32 	%r9, %ntid.z;
+	mov.u32 	%r10, %nctaid.z;
+	setp.ne.b32 	%p1, %r9, 1;
+	setp.ne.b32 	%p2, %r10, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r7, 1;
+	setp.ne.b32 	%p5, %r8, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd51, 0;
+	@%p7 bra 	$L__BB10_18;
+	bra.uni 	$L__BB10_16;
+$L__BB10_1:                             // %bb3
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_3];
+	setp.eq.b32 	%p10, %r1, 0;
+	@%p10 bra 	$L__BB10_19;
+	bra.uni 	$L__BB10_2;
+$L__BB10_2:                             // %bb5
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_5];
+	cvt.u64.u32 	%rd1, %r1;
+	selp.b64 	%rd5, -1, %rd4, %p7;
+	or.b64 	%rd34, %rd5, %rd1;
+	and.b64 	%rd35, %rd34, -4294967296;
+	setp.ne.b64 	%p11, %rd35, 0;
+	@%p11 bra 	$L__BB10_4;
+	bra.uni 	$L__BB10_3;
+$L__BB10_3:
+	cvt.u32.u64 	%r11, %rd1;
+	cvt.u32.u64 	%r12, %rd5;
+	div.u32 	%r13, %r12, %r11;
+	cvt.u64.u32 	%rd48, %r13;
+	bra.uni 	$L__BB10_5;
+$L__BB10_4:
+	div.u64 	%rd48, %rd5, %rd1;
+$L__BB10_5:
+	setp.eq.b32 	%p12, %r3, 0;
+	@%p12 bra 	$L__BB10_20;
+	bra.uni 	$L__BB10_6;
+$L__BB10_6:                             // %bb9
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_4];
+	setp.eq.b32 	%p13, %r2, 0;
+	@%p13 bra 	$L__BB10_21;
+	bra.uni 	$L__BB10_7;
+$L__BB10_7:                             // %bb13
+	cvt.u64.u32 	%rd2, %r2;
+	cvt.u64.u32 	%rd3, %r3;
+	mul.lo.s64 	%rd36, %rd48, %rd1;
+	or.b64 	%rd37, %rd48, %rd3;
+	and.b64 	%rd38, %rd37, -4294967296;
+	setp.ne.b64 	%p14, %rd38, 0;
+	@%p14 bra 	$L__BB10_9;
+	bra.uni 	$L__BB10_8;
+$L__BB10_8:
+	cvt.u32.u64 	%r14, %rd3;
+	cvt.u32.u64 	%r15, %rd48;
+	div.u32 	%r16, %r15, %r14;
+	cvt.u64.u32 	%rd49, %r16;
+	bra.uni 	$L__BB10_10;
+$L__BB10_9:
+	div.u64 	%rd49, %rd48, %rd3;
+$L__BB10_10:
+	ld.param.b64 	%rd25, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_1];
+	sub.s64 	%rd10, %rd5, %rd36;
+	mul.lo.s64 	%rd39, %rd49, %rd3;
+	sub.s64 	%rd15, %rd48, %rd39;
+	or.b64 	%rd40, %rd49, %rd2;
+	and.b64 	%rd41, %rd40, -4294967296;
+	setp.ne.b64 	%p15, %rd41, 0;
+	@%p15 bra 	$L__BB10_12;
+	bra.uni 	$L__BB10_11;
+$L__BB10_11:
+	cvt.u32.u64 	%r17, %rd2;
+	cvt.u32.u64 	%r18, %rd49;
+	div.u32 	%r19, %r18, %r17;
+	cvt.u64.u32 	%rd50, %r19;
+	bra.uni 	$L__BB10_13;
+$L__BB10_12:
+	div.u64 	%rd50, %rd49, %rd2;
+$L__BB10_13:
+	mul.lo.s64 	%rd42, %rd50, %rd2;
+	sub.s64 	%rd43, %rd49, %rd42;
+	mad.lo.s64 	%rd44, %rd50, %rd1, %rd10;
+	mad.lo.s64 	%rd45, %rd44, %rd2, %rd43;
+	mad.lo.s64 	%rd21, %rd45, %rd3, %rd15;
+	setp.ge.u64 	%p16, %rd21, %rd25;
+	@%p16 bra 	$L__BB10_22;
+	bra.uni 	$L__BB10_14;
+$L__BB10_14:                            // %bb17
+	ld.param.b64 	%rd24, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_0];
+	shl.b64 	%rd46, %rd21, 2;
+	add.s64 	%rd47, %rd24, %rd46;
+	ld.b32 	%r20, [%rd47];
+	st.b32 	[%rd51], %r20;
+$L__BB10_15:                            // %bb19
+	ret;
+$L__BB10_16:                            // %bb21
+	ld.param.b64 	%rd26, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6__param_2];
+	ld.b64 	%rd31, [%rd26+8];
+	setp.ge.u64 	%p8, %rd4, %rd31;
+	@%p8 bra 	$L__BB10_18;
+	bra.uni 	$L__BB10_17;
+$L__BB10_17:                            // %bb22
+	ld.b64 	%rd32, [%rd26];
+	shl.b64 	%rd33, %rd4, 2;
+	add.s64 	%rd51, %rd32, %rd33;
+$L__BB10_18:                            // %bb25
+	setp.eq.b64 	%p9, %rd51, 0;
+	@%p9 bra 	$L__BB10_15;
+	bra.uni 	$L__BB10_1;
+$L__BB10_19:                            // %bb28
+	trap; exit;
+$L__BB10_20:                            // %bb30
+	trap; exit;
+$L__BB10_21:                            // %bb32
+	trap; exit;
+$L__BB10_22:                            // %bb34
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_4,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_5
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6_
+{
+	.reg .pred 	%p<17>;
+	.reg .b16 	%rs<2>;
+	.reg .b32 	%r<20>;
+	.reg .b64 	%rd<52>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r4, %ctaid.x;
+	mov.u32 	%r5, %ntid.x;
+	mov.u32 	%r6, %tid.x;
+	mul.wide.u32 	%rd28, %r4, %r5;
+	cvt.u64.u32 	%rd29, %r6;
+	add.s64 	%rd4, %rd28, %rd29;
+	mov.u32 	%r7, %ntid.y;
+	mov.u32 	%r8, %nctaid.y;
+	mov.u32 	%r9, %ntid.z;
+	mov.u32 	%r10, %nctaid.z;
+	setp.ne.b32 	%p1, %r9, 1;
+	setp.ne.b32 	%p2, %r10, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r7, 1;
+	setp.ne.b32 	%p5, %r8, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd51, 0;
+	@%p7 bra 	$L__BB11_18;
+	bra.uni 	$L__BB11_16;
+$L__BB11_1:                             // %bb3
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_3];
+	setp.eq.b32 	%p10, %r1, 0;
+	@%p10 bra 	$L__BB11_19;
+	bra.uni 	$L__BB11_2;
+$L__BB11_2:                             // %bb5
+	ld.param.b32 	%r3, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_5];
+	cvt.u64.u32 	%rd1, %r1;
+	selp.b64 	%rd5, -1, %rd4, %p7;
+	or.b64 	%rd34, %rd5, %rd1;
+	and.b64 	%rd35, %rd34, -4294967296;
+	setp.ne.b64 	%p11, %rd35, 0;
+	@%p11 bra 	$L__BB11_4;
+	bra.uni 	$L__BB11_3;
+$L__BB11_3:
+	cvt.u32.u64 	%r11, %rd1;
+	cvt.u32.u64 	%r12, %rd5;
+	div.u32 	%r13, %r12, %r11;
+	cvt.u64.u32 	%rd48, %r13;
+	bra.uni 	$L__BB11_5;
+$L__BB11_4:
+	div.u64 	%rd48, %rd5, %rd1;
+$L__BB11_5:
+	setp.eq.b32 	%p12, %r3, 0;
+	@%p12 bra 	$L__BB11_20;
+	bra.uni 	$L__BB11_6;
+$L__BB11_6:                             // %bb9
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_4];
+	setp.eq.b32 	%p13, %r2, 0;
+	@%p13 bra 	$L__BB11_21;
+	bra.uni 	$L__BB11_7;
+$L__BB11_7:                             // %bb13
+	cvt.u64.u32 	%rd2, %r2;
+	cvt.u64.u32 	%rd3, %r3;
+	mul.lo.s64 	%rd36, %rd48, %rd1;
+	or.b64 	%rd37, %rd48, %rd3;
+	and.b64 	%rd38, %rd37, -4294967296;
+	setp.ne.b64 	%p14, %rd38, 0;
+	@%p14 bra 	$L__BB11_9;
+	bra.uni 	$L__BB11_8;
+$L__BB11_8:
+	cvt.u32.u64 	%r14, %rd3;
+	cvt.u32.u64 	%r15, %rd48;
+	div.u32 	%r16, %r15, %r14;
+	cvt.u64.u32 	%rd49, %r16;
+	bra.uni 	$L__BB11_10;
+$L__BB11_9:
+	div.u64 	%rd49, %rd48, %rd3;
+$L__BB11_10:
+	ld.param.b64 	%rd25, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_1];
+	sub.s64 	%rd10, %rd5, %rd36;
+	mul.lo.s64 	%rd39, %rd49, %rd3;
+	sub.s64 	%rd15, %rd48, %rd39;
+	or.b64 	%rd40, %rd49, %rd2;
+	and.b64 	%rd41, %rd40, -4294967296;
+	setp.ne.b64 	%p15, %rd41, 0;
+	@%p15 bra 	$L__BB11_12;
+	bra.uni 	$L__BB11_11;
+$L__BB11_11:
+	cvt.u32.u64 	%r17, %rd2;
+	cvt.u32.u64 	%r18, %rd49;
+	div.u32 	%r19, %r18, %r17;
+	cvt.u64.u32 	%rd50, %r19;
+	bra.uni 	$L__BB11_13;
+$L__BB11_12:
+	div.u64 	%rd50, %rd49, %rd2;
+$L__BB11_13:
+	mul.lo.s64 	%rd42, %rd50, %rd2;
+	sub.s64 	%rd43, %rd49, %rd42;
+	mad.lo.s64 	%rd44, %rd50, %rd1, %rd10;
+	mad.lo.s64 	%rd45, %rd44, %rd2, %rd43;
+	mad.lo.s64 	%rd21, %rd45, %rd3, %rd15;
+	setp.ge.u64 	%p16, %rd21, %rd25;
+	@%p16 bra 	$L__BB11_22;
+	bra.uni 	$L__BB11_14;
+$L__BB11_14:                            // %bb17
+	ld.param.b64 	%rd24, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_0];
+	shl.b64 	%rd46, %rd21, 1;
+	add.s64 	%rd47, %rd24, %rd46;
+	ld.b16 	%rs1, [%rd47];
+	st.b16 	[%rd51], %rs1;
+$L__BB11_15:                            // %bb19
+	ret;
+$L__BB11_16:                            // %bb21
+	ld.param.b64 	%rd26, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6__param_2];
+	ld.b64 	%rd31, [%rd26+8];
+	setp.ge.u64 	%p8, %rd4, %rd31;
+	@%p8 bra 	$L__BB11_18;
+	bra.uni 	$L__BB11_17;
+$L__BB11_17:                            // %bb22
+	ld.b64 	%rd32, [%rd26];
+	shl.b64 	%rd33, %rd4, 1;
+	add.s64 	%rd51, %rd32, %rd33;
+$L__BB11_18:                            // %bb25
+	setp.eq.b64 	%p9, %rd51, 0;
+	@%p9 bra 	$L__BB11_15;
+	bra.uni 	$L__BB11_1;
+$L__BB11_19:                            // %bb28
+	trap; exit;
+$L__BB11_20:                            // %bb30
+	trap; exit;
+$L__BB11_21:                            // %bb32
+	trap; exit;
+$L__BB11_22:                            // %bb34
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_4
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6_
+{
+	.reg .pred 	%p<16>;
 	.reg .b32 	%r<19>;
 	.reg .b64 	%rd<30>;
 
@@ -40,94 +1543,90 @@
 	or.pred 	%p6, %p4, %p5;
 	or.pred 	%p7, %p6, %p3;
 	mov.b64 	%rd29, 0;
-	@%p7 bra 	$L__BB0_14;
-	bra.uni 	$L__BB0_12;
-$L__BB0_1:                              // %bb3
-	ld.param.b32 	%r1, [biasfEB6__param_3];
+	@%p7 bra 	$L__BB12_13;
+	bra.uni 	$L__BB12_11;
+$L__BB12_1:                             // %bb3
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_4];
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_3];
 	setp.eq.b32 	%p10, %r1, 0;
-	@%p10 bra 	$L__BB0_15;
-	bra.uni 	$L__BB0_2;
-$L__BB0_2:                              // %bb5
-	ld.param.b32 	%r2, [biasfEB6__param_4];
 	setp.eq.b32 	%p11, %r2, 0;
-	@%p11 bra 	$L__BB0_16;
-	bra.uni 	$L__BB0_3;
-$L__BB0_3:                              // %bb7
+	or.pred 	%p12, %p10, %p11;
+	@%p12 bra 	$L__BB12_14;
+	bra.uni 	$L__BB12_2;
+$L__BB12_2:                             // %bb7
 	selp.b64 	%rd2, -1, %rd1, %p7;
 	cvt.u64.u32 	%rd4, %r1;
 	and.b64 	%rd23, %rd2, -4294967296;
-	setp.ne.b64 	%p12, %rd23, 0;
-	@%p12 bra 	$L__BB0_5;
-	bra.uni 	$L__BB0_4;
-$L__BB0_4:
+	setp.ne.b64 	%p13, %rd23, 0;
+	@%p13 bra 	$L__BB12_4;
+	bra.uni 	$L__BB12_3;
+$L__BB12_3:
 	cvt.u32.u64 	%r10, %rd4;
 	cvt.u32.u64 	%r11, %rd2;
 	div.u32 	%r12, %r11, %r10;
 	cvt.u64.u32 	%rd27, %r12;
-	bra.uni 	$L__BB0_6;
-$L__BB0_5:
+	bra.uni 	$L__BB12_5;
+$L__BB12_4:
 	div.u64 	%rd27, %rd2, %rd4;
-$L__BB0_6:
-	ld.param.b64 	%rd15, [biasfEB6__param_2];
+$L__BB12_5:
+	ld.param.b64 	%rd15, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_2];
 	cvt.u64.u32 	%rd3, %r2;
 	and.b64 	%rd24, %rd27, -4294967296;
-	setp.ne.b64 	%p13, %rd24, 0;
-	@%p13 bra 	$L__BB0_8;
-	bra.uni 	$L__BB0_7;
-$L__BB0_7:
+	setp.ne.b64 	%p14, %rd24, 0;
+	@%p14 bra 	$L__BB12_7;
+	bra.uni 	$L__BB12_6;
+$L__BB12_6:
 	cvt.u32.u64 	%r13, %rd3;
 	cvt.u32.u64 	%r14, %rd27;
 	rem.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd28, %r15;
-	bra.uni 	$L__BB0_9;
-$L__BB0_8:
+	bra.uni 	$L__BB12_8;
+$L__BB12_7:
 	rem.u64 	%rd28, %rd27, %rd3;
-$L__BB0_9:
-	setp.ge.u64 	%p14, %rd28, %rd15;
-	@%p14 bra 	$L__BB0_17;
-	bra.uni 	$L__BB0_10;
-$L__BB0_10:                             // %bb10
-	ld.param.b64 	%rd14, [biasfEB6__param_1];
+$L__BB12_8:
+	setp.ge.u64 	%p15, %rd28, %rd15;
+	@%p15 bra 	$L__BB12_15;
+	bra.uni 	$L__BB12_9;
+$L__BB12_9:                             // %bb10
+	ld.param.b64 	%rd14, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_1];
 	ld.b32 	%r16, [%rd29];
 	shl.b64 	%rd25, %rd28, 2;
 	add.s64 	%rd26, %rd14, %rd25;
 	ld.b32 	%r17, [%rd26];
 	add.f32 	%r18, %r16, %r17;
 	st.b32 	[%rd29], %r18;
-$L__BB0_11:                             // %bb14
+$L__BB12_10:                            // %bb14
 	ret;
-$L__BB0_12:                             // %bb16
-	ld.param.b64 	%rd13, [biasfEB6__param_0];
+$L__BB12_11:                            // %bb16
+	ld.param.b64 	%rd13, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6__param_0];
 	ld.b64 	%rd20, [%rd13+8];
 	setp.ge.u64 	%p8, %rd1, %rd20;
-	@%p8 bra 	$L__BB0_14;
-	bra.uni 	$L__BB0_13;
-$L__BB0_13:                             // %bb17
+	@%p8 bra 	$L__BB12_13;
+	bra.uni 	$L__BB12_12;
+$L__BB12_12:                            // %bb17
 	ld.b64 	%rd21, [%rd13];
 	shl.b64 	%rd22, %rd1, 2;
 	add.s64 	%rd29, %rd21, %rd22;
-$L__BB0_14:                             // %bb20
+$L__BB12_13:                            // %bb20
 	setp.eq.b64 	%p9, %rd29, 0;
-	@%p9 bra 	$L__BB0_11;
-	bra.uni 	$L__BB0_1;
-$L__BB0_15:                             // %bb23
+	@%p9 bra 	$L__BB12_10;
+	bra.uni 	$L__BB12_1;
+$L__BB12_14:                            // %bb23
 	trap; exit;
-$L__BB0_16:                             // %bb24
-	trap; exit;
-$L__BB0_17:                             // %bb25
+$L__BB12_15:                            // %bb24
 	trap; exit;
                                         // -- End function
 }
-	// .globl	biastEB6_               // -- Begin function biastEB6_
-.visible .func biastEB6_(
-	.param .b64 biastEB6__param_0,
-	.param .b64 biastEB6__param_1,
-	.param .b64 biastEB6__param_2,
-	.param .b32 biastEB6__param_3,
-	.param .b32 biastEB6__param_4
-)                                       // @biastEB6_
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_2,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_3,
+	.param .b32 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_4
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6_
 {
-	.reg .pred 	%p<15>;
+	.reg .pred 	%p<16>;
 	.reg .b16 	%rs<4>;
 	.reg .b32 	%r<16>;
 	.reg .b64 	%rd<30>;
@@ -151,81 +1650,210 @@ $L__BB0_17:                             // %bb25
 	or.pred 	%p6, %p4, %p5;
 	or.pred 	%p7, %p6, %p3;
 	mov.b64 	%rd29, 0;
-	@%p7 bra 	$L__BB1_14;
-	bra.uni 	$L__BB1_12;
-$L__BB1_1:                              // %bb3
-	ld.param.b32 	%r1, [biastEB6__param_3];
+	@%p7 bra 	$L__BB13_13;
+	bra.uni 	$L__BB13_11;
+$L__BB13_1:                             // %bb3
+	ld.param.b32 	%r2, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_4];
+	ld.param.b32 	%r1, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_3];
 	setp.eq.b32 	%p10, %r1, 0;
-	@%p10 bra 	$L__BB1_15;
-	bra.uni 	$L__BB1_2;
-$L__BB1_2:                              // %bb5
-	ld.param.b32 	%r2, [biastEB6__param_4];
 	setp.eq.b32 	%p11, %r2, 0;
-	@%p11 bra 	$L__BB1_16;
-	bra.uni 	$L__BB1_3;
-$L__BB1_3:                              // %bb7
+	or.pred 	%p12, %p10, %p11;
+	@%p12 bra 	$L__BB13_14;
+	bra.uni 	$L__BB13_2;
+$L__BB13_2:                             // %bb7
 	selp.b64 	%rd2, -1, %rd1, %p7;
 	cvt.u64.u32 	%rd4, %r1;
 	and.b64 	%rd23, %rd2, -4294967296;
-	setp.ne.b64 	%p12, %rd23, 0;
-	@%p12 bra 	$L__BB1_5;
-	bra.uni 	$L__BB1_4;
-$L__BB1_4:
+	setp.ne.b64 	%p13, %rd23, 0;
+	@%p13 bra 	$L__BB13_4;
+	bra.uni 	$L__BB13_3;
+$L__BB13_3:
 	cvt.u32.u64 	%r10, %rd4;
 	cvt.u32.u64 	%r11, %rd2;
 	div.u32 	%r12, %r11, %r10;
 	cvt.u64.u32 	%rd27, %r12;
-	bra.uni 	$L__BB1_6;
-$L__BB1_5:
+	bra.uni 	$L__BB13_5;
+$L__BB13_4:
 	div.u64 	%rd27, %rd2, %rd4;
-$L__BB1_6:
-	ld.param.b64 	%rd15, [biastEB6__param_2];
+$L__BB13_5:
+	ld.param.b64 	%rd15, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_2];
 	cvt.u64.u32 	%rd3, %r2;
 	and.b64 	%rd24, %rd27, -4294967296;
-	setp.ne.b64 	%p13, %rd24, 0;
-	@%p13 bra 	$L__BB1_8;
-	bra.uni 	$L__BB1_7;
-$L__BB1_7:
+	setp.ne.b64 	%p14, %rd24, 0;
+	@%p14 bra 	$L__BB13_7;
+	bra.uni 	$L__BB13_6;
+$L__BB13_6:
 	cvt.u32.u64 	%r13, %rd3;
 	cvt.u32.u64 	%r14, %rd27;
 	rem.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd28, %r15;
-	bra.uni 	$L__BB1_9;
-$L__BB1_8:
+	bra.uni 	$L__BB13_8;
+$L__BB13_7:
 	rem.u64 	%rd28, %rd27, %rd3;
-$L__BB1_9:
-	setp.ge.u64 	%p14, %rd28, %rd15;
-	@%p14 bra 	$L__BB1_17;
-	bra.uni 	$L__BB1_10;
-$L__BB1_10:                             // %bb10
-	ld.param.b64 	%rd14, [biastEB6__param_1];
+$L__BB13_8:
+	setp.ge.u64 	%p15, %rd28, %rd15;
+	@%p15 bra 	$L__BB13_15;
+	bra.uni 	$L__BB13_9;
+$L__BB13_9:                             // %bb10
+	ld.param.b64 	%rd14, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_1];
 	ld.b16 	%rs1, [%rd29];
 	shl.b64 	%rd25, %rd28, 1;
 	add.s64 	%rd26, %rd14, %rd25;
 	ld.b16 	%rs2, [%rd26];
 	add.f16 	%rs3, %rs1, %rs2;
 	st.b16 	[%rd29], %rs3;
-$L__BB1_11:                             // %bb14
+$L__BB13_10:                            // %bb14
 	ret;
-$L__BB1_12:                             // %bb16
-	ld.param.b64 	%rd13, [biastEB6__param_0];
+$L__BB13_11:                            // %bb16
+	ld.param.b64 	%rd13, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6__param_0];
 	ld.b64 	%rd20, [%rd13+8];
 	setp.ge.u64 	%p8, %rd1, %rd20;
-	@%p8 bra 	$L__BB1_14;
-	bra.uni 	$L__BB1_13;
-$L__BB1_13:                             // %bb17
+	@%p8 bra 	$L__BB13_13;
+	bra.uni 	$L__BB13_12;
+$L__BB13_12:                            // %bb17
 	ld.b64 	%rd21, [%rd13];
 	shl.b64 	%rd22, %rd1, 1;
 	add.s64 	%rd29, %rd21, %rd22;
-$L__BB1_14:                             // %bb20
+$L__BB13_13:                            // %bb20
 	setp.eq.b64 	%p9, %rd29, 0;
-	@%p9 bra 	$L__BB1_11;
-	bra.uni 	$L__BB1_1;
-$L__BB1_15:                             // %bb23
+	@%p9 bra 	$L__BB13_10;
+	bra.uni 	$L__BB13_1;
+$L__BB13_14:                            // %bb23
 	trap; exit;
-$L__BB1_16:                             // %bb24
+$L__BB13_15:                            // %bb24
 	trap; exit;
-$L__BB1_17:                             // %bb25
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_2
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6_
+{
+	.reg .pred 	%p<11>;
+	.reg .b32 	%r<11>;
+	.reg .b64 	%rd<18>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd9, %r1, %r2;
+	cvt.u64.u32 	%rd10, %r3;
+	add.s64 	%rd1, %rd9, %rd10;
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd17, 0;
+	@%p7 bra 	$L__BB14_6;
+	bra.uni 	$L__BB14_4;
+$L__BB14_1:                             // %bb3
+	ld.param.b64 	%rd7, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_2];
+	selp.b64 	%rd2, -1, %rd1, %p7;
+	setp.ge.u64 	%p10, %rd2, %rd7;
+	@%p10 bra 	$L__BB14_7;
+	bra.uni 	$L__BB14_2;
+$L__BB14_2:                             // %bb6
+	ld.param.b64 	%rd6, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_1];
+	ld.b32 	%r8, [%rd17];
+	shl.b64 	%rd15, %rd2, 2;
+	add.s64 	%rd16, %rd6, %rd15;
+	ld.b32 	%r9, [%rd16];
+	add.f32 	%r10, %r8, %r9;
+	st.b32 	[%rd17], %r10;
+$L__BB14_3:                             // %bb10
+	ret;
+$L__BB14_4:                             // %bb12
+	ld.param.b64 	%rd5, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6__param_0];
+	ld.b64 	%rd12, [%rd5+8];
+	setp.ge.u64 	%p8, %rd1, %rd12;
+	@%p8 bra 	$L__BB14_6;
+	bra.uni 	$L__BB14_5;
+$L__BB14_5:                             // %bb13
+	ld.b64 	%rd13, [%rd5];
+	shl.b64 	%rd14, %rd1, 2;
+	add.s64 	%rd17, %rd13, %rd14;
+$L__BB14_6:                             // %bb16
+	setp.eq.b64 	%p9, %rd17, 0;
+	@%p9 bra 	$L__BB14_3;
+	bra.uni 	$L__BB14_1;
+$L__BB14_7:                             // %bb19
+	trap; exit;
+                                        // -- End function
+}
+	// .globl	_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6_ // -- Begin function _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6_
+.visible .func _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6_(
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_0,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_1,
+	.param .b64 _RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_2
+)                                       // @_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6_
+{
+	.reg .pred 	%p<11>;
+	.reg .b16 	%rs<4>;
+	.reg .b32 	%r<8>;
+	.reg .b64 	%rd<18>;
+
+// %bb.0:                               // %entry
+	mov.u32 	%r1, %ctaid.x;
+	mov.u32 	%r2, %ntid.x;
+	mov.u32 	%r3, %tid.x;
+	mul.wide.u32 	%rd9, %r1, %r2;
+	cvt.u64.u32 	%rd10, %r3;
+	add.s64 	%rd1, %rd9, %rd10;
+	mov.u32 	%r4, %ntid.y;
+	mov.u32 	%r5, %nctaid.y;
+	mov.u32 	%r6, %ntid.z;
+	mov.u32 	%r7, %nctaid.z;
+	setp.ne.b32 	%p1, %r6, 1;
+	setp.ne.b32 	%p2, %r7, 1;
+	or.pred 	%p3, %p1, %p2;
+	setp.ne.b32 	%p4, %r4, 1;
+	setp.ne.b32 	%p5, %r5, 1;
+	or.pred 	%p6, %p4, %p5;
+	or.pred 	%p7, %p6, %p3;
+	mov.b64 	%rd17, 0;
+	@%p7 bra 	$L__BB15_6;
+	bra.uni 	$L__BB15_4;
+$L__BB15_1:                             // %bb3
+	ld.param.b64 	%rd7, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_2];
+	selp.b64 	%rd2, -1, %rd1, %p7;
+	setp.ge.u64 	%p10, %rd2, %rd7;
+	@%p10 bra 	$L__BB15_7;
+	bra.uni 	$L__BB15_2;
+$L__BB15_2:                             // %bb6
+	ld.param.b64 	%rd6, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_1];
+	ld.b16 	%rs1, [%rd17];
+	shl.b64 	%rd15, %rd2, 1;
+	add.s64 	%rd16, %rd6, %rd15;
+	ld.b16 	%rs2, [%rd16];
+	add.f16 	%rs3, %rs1, %rs2;
+	st.b16 	[%rd17], %rs3;
+$L__BB15_3:                             // %bb10
+	ret;
+$L__BB15_4:                             // %bb12
+	ld.param.b64 	%rd5, [_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6__param_0];
+	ld.b64 	%rd12, [%rd5+8];
+	setp.ge.u64 	%p8, %rd1, %rd12;
+	@%p8 bra 	$L__BB15_6;
+	bra.uni 	$L__BB15_5;
+$L__BB15_5:                             // %bb13
+	ld.b64 	%rd13, [%rd5];
+	shl.b64 	%rd14, %rd1, 1;
+	add.s64 	%rd17, %rd13, %rd14;
+$L__BB15_6:                             // %bb16
+	setp.eq.b64 	%p9, %rd17, 0;
+	@%p9 bra 	$L__BB15_3;
+	bra.uni 	$L__BB15_1;
+$L__BB15_7:                             // %bb19
 	trap; exit;
                                         // -- End function
 }
@@ -239,7 +1867,7 @@ $L__BB1_17:                             // %bb25
 	.param .u32 elementwise_bias_f16_param_5
 )                                       // @elementwise_bias_f16
 {
-	.reg .pred 	%p<17>;
+	.reg .pred 	%p<18>;
 	.reg .b16 	%rs<4>;
 	.reg .b32 	%r<16>;
 	.reg .b64 	%rd<33>;
@@ -273,69 +1901,65 @@ $L__BB1_17:                             // %bb25
 	setp.eq.b64 	%p9, %rd14, %rd25;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB2_14;
-	bra.uni 	$L__BB2_1;
-$L__BB2_1:                              // %bb3.i
+	@%p11 bra 	$L__BB16_12;
+	bra.uni 	$L__BB16_1;
+$L__BB16_1:                             // %bb3.i
+	ld.param.b32 	%r2, [elementwise_bias_f16_param_5];
 	ld.param.b32 	%r1, [elementwise_bias_f16_param_4];
 	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB2_11;
-	bra.uni 	$L__BB2_2;
-$L__BB2_2:                              // %bb5.i
-	ld.param.b32 	%r2, [elementwise_bias_f16_param_5];
 	setp.eq.b32 	%p13, %r2, 0;
-	@%p13 bra 	$L__BB2_12;
-	bra.uni 	$L__BB2_3;
-$L__BB2_3:                              // %bb7.i
+	or.pred 	%p14, %p12, %p13;
+	@%p14 bra 	$L__BB16_10;
+	bra.uni 	$L__BB16_2;
+$L__BB16_2:                             // %bb7.i
 	selp.b64 	%rd2, -1, %rd21, %p7;
 	cvt.u64.u32 	%rd5, %r1;
 	and.b64 	%rd27, %rd2, -4294967296;
-	setp.ne.b64 	%p14, %rd27, 0;
-	@%p14 bra 	$L__BB2_5;
-	bra.uni 	$L__BB2_4;
-$L__BB2_4:
+	setp.ne.b64 	%p15, %rd27, 0;
+	@%p15 bra 	$L__BB16_4;
+	bra.uni 	$L__BB16_3;
+$L__BB16_3:
 	cvt.u32.u64 	%r10, %rd5;
 	cvt.u32.u64 	%r11, %rd2;
 	div.u32 	%r12, %r11, %r10;
 	cvt.u64.u32 	%rd31, %r12;
-	bra.uni 	$L__BB2_6;
-$L__BB2_5:
+	bra.uni 	$L__BB16_5;
+$L__BB16_4:
 	div.u64 	%rd31, %rd2, %rd5;
-$L__BB2_6:
+$L__BB16_5:
 	ld.param.b64 	%rd12, [elementwise_bias_f16_param_3];
 	cvt.u64.u32 	%rd4, %r2;
 	and.b64 	%rd28, %rd31, -4294967296;
-	setp.ne.b64 	%p15, %rd28, 0;
-	@%p15 bra 	$L__BB2_8;
-	bra.uni 	$L__BB2_7;
-$L__BB2_7:
+	setp.ne.b64 	%p16, %rd28, 0;
+	@%p16 bra 	$L__BB16_7;
+	bra.uni 	$L__BB16_6;
+$L__BB16_6:
 	cvt.u32.u64 	%r13, %rd4;
 	cvt.u32.u64 	%r14, %rd31;
 	rem.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd32, %r15;
-	bra.uni 	$L__BB2_9;
-$L__BB2_8:
+	bra.uni 	$L__BB16_8;
+$L__BB16_7:
 	rem.u64 	%rd32, %rd31, %rd4;
-$L__BB2_9:
-	setp.ge.u64 	%p16, %rd32, %rd12;
-	@%p16 bra 	$L__BB2_13;
-	bra.uni 	$L__BB2_10;
-$L__BB2_10:                             // %bb10.i
+$L__BB16_8:
+	setp.ge.u64 	%p17, %rd32, %rd12;
+	@%p17 bra 	$L__BB16_11;
+	bra.uni 	$L__BB16_9;
+$L__BB16_9:                             // %bb10.i
 	shl.b64 	%rd23, %rd21, 1;
 	add.s64 	%rd3, %rd14, %rd23;
 	ld.global.b16 	%rs1, [%rd3];
 	shl.b64 	%rd29, %rd32, 1;
 	add.s64 	%rd30, %rd1, %rd29;
-	ld.global.b16 	%rs2, [%rd30];
+	ld.global.nc.b16 	%rs2, [%rd30];
 	add.f16 	%rs3, %rs1, %rs2;
 	st.global.b16 	[%rd3], %rs3;
-	bra.uni 	$L__BB2_14;
-$L__BB2_11:                             // %bb23.i
+	bra.uni 	$L__BB16_12;
+$L__BB16_10:                            // %bb23.i
 	trap; exit;
-$L__BB2_12:                             // %bb24.i
+$L__BB16_11:                            // %bb24.i
 	trap; exit;
-$L__BB2_13:                             // %bb25.i
-	trap; exit;
-$L__BB2_14:                             // %biastEB6_.exit
+$L__BB16_12:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biastEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -349,7 +1973,7 @@ $L__BB2_14:                             // %biastEB6_.exit
 	.param .u32 elementwise_bias_f32_param_5
 )                                       // @elementwise_bias_f32
 {
-	.reg .pred 	%p<17>;
+	.reg .pred 	%p<18>;
 	.reg .b32 	%r<19>;
 	.reg .b64 	%rd<33>;
 
@@ -382,69 +2006,65 @@ $L__BB2_14:                             // %biastEB6_.exit
 	setp.eq.b64 	%p9, %rd14, %rd25;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB3_14;
-	bra.uni 	$L__BB3_1;
-$L__BB3_1:                              // %bb3.i
+	@%p11 bra 	$L__BB17_12;
+	bra.uni 	$L__BB17_1;
+$L__BB17_1:                             // %bb3.i
+	ld.param.b32 	%r2, [elementwise_bias_f32_param_5];
 	ld.param.b32 	%r1, [elementwise_bias_f32_param_4];
 	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB3_11;
-	bra.uni 	$L__BB3_2;
-$L__BB3_2:                              // %bb5.i
-	ld.param.b32 	%r2, [elementwise_bias_f32_param_5];
 	setp.eq.b32 	%p13, %r2, 0;
-	@%p13 bra 	$L__BB3_12;
-	bra.uni 	$L__BB3_3;
-$L__BB3_3:                              // %bb7.i
+	or.pred 	%p14, %p12, %p13;
+	@%p14 bra 	$L__BB17_10;
+	bra.uni 	$L__BB17_2;
+$L__BB17_2:                             // %bb7.i
 	selp.b64 	%rd2, -1, %rd21, %p7;
 	cvt.u64.u32 	%rd5, %r1;
 	and.b64 	%rd27, %rd2, -4294967296;
-	setp.ne.b64 	%p14, %rd27, 0;
-	@%p14 bra 	$L__BB3_5;
-	bra.uni 	$L__BB3_4;
-$L__BB3_4:
+	setp.ne.b64 	%p15, %rd27, 0;
+	@%p15 bra 	$L__BB17_4;
+	bra.uni 	$L__BB17_3;
+$L__BB17_3:
 	cvt.u32.u64 	%r10, %rd5;
 	cvt.u32.u64 	%r11, %rd2;
 	div.u32 	%r12, %r11, %r10;
 	cvt.u64.u32 	%rd31, %r12;
-	bra.uni 	$L__BB3_6;
-$L__BB3_5:
+	bra.uni 	$L__BB17_5;
+$L__BB17_4:
 	div.u64 	%rd31, %rd2, %rd5;
-$L__BB3_6:
+$L__BB17_5:
 	ld.param.b64 	%rd12, [elementwise_bias_f32_param_3];
 	cvt.u64.u32 	%rd4, %r2;
 	and.b64 	%rd28, %rd31, -4294967296;
-	setp.ne.b64 	%p15, %rd28, 0;
-	@%p15 bra 	$L__BB3_8;
-	bra.uni 	$L__BB3_7;
-$L__BB3_7:
+	setp.ne.b64 	%p16, %rd28, 0;
+	@%p16 bra 	$L__BB17_7;
+	bra.uni 	$L__BB17_6;
+$L__BB17_6:
 	cvt.u32.u64 	%r13, %rd4;
 	cvt.u32.u64 	%r14, %rd31;
 	rem.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd32, %r15;
-	bra.uni 	$L__BB3_9;
-$L__BB3_8:
+	bra.uni 	$L__BB17_8;
+$L__BB17_7:
 	rem.u64 	%rd32, %rd31, %rd4;
-$L__BB3_9:
-	setp.ge.u64 	%p16, %rd32, %rd12;
-	@%p16 bra 	$L__BB3_13;
-	bra.uni 	$L__BB3_10;
-$L__BB3_10:                             // %bb10.i
+$L__BB17_8:
+	setp.ge.u64 	%p17, %rd32, %rd12;
+	@%p17 bra 	$L__BB17_11;
+	bra.uni 	$L__BB17_9;
+$L__BB17_9:                             // %bb10.i
 	shl.b64 	%rd23, %rd21, 2;
 	add.s64 	%rd3, %rd14, %rd23;
 	ld.global.b32 	%r16, [%rd3];
 	shl.b64 	%rd29, %rd32, 2;
 	add.s64 	%rd30, %rd1, %rd29;
-	ld.global.b32 	%r17, [%rd30];
+	ld.global.nc.b32 	%r17, [%rd30];
 	add.f32 	%r18, %r16, %r17;
 	st.global.b32 	[%rd3], %r18;
-	bra.uni 	$L__BB3_14;
-$L__BB3_11:                             // %bb23.i
+	bra.uni 	$L__BB17_12;
+$L__BB17_10:                            // %bb23.i
 	trap; exit;
-$L__BB3_12:                             // %bb24.i
+$L__BB17_11:                            // %bb24.i
 	trap; exit;
-$L__BB3_13:                             // %bb25.i
-	trap; exit;
-$L__BB3_14:                             // %biasfEB6_.exit
+$L__BB17_12:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue53cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_biasfEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -503,9 +2123,9 @@ $L__BB3_14:                             // %biasfEB6_.exit
 	setp.eq.b64 	%p9, %rd42, %rd52;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB4_32;
-	bra.uni 	$L__BB4_1;
-$L__BB4_1:                              // %bb3.i
+	@%p11 bra 	$L__BB18_32;
+	bra.uni 	$L__BB18_1;
+$L__BB18_1:                             // %bb3.i
 	ld.param.b32 	%r3, [elementwise_im2col_f16_param_8];
 	ld.param.b32 	%r2, [elementwise_im2col_f16_param_7];
 	ld.param.b32 	%r1, [elementwise_im2col_f16_param_6];
@@ -515,105 +2135,105 @@ $L__BB4_1:                              // %bb3.i
 	mul.lo.s64 	%rd55, %rd54, %rd4;
 	mul.lo.s64 	%rd10, %rd55, %rd5;
 	setp.eq.b64 	%p12, %rd10, 0;
-	@%p12 bra 	$L__BB4_26;
-	bra.uni 	$L__BB4_2;
-$L__BB4_2:                              // %bb5.i
+	@%p12 bra 	$L__BB18_26;
+	bra.uni 	$L__BB18_2;
+$L__BB18_2:                             // %bb5.i
 	selp.b64 	%rd8, -1, %rd48, %p7;
 	or.b64 	%rd56, %rd8, %rd10;
 	and.b64 	%rd57, %rd56, -4294967296;
 	setp.ne.b64 	%p13, %rd57, 0;
-	@%p13 bra 	$L__BB4_4;
-	bra.uni 	$L__BB4_3;
-$L__BB4_3:
+	@%p13 bra 	$L__BB18_4;
+	bra.uni 	$L__BB18_3;
+$L__BB18_3:
 	cvt.u32.u64 	%r19, %rd10;
 	cvt.u32.u64 	%r20, %rd8;
 	div.u32 	%r21, %r20, %r19;
 	cvt.u64.u32 	%rd87, %r21;
-	bra.uni 	$L__BB4_5;
-$L__BB4_4:
+	bra.uni 	$L__BB18_5;
+$L__BB18_4:
 	div.u64 	%rd87, %rd8, %rd10;
-$L__BB4_5:
+$L__BB18_5:
 	setp.eq.b32 	%p14, %r1, 0;
-	@%p14 bra 	$L__BB4_27;
-	bra.uni 	$L__BB4_6;
-$L__BB4_6:                              // %bb9.i
+	@%p14 bra 	$L__BB18_27;
+	bra.uni 	$L__BB18_6;
+$L__BB18_6:                             // %bb9.i
 	mul.lo.s64 	%rd58, %rd87, %rd10;
 	sub.s64 	%rd15, %rd8, %rd58;
 	or.b64 	%rd59, %rd15, %rd4;
 	and.b64 	%rd60, %rd59, -4294967296;
 	setp.ne.b64 	%p15, %rd60, 0;
-	@%p15 bra 	$L__BB4_8;
-	bra.uni 	$L__BB4_7;
-$L__BB4_7:
+	@%p15 bra 	$L__BB18_8;
+	bra.uni 	$L__BB18_7;
+$L__BB18_7:
 	cvt.u32.u64 	%r22, %rd4;
 	cvt.u32.u64 	%r23, %rd15;
 	div.u32 	%r24, %r23, %r22;
 	cvt.u64.u32 	%rd88, %r24;
-	bra.uni 	$L__BB4_9;
-$L__BB4_8:
+	bra.uni 	$L__BB18_9;
+$L__BB18_8:
 	div.u64 	%rd88, %rd15, %rd4;
-$L__BB4_9:
+$L__BB18_9:
 	setp.eq.b32 	%p16, %r3, 0;
-	@%p16 bra 	$L__BB4_28;
-	bra.uni 	$L__BB4_10;
-$L__BB4_10:                             // %bb13.i
+	@%p16 bra 	$L__BB18_28;
+	bra.uni 	$L__BB18_10;
+$L__BB18_10:                            // %bb13.i
 	ld.param.b32 	%r11, [elementwise_im2col_f16_param_16];
 	or.b64 	%rd62, %rd88, %rd5;
 	and.b64 	%rd63, %rd62, -4294967296;
 	setp.ne.b64 	%p17, %rd63, 0;
-	@%p17 bra 	$L__BB4_12;
-	bra.uni 	$L__BB4_11;
-$L__BB4_11:
+	@%p17 bra 	$L__BB18_12;
+	bra.uni 	$L__BB18_11;
+$L__BB18_11:
 	cvt.u32.u64 	%r25, %rd5;
 	cvt.u32.u64 	%r26, %rd88;
 	div.u32 	%r27, %r26, %r25;
 	cvt.u64.u32 	%rd89, %r27;
-	bra.uni 	$L__BB4_13;
-$L__BB4_12:
+	bra.uni 	$L__BB18_13;
+$L__BB18_12:
 	div.u64 	%rd89, %rd88, %rd5;
-$L__BB4_13:
+$L__BB18_13:
 	setp.eq.b32 	%p18, %r11, 0;
-	@%p18 bra 	$L__BB4_29;
-	bra.uni 	$L__BB4_14;
-$L__BB4_14:                             // %bb17.i
+	@%p18 bra 	$L__BB18_29;
+	bra.uni 	$L__BB18_14;
+$L__BB18_14:                            // %bb17.i
 	ld.param.b32 	%r10, [elementwise_im2col_f16_param_15];
 	setp.eq.b32 	%p19, %r10, 0;
-	@%p19 bra 	$L__BB4_30;
-	bra.uni 	$L__BB4_15;
-$L__BB4_15:                             // %bb21.i
+	@%p19 bra 	$L__BB18_30;
+	bra.uni 	$L__BB18_15;
+$L__BB18_15:                            // %bb21.i
 	cvt.u64.u32 	%rd6, %r10;
 	cvt.u64.u32 	%rd7, %r11;
 	or.b64 	%rd65, %rd87, %rd7;
 	and.b64 	%rd66, %rd65, -4294967296;
 	setp.ne.b64 	%p20, %rd66, 0;
-	@%p20 bra 	$L__BB4_17;
-	bra.uni 	$L__BB4_16;
-$L__BB4_16:
+	@%p20 bra 	$L__BB18_17;
+	bra.uni 	$L__BB18_16;
+$L__BB18_16:
 	cvt.u32.u64 	%r28, %rd7;
 	cvt.u32.u64 	%r29, %rd87;
 	div.u32 	%r30, %r29, %r28;
 	cvt.u64.u32 	%rd90, %r30;
-	bra.uni 	$L__BB4_18;
-$L__BB4_17:
+	bra.uni 	$L__BB18_18;
+$L__BB18_17:
 	div.u64 	%rd90, %rd87, %rd7;
-$L__BB4_18:
+$L__BB18_18:
 	ld.param.b32 	%r8, [elementwise_im2col_f16_param_13];
 	ld.param.b32 	%r6, [elementwise_im2col_f16_param_11];
 	ld.param.b32 	%r4, [elementwise_im2col_f16_param_9];
 	or.b64 	%rd68, %rd90, %rd6;
 	and.b64 	%rd69, %rd68, -4294967296;
 	setp.ne.b64 	%p21, %rd69, 0;
-	@%p21 bra 	$L__BB4_20;
-	bra.uni 	$L__BB4_19;
-$L__BB4_19:
+	@%p21 bra 	$L__BB18_20;
+	bra.uni 	$L__BB18_19;
+$L__BB18_19:
 	cvt.u32.u64 	%r31, %rd6;
 	cvt.u32.u64 	%r32, %rd90;
 	div.u32 	%r33, %r32, %r31;
 	cvt.u64.u32 	%rd91, %r33;
-	bra.uni 	$L__BB4_21;
-$L__BB4_20:
+	bra.uni 	$L__BB18_21;
+$L__BB18_20:
 	div.u64 	%rd91, %rd90, %rd6;
-$L__BB4_21:
+$L__BB18_21:
 	mul.lo.s64 	%rd70, %rd91, %rd6;
 	sub.s64 	%rd71, %rd90, %rd70;
 	cvt.u64.u32 	%rd72, %r4;
@@ -624,9 +2244,9 @@ $L__BB4_21:
 	mad.lo.s64 	%rd36, %rd71, %rd72, %rd76;
 	setp.lt.s64 	%p22, %rd36, 0;
 	mov.b16 	%rs5, 0;
-	@%p22 bra 	$L__BB4_25;
-	bra.uni 	$L__BB4_22;
-$L__BB4_22:                             // %bb24.i
+	@%p22 bra 	$L__BB18_25;
+	bra.uni 	$L__BB18_22;
+$L__BB18_22:                            // %bb24.i
 	mul.lo.s64 	%rd64, %rd89, %rd5;
 	mul.lo.s64 	%rd67, %rd90, %rd7;
 	ld.param.b32 	%r9, [elementwise_im2col_f16_param_14];
@@ -647,9 +2267,9 @@ $L__BB4_22:                             // %bb24.i
 	setp.ge.u64 	%p25, %rd37, %rd3;
 	or.pred 	%p26, %p23, %p25;
 	or.pred 	%p27, %p26, %p24;
-	@%p27 bra 	$L__BB4_25;
-	bra.uni 	$L__BB4_23;
-$L__BB4_23:                             // %bb27.i
+	@%p27 bra 	$L__BB18_25;
+	bra.uni 	$L__BB18_23;
+$L__BB18_23:                            // %bb27.i
 	mul.lo.s64 	%rd61, %rd88, %rd4;
 	ld.param.b64 	%rd39, [elementwise_im2col_f16_param_1];
 	sub.s64 	%rd20, %rd15, %rd61;
@@ -657,30 +2277,30 @@ $L__BB4_23:                             // %bb27.i
 	mad.lo.s64 	%rd84, %rd83, %rd3, %rd37;
 	mad.lo.s64 	%rd38, %rd84, %rd4, %rd20;
 	setp.ge.u64 	%p28, %rd38, %rd39;
-	@%p28 bra 	$L__BB4_31;
-	bra.uni 	$L__BB4_24;
-$L__BB4_24:                             // %bb29.i
+	@%p28 bra 	$L__BB18_31;
+	bra.uni 	$L__BB18_24;
+$L__BB18_24:                            // %bb29.i
 	shl.b64 	%rd85, %rd38, 1;
 	add.s64 	%rd86, %rd1, %rd85;
-	ld.global.b16 	%rs5, [%rd86];
-$L__BB4_25:                             // %bb31.i
+	ld.global.nc.b16 	%rs5, [%rd86];
+$L__BB18_25:                            // %bb31.i
 	shl.b64 	%rd50, %rd48, 1;
 	add.s64 	%rd9, %rd42, %rd50;
 	st.global.b16 	[%rd9], %rs5;
-	bra.uni 	$L__BB4_32;
-$L__BB4_26:                             // %bb42.i
+	bra.uni 	$L__BB18_32;
+$L__BB18_26:                            // %bb42.i
 	trap; exit;
-$L__BB4_27:                             // %bb44.i
+$L__BB18_27:                            // %bb44.i
 	trap; exit;
-$L__BB4_28:                             // %bb46.i
+$L__BB18_28:                            // %bb46.i
 	trap; exit;
-$L__BB4_29:                             // %bb48.i
+$L__BB18_29:                            // %bb48.i
 	trap; exit;
-$L__BB4_30:                             // %bb50.i
+$L__BB18_30:                            // %bb50.i
 	trap; exit;
-$L__BB4_31:                             // %bb52.i
+$L__BB18_31:                            // %bb52.i
 	trap; exit;
-$L__BB4_32:                             // %runtEB6_.exit
+$L__BB18_32:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runtEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -738,9 +2358,9 @@ $L__BB4_32:                             // %runtEB6_.exit
 	setp.eq.b64 	%p9, %rd42, %rd52;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB5_32;
-	bra.uni 	$L__BB5_1;
-$L__BB5_1:                              // %bb3.i
+	@%p11 bra 	$L__BB19_32;
+	bra.uni 	$L__BB19_1;
+$L__BB19_1:                             // %bb3.i
 	ld.param.b32 	%r5, [elementwise_im2col_f32_param_8];
 	ld.param.b32 	%r4, [elementwise_im2col_f32_param_7];
 	ld.param.b32 	%r3, [elementwise_im2col_f32_param_6];
@@ -750,105 +2370,105 @@ $L__BB5_1:                              // %bb3.i
 	mul.lo.s64 	%rd55, %rd54, %rd4;
 	mul.lo.s64 	%rd10, %rd55, %rd5;
 	setp.eq.b64 	%p12, %rd10, 0;
-	@%p12 bra 	$L__BB5_26;
-	bra.uni 	$L__BB5_2;
-$L__BB5_2:                              // %bb5.i
+	@%p12 bra 	$L__BB19_26;
+	bra.uni 	$L__BB19_2;
+$L__BB19_2:                             // %bb5.i
 	selp.b64 	%rd8, -1, %rd48, %p7;
 	or.b64 	%rd56, %rd8, %rd10;
 	and.b64 	%rd57, %rd56, -4294967296;
 	setp.ne.b64 	%p13, %rd57, 0;
-	@%p13 bra 	$L__BB5_4;
-	bra.uni 	$L__BB5_3;
-$L__BB5_3:
+	@%p13 bra 	$L__BB19_4;
+	bra.uni 	$L__BB19_3;
+$L__BB19_3:
 	cvt.u32.u64 	%r21, %rd10;
 	cvt.u32.u64 	%r22, %rd8;
 	div.u32 	%r23, %r22, %r21;
 	cvt.u64.u32 	%rd87, %r23;
-	bra.uni 	$L__BB5_5;
-$L__BB5_4:
+	bra.uni 	$L__BB19_5;
+$L__BB19_4:
 	div.u64 	%rd87, %rd8, %rd10;
-$L__BB5_5:
+$L__BB19_5:
 	setp.eq.b32 	%p14, %r3, 0;
-	@%p14 bra 	$L__BB5_27;
-	bra.uni 	$L__BB5_6;
-$L__BB5_6:                              // %bb9.i
+	@%p14 bra 	$L__BB19_27;
+	bra.uni 	$L__BB19_6;
+$L__BB19_6:                             // %bb9.i
 	mul.lo.s64 	%rd58, %rd87, %rd10;
 	sub.s64 	%rd15, %rd8, %rd58;
 	or.b64 	%rd59, %rd15, %rd4;
 	and.b64 	%rd60, %rd59, -4294967296;
 	setp.ne.b64 	%p15, %rd60, 0;
-	@%p15 bra 	$L__BB5_8;
-	bra.uni 	$L__BB5_7;
-$L__BB5_7:
+	@%p15 bra 	$L__BB19_8;
+	bra.uni 	$L__BB19_7;
+$L__BB19_7:
 	cvt.u32.u64 	%r24, %rd4;
 	cvt.u32.u64 	%r25, %rd15;
 	div.u32 	%r26, %r25, %r24;
 	cvt.u64.u32 	%rd88, %r26;
-	bra.uni 	$L__BB5_9;
-$L__BB5_8:
+	bra.uni 	$L__BB19_9;
+$L__BB19_8:
 	div.u64 	%rd88, %rd15, %rd4;
-$L__BB5_9:
+$L__BB19_9:
 	setp.eq.b32 	%p16, %r5, 0;
-	@%p16 bra 	$L__BB5_28;
-	bra.uni 	$L__BB5_10;
-$L__BB5_10:                             // %bb13.i
+	@%p16 bra 	$L__BB19_28;
+	bra.uni 	$L__BB19_10;
+$L__BB19_10:                            // %bb13.i
 	ld.param.b32 	%r13, [elementwise_im2col_f32_param_16];
 	or.b64 	%rd62, %rd88, %rd5;
 	and.b64 	%rd63, %rd62, -4294967296;
 	setp.ne.b64 	%p17, %rd63, 0;
-	@%p17 bra 	$L__BB5_12;
-	bra.uni 	$L__BB5_11;
-$L__BB5_11:
+	@%p17 bra 	$L__BB19_12;
+	bra.uni 	$L__BB19_11;
+$L__BB19_11:
 	cvt.u32.u64 	%r27, %rd5;
 	cvt.u32.u64 	%r28, %rd88;
 	div.u32 	%r29, %r28, %r27;
 	cvt.u64.u32 	%rd89, %r29;
-	bra.uni 	$L__BB5_13;
-$L__BB5_12:
+	bra.uni 	$L__BB19_13;
+$L__BB19_12:
 	div.u64 	%rd89, %rd88, %rd5;
-$L__BB5_13:
+$L__BB19_13:
 	setp.eq.b32 	%p18, %r13, 0;
-	@%p18 bra 	$L__BB5_29;
-	bra.uni 	$L__BB5_14;
-$L__BB5_14:                             // %bb17.i
+	@%p18 bra 	$L__BB19_29;
+	bra.uni 	$L__BB19_14;
+$L__BB19_14:                            // %bb17.i
 	ld.param.b32 	%r12, [elementwise_im2col_f32_param_15];
 	setp.eq.b32 	%p19, %r12, 0;
-	@%p19 bra 	$L__BB5_30;
-	bra.uni 	$L__BB5_15;
-$L__BB5_15:                             // %bb21.i
+	@%p19 bra 	$L__BB19_30;
+	bra.uni 	$L__BB19_15;
+$L__BB19_15:                            // %bb21.i
 	cvt.u64.u32 	%rd6, %r12;
 	cvt.u64.u32 	%rd7, %r13;
 	or.b64 	%rd65, %rd87, %rd7;
 	and.b64 	%rd66, %rd65, -4294967296;
 	setp.ne.b64 	%p20, %rd66, 0;
-	@%p20 bra 	$L__BB5_17;
-	bra.uni 	$L__BB5_16;
-$L__BB5_16:
+	@%p20 bra 	$L__BB19_17;
+	bra.uni 	$L__BB19_16;
+$L__BB19_16:
 	cvt.u32.u64 	%r30, %rd7;
 	cvt.u32.u64 	%r31, %rd87;
 	div.u32 	%r32, %r31, %r30;
 	cvt.u64.u32 	%rd90, %r32;
-	bra.uni 	$L__BB5_18;
-$L__BB5_17:
+	bra.uni 	$L__BB19_18;
+$L__BB19_17:
 	div.u64 	%rd90, %rd87, %rd7;
-$L__BB5_18:
+$L__BB19_18:
 	ld.param.b32 	%r10, [elementwise_im2col_f32_param_13];
 	ld.param.b32 	%r8, [elementwise_im2col_f32_param_11];
 	ld.param.b32 	%r6, [elementwise_im2col_f32_param_9];
 	or.b64 	%rd68, %rd90, %rd6;
 	and.b64 	%rd69, %rd68, -4294967296;
 	setp.ne.b64 	%p21, %rd69, 0;
-	@%p21 bra 	$L__BB5_20;
-	bra.uni 	$L__BB5_19;
-$L__BB5_19:
+	@%p21 bra 	$L__BB19_20;
+	bra.uni 	$L__BB19_19;
+$L__BB19_19:
 	cvt.u32.u64 	%r33, %rd6;
 	cvt.u32.u64 	%r34, %rd90;
 	div.u32 	%r35, %r34, %r33;
 	cvt.u64.u32 	%rd91, %r35;
-	bra.uni 	$L__BB5_21;
-$L__BB5_20:
+	bra.uni 	$L__BB19_21;
+$L__BB19_20:
 	div.u64 	%rd91, %rd90, %rd6;
-$L__BB5_21:
+$L__BB19_21:
 	mul.lo.s64 	%rd70, %rd91, %rd6;
 	sub.s64 	%rd71, %rd90, %rd70;
 	cvt.u64.u32 	%rd72, %r6;
@@ -859,9 +2479,9 @@ $L__BB5_21:
 	mad.lo.s64 	%rd36, %rd71, %rd72, %rd76;
 	setp.lt.s64 	%p22, %rd36, 0;
 	mov.b32 	%r38, 0f00000000;
-	@%p22 bra 	$L__BB5_25;
-	bra.uni 	$L__BB5_22;
-$L__BB5_22:                             // %bb24.i
+	@%p22 bra 	$L__BB19_25;
+	bra.uni 	$L__BB19_22;
+$L__BB19_22:                            // %bb24.i
 	mul.lo.s64 	%rd64, %rd89, %rd5;
 	mul.lo.s64 	%rd67, %rd90, %rd7;
 	ld.param.b32 	%r11, [elementwise_im2col_f32_param_14];
@@ -882,9 +2502,9 @@ $L__BB5_22:                             // %bb24.i
 	setp.ge.u64 	%p25, %rd37, %rd3;
 	or.pred 	%p26, %p23, %p25;
 	or.pred 	%p27, %p26, %p24;
-	@%p27 bra 	$L__BB5_25;
-	bra.uni 	$L__BB5_23;
-$L__BB5_23:                             // %bb27.i
+	@%p27 bra 	$L__BB19_25;
+	bra.uni 	$L__BB19_23;
+$L__BB19_23:                            // %bb27.i
 	mul.lo.s64 	%rd61, %rd88, %rd4;
 	ld.param.b64 	%rd39, [elementwise_im2col_f32_param_1];
 	sub.s64 	%rd20, %rd15, %rd61;
@@ -892,30 +2512,30 @@ $L__BB5_23:                             // %bb27.i
 	mad.lo.s64 	%rd84, %rd83, %rd3, %rd37;
 	mad.lo.s64 	%rd38, %rd84, %rd4, %rd20;
 	setp.ge.u64 	%p28, %rd38, %rd39;
-	@%p28 bra 	$L__BB5_31;
-	bra.uni 	$L__BB5_24;
-$L__BB5_24:                             // %bb29.i
+	@%p28 bra 	$L__BB19_31;
+	bra.uni 	$L__BB19_24;
+$L__BB19_24:                            // %bb29.i
 	shl.b64 	%rd85, %rd38, 2;
 	add.s64 	%rd86, %rd1, %rd85;
-	ld.global.b32 	%r38, [%rd86];
-$L__BB5_25:                             // %bb31.i
+	ld.global.nc.b32 	%r38, [%rd86];
+$L__BB19_25:                            // %bb31.i
 	shl.b64 	%rd50, %rd48, 2;
 	add.s64 	%rd9, %rd42, %rd50;
 	st.global.b32 	[%rd9], %r38;
-	bra.uni 	$L__BB5_32;
-$L__BB5_26:                             // %bb42.i
+	bra.uni 	$L__BB19_32;
+$L__BB19_26:                            // %bb42.i
 	trap; exit;
-$L__BB5_27:                             // %bb44.i
+$L__BB19_27:                            // %bb44.i
 	trap; exit;
-$L__BB5_28:                             // %bb46.i
+$L__BB19_28:                            // %bb46.i
 	trap; exit;
-$L__BB5_29:                             // %bb48.i
+$L__BB19_29:                            // %bb48.i
 	trap; exit;
-$L__BB5_30:                             // %bb50.i
+$L__BB19_30:                            // %bb50.i
 	trap; exit;
-$L__BB5_31:                             // %bb52.i
+$L__BB19_31:                            // %bb52.i
 	trap; exit;
-$L__BB5_32:                             // %runfEB6_.exit
+$L__BB19_32:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6im2col52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runfEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -964,57 +2584,57 @@ $L__BB5_32:                             // %runfEB6_.exit
 	setp.eq.b64 	%p9, %rd26, %rd36;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB6_19;
-	bra.uni 	$L__BB6_1;
-$L__BB6_1:                              // %bb3.i
+	@%p11 bra 	$L__BB20_19;
+	bra.uni 	$L__BB20_1;
+$L__BB20_1:                             // %bb3.i
 	ld.param.b32 	%r1, [elementwise_nchw_to_nhwc_f16_param_4];
 	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB6_15;
-	bra.uni 	$L__BB6_2;
-$L__BB6_2:                              // %bb5.i
+	@%p12 bra 	$L__BB20_15;
+	bra.uni 	$L__BB20_2;
+$L__BB20_2:                             // %bb5.i
 	ld.param.b32 	%r3, [elementwise_nchw_to_nhwc_f16_param_6];
 	cvt.u64.u32 	%rd2, %r1;
 	selp.b64 	%rd5, -1, %rd32, %p7;
 	or.b64 	%rd38, %rd5, %rd2;
 	and.b64 	%rd39, %rd38, -4294967296;
 	setp.ne.b64 	%p13, %rd39, 0;
-	@%p13 bra 	$L__BB6_4;
-	bra.uni 	$L__BB6_3;
-$L__BB6_3:
+	@%p13 bra 	$L__BB20_4;
+	bra.uni 	$L__BB20_3;
+$L__BB20_3:
 	cvt.u32.u64 	%r11, %rd2;
 	cvt.u32.u64 	%r12, %rd5;
 	div.u32 	%r13, %r12, %r11;
 	cvt.u64.u32 	%rd52, %r13;
-	bra.uni 	$L__BB6_5;
-$L__BB6_4:
+	bra.uni 	$L__BB20_5;
+$L__BB20_4:
 	div.u64 	%rd52, %rd5, %rd2;
-$L__BB6_5:
+$L__BB20_5:
 	setp.eq.b32 	%p14, %r3, 0;
-	@%p14 bra 	$L__BB6_16;
-	bra.uni 	$L__BB6_6;
-$L__BB6_6:                              // %bb9.i
+	@%p14 bra 	$L__BB20_16;
+	bra.uni 	$L__BB20_6;
+$L__BB20_6:                             // %bb9.i
 	ld.param.b32 	%r2, [elementwise_nchw_to_nhwc_f16_param_5];
 	setp.eq.b32 	%p15, %r2, 0;
-	@%p15 bra 	$L__BB6_17;
-	bra.uni 	$L__BB6_7;
-$L__BB6_7:                              // %bb13.i
+	@%p15 bra 	$L__BB20_17;
+	bra.uni 	$L__BB20_7;
+$L__BB20_7:                             // %bb13.i
 	cvt.u64.u32 	%rd3, %r2;
 	cvt.u64.u32 	%rd4, %r3;
 	mul.lo.s64 	%rd40, %rd52, %rd2;
 	or.b64 	%rd41, %rd52, %rd4;
 	and.b64 	%rd42, %rd41, -4294967296;
 	setp.ne.b64 	%p16, %rd42, 0;
-	@%p16 bra 	$L__BB6_9;
-	bra.uni 	$L__BB6_8;
-$L__BB6_8:
+	@%p16 bra 	$L__BB20_9;
+	bra.uni 	$L__BB20_8;
+$L__BB20_8:
 	cvt.u32.u64 	%r14, %rd4;
 	cvt.u32.u64 	%r15, %rd52;
 	div.u32 	%r16, %r15, %r14;
 	cvt.u64.u32 	%rd53, %r16;
-	bra.uni 	$L__BB6_10;
-$L__BB6_9:
+	bra.uni 	$L__BB20_10;
+$L__BB20_9:
 	div.u64 	%rd53, %rd52, %rd4;
-$L__BB6_10:
+$L__BB20_10:
 	ld.param.b64 	%rd23, [elementwise_nchw_to_nhwc_f16_param_1];
 	sub.s64 	%rd11, %rd5, %rd40;
 	mul.lo.s64 	%rd43, %rd53, %rd4;
@@ -1022,42 +2642,42 @@ $L__BB6_10:
 	or.b64 	%rd44, %rd53, %rd3;
 	and.b64 	%rd45, %rd44, -4294967296;
 	setp.ne.b64 	%p17, %rd45, 0;
-	@%p17 bra 	$L__BB6_12;
-	bra.uni 	$L__BB6_11;
-$L__BB6_11:
+	@%p17 bra 	$L__BB20_12;
+	bra.uni 	$L__BB20_11;
+$L__BB20_11:
 	cvt.u32.u64 	%r17, %rd3;
 	cvt.u32.u64 	%r18, %rd53;
 	div.u32 	%r19, %r18, %r17;
 	cvt.u64.u32 	%rd54, %r19;
-	bra.uni 	$L__BB6_13;
-$L__BB6_12:
+	bra.uni 	$L__BB20_13;
+$L__BB20_12:
 	div.u64 	%rd54, %rd53, %rd3;
-$L__BB6_13:
+$L__BB20_13:
 	mul.lo.s64 	%rd46, %rd54, %rd3;
 	sub.s64 	%rd47, %rd53, %rd46;
 	mad.lo.s64 	%rd48, %rd54, %rd2, %rd11;
 	mad.lo.s64 	%rd49, %rd48, %rd3, %rd47;
 	mad.lo.s64 	%rd22, %rd49, %rd4, %rd16;
 	setp.ge.u64 	%p18, %rd22, %rd23;
-	@%p18 bra 	$L__BB6_18;
-	bra.uni 	$L__BB6_14;
-$L__BB6_14:                             // %bb17.i
+	@%p18 bra 	$L__BB20_18;
+	bra.uni 	$L__BB20_14;
+$L__BB20_14:                            // %bb17.i
 	shl.b64 	%rd34, %rd32, 1;
 	add.s64 	%rd6, %rd26, %rd34;
 	shl.b64 	%rd50, %rd22, 1;
 	add.s64 	%rd51, %rd1, %rd50;
-	ld.global.b16 	%rs1, [%rd51];
+	ld.global.nc.b16 	%rs1, [%rd51];
 	st.global.b16 	[%rd6], %rs1;
-	bra.uni 	$L__BB6_19;
-$L__BB6_15:                             // %bb28.i
+	bra.uni 	$L__BB20_19;
+$L__BB20_15:                            // %bb28.i
 	trap; exit;
-$L__BB6_16:                             // %bb30.i
+$L__BB20_16:                            // %bb30.i
 	trap; exit;
-$L__BB6_17:                             // %bb32.i
+$L__BB20_17:                            // %bb32.i
 	trap; exit;
-$L__BB6_18:                             // %bb34.i
+$L__BB20_18:                            // %bb34.i
 	trap; exit;
-$L__BB6_19:                             // %to_nhwctEB6_.exit
+$L__BB20_19:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwctEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1105,57 +2725,57 @@ $L__BB6_19:                             // %to_nhwctEB6_.exit
 	setp.eq.b64 	%p9, %rd26, %rd36;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB7_19;
-	bra.uni 	$L__BB7_1;
-$L__BB7_1:                              // %bb3.i
+	@%p11 bra 	$L__BB21_19;
+	bra.uni 	$L__BB21_1;
+$L__BB21_1:                             // %bb3.i
 	ld.param.b32 	%r1, [elementwise_nchw_to_nhwc_f32_param_4];
 	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB7_15;
-	bra.uni 	$L__BB7_2;
-$L__BB7_2:                              // %bb5.i
+	@%p12 bra 	$L__BB21_15;
+	bra.uni 	$L__BB21_2;
+$L__BB21_2:                             // %bb5.i
 	ld.param.b32 	%r3, [elementwise_nchw_to_nhwc_f32_param_6];
 	cvt.u64.u32 	%rd2, %r1;
 	selp.b64 	%rd5, -1, %rd32, %p7;
 	or.b64 	%rd38, %rd5, %rd2;
 	and.b64 	%rd39, %rd38, -4294967296;
 	setp.ne.b64 	%p13, %rd39, 0;
-	@%p13 bra 	$L__BB7_4;
-	bra.uni 	$L__BB7_3;
-$L__BB7_3:
+	@%p13 bra 	$L__BB21_4;
+	bra.uni 	$L__BB21_3;
+$L__BB21_3:
 	cvt.u32.u64 	%r11, %rd2;
 	cvt.u32.u64 	%r12, %rd5;
 	div.u32 	%r13, %r12, %r11;
 	cvt.u64.u32 	%rd52, %r13;
-	bra.uni 	$L__BB7_5;
-$L__BB7_4:
+	bra.uni 	$L__BB21_5;
+$L__BB21_4:
 	div.u64 	%rd52, %rd5, %rd2;
-$L__BB7_5:
+$L__BB21_5:
 	setp.eq.b32 	%p14, %r3, 0;
-	@%p14 bra 	$L__BB7_16;
-	bra.uni 	$L__BB7_6;
-$L__BB7_6:                              // %bb9.i
+	@%p14 bra 	$L__BB21_16;
+	bra.uni 	$L__BB21_6;
+$L__BB21_6:                             // %bb9.i
 	ld.param.b32 	%r2, [elementwise_nchw_to_nhwc_f32_param_5];
 	setp.eq.b32 	%p15, %r2, 0;
-	@%p15 bra 	$L__BB7_17;
-	bra.uni 	$L__BB7_7;
-$L__BB7_7:                              // %bb13.i
+	@%p15 bra 	$L__BB21_17;
+	bra.uni 	$L__BB21_7;
+$L__BB21_7:                             // %bb13.i
 	cvt.u64.u32 	%rd3, %r2;
 	cvt.u64.u32 	%rd4, %r3;
 	mul.lo.s64 	%rd40, %rd52, %rd2;
 	or.b64 	%rd41, %rd52, %rd4;
 	and.b64 	%rd42, %rd41, -4294967296;
 	setp.ne.b64 	%p16, %rd42, 0;
-	@%p16 bra 	$L__BB7_9;
-	bra.uni 	$L__BB7_8;
-$L__BB7_8:
+	@%p16 bra 	$L__BB21_9;
+	bra.uni 	$L__BB21_8;
+$L__BB21_8:
 	cvt.u32.u64 	%r14, %rd4;
 	cvt.u32.u64 	%r15, %rd52;
 	div.u32 	%r16, %r15, %r14;
 	cvt.u64.u32 	%rd53, %r16;
-	bra.uni 	$L__BB7_10;
-$L__BB7_9:
+	bra.uni 	$L__BB21_10;
+$L__BB21_9:
 	div.u64 	%rd53, %rd52, %rd4;
-$L__BB7_10:
+$L__BB21_10:
 	ld.param.b64 	%rd23, [elementwise_nchw_to_nhwc_f32_param_1];
 	sub.s64 	%rd11, %rd5, %rd40;
 	mul.lo.s64 	%rd43, %rd53, %rd4;
@@ -1163,42 +2783,42 @@ $L__BB7_10:
 	or.b64 	%rd44, %rd53, %rd3;
 	and.b64 	%rd45, %rd44, -4294967296;
 	setp.ne.b64 	%p17, %rd45, 0;
-	@%p17 bra 	$L__BB7_12;
-	bra.uni 	$L__BB7_11;
-$L__BB7_11:
+	@%p17 bra 	$L__BB21_12;
+	bra.uni 	$L__BB21_11;
+$L__BB21_11:
 	cvt.u32.u64 	%r17, %rd3;
 	cvt.u32.u64 	%r18, %rd53;
 	div.u32 	%r19, %r18, %r17;
 	cvt.u64.u32 	%rd54, %r19;
-	bra.uni 	$L__BB7_13;
-$L__BB7_12:
+	bra.uni 	$L__BB21_13;
+$L__BB21_12:
 	div.u64 	%rd54, %rd53, %rd3;
-$L__BB7_13:
+$L__BB21_13:
 	mul.lo.s64 	%rd46, %rd54, %rd3;
 	sub.s64 	%rd47, %rd53, %rd46;
 	mad.lo.s64 	%rd48, %rd54, %rd2, %rd11;
 	mad.lo.s64 	%rd49, %rd48, %rd3, %rd47;
 	mad.lo.s64 	%rd22, %rd49, %rd4, %rd16;
 	setp.ge.u64 	%p18, %rd22, %rd23;
-	@%p18 bra 	$L__BB7_18;
-	bra.uni 	$L__BB7_14;
-$L__BB7_14:                             // %bb17.i
+	@%p18 bra 	$L__BB21_18;
+	bra.uni 	$L__BB21_14;
+$L__BB21_14:                            // %bb17.i
 	shl.b64 	%rd34, %rd32, 2;
 	add.s64 	%rd6, %rd26, %rd34;
 	shl.b64 	%rd50, %rd22, 2;
 	add.s64 	%rd51, %rd1, %rd50;
-	ld.global.b32 	%r20, [%rd51];
+	ld.global.nc.b32 	%r20, [%rd51];
 	st.global.b32 	[%rd6], %r20;
-	bra.uni 	$L__BB7_19;
-$L__BB7_15:                             // %bb28.i
+	bra.uni 	$L__BB21_19;
+$L__BB21_15:                            // %bb28.i
 	trap; exit;
-$L__BB7_16:                             // %bb30.i
+$L__BB21_16:                            // %bb30.i
 	trap; exit;
-$L__BB7_17:                             // %bb32.i
+$L__BB21_17:                            // %bb32.i
 	trap; exit;
-$L__BB7_18:                             // %bb34.i
+$L__BB21_18:                            // %bb34.i
 	trap; exit;
-$L__BB7_19:                             // %to_nhwcfEB6_.exit
+$L__BB21_19:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nhwcfEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1247,57 +2867,57 @@ $L__BB7_19:                             // %to_nhwcfEB6_.exit
 	setp.eq.b64 	%p9, %rd26, %rd36;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB8_19;
-	bra.uni 	$L__BB8_1;
-$L__BB8_1:                              // %bb3.i
+	@%p11 bra 	$L__BB22_19;
+	bra.uni 	$L__BB22_1;
+$L__BB22_1:                             // %bb3.i
 	ld.param.b32 	%r3, [elementwise_nhwc_to_nchw_f16_param_6];
 	setp.eq.b32 	%p12, %r3, 0;
-	@%p12 bra 	$L__BB8_15;
-	bra.uni 	$L__BB8_2;
-$L__BB8_2:                              // %bb5.i
+	@%p12 bra 	$L__BB22_15;
+	bra.uni 	$L__BB22_2;
+$L__BB22_2:                             // %bb5.i
 	ld.param.b32 	%r2, [elementwise_nhwc_to_nchw_f16_param_5];
 	cvt.u64.u32 	%rd4, %r3;
 	selp.b64 	%rd5, -1, %rd32, %p7;
 	or.b64 	%rd38, %rd5, %rd4;
 	and.b64 	%rd39, %rd38, -4294967296;
 	setp.ne.b64 	%p13, %rd39, 0;
-	@%p13 bra 	$L__BB8_4;
-	bra.uni 	$L__BB8_3;
-$L__BB8_3:
+	@%p13 bra 	$L__BB22_4;
+	bra.uni 	$L__BB22_3;
+$L__BB22_3:
 	cvt.u32.u64 	%r11, %rd4;
 	cvt.u32.u64 	%r12, %rd5;
 	div.u32 	%r13, %r12, %r11;
 	cvt.u64.u32 	%rd52, %r13;
-	bra.uni 	$L__BB8_5;
-$L__BB8_4:
+	bra.uni 	$L__BB22_5;
+$L__BB22_4:
 	div.u64 	%rd52, %rd5, %rd4;
-$L__BB8_5:
+$L__BB22_5:
 	setp.eq.b32 	%p14, %r2, 0;
-	@%p14 bra 	$L__BB8_16;
-	bra.uni 	$L__BB8_6;
-$L__BB8_6:                              // %bb9.i
+	@%p14 bra 	$L__BB22_16;
+	bra.uni 	$L__BB22_6;
+$L__BB22_6:                             // %bb9.i
 	ld.param.b32 	%r1, [elementwise_nhwc_to_nchw_f16_param_4];
 	setp.eq.b32 	%p15, %r1, 0;
-	@%p15 bra 	$L__BB8_17;
-	bra.uni 	$L__BB8_7;
-$L__BB8_7:                              // %bb13.i
+	@%p15 bra 	$L__BB22_17;
+	bra.uni 	$L__BB22_7;
+$L__BB22_7:                             // %bb13.i
 	cvt.u64.u32 	%rd2, %r1;
 	cvt.u64.u32 	%rd3, %r2;
 	mul.lo.s64 	%rd40, %rd52, %rd4;
 	or.b64 	%rd41, %rd52, %rd3;
 	and.b64 	%rd42, %rd41, -4294967296;
 	setp.ne.b64 	%p16, %rd42, 0;
-	@%p16 bra 	$L__BB8_9;
-	bra.uni 	$L__BB8_8;
-$L__BB8_8:
+	@%p16 bra 	$L__BB22_9;
+	bra.uni 	$L__BB22_8;
+$L__BB22_8:
 	cvt.u32.u64 	%r14, %rd3;
 	cvt.u32.u64 	%r15, %rd52;
 	div.u32 	%r16, %r15, %r14;
 	cvt.u64.u32 	%rd53, %r16;
-	bra.uni 	$L__BB8_10;
-$L__BB8_9:
+	bra.uni 	$L__BB22_10;
+$L__BB22_9:
 	div.u64 	%rd53, %rd52, %rd3;
-$L__BB8_10:
+$L__BB22_10:
 	ld.param.b64 	%rd23, [elementwise_nhwc_to_nchw_f16_param_1];
 	sub.s64 	%rd11, %rd5, %rd40;
 	mul.lo.s64 	%rd43, %rd53, %rd3;
@@ -1305,42 +2925,42 @@ $L__BB8_10:
 	or.b64 	%rd44, %rd53, %rd2;
 	and.b64 	%rd45, %rd44, -4294967296;
 	setp.ne.b64 	%p17, %rd45, 0;
-	@%p17 bra 	$L__BB8_12;
-	bra.uni 	$L__BB8_11;
-$L__BB8_11:
+	@%p17 bra 	$L__BB22_12;
+	bra.uni 	$L__BB22_11;
+$L__BB22_11:
 	cvt.u32.u64 	%r17, %rd2;
 	cvt.u32.u64 	%r18, %rd53;
 	div.u32 	%r19, %r18, %r17;
 	cvt.u64.u32 	%rd54, %r19;
-	bra.uni 	$L__BB8_13;
-$L__BB8_12:
+	bra.uni 	$L__BB22_13;
+$L__BB22_12:
 	div.u64 	%rd54, %rd53, %rd2;
-$L__BB8_13:
+$L__BB22_13:
 	mul.lo.s64 	%rd46, %rd54, %rd2;
 	sub.s64 	%rd47, %rd53, %rd46;
 	mad.lo.s64 	%rd48, %rd54, %rd3, %rd16;
 	mad.lo.s64 	%rd49, %rd48, %rd4, %rd11;
 	mad.lo.s64 	%rd22, %rd49, %rd2, %rd47;
 	setp.ge.u64 	%p18, %rd22, %rd23;
-	@%p18 bra 	$L__BB8_18;
-	bra.uni 	$L__BB8_14;
-$L__BB8_14:                             // %bb17.i
+	@%p18 bra 	$L__BB22_18;
+	bra.uni 	$L__BB22_14;
+$L__BB22_14:                            // %bb17.i
 	shl.b64 	%rd34, %rd32, 1;
 	add.s64 	%rd6, %rd26, %rd34;
 	shl.b64 	%rd50, %rd22, 1;
 	add.s64 	%rd51, %rd1, %rd50;
-	ld.global.b16 	%rs1, [%rd51];
+	ld.global.nc.b16 	%rs1, [%rd51];
 	st.global.b16 	[%rd6], %rs1;
-	bra.uni 	$L__BB8_19;
-$L__BB8_15:                             // %bb28.i
+	bra.uni 	$L__BB22_19;
+$L__BB22_15:                            // %bb28.i
 	trap; exit;
-$L__BB8_16:                             // %bb30.i
+$L__BB22_16:                            // %bb30.i
 	trap; exit;
-$L__BB8_17:                             // %bb32.i
+$L__BB22_17:                            // %bb32.i
 	trap; exit;
-$L__BB8_18:                             // %bb34.i
+$L__BB22_18:                            // %bb34.i
 	trap; exit;
-$L__BB8_19:                             // %to_nchwtEB6_.exit
+$L__BB22_19:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwtEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1388,57 +3008,57 @@ $L__BB8_19:                             // %to_nchwtEB6_.exit
 	setp.eq.b64 	%p9, %rd26, %rd36;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB9_19;
-	bra.uni 	$L__BB9_1;
-$L__BB9_1:                              // %bb3.i
+	@%p11 bra 	$L__BB23_19;
+	bra.uni 	$L__BB23_1;
+$L__BB23_1:                             // %bb3.i
 	ld.param.b32 	%r3, [elementwise_nhwc_to_nchw_f32_param_6];
 	setp.eq.b32 	%p12, %r3, 0;
-	@%p12 bra 	$L__BB9_15;
-	bra.uni 	$L__BB9_2;
-$L__BB9_2:                              // %bb5.i
+	@%p12 bra 	$L__BB23_15;
+	bra.uni 	$L__BB23_2;
+$L__BB23_2:                             // %bb5.i
 	ld.param.b32 	%r2, [elementwise_nhwc_to_nchw_f32_param_5];
 	cvt.u64.u32 	%rd4, %r3;
 	selp.b64 	%rd5, -1, %rd32, %p7;
 	or.b64 	%rd38, %rd5, %rd4;
 	and.b64 	%rd39, %rd38, -4294967296;
 	setp.ne.b64 	%p13, %rd39, 0;
-	@%p13 bra 	$L__BB9_4;
-	bra.uni 	$L__BB9_3;
-$L__BB9_3:
+	@%p13 bra 	$L__BB23_4;
+	bra.uni 	$L__BB23_3;
+$L__BB23_3:
 	cvt.u32.u64 	%r11, %rd4;
 	cvt.u32.u64 	%r12, %rd5;
 	div.u32 	%r13, %r12, %r11;
 	cvt.u64.u32 	%rd52, %r13;
-	bra.uni 	$L__BB9_5;
-$L__BB9_4:
+	bra.uni 	$L__BB23_5;
+$L__BB23_4:
 	div.u64 	%rd52, %rd5, %rd4;
-$L__BB9_5:
+$L__BB23_5:
 	setp.eq.b32 	%p14, %r2, 0;
-	@%p14 bra 	$L__BB9_16;
-	bra.uni 	$L__BB9_6;
-$L__BB9_6:                              // %bb9.i
+	@%p14 bra 	$L__BB23_16;
+	bra.uni 	$L__BB23_6;
+$L__BB23_6:                             // %bb9.i
 	ld.param.b32 	%r1, [elementwise_nhwc_to_nchw_f32_param_4];
 	setp.eq.b32 	%p15, %r1, 0;
-	@%p15 bra 	$L__BB9_17;
-	bra.uni 	$L__BB9_7;
-$L__BB9_7:                              // %bb13.i
+	@%p15 bra 	$L__BB23_17;
+	bra.uni 	$L__BB23_7;
+$L__BB23_7:                             // %bb13.i
 	cvt.u64.u32 	%rd2, %r1;
 	cvt.u64.u32 	%rd3, %r2;
 	mul.lo.s64 	%rd40, %rd52, %rd4;
 	or.b64 	%rd41, %rd52, %rd3;
 	and.b64 	%rd42, %rd41, -4294967296;
 	setp.ne.b64 	%p16, %rd42, 0;
-	@%p16 bra 	$L__BB9_9;
-	bra.uni 	$L__BB9_8;
-$L__BB9_8:
+	@%p16 bra 	$L__BB23_9;
+	bra.uni 	$L__BB23_8;
+$L__BB23_8:
 	cvt.u32.u64 	%r14, %rd3;
 	cvt.u32.u64 	%r15, %rd52;
 	div.u32 	%r16, %r15, %r14;
 	cvt.u64.u32 	%rd53, %r16;
-	bra.uni 	$L__BB9_10;
-$L__BB9_9:
+	bra.uni 	$L__BB23_10;
+$L__BB23_9:
 	div.u64 	%rd53, %rd52, %rd3;
-$L__BB9_10:
+$L__BB23_10:
 	ld.param.b64 	%rd23, [elementwise_nhwc_to_nchw_f32_param_1];
 	sub.s64 	%rd11, %rd5, %rd40;
 	mul.lo.s64 	%rd43, %rd53, %rd3;
@@ -1446,42 +3066,42 @@ $L__BB9_10:
 	or.b64 	%rd44, %rd53, %rd2;
 	and.b64 	%rd45, %rd44, -4294967296;
 	setp.ne.b64 	%p17, %rd45, 0;
-	@%p17 bra 	$L__BB9_12;
-	bra.uni 	$L__BB9_11;
-$L__BB9_11:
+	@%p17 bra 	$L__BB23_12;
+	bra.uni 	$L__BB23_11;
+$L__BB23_11:
 	cvt.u32.u64 	%r17, %rd2;
 	cvt.u32.u64 	%r18, %rd53;
 	div.u32 	%r19, %r18, %r17;
 	cvt.u64.u32 	%rd54, %r19;
-	bra.uni 	$L__BB9_13;
-$L__BB9_12:
+	bra.uni 	$L__BB23_13;
+$L__BB23_12:
 	div.u64 	%rd54, %rd53, %rd2;
-$L__BB9_13:
+$L__BB23_13:
 	mul.lo.s64 	%rd46, %rd54, %rd2;
 	sub.s64 	%rd47, %rd53, %rd46;
 	mad.lo.s64 	%rd48, %rd54, %rd3, %rd16;
 	mad.lo.s64 	%rd49, %rd48, %rd4, %rd11;
 	mad.lo.s64 	%rd22, %rd49, %rd2, %rd47;
 	setp.ge.u64 	%p18, %rd22, %rd23;
-	@%p18 bra 	$L__BB9_18;
-	bra.uni 	$L__BB9_14;
-$L__BB9_14:                             // %bb17.i
+	@%p18 bra 	$L__BB23_18;
+	bra.uni 	$L__BB23_14;
+$L__BB23_14:                            // %bb17.i
 	shl.b64 	%rd34, %rd32, 2;
 	add.s64 	%rd6, %rd26, %rd34;
 	shl.b64 	%rd50, %rd22, 2;
 	add.s64 	%rd51, %rd1, %rd50;
-	ld.global.b32 	%r20, [%rd51];
+	ld.global.nc.b32 	%r20, [%rd51];
 	st.global.b32 	[%rd6], %r20;
-	bra.uni 	$L__BB9_19;
-$L__BB9_15:                             // %bb28.i
+	bra.uni 	$L__BB23_19;
+$L__BB23_15:                            // %bb28.i
 	trap; exit;
-$L__BB9_16:                             // %bb30.i
+$L__BB23_16:                            // %bb30.i
 	trap; exit;
-$L__BB9_17:                             // %bb32.i
+$L__BB23_17:                            // %bb32.i
 	trap; exit;
-$L__BB9_18:                             // %bb34.i
+$L__BB23_18:                            // %bb34.i
 	trap; exit;
-$L__BB9_19:                             // %to_nchwfEB6_.exit
+$L__BB23_19:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise6layout56cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_to_nchwfEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1495,7 +3115,7 @@ $L__BB9_19:                             // %to_nchwfEB6_.exit
 	.param .u32 elementwise_prelu_f16_param_5
 )                                       // @elementwise_prelu_f16
 {
-	.reg .pred 	%p<18>;
+	.reg .pred 	%p<19>;
 	.reg .b16 	%rs<7>;
 	.reg .b32 	%r<16>;
 	.reg .b64 	%rd<33>;
@@ -1529,75 +3149,71 @@ $L__BB9_19:                             // %to_nchwfEB6_.exit
 	setp.eq.b64 	%p9, %rd14, %rd25;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB10_16;
-	bra.uni 	$L__BB10_1;
-$L__BB10_1:                             // %bb3.i
+	@%p11 bra 	$L__BB24_14;
+	bra.uni 	$L__BB24_1;
+$L__BB24_1:                             // %bb3.i
+	ld.param.b32 	%r2, [elementwise_prelu_f16_param_5];
 	ld.param.b32 	%r1, [elementwise_prelu_f16_param_4];
 	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB10_13;
-	bra.uni 	$L__BB10_2;
-$L__BB10_2:                             // %bb6.i
-	ld.param.b32 	%r2, [elementwise_prelu_f16_param_5];
 	setp.eq.b32 	%p13, %r2, 0;
-	@%p13 bra 	$L__BB10_14;
-	bra.uni 	$L__BB10_3;
-$L__BB10_3:                             // %bb8.i
+	or.pred 	%p14, %p12, %p13;
+	@%p14 bra 	$L__BB24_12;
+	bra.uni 	$L__BB24_2;
+$L__BB24_2:                             // %bb8.i
 	selp.b64 	%rd2, -1, %rd21, %p7;
 	shl.b64 	%rd23, %rd21, 1;
 	add.s64 	%rd3, %rd14, %rd23;
 	cvt.u64.u32 	%rd5, %r1;
 	and.b64 	%rd27, %rd2, -4294967296;
-	setp.ne.b64 	%p14, %rd27, 0;
-	@%p14 bra 	$L__BB10_5;
-	bra.uni 	$L__BB10_4;
-$L__BB10_4:
+	setp.ne.b64 	%p15, %rd27, 0;
+	@%p15 bra 	$L__BB24_4;
+	bra.uni 	$L__BB24_3;
+$L__BB24_3:
 	cvt.u32.u64 	%r10, %rd5;
 	cvt.u32.u64 	%r11, %rd2;
 	div.u32 	%r12, %r11, %r10;
 	cvt.u64.u32 	%rd31, %r12;
-	bra.uni 	$L__BB10_6;
-$L__BB10_5:
+	bra.uni 	$L__BB24_5;
+$L__BB24_4:
 	div.u64 	%rd31, %rd2, %rd5;
-$L__BB10_6:
+$L__BB24_5:
 	ld.global.b16 	%rs6, [%rd3];
 	cvt.u64.u32 	%rd4, %r2;
 	and.b64 	%rd28, %rd31, -4294967296;
-	setp.ne.b64 	%p15, %rd28, 0;
-	@%p15 bra 	$L__BB10_8;
-	bra.uni 	$L__BB10_7;
-$L__BB10_7:
+	setp.ne.b64 	%p16, %rd28, 0;
+	@%p16 bra 	$L__BB24_7;
+	bra.uni 	$L__BB24_6;
+$L__BB24_6:
 	cvt.u32.u64 	%r13, %rd4;
 	cvt.u32.u64 	%r14, %rd31;
 	rem.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd32, %r15;
-	bra.uni 	$L__BB10_9;
-$L__BB10_8:
+	bra.uni 	$L__BB24_8;
+$L__BB24_7:
 	rem.u64 	%rd32, %rd31, %rd4;
-$L__BB10_9:
+$L__BB24_8:
 	mov.b16 	%rs4, 0x0000;
-	setp.geu.f16 	%p16, %rs6, %rs4;
-	@%p16 bra 	$L__BB10_12;
-	bra.uni 	$L__BB10_10;
-$L__BB10_10:                            // %bb9.i
+	setp.geu.f16 	%p17, %rs6, %rs4;
+	@%p17 bra 	$L__BB24_11;
+	bra.uni 	$L__BB24_9;
+$L__BB24_9:                             // %bb9.i
 	ld.param.b64 	%rd12, [elementwise_prelu_f16_param_3];
-	setp.ge.u64 	%p17, %rd32, %rd12;
-	@%p17 bra 	$L__BB10_15;
-	bra.uni 	$L__BB10_11;
-$L__BB10_11:                            // %bb11.i
+	setp.ge.u64 	%p18, %rd32, %rd12;
+	@%p18 bra 	$L__BB24_13;
+	bra.uni 	$L__BB24_10;
+$L__BB24_10:                            // %bb11.i
 	shl.b64 	%rd29, %rd32, 1;
 	add.s64 	%rd30, %rd1, %rd29;
-	ld.global.b16 	%rs5, [%rd30];
+	ld.global.nc.b16 	%rs5, [%rd30];
 	mul.f16 	%rs6, %rs6, %rs5;
-$L__BB10_12:                            // %bb14.i
+$L__BB24_11:                            // %bb14.i
 	st.global.b16 	[%rd3], %rs6;
-	bra.uni 	$L__BB10_16;
-$L__BB10_13:                            // %bb26.i
+	bra.uni 	$L__BB24_14;
+$L__BB24_12:                            // %bb26.i
 	trap; exit;
-$L__BB10_14:                            // %bb27.i
+$L__BB24_13:                            // %bb27.i
 	trap; exit;
-$L__BB10_15:                            // %bb28.i
-	trap; exit;
-$L__BB10_16:                            // %prelutEB6_.exit
+$L__BB24_14:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelutEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1611,7 +3227,7 @@ $L__BB10_16:                            // %prelutEB6_.exit
 	.param .u32 elementwise_prelu_f32_param_5
 )                                       // @elementwise_prelu_f32
 {
-	.reg .pred 	%p<18>;
+	.reg .pred 	%p<19>;
 	.reg .b32 	%r<21>;
 	.reg .b64 	%rd<33>;
 
@@ -1644,74 +3260,70 @@ $L__BB10_16:                            // %prelutEB6_.exit
 	setp.eq.b64 	%p9, %rd14, %rd25;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB11_16;
-	bra.uni 	$L__BB11_1;
-$L__BB11_1:                             // %bb3.i
+	@%p11 bra 	$L__BB25_14;
+	bra.uni 	$L__BB25_1;
+$L__BB25_1:                             // %bb3.i
+	ld.param.b32 	%r5, [elementwise_prelu_f32_param_5];
 	ld.param.b32 	%r4, [elementwise_prelu_f32_param_4];
 	setp.eq.b32 	%p12, %r4, 0;
-	@%p12 bra 	$L__BB11_13;
-	bra.uni 	$L__BB11_2;
-$L__BB11_2:                             // %bb6.i
-	ld.param.b32 	%r5, [elementwise_prelu_f32_param_5];
 	setp.eq.b32 	%p13, %r5, 0;
-	@%p13 bra 	$L__BB11_14;
-	bra.uni 	$L__BB11_3;
-$L__BB11_3:                             // %bb8.i
+	or.pred 	%p14, %p12, %p13;
+	@%p14 bra 	$L__BB25_12;
+	bra.uni 	$L__BB25_2;
+$L__BB25_2:                             // %bb8.i
 	selp.b64 	%rd2, -1, %rd21, %p7;
 	shl.b64 	%rd23, %rd21, 2;
 	add.s64 	%rd3, %rd14, %rd23;
 	cvt.u64.u32 	%rd5, %r4;
 	and.b64 	%rd27, %rd2, -4294967296;
-	setp.ne.b64 	%p14, %rd27, 0;
-	@%p14 bra 	$L__BB11_5;
-	bra.uni 	$L__BB11_4;
-$L__BB11_4:
+	setp.ne.b64 	%p15, %rd27, 0;
+	@%p15 bra 	$L__BB25_4;
+	bra.uni 	$L__BB25_3;
+$L__BB25_3:
 	cvt.u32.u64 	%r13, %rd5;
 	cvt.u32.u64 	%r14, %rd2;
 	div.u32 	%r15, %r14, %r13;
 	cvt.u64.u32 	%rd31, %r15;
-	bra.uni 	$L__BB11_6;
-$L__BB11_5:
+	bra.uni 	$L__BB25_5;
+$L__BB25_4:
 	div.u64 	%rd31, %rd2, %rd5;
-$L__BB11_6:
+$L__BB25_5:
 	ld.global.b32 	%r20, [%rd3];
 	cvt.u64.u32 	%rd4, %r5;
 	and.b64 	%rd28, %rd31, -4294967296;
-	setp.ne.b64 	%p15, %rd28, 0;
-	@%p15 bra 	$L__BB11_8;
-	bra.uni 	$L__BB11_7;
-$L__BB11_7:
+	setp.ne.b64 	%p16, %rd28, 0;
+	@%p16 bra 	$L__BB25_7;
+	bra.uni 	$L__BB25_6;
+$L__BB25_6:
 	cvt.u32.u64 	%r16, %rd4;
 	cvt.u32.u64 	%r17, %rd31;
 	rem.u32 	%r18, %r17, %r16;
 	cvt.u64.u32 	%rd32, %r18;
-	bra.uni 	$L__BB11_9;
-$L__BB11_8:
+	bra.uni 	$L__BB25_8;
+$L__BB25_7:
 	rem.u64 	%rd32, %rd31, %rd4;
-$L__BB11_9:
-	setp.geu.f32 	%p16, %r20, 0f00000000;
-	@%p16 bra 	$L__BB11_12;
-	bra.uni 	$L__BB11_10;
-$L__BB11_10:                            // %bb9.i
+$L__BB25_8:
+	setp.geu.f32 	%p17, %r20, 0f00000000;
+	@%p17 bra 	$L__BB25_11;
+	bra.uni 	$L__BB25_9;
+$L__BB25_9:                             // %bb9.i
 	ld.param.b64 	%rd12, [elementwise_prelu_f32_param_3];
-	setp.ge.u64 	%p17, %rd32, %rd12;
-	@%p17 bra 	$L__BB11_15;
-	bra.uni 	$L__BB11_11;
-$L__BB11_11:                            // %bb11.i
+	setp.ge.u64 	%p18, %rd32, %rd12;
+	@%p18 bra 	$L__BB25_13;
+	bra.uni 	$L__BB25_10;
+$L__BB25_10:                            // %bb11.i
 	shl.b64 	%rd29, %rd32, 2;
 	add.s64 	%rd30, %rd1, %rd29;
-	ld.global.b32 	%r19, [%rd30];
+	ld.global.nc.b32 	%r19, [%rd30];
 	mul.f32 	%r20, %r20, %r19;
-$L__BB11_12:                            // %bb14.i
+$L__BB25_11:                            // %bb14.i
 	st.global.b32 	[%rd3], %r20;
-	bra.uni 	$L__BB11_16;
-$L__BB11_13:                            // %bb26.i
+	bra.uni 	$L__BB25_14;
+$L__BB25_12:                            // %bb26.i
 	trap; exit;
-$L__BB11_14:                            // %bb27.i
+$L__BB25_13:                            // %bb27.i
 	trap; exit;
-$L__BB11_15:                            // %bb28.i
-	trap; exit;
-$L__BB11_16:                            // %prelufEB6_.exit
+$L__BB25_14:                            // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation54cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_prelufEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1753,9 +3365,9 @@ $L__BB11_16:                            // %prelufEB6_.exit
 	setp.eq.b64 	%p9, %rd3, %rd12;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB12_2;
-	bra.uni 	$L__BB12_1;
-$L__BB12_1:                             // %bb2.i
+	@%p11 bra 	$L__BB26_2;
+	bra.uni 	$L__BB26_1;
+$L__BB26_1:                             // %bb2.i
 	shl.b64 	%rd14, %rd9, 1;
 	add.s64 	%rd1, %rd3, %rd14;
 	ld.global.b16 	%rs1, [%rd1];
@@ -1763,7 +3375,7 @@ $L__BB12_1:                             // %bb2.i
 	setp.lt.f16 	%p12, %rs1, %rs2;
 	selp.b16 	%rs3, 0x0000, %rs1, %p12;
 	st.global.b16 	[%rd1], %rs3;
-$L__BB12_2:                             // %map_in_placetNvB2_4reluEB6_.exit
+$L__BB26_2:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4reluEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1804,16 +3416,16 @@ $L__BB12_2:                             // %map_in_placetNvB2_4reluEB6_.exit
 	setp.eq.b64 	%p9, %rd3, %rd12;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB13_2;
-	bra.uni 	$L__BB13_1;
-$L__BB13_1:                             // %bb2.i
+	@%p11 bra 	$L__BB27_2;
+	bra.uni 	$L__BB27_1;
+$L__BB27_1:                             // %bb2.i
 	shl.b64 	%rd14, %rd9, 2;
 	add.s64 	%rd1, %rd3, %rd14;
 	ld.global.b32 	%r8, [%rd1];
 	setp.lt.f32 	%p12, %r8, 0f00000000;
 	selp.f32 	%r9, 0f00000000, %r8, %p12;
 	st.global.b32 	[%rd1], %r9;
-$L__BB13_2:                             // %map_in_placefNvB2_4reluEB6_.exit
+$L__BB27_2:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4reluEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1859,27 +3471,27 @@ $L__BB13_2:                             // %map_in_placefNvB2_4reluEB6_.exit
 	setp.eq.b64 	%p9, %rd6, %rd17;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB14_4;
-	bra.uni 	$L__BB14_1;
-$L__BB14_1:                             // %bb3.i
+	@%p11 bra 	$L__BB28_4;
+	bra.uni 	$L__BB28_1;
+$L__BB28_1:                             // %bb3.i
 	ld.param.b64 	%rd4, [elementwise_residual_f16_param_3];
 	selp.b64 	%rd2, -1, %rd13, %p7;
 	setp.ge.u64 	%p12, %rd2, %rd4;
-	@%p12 bra 	$L__BB14_3;
-	bra.uni 	$L__BB14_2;
-$L__BB14_2:                             // %bb6.i
+	@%p12 bra 	$L__BB28_3;
+	bra.uni 	$L__BB28_2;
+$L__BB28_2:                             // %bb6.i
 	shl.b64 	%rd15, %rd13, 1;
 	add.s64 	%rd3, %rd6, %rd15;
 	ld.global.b16 	%rs1, [%rd3];
 	shl.b64 	%rd19, %rd2, 1;
 	add.s64 	%rd20, %rd1, %rd19;
-	ld.global.b16 	%rs2, [%rd20];
+	ld.global.nc.b16 	%rs2, [%rd20];
 	add.f16 	%rs3, %rs1, %rs2;
 	st.global.b16 	[%rd3], %rs3;
-	bra.uni 	$L__BB14_4;
-$L__BB14_3:                             // %bb19.i
+	bra.uni 	$L__BB28_4;
+$L__BB28_3:                             // %bb19.i
 	trap; exit;
-$L__BB14_4:                             // %residualtEB6_.exit
+$L__BB28_4:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualtEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1924,27 +3536,27 @@ $L__BB14_4:                             // %residualtEB6_.exit
 	setp.eq.b64 	%p9, %rd6, %rd17;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB15_4;
-	bra.uni 	$L__BB15_1;
-$L__BB15_1:                             // %bb3.i
+	@%p11 bra 	$L__BB29_4;
+	bra.uni 	$L__BB29_1;
+$L__BB29_1:                             // %bb3.i
 	ld.param.b64 	%rd4, [elementwise_residual_f32_param_3];
 	selp.b64 	%rd2, -1, %rd13, %p7;
 	setp.ge.u64 	%p12, %rd2, %rd4;
-	@%p12 bra 	$L__BB15_3;
-	bra.uni 	$L__BB15_2;
-$L__BB15_2:                             // %bb6.i
+	@%p12 bra 	$L__BB29_3;
+	bra.uni 	$L__BB29_2;
+$L__BB29_2:                             // %bb6.i
 	shl.b64 	%rd15, %rd13, 2;
 	add.s64 	%rd3, %rd6, %rd15;
 	ld.global.b32 	%r8, [%rd3];
 	shl.b64 	%rd19, %rd2, 2;
 	add.s64 	%rd20, %rd1, %rd19;
-	ld.global.b32 	%r9, [%rd20];
+	ld.global.nc.b32 	%r9, [%rd20];
 	add.f32 	%r10, %r8, %r9;
 	st.global.b32 	[%rd3], %r10;
-	bra.uni 	$L__BB15_4;
-$L__BB15_3:                             // %bb19.i
+	bra.uni 	$L__BB29_4;
+$L__BB29_3:                             // %bb19.i
 	trap; exit;
-$L__BB15_4:                             // %residualfEB6_.exit
+$L__BB29_4:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise8epilogue57cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_residualfEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -1986,9 +3598,9 @@ $L__BB15_4:                             // %residualfEB6_.exit
 	setp.eq.b64 	%p9, %rd4, %rd11;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB16_2;
-	bra.uni 	$L__BB16_1;
-$L__BB16_1:                             // %bb2.i
+	@%p11 bra 	$L__BB30_2;
+	bra.uni 	$L__BB30_1;
+$L__BB30_1:                             // %bb2.i
 	shl.b64 	%rd13, %rd9, 1;
 	add.s64 	%rd14, %rd4, %rd13;
 	ld.global.b16 	%rs1, [%rd14];
@@ -2008,7 +3620,7 @@ $L__BB16_1:                             // %bb2.i
 	div.rn.f32 	%r21, %r8, %r20;
 	cvt.rn.f16.f32 	%rs2, %r21;
 	st.global.b16 	[%rd14], %rs2;
-$L__BB16_2:                             // %map_in_placetNvB2_4siluEB6_.exit
+$L__BB30_2:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placetNvB2_4siluEB6_.exit
 	ret;
                                         // -- End function
 }
@@ -2049,9 +3661,9 @@ $L__BB16_2:                             // %map_in_placetNvB2_4siluEB6_.exit
 	setp.eq.b64 	%p9, %rd4, %rd11;
 	or.pred 	%p10, %p7, %p8;
 	or.pred 	%p11, %p10, %p9;
-	@%p11 bra 	$L__BB17_2;
-	bra.uni 	$L__BB17_1;
-$L__BB17_1:                             // %bb2.i
+	@%p11 bra 	$L__BB31_2;
+	bra.uni 	$L__BB31_1;
+$L__BB31_1:                             // %bb2.i
 	shl.b64 	%rd13, %rd9, 2;
 	add.s64 	%rd14, %rd4, %rd13;
 	ld.global.b32 	%r8, [%rd14];
@@ -2069,1652 +3681,7 @@ $L__BB17_1:                             // %bb2.i
 	fma.rn.f32 	%r20, %r19, %r18, 0f3F800000;
 	div.rn.f32 	%r21, %r8, %r20;
 	st.global.b32 	[%rd14], %r21;
-$L__BB17_2:                             // %map_in_placefNvB2_4siluEB6_.exit
+$L__BB31_2:                             // %_RINvNtNtCsf2zGF35nY7m_13op_nn_kernels11elementwise10activation61cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_map_in_placefNvB2_4siluEB6_.exit
 	ret;
-                                        // -- End function
-}
-	// .globl	map_in_placefNvB2_4reluEB6_ // -- Begin function map_in_placefNvB2_4reluEB6_
-.visible .func map_in_placefNvB2_4reluEB6_(
-	.param .b64 map_in_placefNvB2_4reluEB6__param_0
-)                                       // @map_in_placefNvB2_4reluEB6_
-{
-	.reg .pred 	%p<11>;
-	.reg .b32 	%r<10>;
-	.reg .b64 	%rd<13>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd12, 0;
-	@%p7 bra 	$L__BB18_5;
-	bra.uni 	$L__BB18_3;
-$L__BB18_1:                             // %bb2
-	ld.b32 	%r8, [%rd12];
-	setp.lt.f32 	%p10, %r8, 0f00000000;
-	selp.f32 	%r9, 0f00000000, %r8, %p10;
-	st.b32 	[%rd12], %r9;
-$L__BB18_2:                             // %bb8
-	ret;
-$L__BB18_3:                             // %bb10
-	ld.param.b64 	%rd4, [map_in_placefNvB2_4reluEB6__param_0];
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd6, %r1, %r2;
-	cvt.u64.u32 	%rd7, %r3;
-	add.s64 	%rd1, %rd6, %rd7;
-	ld.b64 	%rd9, [%rd4+8];
-	setp.ge.u64 	%p8, %rd1, %rd9;
-	@%p8 bra 	$L__BB18_5;
-	bra.uni 	$L__BB18_4;
-$L__BB18_4:                             // %bb11
-	ld.b64 	%rd10, [%rd4];
-	shl.b64 	%rd11, %rd1, 2;
-	add.s64 	%rd12, %rd10, %rd11;
-$L__BB18_5:                             // %bb14
-	setp.eq.b64 	%p9, %rd12, 0;
-	@%p9 bra 	$L__BB18_2;
-	bra.uni 	$L__BB18_1;
-                                        // -- End function
-}
-	// .globl	map_in_placefNvB2_4siluEB6_ // -- Begin function map_in_placefNvB2_4siluEB6_
-.visible .func map_in_placefNvB2_4siluEB6_(
-	.param .b64 map_in_placefNvB2_4siluEB6__param_0
-)                                       // @map_in_placefNvB2_4siluEB6_
-{
-	.reg .pred 	%p<10>;
-	.reg .b32 	%r<22>;
-	.reg .b64 	%rd<13>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd12, 0;
-	@%p7 bra 	$L__BB19_5;
-	bra.uni 	$L__BB19_3;
-$L__BB19_1:                             // %bb2
-	ld.b32 	%r8, [%rd12];
-	fma.rn.f32 	%r9, %r8, 0fBBBB989D, 0f3F000000;
-	cvt.sat.f32.f32 	%r10, %r9;
-	mov.b32 	%r11, 0f4B400001;
-	mov.b32 	%r12, 0f437C0000;
-	fma.rm.f32 	%r13, %r10, %r12, %r11;
-	add.f32 	%r14, %r13, 0fCB40007F;
-	neg.f32 	%r15, %r14;
-	fma.rn.f32 	%r16, %r8, 0fBFB8AA3B, %r15;
-	fma.rn.f32 	%r17, %r8, 0fB2A57060, %r16;
-	shl.b32 	%r18, %r13, 23;
-	ex2.approx.ftz.f32 	%r19, %r17;
-	fma.rn.f32 	%r20, %r19, %r18, 0f3F800000;
-	div.rn.f32 	%r21, %r8, %r20;
-	st.b32 	[%rd12], %r21;
-$L__BB19_2:                             // %bb8
-	ret;
-$L__BB19_3:                             // %bb10
-	ld.param.b64 	%rd4, [map_in_placefNvB2_4siluEB6__param_0];
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd6, %r1, %r2;
-	cvt.u64.u32 	%rd7, %r3;
-	add.s64 	%rd1, %rd6, %rd7;
-	ld.b64 	%rd9, [%rd4+8];
-	setp.ge.u64 	%p8, %rd1, %rd9;
-	@%p8 bra 	$L__BB19_5;
-	bra.uni 	$L__BB19_4;
-$L__BB19_4:                             // %bb11
-	ld.b64 	%rd10, [%rd4];
-	shl.b64 	%rd11, %rd1, 2;
-	add.s64 	%rd12, %rd10, %rd11;
-$L__BB19_5:                             // %bb14
-	setp.eq.b64 	%p9, %rd12, 0;
-	@%p9 bra 	$L__BB19_2;
-	bra.uni 	$L__BB19_1;
-                                        // -- End function
-}
-	// .globl	map_in_placetNvB2_4reluEB6_ // -- Begin function map_in_placetNvB2_4reluEB6_
-.visible .func map_in_placetNvB2_4reluEB6_(
-	.param .b64 map_in_placetNvB2_4reluEB6__param_0
-)                                       // @map_in_placetNvB2_4reluEB6_
-{
-	.reg .pred 	%p<11>;
-	.reg .b16 	%rs<4>;
-	.reg .b32 	%r<8>;
-	.reg .b64 	%rd<13>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd12, 0;
-	@%p7 bra 	$L__BB20_5;
-	bra.uni 	$L__BB20_3;
-$L__BB20_1:                             // %bb2
-	ld.b16 	%rs1, [%rd12];
-	mov.b16 	%rs2, 0x0000;
-	setp.lt.f16 	%p10, %rs1, %rs2;
-	selp.b16 	%rs3, 0x0000, %rs1, %p10;
-	st.b16 	[%rd12], %rs3;
-$L__BB20_2:                             // %bb8
-	ret;
-$L__BB20_3:                             // %bb10
-	ld.param.b64 	%rd4, [map_in_placetNvB2_4reluEB6__param_0];
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd6, %r1, %r2;
-	cvt.u64.u32 	%rd7, %r3;
-	add.s64 	%rd1, %rd6, %rd7;
-	ld.b64 	%rd9, [%rd4+8];
-	setp.ge.u64 	%p8, %rd1, %rd9;
-	@%p8 bra 	$L__BB20_5;
-	bra.uni 	$L__BB20_4;
-$L__BB20_4:                             // %bb11
-	ld.b64 	%rd10, [%rd4];
-	shl.b64 	%rd11, %rd1, 1;
-	add.s64 	%rd12, %rd10, %rd11;
-$L__BB20_5:                             // %bb14
-	setp.eq.b64 	%p9, %rd12, 0;
-	@%p9 bra 	$L__BB20_2;
-	bra.uni 	$L__BB20_1;
-                                        // -- End function
-}
-	// .globl	map_in_placetNvB2_4siluEB6_ // -- Begin function map_in_placetNvB2_4siluEB6_
-.visible .func map_in_placetNvB2_4siluEB6_(
-	.param .b64 map_in_placetNvB2_4siluEB6__param_0
-)                                       // @map_in_placetNvB2_4siluEB6_
-{
-	.reg .pred 	%p<10>;
-	.reg .b16 	%rs<3>;
-	.reg .b32 	%r<22>;
-	.reg .b64 	%rd<13>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd12, 0;
-	@%p7 bra 	$L__BB21_5;
-	bra.uni 	$L__BB21_3;
-$L__BB21_1:                             // %bb2
-	ld.b16 	%rs1, [%rd12];
-	cvt.f32.f16 	%r8, %rs1;
-	fma.rn.f32 	%r9, %r8, 0fBBBB989D, 0f3F000000;
-	cvt.sat.f32.f32 	%r10, %r9;
-	mov.b32 	%r11, 0f4B400001;
-	mov.b32 	%r12, 0f437C0000;
-	fma.rm.f32 	%r13, %r10, %r12, %r11;
-	add.f32 	%r14, %r13, 0fCB40007F;
-	neg.f32 	%r15, %r14;
-	fma.rn.f32 	%r16, %r8, 0fBFB8AA3B, %r15;
-	fma.rn.f32 	%r17, %r8, 0fB2A57060, %r16;
-	shl.b32 	%r18, %r13, 23;
-	ex2.approx.ftz.f32 	%r19, %r17;
-	fma.rn.f32 	%r20, %r19, %r18, 0f3F800000;
-	div.rn.f32 	%r21, %r8, %r20;
-	cvt.rn.f16.f32 	%rs2, %r21;
-	st.b16 	[%rd12], %rs2;
-$L__BB21_2:                             // %bb8
-	ret;
-$L__BB21_3:                             // %bb10
-	ld.param.b64 	%rd4, [map_in_placetNvB2_4siluEB6__param_0];
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd6, %r1, %r2;
-	cvt.u64.u32 	%rd7, %r3;
-	add.s64 	%rd1, %rd6, %rd7;
-	ld.b64 	%rd9, [%rd4+8];
-	setp.ge.u64 	%p8, %rd1, %rd9;
-	@%p8 bra 	$L__BB21_5;
-	bra.uni 	$L__BB21_4;
-$L__BB21_4:                             // %bb11
-	ld.b64 	%rd10, [%rd4];
-	shl.b64 	%rd11, %rd1, 1;
-	add.s64 	%rd12, %rd10, %rd11;
-$L__BB21_5:                             // %bb14
-	setp.eq.b64 	%p9, %rd12, 0;
-	@%p9 bra 	$L__BB21_2;
-	bra.uni 	$L__BB21_1;
-                                        // -- End function
-}
-	// .globl	prelufEB6_              // -- Begin function prelufEB6_
-.visible .func prelufEB6_(
-	.param .b64 prelufEB6__param_0,
-	.param .b64 prelufEB6__param_1,
-	.param .b64 prelufEB6__param_2,
-	.param .b32 prelufEB6__param_3,
-	.param .b32 prelufEB6__param_4
-)                                       // @prelufEB6_
-{
-	.reg .pred 	%p<16>;
-	.reg .b32 	%r<21>;
-	.reg .b64 	%rd<30>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r6, %ctaid.x;
-	mov.u32 	%r7, %ntid.x;
-	mov.u32 	%r8, %tid.x;
-	mul.wide.u32 	%rd17, %r6, %r7;
-	cvt.u64.u32 	%rd18, %r8;
-	add.s64 	%rd1, %rd17, %rd18;
-	mov.u32 	%r9, %ntid.y;
-	mov.u32 	%r10, %nctaid.y;
-	mov.u32 	%r11, %ntid.z;
-	mov.u32 	%r12, %nctaid.z;
-	setp.ne.b32 	%p1, %r11, 1;
-	setp.ne.b32 	%p2, %r12, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r9, 1;
-	setp.ne.b32 	%p5, %r10, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd29, 0;
-	@%p7 bra 	$L__BB22_16;
-	bra.uni 	$L__BB22_14;
-$L__BB22_1:                             // %bb3
-	ld.param.b32 	%r4, [prelufEB6__param_3];
-	setp.eq.b32 	%p10, %r4, 0;
-	@%p10 bra 	$L__BB22_17;
-	bra.uni 	$L__BB22_2;
-$L__BB22_2:                             // %bb6
-	ld.param.b32 	%r5, [prelufEB6__param_4];
-	setp.eq.b32 	%p11, %r5, 0;
-	@%p11 bra 	$L__BB22_18;
-	bra.uni 	$L__BB22_3;
-$L__BB22_3:                             // %bb8
-	selp.b64 	%rd2, -1, %rd1, %p7;
-	cvt.u64.u32 	%rd4, %r4;
-	and.b64 	%rd23, %rd2, -4294967296;
-	setp.ne.b64 	%p12, %rd23, 0;
-	@%p12 bra 	$L__BB22_5;
-	bra.uni 	$L__BB22_4;
-$L__BB22_4:
-	cvt.u32.u64 	%r13, %rd4;
-	cvt.u32.u64 	%r14, %rd2;
-	div.u32 	%r15, %r14, %r13;
-	cvt.u64.u32 	%rd27, %r15;
-	bra.uni 	$L__BB22_6;
-$L__BB22_5:
-	div.u64 	%rd27, %rd2, %rd4;
-$L__BB22_6:
-	ld.b32 	%r20, [%rd29];
-	cvt.u64.u32 	%rd3, %r5;
-	and.b64 	%rd24, %rd27, -4294967296;
-	setp.ne.b64 	%p13, %rd24, 0;
-	@%p13 bra 	$L__BB22_8;
-	bra.uni 	$L__BB22_7;
-$L__BB22_7:
-	cvt.u32.u64 	%r16, %rd3;
-	cvt.u32.u64 	%r17, %rd27;
-	rem.u32 	%r18, %r17, %r16;
-	cvt.u64.u32 	%rd28, %r18;
-	bra.uni 	$L__BB22_9;
-$L__BB22_8:
-	rem.u64 	%rd28, %rd27, %rd3;
-$L__BB22_9:
-	setp.geu.f32 	%p14, %r20, 0f00000000;
-	@%p14 bra 	$L__BB22_12;
-	bra.uni 	$L__BB22_10;
-$L__BB22_10:                            // %bb9
-	ld.param.b64 	%rd15, [prelufEB6__param_2];
-	setp.ge.u64 	%p15, %rd28, %rd15;
-	@%p15 bra 	$L__BB22_19;
-	bra.uni 	$L__BB22_11;
-$L__BB22_11:                            // %bb11
-	ld.param.b64 	%rd14, [prelufEB6__param_1];
-	shl.b64 	%rd25, %rd28, 2;
-	add.s64 	%rd26, %rd14, %rd25;
-	ld.b32 	%r19, [%rd26];
-	mul.f32 	%r20, %r20, %r19;
-$L__BB22_12:                            // %bb14
-	st.b32 	[%rd29], %r20;
-$L__BB22_13:                            // %bb17
-	ret;
-$L__BB22_14:                            // %bb19
-	ld.param.b64 	%rd13, [prelufEB6__param_0];
-	ld.b64 	%rd20, [%rd13+8];
-	setp.ge.u64 	%p8, %rd1, %rd20;
-	@%p8 bra 	$L__BB22_16;
-	bra.uni 	$L__BB22_15;
-$L__BB22_15:                            // %bb20
-	ld.b64 	%rd21, [%rd13];
-	shl.b64 	%rd22, %rd1, 2;
-	add.s64 	%rd29, %rd21, %rd22;
-$L__BB22_16:                            // %bb23
-	setp.eq.b64 	%p9, %rd29, 0;
-	@%p9 bra 	$L__BB22_13;
-	bra.uni 	$L__BB22_1;
-$L__BB22_17:                            // %bb26
-	trap; exit;
-$L__BB22_18:                            // %bb27
-	trap; exit;
-$L__BB22_19:                            // %bb28
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	prelutEB6_              // -- Begin function prelutEB6_
-.visible .func prelutEB6_(
-	.param .b64 prelutEB6__param_0,
-	.param .b64 prelutEB6__param_1,
-	.param .b64 prelutEB6__param_2,
-	.param .b32 prelutEB6__param_3,
-	.param .b32 prelutEB6__param_4
-)                                       // @prelutEB6_
-{
-	.reg .pred 	%p<16>;
-	.reg .b16 	%rs<7>;
-	.reg .b32 	%r<16>;
-	.reg .b64 	%rd<30>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r3, %ctaid.x;
-	mov.u32 	%r4, %ntid.x;
-	mov.u32 	%r5, %tid.x;
-	mul.wide.u32 	%rd17, %r3, %r4;
-	cvt.u64.u32 	%rd18, %r5;
-	add.s64 	%rd1, %rd17, %rd18;
-	mov.u32 	%r6, %ntid.y;
-	mov.u32 	%r7, %nctaid.y;
-	mov.u32 	%r8, %ntid.z;
-	mov.u32 	%r9, %nctaid.z;
-	setp.ne.b32 	%p1, %r8, 1;
-	setp.ne.b32 	%p2, %r9, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r6, 1;
-	setp.ne.b32 	%p5, %r7, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd29, 0;
-	@%p7 bra 	$L__BB23_16;
-	bra.uni 	$L__BB23_14;
-$L__BB23_1:                             // %bb3
-	ld.param.b32 	%r1, [prelutEB6__param_3];
-	setp.eq.b32 	%p10, %r1, 0;
-	@%p10 bra 	$L__BB23_17;
-	bra.uni 	$L__BB23_2;
-$L__BB23_2:                             // %bb6
-	ld.param.b32 	%r2, [prelutEB6__param_4];
-	setp.eq.b32 	%p11, %r2, 0;
-	@%p11 bra 	$L__BB23_18;
-	bra.uni 	$L__BB23_3;
-$L__BB23_3:                             // %bb8
-	selp.b64 	%rd2, -1, %rd1, %p7;
-	cvt.u64.u32 	%rd4, %r1;
-	and.b64 	%rd23, %rd2, -4294967296;
-	setp.ne.b64 	%p12, %rd23, 0;
-	@%p12 bra 	$L__BB23_5;
-	bra.uni 	$L__BB23_4;
-$L__BB23_4:
-	cvt.u32.u64 	%r10, %rd4;
-	cvt.u32.u64 	%r11, %rd2;
-	div.u32 	%r12, %r11, %r10;
-	cvt.u64.u32 	%rd27, %r12;
-	bra.uni 	$L__BB23_6;
-$L__BB23_5:
-	div.u64 	%rd27, %rd2, %rd4;
-$L__BB23_6:
-	ld.b16 	%rs6, [%rd29];
-	cvt.u64.u32 	%rd3, %r2;
-	and.b64 	%rd24, %rd27, -4294967296;
-	setp.ne.b64 	%p13, %rd24, 0;
-	@%p13 bra 	$L__BB23_8;
-	bra.uni 	$L__BB23_7;
-$L__BB23_7:
-	cvt.u32.u64 	%r13, %rd3;
-	cvt.u32.u64 	%r14, %rd27;
-	rem.u32 	%r15, %r14, %r13;
-	cvt.u64.u32 	%rd28, %r15;
-	bra.uni 	$L__BB23_9;
-$L__BB23_8:
-	rem.u64 	%rd28, %rd27, %rd3;
-$L__BB23_9:
-	mov.b16 	%rs4, 0x0000;
-	setp.geu.f16 	%p14, %rs6, %rs4;
-	@%p14 bra 	$L__BB23_12;
-	bra.uni 	$L__BB23_10;
-$L__BB23_10:                            // %bb9
-	ld.param.b64 	%rd15, [prelutEB6__param_2];
-	setp.ge.u64 	%p15, %rd28, %rd15;
-	@%p15 bra 	$L__BB23_19;
-	bra.uni 	$L__BB23_11;
-$L__BB23_11:                            // %bb11
-	ld.param.b64 	%rd14, [prelutEB6__param_1];
-	shl.b64 	%rd25, %rd28, 1;
-	add.s64 	%rd26, %rd14, %rd25;
-	ld.b16 	%rs5, [%rd26];
-	mul.f16 	%rs6, %rs6, %rs5;
-$L__BB23_12:                            // %bb14
-	st.b16 	[%rd29], %rs6;
-$L__BB23_13:                            // %bb17
-	ret;
-$L__BB23_14:                            // %bb19
-	ld.param.b64 	%rd13, [prelutEB6__param_0];
-	ld.b64 	%rd20, [%rd13+8];
-	setp.ge.u64 	%p8, %rd1, %rd20;
-	@%p8 bra 	$L__BB23_16;
-	bra.uni 	$L__BB23_15;
-$L__BB23_15:                            // %bb20
-	ld.b64 	%rd21, [%rd13];
-	shl.b64 	%rd22, %rd1, 1;
-	add.s64 	%rd29, %rd21, %rd22;
-$L__BB23_16:                            // %bb23
-	setp.eq.b64 	%p9, %rd29, 0;
-	@%p9 bra 	$L__BB23_13;
-	bra.uni 	$L__BB23_1;
-$L__BB23_17:                            // %bb26
-	trap; exit;
-$L__BB23_18:                            // %bb27
-	trap; exit;
-$L__BB23_19:                            // %bb28
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	residualfEB6_           // -- Begin function residualfEB6_
-.visible .func residualfEB6_(
-	.param .b64 residualfEB6__param_0,
-	.param .b64 residualfEB6__param_1,
-	.param .b64 residualfEB6__param_2
-)                                       // @residualfEB6_
-{
-	.reg .pred 	%p<11>;
-	.reg .b32 	%r<11>;
-	.reg .b64 	%rd<18>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd9, %r1, %r2;
-	cvt.u64.u32 	%rd10, %r3;
-	add.s64 	%rd1, %rd9, %rd10;
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd17, 0;
-	@%p7 bra 	$L__BB24_6;
-	bra.uni 	$L__BB24_4;
-$L__BB24_1:                             // %bb3
-	ld.param.b64 	%rd7, [residualfEB6__param_2];
-	selp.b64 	%rd2, -1, %rd1, %p7;
-	setp.ge.u64 	%p10, %rd2, %rd7;
-	@%p10 bra 	$L__BB24_7;
-	bra.uni 	$L__BB24_2;
-$L__BB24_2:                             // %bb6
-	ld.param.b64 	%rd6, [residualfEB6__param_1];
-	ld.b32 	%r8, [%rd17];
-	shl.b64 	%rd15, %rd2, 2;
-	add.s64 	%rd16, %rd6, %rd15;
-	ld.b32 	%r9, [%rd16];
-	add.f32 	%r10, %r8, %r9;
-	st.b32 	[%rd17], %r10;
-$L__BB24_3:                             // %bb10
-	ret;
-$L__BB24_4:                             // %bb12
-	ld.param.b64 	%rd5, [residualfEB6__param_0];
-	ld.b64 	%rd12, [%rd5+8];
-	setp.ge.u64 	%p8, %rd1, %rd12;
-	@%p8 bra 	$L__BB24_6;
-	bra.uni 	$L__BB24_5;
-$L__BB24_5:                             // %bb13
-	ld.b64 	%rd13, [%rd5];
-	shl.b64 	%rd14, %rd1, 2;
-	add.s64 	%rd17, %rd13, %rd14;
-$L__BB24_6:                             // %bb16
-	setp.eq.b64 	%p9, %rd17, 0;
-	@%p9 bra 	$L__BB24_3;
-	bra.uni 	$L__BB24_1;
-$L__BB24_7:                             // %bb19
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	residualtEB6_           // -- Begin function residualtEB6_
-.visible .func residualtEB6_(
-	.param .b64 residualtEB6__param_0,
-	.param .b64 residualtEB6__param_1,
-	.param .b64 residualtEB6__param_2
-)                                       // @residualtEB6_
-{
-	.reg .pred 	%p<11>;
-	.reg .b16 	%rs<4>;
-	.reg .b32 	%r<8>;
-	.reg .b64 	%rd<18>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r1, %ctaid.x;
-	mov.u32 	%r2, %ntid.x;
-	mov.u32 	%r3, %tid.x;
-	mul.wide.u32 	%rd9, %r1, %r2;
-	cvt.u64.u32 	%rd10, %r3;
-	add.s64 	%rd1, %rd9, %rd10;
-	mov.u32 	%r4, %ntid.y;
-	mov.u32 	%r5, %nctaid.y;
-	mov.u32 	%r6, %ntid.z;
-	mov.u32 	%r7, %nctaid.z;
-	setp.ne.b32 	%p1, %r6, 1;
-	setp.ne.b32 	%p2, %r7, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r4, 1;
-	setp.ne.b32 	%p5, %r5, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd17, 0;
-	@%p7 bra 	$L__BB25_6;
-	bra.uni 	$L__BB25_4;
-$L__BB25_1:                             // %bb3
-	ld.param.b64 	%rd7, [residualtEB6__param_2];
-	selp.b64 	%rd2, -1, %rd1, %p7;
-	setp.ge.u64 	%p10, %rd2, %rd7;
-	@%p10 bra 	$L__BB25_7;
-	bra.uni 	$L__BB25_2;
-$L__BB25_2:                             // %bb6
-	ld.param.b64 	%rd6, [residualtEB6__param_1];
-	ld.b16 	%rs1, [%rd17];
-	shl.b64 	%rd15, %rd2, 1;
-	add.s64 	%rd16, %rd6, %rd15;
-	ld.b16 	%rs2, [%rd16];
-	add.f16 	%rs3, %rs1, %rs2;
-	st.b16 	[%rd17], %rs3;
-$L__BB25_3:                             // %bb10
-	ret;
-$L__BB25_4:                             // %bb12
-	ld.param.b64 	%rd5, [residualtEB6__param_0];
-	ld.b64 	%rd12, [%rd5+8];
-	setp.ge.u64 	%p8, %rd1, %rd12;
-	@%p8 bra 	$L__BB25_6;
-	bra.uni 	$L__BB25_5;
-$L__BB25_5:                             // %bb13
-	ld.b64 	%rd13, [%rd5];
-	shl.b64 	%rd14, %rd1, 1;
-	add.s64 	%rd17, %rd13, %rd14;
-$L__BB25_6:                             // %bb16
-	setp.eq.b64 	%p9, %rd17, 0;
-	@%p9 bra 	$L__BB25_3;
-	bra.uni 	$L__BB25_1;
-$L__BB25_7:                             // %bb19
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	runfEB6_                // -- Begin function runfEB6_
-.visible .func runfEB6_(
-	.param .b64 runfEB6__param_0,
-	.param .b64 runfEB6__param_1,
-	.param .b64 runfEB6__param_2,
-	.param .b32 runfEB6__param_3,
-	.param .b32 runfEB6__param_4,
-	.param .b32 runfEB6__param_5,
-	.param .b32 runfEB6__param_6,
-	.param .b32 runfEB6__param_7,
-	.param .b32 runfEB6__param_8,
-	.param .b32 runfEB6__param_9,
-	.param .b32 runfEB6__param_10,
-	.param .b32 runfEB6__param_11,
-	.param .b32 runfEB6__param_12,
-	.param .b32 runfEB6__param_13,
-	.param .b32 runfEB6__param_14,
-	.param .b32 runfEB6__param_15
-)                                       // @runfEB6_
-{
-	.reg .pred 	%p<27>;
-	.reg .b32 	%r<38>;
-	.reg .b64 	%rd<89>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r13, %ctaid.x;
-	mov.u32 	%r14, %ntid.x;
-	mov.u32 	%r15, %tid.x;
-	mul.wide.u32 	%rd45, %r13, %r14;
-	cvt.u64.u32 	%rd46, %r15;
-	add.s64 	%rd8, %rd45, %rd46;
-	mov.u32 	%r16, %ntid.y;
-	mov.u32 	%r17, %nctaid.y;
-	mov.u32 	%r18, %ntid.z;
-	mov.u32 	%r19, %nctaid.z;
-	setp.ne.b32 	%p1, %r18, 1;
-	setp.ne.b32 	%p2, %r19, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r16, 1;
-	setp.ne.b32 	%p5, %r17, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd88, 0;
-	@%p7 bra 	$L__BB26_29;
-	bra.uni 	$L__BB26_27;
-$L__BB26_1:                             // %bb3
-	ld.param.b32 	%r4, [runfEB6__param_7];
-	ld.param.b32 	%r3, [runfEB6__param_5];
-	cvt.u64.u32 	%rd3, %r3;
-	ld.param.b32 	%rd4, [runfEB6__param_6];
-	cvt.u64.u32 	%rd5, %r4;
-	mul.lo.s64 	%rd51, %rd4, %rd3;
-	mul.lo.s64 	%rd10, %rd51, %rd5;
-	setp.eq.b64 	%p10, %rd10, 0;
-	@%p10 bra 	$L__BB26_30;
-	bra.uni 	$L__BB26_2;
-$L__BB26_2:                             // %bb5
-	selp.b64 	%rd9, -1, %rd8, %p7;
-	or.b64 	%rd52, %rd9, %rd10;
-	and.b64 	%rd53, %rd52, -4294967296;
-	setp.ne.b64 	%p11, %rd53, 0;
-	@%p11 bra 	$L__BB26_4;
-	bra.uni 	$L__BB26_3;
-$L__BB26_3:
-	cvt.u32.u64 	%r20, %rd10;
-	cvt.u32.u64 	%r21, %rd9;
-	div.u32 	%r22, %r21, %r20;
-	cvt.u64.u32 	%rd83, %r22;
-	bra.uni 	$L__BB26_5;
-$L__BB26_4:
-	div.u64 	%rd83, %rd9, %rd10;
-$L__BB26_5:
-	setp.eq.b32 	%p12, %r3, 0;
-	@%p12 bra 	$L__BB26_31;
-	bra.uni 	$L__BB26_6;
-$L__BB26_6:                             // %bb9
-	mul.lo.s64 	%rd54, %rd83, %rd10;
-	sub.s64 	%rd15, %rd9, %rd54;
-	or.b64 	%rd55, %rd15, %rd3;
-	and.b64 	%rd56, %rd55, -4294967296;
-	setp.ne.b64 	%p13, %rd56, 0;
-	@%p13 bra 	$L__BB26_8;
-	bra.uni 	$L__BB26_7;
-$L__BB26_7:
-	cvt.u32.u64 	%r23, %rd3;
-	cvt.u32.u64 	%r24, %rd15;
-	div.u32 	%r25, %r24, %r23;
-	cvt.u64.u32 	%rd84, %r25;
-	bra.uni 	$L__BB26_9;
-$L__BB26_8:
-	div.u64 	%rd84, %rd15, %rd3;
-$L__BB26_9:
-	setp.eq.b32 	%p14, %r4, 0;
-	@%p14 bra 	$L__BB26_32;
-	bra.uni 	$L__BB26_10;
-$L__BB26_10:                            // %bb13
-	ld.param.b32 	%r12, [runfEB6__param_15];
-	or.b64 	%rd58, %rd84, %rd5;
-	and.b64 	%rd59, %rd58, -4294967296;
-	setp.ne.b64 	%p15, %rd59, 0;
-	@%p15 bra 	$L__BB26_12;
-	bra.uni 	$L__BB26_11;
-$L__BB26_11:
-	cvt.u32.u64 	%r26, %rd5;
-	cvt.u32.u64 	%r27, %rd84;
-	div.u32 	%r28, %r27, %r26;
-	cvt.u64.u32 	%rd85, %r28;
-	bra.uni 	$L__BB26_13;
-$L__BB26_12:
-	div.u64 	%rd85, %rd84, %rd5;
-$L__BB26_13:
-	setp.eq.b32 	%p16, %r12, 0;
-	@%p16 bra 	$L__BB26_33;
-	bra.uni 	$L__BB26_14;
-$L__BB26_14:                            // %bb17
-	ld.param.b32 	%r11, [runfEB6__param_14];
-	setp.eq.b32 	%p17, %r11, 0;
-	@%p17 bra 	$L__BB26_34;
-	bra.uni 	$L__BB26_15;
-$L__BB26_15:                            // %bb21
-	cvt.u64.u32 	%rd6, %r11;
-	cvt.u64.u32 	%rd7, %r12;
-	or.b64 	%rd61, %rd83, %rd7;
-	and.b64 	%rd62, %rd61, -4294967296;
-	setp.ne.b64 	%p18, %rd62, 0;
-	@%p18 bra 	$L__BB26_17;
-	bra.uni 	$L__BB26_16;
-$L__BB26_16:
-	cvt.u32.u64 	%r29, %rd7;
-	cvt.u32.u64 	%r30, %rd83;
-	div.u32 	%r31, %r30, %r29;
-	cvt.u64.u32 	%rd86, %r31;
-	bra.uni 	$L__BB26_18;
-$L__BB26_17:
-	div.u64 	%rd86, %rd83, %rd7;
-$L__BB26_18:
-	ld.param.b32 	%r9, [runfEB6__param_12];
-	ld.param.b32 	%r7, [runfEB6__param_10];
-	ld.param.b32 	%r5, [runfEB6__param_8];
-	or.b64 	%rd64, %rd86, %rd6;
-	and.b64 	%rd65, %rd64, -4294967296;
-	setp.ne.b64 	%p19, %rd65, 0;
-	@%p19 bra 	$L__BB26_20;
-	bra.uni 	$L__BB26_19;
-$L__BB26_19:
-	cvt.u32.u64 	%r32, %rd6;
-	cvt.u32.u64 	%r33, %rd86;
-	div.u32 	%r34, %r33, %r32;
-	cvt.u64.u32 	%rd87, %r34;
-	bra.uni 	$L__BB26_21;
-$L__BB26_20:
-	div.u64 	%rd87, %rd86, %rd6;
-$L__BB26_21:
-	mul.lo.s64 	%rd66, %rd87, %rd6;
-	sub.s64 	%rd67, %rd86, %rd66;
-	cvt.u64.u32 	%rd68, %r5;
-	cvt.u64.u32 	%rd69, %r9;
-	mul.lo.s64 	%rd70, %rd85, %rd69;
-	cvt.u64.u32 	%rd71, %r7;
-	sub.s64 	%rd72, %rd70, %rd71;
-	mad.lo.s64 	%rd36, %rd67, %rd68, %rd72;
-	setp.lt.s64 	%p20, %rd36, 0;
-	mov.b32 	%r37, 0f00000000;
-	@%p20 bra 	$L__BB26_25;
-	bra.uni 	$L__BB26_22;
-$L__BB26_22:                            // %bb24
-	mul.lo.s64 	%rd60, %rd85, %rd5;
-	mul.lo.s64 	%rd63, %rd86, %rd7;
-	ld.param.b32 	%r10, [runfEB6__param_13];
-	ld.param.b32 	%r8, [runfEB6__param_11];
-	ld.param.b32 	%r6, [runfEB6__param_9];
-	ld.param.b32 	%rd1, [runfEB6__param_3];
-	ld.param.b32 	%rd2, [runfEB6__param_4];
-	sub.s64 	%rd25, %rd84, %rd60;
-	sub.s64 	%rd30, %rd83, %rd63;
-	cvt.u64.u32 	%rd73, %r6;
-	cvt.u64.u32 	%rd74, %r10;
-	mul.lo.s64 	%rd75, %rd25, %rd74;
-	cvt.u64.u32 	%rd76, %r8;
-	sub.s64 	%rd77, %rd75, %rd76;
-	mad.lo.s64 	%rd37, %rd30, %rd73, %rd77;
-	setp.ge.u64 	%p21, %rd36, %rd1;
-	setp.lt.s64 	%p22, %rd37, 0;
-	setp.ge.u64 	%p23, %rd37, %rd2;
-	or.pred 	%p24, %p21, %p23;
-	or.pred 	%p25, %p24, %p22;
-	@%p25 bra 	$L__BB26_25;
-	bra.uni 	$L__BB26_23;
-$L__BB26_23:                            // %bb27
-	ld.param.b64 	%rd42, [runfEB6__param_1];
-	mul.lo.s64 	%rd57, %rd84, %rd3;
-	sub.s64 	%rd20, %rd15, %rd57;
-	mad.lo.s64 	%rd79, %rd87, %rd1, %rd36;
-	mad.lo.s64 	%rd80, %rd79, %rd2, %rd37;
-	mad.lo.s64 	%rd38, %rd80, %rd3, %rd20;
-	setp.ge.u64 	%p26, %rd38, %rd42;
-	@%p26 bra 	$L__BB26_35;
-	bra.uni 	$L__BB26_24;
-$L__BB26_24:                            // %bb29
-	ld.param.b64 	%rd41, [runfEB6__param_0];
-	shl.b64 	%rd81, %rd38, 2;
-	add.s64 	%rd82, %rd41, %rd81;
-	ld.b32 	%r37, [%rd82];
-$L__BB26_25:                            // %bb31
-	st.b32 	[%rd88], %r37;
-$L__BB26_26:                            // %bb33
-	ret;
-$L__BB26_27:                            // %bb35
-	ld.param.b64 	%rd43, [runfEB6__param_2];
-	ld.b64 	%rd48, [%rd43+8];
-	setp.ge.u64 	%p8, %rd8, %rd48;
-	@%p8 bra 	$L__BB26_29;
-	bra.uni 	$L__BB26_28;
-$L__BB26_28:                            // %bb36
-	ld.b64 	%rd49, [%rd43];
-	shl.b64 	%rd50, %rd8, 2;
-	add.s64 	%rd88, %rd49, %rd50;
-$L__BB26_29:                            // %bb39
-	setp.eq.b64 	%p9, %rd88, 0;
-	@%p9 bra 	$L__BB26_26;
-	bra.uni 	$L__BB26_1;
-$L__BB26_30:                            // %bb42
-	trap; exit;
-$L__BB26_31:                            // %bb44
-	trap; exit;
-$L__BB26_32:                            // %bb46
-	trap; exit;
-$L__BB26_33:                            // %bb48
-	trap; exit;
-$L__BB26_34:                            // %bb50
-	trap; exit;
-$L__BB26_35:                            // %bb52
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	runtEB6_                // -- Begin function runtEB6_
-.visible .func runtEB6_(
-	.param .b64 runtEB6__param_0,
-	.param .b64 runtEB6__param_1,
-	.param .b64 runtEB6__param_2,
-	.param .b32 runtEB6__param_3,
-	.param .b32 runtEB6__param_4,
-	.param .b32 runtEB6__param_5,
-	.param .b32 runtEB6__param_6,
-	.param .b32 runtEB6__param_7,
-	.param .b32 runtEB6__param_8,
-	.param .b32 runtEB6__param_9,
-	.param .b32 runtEB6__param_10,
-	.param .b32 runtEB6__param_11,
-	.param .b32 runtEB6__param_12,
-	.param .b32 runtEB6__param_13,
-	.param .b32 runtEB6__param_14,
-	.param .b32 runtEB6__param_15
-)                                       // @runtEB6_
-{
-	.reg .pred 	%p<27>;
-	.reg .b16 	%rs<6>;
-	.reg .b32 	%r<33>;
-	.reg .b64 	%rd<89>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r11, %ctaid.x;
-	mov.u32 	%r12, %ntid.x;
-	mov.u32 	%r13, %tid.x;
-	mul.wide.u32 	%rd45, %r11, %r12;
-	cvt.u64.u32 	%rd46, %r13;
-	add.s64 	%rd8, %rd45, %rd46;
-	mov.u32 	%r14, %ntid.y;
-	mov.u32 	%r15, %nctaid.y;
-	mov.u32 	%r16, %ntid.z;
-	mov.u32 	%r17, %nctaid.z;
-	setp.ne.b32 	%p1, %r16, 1;
-	setp.ne.b32 	%p2, %r17, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r14, 1;
-	setp.ne.b32 	%p5, %r15, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd88, 0;
-	@%p7 bra 	$L__BB27_29;
-	bra.uni 	$L__BB27_27;
-$L__BB27_1:                             // %bb3
-	ld.param.b32 	%r2, [runtEB6__param_7];
-	ld.param.b32 	%r1, [runtEB6__param_5];
-	cvt.u64.u32 	%rd3, %r1;
-	ld.param.b32 	%rd4, [runtEB6__param_6];
-	cvt.u64.u32 	%rd5, %r2;
-	mul.lo.s64 	%rd51, %rd4, %rd3;
-	mul.lo.s64 	%rd10, %rd51, %rd5;
-	setp.eq.b64 	%p10, %rd10, 0;
-	@%p10 bra 	$L__BB27_30;
-	bra.uni 	$L__BB27_2;
-$L__BB27_2:                             // %bb5
-	selp.b64 	%rd9, -1, %rd8, %p7;
-	or.b64 	%rd52, %rd9, %rd10;
-	and.b64 	%rd53, %rd52, -4294967296;
-	setp.ne.b64 	%p11, %rd53, 0;
-	@%p11 bra 	$L__BB27_4;
-	bra.uni 	$L__BB27_3;
-$L__BB27_3:
-	cvt.u32.u64 	%r18, %rd10;
-	cvt.u32.u64 	%r19, %rd9;
-	div.u32 	%r20, %r19, %r18;
-	cvt.u64.u32 	%rd83, %r20;
-	bra.uni 	$L__BB27_5;
-$L__BB27_4:
-	div.u64 	%rd83, %rd9, %rd10;
-$L__BB27_5:
-	setp.eq.b32 	%p12, %r1, 0;
-	@%p12 bra 	$L__BB27_31;
-	bra.uni 	$L__BB27_6;
-$L__BB27_6:                             // %bb9
-	mul.lo.s64 	%rd54, %rd83, %rd10;
-	sub.s64 	%rd15, %rd9, %rd54;
-	or.b64 	%rd55, %rd15, %rd3;
-	and.b64 	%rd56, %rd55, -4294967296;
-	setp.ne.b64 	%p13, %rd56, 0;
-	@%p13 bra 	$L__BB27_8;
-	bra.uni 	$L__BB27_7;
-$L__BB27_7:
-	cvt.u32.u64 	%r21, %rd3;
-	cvt.u32.u64 	%r22, %rd15;
-	div.u32 	%r23, %r22, %r21;
-	cvt.u64.u32 	%rd84, %r23;
-	bra.uni 	$L__BB27_9;
-$L__BB27_8:
-	div.u64 	%rd84, %rd15, %rd3;
-$L__BB27_9:
-	setp.eq.b32 	%p14, %r2, 0;
-	@%p14 bra 	$L__BB27_32;
-	bra.uni 	$L__BB27_10;
-$L__BB27_10:                            // %bb13
-	ld.param.b32 	%r10, [runtEB6__param_15];
-	or.b64 	%rd58, %rd84, %rd5;
-	and.b64 	%rd59, %rd58, -4294967296;
-	setp.ne.b64 	%p15, %rd59, 0;
-	@%p15 bra 	$L__BB27_12;
-	bra.uni 	$L__BB27_11;
-$L__BB27_11:
-	cvt.u32.u64 	%r24, %rd5;
-	cvt.u32.u64 	%r25, %rd84;
-	div.u32 	%r26, %r25, %r24;
-	cvt.u64.u32 	%rd85, %r26;
-	bra.uni 	$L__BB27_13;
-$L__BB27_12:
-	div.u64 	%rd85, %rd84, %rd5;
-$L__BB27_13:
-	setp.eq.b32 	%p16, %r10, 0;
-	@%p16 bra 	$L__BB27_33;
-	bra.uni 	$L__BB27_14;
-$L__BB27_14:                            // %bb17
-	ld.param.b32 	%r9, [runtEB6__param_14];
-	setp.eq.b32 	%p17, %r9, 0;
-	@%p17 bra 	$L__BB27_34;
-	bra.uni 	$L__BB27_15;
-$L__BB27_15:                            // %bb21
-	cvt.u64.u32 	%rd6, %r9;
-	cvt.u64.u32 	%rd7, %r10;
-	or.b64 	%rd61, %rd83, %rd7;
-	and.b64 	%rd62, %rd61, -4294967296;
-	setp.ne.b64 	%p18, %rd62, 0;
-	@%p18 bra 	$L__BB27_17;
-	bra.uni 	$L__BB27_16;
-$L__BB27_16:
-	cvt.u32.u64 	%r27, %rd7;
-	cvt.u32.u64 	%r28, %rd83;
-	div.u32 	%r29, %r28, %r27;
-	cvt.u64.u32 	%rd86, %r29;
-	bra.uni 	$L__BB27_18;
-$L__BB27_17:
-	div.u64 	%rd86, %rd83, %rd7;
-$L__BB27_18:
-	ld.param.b32 	%r7, [runtEB6__param_12];
-	ld.param.b32 	%r5, [runtEB6__param_10];
-	ld.param.b32 	%r3, [runtEB6__param_8];
-	or.b64 	%rd64, %rd86, %rd6;
-	and.b64 	%rd65, %rd64, -4294967296;
-	setp.ne.b64 	%p19, %rd65, 0;
-	@%p19 bra 	$L__BB27_20;
-	bra.uni 	$L__BB27_19;
-$L__BB27_19:
-	cvt.u32.u64 	%r30, %rd6;
-	cvt.u32.u64 	%r31, %rd86;
-	div.u32 	%r32, %r31, %r30;
-	cvt.u64.u32 	%rd87, %r32;
-	bra.uni 	$L__BB27_21;
-$L__BB27_20:
-	div.u64 	%rd87, %rd86, %rd6;
-$L__BB27_21:
-	mul.lo.s64 	%rd66, %rd87, %rd6;
-	sub.s64 	%rd67, %rd86, %rd66;
-	cvt.u64.u32 	%rd68, %r3;
-	cvt.u64.u32 	%rd69, %r7;
-	mul.lo.s64 	%rd70, %rd85, %rd69;
-	cvt.u64.u32 	%rd71, %r5;
-	sub.s64 	%rd72, %rd70, %rd71;
-	mad.lo.s64 	%rd36, %rd67, %rd68, %rd72;
-	setp.lt.s64 	%p20, %rd36, 0;
-	mov.b16 	%rs5, 0;
-	@%p20 bra 	$L__BB27_25;
-	bra.uni 	$L__BB27_22;
-$L__BB27_22:                            // %bb24
-	mul.lo.s64 	%rd60, %rd85, %rd5;
-	mul.lo.s64 	%rd63, %rd86, %rd7;
-	ld.param.b32 	%r8, [runtEB6__param_13];
-	ld.param.b32 	%r6, [runtEB6__param_11];
-	ld.param.b32 	%r4, [runtEB6__param_9];
-	ld.param.b32 	%rd1, [runtEB6__param_3];
-	ld.param.b32 	%rd2, [runtEB6__param_4];
-	sub.s64 	%rd25, %rd84, %rd60;
-	sub.s64 	%rd30, %rd83, %rd63;
-	cvt.u64.u32 	%rd73, %r4;
-	cvt.u64.u32 	%rd74, %r8;
-	mul.lo.s64 	%rd75, %rd25, %rd74;
-	cvt.u64.u32 	%rd76, %r6;
-	sub.s64 	%rd77, %rd75, %rd76;
-	mad.lo.s64 	%rd37, %rd30, %rd73, %rd77;
-	setp.ge.u64 	%p21, %rd36, %rd1;
-	setp.lt.s64 	%p22, %rd37, 0;
-	setp.ge.u64 	%p23, %rd37, %rd2;
-	or.pred 	%p24, %p21, %p23;
-	or.pred 	%p25, %p24, %p22;
-	@%p25 bra 	$L__BB27_25;
-	bra.uni 	$L__BB27_23;
-$L__BB27_23:                            // %bb27
-	ld.param.b64 	%rd42, [runtEB6__param_1];
-	mul.lo.s64 	%rd57, %rd84, %rd3;
-	sub.s64 	%rd20, %rd15, %rd57;
-	mad.lo.s64 	%rd79, %rd87, %rd1, %rd36;
-	mad.lo.s64 	%rd80, %rd79, %rd2, %rd37;
-	mad.lo.s64 	%rd38, %rd80, %rd3, %rd20;
-	setp.ge.u64 	%p26, %rd38, %rd42;
-	@%p26 bra 	$L__BB27_35;
-	bra.uni 	$L__BB27_24;
-$L__BB27_24:                            // %bb29
-	ld.param.b64 	%rd41, [runtEB6__param_0];
-	shl.b64 	%rd81, %rd38, 1;
-	add.s64 	%rd82, %rd41, %rd81;
-	ld.b16 	%rs5, [%rd82];
-$L__BB27_25:                            // %bb31
-	st.b16 	[%rd88], %rs5;
-$L__BB27_26:                            // %bb33
-	ret;
-$L__BB27_27:                            // %bb35
-	ld.param.b64 	%rd43, [runtEB6__param_2];
-	ld.b64 	%rd48, [%rd43+8];
-	setp.ge.u64 	%p8, %rd8, %rd48;
-	@%p8 bra 	$L__BB27_29;
-	bra.uni 	$L__BB27_28;
-$L__BB27_28:                            // %bb36
-	ld.b64 	%rd49, [%rd43];
-	shl.b64 	%rd50, %rd8, 1;
-	add.s64 	%rd88, %rd49, %rd50;
-$L__BB27_29:                            // %bb39
-	setp.eq.b64 	%p9, %rd88, 0;
-	@%p9 bra 	$L__BB27_26;
-	bra.uni 	$L__BB27_1;
-$L__BB27_30:                            // %bb42
-	trap; exit;
-$L__BB27_31:                            // %bb44
-	trap; exit;
-$L__BB27_32:                            // %bb46
-	trap; exit;
-$L__BB27_33:                            // %bb48
-	trap; exit;
-$L__BB27_34:                            // %bb50
-	trap; exit;
-$L__BB27_35:                            // %bb52
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	to_nchwfEB6_            // -- Begin function to_nchwfEB6_
-.visible .func to_nchwfEB6_(
-	.param .b64 to_nchwfEB6__param_0,
-	.param .b64 to_nchwfEB6__param_1,
-	.param .b64 to_nchwfEB6__param_2,
-	.param .b32 to_nchwfEB6__param_3,
-	.param .b32 to_nchwfEB6__param_4,
-	.param .b32 to_nchwfEB6__param_5
-)                                       // @to_nchwfEB6_
-{
-	.reg .pred 	%p<17>;
-	.reg .b32 	%r<21>;
-	.reg .b64 	%rd<52>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ctaid.x;
-	mov.u32 	%r5, %ntid.x;
-	mov.u32 	%r6, %tid.x;
-	mul.wide.u32 	%rd28, %r4, %r5;
-	cvt.u64.u32 	%rd29, %r6;
-	add.s64 	%rd4, %rd28, %rd29;
-	mov.u32 	%r7, %ntid.y;
-	mov.u32 	%r8, %nctaid.y;
-	mov.u32 	%r9, %ntid.z;
-	mov.u32 	%r10, %nctaid.z;
-	setp.ne.b32 	%p1, %r9, 1;
-	setp.ne.b32 	%p2, %r10, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r7, 1;
-	setp.ne.b32 	%p5, %r8, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd51, 0;
-	@%p7 bra 	$L__BB28_18;
-	bra.uni 	$L__BB28_16;
-$L__BB28_1:                             // %bb3
-	ld.param.b32 	%r3, [to_nchwfEB6__param_5];
-	setp.eq.b32 	%p10, %r3, 0;
-	@%p10 bra 	$L__BB28_19;
-	bra.uni 	$L__BB28_2;
-$L__BB28_2:                             // %bb5
-	ld.param.b32 	%r2, [to_nchwfEB6__param_4];
-	cvt.u64.u32 	%rd3, %r3;
-	selp.b64 	%rd5, -1, %rd4, %p7;
-	or.b64 	%rd34, %rd5, %rd3;
-	and.b64 	%rd35, %rd34, -4294967296;
-	setp.ne.b64 	%p11, %rd35, 0;
-	@%p11 bra 	$L__BB28_4;
-	bra.uni 	$L__BB28_3;
-$L__BB28_3:
-	cvt.u32.u64 	%r11, %rd3;
-	cvt.u32.u64 	%r12, %rd5;
-	div.u32 	%r13, %r12, %r11;
-	cvt.u64.u32 	%rd48, %r13;
-	bra.uni 	$L__BB28_5;
-$L__BB28_4:
-	div.u64 	%rd48, %rd5, %rd3;
-$L__BB28_5:
-	setp.eq.b32 	%p12, %r2, 0;
-	@%p12 bra 	$L__BB28_20;
-	bra.uni 	$L__BB28_6;
-$L__BB28_6:                             // %bb9
-	ld.param.b32 	%r1, [to_nchwfEB6__param_3];
-	setp.eq.b32 	%p13, %r1, 0;
-	@%p13 bra 	$L__BB28_21;
-	bra.uni 	$L__BB28_7;
-$L__BB28_7:                             // %bb13
-	cvt.u64.u32 	%rd1, %r1;
-	cvt.u64.u32 	%rd2, %r2;
-	mul.lo.s64 	%rd36, %rd48, %rd3;
-	or.b64 	%rd37, %rd48, %rd2;
-	and.b64 	%rd38, %rd37, -4294967296;
-	setp.ne.b64 	%p14, %rd38, 0;
-	@%p14 bra 	$L__BB28_9;
-	bra.uni 	$L__BB28_8;
-$L__BB28_8:
-	cvt.u32.u64 	%r14, %rd2;
-	cvt.u32.u64 	%r15, %rd48;
-	div.u32 	%r16, %r15, %r14;
-	cvt.u64.u32 	%rd49, %r16;
-	bra.uni 	$L__BB28_10;
-$L__BB28_9:
-	div.u64 	%rd49, %rd48, %rd2;
-$L__BB28_10:
-	ld.param.b64 	%rd25, [to_nchwfEB6__param_1];
-	sub.s64 	%rd10, %rd5, %rd36;
-	mul.lo.s64 	%rd39, %rd49, %rd2;
-	sub.s64 	%rd15, %rd48, %rd39;
-	or.b64 	%rd40, %rd49, %rd1;
-	and.b64 	%rd41, %rd40, -4294967296;
-	setp.ne.b64 	%p15, %rd41, 0;
-	@%p15 bra 	$L__BB28_12;
-	bra.uni 	$L__BB28_11;
-$L__BB28_11:
-	cvt.u32.u64 	%r17, %rd1;
-	cvt.u32.u64 	%r18, %rd49;
-	div.u32 	%r19, %r18, %r17;
-	cvt.u64.u32 	%rd50, %r19;
-	bra.uni 	$L__BB28_13;
-$L__BB28_12:
-	div.u64 	%rd50, %rd49, %rd1;
-$L__BB28_13:
-	mul.lo.s64 	%rd42, %rd50, %rd1;
-	sub.s64 	%rd43, %rd49, %rd42;
-	mad.lo.s64 	%rd44, %rd50, %rd2, %rd15;
-	mad.lo.s64 	%rd45, %rd44, %rd3, %rd10;
-	mad.lo.s64 	%rd21, %rd45, %rd1, %rd43;
-	setp.ge.u64 	%p16, %rd21, %rd25;
-	@%p16 bra 	$L__BB28_22;
-	bra.uni 	$L__BB28_14;
-$L__BB28_14:                            // %bb17
-	ld.param.b64 	%rd24, [to_nchwfEB6__param_0];
-	shl.b64 	%rd46, %rd21, 2;
-	add.s64 	%rd47, %rd24, %rd46;
-	ld.b32 	%r20, [%rd47];
-	st.b32 	[%rd51], %r20;
-$L__BB28_15:                            // %bb19
-	ret;
-$L__BB28_16:                            // %bb21
-	ld.param.b64 	%rd26, [to_nchwfEB6__param_2];
-	ld.b64 	%rd31, [%rd26+8];
-	setp.ge.u64 	%p8, %rd4, %rd31;
-	@%p8 bra 	$L__BB28_18;
-	bra.uni 	$L__BB28_17;
-$L__BB28_17:                            // %bb22
-	ld.b64 	%rd32, [%rd26];
-	shl.b64 	%rd33, %rd4, 2;
-	add.s64 	%rd51, %rd32, %rd33;
-$L__BB28_18:                            // %bb25
-	setp.eq.b64 	%p9, %rd51, 0;
-	@%p9 bra 	$L__BB28_15;
-	bra.uni 	$L__BB28_1;
-$L__BB28_19:                            // %bb28
-	trap; exit;
-$L__BB28_20:                            // %bb30
-	trap; exit;
-$L__BB28_21:                            // %bb32
-	trap; exit;
-$L__BB28_22:                            // %bb34
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	to_nchwtEB6_            // -- Begin function to_nchwtEB6_
-.visible .func to_nchwtEB6_(
-	.param .b64 to_nchwtEB6__param_0,
-	.param .b64 to_nchwtEB6__param_1,
-	.param .b64 to_nchwtEB6__param_2,
-	.param .b32 to_nchwtEB6__param_3,
-	.param .b32 to_nchwtEB6__param_4,
-	.param .b32 to_nchwtEB6__param_5
-)                                       // @to_nchwtEB6_
-{
-	.reg .pred 	%p<17>;
-	.reg .b16 	%rs<2>;
-	.reg .b32 	%r<20>;
-	.reg .b64 	%rd<52>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ctaid.x;
-	mov.u32 	%r5, %ntid.x;
-	mov.u32 	%r6, %tid.x;
-	mul.wide.u32 	%rd28, %r4, %r5;
-	cvt.u64.u32 	%rd29, %r6;
-	add.s64 	%rd4, %rd28, %rd29;
-	mov.u32 	%r7, %ntid.y;
-	mov.u32 	%r8, %nctaid.y;
-	mov.u32 	%r9, %ntid.z;
-	mov.u32 	%r10, %nctaid.z;
-	setp.ne.b32 	%p1, %r9, 1;
-	setp.ne.b32 	%p2, %r10, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r7, 1;
-	setp.ne.b32 	%p5, %r8, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd51, 0;
-	@%p7 bra 	$L__BB29_18;
-	bra.uni 	$L__BB29_16;
-$L__BB29_1:                             // %bb3
-	ld.param.b32 	%r3, [to_nchwtEB6__param_5];
-	setp.eq.b32 	%p10, %r3, 0;
-	@%p10 bra 	$L__BB29_19;
-	bra.uni 	$L__BB29_2;
-$L__BB29_2:                             // %bb5
-	ld.param.b32 	%r2, [to_nchwtEB6__param_4];
-	cvt.u64.u32 	%rd3, %r3;
-	selp.b64 	%rd5, -1, %rd4, %p7;
-	or.b64 	%rd34, %rd5, %rd3;
-	and.b64 	%rd35, %rd34, -4294967296;
-	setp.ne.b64 	%p11, %rd35, 0;
-	@%p11 bra 	$L__BB29_4;
-	bra.uni 	$L__BB29_3;
-$L__BB29_3:
-	cvt.u32.u64 	%r11, %rd3;
-	cvt.u32.u64 	%r12, %rd5;
-	div.u32 	%r13, %r12, %r11;
-	cvt.u64.u32 	%rd48, %r13;
-	bra.uni 	$L__BB29_5;
-$L__BB29_4:
-	div.u64 	%rd48, %rd5, %rd3;
-$L__BB29_5:
-	setp.eq.b32 	%p12, %r2, 0;
-	@%p12 bra 	$L__BB29_20;
-	bra.uni 	$L__BB29_6;
-$L__BB29_6:                             // %bb9
-	ld.param.b32 	%r1, [to_nchwtEB6__param_3];
-	setp.eq.b32 	%p13, %r1, 0;
-	@%p13 bra 	$L__BB29_21;
-	bra.uni 	$L__BB29_7;
-$L__BB29_7:                             // %bb13
-	cvt.u64.u32 	%rd1, %r1;
-	cvt.u64.u32 	%rd2, %r2;
-	mul.lo.s64 	%rd36, %rd48, %rd3;
-	or.b64 	%rd37, %rd48, %rd2;
-	and.b64 	%rd38, %rd37, -4294967296;
-	setp.ne.b64 	%p14, %rd38, 0;
-	@%p14 bra 	$L__BB29_9;
-	bra.uni 	$L__BB29_8;
-$L__BB29_8:
-	cvt.u32.u64 	%r14, %rd2;
-	cvt.u32.u64 	%r15, %rd48;
-	div.u32 	%r16, %r15, %r14;
-	cvt.u64.u32 	%rd49, %r16;
-	bra.uni 	$L__BB29_10;
-$L__BB29_9:
-	div.u64 	%rd49, %rd48, %rd2;
-$L__BB29_10:
-	ld.param.b64 	%rd25, [to_nchwtEB6__param_1];
-	sub.s64 	%rd10, %rd5, %rd36;
-	mul.lo.s64 	%rd39, %rd49, %rd2;
-	sub.s64 	%rd15, %rd48, %rd39;
-	or.b64 	%rd40, %rd49, %rd1;
-	and.b64 	%rd41, %rd40, -4294967296;
-	setp.ne.b64 	%p15, %rd41, 0;
-	@%p15 bra 	$L__BB29_12;
-	bra.uni 	$L__BB29_11;
-$L__BB29_11:
-	cvt.u32.u64 	%r17, %rd1;
-	cvt.u32.u64 	%r18, %rd49;
-	div.u32 	%r19, %r18, %r17;
-	cvt.u64.u32 	%rd50, %r19;
-	bra.uni 	$L__BB29_13;
-$L__BB29_12:
-	div.u64 	%rd50, %rd49, %rd1;
-$L__BB29_13:
-	mul.lo.s64 	%rd42, %rd50, %rd1;
-	sub.s64 	%rd43, %rd49, %rd42;
-	mad.lo.s64 	%rd44, %rd50, %rd2, %rd15;
-	mad.lo.s64 	%rd45, %rd44, %rd3, %rd10;
-	mad.lo.s64 	%rd21, %rd45, %rd1, %rd43;
-	setp.ge.u64 	%p16, %rd21, %rd25;
-	@%p16 bra 	$L__BB29_22;
-	bra.uni 	$L__BB29_14;
-$L__BB29_14:                            // %bb17
-	ld.param.b64 	%rd24, [to_nchwtEB6__param_0];
-	shl.b64 	%rd46, %rd21, 1;
-	add.s64 	%rd47, %rd24, %rd46;
-	ld.b16 	%rs1, [%rd47];
-	st.b16 	[%rd51], %rs1;
-$L__BB29_15:                            // %bb19
-	ret;
-$L__BB29_16:                            // %bb21
-	ld.param.b64 	%rd26, [to_nchwtEB6__param_2];
-	ld.b64 	%rd31, [%rd26+8];
-	setp.ge.u64 	%p8, %rd4, %rd31;
-	@%p8 bra 	$L__BB29_18;
-	bra.uni 	$L__BB29_17;
-$L__BB29_17:                            // %bb22
-	ld.b64 	%rd32, [%rd26];
-	shl.b64 	%rd33, %rd4, 1;
-	add.s64 	%rd51, %rd32, %rd33;
-$L__BB29_18:                            // %bb25
-	setp.eq.b64 	%p9, %rd51, 0;
-	@%p9 bra 	$L__BB29_15;
-	bra.uni 	$L__BB29_1;
-$L__BB29_19:                            // %bb28
-	trap; exit;
-$L__BB29_20:                            // %bb30
-	trap; exit;
-$L__BB29_21:                            // %bb32
-	trap; exit;
-$L__BB29_22:                            // %bb34
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	to_nhwcfEB6_            // -- Begin function to_nhwcfEB6_
-.visible .func to_nhwcfEB6_(
-	.param .b64 to_nhwcfEB6__param_0,
-	.param .b64 to_nhwcfEB6__param_1,
-	.param .b64 to_nhwcfEB6__param_2,
-	.param .b32 to_nhwcfEB6__param_3,
-	.param .b32 to_nhwcfEB6__param_4,
-	.param .b32 to_nhwcfEB6__param_5
-)                                       // @to_nhwcfEB6_
-{
-	.reg .pred 	%p<17>;
-	.reg .b32 	%r<21>;
-	.reg .b64 	%rd<52>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ctaid.x;
-	mov.u32 	%r5, %ntid.x;
-	mov.u32 	%r6, %tid.x;
-	mul.wide.u32 	%rd28, %r4, %r5;
-	cvt.u64.u32 	%rd29, %r6;
-	add.s64 	%rd4, %rd28, %rd29;
-	mov.u32 	%r7, %ntid.y;
-	mov.u32 	%r8, %nctaid.y;
-	mov.u32 	%r9, %ntid.z;
-	mov.u32 	%r10, %nctaid.z;
-	setp.ne.b32 	%p1, %r9, 1;
-	setp.ne.b32 	%p2, %r10, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r7, 1;
-	setp.ne.b32 	%p5, %r8, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd51, 0;
-	@%p7 bra 	$L__BB30_18;
-	bra.uni 	$L__BB30_16;
-$L__BB30_1:                             // %bb3
-	ld.param.b32 	%r1, [to_nhwcfEB6__param_3];
-	setp.eq.b32 	%p10, %r1, 0;
-	@%p10 bra 	$L__BB30_19;
-	bra.uni 	$L__BB30_2;
-$L__BB30_2:                             // %bb5
-	ld.param.b32 	%r3, [to_nhwcfEB6__param_5];
-	cvt.u64.u32 	%rd1, %r1;
-	selp.b64 	%rd5, -1, %rd4, %p7;
-	or.b64 	%rd34, %rd5, %rd1;
-	and.b64 	%rd35, %rd34, -4294967296;
-	setp.ne.b64 	%p11, %rd35, 0;
-	@%p11 bra 	$L__BB30_4;
-	bra.uni 	$L__BB30_3;
-$L__BB30_3:
-	cvt.u32.u64 	%r11, %rd1;
-	cvt.u32.u64 	%r12, %rd5;
-	div.u32 	%r13, %r12, %r11;
-	cvt.u64.u32 	%rd48, %r13;
-	bra.uni 	$L__BB30_5;
-$L__BB30_4:
-	div.u64 	%rd48, %rd5, %rd1;
-$L__BB30_5:
-	setp.eq.b32 	%p12, %r3, 0;
-	@%p12 bra 	$L__BB30_20;
-	bra.uni 	$L__BB30_6;
-$L__BB30_6:                             // %bb9
-	ld.param.b32 	%r2, [to_nhwcfEB6__param_4];
-	setp.eq.b32 	%p13, %r2, 0;
-	@%p13 bra 	$L__BB30_21;
-	bra.uni 	$L__BB30_7;
-$L__BB30_7:                             // %bb13
-	cvt.u64.u32 	%rd2, %r2;
-	cvt.u64.u32 	%rd3, %r3;
-	mul.lo.s64 	%rd36, %rd48, %rd1;
-	or.b64 	%rd37, %rd48, %rd3;
-	and.b64 	%rd38, %rd37, -4294967296;
-	setp.ne.b64 	%p14, %rd38, 0;
-	@%p14 bra 	$L__BB30_9;
-	bra.uni 	$L__BB30_8;
-$L__BB30_8:
-	cvt.u32.u64 	%r14, %rd3;
-	cvt.u32.u64 	%r15, %rd48;
-	div.u32 	%r16, %r15, %r14;
-	cvt.u64.u32 	%rd49, %r16;
-	bra.uni 	$L__BB30_10;
-$L__BB30_9:
-	div.u64 	%rd49, %rd48, %rd3;
-$L__BB30_10:
-	ld.param.b64 	%rd25, [to_nhwcfEB6__param_1];
-	sub.s64 	%rd10, %rd5, %rd36;
-	mul.lo.s64 	%rd39, %rd49, %rd3;
-	sub.s64 	%rd15, %rd48, %rd39;
-	or.b64 	%rd40, %rd49, %rd2;
-	and.b64 	%rd41, %rd40, -4294967296;
-	setp.ne.b64 	%p15, %rd41, 0;
-	@%p15 bra 	$L__BB30_12;
-	bra.uni 	$L__BB30_11;
-$L__BB30_11:
-	cvt.u32.u64 	%r17, %rd2;
-	cvt.u32.u64 	%r18, %rd49;
-	div.u32 	%r19, %r18, %r17;
-	cvt.u64.u32 	%rd50, %r19;
-	bra.uni 	$L__BB30_13;
-$L__BB30_12:
-	div.u64 	%rd50, %rd49, %rd2;
-$L__BB30_13:
-	mul.lo.s64 	%rd42, %rd50, %rd2;
-	sub.s64 	%rd43, %rd49, %rd42;
-	mad.lo.s64 	%rd44, %rd50, %rd1, %rd10;
-	mad.lo.s64 	%rd45, %rd44, %rd2, %rd43;
-	mad.lo.s64 	%rd21, %rd45, %rd3, %rd15;
-	setp.ge.u64 	%p16, %rd21, %rd25;
-	@%p16 bra 	$L__BB30_22;
-	bra.uni 	$L__BB30_14;
-$L__BB30_14:                            // %bb17
-	ld.param.b64 	%rd24, [to_nhwcfEB6__param_0];
-	shl.b64 	%rd46, %rd21, 2;
-	add.s64 	%rd47, %rd24, %rd46;
-	ld.b32 	%r20, [%rd47];
-	st.b32 	[%rd51], %r20;
-$L__BB30_15:                            // %bb19
-	ret;
-$L__BB30_16:                            // %bb21
-	ld.param.b64 	%rd26, [to_nhwcfEB6__param_2];
-	ld.b64 	%rd31, [%rd26+8];
-	setp.ge.u64 	%p8, %rd4, %rd31;
-	@%p8 bra 	$L__BB30_18;
-	bra.uni 	$L__BB30_17;
-$L__BB30_17:                            // %bb22
-	ld.b64 	%rd32, [%rd26];
-	shl.b64 	%rd33, %rd4, 2;
-	add.s64 	%rd51, %rd32, %rd33;
-$L__BB30_18:                            // %bb25
-	setp.eq.b64 	%p9, %rd51, 0;
-	@%p9 bra 	$L__BB30_15;
-	bra.uni 	$L__BB30_1;
-$L__BB30_19:                            // %bb28
-	trap; exit;
-$L__BB30_20:                            // %bb30
-	trap; exit;
-$L__BB30_21:                            // %bb32
-	trap; exit;
-$L__BB30_22:                            // %bb34
-	trap; exit;
-                                        // -- End function
-}
-	// .globl	to_nhwctEB6_            // -- Begin function to_nhwctEB6_
-.visible .func to_nhwctEB6_(
-	.param .b64 to_nhwctEB6__param_0,
-	.param .b64 to_nhwctEB6__param_1,
-	.param .b64 to_nhwctEB6__param_2,
-	.param .b32 to_nhwctEB6__param_3,
-	.param .b32 to_nhwctEB6__param_4,
-	.param .b32 to_nhwctEB6__param_5
-)                                       // @to_nhwctEB6_
-{
-	.reg .pred 	%p<17>;
-	.reg .b16 	%rs<2>;
-	.reg .b32 	%r<20>;
-	.reg .b64 	%rd<52>;
-
-// %bb.0:                               // %entry
-	mov.u32 	%r4, %ctaid.x;
-	mov.u32 	%r5, %ntid.x;
-	mov.u32 	%r6, %tid.x;
-	mul.wide.u32 	%rd28, %r4, %r5;
-	cvt.u64.u32 	%rd29, %r6;
-	add.s64 	%rd4, %rd28, %rd29;
-	mov.u32 	%r7, %ntid.y;
-	mov.u32 	%r8, %nctaid.y;
-	mov.u32 	%r9, %ntid.z;
-	mov.u32 	%r10, %nctaid.z;
-	setp.ne.b32 	%p1, %r9, 1;
-	setp.ne.b32 	%p2, %r10, 1;
-	or.pred 	%p3, %p1, %p2;
-	setp.ne.b32 	%p4, %r7, 1;
-	setp.ne.b32 	%p5, %r8, 1;
-	or.pred 	%p6, %p4, %p5;
-	or.pred 	%p7, %p6, %p3;
-	mov.b64 	%rd51, 0;
-	@%p7 bra 	$L__BB31_18;
-	bra.uni 	$L__BB31_16;
-$L__BB31_1:                             // %bb3
-	ld.param.b32 	%r1, [to_nhwctEB6__param_3];
-	setp.eq.b32 	%p10, %r1, 0;
-	@%p10 bra 	$L__BB31_19;
-	bra.uni 	$L__BB31_2;
-$L__BB31_2:                             // %bb5
-	ld.param.b32 	%r3, [to_nhwctEB6__param_5];
-	cvt.u64.u32 	%rd1, %r1;
-	selp.b64 	%rd5, -1, %rd4, %p7;
-	or.b64 	%rd34, %rd5, %rd1;
-	and.b64 	%rd35, %rd34, -4294967296;
-	setp.ne.b64 	%p11, %rd35, 0;
-	@%p11 bra 	$L__BB31_4;
-	bra.uni 	$L__BB31_3;
-$L__BB31_3:
-	cvt.u32.u64 	%r11, %rd1;
-	cvt.u32.u64 	%r12, %rd5;
-	div.u32 	%r13, %r12, %r11;
-	cvt.u64.u32 	%rd48, %r13;
-	bra.uni 	$L__BB31_5;
-$L__BB31_4:
-	div.u64 	%rd48, %rd5, %rd1;
-$L__BB31_5:
-	setp.eq.b32 	%p12, %r3, 0;
-	@%p12 bra 	$L__BB31_20;
-	bra.uni 	$L__BB31_6;
-$L__BB31_6:                             // %bb9
-	ld.param.b32 	%r2, [to_nhwctEB6__param_4];
-	setp.eq.b32 	%p13, %r2, 0;
-	@%p13 bra 	$L__BB31_21;
-	bra.uni 	$L__BB31_7;
-$L__BB31_7:                             // %bb13
-	cvt.u64.u32 	%rd2, %r2;
-	cvt.u64.u32 	%rd3, %r3;
-	mul.lo.s64 	%rd36, %rd48, %rd1;
-	or.b64 	%rd37, %rd48, %rd3;
-	and.b64 	%rd38, %rd37, -4294967296;
-	setp.ne.b64 	%p14, %rd38, 0;
-	@%p14 bra 	$L__BB31_9;
-	bra.uni 	$L__BB31_8;
-$L__BB31_8:
-	cvt.u32.u64 	%r14, %rd3;
-	cvt.u32.u64 	%r15, %rd48;
-	div.u32 	%r16, %r15, %r14;
-	cvt.u64.u32 	%rd49, %r16;
-	bra.uni 	$L__BB31_10;
-$L__BB31_9:
-	div.u64 	%rd49, %rd48, %rd3;
-$L__BB31_10:
-	ld.param.b64 	%rd25, [to_nhwctEB6__param_1];
-	sub.s64 	%rd10, %rd5, %rd36;
-	mul.lo.s64 	%rd39, %rd49, %rd3;
-	sub.s64 	%rd15, %rd48, %rd39;
-	or.b64 	%rd40, %rd49, %rd2;
-	and.b64 	%rd41, %rd40, -4294967296;
-	setp.ne.b64 	%p15, %rd41, 0;
-	@%p15 bra 	$L__BB31_12;
-	bra.uni 	$L__BB31_11;
-$L__BB31_11:
-	cvt.u32.u64 	%r17, %rd2;
-	cvt.u32.u64 	%r18, %rd49;
-	div.u32 	%r19, %r18, %r17;
-	cvt.u64.u32 	%rd50, %r19;
-	bra.uni 	$L__BB31_13;
-$L__BB31_12:
-	div.u64 	%rd50, %rd49, %rd2;
-$L__BB31_13:
-	mul.lo.s64 	%rd42, %rd50, %rd2;
-	sub.s64 	%rd43, %rd49, %rd42;
-	mad.lo.s64 	%rd44, %rd50, %rd1, %rd10;
-	mad.lo.s64 	%rd45, %rd44, %rd2, %rd43;
-	mad.lo.s64 	%rd21, %rd45, %rd3, %rd15;
-	setp.ge.u64 	%p16, %rd21, %rd25;
-	@%p16 bra 	$L__BB31_22;
-	bra.uni 	$L__BB31_14;
-$L__BB31_14:                            // %bb17
-	ld.param.b64 	%rd24, [to_nhwctEB6__param_0];
-	shl.b64 	%rd46, %rd21, 1;
-	add.s64 	%rd47, %rd24, %rd46;
-	ld.b16 	%rs1, [%rd47];
-	st.b16 	[%rd51], %rs1;
-$L__BB31_15:                            // %bb19
-	ret;
-$L__BB31_16:                            // %bb21
-	ld.param.b64 	%rd26, [to_nhwctEB6__param_2];
-	ld.b64 	%rd31, [%rd26+8];
-	setp.ge.u64 	%p8, %rd4, %rd31;
-	@%p8 bra 	$L__BB31_18;
-	bra.uni 	$L__BB31_17;
-$L__BB31_17:                            // %bb22
-	ld.b64 	%rd32, [%rd26];
-	shl.b64 	%rd33, %rd4, 1;
-	add.s64 	%rd51, %rd32, %rd33;
-$L__BB31_18:                            // %bb25
-	setp.eq.b64 	%p9, %rd51, 0;
-	@%p9 bra 	$L__BB31_15;
-	bra.uni 	$L__BB31_1;
-$L__BB31_19:                            // %bb28
-	trap; exit;
-$L__BB31_20:                            // %bb30
-	trap; exit;
-$L__BB31_21:                            // %bb32
-	trap; exit;
-$L__BB31_22:                            // %bb34
-	trap; exit;
                                         // -- End function
 }

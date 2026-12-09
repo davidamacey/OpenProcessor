@@ -17,6 +17,7 @@ pub mod linear;
 pub mod norm;
 pub mod obb;
 pub mod real;
+pub mod segpose;
 pub mod select;
 pub mod storage;
 pub mod yolo;

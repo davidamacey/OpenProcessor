@@ -56,6 +56,6 @@ pub fn lower(
         row_off += geometry.sizes[l];
     }
     let k = MAX_DET.min(anchors);
-    let rows = decode_step(&mut lw, (boxes, cls), (nc, k), (&geometry, RowForm::Boxes));
+    let rows = decode_step(&mut lw, (boxes, cls), (nc, k), (&geometry, RowForm::Boxes)).rows;
     Ok(lw.finish(rows))
 }

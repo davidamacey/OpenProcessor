@@ -7,7 +7,6 @@
 .address_size 64
 
 	// .globl	conv_dw_f32             // -- Begin function conv_dw_f32
-.global .align 1 .b8 _$_str[11] = {95, 95, 67, 85, 68, 65, 95, 70, 84, 90};
                                         // @conv_dw_f32
 .visible .entry conv_dw_f32(
 	.param .u64 .ptr .align 4 conv_dw_f32_param_0,
@@ -232,10 +231,10 @@ $L__BB0_24:                             // %bb16
                                         //   in Loop: Header=BB0_20 Depth=2
 	shl.b64 	%rd84, %rd42, 2;
 	add.s64 	%rd85, %rd1, %rd84;
-	ld.global.b32 	%r52, [%rd85];
+	ld.global.nc.b32 	%r52, [%rd85];
 	shl.b64 	%rd86, %rd43, 2;
 	add.s64 	%rd87, %rd2, %rd86;
-	ld.global.b32 	%r53, [%rd87];
+	ld.global.nc.b32 	%r53, [%rd87];
 	fma.rn.f32 	%r82, %r52, %r53, %r82;
 $L__BB0_25:                             // %bb17
                                         //   in Loop: Header=BB0_20 Depth=2
@@ -260,7 +259,7 @@ $L__BB0_28:                             // %bb21
 	ld.param.b32 	%r29, [conv_dw_f32_param_27];
 	shl.b64 	%rd88, %rd20, 2;
 	add.s64 	%rd89, %rd3, %rd88;
-	ld.global.b32 	%r54, [%rd89];
+	ld.global.nc.b32 	%r54, [%rd89];
 	add.f32 	%r85, %r82, %r54;
 	setp.eq.b32 	%p25, %r29, 1;
 	@%p25 bra 	$L__BB0_38;
@@ -287,7 +286,7 @@ $L__BB0_31:                             // %bb24
 $L__BB0_32:                             // %bb26
 	shl.b64 	%rd93, %rd47, 2;
 	add.s64 	%rd94, %rd4, %rd93;
-	ld.global.b32 	%r79, [%rd94];
+	ld.global.nc.b32 	%r79, [%rd94];
 	add.f32 	%r85, %r85, %r79;
 $L__BB0_33:                             // %bb27
 	ld.param.b32 	%r26, [conv_dw_f32_param_24];
@@ -560,6 +559,11 @@ $L__BB1_22:                             // %bb14
 	bra.uni 	$L__BB1_23;
 $L__BB1_23:                             // %bb16
                                         //   in Loop: Header=BB1_19 Depth=2
+	add.s64 	%rd42, %rd1, %rd41;
+	ld.global.nc.b8 	%rs1, [%rd42];
+	shl.b64 	%rd84, %rd40, 2;
+	add.s64 	%rd43, %rd2, %rd84;
+	ld.global.nc.b32 	%r46, [%rd43];
 	add.s64 	%rd44, %rd41, %rd30;
 	setp.ge.u64 	%p21, %rd44, %rd49;
 	@%p21 bra 	$L__BB1_39;
@@ -572,6 +576,9 @@ $L__BB1_24:                             // %bb14.1
 	bra.uni 	$L__BB1_25;
 $L__BB1_25:                             // %bb16.1
                                         //   in Loop: Header=BB1_19 Depth=2
+	add.s64 	%rd45, %rd42, %rd30;
+	ld.global.nc.b8 	%rs2, [%rd45];
+	ld.global.nc.b32 	%r49, [%rd43+4];
 	add.s64 	%rd86, %rd44, %rd30;
 	setp.ge.u64 	%p23, %rd86, %rd49;
 	@%p23 bra 	$L__BB1_39;
@@ -584,25 +591,17 @@ $L__BB1_26:                             // %bb14.2
 	bra.uni 	$L__BB1_27;
 $L__BB1_27:                             // %bb16.2
                                         //   in Loop: Header=BB1_19 Depth=2
-	add.s64 	%rd42, %rd1, %rd41;
-	ld.global.b8 	%rs1, [%rd42];
 	cvt.rn.f32.u16 	%r44, %rs1;
 	div.rn.f32 	%r45, %r44, 0f437F0000;
-	shl.b64 	%rd84, %rd40, 2;
-	add.s64 	%rd43, %rd2, %rd84;
-	ld.global.b32 	%r46, [%rd43];
 	fma.rn.f32 	%r3, %r46, %r45, %r80;
-	add.s64 	%rd45, %rd42, %rd30;
-	ld.global.b8 	%rs2, [%rd45];
 	cvt.rn.f32.u16 	%r47, %rs2;
 	div.rn.f32 	%r48, %r47, 0f437F0000;
-	ld.global.b32 	%r49, [%rd43+4];
 	fma.rn.f32 	%r4, %r49, %r48, %r3;
 	add.s64 	%rd88, %rd45, %rd30;
-	ld.global.b8 	%rs3, [%rd88];
+	ld.global.nc.b8 	%rs3, [%rd88];
 	cvt.rn.f32.u16 	%r50, %rs3;
 	div.rn.f32 	%r51, %r50, 0f437F0000;
-	ld.global.b32 	%r52, [%rd43+8];
+	ld.global.nc.b32 	%r52, [%rd43+8];
 	fma.rn.f32 	%r80, %r52, %r51, %r4;
 $L__BB1_28:                             // %bb18
                                         //   in Loop: Header=BB1_19 Depth=2
@@ -628,7 +627,7 @@ $L__BB1_31:                             // %bb22
 	ld.param.b32 	%r22, [conv_first_u8_f32_param_18];
 	shl.b64 	%rd89, %rd19, 2;
 	add.s64 	%rd90, %rd3, %rd89;
-	ld.global.b32 	%r53, [%rd90];
+	ld.global.nc.b32 	%r53, [%rd90];
 	add.f32 	%r82, %r80, %r53;
 	setp.eq.b32 	%p28, %r24, 1;
 	@%p28 bra 	$L__BB1_38;
@@ -873,7 +872,7 @@ $L__BB2_20:                             // %bb18
                                         //   in Loop: Header=BB2_18 Depth=2
 	shl.b64 	%rd75, %rd40, 2;
 	add.s64 	%rd76, %rd1, %rd75;
-	ld.global.b32 	%r49, [%rd76];
+	ld.global.nc.b32 	%r49, [%rd76];
 	add.s64 	%rd41, %rd38, 1;
 	setp.ge.u64 	%p16, %rd41, %rd25;
 	@%p16 bra 	$L__BB2_23;
@@ -889,7 +888,7 @@ $L__BB2_22:                             // %bb18.1
                                         //   in Loop: Header=BB2_18 Depth=2
 	shl.b64 	%rd78, %rd42, 2;
 	add.s64 	%rd79, %rd1, %rd78;
-	ld.global.b32 	%r39, [%rd79];
+	ld.global.nc.b32 	%r39, [%rd79];
 	setp.leu.f32 	%p18, %r39, %r49;
 	setp.num.f32 	%p19, %r39, %r39;
 	selp.f32 	%r40, %r49, %r39, %p19;
@@ -909,7 +908,7 @@ $L__BB2_25:                             // %bb18.136
                                         //   in Loop: Header=BB2_18 Depth=2
 	shl.b64 	%rd81, %rd43, 2;
 	add.s64 	%rd82, %rd1, %rd81;
-	ld.global.b32 	%r41, [%rd82];
+	ld.global.nc.b32 	%r41, [%rd82];
 	setp.leu.f32 	%p22, %r41, %r49;
 	setp.num.f32 	%p23, %r41, %r41;
 	selp.f32 	%r42, %r49, %r41, %p23;
@@ -930,7 +929,7 @@ $L__BB2_28:                             // %bb18.1.1
                                         //   in Loop: Header=BB2_18 Depth=2
 	shl.b64 	%rd84, %rd44, 2;
 	add.s64 	%rd85, %rd1, %rd84;
-	ld.global.b32 	%r43, [%rd85];
+	ld.global.nc.b32 	%r43, [%rd85];
 	setp.leu.f32 	%p28, %r43, %r49;
 	setp.num.f32 	%p29, %r43, %r43;
 	selp.f32 	%r44, %r49, %r43, %p29;
@@ -946,7 +945,7 @@ $L__BB2_30:                             // %bb29
                                         //   in Loop: Header=BB2_18 Depth=2
 	shl.b64 	%rd87, %rd45, 2;
 	add.s64 	%rd88, %rd2, %rd87;
-	ld.global.b32 	%r45, [%rd88];
+	ld.global.nc.b32 	%r45, [%rd88];
 	fma.rn.f32 	%r51, %r49, %r45, %r51;
 $L__BB2_31:                             // %bb30
                                         //   in Loop: Header=BB2_18 Depth=2
@@ -1216,10 +1215,10 @@ $L__BB3_25:                             // %bb16
                                         //   in Loop: Header=BB3_23 Depth=3
 	shl.b64 	%rd91, %rd45, 2;
 	add.s64 	%rd92, %rd1, %rd91;
-	ld.global.b32 	%r51, [%rd92];
+	ld.global.nc.b32 	%r51, [%rd92];
 	shl.b64 	%rd93, %rd46, 2;
 	add.s64 	%rd94, %rd2, %rd93;
-	ld.global.b32 	%r52, [%rd94];
+	ld.global.nc.b32 	%r52, [%rd94];
 	fma.rn.f32 	%r82, %r51, %r52, %r82;
 	add.s64 	%rd118, %rd118, 1;
 	add.s64 	%rd117, %rd117, -1;
@@ -1248,7 +1247,7 @@ $L__BB3_29:                             // %bb22
 	ld.param.b32 	%r30, [conv_nhwc_f32_param_27];
 	shl.b64 	%rd95, %rd20, 2;
 	add.s64 	%rd96, %rd3, %rd95;
-	ld.global.b32 	%r53, [%rd96];
+	ld.global.nc.b32 	%r53, [%rd96];
 	add.f32 	%r85, %r82, %r53;
 	setp.eq.b32 	%p26, %r30, 1;
 	@%p26 bra 	$L__BB3_39;
@@ -1275,7 +1274,7 @@ $L__BB3_32:                             // %bb25
 $L__BB3_33:                             // %bb27
 	shl.b64 	%rd100, %rd51, 2;
 	add.s64 	%rd101, %rd4, %rd100;
-	ld.global.b32 	%r78, [%rd101];
+	ld.global.nc.b32 	%r78, [%rd101];
 	add.f32 	%r85, %r85, %r78;
 $L__BB3_34:                             // %bb28
 	ld.param.b32 	%r27, [conv_nhwc_f32_param_24];

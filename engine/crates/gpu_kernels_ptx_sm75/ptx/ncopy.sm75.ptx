@@ -43,7 +43,7 @@ $L__BB0_1:                              // %bb4
 $L__BB0_2:                              // %bb6
 	shl.b64 	%rd10, %rd3, 2;
 	add.s64 	%rd11, %rd1, %rd10;
-	ld.global.b32 	%r4, [%rd11];
+	ld.global.nc.b32 	%r4, [%rd11];
 	add.s64 	%rd12, %rd2, %rd10;
 	st.global.b32 	[%rd12], %r4;
 $L__BB0_3:                              // %bb8

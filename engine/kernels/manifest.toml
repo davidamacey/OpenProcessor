@@ -90,6 +90,11 @@ entry_points = [
     "yolo_avgpool_f32",
     "yolo_gather_scores_f32",
     "yolo_decode_rows_f32",
+    "yolo_convt2_f32",
+    "yolo_rows_extra_f32",
+    "yolo_kpts_f32",
+    "yolo_mask_logits_f32",
+    "yolo_masks_f32",
 ]
 
 [[area]]

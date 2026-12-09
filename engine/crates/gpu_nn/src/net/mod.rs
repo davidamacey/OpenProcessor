@@ -19,6 +19,7 @@ pub mod cuda;
 pub mod heads;
 pub mod host;
 mod program;
+pub mod segpose;
 pub mod vit;
 
 pub use program::{
