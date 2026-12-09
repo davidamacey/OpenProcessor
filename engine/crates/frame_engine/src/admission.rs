@@ -146,7 +146,7 @@ impl RequestClock {
         self.deadline.saturating_duration_since(now)
     }
 
-    /// The time one model call may take: `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` or what is left
+    /// The time one model call may take: `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` or what is left
     /// of the request, whichever is less (plan 17 section 2.2, "Model calls").
     pub fn call_timeout(&self, per_call: Duration, now: Instant) -> Duration {
         per_call.min(self.remaining(now))

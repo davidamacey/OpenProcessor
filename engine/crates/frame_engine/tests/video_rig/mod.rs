@@ -102,7 +102,7 @@ pub fn rig(models: &Path) -> Rig {
     .expect("nvJPEG");
     let parts = CardParts {
         encoders: lanes.encoders(),
-        region: Region::local(&ctx, 256 * MIB as usize).expect("region"),
+        region: Region::new(&ctx, 256 * MIB as usize).expect("region"),
         frames,
         ctx,
         body: false,

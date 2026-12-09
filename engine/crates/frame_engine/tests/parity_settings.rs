@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use frame_engine::settings::{Settings, Transport};
+use frame_engine::settings::Settings;
 use serde_json::{Map, Value, json};
 
 const CASES: &str = include_str!("golden/settings_cases.json");
@@ -22,13 +22,8 @@ fn read(env: &HashMap<String, String>) -> Result<Settings, String> {
 /// The settings under the Python field names, numbers as numbers.
 fn fields(s: &Settings) -> Map<String, Value> {
     let Value::Object(map) = json!({
-        "triton_url": s.triton_url,
-        "transport": match s.transport { Transport::Cuda => "cuda", Transport::Body => "body" },
-        "region_mib": s.region_mib,
-        "instance": s.instance,
-        "triton_device_id": s.triton_device_id,
-        "triton_channels": s.triton_channels,
-        "triton_timeout_seconds": s.triton_timeout_seconds,
+        "input_mib": s.input_mib,
+        "call_timeout_seconds": s.call_timeout_seconds,
         "request_deadline_seconds": s.request_deadline_seconds,
         "workers": s.workers,
         "lanes": s.lanes,
@@ -115,7 +110,8 @@ fn every_environment_is_answered_as_the_python_engine_answers_it() {
             (got, ok, error) => panic!("{id}: native {got:?}, python ok {ok:?} error {error:?}"),
         }
     }
-    assert!(replayed > 250, "only {replayed} cases replayed");
+    // 278 cases before the five model-server settings and their 26 cases were deleted (v0.8.0)
+    assert!(replayed >= 240, "only {replayed} cases replayed");
 }
 
 #[test]
@@ -124,11 +120,14 @@ fn every_range_python_reads_is_read_by_the_native_engine() {
     let ranges = doc["ranges"].as_array().expect("ranges");
     assert!(ranges.len() >= 20);
     let source = include_str!("../src/settings.rs");
+    // a retired name is not read: the start refuses it (`refuse_retired`, the contract's list)
+    let retired = include_str!("../../../../contracts/json/retired_env.json");
     for range in ranges {
         let name = range["name"].as_str().expect("name");
+        let quoted = format!("\"{name}\"");
         assert!(
-            source.contains(&format!("\"{name}\"")),
-            "{name} is not read"
+            source.contains(&quoted) || retired.contains(&quoted),
+            "{name} is neither read nor retired"
         );
     }
 }

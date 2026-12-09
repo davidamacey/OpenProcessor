@@ -36,11 +36,6 @@
    "name": "frame_engine_loadgen",
    "dependencies": [
     {
-     "name": "gpu_frame",
-     "kind": null,
-     "path": "/w/engine/crates/gpu_frame"
-    },
-    {
      "name": "op_engine_client",
      "kind": null,
      "path": "/w/engine/crates/op_engine_client"

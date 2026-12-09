@@ -73,7 +73,7 @@ alone take 12,288 MiB). **Every photo of an ingest goes through the frame engine
 there is no host decode and no off switch. Below `full` the installer writes the engine's smallest
 sizes, which keep one decode lane and one worker: region 64 MiB, frame budget 630 MiB, pool cap
 727 MiB. The installer writes the engine's sizes for the profile into `.env`
-(`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
+(`OP_FRAME_ENGINE_INPUT_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
 `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
 
 **Why those smallest sizes.** They are the engine's own memory rules for one photo of 100 megapixels,

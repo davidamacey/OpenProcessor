@@ -1,4 +1,4 @@
-//! Offsets inside the one registered region: first fit with coalescing, and a bounded wait
+//! Offsets inside the input region: first fit with coalescing, and a bounded wait
 //! (plan 17 section 2.2; the Python engine's `slab.py`).
 //!
 //! Every model input of every photo in flight is a slice of the region, addressed by offset in

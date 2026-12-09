@@ -118,21 +118,13 @@ pub struct Handoff {
     event: ReadyEvent,
     consumed: Arc<Consumed>,
     // keeps what the raw handle names alive for as long as the model call can use it
-    keep: Arc<dyn EventHandle>,
+    _keep: Arc<dyn EventHandle>,
 }
 
 /// A device event whose raw handle another stage's stream can wait on.
 pub trait EventHandle: Send + Sync + 'static {
     /// The `CUevent` handle, valid while this value lives.
     fn raw_handle(&self) -> usize;
-
-    /// Block the calling thread until the event completes: for a consumer that cannot wait on the
-    /// device (the model server in another process). Never call it on an async worker.
-    ///
-    /// # Errors
-    ///
-    /// The wait failed: a sticky device error.
-    fn wait_host(&self) -> Result<(), String>;
 }
 
 impl Handoff {
@@ -149,18 +141,8 @@ impl Handoff {
         Arc::new(Self {
             event: ready,
             consumed: Consumed::new(),
-            keep: event,
+            _keep: event,
         })
-    }
-
-    /// Block until the writer's work is done, for a model that runs in another process. The
-    /// in-process models never call it: their streams wait on the device.
-    ///
-    /// # Errors
-    ///
-    /// The wait failed.
-    pub fn wait_host(&self) -> Result<(), String> {
-        self.keep.wait_host()
     }
 
     /// The writer's event.
@@ -369,10 +351,6 @@ mod tests {
     impl EventHandle for Fake {
         fn raw_handle(&self) -> usize {
             self.0
-        }
-
-        fn wait_host(&self) -> Result<(), String> {
-            Ok(())
         }
     }
 

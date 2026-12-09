@@ -6,9 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use frame_engine::metrics::{
-    ByCause, ByCode, ByContainer, ByImage, ByModelCall, ByOutcome, Metrics,
-};
+use frame_engine::metrics::{ByCode, ByContainer, ByImage, ByModelCall, ByOutcome, Metrics};
 use frame_engine::models::metrics::ByModel;
 use serde_json::Value;
 
@@ -20,10 +18,8 @@ type Seen = BTreeMap<String, (String, Option<Vec<String>>)>;
 /// A registry with a sample in every labelled family, so its label names show.
 fn used() -> std::sync::Arc<Metrics> {
     let m = Metrics::new();
-    let by_cause = |c: &str| ByCause { cause: c.into() };
     let by_outcome = |o: &str| ByOutcome { outcome: o.into() };
     m.budget_waits.get_or_create(&by_outcome("admitted")).inc();
-    m.registrations.get_or_create(&by_cause("start")).inc();
     m.triton_errors
         .get_or_create(&ByModelCall {
             model: "det".into(),

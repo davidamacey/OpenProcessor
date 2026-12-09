@@ -301,7 +301,7 @@ class RustEngine:
             'OP_FRAME_ENGINE_METRICS_PORT': str(metrics),
             'OP_FRAME_ENGINE_MAX_IN_FLIGHT': str(settings.max_in_flight),
             'OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS': str(settings.request_deadline),
-            'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': str(min(15.0, settings.request_deadline)),
+            'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS': str(min(15.0, settings.request_deadline)),
             'OP_FRAME_ENGINE_MAX_MESSAGE_MIB': str(settings.max_message_mib),
             'OP_FRAME_ENGINE_DRAIN_SECONDS': str(settings.drain_seconds),
             'OP_FRAME_ENGINE_HEALTH_SECONDS': '0.1',

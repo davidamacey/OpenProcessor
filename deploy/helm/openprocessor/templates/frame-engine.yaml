@@ -62,8 +62,7 @@ spec:
             - {name: CUDA_DEVICE_ORDER, value: PCI_BUS_ID}
             # The model repository (a config.pbtxt and a verified weights pair per model), read-only.
             - {name: OP_FRAME_ENGINE_MODEL_DIR, value: /models}
-            # Every family runs in process, as in docker-compose.yml.
-            - {name: OP_FRAME_ENGINE_NATIVE_FAMILIES, value: "yolo,pe,clip,plate,faces,ocr"}
+            # Every model runs in the engine's process, as in docker-compose.yml.
             {{- if $e.preload }}
             - {name: OP_FRAME_ENGINE_PRELOAD, value: {{ $e.preload | quote }}}
             {{- end }}

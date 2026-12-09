@@ -144,7 +144,6 @@ services:
       # backs curation semantic search and the near-dup/uniqueness item scorers and is required, so it
       # is listed. pe_crop_encoder is the same weights at a 224 input, one vector per object box (its
       # own vector space; the frame engine's plan.crop_embed).
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_FRAME_ENGINE_MODEL_DIR=/models
       - OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,identity_text_detector,identity_text_reader}
       - OP_FRAME_ENGINE_POOL_MIB=${OP_FRAME_ENGINE_POOL_MIB:-4096}
@@ -444,7 +443,6 @@ services:
       # writable-checkout mount for hot-reload editing.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
@@ -944,7 +942,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1104,7 +1101,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1374,7 +1370,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -1789,7 +1784,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
@@ -2058,7 +2052,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - REMAP_SIGTERM=SIGQUIT
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -2246,7 +2239,6 @@ services:
       # with a writable-checkout mount.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2402,7 +2394,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2647,7 +2638,6 @@ services:
         required: false
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -2797,7 +2787,6 @@ services:
       - ./models:/models:ro
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
-      - OP_FRAME_ENGINE_NATIVE_FAMILIES=${OP_FRAME_ENGINE_NATIVE_FAMILIES:-yolo,pe,clip,plate,faces,ocr}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}

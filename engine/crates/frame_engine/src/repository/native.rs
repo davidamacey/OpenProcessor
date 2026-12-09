@@ -45,7 +45,7 @@ pub struct LoadRequest<'a> {
 /// Why a [`Families`] could not load.
 #[derive(Debug)]
 pub enum FamilyError {
-    /// No native family serves this model (it is still the model server's while families are gated).
+    /// No family serves this model's architecture.
     NotNative,
     /// The registry refused or failed the load.
     Registry(RegistryError),

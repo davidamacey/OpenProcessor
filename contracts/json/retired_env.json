@@ -66,8 +66,40 @@
       "was": "removed: retention is set per backup target on the Backup page"
     },
     {
+      "name": "OP_FRAME_ENGINE_INSTANCE",
+      "was": "removed: it named the engine's shared-memory region for the model server, which is gone"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_NATIVE_FAMILIES",
+      "was": "removed: every model family runs in the frame engine; OP_MODEL_PRELOAD lists the models it loads at start"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_REGION_MIB",
+      "was": "renamed to OP_FRAME_ENGINE_INPUT_MIB"
+    },
+    {
       "name": "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS",
       "was": "removed: the engine is native and has no interpreter lock to tune"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_TRANSPORT",
+      "was": "removed: the frame engine runs every model in its own process; the inputs never leave the card"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_TRITON_CHANNELS",
+      "was": "removed: the frame engine runs every model in its own process; there is no model server to reach"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_TRITON_DEVICE_ID",
+      "was": "removed: the frame engine runs every model in its own process; there is no model server to reach"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS",
+      "was": "renamed to OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS"
+    },
+    {
+      "name": "OP_FRAME_ENGINE_TRITON_URL",
+      "was": "removed: the frame engine runs every model in its own process; there is no model server to reach"
     },
     {
       "name": "OP_GPU_ARBITER_TRAINER_CONTAINER",

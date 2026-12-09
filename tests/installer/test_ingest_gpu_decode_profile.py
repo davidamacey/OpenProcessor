@@ -36,7 +36,7 @@ def _cli_gpu_mib(name: str) -> int:
 CONTEXT_MIB = _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB')
 #: Each engine size in the profile file and the .env key the installer writes it to.
 ENGINE_KEYS = {
-    'frame_engine_region_mib': 'OP_FRAME_ENGINE_REGION_MIB',
+    'frame_engine_input_mib': 'OP_FRAME_ENGINE_INPUT_MIB',
     'frame_engine_pool_mib': 'OP_FRAME_ENGINE_POOL_MIB',
     'frame_engine_budget_mib': 'OP_FRAME_ENGINE_BUDGET_MIB',
     'frame_engine_lanes': 'OP_FRAME_ENGINE_LANES',
@@ -141,7 +141,7 @@ def test_gpu_plan_warns_but_does_not_refuse_a_card_without_room(
         inst,
         GPU_PROFILE='standard',
         FRAME_ENGINE_GPU_ID='0',
-        OP_FRAME_ENGINE_REGION_MIB='1024',
+        OP_FRAME_ENGINE_INPUT_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
         OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
     )
@@ -160,13 +160,13 @@ def test_gpu_plan_sizes_the_engine_from_its_settings(shimmed: Shimmed, inst: Pat
         inst,
         GPU_PROFILE='full',
         FRAME_ENGINE_GPU_ID='0',
-        OP_FRAME_ENGINE_REGION_MIB='1024',
+        OP_FRAME_ENGINE_INPUT_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
         OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
     )
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert f'the frame engine holds about {ENGINE_MIB} MiB on the primary card' in done.stdout
-    set_env(inst, OP_FRAME_ENGINE_REGION_MIB='512', OP_FRAME_ENGINE_POOL_MIB='2048')
+    set_env(inst, OP_FRAME_ENGINE_INPUT_MIB='512', OP_FRAME_ENGINE_POOL_MIB='2048')
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert f'about {ENGINE_MIB - 1024 - 4096 + 512 + 2048} MiB on the primary card' in done.stdout
 
@@ -178,7 +178,7 @@ def test_gpu_plan_counts_the_decode_lanes_buffers(shimmed: Shimmed, inst: Path) 
         inst,
         GPU_PROFILE='full',
         FRAME_ENGINE_GPU_ID='0',
-        OP_FRAME_ENGINE_REGION_MIB='16',
+        OP_FRAME_ENGINE_INPUT_MIB='16',
         OP_FRAME_ENGINE_POOL_MIB='282',
         OP_FRAME_ENGINE_LANES='1',
     )

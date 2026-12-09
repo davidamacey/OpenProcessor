@@ -1,9 +1,9 @@
-//! `op-frame-engine self-check`: the GPU pipeline started as the server starts it, against the
-//! model server at `OP_FRAME_ENGINE_TRITON_URL`, then one photo through the frame plan (F:
+//! `op-frame-engine self-check`: the GPU pipeline started as the server starts it, the plans'
+//! models loaded from `OP_FRAME_ENGINE_MODEL_DIR`, then one photo through the frame plan (F:
 //! `detect`, `embed_frame`, crops `none`) and the ingest plan (C: plus `embed_crops` and crops
 //! `inline`), each printed as one line per stage with its seconds and a result line. A short hold
 //! on the card then says where the engine breaks: at the start (each step is logged with its
-//! time), at readiness (the model server or the region), or at a stage of a plan.
+//! time), at readiness (the context), at a model's load, or at a stage of a plan.
 //!
 //! The built-in photo is a 640 x 480 test pattern encoded here; it has no objects, so the crop
 //! calls run only with `--photo` (a photo of objects, for example one of the COCO set).
@@ -107,30 +107,42 @@ fn rows(answer: &[(String, Tensor)], name: &str) -> i64 {
     }
 }
 
-/// Waits for the model server and the registered region; `false` after `ready_wait` or when the
-/// context is lost.
-async fn wait_ready(pipeline: &GpuPipeline, settings: &Settings, ready_wait: Duration) -> bool {
-    let waiting = Instant::now();
-    loop {
-        pipeline.check().await;
-        if pipeline.ready() {
-            break;
-        }
-        if pipeline.lost() || waiting.elapsed() > ready_wait {
-            println!(
-                "self-check step=ready FAILED the model server at {} is not ready or the region \
-                 is not registered after {:.1} s",
-                settings.triton_url,
-                waiting.elapsed().as_secs_f64()
-            );
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
+/// One health check, then the plans' models loaded through the repository, each within
+/// `load_wait`; `false` when the context is lost or a model does not load.
+async fn load_models(pipeline: &GpuPipeline, models: &Models, load_wait: Duration) -> bool {
+    pipeline.check().await;
+    if !pipeline.ready() {
+        println!("self-check step=ready FAILED the CUDA context is lost");
+        return false;
     }
-    println!(
-        "self-check step=ready seconds={:.3}",
-        waiting.elapsed().as_secs_f64()
-    );
+    let Some(repository) = pipeline.repository() else {
+        println!("self-check step=load FAILED the pipeline serves no repository");
+        return false;
+    };
+    for model in [
+        &models.detector,
+        &models.frame_encoder,
+        &models.crop_encoder,
+    ] {
+        let t = Instant::now();
+        match tokio::time::timeout(load_wait, repository.load(model)).await {
+            Ok(Ok(())) => println!(
+                "self-check step=load model={model} seconds={:.3}",
+                t.elapsed().as_secs_f64()
+            ),
+            Ok(Err(e)) => {
+                println!("self-check step=load model={model} FAILED {e}");
+                return false;
+            }
+            Err(_) => {
+                println!(
+                    "self-check step=load model={model} FAILED not loaded within {:.1} s",
+                    load_wait.as_secs_f64()
+                );
+                return false;
+            }
+        }
+    }
     true
 }
 
@@ -227,7 +239,7 @@ pub async fn run(
     settings: &Settings,
     models: &Models,
     photo: Option<PathBuf>,
-    ready_wait: Duration,
+    load_wait: Duration,
 ) -> bool {
     let started = Instant::now();
     let metrics = Metrics::new();
@@ -242,7 +254,7 @@ pub async fn run(
         "self-check step=start seconds={:.3}",
         started.elapsed().as_secs_f64()
     );
-    if !wait_ready(&pipeline, settings, ready_wait).await {
+    if !load_models(&pipeline, models, load_wait).await {
         return false;
     }
     let Some(image) = load_photo(photo) else {

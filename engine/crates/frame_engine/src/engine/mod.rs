@@ -1,18 +1,16 @@
 //! The GPU pipeline (`frame_engine/engine.py` and `__main__.py`'s start): one card, its decode
-//! lanes, launch and finish pools, the region registered with the model server, and the photo
-//! flow over them, behind the front's [`Pipeline`] seam.
+//! lanes, launch and finish pools, the in-process models, the input region their inputs are
+//! written into, and the photo flow over them, behind the front's [`Pipeline`] seam.
 //!
 //! Start, in order, each step logged with its time: the card's name and PCI bus id, read without
 //! a context (refused when `OP_FRAME_ENGINE_EXPECT_BUS_ID` names another card), the context, the
-//! frame pool under `OP_FRAME_ENGINE_POOL_MIB`, the region, the model-server channels (opened
-//! lazily: the server may start later), the lanes, the kernels (embedded cubins loaded) and the pools. The region
-//! is registered by the first health check, after the purge of this card's prefix.
+//! in-process runtime (its ledger leases the frame pool first; the preload list loads), the frame
+//! pool under `OP_FRAME_ENGINE_POOL_MIB`, the input region, the lanes, the kernels (embedded
+//! cubins loaded) and the pools.
 //!
-//! Readiness (`transport.ready() and not engine.lost`): the model server answers ready, the region
-//! is registered, and the context is not lost; one atomic read. A lost context is a sticky CUDA
-//! code from any call (`gpu_frame`'s table): every photo is refused, readiness turns false and the
-//! health tick ends the process for its restart policy. At a clean stop the region is unregistered,
-//! then freed (`ModelServer::close`).
+//! Readiness: the first health check has run and the context is not lost; one atomic read. A
+//! lost context is a sticky CUDA code from any call (`gpu_frame`'s table): every photo is refused,
+//! readiness turns false and the health tick ends the process for its restart policy.
 
 mod gpu;
 mod gpu_native;
@@ -20,56 +18,33 @@ pub mod native;
 mod slots;
 
 use std::sync::Arc;
-use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpu_frame::OutputTensor;
-use gpu_frame::model_server::RegistrationCause;
-use gpu_frame::{Context, DeviceCap, FramePool, InputMode, ModelServer, ModelServerConfig, Region};
+use gpu_frame::{Context, FramePool, Region};
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
-pub use self::gpu::{Gpu, GpuConfig, NativeCalls};
+pub use self::gpu::{Gpu, GpuConfig};
 use self::native::Native;
 pub use self::slots::Frame;
 use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
 use crate::lane_budget;
-use crate::metrics::{ByCause, ByCode, Metrics};
+use crate::metrics::{ByCode, Metrics};
 use crate::photo::budget::{GpuBudget, HostDecodeBudget};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use crate::repository::ModelRepository;
-use crate::settings::{Settings, Transport, parse_bus_id};
-use crate::wire::contract::contract;
+use crate::settings::{Settings, parse_bus_id};
 use crate::wire::request::RequestError;
 use op_local_file::FileRef;
 use op_storage::local::prepare_landing;
 
 const MIB: u64 = 1 << 20;
-/// Region names start with this, then the card and the instance (`transport.REGION_PREFIX`).
-const REGION_PREFIX: &str = "op-fe-";
-
-/// `transport.region_prefix`: every region of this card's engine `instance` carries it.
-pub fn region_prefix(card: &str, instance: &str) -> String {
-    let safe: String = card
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect();
-    format!("{REGION_PREFIX}{safe}-{instance}-")
-}
-
-/// `transport.process_identity`: the host name (the container id under Docker) and the process id.
-pub fn process_identity() -> String {
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname")
-        .map_or_else(|_| "host".into(), |h| h.trim().to_owned());
-    format!("{host}-{}", std::process::id())
-}
-
 /// Launch threads per card before N0's measurement by thread role sets them (plan 17 section
 /// 2.1): the physical cores over 6, at least 2.
 pub fn launch_threads(physical_cores: usize) -> usize {
@@ -77,7 +52,7 @@ pub fn launch_threads(physical_cores: usize) -> usize {
 }
 
 /// Decode lanes to start: `OP_FRAME_ENGINE_LANES` when set, else the cores lowered to what fits in
-/// the card's free memory (the pool cap set aside; the region is already taken). The lane buffers
+/// the card's free memory (the pool cap set aside; the input region is already taken). The lane buffers
 /// sit outside the pool cap, so the count has to come from the card (plan 17 section 2.3).
 fn lane_count(s: &Settings, ctx: &Context) -> usize {
     if s.lanes_set {
@@ -156,65 +131,18 @@ pub fn read_roots(s: &Settings) -> Result<KeyedRoots, String> {
     .with_store_root(s.store_root.as_deref())
 }
 
-/// The in-process runtime, when `OP_FRAME_ENGINE_NATIVE_FAMILIES` names families.
-fn start_native(s: &Settings, metrics: &Metrics) -> Result<Option<Native<CudaDevice>>, String> {
-    if s.native.families.is_empty() {
-        return Ok(None);
-    }
-    step("in-process runtime", || gpu_native::open(s, metrics)).map(Some)
-}
-
-/// The frame pool's cap: a lease of the in-process runtime's ledger when there is one, else the
-/// engine's own cap.
-fn frame_cap(s: &Settings, native: Option<&Native<CudaDevice>>) -> Arc<DeviceCap> {
-    native.map_or_else(
-        || DeviceCap::new(usize::try_from(u64::from(s.pool_mib) * MIB).unwrap_or(usize::MAX)),
-        |n| Arc::clone(&n.frame_pool.cap),
-    )
-}
-
-/// The model-server connection that holds `region`, its transport and its name prefix as given.
-fn model_server(
-    s: &Settings,
-    (prefix, body): (&str, bool),
-    region: Region,
-) -> Result<ModelServer, gpu_frame::model_server::ConfigError> {
-    ModelServer::new(
-        ModelServerConfig {
-            url: s.triton_url.clone(),
-            channels: s.triton_channels as usize,
-            call_timeout: Duration::from_secs_f64(s.triton_timeout_seconds),
-            region_name: format!("{prefix}{}", process_identity()),
-            region_prefix: prefix.to_owned(),
-            device_id: i64::from(s.triton_device_id),
-            inputs: if body {
-                InputMode::Body
-            } else {
-                InputMode::SharedMemory
-            },
-        },
-        region,
-    )
-}
-
 /// The GPU pipeline.
 pub struct GpuPipeline {
     flow: PhotoFlow<Gpu, GpuBudget>,
     gpu: Arc<Gpu>,
     ready: AtomicBool,
     lost_counted: AtomicBool,
-    registrations: [AtomicU64; 3],
     /// nvJPEG's device peak last logged, in steps of [`NVJPEG_LOG_STEP`].
     nvjpeg_logged: AtomicU64,
-    /// The registration failure last logged, so a check that fails the same way every tick logs
-    /// it once.
-    registration_logged: StdMutex<Option<String>>,
-    /// The in-process runtime, when `OP_FRAME_ENGINE_NATIVE_FAMILIES` names families.
-    native: Option<Native<CudaDevice>>,
+    /// The in-process runtime: every model the engine serves.
+    native: Native<CudaDevice>,
 }
 
-/// `now` when it differs from the failure last seen (and remembers it); None when it repeats or
-/// the failure is gone, so a failure that comes back is logged again.
 /// The host decode budget: `OP_FRAME_ENGINE_HOST_DECODE_MIB`, or what the memory this engine can
 /// use gives ([`Settings::host_decode_bytes`]), with its floor in the log.
 fn host_decode_budget(s: &Settings, metrics: &Metrics) -> HostDecodeBudget {
@@ -231,25 +159,8 @@ fn host_decode_budget(s: &Settings, metrics: &Metrics) -> HostDecodeBudget {
     )
 }
 
-fn new_failure(seen: &StdMutex<Option<String>>, now: Option<String>) -> Option<String> {
-    let mut seen = seen
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if *seen == now {
-        return None;
-    }
-    seen.clone_from(&now);
-    now
-}
-
 /// The nvJPEG device peak is logged each time it passes another step of this many bytes.
 const NVJPEG_LOG_STEP: u64 = 256 * MIB;
-
-const CAUSES: [RegistrationCause; 3] = [
-    RegistrationCause::Start,
-    RegistrationCause::ServerLostRegion,
-    RegistrationCause::RegionUnknown,
-];
 
 fn step<T, E: std::fmt::Display>(
     what: &str,
@@ -265,12 +176,13 @@ fn step<T, E: std::fmt::Display>(
 }
 
 impl GpuPipeline {
-    /// Everything up to the first health check. Call inside the tokio runtime (the model-server
-    /// channels are tonic's); it blocks while the kernels load.
+    /// Everything up to the first health check. Call inside the tokio runtime; it blocks while the
+    /// kernels and the preloaded models load.
     ///
     /// # Errors
     ///
-    /// Any start step fails (device identity, CUDA context, pools, region, model-server channels, kernels, registration); the text names the step.
+    /// Any start step fails (device identity, CUDA context, in-process runtime, pools, input
+    /// region, kernels); the text names the step.
     pub fn start(
         s: &Settings,
         metrics: Arc<Metrics>,
@@ -282,23 +194,12 @@ impl GpuPipeline {
         })?;
         let ctx = step("context", || Context::new(0))?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
-        let native = start_native(s, &metrics)?;
-        let cap = frame_cap(s, native.as_ref());
-        let frames = step("frame pool", || FramePool::new(&ctx, cap))?;
-        let region_bytes = usize::try_from(u64::from(s.region_mib) * MIB).unwrap_or(usize::MAX);
-        let body = s.transport == Transport::Body;
-        // the body transport never lets the model server import the region: it is not exported
-        let region = step("region", || {
-            if body {
-                Region::local(&ctx, region_bytes)
-            } else {
-                Region::new(&ctx, region_bytes)
-            }
+        let native = step("in-process runtime", || gpu_native::open(s, &metrics))?;
+        let frames = step("frame pool", || {
+            FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap))
         })?;
-        let prefix = region_prefix(&bus, &s.instance);
-        let server = step("model-server channels", || {
-            model_server(s, (&prefix, body), region)
-        })?;
+        let input_bytes = usize::try_from(u64::from(s.input_mib) * MIB).unwrap_or(usize::MAX);
+        let region = step("input region", || Region::new(&ctx, input_bytes))?;
         let lanes = lane_count(s, &ctx);
         let cfg = GpuConfig {
             lanes,
@@ -307,28 +208,20 @@ impl GpuPipeline {
             jpeg_quality: s.jpeg_quality,
             crop_max_side: s.crop_max_side,
             stage_sync: s.stage_sync,
-            body,
         };
         let gpu = Arc::new(step("lanes, kernels and pools", || {
-            Gpu::start(
-                &ctx,
-                frames,
-                server,
-                &cfg,
-                native.as_ref().map(Native::calls),
-            )
+            Gpu::start(&ctx, frames, region, &cfg, Arc::clone(&native.process))
         })?);
         let (major, minor, patch) = gpu.nvjpeg_version();
         tracing::info!(
             "frame engine on {bus}: {} decode lanes (nvJPEG {major}.{minor}.{patch}), {} launch \
-             and {} finish threads, region {} MiB ({}), budget {} MiB, pool {} MiB, workers {}; \
+             and {} finish threads, input region {} MiB, budget {} MiB, pool {} MiB, workers {}; \
              nvJPEG lane buffers {} MiB, counted outside the pool (grow-only, \
              op_frame_engine_nvjpeg_peak_bytes)",
             gpu.lane_count(),
             cfg.launch_threads,
             cfg.finish_threads,
-            s.region_mib,
-            gpu.server.region_name(),
+            s.input_mib,
             s.budget_mib,
             s.pool_mib,
             s.workers,
@@ -352,7 +245,7 @@ impl GpuPipeline {
                 budget_bytes,
                 budget_wait: Duration::from_secs_f64(s.budget_wait_seconds),
                 slab_wait: Duration::from_secs_f64(s.slab_wait_seconds),
-                window: region_bytes / (s.workers as usize).max(1),
+                window: input_bytes / (s.workers as usize).max(1),
                 keyed: Arc::new(keyed),
             },
             colour: ColourStep::new(s.colour_tables as usize, metrics.colour_table_bytes.clone()),
@@ -365,9 +258,7 @@ impl GpuPipeline {
             gpu,
             ready: AtomicBool::new(false),
             lost_counted: AtomicBool::new(false),
-            registrations: Default::default(),
             nvjpeg_logged: AtomicU64::new(0),
-            registration_logged: StdMutex::new(None),
             native,
         })
     }
@@ -420,38 +311,18 @@ impl Pipeline for GpuPipeline {
     }
 
     fn repository(&self) -> Option<Arc<dyn ModelRepository>> {
-        self.native
-            .as_ref()
-            .map(|n| Arc::new(n.repository.clone()) as Arc<dyn ModelRepository>)
+        Some(Arc::new(self.native.repository.clone()) as Arc<dyn ModelRepository>)
     }
 
     async fn check(&self) {
-        let health = self.gpu.server.check().await;
-        let failure = self.gpu.server.registration_error();
-        if let Some(why) = new_failure(&self.registration_logged, failure) {
-            tracing::warn!("{why}");
-        }
         let lost = self.lost();
         if lost {
             self.count_lost("found by the health check");
         }
-        self.ready.store(health.ready() && !lost, Ordering::Release);
+        self.ready.store(!lost, Ordering::Release);
         let m = self.metrics();
-        for (k, cause) in CAUSES.into_iter().enumerate() {
-            let now = self.gpu.server.registrations(cause);
-            let seen = self.registrations[k].swap(now, Ordering::AcqRel);
-            if now > seen {
-                m.registrations
-                    .get_or_create(&ByCause {
-                        cause: cause.label().into(),
-                    })
-                    .inc_by(now - seen);
-            }
-        }
-        if let Some(native) = &self.native {
-            native.process.sample(&m.models, &native.names);
-        }
-        let usage = self.gpu.server.region().usage();
+        self.native.process.sample(&m.models, &self.native.names);
+        let usage = self.gpu.region().usage();
         let gauge = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
         m.slab_in_use.set(gauge(usage.in_use as u64));
         m.slab_peak.set(gauge(usage.peak as u64));
@@ -471,19 +342,8 @@ impl Pipeline for GpuPipeline {
     }
 
     fn tensor_model_ready(&self, model: &str) -> bool {
-        if contract().tensor_model(model).is_none() {
-            // not shipped: a repository model (promoted, bake-off) serves once it is loaded
-            return self
-                .native
-                .as_ref()
-                .is_some_and(|n| n.repository.is_ready(model));
-        }
-        self.native.as_ref().is_none_or(|n| {
-            n.names
-                .binary_search_by(|name| name.as_str().cmp(model))
-                .is_err()
-                || n.repository.is_ready(model)
-        })
+        // shipped or not (promoted, bake-off), a model serves once the repository has it loaded
+        self.native.repository.is_ready(model)
     }
 
     async fn infer_tensors(&self, call: TensorCall) -> Result<Vec<OutputTensor>, PipelineError> {
@@ -507,16 +367,10 @@ impl Pipeline for GpuPipeline {
     async fn close(self) {
         let Self { flow, gpu, .. } = self;
         drop(flow);
-        let Ok(gpu) = Arc::try_unwrap(gpu) else {
-            tracing::warn!("photos still hold the pipeline: the region is left to process exit");
-            return;
-        };
-        let server = gpu.into_server();
-        if let Ok(server) = Arc::try_unwrap(server) {
-            let freed = server.close().await;
-            tracing::info!("region unregistered and freed: {freed}");
-        } else {
-            tracing::warn!("a call still holds the region: it is left to process exit");
+        if Arc::try_unwrap(gpu).is_err() {
+            tracing::warn!(
+                "photos still hold the pipeline: its card memory is left to process exit"
+            );
         }
     }
 }
@@ -532,31 +386,6 @@ impl GpuPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_repeating_registration_failure_is_reported_once_and_again_after_it_cleared() {
-        let seen = StdMutex::new(None);
-        let why = || Some("registering region x failed: no".to_string());
-        assert_eq!(new_failure(&seen, None), None);
-        assert_eq!(new_failure(&seen, why()), why());
-        assert_eq!(new_failure(&seen, why()), None);
-        assert_eq!(new_failure(&seen, None), None);
-        assert_eq!(new_failure(&seen, why()), why());
-    }
-
-    #[test]
-    fn the_region_is_named_as_the_python_transport_names_it() {
-        assert_eq!(
-            region_prefix("0000:65:00.0", "fe0"),
-            "op-fe-0000-65-00-0-fe0-"
-        );
-        assert_eq!(
-            region_prefix("0000:B3:00.0", "fe-1"),
-            "op-fe-0000-b3-00-0-fe-1-"
-        );
-        let id = process_identity();
-        assert!(id.ends_with(&format!("-{}", std::process::id())));
-    }
 
     #[test]
     fn launch_threads_derive_from_the_cores_with_a_floor_of_two() {

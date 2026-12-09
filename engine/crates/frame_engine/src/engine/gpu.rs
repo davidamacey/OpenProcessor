@@ -1,5 +1,5 @@
 //! The card as the photo flow uses it (`photo::device::Device` over `gpu_frame`): decode lanes,
-//! the launch pool, the finish pool, the region and the model server.
+//! the launch pool, the finish pool, the input region and the in-process models.
 //!
 //! Who runs where (plan 17 section 2.1): a decode lane runs nvJPEG, the orientation, the round-1
 //! fills and resamples and one wait for its stream; a launch thread, with its own stream, runs the
@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use gpu_frame::{
     AllocError, ByteCount, CallError, CancelToken, Context, DecodeError, DeviceBuf, DeviceRange,
-    Encoder, Encoders, FramePool, InferCall, InputTensor, Lane, Lanes, ModelCalls, ModelServer,
-    OutputTensor, Refused, SliceError, Stream, WorkerPool,
+    Encoder, Encoders, FramePool, InferCall, InputTensor, Lane, Lanes, ModelCalls, OutputTensor,
+    Refused, Region, SliceError, Stream, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
@@ -35,7 +35,7 @@ use crate::branches::ocr::warp::TextWarpKernel;
 use crate::branches::signals::{self, Picture, Signals};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
-use crate::models::{Handoff, Held, InProcess, Routed};
+use crate::models::{Handoff, InProcess};
 use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
     CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
@@ -58,30 +58,6 @@ struct Shared {
     /// One cache per lane, locked only by that lane's thread (lanes own their state in `gpu_frame`).
     lane_weights: Vec<Mutex<WeightCache<DeviceBuf>>>,
     stage_sync: bool,
-    /// `OP_FRAME_ENGINE_TRANSPORT=body`: written inputs are copied to the host.
-    body: bool,
-    /// Whether a launch job hands its inputs to the in-process models by event (the model server
-    /// reads them in another process, so with it the job waits for its stream).
-    handoff: bool,
-}
-
-/// The written inputs handed back by a job whose stream was waited for; with the body transport
-/// each is copied to the host on that same stream (the thread that owns it, plan 17 section
-/// 2.1), so the network runtime never touches the card.
-fn with_body(
-    shared: &Shared,
-    stream: &Stream,
-    inputs: impl IntoIterator<Item = Input>,
-) -> Result<Vec<Input>, GpuFault> {
-    inputs
-        .into_iter()
-        .map(|mut input| {
-            if shared.body {
-                input.body = Some(bytes::Bytes::from(stream.read_to_host(&input.slice)?));
-            }
-            Ok(input)
-        })
-        .collect()
 }
 
 struct LaunchThread {
@@ -137,70 +113,18 @@ pub struct GpuConfig {
     pub crop_max_side: u32,
     /// Whether each GPU stage synchronises its stream before returning, so stage timings are exact.
     pub stage_sync: bool,
-    /// Whether the inputs travel in the request body (`OP_FRAME_ENGINE_TRANSPORT=body`).
-    pub body: bool,
 }
 
-/// Where a model call goes: to the model server, or (while the families are gated) by model name
-/// to the in-process runtime or the server ([`Routed`]). The branches call [`ModelCalls`] and
-/// cannot tell.
-pub(super) enum Calls {
-    /// Every model on the model server.
-    Server(Held<ModelServer>),
-    /// The models of the enabled families in process, the rest on the model server.
-    Routed(Routed<Held<InProcess<CudaDevice>>, Held<ModelServer>>),
-}
-
-impl ModelCalls for Calls {
-    async fn infer<'a>(&'a self, call: InferCall<'a>) -> Result<Vec<OutputTensor>, CallError> {
-        match self {
-            Self::Server(server) => server.infer(call).await,
-            Self::Routed(routed) => routed.infer(call).await,
-        }
-    }
-}
-
-impl Calls {
-    /// One model call whose input a launch job may have handed off by event. The in-process models
-    /// wait for the event on their own streams; the model server reads the slot in another process,
-    /// so for it the host waits for the writer first, on the blocking pool.
-    async fn infer_after<'a>(
-        &'a self,
-        call: InferCall<'a>,
-        ready: Option<Arc<Handoff>>,
-    ) -> Result<Vec<OutputTensor>, CallError> {
-        if let Self::Routed(routed) = self
-            && routed.is_native(call.model)
-        {
-            return routed.native().0.infer_after(call, ready).await;
-        }
-        if let Some(ready) = ready {
-            tokio::task::spawn_blocking(move || ready.wait_host())
-                .await
-                .map_err(|e| CallError::Unavailable(format!("the writer's wait: {e}")))?
-                .map_err(|e| CallError::Unavailable(format!("the writer's wait: {e}")))?;
-        }
-        self.infer(call).await
-    }
-}
-
-/// The in-process runtime a [`Gpu`] routes to: the filling and the models it serves.
-pub struct NativeCalls {
-    /// The in-process filling.
-    pub process: Arc<InProcess<CudaDevice>>,
-    /// The models that go to it.
-    pub names: Vec<String>,
-}
-
-/// The card's decode lanes, kernels, launch and finish pools and the model-server connection; the device side of the photo flow.
+/// The card's decode lanes, kernels, launch and finish pools, input region and in-process models;
+/// the device side of the photo flow.
 pub struct Gpu {
     ctx: Arc<Context>,
     shared: Arc<Shared>,
     lanes: Lanes,
     launch: WorkerPool<LaunchThread>,
     finish: WorkerPool<FinishThread>,
-    pub(super) server: Arc<ModelServer>,
-    calls: Calls,
+    region: Region,
+    calls: Arc<InProcess<CudaDevice>>,
     pub(super) wake: Notify,
     nvjpeg_device: Arc<ByteCount>,
 }
@@ -210,7 +134,8 @@ fn pool_failed<E: std::fmt::Display>(what: &str, e: E) -> GpuFault {
 }
 
 impl Gpu {
-    /// The lanes, the pools and the kernels of the context's card; `server` holds the region.
+    /// The lanes, the pools and the kernels of the context's card; the model inputs are slices
+    /// of `region`, and `calls` runs the models.
     ///
     /// # Errors
     ///
@@ -218,9 +143,9 @@ impl Gpu {
     pub fn start(
         ctx: &Arc<Context>,
         frames: FramePool,
-        server: ModelServer,
+        region: Region,
         cfg: &GpuConfig,
-        native: Option<NativeCalls>,
+        calls: Arc<InProcess<CudaDevice>>,
     ) -> Result<Self, GpuFault> {
         let host = Arc::new(ByteCount::default());
         let nvjpeg_device = Arc::new(ByteCount::default());
@@ -241,8 +166,6 @@ impl Gpu {
                 .map(|_| Mutex::new(WeightCache::new(WEIGHT_CACHE_BYTES)))
                 .collect(),
             stage_sync: cfg.stage_sync,
-            body: cfg.body,
-            handoff: native.is_some(),
         });
         let launch = launch_pool(ctx, cfg.launch_threads, lanes.encoders())?;
         let finish = {
@@ -260,20 +183,13 @@ impl Gpu {
             })
             .map_err(|e| pool_failed("finish pool", e))?
         };
-        let server = Arc::new(server);
-        let calls = match native {
-            Some(NativeCalls { process, names }) => {
-                Calls::Routed(Routed::new(Held(process), Held(Arc::clone(&server)), names))
-            }
-            None => Calls::Server(Held(Arc::clone(&server))),
-        };
         Ok(Self {
             ctx: Arc::clone(ctx),
             shared,
             lanes,
             launch,
             finish,
-            server,
+            region,
             calls,
             wake: Notify::new(),
             nvjpeg_device,
@@ -295,27 +211,14 @@ impl Gpu {
         self.lanes.count()
     }
 
+    /// The input region the model inputs are slices of.
+    pub fn region(&self) -> &Region {
+        &self.region
+    }
+
     /// The nvJPEG library version as `(major, minor, patch)`.
     pub fn nvjpeg_version(&self) -> (i32, i32, i32) {
         self.lanes.library_version()
-    }
-
-    /// Stop the pools (each finishes the job it holds; every wait in one is bounded), then hand
-    /// back the model server, which holds the region.
-    pub fn into_server(self) -> Arc<ModelServer> {
-        let Self {
-            server,
-            lanes,
-            launch,
-            finish,
-            shared,
-            ..
-        } = self;
-        drop(launch);
-        drop(finish);
-        drop(lanes);
-        drop(shared);
-        server
     }
 }
 
@@ -521,7 +424,7 @@ fn decode_on_lane(
     })?;
     Ok(Decoded::Frame {
         frame: Arc::new(frame),
-        inputs: with_body(shared, &stream, writes.into_iter().map(|w| w.input))?,
+        inputs: writes.into_iter().map(|w| w.input).collect(),
         stages: clock.stages,
     })
 }
@@ -583,15 +486,10 @@ fn launch_on_thread(
         }
         None => None,
     };
-    // Nothing on the host reads this job's work (no sums, no picture, no body, no stage timing),
-    // so when the models run in process the job records an event and returns: the model's stream
-    // waits for it on the device, and the frame, which this stream read, is not freed before it.
-    let handed = if shared.handoff
-        && blur.is_empty()
-        && quality.is_none()
-        && !shared.body
-        && !shared.stage_sync
-    {
+    // Nothing on the host reads this job's work (no sums, no picture, no stage timing), so the
+    // job records an event and returns: the model's stream waits for it on the device, and the
+    // frame, which this stream read, is not freed before it.
+    let handed = if blur.is_empty() && quality.is_none() && !shared.stage_sync {
         let event = Arc::new(t.stream.record()?);
         frame.fence(Arc::clone(&event));
         wait.disarm();
@@ -617,14 +515,8 @@ fn launch_on_thread(
         input
     };
     Ok(Launched {
-        inputs: with_body(shared, &t.stream, writes.into_iter().map(|w| w.input))?
-            .into_iter()
-            .map(&hand)
-            .collect(),
-        warped: with_body(shared, &t.stream, warps.into_iter().map(|w| w.input))?
-            .into_iter()
-            .map(&hand)
-            .collect(),
+        inputs: writes.into_iter().map(|w| hand(w.input)).collect(),
+        warped: warps.into_iter().map(|w| hand(w.input)).collect(),
         blur: sums,
         signals: quality,
         stages: clock.stages,
@@ -763,10 +655,10 @@ fn tensor_fault(fault: GpuFault) -> PipelineError {
 }
 
 impl Gpu {
-    /// One call of a tensor model (a text tower): each input is written into a slice of the
-    /// region by a finish thread (the network runtime never touches the card), then the model
-    /// server is called as for a photo's model input, so the same call serves whatever fills
-    /// [`ModelCalls`] (the in-process runtime reads the slice in place).
+    /// One call of a tensor model (a text tower): each input is written into a slice of the input
+    /// region by a finish thread (the network runtime never touches the card), then the model is
+    /// called as for a photo's model input; the request's bytes go with it for a model that reads
+    /// its input on the host.
     ///
     /// # Errors
     ///
@@ -779,7 +671,7 @@ impl Gpu {
             outputs,
             deadline,
         } = call;
-        let region = self.server.region();
+        let region = &self.region;
         let mut slices = Vec::with_capacity(inputs.len());
         for input in &inputs {
             let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -848,12 +740,12 @@ impl Device for Gpu {
     }
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Input, SliceError> {
-        let slice = self.server.region().slice(bytes, wait).await?;
+        let slice = self.region.slice(bytes, wait).await?;
         Ok(Input::new(slice))
     }
 
     fn slice_now(&self, bytes: usize) -> Result<Input, Refused> {
-        let slice = self.server.region().slice_now(bytes)?;
+        let slice = self.region.slice_now(bytes)?;
         Ok(Input::new(slice))
     }
 
@@ -944,7 +836,7 @@ impl Device for Gpu {
                 datatype: InputSpec::DATATYPE,
                 shape: &input.shape,
                 slice: &slice.slice,
-                body: slice.body.as_ref(),
+                body: None,
             }];
             self.calls
                 .infer_after(
@@ -976,9 +868,9 @@ impl Gpu {
         crate::video::card::CardParts {
             ctx: Arc::clone(&self.ctx),
             frames: self.shared.frames.clone(),
-            region: self.server.region().clone(),
+            region: self.region.clone(),
             encoders: self.lanes.encoders(),
-            body: self.shared.body,
+            body: false,
         }
     }
 }

@@ -1,7 +1,6 @@
 //! The health tick (`_health` in `frame_engine/__main__.py`): every `OP_FRAME_ENGINE_HEALTH_SECONDS`,
-//! and at once after a failed model call, the pipeline is probed (model server, region
-//! re-registration), so readiness follows the model server coming and going without traffic. A
-//! lost CUDA context ends the tick, and with it the process: a lost context does not recover, the
+//! and at once after a failed model call, the pipeline is probed (the context, the card's gauges),
+//! so readiness follows the engine's state without traffic. A lost CUDA context ends the tick, and with it the process: a lost context does not recover, the
 //! restart policy starts a fresh one.
 //!
 //! [`probe`] is the other side, for `op-frame-engine health` (the container's health check): it

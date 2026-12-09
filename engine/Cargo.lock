@@ -1528,8 +1528,6 @@ version = "0.7.0"
 dependencies = [
  "bytes",
  "clap",
- "futures-util",
- "gpu_frame",
  "nvml-wrapper",
  "op_engine_client",
  "op_local_file",
@@ -1766,12 +1764,7 @@ dependencies = [
  "crossbeam-channel",
  "cudakit",
  "libloading 0.9.1",
- "prost",
- "protox",
  "tokio",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
 ]
 
 [[package]]

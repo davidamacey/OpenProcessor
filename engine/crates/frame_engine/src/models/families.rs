@@ -2,12 +2,10 @@
 //! [`Families`] of the native runtime.
 //!
 //! A model's family comes from the `architecture` its `model.json` names, never from its name (a
-//! promoted model has any name). `OP_FRAME_ENGINE_NATIVE_FAMILIES` chooses which families run in
-//! process while they are gated; a model of another family answers
-//! [`FamilyError::NotNative`] and stays with the model server. The sessions the families run on
-//! come from a [`Sessions`]: the card's device sessions in the engine, anything else in a test.
+//! promoted model has any name). Every family runs in process; a model whose architecture no
+//! family serves answers [`FamilyError::NotNative`]. The sessions the families run on come from a
+//! [`Sessions`]: the card's device sessions in the engine, anything else in a test.
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,35 +46,6 @@ pub enum Family {
 }
 
 impl Family {
-    /// Every family, in the order the setting lists them.
-    pub const ALL: [Self; 6] = [
-        Self::Yolo,
-        Self::Pe,
-        Self::Clip,
-        Self::Plate,
-        Self::Faces,
-        Self::Ocr,
-    ];
-
-    /// The name the setting uses.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Yolo => "yolo",
-            Self::Pe => "pe",
-            Self::Clip => "clip",
-            Self::Plate => "plate",
-            Self::Faces => "faces",
-            Self::Ocr => "ocr",
-        }
-    }
-
-    /// The family named `name`, if there is one.
-    #[must_use]
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|f| f.name() == name)
-    }
-
     /// The family of a `model.json` architecture, if a family serves it.
     #[must_use]
     pub fn of_architecture(architecture: &str) -> Option<Self> {
@@ -193,31 +162,22 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
 pub struct NativeFamilies<D: DeviceBackend> {
     sessions: Arc<dyn Sessions<D>>,
     governor: Arc<EvictingGovernor>,
-    enabled: BTreeSet<Family>,
     ocr_shapes: Vec<Shape>,
 }
 
 impl<D: DeviceBackend> NativeFamilies<D> {
-    /// The families `enabled` over `sessions`; the OCR networks are lowered at `ocr_shapes` (the
+    /// Every family over `sessions`; the OCR networks are lowered at `ocr_shapes` (the
     /// detector's shapes are `Shape::Det`, the recogniser's `Shape::Rec`).
     pub fn new(
         sessions: Arc<dyn Sessions<D>>,
         governor: Arc<EvictingGovernor>,
-        enabled: impl IntoIterator<Item = Family>,
         ocr_shapes: Vec<Shape>,
     ) -> Self {
         Self {
             sessions,
             governor,
-            enabled: enabled.into_iter().collect(),
             ocr_shapes,
         }
-    }
-
-    /// Whether `family` runs in process.
-    #[must_use]
-    pub fn serves(&self, family: Family) -> bool {
-        self.enabled.contains(&family)
     }
 }
 
@@ -451,9 +411,7 @@ where
             .ok()
             .and_then(|v| v.get("architecture")?.as_str().map(str::to_owned))
             .ok_or_else(|| refused(name, "model.json names no architecture"))?;
-        let family = Family::of_architecture(&architecture)
-            .filter(|f| self.enabled.contains(f))
-            .ok_or(FamilyError::NotNative)?;
+        let family = Family::of_architecture(&architecture).ok_or(FamilyError::NotNative)?;
         let job = Job {
             name,
             text,

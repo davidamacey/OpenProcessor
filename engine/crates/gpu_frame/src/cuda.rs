@@ -1,7 +1,7 @@
 //! The CUDA driver through cudarc's raw layers: the context, streams, the
 //! stream-ordered memory pool, pinned host memory, copies, modules and kernel launches.
 //!
-//! Every CUDA call of the crate except the region's allocation and export (`region.rs`) and
+//! Every CUDA call of the crate except the region's allocation (`region.rs`) and
 //! nvJPEG (`nvjpeg/ffi.rs`) is made here, and each unsafe block carries its SAFETY note. The
 //! libraries are loaded at run time (the `dynamic-loading` feature of cudakit's cudarc); a missing
 //! library is an error value, never a panic, so the crate builds and tests on a machine without a
@@ -547,7 +547,7 @@ impl Event {
     }
 
     /// Block until the event completes (the host-side wait of a consumer that cannot wait on the
-    /// device, such as the model server in another process).
+    /// device).
     ///
     /// # Errors
     ///

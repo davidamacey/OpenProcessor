@@ -1488,7 +1488,7 @@ __op_define() {
         fi
         local fe_region fe_pool fe_budget fe_lanes fe_workers
         read -r fe_region fe_pool fe_budget fe_lanes fe_workers <<< "$(_frame_engine_sizes_for_profile "$profile")"
-        echo "OP_FRAME_ENGINE_REGION_MIB=${fe_region}"
+        echo "OP_FRAME_ENGINE_INPUT_MIB=${fe_region}"
         echo "OP_FRAME_ENGINE_POOL_MIB=${fe_pool}"
         echo "OP_FRAME_ENGINE_BUDGET_MIB=${fe_budget}"
         echo "OP_FRAME_ENGINE_LANES=${fe_lanes}"
@@ -4010,7 +4010,7 @@ EOF
             printf '  MEM  MobileCLIP2-S2: %s GB on GPU %s\n' "$(mobileclip_need_gb)" "$primary"
         fi
         printf '  MEM  Frame engine: region %s MiB, pool %s MiB, %s decode lane(s) on GPU %s\n' \
-            "$(plan_get "$plan" OP_FRAME_ENGINE_REGION_MIB)" "$(plan_get "$plan" OP_FRAME_ENGINE_POOL_MIB)" \
+            "$(plan_get "$plan" OP_FRAME_ENGINE_INPUT_MIB)" "$(plan_get "$plan" OP_FRAME_ENGINE_POOL_MIB)" \
             "$(plan_get "$plan" OP_FRAME_ENGINE_LANES)" "$primary"
         vlm_id="$(plan_get "$plan" VLM_CATALOG_ID)"
         vlm_gpu="$(plan_get "$plan" VLM_GPU_ID)"
@@ -4491,7 +4491,7 @@ EOF
         local key val
         for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
-            OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
+            OP_FRAME_ENGINE_INPUT_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
             val="$(plan_get "$plan" "$key")"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)

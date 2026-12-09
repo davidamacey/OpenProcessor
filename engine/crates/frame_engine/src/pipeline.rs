@@ -220,8 +220,8 @@ pub struct Photo {
 
 /// What the front calls to answer a photo and to learn whether it can take work.
 pub trait Pipeline: Send + Sync + 'static {
-    /// Whether the pipeline can take work: the model server answers, the region is registered and
-    /// the context is not lost. One atomic read; never waits (the API asks before every photo).
+    /// Whether the pipeline can take work: the health check has run and the context is not
+    /// lost. One atomic read; never waits (the API asks before every photo).
     fn ready(&self) -> bool;
 
     /// Whether the CUDA context is lost: the health tick then stops the process with a failure
@@ -238,7 +238,7 @@ pub trait Pipeline: Send + Sync + 'static {
         None
     }
 
-    /// One health probe (model server, region re-registration), run every
+    /// One health probe (the context, the card's gauges), run every
     /// `OP_FRAME_ENGINE_HEALTH_SECONDS` and at once after a failed call; it refreshes what
     /// [`Pipeline::ready`] reads.
     fn check(&self) -> impl Future<Output = ()> + Send;
@@ -294,7 +294,7 @@ pub trait Pipeline: Send + Sync + 'static {
     ) -> impl Future<Output = Result<PhotoAnswer, PipelineError>> + Send;
 
     /// After the drain, at a clean stop: give back what outlives the process's photos (the GPU
-    /// pipeline unregisters its region from the model server, then frees it).
+    /// pipeline stops its pools and frees its card memory).
     fn close(self) -> impl Future<Output = ()> + Send
     where
         Self: Sized,

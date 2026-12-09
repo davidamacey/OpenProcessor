@@ -8,12 +8,17 @@
 //!   (section 2.1; [`crate::cores`]), not 16, lowered at the start to the lanes whose nvJPEG
 //!   buffers fit on the card ([`crate::lane_budget`]); a value that is set is used as it is.
 //! * `OP_FRAME_ENGINE_SWITCH_INTERVAL_MS` means nothing here: a start with it set is refused
-//!   (section 1.1).
+//!   (section 1.1), as with every retired setting (`contracts/json/retired_env.json`).
+//! * The engine runs every model in process (v0.8.0): the model-server settings
+//!   (`OP_FRAME_ENGINE_TRANSPORT`, the address, card id and channels, `OP_FRAME_ENGINE_INSTANCE`)
+//!   are gone; the region's size is `OP_FRAME_ENGINE_INPUT_MIB` and a model call's bound
+//!   `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`, same ranges and defaults as the names they replace.
 
 use std::fmt;
 use std::path::PathBuf;
 
 use op_config::formats;
+use op_config::retired::{Retired, RetiredEnv, RetiredError};
 use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
 
 use crate::cores;
@@ -50,7 +55,6 @@ pub(crate) fn refuse<T>(text: String) -> Result<T, SettingsError> {
     Err(SettingsError(text))
 }
 
-/// `OP_FRAME_ENGINE_TRANSPORT`: `cuda` (the default) or `body`.
 /// The local directory of `OP_STORAGE_URL`, by the rule the front and the workers use.
 fn read_store_root(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
     let Some(url) = env.raw(STORAGE_URL_KEY) else {
@@ -60,47 +64,18 @@ fn read_store_root(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
         .map_err(|e| SettingsError(format!("{STORAGE_URL_KEY}={}: {e}", repr_str(&url))))
 }
 
-fn read_transport(env: &Env<'_>) -> Result<Transport, SettingsError> {
-    match env.raw("OP_FRAME_ENGINE_TRANSPORT").as_deref() {
-        None | Some("cuda") => Ok(Transport::Cuda),
-        Some("body") => Ok(Transport::Body),
-        Some(other) => refuse(format!(
-            "OP_FRAME_ENGINE_TRANSPORT={}: one of cuda, body",
-            repr_str(other)
-        )),
-    }
-}
-
-/// How the model inputs reach the model server (`OP_FRAME_ENGINE_TRANSPORT`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Transport {
-    /// `cuda`: slices of a registered CUDA shared-memory region on the card.
-    Cuda,
-    /// `body`: copied to the host and sent in the request body (plan 17 section 1.1, the Python
-    /// `BodyTransport`), for a model server that cannot import the region.
-    Body,
-}
-
 /// Every setting of one engine process, read from `OP_FRAME_ENGINE_*`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// `host:port` of the model server's gRPC endpoint, `OP_FRAME_ENGINE_TRITON_URL`.
-    pub triton_url: String,
-    /// How inputs reach the model server, `OP_FRAME_ENGINE_TRANSPORT`.
-    pub transport: Transport,
-    /// Size of the one CUDA shared-memory region, MiB.
-    pub region_mib: u32,
-    /// Names this process's region with the card: one engine slot per card by default.
-    pub instance: String,
-    /// The card's index as the model server numbers it, used when registering the region, `OP_FRAME_ENGINE_TRITON_DEVICE_ID`.
-    pub triton_device_id: u32,
-    /// gRPC channels to the model server, `OP_FRAME_ENGINE_TRITON_CHANNELS`.
-    pub triton_channels: u32,
-    /// Deadline of one model-server call, also capped by what is left of the request.
-    pub triton_timeout_seconds: f64,
+    /// Size of the input region whose slices carry every model input, MiB,
+    /// `OP_FRAME_ENGINE_INPUT_MIB`.
+    pub input_mib: u32,
+    /// Deadline of one model call, also capped by what is left of the request,
+    /// `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`.
+    pub call_timeout_seconds: f64,
     /// Every request is answered by then (`DEADLINE_EXCEEDED` if the photo is still running).
     pub request_deadline_seconds: f64,
-    /// Photos in work at once past admission, each holding a frame and region slices, `OP_FRAME_ENGINE_WORKERS`.
+    /// Photos in work at once past admission, each holding a frame and input slices, `OP_FRAME_ENGINE_WORKERS`.
     pub workers: u32,
     /// Decode lanes, `OP_FRAME_ENGINE_LANES`; defaults to the physical cores available to the process.
     pub lanes: u32,
@@ -117,7 +92,7 @@ pub struct Settings {
     pub budget_mib: u32,
     /// How long a photo waits for the frame budget before an overload, seconds, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
     pub budget_wait_seconds: f64,
-    /// How long a photo waits for room in the region before an overload, seconds, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
+    /// How long a photo waits for room in the input region before an overload, seconds, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
     pub slab_wait_seconds: f64,
     /// Cached profile-to-sRGB colour tables on the card, `OP_FRAME_ENGINE_COLOUR_TABLES`.
     pub colour_tables: u32,
@@ -149,7 +124,7 @@ pub struct Settings {
     pub host_decode_mib: Option<u32>,
     /// Seconds in-flight photos get to finish on shutdown, `OP_FRAME_ENGINE_DRAIN_SECONDS`.
     pub drain_seconds: f64,
-    /// Seconds between the engine's readiness checks of the model server, `OP_FRAME_ENGINE_HEALTH_SECONDS`.
+    /// Seconds between the engine's readiness checks, `OP_FRAME_ENGINE_HEALTH_SECONDS`.
     pub health_seconds: f64,
     /// `OP_FRAME_ENGINE_EXPECT_BUS_ID`: the PCI bus id of the card this engine must run on; the
     /// start is refused on any other (unset: no check).
@@ -178,13 +153,8 @@ impl Default for Settings {
 impl Settings {
     fn with_lanes(lanes: usize) -> Self {
         Self {
-            triton_url: "triton-server:8001".into(),
-            transport: Transport::Cuda,
-            region_mib: 1024,
-            instance: "fe0".into(),
-            triton_device_id: 0,
-            triton_channels: 4,
-            triton_timeout_seconds: 15.0,
+            input_mib: 1024,
+            call_timeout_seconds: 15.0,
             request_deadline_seconds: 60.0,
             workers: 16,
             lanes: u32::try_from(lanes).unwrap_or(256).clamp(1, 256),
@@ -239,31 +209,15 @@ impl Settings {
         default_lanes: usize,
     ) -> Result<Self, SettingsError> {
         let env = Env(lookup);
+        refuse_retired(&env)?;
         let d = Self::with_lanes(default_lanes);
-        let (instance, expect_bus_id) = Self::read_identity(&env, d.instance.clone())?;
-        let (triton_timeout_seconds, request_deadline_seconds) = Self::read_deadlines(&env, &d)?;
+        let expect_bus_id = Self::read_identity(&env)?;
+        let (call_timeout_seconds, request_deadline_seconds) = Self::read_deadlines(&env, &d)?;
         let lanes_set = env.raw("OP_FRAME_ENGINE_LANES").is_some();
         let s = Self {
             lanes_set,
-            triton_url: env
-                .raw("OP_FRAME_ENGINE_TRITON_URL")
-                .unwrap_or(d.triton_url),
-            transport: read_transport(&env)?,
-            region_mib: env.int("OP_FRAME_ENGINE_REGION_MIB", d.region_mib, 16, 16_384)?,
-            instance,
-            triton_device_id: env.int(
-                "OP_FRAME_ENGINE_TRITON_DEVICE_ID",
-                d.triton_device_id,
-                0,
-                63,
-            )?,
-            triton_channels: env.int(
-                "OP_FRAME_ENGINE_TRITON_CHANNELS",
-                d.triton_channels,
-                1,
-                64,
-            )?,
-            triton_timeout_seconds,
+            input_mib: env.int("OP_FRAME_ENGINE_INPUT_MIB", d.input_mib, 16, 16_384)?,
+            call_timeout_seconds,
             request_deadline_seconds,
             workers: env.int("OP_FRAME_ENGINE_WORKERS", d.workers, 1, 256)?,
             lanes: env.int("OP_FRAME_ENGINE_LANES", d.lanes, 1, 256)?,
@@ -332,13 +286,13 @@ impl Settings {
         Ok(s)
     }
 
-    /// The model-call timeout and the request deadline, `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`
+    /// The model-call timeout and the request deadline, `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`
     /// and `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`.
     fn read_deadlines(env: &Env<'_>, d: &Self) -> Result<(f64, f64), SettingsError> {
         Ok((
             env.float(
-                "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS",
-                d.triton_timeout_seconds,
+                "OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS",
+                d.call_timeout_seconds,
                 1.0,
                 600.0,
             )?,
@@ -351,29 +305,8 @@ impl Settings {
         ))
     }
 
-    /// The settings that name something rather than size it, and the ones this engine refuses
-    /// because a feature is not built: the instance name and the expected bus id.
-    fn read_identity(
-        env: &Env<'_>,
-        default_instance: String,
-    ) -> Result<(String, Option<String>), SettingsError> {
-        if env.raw("OP_FRAME_ENGINE_SWITCH_INTERVAL_MS").is_some() {
-            return refuse(
-                "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS is set: it tunes Python's interpreter lock \
-                 and means nothing to the native engine; unset it"
-                    .into(),
-            );
-        }
-        let instance = env
-            .raw("OP_FRAME_ENGINE_INSTANCE")
-            .unwrap_or(default_instance);
-        let stripped: String = instance.replace('-', "");
-        if stripped.is_empty() || !stripped.chars().all(char::is_alphanumeric) {
-            return refuse(format!(
-                "OP_FRAME_ENGINE_INSTANCE={}: letters, digits and dashes only",
-                repr_str(&instance)
-            ));
-        }
+    /// The setting that names the card rather than size anything: the expected bus id.
+    fn read_identity(env: &Env<'_>) -> Result<Option<String>, SettingsError> {
         let expect_bus_id = env.raw("OP_FRAME_ENGINE_EXPECT_BUS_ID");
         if let Some(text) = &expect_bus_id
             && parse_bus_id(text).is_none()
@@ -383,7 +316,7 @@ impl Settings {
                 repr_str(text)
             ));
         }
-        Ok((instance, expect_bus_id))
+        Ok(expect_bus_id)
     }
 
     /// The smallest host decode budget that never refuses a photo that decodes without it: the
@@ -431,16 +364,34 @@ impl Settings {
                 s.budget_mib, s.pool_mib
             ));
         }
-        if s.triton_timeout_seconds > s.request_deadline_seconds {
+        if s.call_timeout_seconds > s.request_deadline_seconds {
             return refuse(format!(
-                "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS {} exceeds \
+                "OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS {} exceeds \
                  OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS {}",
-                format_g(s.triton_timeout_seconds),
+                format_g(s.call_timeout_seconds),
                 format_g(s.request_deadline_seconds)
             ));
         }
         Ok(())
     }
+}
+
+/// Refuse a start with any variable of `contracts/json/retired_env.json` set, in the words of every
+/// other process's refusal (`op_config::retired`). As every engine setting, an empty variable is an
+/// unset one: compose passes `${NAME:-}`, and the upgrade (`migrate_retired_env`) removes the names
+/// from `.env` or renames them.
+fn refuse_retired(env: &Env<'_>) -> Result<(), SettingsError> {
+    let list = RetiredEnv::embedded().map_err(|e| SettingsError(e.to_string()))?;
+    let found: Vec<Retired> = list
+        .entries()
+        .iter()
+        .filter(|r| env.raw(&r.name).is_some())
+        .cloned()
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    refuse(RetiredError::Set(found).to_string())
 }
 
 /// `OP_FRAME_ENGINE_HOST_DECODE_MIB`: `None` when unset (derived at start), else a value in range.
@@ -612,22 +563,14 @@ mod tests {
             ..Settings::with_lanes(12)
         };
         assert_eq!(s, want);
-        assert_eq!(
-            (
-                s.triton_url.as_str(),
-                s.region_mib,
-                s.instance.as_str(),
-                s.workers
-            ),
-            ("triton-server:8001", 1024, "fe0", 16)
-        );
+        assert_eq!((s.input_mib, s.workers), (1024, 16));
         assert_eq!(
             (s.pool_mib, s.budget_mib, s.max_in_flight, s.encode_threads),
             (4096, 2048, 128, 8)
         );
         assert_eq!((s.budget_wait_seconds, s.slab_wait_seconds), (4.0, 4.0));
         assert_eq!(
-            (s.triton_timeout_seconds, s.request_deadline_seconds),
+            (s.call_timeout_seconds, s.request_deadline_seconds),
             (15.0, 60.0)
         );
         assert_eq!(
@@ -635,10 +578,7 @@ mod tests {
             (8001, 8002, 256)
         );
         assert_eq!((s.drain_seconds, s.health_seconds), (30.0, 2.0));
-        assert_eq!(
-            (s.jpeg_quality, s.colour_tables, s.triton_channels),
-            (90, 2, 4)
-        );
+        assert_eq!((s.jpeg_quality, s.colour_tables), (90, 2));
         assert_eq!(
             (s.min_megapixels, s.max_megapixels, s.stage_sync),
             (0.0, 100.0, false)
@@ -666,7 +606,6 @@ mod tests {
             ("OP_FRAME_ENGINE_LANES", "+3"),
             ("OP_FRAME_ENGINE_MAX_IN_FLIGHT", "1_000"),
             ("OP_FRAME_ENGINE_STAGE_SYNC", "YES"),
-            ("OP_FRAME_ENGINE_TRITON_URL", "triton-gpu2:8001"),
             ("OP_FRAME_ENGINE_COLOUR_TABLES", "5"),
             ("OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS", "1e1"),
             ("OP_FRAME_ENGINE_HEALTH_SECONDS", ""),
@@ -674,31 +613,25 @@ mod tests {
         .expect("values");
         assert_eq!((s.workers, s.lanes, s.max_in_flight), (8, 3, 1000));
         assert!(s.stage_sync);
-        assert_eq!(
-            (s.triton_url.as_str(), s.colour_tables),
-            ("triton-gpu2:8001", 5)
-        );
+        assert_eq!(s.colour_tables, 5);
         assert_eq!(s.budget_wait_seconds, 10.0);
         assert_eq!(s.health_seconds, 2.0, "an empty variable is an unset one");
     }
 
     #[test]
     fn a_bad_value_refuses_the_start_and_names_the_variable() {
-        let cases: [(&str, &str); 22] = [
-            ("TRANSPORT", "system"),
+        let cases: [(&str, &str); 19] = [
             ("WORKERS", "0"),
             ("WORKERS", "many"),
             ("WORKERS", "1__0"),
             ("WORKERS", "_1"),
             ("WORKERS", "1.5"),
             ("LANES", "257"),
-            ("REGION_MIB", "8"),
-            ("REGION_MIB", "16385"),
+            ("INPUT_MIB", "8"),
+            ("INPUT_MIB", "16385"),
             ("STAGE_SYNC", "maybe"),
-            ("INSTANCE", "fe 0"),
-            ("INSTANCE", "-"),
             ("BUDGET_MIB", "8192"),
-            ("TRITON_TIMEOUT_SECONDS", "90"),
+            ("CALL_TIMEOUT_SECONDS", "90"),
             ("REQUEST_DEADLINE_SECONDS", "0.5"),
             ("REQUEST_DEADLINE_SECONDS", "nan"),
             ("COLOUR_TABLES", "0"),
@@ -766,11 +699,9 @@ mod tests {
     #[test]
     fn every_range_of_the_python_settings_is_the_range_here() {
         // name, low, high: `frame_engine/settings.py` `from_env`
-        let ranges: [(&str, i64, i64); 21] = [
-            ("REGION_MIB", 16, 16_384),
-            ("TRITON_DEVICE_ID", 0, 63),
-            ("TRITON_CHANNELS", 1, 64),
-            ("TRITON_TIMEOUT_SECONDS", 1, 60),
+        let ranges: [(&str, i64, i64); 19] = [
+            ("INPUT_MIB", 16, 16_384),
+            ("CALL_TIMEOUT_SECONDS", 1, 60),
             ("REQUEST_DEADLINE_SECONDS", 1, 600),
             ("WORKERS", 1, 256),
             ("LANES", 1, 256),
@@ -790,7 +721,7 @@ mod tests {
             ("MAX_MEGAPIXELS", 0, 10_000),
         ];
         let companions = [
-            ("OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS", "1"),
+            ("OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS", "1"),
             ("OP_FRAME_ENGINE_BUDGET_MIB", "64"),
         ];
         for (name, lo, hi) in ranges {
@@ -813,7 +744,7 @@ mod tests {
             }
         }
         // the ranges whose ceiling is another setting's value are checked above at their own
-        // ceiling (TRITON_TIMEOUT_SECONDS 60 = the request deadline, BUDGET_MIB 4096 = the pool)
+        // ceiling (CALL_TIMEOUT_SECONDS 60 = the request deadline, BUDGET_MIB 4096 = the pool)
         assert!(read(&[("OP_FRAME_ENGINE_MIN_MEGAPIXELS", "10000")]).is_ok());
         assert!(read(&[("OP_FRAME_ENGINE_MIN_MEGAPIXELS", "10001")]).is_err());
         assert!(read(&[("OP_FRAME_ENGINE_HEALTH_SECONDS", "0.1")]).is_ok());
@@ -835,8 +766,8 @@ mod tests {
             "OP_FRAME_ENGINE_BUDGET_MIB 8192 exceeds OP_FRAME_ENGINE_POOL_MIB 4096"
         );
         assert_eq!(
-            refusal(&[("OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS", "90")]),
-            "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS 90 exceeds \
+            refusal(&[("OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS", "90")]),
+            "OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS 90 exceeds \
              OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS 60"
         );
         assert_eq!(
@@ -880,16 +811,26 @@ mod tests {
     }
 
     #[test]
-    fn the_transport_is_cuda_by_default_and_body_when_asked() {
-        assert_eq!(read(&[]).map(|s| s.transport), Ok(Transport::Cuda));
+    fn a_retired_setting_refuses_the_start_naming_what_replaced_it() {
         assert_eq!(
-            read(&[("OP_FRAME_ENGINE_TRANSPORT", "body")]).map(|s| s.transport),
-            Ok(Transport::Body)
+            refusal(&[("OP_FRAME_ENGINE_TRANSPORT", "cuda")]),
+            "retired env var(s) set: OP_FRAME_ENGINE_TRANSPORT was removed: the frame engine runs \
+             every model in its own process; the inputs never leave the card"
         );
-        assert_eq!(
-            refusal(&[("OP_FRAME_ENGINE_TRANSPORT", "shm")]),
-            "OP_FRAME_ENGINE_TRANSPORT='shm': one of cuda, body"
+        let text = refusal(&[
+            ("OP_FRAME_ENGINE_REGION_MIB", "512"),
+            ("OP_FRAME_ENGINE_NATIVE_FAMILIES", "pe"),
+        ]);
+        assert!(
+            text.contains("OP_FRAME_ENGINE_REGION_MIB was renamed to OP_FRAME_ENGINE_INPUT_MIB"),
+            "{text}"
         );
+        assert!(
+            text.contains("OP_FRAME_ENGINE_NATIVE_FAMILIES was removed"),
+            "{text}"
+        );
+        // as every engine setting, an empty variable is an unset one (compose passes `${NAME:-}`)
+        assert!(read(&[("OP_FRAME_ENGINE_TRITON_URL", " ")]).is_ok());
     }
 
     #[test]
@@ -946,31 +887,25 @@ mod tests {
     #[test]
     fn the_in_process_model_settings_are_read_with_the_rest_and_refuse_the_start() {
         let s = read(&[
-            ("OP_FRAME_ENGINE_NATIVE_FAMILIES", "pe, yolo"),
+            ("OP_FRAME_ENGINE_PRELOAD", "pe_crop_encoder"),
             ("OP_FRAME_ENGINE_MODEL_DIR", "/models"),
         ])
         .expect("reads");
-        assert_eq!(
-            s.native.families,
-            [
-                crate::models::families::Family::Yolo,
-                crate::models::families::Family::Pe
-            ]
-        );
+        assert_eq!(s.native.preload, ["pe_crop_encoder"]);
         assert_eq!(
             read(&[]).expect("defaults").native,
             NativeSettings::default()
         );
         assert!(
-            refusal(&[("OP_FRAME_ENGINE_NATIVE_FAMILIES", "pe")])
+            refusal(&[("OP_FRAME_ENGINE_PRELOAD", "pe_crop_encoder")])
                 .contains("OP_FRAME_ENGINE_MODEL_DIR")
         );
         assert!(
             refusal(&[
-                ("OP_FRAME_ENGINE_NATIVE_FAMILIES", "triton"),
+                ("OP_FRAME_ENGINE_YOLO_PRECISION", "int8"),
                 ("OP_FRAME_ENGINE_MODEL_DIR", "/models"),
             ])
-            .contains("not a family")
+            .contains("OP_FRAME_ENGINE_YOLO_PRECISION")
         );
     }
 }

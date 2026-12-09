@@ -1,0 +1,4 @@
+# Lane v8-rust-teardown: the engine's Triton protocol is gone. Every model runs in the engine's process; the model-server client, the CUDA shared-memory region it registered, the Routed calls, the family list and the N0 comparison bed are deleted, and their settings are retired.
+tests/compose/test_engine_callers_env.py::test_a_caller_carries_the_engine_address_and_the_native_families	python: tests/compose/test_engine_callers_env.py::test_a_caller_carries_the_engine_address
+tests/compose/test_engine_callers_env.py::test_one_setting_names_the_families_for_the_engine_and_every_caller	gone: every model family runs in the engine; no process names families (OP_FRAME_ENGINE_NATIVE_FAMILIES is retired)
+tests/compose/test_engine_callers_env.py::test_no_service_carries_a_retired_triton_setting	python: tests/compose/test_engine_callers_env.py::test_no_service_carries_a_retired_setting

@@ -53,8 +53,6 @@ pub struct NativeConfig {
     pub reserve_bytes: u64,
     /// The model repository: `<name>/config.pbtxt` and `<name>/<version>/model.json`.
     pub model_dir: PathBuf,
-    /// The families that run in this process.
-    pub families: Vec<Family>,
     /// How long one model call may take.
     pub call_timeout: Duration,
     /// The OCR shape buckets the detector and recogniser are lowered at.
@@ -111,19 +109,9 @@ pub struct Native<D: DeviceBackend> {
     pub repository: NativeRepository<D>,
     /// The frame pool's cap and its lease on the ledger.
     pub frame_pool: FramePool,
-    /// The models of the enabled families, which [`crate::models::Routed`] sends here.
+    /// The models of the repository at the start whose architecture a family serves: the models
+    /// the health tick samples the gauges of (besides every model loaded since).
     pub names: Vec<String>,
-}
-
-impl Native<gpu_runtime::CudaDevice> {
-    /// What the pipeline's [`crate::engine::Gpu`] routes to: the filling and the models it serves.
-    #[must_use]
-    pub fn calls(&self) -> super::NativeCalls {
-        super::NativeCalls {
-            process: Arc::clone(&self.process),
-            names: self.names.clone(),
-        }
-    }
 }
 
 impl<D> Native<D>
@@ -153,13 +141,8 @@ where
             }
         })?;
         let (registry, weights) = registry_over(&dev, &governor)?;
-        let names = native_models(&cfg.model_dir, &cfg.families)?;
-        let families = NativeFamilies::new(
-            sessions,
-            Arc::clone(&governor),
-            cfg.families.iter().copied(),
-            cfg.ocr_shapes.clone(),
-        );
+        let names = native_models(&cfg.model_dir)?;
+        let families = NativeFamilies::new(sessions, Arc::clone(&governor), cfg.ocr_shapes.clone());
         let repository = NativeRepository::new(
             cfg.model_dir.clone(),
             registry.clone(),
@@ -276,12 +259,12 @@ where
     Ok((registry, weights))
 }
 
-/// The models of the repository whose latest version is of an enabled family, by name.
+/// The models of the repository whose latest version is of an architecture a family serves, by name.
 ///
 /// # Errors
 ///
 /// [`StartError::Repository`] when `dir` cannot be read.
-pub fn native_models(dir: &Path, families: &[Family]) -> Result<Vec<String>, StartError> {
+pub fn native_models(dir: &Path) -> Result<Vec<String>, StartError> {
     let refused = |why: String| StartError::Repository {
         path: dir.to_owned(),
         why,
@@ -312,7 +295,7 @@ pub fn native_models(dir: &Path, families: &[Family]) -> Result<Vec<String>, Sta
         if architecture
             .as_deref()
             .and_then(Family::of_architecture)
-            .is_some_and(|f| families.contains(&f))
+            .is_some()
         {
             names.push(name);
         }
@@ -346,8 +329,9 @@ mod tests {
 
     const MIB: u64 = 1 << 20;
 
-    /// A repository of `pe_crop_encoder` (the tiny PE fixture), a detector and a folder that is no
-    /// model; `second_version` adds a newer version of the PE model that is another family.
+    /// A repository of `pe_crop_encoder` (the tiny PE fixture), a detector, a model of an
+    /// architecture no family serves and a folder that is no model; `second_version` adds a newer
+    /// version of the PE model that no family serves.
     fn repository(second_version: bool) -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("a folder");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -371,7 +355,7 @@ mod tests {
             .expect("the PE fixture");
         model("pe_crop_encoder", "1", &tiny);
         if second_version {
-            model("pe_crop_encoder", "2", r#"{"architecture": "yolo11"}"#);
+            model("pe_crop_encoder", "2", r#"{"architecture": "vgg"}"#);
         }
         let det = dir.path().join("yolov11_small_trt_end2end");
         fs::create_dir_all(&det).expect("a model");
@@ -385,16 +369,24 @@ mod tests {
             "1",
             r#"{"architecture": "yolo11"}"#,
         );
+        let other = dir.path().join("vgg_classifier");
+        fs::create_dir_all(&other).expect("a model");
+        fs::write(
+            other.join("config.pbtxt"),
+            config("yolov11_small_trt_end2end")
+                .replace("yolov11_small_trt_end2end", "vgg_classifier"),
+        )
+        .expect("a config");
+        model("vgg_classifier", "1", r#"{"architecture": "vgg"}"#);
         fs::create_dir_all(dir.path().join("not_a_model/1")).expect("a folder");
         dir
     }
 
-    fn config(dir: &Path, pool_mib: u64, families: &[Family]) -> NativeConfig {
+    fn config(dir: &Path, pool_mib: u64) -> NativeConfig {
         NativeConfig {
             pool_bytes: pool_mib * MIB,
             reserve_bytes: 0,
             model_dir: dir.to_owned(),
-            families: families.to_vec(),
             call_timeout: Duration::from_secs(10),
             ocr_shapes: default_ocr_shapes(),
             preload: Vec::new(),
@@ -416,14 +408,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_start_leases_the_frame_pool_and_serves_the_models_of_the_enabled_families() {
+    async fn the_start_leases_the_frame_pool_and_serves_the_models_of_every_family() {
         let dir = repository(false);
-        let native = start(&config(dir.path(), 16, &[Family::Pe]), 64).expect("starts");
+        let native = start(&config(dir.path(), 16), 64).expect("starts");
         assert_eq!(native.frame_pool.cap.limit(), (16 * MIB) as usize);
         assert_eq!(
             native.names,
-            ["pe_crop_encoder"],
-            "the detector stays with the server"
+            ["pe_crop_encoder", "yolov11_small_trt_end2end"],
+            "no family serves the classifier"
         );
         // the repository the front serves loads through the families and the registry
         use crate::repository::ModelRepository;
@@ -433,7 +425,7 @@ mod tests {
             .await
             .expect("loads");
         assert!(native.repository.is_ready("pe_crop_encoder"));
-        let refused = native.repository.load("yolov11_small_trt_end2end").await;
+        let refused = native.repository.load("vgg_classifier").await;
         assert!(
             matches!(
                 refused,
@@ -446,7 +438,7 @@ mod tests {
     fn preloading(dir: &Path, models: &[&str]) -> NativeConfig {
         NativeConfig {
             preload: models.iter().map(|m| (*m).to_owned()).collect(),
-            ..config(dir, 16, &[Family::Pe])
+            ..config(dir, 16)
         }
     }
 
@@ -456,7 +448,7 @@ mod tests {
         let dir = repository(false);
         let native = start(&preloading(dir.path(), &["pe_crop_encoder"]), 64).expect("starts");
         assert!(native.repository.is_ready("pe_crop_encoder"));
-        let unlisted = start(&config(dir.path(), 16, &[Family::Pe]), 64).expect("starts");
+        let unlisted = start(&config(dir.path(), 16), 64).expect("starts");
         assert!(
             !unlisted.repository.is_ready("pe_crop_encoder"),
             "nothing loads unasked"
@@ -464,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn a_preloaded_model_that_is_unknown_or_no_enabled_familys_refuses_the_start_with_the_reason() {
+    fn a_preloaded_model_that_is_unknown_or_of_no_family_refuses_the_start_with_the_reason() {
         let dir = repository(false);
         let unknown = start(&preloading(dir.path(), &["missing"]), 64)
             .err()
@@ -477,7 +469,7 @@ mod tests {
             matches!(p.reason, crate::repository::RepositoryError::NotFound(_)),
             "{unknown}"
         );
-        let other = start(&preloading(dir.path(), &["yolov11_small_trt_end2end"]), 64)
+        let other = start(&preloading(dir.path(), &["vgg_classifier"]), 64)
             .err()
             .expect("refused");
         assert!(
@@ -485,10 +477,7 @@ mod tests {
                 if matches!(p.reason, crate::repository::RepositoryError::NotNative(_))),
             "{other}"
         );
-        assert!(
-            other.to_string().contains("yolov11_small_trt_end2end"),
-            "{other}"
-        );
+        assert!(other.to_string().contains("vgg_classifier"), "{other}");
     }
 
     #[test]
@@ -514,9 +503,7 @@ mod tests {
     #[test]
     fn a_pool_that_does_not_fit_the_ledger_refuses_the_start_with_the_arithmetic() {
         let dir = repository(false);
-        let error = start(&config(dir.path(), 80, &[Family::Pe]), 64)
-            .err()
-            .expect("refused");
+        let error = start(&config(dir.path(), 80), 64).err().expect("refused");
         let StartError::FramePool { bytes, source } = &error else {
             panic!("a pool refusal: {error}");
         };
@@ -533,26 +520,24 @@ mod tests {
     fn a_repository_that_is_not_a_directory_refuses_the_start() {
         let dir = repository(false);
         let missing = dir.path().join("nowhere");
-        let error = start(&config(&missing, 16, &[Family::Pe]), 64)
-            .err()
-            .expect("refused");
+        let error = start(&config(&missing, 16), 64).err().expect("refused");
         assert!(matches!(error, StartError::Repository { .. }), "{error}");
     }
 
     #[test]
     fn a_model_is_of_the_family_its_latest_version_says() {
         let dir = repository(false);
-        let all = native_models(dir.path(), &Family::ALL).expect("reads");
-        assert_eq!(all, ["pe_crop_encoder", "yolov11_small_trt_end2end"]);
+        let all = native_models(dir.path()).expect("reads");
         assert_eq!(
-            native_models(dir.path(), &[Family::Yolo]).expect("reads"),
-            ["yolov11_small_trt_end2end"]
+            all,
+            ["pe_crop_encoder", "yolov11_small_trt_end2end"],
+            "no family serves the classifier"
         );
         let newer = repository(true);
         assert_eq!(
-            native_models(newer.path(), &[Family::Pe]).expect("reads"),
-            Vec::<String>::new(),
-            "version 2 is a detector"
+            native_models(newer.path()).expect("reads"),
+            ["yolov11_small_trt_end2end"],
+            "version 2 of the encoder's folder is of no family"
         );
     }
 }

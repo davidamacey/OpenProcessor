@@ -8,7 +8,7 @@
 //! | `Admission::admit` | [`budget::Admission::admit`] |
 //! | `Region::slice` | [`region::Region::slice`], [`region::Region::slice_blocking`] |
 //! | `Kernels::load`, `Module::launch` | [`kernels::Kernels::load`], [`kernels::Module::launch`] |
-//! | `ModelCalls::infer` | [`model_calls::ModelCalls::infer`], filled by [`model_server::ModelServer`] |
+//! | `ModelCalls::infer` | [`model_calls::ModelCalls::infer`], filled by the engine's in-process runtime |
 //!
 //! Under them: [`cuda`] (context, streams, copies, errors with their fault class), [`pool`]
 //! (OS-thread pools with panic isolation and cancellation at the hand-off) and [`slab`] (first fit,
@@ -23,7 +23,6 @@ pub mod cuda;
 pub mod frame_pool;
 pub mod kernels;
 pub mod model_calls;
-pub mod model_server;
 pub mod nvjpeg;
 pub mod pool;
 pub mod region;
@@ -36,7 +35,6 @@ pub use cuda::{Context, CudaError, DeviceRange, Event, Fault, PinnedBuf, Stream,
 pub use frame_pool::{AllocError, DeviceBuf, FramePool};
 pub use kernels::{ArchImages, Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module};
 pub use model_calls::{CallError, InferCall, InputTensor, ModelCalls, OutputTensor};
-pub use model_server::{InputMode, ModelServer, ModelServerConfig};
 pub use nvjpeg::{
     Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
 };
