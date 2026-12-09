@@ -1,4 +1,4 @@
-//! Running one batch on a model: the scratch slot, the panic fence and the out-of-memory rule.
+//! Running one batch on a model: the panic fence and the out-of-memory rule.
 //!
 //! The rule (plan 6.3, owner-approved): a unit that runs out of device memory **shrinks the
 //! model's batch-class cap once** (to half the unit, at least one job) and is **retried once** in
@@ -7,12 +7,10 @@
 //! batches larger than the cap are cut to it before they run, so the shrink holds for the life of
 //! the process, as a size that did not fit once is not retried on a guess.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Duration;
-
 use gpu_sched::{Batch, BatchItem};
+use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::arena::{ArenaError, ScratchArena};
 use crate::caps::ClassCap;
 use crate::device::DeviceBackend;
 use crate::governor::ModelId;
@@ -22,17 +20,15 @@ use crate::model::{Fault, Job, JobError, Model};
 enum Attempt<O> {
     Done(Vec<O>),
     Fault(Fault),
-    ScratchBusy,
     Panicked,
 }
 
-/// A model with the arena and cap it runs against: the executor of its runner thread.
+/// A model with the cap it runs against: the executor of its runner thread.
 pub(crate) struct UnitRunner<D: DeviceBackend, M: Model<D>> {
     pub(crate) model: M,
-    pub(crate) arena: ScratchArena<D>,
     pub(crate) cap: ClassCap,
-    pub(crate) slot_wait: Duration,
     pub(crate) id: ModelId,
+    pub(crate) _device: PhantomData<fn() -> D>,
 }
 
 impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
@@ -63,12 +59,7 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
     }
 
     fn attempt(&mut self, unit: &Batch<M::Job, M::Key>) -> Attempt<<M::Job as Job>::Output> {
-        let mut slot = match self.arena.acquire(self.slot_wait) {
-            Ok(slot) => slot,
-            Err(ArenaError::Busy { .. }) => return Attempt::ScratchBusy,
-            Err(e) => return Attempt::Fault(Fault::Failed(e.to_string())),
-        };
-        let ran = catch_unwind(AssertUnwindSafe(|| self.model.run(&mut slot, unit)));
+        let ran = catch_unwind(AssertUnwindSafe(|| self.model.run(unit)));
         match ran {
             Ok(Ok(outputs)) => Attempt::Done(outputs),
             Ok(Err(fault)) => Attempt::Fault(fault),
@@ -81,11 +72,7 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
 
     /// Run one warm-up batch of `batch_size` jobs.
     pub(crate) fn warm_up(&mut self, batch_size: u32) -> Result<(), Fault> {
-        let mut slot = self
-            .arena
-            .acquire(self.slot_wait)
-            .map_err(|e| Fault::Failed(e.to_string()))?;
-        self.model.warm_up(&mut slot, batch_size)
+        self.model.warm_up(batch_size)
     }
 }
 
@@ -95,7 +82,6 @@ impl<O> Attempt<O> {
             Self::Done(outputs) => Ok(outputs),
             Self::Fault(Fault::OutOfMemory) => Err(JobError::OutOfMemory),
             Self::Fault(Fault::Failed(message)) => Err(JobError::Failed(message)),
-            Self::ScratchBusy => Err(JobError::ScratchBusy),
             Self::Panicked => Err(JobError::Panicked),
         }
     }

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, ScratchArena,
-    VramBudget, WeightStore,
+    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget,
+    WeightStore,
 };
 use gpu_sched::SystemClock;
 use tonic::{Code, Request};
@@ -37,9 +37,10 @@ dynamic_batching { preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100
 instance_group [ { count: 1 kind: KIND_GPU } ]
 "#;
 
-/// Serves every model named `stub*` with the stub family (1000 bytes of scratch per job).
+/// Serves every model named `stub*` with the stub family (a workspace of 4000 bytes).
 struct StubFamilies {
     metrics: crate::models::ModelMetrics,
+    governor: Arc<EvictingGovernor>,
 }
 
 impl Families<FakeDevice> for StubFamilies {
@@ -57,12 +58,16 @@ impl Families<FakeDevice> for StubFamilies {
                 datatype: "FP32".into(),
                 trailing: vec![2],
             }],
-            scratch_per_job: 1000,
+            workspace_bytes: 4000,
         };
         registry
             .load(
                 &ModelId::new(request.name),
-                Metered::new(StubBuilder::new(spec), request.name, self.metrics.clone()),
+                Metered::new(
+                    StubBuilder::new(spec, Arc::clone(&self.governor)),
+                    request.name,
+                    self.metrics.clone(),
+                ),
                 request.batcher,
             )
             .map_err(FamilyError::Registry)
@@ -106,16 +111,12 @@ fn card(budget: u64, models: &[&str]) -> Card {
         Arc::new(NoSink),
         Duration::from_secs(1),
     ));
-    let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&gov), 1).expect("arena");
     let registry = ModelRegistry::new(
         dev,
         Arc::clone(&gov),
         weights,
-        arena,
         Arc::new(SystemClock),
         RuntimeSettings {
-            slot_wait: Duration::from_secs(5),
-            resize_wait: Duration::from_millis(500),
             setup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
         },
@@ -125,6 +126,7 @@ fn card(budget: u64, models: &[&str]) -> Card {
         registry.clone(),
         Arc::new(StubFamilies {
             metrics: metrics.models.clone(),
+            governor: Arc::clone(&gov),
         }),
         metrics.models.clone(),
         Duration::from_secs(30),
@@ -249,13 +251,13 @@ async fn an_unload_waits_for_the_calls_that_hold_the_model() {
         row(&c.repo.index(false).await.unwrap(), "stub_a").1,
         "UNAVAILABLE"
     );
-    // the shared scratch arena keeps its size for the next model; the model's own lease is gone
-    assert_eq!(c.governor.snapshot().leased_weights_bytes, 0);
+    // the model's leases are gone with it
+    assert_eq!(c.governor.snapshot().leased_bytes(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_load_beyond_the_budget_is_refused_with_the_arithmetic_and_the_index_says_why() {
-    // 4 jobs of 1000 bytes of scratch do not fit 3000 bytes
+    // a workspace of 4000 bytes does not fit 3000 bytes
     let c = card(3000, &["stub_a"]);
     let refused = c.repo.load("stub_a").await.expect_err("over budget");
     let RepositoryError::OverBudget(ref why) = refused else {

@@ -59,7 +59,6 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     let cfg = NativeConfig {
         pool_bytes: u64::from(s.pool_mib) * MIB,
         reserve_bytes: u64::from(s.native.vram_reserve_mib) * MIB,
-        scratch_slots: s.native.scratch_slots as usize,
         model_dir,
         families: s.native.families.clone(),
         call_timeout: Duration::from_secs_f64(s.triton_timeout_seconds),

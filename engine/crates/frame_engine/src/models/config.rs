@@ -1,8 +1,7 @@
 //! The settings of the in-process models (plan sections 6.3 and 6.5), read with the engine's other
 //! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: which model families run in this
 //! process while the families are gated, where their files are, the precision of the YOLO
-//! detectors, how much card memory stays out of the ledger and how many scratch slots the arena
-//! serves.
+//! detectors and how much card memory stays out of the ledger.
 //!
 //! A value that is set but malformed or out of range refuses the start, as every other setting.
 
@@ -17,7 +16,6 @@ const NATIVE_FAMILIES: &str = "OP_FRAME_ENGINE_NATIVE_FAMILIES";
 const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
-const SCRATCH_SLOTS: &str = "OP_FRAME_ENGINE_SCRATCH_SLOTS";
 
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
@@ -39,9 +37,6 @@ pub struct NativeSettings {
     /// `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`: card memory left out of the ledger, for the CUDA
     /// context, the libraries' workspaces and what the other processes of the card grow into.
     pub vram_reserve_mib: u32,
-    /// `OP_FRAME_ENGINE_SCRATCH_SLOTS`: concurrent forward passes the scratch arena serves; one
-    /// serialises every model on the card.
-    pub scratch_slots: u32,
 }
 
 impl Default for NativeSettings {
@@ -51,7 +46,6 @@ impl Default for NativeSettings {
             yolo_fp16: false,
             model_dir: None,
             vram_reserve_mib: 1024,
-            scratch_slots: 2,
         }
     }
 }
@@ -79,7 +73,6 @@ impl NativeSettings {
             yolo_fp16: read_precision(env)?,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
-            scratch_slots: env.int(SCRATCH_SLOTS, d.scratch_slots, 1, 16)?,
         })
     }
 }
@@ -170,13 +163,8 @@ mod tests {
         let s = read(&[]).expect("defaults");
         assert_eq!(s, NativeSettings::default());
         assert_eq!(
-            (
-                s.families.len(),
-                s.yolo_fp16,
-                s.vram_reserve_mib,
-                s.scratch_slots
-            ),
-            (0, false, 1024, 2)
+            (s.families.len(), s.yolo_fp16, s.vram_reserve_mib),
+            (0, false, 1024)
         );
     }
 
@@ -231,15 +219,13 @@ mod tests {
     }
 
     #[test]
-    fn the_reserve_and_the_slots_are_ranged() {
-        let s = read(&[(VRAM_RESERVE_MIB, "0"), (SCRATCH_SLOTS, "16")]).expect("edges");
-        assert_eq!((s.vram_reserve_mib, s.scratch_slots), (0, 16));
+    fn the_reserve_is_ranged() {
+        let s = read(&[(VRAM_RESERVE_MIB, "0")]).expect("edges");
+        assert_eq!(s.vram_reserve_mib, 0);
         for (name, value) in [
             (VRAM_RESERVE_MIB, "-1"),
             (VRAM_RESERVE_MIB, "65537"),
             (VRAM_RESERVE_MIB, "lots"),
-            (SCRATCH_SLOTS, "0"),
-            (SCRATCH_SLOTS, "17"),
         ] {
             let why = read(&[(name, value)]).expect_err(value);
             assert!(why.contains(name), "{name}={value}: {why}");

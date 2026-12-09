@@ -2,10 +2,9 @@
 //!
 //! A family crate owns its session ([`vit_rs::exec::DeviceSession`], [`yolors::exec::DeviceSession`],
 //! ...): it holds its weights through the card's weight store and its activations in an arena of
-//! its own, captured in CUDA graphs at fixed addresses, so the registry's shared scratch slots
-//! cannot be its activations (a graph would need one capture per slot and batch size). The builder
-//! therefore leases the session's arena from the governor for the model's life and reports no
-//! scratch; the registry's slot is a floor-sized formality.
+//! its own, captured in CUDA graphs at fixed addresses (a graph bakes the addresses of its
+//! buffers, so activations cannot be a slot shared between models). The builder leases the
+//! session's arena from the governor for the model's life.
 //!
 //! [`Forward`] is the seam: a batch of jobs (device ranges the frame kernels wrote, already waited
 //! for) in, every output of the model for each job out. [`WiredModel`] does what is the same for
@@ -19,7 +18,7 @@ use gpu_frame::OutputTensor;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
     DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
-    ModelId, PlanError, ScratchSlot,
+    ModelId,
 };
 use gpu_sched::Batch;
 
@@ -144,10 +143,6 @@ impl<D: DeviceBackend, P: SessionPlan> WiredBuilder<D, P> {
 impl<D: DeviceBackend, P: SessionPlan> ModelBuilder<D> for WiredBuilder<D, P> {
     type Model = WiredModel<D>;
 
-    fn scratch_bytes(&self, _batch_size: u32) -> Result<u64, PlanError> {
-        Ok(0)
-    }
-
     fn build(&self, ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
         let bytes = self.session_bytes().map_err(LoadError::Failed)?;
         self.wiring.load(ctx, bytes)
@@ -166,11 +161,7 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<D>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
         for job in &jobs {
             job.wait_ready().map_err(Fault::Failed)?;
@@ -379,21 +370,15 @@ pub(crate) mod test_support {
         }
     }
 
-    /// A session's arena is the largest memory plan `plan` gives up to the wiring's batch (4), the
-    /// plan grows with the batch, and the builder reports no scratch (the session owns its arena).
+    /// A session's arena is the largest memory plan `plan` gives up to the wiring's batch (4), and
+    /// the plan grows with the batch.
     pub(crate) fn assert_arena_follows_plan<P: super::SessionPlan>(
         what: &str,
         builder: &super::WiredBuilder<FakeDevice, P>,
         plan: impl Fn(usize) -> u64,
     ) {
-        use gpu_runtime::ModelBuilder;
         assert_eq!(builder.session_bytes().expect("a plan"), plan(4), "{what}");
         assert!(plan(4) > plan(1), "{what}");
-        assert_eq!(
-            ModelBuilder::<FakeDevice>::scratch_bytes(builder, 4).expect("a plan"),
-            0,
-            "{what}: a session owns its arena"
-        );
     }
 
     /// A governor over `budget` bytes of a fake card.

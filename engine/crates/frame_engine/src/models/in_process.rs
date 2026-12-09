@@ -23,8 +23,8 @@ use std::time::Duration;
 use gpu_frame::model_calls::call_timeout;
 use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::{
-    EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, ScratchArena,
-    SubmitError, WeightStore,
+    EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
+    WeightStore,
 };
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::time::Instant;
@@ -59,8 +59,6 @@ pub struct Residents<D: gpu_runtime::DeviceBackend> {
     pub governor: Arc<EvictingGovernor>,
     /// The resident weights.
     pub weights: Arc<WeightStore<D>>,
-    /// The scratch slots.
-    pub arena: ScratchArena<D>,
 }
 
 /// The in-process filling.
@@ -179,13 +177,10 @@ where
         }
     }
 
-    /// Set the card gauges (`scratch_slots_busy`, `weight_store_bytes`, each model's
+    /// Set the card gauges (`weight_store_bytes`, each model's
     /// `device_bytes`) from what the runtime holds now; the health tick calls it.
     pub fn sample(&self, metrics: &ModelMetrics, models: &[String]) {
         let to_i64 = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
-        metrics
-            .scratch_slots_busy
-            .set(i64::try_from(self.residents.arena.busy_slots()).unwrap_or(i64::MAX));
         metrics
             .weight_store_bytes
             .set(to_i64(self.residents.weights.resident_bytes()));
@@ -266,7 +261,7 @@ fn registry_refusal(e: RegistryError) -> CallError {
 /// What a job's failure means to the caller.
 pub(crate) fn job_refusal(model: &str, e: &JobError) -> CallError {
     match e {
-        JobError::OutOfMemory | JobError::ScratchBusy => CallError::Overload {
+        JobError::OutOfMemory => CallError::Overload {
             retry_after: Duration::from_millis(100),
             detail: format!("{model}: {e}"),
         },

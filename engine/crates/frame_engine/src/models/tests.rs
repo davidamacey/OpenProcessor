@@ -10,8 +10,7 @@ use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::fake::{FakeDevice, FakeEvent, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, JobError, LoadContext, LoadError, Model, ModelBuilder, ModelId,
-    ModelRegistry, NoSink, PinnedPool, PlanError, RuntimeSettings, ScratchArena, ScratchSlot,
-    VramBudget, WeightStore,
+    ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
@@ -38,7 +37,7 @@ fn spec() -> StubSpec {
                 trailing: vec![3],
             },
         ],
-        scratch_per_job: 1000,
+        workspace_bytes: 0,
     }
 }
 
@@ -86,16 +85,12 @@ fn card_of(bytes: u64) -> Card {
         Arc::new(NoSink),
         Duration::from_secs(1),
     ));
-    let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&gov), 1).expect("arena");
     let registry = ModelRegistry::new(
         Arc::clone(&dev),
         Arc::clone(&gov),
         Arc::clone(&weights),
-        arena.clone(),
         Arc::new(SystemClock),
         RuntimeSettings {
-            slot_wait: Duration::from_secs(10),
-            resize_wait: Duration::from_millis(500),
             setup_timeout: Duration::from_secs(5),
             shutdown_timeout: Duration::from_secs(5),
         },
@@ -105,7 +100,6 @@ fn card_of(bytes: u64) -> Card {
         Residents {
             governor: gov,
             weights,
-            arena,
         },
         Duration::from_secs(10),
         Queueing::default(),
@@ -123,7 +117,11 @@ fn load_stub(c: &Card, name: &str) {
     c.registry
         .load(
             &ModelId::new(name),
-            Metered::new(StubBuilder::new(spec()), name, c.metrics.models.clone()),
+            Metered::new(
+                StubBuilder::new(spec(), Arc::clone(&c.governor)),
+                name,
+                c.metrics.models.clone(),
+            ),
             batcher(8),
         )
         .expect("the stub loads");
@@ -320,11 +318,7 @@ impl Model<FakeDevice> for GateModel {
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<FakeDevice>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let _ = self
             .0
             .entered
@@ -361,10 +355,6 @@ struct GateBuilder {
 
 impl ModelBuilder<FakeDevice> for GateBuilder {
     type Model = GateModel;
-
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        Ok(1000 * u64::from(batch_size))
-    }
 
     fn build(&self, _ctx: &LoadContext<'_, FakeDevice>) -> Result<GateModel, LoadError> {
         Ok(GateModel(Gate {
@@ -518,7 +508,6 @@ fn a_failed_unit_is_told_to_the_caller_by_what_it_means() {
         _ => false,
     };
     assert!(retry(JobError::OutOfMemory), "no room on the card: retry");
-    assert!(retry(JobError::ScratchBusy), "every slot busy: retry");
     assert_eq!(job_refusal("m", &JobError::Expired), CallError::Deadline);
     for e in [JobError::Failed("boom".into()), JobError::Panicked] {
         let refused = job_refusal("m", &e);
@@ -618,7 +607,6 @@ async fn every_series_counts_what_the_models_did() {
     for want in [
         "op_frame_engine_model_inference_count_total{model=\"det\"} 3",
         "op_frame_engine_model_loads_total{model=\"det\"} 1",
-        "op_frame_engine_scratch_slots_busy 0",
         "op_frame_engine_weight_store_bytes 0",
     ] {
         assert!(text.contains(want), "{want} missing:\n{text}");
@@ -640,7 +628,7 @@ async fn every_series_counts_what_the_models_did() {
             "op_frame_engine_model_load_seconds_total{model=\"det\"}"
         ) >= 0.0
     );
-    // the stub holds no weights, and the scratch arena's bytes are the arena's, not a model's
+    // the stub holds no weights, so its leased bytes are the workspace it leases
     assert_eq!(
         line_value(&text, "op_frame_engine_model_device_bytes{model=\"det\"}"),
         0.0

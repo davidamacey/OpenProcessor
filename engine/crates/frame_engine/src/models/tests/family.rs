@@ -523,7 +523,7 @@ fn a_model_that_does_not_fit_beside_what_is_loaded_is_refused_with_the_arithmeti
         matches!(
             *source,
             LoadError::Vram(VramError::OverBudget { requested, leased, usable, .. })
-                if requested > usable && usable == MIB && leased <= 2 * gpu_runtime::ALIGNMENT
+                if requested > usable && usable == MIB && leased == 0
         ),
         "{source:?}"
     );
@@ -531,9 +531,10 @@ fn a_model_that_does_not_fit_beside_what_is_loaded_is_refused_with_the_arithmeti
         sessions.opened.lock().expect("lock").is_empty(),
         "nothing was opened beyond the refusal"
     );
-    assert!(
-        c.governor.snapshot().leased_bytes() <= 2 * gpu_runtime::ALIGNMENT,
-        "only the scratch slot floor stays leased"
+    assert_eq!(
+        c.governor.snapshot().leased_bytes(),
+        0,
+        "nothing stays leased"
     );
 }
 

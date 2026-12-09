@@ -948,7 +948,6 @@ mod tests {
         let s = read(&[
             ("OP_FRAME_ENGINE_NATIVE_FAMILIES", "pe, yolo"),
             ("OP_FRAME_ENGINE_MODEL_DIR", "/models"),
-            ("OP_FRAME_ENGINE_SCRATCH_SLOTS", "4"),
         ])
         .expect("reads");
         assert_eq!(
@@ -958,14 +957,9 @@ mod tests {
                 crate::models::families::Family::Pe
             ]
         );
-        assert_eq!(s.native.scratch_slots, 4);
         assert_eq!(
             read(&[]).expect("defaults").native,
             NativeSettings::default()
-        );
-        assert!(
-            refusal(&[("OP_FRAME_ENGINE_SCRATCH_SLOTS", "0")])
-                .contains("OP_FRAME_ENGINE_SCRATCH_SLOTS")
         );
         assert!(
             refusal(&[("OP_FRAME_ENGINE_NATIVE_FAMILIES", "pe")])

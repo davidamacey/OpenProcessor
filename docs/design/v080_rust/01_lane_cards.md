@@ -189,7 +189,7 @@ Sonnet medium for wiring and switch lanes; Haiku for mechanical docs.
   `CallError::Overload` in `engine/crates/gpu_frame/src/model_calls.rs`; `env.template`; `src/config/` env
   surface tests if they list engine variables.
 - **Settings:** `OP_FRAME_ENGINE_NATIVE_FAMILIES`, `OP_FRAME_ENGINE_MODEL_DIR`,
-  `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, `OP_FRAME_ENGINE_SCRATCH_SLOTS`.
+  `OP_FRAME_ENGINE_VRAM_RESERVE_MIB` (`OP_FRAME_ENGINE_SCRATCH_SLOTS` was removed with the shared arena, P2.4).
 - **Library:** the existing stub pattern (`engine/crates/frame_engine/src/stub*.rs`); tonic 0.14 docs.
 - **Tests (red):** the same answers through `Routed` and the old filling on the stub; settings refusals;
   `Overload` maps to `RESOURCE_EXHAUSTED`.

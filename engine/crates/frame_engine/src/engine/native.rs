@@ -1,5 +1,5 @@
 //! The in-process runtime of the engine, built once at start (card P2.4, plan 6.3): the card's one
-//! ledger, the weight store, the scratch arena, the model registry, the `InProcess` filling of
+//! ledger, the weight store, the model registry, the `InProcess` filling of
 //! [`gpu_frame::ModelCalls`] and the repository the front serves.
 //!
 //! Generic over the card, so the order of the start and its refusals are tested on a fake one;
@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_runtime::{
-    ArenaError, DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink,
-    PinnedPool, RuntimeSettings, ScratchArena, VramBudget, VramError, VramProbe, WeightStore,
+    DeviceBackend, EvictingGovernor, GpuError, MemoryProbe, ModelRegistry, NoSink, PinnedPool,
+    RuntimeSettings, VramBudget, VramError, VramProbe, WeightStore,
 };
 use gpu_sched::SystemClock;
 use ppocr_rs::buckets::Shape;
@@ -45,8 +45,6 @@ pub struct NativeConfig {
     pub pool_bytes: u64,
     /// Card memory left out of the ledger (the CUDA context, the libraries' workspaces).
     pub reserve_bytes: u64,
-    /// Concurrent forward passes the scratch arena serves.
-    pub scratch_slots: usize,
     /// The model repository: `<name>/config.pbtxt` and `<name>/<version>/model.json`.
     pub model_dir: PathBuf,
     /// The families that run in this process.
@@ -84,9 +82,6 @@ pub enum StartError {
     /// Pinned staging could not be allocated.
     #[error("pinned staging: {0}")]
     Staging(GpuError),
-    /// The scratch arena could not be built.
-    #[error("scratch arena: {0}")]
-    Arena(ArenaError),
     /// The model repository cannot be read.
     #[error("model repository {path}: {why}")]
     Repository {
@@ -125,7 +120,7 @@ where
     D: DeviceBackend,
     D::Buffer: Sync,
 {
-    /// Build the ledger, lease the frame pool, build the store, the arena, the registry and the
+    /// Build the ledger, lease the frame pool, build the store, the registry and the
     /// repository.
     ///
     /// # Errors
@@ -171,13 +166,10 @@ where
             Arc::new(NoSink),
             STAGING_WAIT,
         ));
-        let arena = ScratchArena::new(Arc::clone(&dev), Arc::clone(&governor), cfg.scratch_slots)
-            .map_err(StartError::Arena)?;
         let registry = ModelRegistry::new(
             Arc::clone(&dev),
             Arc::clone(&governor),
             Arc::clone(&weights),
-            arena.clone(),
             Arc::new(SystemClock),
             RuntimeSettings::default(),
         );
@@ -197,11 +189,7 @@ where
         );
         let process = Arc::new(InProcess::new(
             registry,
-            Residents {
-                governor,
-                weights,
-                arena,
-            },
+            Residents { governor, weights },
             cfg.call_timeout,
             Queueing::default(),
         ));
@@ -331,7 +319,6 @@ mod tests {
         NativeConfig {
             pool_bytes: pool_mib * MIB,
             reserve_bytes: 0,
-            scratch_slots: 1,
             model_dir: dir.to_owned(),
             families: families.to_vec(),
             call_timeout: Duration::from_secs(10),

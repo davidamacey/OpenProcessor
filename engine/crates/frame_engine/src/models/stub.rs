@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_runtime::{
-    DeviceBackend, Fault, LoadContext, LoadError, Model, ModelBuilder, PlanError, ScratchSlot,
+    DeviceBackend, EvictingGovernor, Fault, Lease, LoadContext, LoadError, Model, ModelBuilder,
 };
 use gpu_sched::Batch;
 
@@ -27,13 +27,14 @@ pub struct StubOutput {
     pub trailing: Vec<i64>,
 }
 
-/// What the stub model is: the outputs it can give and the scratch a call needs.
+/// What the stub model is: the outputs it can give.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StubSpec {
     /// The outputs, in the model's order.
     pub outputs: Vec<StubOutput>,
-    /// Scratch bytes per job of a batch; sizes the arena exactly as a family's plan would.
-    pub scratch_per_job: u64,
+    /// Device bytes the model leases from the ledger while it is loaded, as a family's session
+    /// leases its arena; zero leases nothing.
+    pub workspace_bytes: u64,
 }
 
 /// Why a call cannot be answered; the model's refusal, not a fault of the card.
@@ -133,25 +134,27 @@ fn check_inputs(job: &InferJob) -> Result<(), Refusal> {
 /// Builds the stub model; it reads no weights.
 pub struct StubBuilder {
     spec: StubSpec,
+    governor: Arc<EvictingGovernor>,
 }
 
 impl StubBuilder {
-    /// A builder of the model `spec` describes.
-    pub fn new(spec: StubSpec) -> Self {
-        Self { spec }
+    /// A builder of the model `spec` describes; its workspace is leased from `governor`.
+    pub fn new(spec: StubSpec, governor: Arc<EvictingGovernor>) -> Self {
+        Self { spec, governor }
     }
 }
 
 impl<D: DeviceBackend> ModelBuilder<D> for StubBuilder {
     type Model = StubModel<D>;
 
-    fn scratch_bytes(&self, batch_size: u32) -> Result<u64, PlanError> {
-        Ok(self.spec.scratch_per_job * u64::from(batch_size))
-    }
-
     fn build(&self, ctx: &LoadContext<'_, D>) -> Result<Self::Model, LoadError> {
+        let lease = match self.spec.workspace_bytes {
+            0 => None,
+            bytes => Some(self.governor.lease_workspace(ctx.id, bytes)?),
+        };
         Ok(StubModel {
             spec: self.spec.clone(),
+            _lease: lease,
             _device: Arc::clone(ctx.device),
         })
     }
@@ -160,6 +163,7 @@ impl<D: DeviceBackend> ModelBuilder<D> for StubBuilder {
 /// The stub model: answers each call of a batch by itself, in order.
 pub struct StubModel<D: DeviceBackend> {
     spec: StubSpec,
+    _lease: Option<Lease>,
     _device: Arc<D>,
 }
 
@@ -167,11 +171,7 @@ impl<D: DeviceBackend> Model<D> for StubModel<D> {
     type Job = InferJob;
     type Key = ShapeKey;
 
-    fn run(
-        &mut self,
-        _scratch: &mut ScratchSlot<D>,
-        batch: &Batch<InferJob, ShapeKey>,
-    ) -> Result<Vec<Outputs>, Fault> {
+    fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
         let mut answers = Vec::with_capacity(batch.items.len());
         for item in &batch.items {
             let job = &item.item;
@@ -204,7 +204,7 @@ mod tests {
                     trailing: vec![4],
                 },
             ],
-            scratch_per_job: 64,
+            workspace_bytes: 0,
         }
     }
 

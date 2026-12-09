@@ -14,9 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_runtime::{
-    ArenaError, DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError,
-};
+use gpu_runtime::{DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError};
 use gpu_sched::{BatcherConfig, ResidencyState};
 
 use super::config::{self, ServingConfig};
@@ -305,9 +303,7 @@ fn registry_refusal(name: &str, e: &RegistryError) -> RepositoryError {
 fn over_budget(e: &LoadError) -> bool {
     matches!(
         e,
-        LoadError::Vram(_)
-            | LoadError::Weights(WeightError::Vram { .. })
-            | LoadError::Arena(ArenaError::Vram(_))
+        LoadError::Vram(_) | LoadError::Weights(WeightError::Vram { .. })
     )
 }
 
