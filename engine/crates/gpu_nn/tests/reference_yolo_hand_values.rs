@@ -55,6 +55,46 @@ fn a_3x3_box_filter_sums_its_zero_padded_neighbourhood() {
     assert_eq!(out[8], 5.0 + 6.0 + 8.0 + 9.0 + 0.5);
 }
 
+/// The dense convolution of one pixel over `src` with unit weights, in the kernel's FP32 order.
+fn unit_sum_f32(src: &[f32]) -> f32 {
+    let c = src.len();
+    let s = shape(1, 1, c, 1, 1, 1, 0);
+    let weight = vec![1.0f32; c];
+    let operands = ConvOperands {
+        src,
+        src_layout: Layout::dense(1, 1, c),
+        weight: &weight,
+        wc: c,
+        bias: &[0.0f32],
+        act: Activation::None,
+        residual: None,
+    };
+    conv(&s, &operands)[0]
+}
+
+#[test]
+fn the_dense_sum_adds_sixteen_channels_to_a_block_sum_first() {
+    // 2^24 followed by 39 ones. One sequential FP32 sum loses every one (2^24 + 1 rounds back to
+    // 2^24); in blocks of 16 the first block loses its 15, the second adds up to 16 and the third
+    // to 8, and the block sums 2^24, 16 and 8 are exact: 16 777 240 (the exact sum is 16 777 255).
+    let mut src = vec![1.0f32; 40];
+    src[0] = 16_777_216.0;
+    assert_eq!(unit_sum_f32(&src), 16_777_240.0);
+}
+
+#[test]
+fn the_dense_sum_adds_sixteen_block_sums_to_a_group_sum_first() {
+    // 2^24 in channel 0 and a one at the start of each of the 19 blocks after it, 320 channels. The
+    // first group (blocks 0 to 15) loses its 15 ones next to 2^24; the second holds the remaining
+    // 4 ones whole, and the total is 2^24 + 4 = 16 777 220 (sequentially 2^24; exact 16 777 235).
+    let mut src = vec![0.0f32; 320];
+    src[0] = 16_777_216.0;
+    for block in 1..20 {
+        src[16 * block] = 1.0;
+    }
+    assert_eq!(unit_sum_f32(&src), 16_777_220.0);
+}
+
 #[test]
 fn stride_two_with_padding_one_halves_the_map_and_keeps_the_top_left_alignment() {
     let src: Vec<f64> = (0..16).map(f64::from).collect();

@@ -176,14 +176,16 @@ class = "exact"
 class = "exact"
 
 # The `conv` area (P2.2). FP32 sums of up to 864 terms (the deepest case measured: 3x3 over 96
-# channels) in the kernel's fixed order against the f64 oracle, host emulation only; the device's
-# figure joins at the wave. The limits are twice the largest measured: relative L2 up to 5.1e-7 and
-# max_abs up to 9.2e-5 (outputs reach magnitude 100) for the dense kernel.
+# channels) against the f64 oracle, host emulation only; the device's figure joins at the wave. The
+# dense kernel sums in blocks (16 channels to a block sum, 16 block sums to a group sum, wave 1d), so
+# the error grows with about 32 + n / 256 terms instead of n. The limits are twice the largest
+# measured: relative L2 up to 9.7e-8 and max_abs up to 1.5e-5 (outputs reach magnitude 100) for the
+# dense kernel. Before the blocked sum they were 1.1e-6 and 2e-4 (measured 5.1e-7 and 9.2e-5).
 [kernels.conv_nhwc_f32]
 class = "fp32_reduction"
-max_rel_l2 = 1.1e-6
-max_abs = 2e-4
-reason = "sum of up to 864 FP32 products: the rounding error grows with the number of terms and the output scale (relative L2 5.1e-7, max_abs 9.2e-5 measured on the host emulation, twice that here). Device (RTX A6000, wave 1b, the five cases of the host test): relative L2 up to 4.9e-7, max_abs up to 1.07e-4 on the 864-term case, inside the limit; device against emulation 1.4e-7 and 1.5e-5"
+max_rel_l2 = 2e-7
+max_abs = 3.1e-5
+reason = "sum of up to 864 FP32 products in blocks of 16 channels, 16 blocks to a group: relative L2 9.7e-8, max_abs 1.5e-5 measured on the host emulation, twice that here. Device (RTX A6000, wave 1d, the five cases of the host test): relative L2 up to 9.0e-8, max_abs up to 1.5e-5 on the 864-term case, inside the limit; device against emulation 1.0e-7 and 1.5e-5 (the device fuses each multiply-add, the emulation rounds the product first)"
 
 # One division by 255 in front of 27 terms: relative L2 1.0e-7, max_abs 4.8e-7 emulated.
 [kernels.conv_first_u8_f32]
