@@ -30,6 +30,8 @@ name = "device_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# Puts an image on the card for the `run_from_device` leg (`tests/device_gpu.rs`).
+cudakit.workspace = true
 safetensors.workspace = true
 tempfile.workspace = true
 
