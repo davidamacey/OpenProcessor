@@ -41,5 +41,7 @@ pub mod ncopy;
 pub mod norm;
 #[cfg(feature = "obb")]
 pub mod obb;
+#[cfg(feature = "track")]
+pub mod track;
 #[cfg(feature = "yolo")]
 pub mod yolo;

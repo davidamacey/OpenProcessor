@@ -28,7 +28,7 @@ pub use config::NativeSettings;
 pub use in_process::{DRAIN_BOUND, InProcess, Queueing, Residents};
 pub use job::{EventHandle, Handoff, InferJob, InputSpan, ShapeKey};
 pub use metrics::{Metered, ModelEvents, ModelMetrics};
-pub use routed::{Held, Routed};
+pub use routed::{Held, Holds, Routed};
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -9,14 +9,21 @@ use std::future::Future;
 
 use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
 
-/// Calls to `native` for the models in the set, to `server` for the rest.
+/// A filling that serves models beyond a fixed list: the in-process runtime holds every model
+/// loaded into its registry, including one added after the engine started (a promoted model).
+pub trait Holds {
+    /// Whether `model` is, or was, loaded into this filling.
+    fn holds(&self, model: &str) -> bool;
+}
+
+/// Calls to `native` for the models in the set and the models it holds, to `server` for the rest.
 pub struct Routed<N, S> {
     native: N,
     server: S,
     names: BTreeSet<String>,
 }
 
-impl<N, S> Routed<N, S> {
+impl<N: Holds, S> Routed<N, S> {
     /// The models `names` go to `native`; every other model to `server`.
     pub fn new(native: N, server: S, names: impl IntoIterator<Item = String>) -> Self {
         Self {
@@ -28,7 +35,7 @@ impl<N, S> Routed<N, S> {
 
     /// Whether `model` is served in process.
     pub fn is_native(&self, model: &str) -> bool {
-        self.names.contains(model)
+        self.names.contains(model) || self.native.holds(model)
     }
 
     /// The in-process filling.
@@ -42,7 +49,7 @@ impl<N, S> Routed<N, S> {
     }
 }
 
-impl<N: ModelCalls, S: ModelCalls> ModelCalls for Routed<N, S> {
+impl<N: ModelCalls + Holds, S: ModelCalls> ModelCalls for Routed<N, S> {
     fn infer<'a>(
         &'a self,
         call: InferCall<'a>,
@@ -64,6 +71,12 @@ pub struct Held<T>(pub std::sync::Arc<T>);
 impl<T> Clone for Held<T> {
     fn clone(&self) -> Self {
         Self(std::sync::Arc::clone(&self.0))
+    }
+}
+
+impl<T: Holds> Holds for Held<T> {
+    fn holds(&self, model: &str) -> bool {
+        self.0.holds(model)
     }
 }
 

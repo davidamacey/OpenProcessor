@@ -22,9 +22,11 @@ use std::time::Duration;
 use gpu_sched::{BatcherConfig, BatcherConfigError};
 use prost_reflect::{DescriptorPool, DynamicMessage, Value};
 
+use crate::models::job::datatype_size;
 use crate::proto::model_instance_group::Kind as InstanceKind;
 use crate::proto::model_queue_policy::TimeoutAction;
-use crate::proto::{ModelConfig, ModelDynamicBatching};
+use crate::proto::{DataType, ModelConfig, ModelDynamicBatching, ModelInput, ModelOutput};
+use crate::wire::contract::{Tensor, TensorModel};
 
 /// The file descriptor set of `grpc_service.proto` and `model_config.proto`, compiled by `build.rs`.
 static DESCRIPTORS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inference.fds"));
@@ -110,6 +112,14 @@ pub enum ConfigError {
     /// The batcher settings the config yields cannot drive a batcher.
     #[error("batcher settings: {0}")]
     Batcher(#[from] BatcherConfigError),
+}
+
+/// The KServe name of a config's data type (`TYPE_FP32` is `FP32`).
+pub(crate) fn kserve_datatype(data_type: i32) -> String {
+    DataType::try_from(data_type)
+        .map_or("INVALID", |t| t.as_str_name())
+        .trim_start_matches("TYPE_")
+        .to_owned()
 }
 
 fn invalid(field: &'static str, reason: impl Into<String>) -> ConfigError {
@@ -339,6 +349,53 @@ impl ServingConfig {
     #[must_use]
     pub fn proto(&self) -> &ModelConfig {
         &self.proto
+    }
+
+    /// The model as the tensor front tables it (`tensor_models` of the contract): its name, batch
+    /// limit and tensors, each datatype as KServe names it and each shape without the batch
+    /// dimension. `scripts/codegen/frame_engine_contract.py` writes the contract's table from the
+    /// same files with Triton's own `ModelConfig`, so a shipped model gets the same answer here.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError::Invalid`] when the model has no input or no output, or a tensor's datatype
+    /// has no fixed size (a string tensor cannot travel as raw contents).
+    pub fn tensor_model(&self) -> Result<TensorModel, ConfigError> {
+        let c = &self.proto;
+        if c.input.is_empty() || c.output.is_empty() {
+            return Err(invalid(
+                "input",
+                "a tensor model has an input and an output",
+            ));
+        }
+        let tensor = |name: &str, data_type: i32, dims: &[i64]| {
+            let datatype = kserve_datatype(data_type);
+            if datatype_size(&datatype).is_none() {
+                return Err(invalid(
+                    "data_type",
+                    format!("{name}: {datatype} has no fixed size"),
+                ));
+            }
+            Ok(Tensor {
+                name: name.to_owned(),
+                datatype,
+                shape: dims.to_vec(),
+            })
+        };
+        Ok(TensorModel {
+            name: c.name.clone(),
+            max_batch_size: i64::from(c.max_batch_size),
+            inputs: c
+                .input
+                .iter()
+                .map(|t: &ModelInput| tensor(&t.name, t.data_type, &t.dims))
+                .collect::<Result<_, _>>()?,
+            outputs: c
+                .output
+                .iter()
+                .map(|t: &ModelOutput| tensor(&t.name, t.data_type, &t.dims))
+                .collect::<Result<_, _>>()?,
+        })
     }
 
     /// The runners the config asks for (`instance_group.count`, one when it says nothing).

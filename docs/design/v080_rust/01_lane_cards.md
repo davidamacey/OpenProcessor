@@ -572,6 +572,42 @@ retried without new evidence.
   `Pipeline::infer_tensors` to the pipeline (the stub answers from the bytes it was sent; `GpuPipeline` stages the inputs in
   region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
   the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
+  **Result (lane v8-tensor-all, CPU tiers):** the tensor `ModelInfer` serves every tracked model, not only the text towers:
+  `tensor_models` of the contract is now one entry per `models/<name>/config.pbtxt` (15: YOLO11/YOLO26 and the identity-text
+  detector, both SCRFD and both ArcFace, PP-OCR det and rec, PE image and crop, MobileCLIP image and both text towers, the plate
+  reader), read by `scripts/codegen/frame_engine_contract.py` with Triton's own `ModelConfig` message
+  (`tritonclient.grpc.model_config_pb2`), with the same names, datatypes and shapes, batch 1 to `max_batch_size`, byte size and
+  outputs filter as the towers; the contract-drift hook now also fires on a `config.pbtxt` edit. The answer check accepts a free
+  output dimension (`-1`: the OCR map, the recogniser's steps). The inputs reach a model the way the towers' do (`Gpu::infer_host`
+  stages every input in a region slice, the in-process session reads the device range), so no family needed new code. Readiness:
+  a model of an enabled native family is ready only while the repository has it loaded (`GpuPipeline::tensor_model_ready`; the
+  stub does the same over its repository), so `ModelReady` of a detector keeps meaning "loaded". `RepositoryIndex` lists a model
+  never asked to load `UNAVAILABLE` / `unloaded` (the Python normalisation in `triton_control._engine_row` can go). The stub answers
+  every table model from the bytes (`(row byte sum + column) % 97`, `FP32` over 97 or `INT32`; a free output dimension follows the
+  first input's dimension in the same place from the end). Open: a model with no tracked `config.pbtxt` (a promoted or bake-off
+  candidate with another name) is `NOT_FOUND` on the tensor front until the table follows the repository's configs; the float
+  `scrfd_10g_bnkps` and `arcface_w600k_r50` are tabled, and whether their native sessions take a float input is a GPU row (the engine's own calls send `uint8`).
+  **Result (lane v8-tensor-dyn, CPU tiers):** the open item is closed: the tensor front serves every model the repository holds.
+  A shipped model (a name in `tensor_models` of the contract) keeps exactly its pinned table, and the contract's drift test stays.
+  Any other name is tabled by the repository from the model's own `config.pbtxt` (`ModelRepository::tensor_model`,
+  `ServingConfig::tensor_model`), so a promoted model, a bake-off candidate under its own name and `yolov11_small_end2end` are
+  `NOT_FOUND` until their folder exists, `UNAVAILABLE` until loaded, and answer what their config declares once loaded. One
+  source per kind of fact: the config for the serving interface (input and output names, KServe datatypes, shapes, batch limit),
+  because it is the file the shipped table is generated from (a test pins that every tracked config gives exactly the
+  contract's entry), the file `ModelConfig` and the load already read, and the file a promote writes
+  (`src/domain/fused_detector_config.py`); the manifest `model.json` carries the graph and the verification verdict, never the
+  wire interface, and it stays the load-time gate (`Spec::from_manifest` refuses `passed: false`, so the model never becomes
+  ready and a call answers `UNAVAILABLE`; the new test `a_promoted_model_whose_manifest_did_not_verify_is_refused...`). The
+  table of a loaded model is held from the config it loaded with and dropped at unload (no file read per call, a rewritten
+  config changes nothing until the next load); an unloaded model is tabled from disk so a malformed request is still
+  `INVALID_ARGUMENT` before `UNAVAILABLE`, as for a shipped one. A config that cannot be tabled (no input or output, a string
+  tensor, outside the subset, another model's name) is `INVALID_ARGUMENT`. Readiness of a non-shipped model is "loaded in the
+  repository" in `GpuPipeline` and the stub. Also needed for a model added after the start: `Routed::is_native` now also asks the
+  in-process registry (`Holds`), so a promoted native model is called in process instead of going to the model server, and the
+  per-model device-bytes gauge samples every model the registry holds. Tests: `repository/config_tests.rs`,
+  `repository/dynamic_tests.rs`, `models/tests/family.rs`, `tests/native/test_native_tensor_dynamic.py`. Pending wave run: the
+  GPU legs (a converted promoted YOLO26 loaded and called through `Gpu::infer_host` and `Routed` on a card) with the promote
+  path of lane v8-py-cutover.
 
 ## Phase 5: residency and the switch
 
@@ -731,6 +767,27 @@ retried without new evidence.
 - **Files:** `engine/crates/gpu_track/src/dcf/`, its kernels in area `track` (feature extraction, FFT
   correlation; cuFFT through cudakit only if measured faster).
 - **Tests:** kernel references; replay on captured fixtures (GPU owed). Opus if it fails twice.
+- **Result (CPU tiers, lane v8-p74-nvdcf):** the visual tracker is built and judged on the host. `gpu_track::dcf` (params from
+  the `VisualTracker` keys and `searchRegionPaddingScale`, `Dcf` over a `VisualBackend`, `CpuBackend` on the f32 emulation) plugs
+  into the tracker through `visual::Visual` (`SortTracker::step_with`, `step_predict_only_with`): a missed target stays active
+  while the response peak is at least `minTrackerConfidence` (the P7.3 open point "goes inactive at once" is closed for a
+  tracker with a visual tracker; `step` without one is unchanged), the response map looked up at a detection is the visual
+  similarity of the pair (`matchingScoreWeight4VisualSimilarity`, `minMatchingScore4VisualSimilarity`), the localization is a
+  second Kalman measurement (`measurementNoiseVar4Tracker`), and a filter learns on matched or confidently tracked targets only.
+  Area `track` (`engine/kernels/op-nn-kernels/src/track/`, `track_{features,fft_lines,train,respond,weights,peak}_f32`, no
+  libdevice call) is `built` for sm_75 with cubins for sm_75/80/86/89/90/120; `ptxas -v`: no spills, 38 to 72 registers;
+  `check --rebuild` is byte-identical. The FFT is our own radix-2, one thread per row or column; cuFFT through cudakit was not
+  used (cudakit 0.3.0's `libraries` feature enables cuBLAS, cuBLASLt and cuDNN, not cuFFT, and adding FFI was ruled out).
+  The feature side is the nearest power of two to the documented 12 to 36 (16 for levels 1 and 2, 32 for 3 to 5). Tests, red
+  first: kernel numerics and planted defects (`gpu_nn/tests/numerics_track.rs`), ABI table, config keys, the filter on
+  translated synthetic patches (`gpu_track/tests/dcf.rs`), the tracker against a scripted visual tracker
+  (`tests/visual_seam.rs`), and replay of `crossing.jsonl` and `interval.jsonl` with frames drawn from the records' ground truth
+  (`tests/replay.rs`: no id switch, the dropout bridged, ends on the expected frames). **Owed, pending wave run:** the device leg
+  (`gpu_nn/tests/gpu/track.rs`, `--features kernels`, `CUDAKIT_REQUIRE_GPU=1`; the tolerance rows are provisional until it
+  adds the device's figure); a device `VisualBackend` over `gpu_nn::kernels::track` (it needs the video engine's device-frame
+  hand-off, P7.2, and an RGB conversion of the decoded NV12 frame); replay on real DeepStream captures (lane v8-p7-video) with
+  the black-box comparison of plan section 9.3, including the colour-name table, confidence definition and learning policy
+  listed in the `dcf` module documentation; a measured comparison of the line FFT with a shared-memory block FFT.
 
 ### P7.5 Video switch
 - After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in

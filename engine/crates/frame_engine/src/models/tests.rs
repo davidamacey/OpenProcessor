@@ -148,6 +148,12 @@ async fn infer<C: ModelCalls>(
 /// The in-process filling shared with the test, as the engine holds it beside the server.
 struct Shared(Arc<InProcess<FakeDevice>>);
 
+impl super::Holds for Shared {
+    fn holds(&self, model: &str) -> bool {
+        self.0.holds(model)
+    }
+}
+
 impl ModelCalls for Shared {
     fn infer<'a>(
         &'a self,
@@ -197,6 +203,19 @@ async fn the_in_process_answer_is_the_model_servers_for_the_same_call() {
             .expect("in process");
         assert_eq!(native, infer(&old, "det", outputs).await.expect("server"));
     }
+}
+
+#[test]
+fn routed_serves_in_process_a_model_loaded_after_it_was_built() {
+    let c = card();
+    let routed = Routed::new(Shared(Arc::clone(&c.process)), server(), ["det".to_owned()]);
+    assert!(!routed.is_native("promoted"), "not loaded: the server's");
+    load_stub(&c, "promoted");
+    assert!(
+        routed.is_native("promoted"),
+        "a promoted model is held by the runtime"
+    );
+    assert!(!routed.is_native("pe"));
 }
 
 #[tokio::test]

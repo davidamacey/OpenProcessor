@@ -1,6 +1,6 @@
 //! The tracker configuration against the real `tracker_nvdcf_perf.yml` and the error cases.
 
-use gpu_track::config::{ConfigError, MatcherType, TrackerConfig};
+use gpu_track::config::{ConfigError, MatcherType, TrackerConfig, VisualTrackerType};
 use gpu_track::lifecycle::LifecycleError;
 
 const REAL: &str = concat!(
@@ -49,6 +49,18 @@ fn the_real_nvdcf_perf_file_is_read_key_by_key() {
     close64(e.process_noise_vel, 0.0300);
     close64(e.measurement_noise_detector, 3.0283);
     close64(e.measurement_noise_tracker, 8.1505);
+
+    // The VisualTracker group and the search region key (defaults: padding scale 1).
+    assert_eq!(t.search_region_padding_scale, 1);
+    let v = &c.visual;
+    assert_eq!(v.tracker, VisualTrackerType::Dcf);
+    assert!(v.use_color_names);
+    assert!(!v.use_hog);
+    assert_eq!(v.feature_img_size_level, 2);
+    close32(v.feature_focus_offset_y, -0.2);
+    close32(v.filter_lr, 0.075);
+    close32(v.filter_channel_weights_lr, 0.1);
+    close32(v.gaussian_sigma, 0.75);
 }
 
 #[test]
@@ -91,6 +103,13 @@ fn an_empty_file_gives_the_documented_defaults() {
     close32(c.association.tentative_detector_confidence, 0.5);
     close64(c.estimator.process_noise_loc, 2.0);
     close64(c.estimator.measurement_noise_tracker, 16.0);
+    // No VisualTracker group: no visual tracker, the documented key defaults.
+    assert_eq!(c.visual.tracker, VisualTrackerType::None);
+    assert_eq!(c.targets.search_region_padding_scale, 1);
+    assert!(c.visual.use_color_names);
+    assert!(!c.visual.use_hog);
+    assert_eq!(c.visual.feature_img_size_level, 2);
+    close32(c.visual.filter_lr, 0.075);
 }
 
 #[test]
@@ -232,12 +251,76 @@ fn text_outside_the_supported_subset_is_refused() {
 }
 
 #[test]
-fn sections_this_crate_does_not_read_are_skipped_whole() {
+fn the_trajectory_group_is_skipped_whole() {
+    let c = TrackerConfig::parse("TrajectoryManagement:\n  useUniqueID: 0\n").unwrap();
+    assert_eq!(c, TrackerConfig::default());
+}
+
+#[test]
+fn an_unknown_visual_tracker_key_is_refused() {
+    match err("VisualTracker:\n  anything: 1\n") {
+        ConfigError::UnknownKey { line, section, key } => {
+            assert_eq!(
+                (line, section.as_str(), key.as_str()),
+                (2, "VisualTracker", "anything")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn visual_tracker_values_are_range_checked() {
+    for text in [
+        "VisualTracker:\n  featureImgSizeLevel: 0\n",
+        "VisualTracker:\n  featureImgSizeLevel: 6\n",
+        "VisualTracker:\n  featureFocusOffsetFactor_y: 0.6\n",
+        "VisualTracker:\n  filterLr: 1.5\n",
+        "VisualTracker:\n  filterChannelWeightsLr: -0.1\n",
+        "VisualTracker:\n  gaussianSigma: 0\n",
+        "VisualTracker:\n  useHog: 2\n",
+        "TargetManagement:\n  searchRegionPaddingScale: 0\n",
+        "TargetManagement:\n  searchRegionPaddingScale: 4\n",
+    ] {
+        assert!(matches!(err(text), ConfigError::BadValue { .. }), "{text}");
+    }
+}
+
+#[test]
+fn a_visual_tracker_without_any_feature_is_refused() {
+    assert!(matches!(
+        err("VisualTracker:\n  visualTrackerType: 2\n  useColorNames: 0\n  useHog: 0\n"),
+        ConfigError::BadValue { .. }
+    ));
+    // Both features at once are the documented 28-channel case.
     let c = TrackerConfig::parse(
-        "VisualTracker:\n  anything: at all\nTrajectoryManagement:\n  useUniqueID: 0\n",
+        "VisualTracker:\n  visualTrackerType: 2\n  useColorNames: 1\n  useHog: 1\n",
     )
     .unwrap();
-    assert_eq!(c, TrackerConfig::default());
+    assert!(c.visual.use_color_names && c.visual.use_hog);
+}
+
+#[test]
+fn visual_options_the_tracker_does_not_implement_are_refused() {
+    assert!(matches!(
+        err("VisualTracker:\n  visualTrackerType: 1\n"),
+        ConfigError::Unsupported { .. }
+    ));
+    assert!(matches!(
+        err("VisualTracker:\n  visualTrackerType: 3\n"),
+        ConfigError::BadValue { .. }
+    ));
+    assert!(matches!(
+        err("VisualTracker:\n  vpiBackend4DcfTracker: 2\n"),
+        ConfigError::Unsupported { .. }
+    ));
+    // The CUDA backend and the precision switch are read; the precision is FP32 either way.
+    assert!(
+        TrackerConfig::parse(
+            "VisualTracker:\n  vpiBackend4DcfTracker: 1\n  useHighPrecisionFeature: 1\n"
+        )
+        .is_ok()
+    );
 }
 
 #[test]

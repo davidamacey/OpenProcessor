@@ -23,9 +23,10 @@ use crate::models::job::{InferJob, ShapeKey};
 use crate::models::stub::StubFamilies;
 use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
+use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{
-    ModelConfigRequest, ModelReadyRequest, ModelStatisticsRequest, RepositoryIndexRequest,
-    RepositoryModelLoadRequest, RepositoryModelUnloadRequest,
+    ModelConfigRequest, ModelInferRequest, ModelReadyRequest, ModelStatisticsRequest,
+    RepositoryIndexRequest, RepositoryModelLoadRequest, RepositoryModelUnloadRequest,
 };
 use crate::stub::StubPipeline;
 
@@ -133,7 +134,8 @@ async fn a_model_is_on_the_card_only_after_an_explicit_load() {
     let index = c.repo.index(false).await.expect("index");
     assert_eq!(
         row(&index, "stub_a"),
-        ("1".into(), String::new(), String::new())
+        ("1".into(), "UNAVAILABLE".into(), "unloaded".into()),
+        "Triton lists a model never loaded UNAVAILABLE with the reason unloaded"
     );
     assert!(!c.repo.is_ready("stub_a"));
 
@@ -390,7 +392,7 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
 }
 
 /// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
-fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
+pub(super) fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
     let metrics = Metrics::new();
     let repository = stub_repository(dir, preload, &metrics.models).expect("a stub repository");
     let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));
@@ -438,7 +440,7 @@ async fn the_stub_engine_serves_the_repository_calls_over_the_same_repository_as
         .collect();
     assert_eq!(
         listed,
-        [("other", ""), ("stub_a", "")],
+        [("other", "UNAVAILABLE"), ("stub_a", "UNAVAILABLE")],
         "nothing loaded yet"
     );
     assert!(!is_ready("stub_a").await);
@@ -558,4 +560,54 @@ async fn a_front_without_a_repository_answers_unimplemented() {
         .await
         .expect_err("no repository");
     assert_eq!(status.code(), Code::Unimplemented);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tensor_model_of_the_contract_answers_only_while_the_repository_has_it_loaded() {
+    let name = "yolo26_small_trt";
+    let c = card(8 * MIB, &[name]);
+    let front = stub_front(c.dir.path(), &[]);
+    let ready = || async {
+        front
+            .model_ready(Request::new(ModelReadyRequest {
+                name: name.into(),
+                version: String::new(),
+            }))
+            .await
+            .unwrap()
+            .into_inner()
+            .ready
+    };
+    let call = || ModelInferRequest {
+        model_name: name.into(),
+        inputs: vec![InferInputTensor {
+            name: "images".into(),
+            datatype: "UINT8".into(),
+            shape: vec![1, 3, 640, 640],
+            ..Default::default()
+        }],
+        raw_input_contents: vec![bytes::Bytes::from(vec![7u8; 3 * 640 * 640])],
+        ..Default::default()
+    };
+    assert!(!ready().await, "not loaded");
+    let refused = front
+        .model_infer(Request::new(call()))
+        .await
+        .expect_err("not loaded");
+    assert_eq!(refused.code(), Code::Unavailable);
+
+    front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: name.into(),
+            ..Default::default()
+        }))
+        .await
+        .expect("loads");
+    assert!(ready().await, "loaded");
+    let answered = front
+        .model_infer(Request::new(call()))
+        .await
+        .expect("answers")
+        .into_inner();
+    assert_eq!(answered.outputs[0].shape, [1, 300, 6]);
 }

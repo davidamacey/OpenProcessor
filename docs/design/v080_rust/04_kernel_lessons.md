@@ -79,6 +79,26 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
   area, b9026a6fd); slice parameters are a pointer and a `u64` length in the ABI (1f5711de5); dynamic shared
   memory above 48 KiB needs a host opt-in.
 
+## What the `track` area (card P7.4) taught
+
+- **A new area rebuilds every area's manifest.** cudakit-build hashes the whole kernel crate directory into each area's
+  manifest, and the crate's `Cargo.toml` and `lib.rs` change when an area is added, so `build track` alone leaves the other
+  eleven reporting "kernel sources changed". Run `docker/kernel-builder/run.sh build` (all areas, about 3 minutes), then
+  `check --rebuild`; the other areas' PTX and cubins come out byte-identical and only their manifest hashes change.
+  The `fetch` cache of another checkout may lack crates a newer workspace needs: run `fetch` in your own.
+- **A float method can pull in libdevice.** `f32::ceil`, `sqrt`, `exp`, `sin` and `cos` lower to `__nv_*` calls, which
+  change how an area links (the `gelu` and `obb` areas exist for that). Keep an area libdevice-free where it can: take
+  window, Gaussian, twiddle and colour tables from the host as parameters, round up with an integer cast, and replace a
+  gradient's `atan2` with half-wave rectified directional derivatives.
+- **One thread per line is enough for a tiny FFT.** A 16 or 32 point radix-2 transform per thread, in place in global memory
+  (bit reversal, then `log2 n` butterfly stages), needs no shared memory or barrier and had no spills (40 registers). A
+  shared-memory block FFT is the speed arm if the device leg measures the line kernel as the cost.
+- **Do not point-sample a region far larger than the feature image.** Bilinear sampling 111 pixels down to 16 aliased a
+  fine background into a static pattern the filter locked onto (a moving target was lost). Cell means over up to 8 x 8
+  sub-samples fixed it; a smooth test texture, not a pixel-scale one, is the honest fixture for a correlation tracker.
+- **Report the parabola's height, not the sample's.** A correlation peak between two samples read 0.3 to 0.5 lower than
+  one on a sample, which made the tracker's confidence jump with sub-sample motion.
+
 ## Shipping
 
 - **Ship exact cubins for every target beside the PTX.** PTX-only cost a 1.9 s cold JIT against 5 ms warm

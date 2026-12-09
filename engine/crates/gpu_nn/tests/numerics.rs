@@ -9,15 +9,18 @@
 //! framework.
 
 mod common;
+#[path = "common/scaled.rs"]
+mod scaled;
 
 use common::{
     cmp16, cmp32, halves, measuring, passes, round16, round32, tolerance, values, wide, wide32,
 };
 use gpu_nn::reference::elementwise::{channel_of, gelu_erf, prelu, relu, silu};
 use gpu_nn::reference::emulate;
-use gpu_nn::reference::norm::{layernorm, softmax};
-use gpu_parity::{Agreement, PLANTED_MARGIN, Scale, compare_f16};
+use gpu_nn::reference::norm::softmax;
+use gpu_parity::{Agreement, PLANTED_MARGIN};
 use half::f16;
+use scaled::{cmp16_scaled, layernorm_oracle};
 
 /// Checks that a planted defect misses the row by the margin.
 fn caught(kernel: &str, defect: &str, agreement: &Agreement) {
@@ -345,25 +348,6 @@ impl Rows {
 
 const EPS: f32 = 1e-5;
 
-/// The oracle of the quantised inputs, and the layer norm's error scale per element:
-/// `(|x - mean| + |mean|) * rstd * |w| + |b|` (plan section 7).
-fn layernorm_oracle(x: &[f64], w: &[f64], b: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    let want = layernorm(x, w, b, f64::from(EPS));
-    let d = w.len();
-    let mut scale = Vec::new();
-    for row in x.chunks(d) {
-        let mean = row.iter().sum::<f64>() / d as f64;
-        let variance = row.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / d as f64;
-        let rstd = 1.0 / (variance + f64::from(EPS)).sqrt();
-        scale.extend(
-            row.iter()
-                .enumerate()
-                .map(|(i, v)| ((v - mean).abs() + mean.abs()) * rstd * w[i].abs() + b[i].abs()),
-        );
-    }
-    (want, scale)
-}
-
 /// The kernel with the variance divided by `d - 1`.
 fn unbiased_layernorm(x: &[f32], w: &[f32], b: &[f32]) -> Vec<f32> {
     let d = w.len();
@@ -404,9 +388,9 @@ fn layernorm_as_written_passes_and_the_classic_defects_are_caught() {
     for (d, rows, seed) in [(64, 200, 21), (300, 40, 31), (1001, 20, 41)] {
         let case = Rows::new(d, rows, seed);
         let (hx, hw, hb) = (halves(&case.x), halves(&case.w), halves(&case.b));
-        let (want, scale) = layernorm_oracle(&wide(&hx), &wide(&hw), &wide(&hb));
+        let (want, scale) = layernorm_oracle(&wide(&hx), &wide(&hw), &wide(&hb), EPS);
         let want16 = round16(want.iter().copied());
-        let compare = |got: &[f16]| compare_f16(got, &want16, Scale::PerElement(&scale)).unwrap();
+        let compare = |got: &[f16]| cmp16_scaled(got, &want16, &scale);
         let label = format!("{rows} rows of {}", case.d);
         passes(
             "norm_layernorm_f16",
@@ -432,7 +416,7 @@ fn layernorm_as_written_passes_and_the_classic_defects_are_caught() {
             );
         }
 
-        let (want, _) = layernorm_oracle(&wide32(&case.x), &wide32(&case.w), &wide32(&case.b));
+        let (want, _) = layernorm_oracle(&wide32(&case.x), &wide32(&case.w), &wide32(&case.b), EPS);
         let want32 = round32(want.into_iter());
         passes(
             "norm_layernorm_f32",

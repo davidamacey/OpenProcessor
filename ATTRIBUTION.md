@@ -1139,6 +1139,23 @@ documentation and papers; no DeepStream binary or source is read for it.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
 
+### The visual tracker (`gpu_track::dcf`, area `track`)
+
+Written from the published documentation and papers below; no code is copied and no DeepStream binary or source is read.
+
+- **NVIDIA Gst-nvtracker documentation**, "NvDCF Visual Tracker" and "Visual Tracker Configuration Keys" (DeepStream 9.2):
+  the search-region rule, the feature channel counts (10 colour, 18 gradient), the window focus offset, the
+  learning-rate, channel-weight and desired-response keys, and the use of the response map as visual similarity.
+- **MOSSE** (Bolme, Beveridge, Draper and Lui, "Visual Object Tracking using Adaptive Correlation Filters", CVPR 2010):
+  the correlation filter learned in the Fourier domain as moving averages of `Y * conj(X)` and `X * conj(X)`.
+- **Colour attributes** (Danelljan, Shahbaz Khan, Felsberg and van de Weijer, "Adaptive Color Attributes for Real-Time
+  Visual Tracking", CVPR 2014) and **KCF** (Henriques, Caseiro, Martins and Batista, "High-Speed Tracking with Kernelized
+  Correlation Filters", TPAMI 2015): multi-channel correlation filters on colour-name and HOG features. The colour-name
+  lookup table of the first is not used (the tables NVIDIA's tracker uses are not published); ten soft colour
+  memberships on fixed RGB prototypes stand in, and the gradient channels are half-wave rectified directional derivatives.
+- **CSR-DCF** (Lukezic, Vojir, Cehovin Zajc, Matas and Kristan, "Discriminative Correlation Filter with Channel and
+  Spatial Reliability", CVPR 2017): per-channel reliability weights, here the channel's response at the learned patch.
+
 ---
 
 ## JNA (Java Native Access)

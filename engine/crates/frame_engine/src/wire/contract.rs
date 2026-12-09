@@ -61,7 +61,7 @@ pub struct Contract {
 }
 
 /// A model served as one tensor call: Triton's configuration of it, as the contract tables it.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct TensorModel {
     /// The model's name in requests.
     pub name: String,
@@ -125,7 +125,7 @@ pub struct Model {
 }
 
 /// An output tensor in the metadata.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct Tensor {
     /// Tensor name.
     pub name: String,

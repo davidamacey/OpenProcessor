@@ -92,8 +92,15 @@ fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<
         .map(|(g, w)| (g - w).abs() / (1.0 + w.abs()))
         .fold(0.0_f32, f32::max);
     assert!(worst < 1e-3, "worst relative difference {worst}");
-    bound.run(&runner, &staged, &refs).expect("a second run");
-    assert_eq!(bound.read_output(&runner).expect("output"), got);
+    // The program adds a position table onto token rows nothing wrote (a real network's patch
+    // embedding writes them), so a repeat run in the same arena would add onto the first run's
+    // rows. A second, fresh arena gives the repeat the same start and must give the same bits.
+    let second_arena = runner
+        .alloc_arena(arena.total_bytes)
+        .expect("a second arena");
+    let mut again = Bound::new(&runner, &program, &arena, BATCH, &second_arena).expect("bound");
+    again.run(&runner, &staged, &refs).expect("a second run");
+    assert_eq!(again.read_output(&runner).expect("output"), got);
     Ok(())
 }
 
@@ -271,7 +278,7 @@ fn windows() -> (
         buffers: vec![
             BufferDesc { rows: 54, c: 4 },
             BufferDesc { rows: 54, c: 4 },
-            BufferDesc { rows: 6, c: 4 },
+            BufferDesc { rows: 9, c: 4 },
         ],
         weights: vec![WeightDesc { len: 16 }, WeightDesc { len: 4 }],
         steps: vec![

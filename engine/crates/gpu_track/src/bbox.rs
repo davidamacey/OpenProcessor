@@ -24,6 +24,12 @@ impl BBox {
         }
     }
 
+    /// The centre.
+    #[must_use]
+    pub fn center(&self) -> (f32, f32) {
+        (self.left + self.width / 2.0, self.top + self.height / 2.0)
+    }
+
     /// The area, zero for an empty box.
     #[must_use]
     pub fn area(&self) -> f32 {
