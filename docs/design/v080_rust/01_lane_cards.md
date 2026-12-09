@@ -587,6 +587,27 @@ retried without new evidence.
   first input's dimension in the same place from the end). Open: a model with no tracked `config.pbtxt` (a promoted or bake-off
   candidate with another name) is `NOT_FOUND` on the tensor front until the table follows the repository's configs; the float
   `scrfd_10g_bnkps` and `arcface_w600k_r50` are tabled, and whether their native sessions take a float input is a GPU row (the engine's own calls send `uint8`).
+  **Result (lane v8-tensor-dyn, CPU tiers):** the open item is closed: the tensor front serves every model the repository holds.
+  A shipped model (a name in `tensor_models` of the contract) keeps exactly its pinned table, and the contract's drift test stays.
+  Any other name is tabled by the repository from the model's own `config.pbtxt` (`ModelRepository::tensor_model`,
+  `ServingConfig::tensor_model`), so a promoted model, a bake-off candidate under its own name and `yolov11_small_end2end` are
+  `NOT_FOUND` until their folder exists, `UNAVAILABLE` until loaded, and answer what their config declares once loaded. One
+  source per kind of fact: the config for the serving interface (input and output names, KServe datatypes, shapes, batch limit),
+  because it is the file the shipped table is generated from (a test pins that every tracked config gives exactly the
+  contract's entry), the file `ModelConfig` and the load already read, and the file a promote writes
+  (`src/domain/fused_detector_config.py`); the manifest `model.json` carries the graph and the verification verdict, never the
+  wire interface, and it stays the load-time gate (`Spec::from_manifest` refuses `passed: false`, so the model never becomes
+  ready and a call answers `UNAVAILABLE`; the new test `a_promoted_model_whose_manifest_did_not_verify_is_refused...`). The
+  table of a loaded model is held from the config it loaded with and dropped at unload (no file read per call, a rewritten
+  config changes nothing until the next load); an unloaded model is tabled from disk so a malformed request is still
+  `INVALID_ARGUMENT` before `UNAVAILABLE`, as for a shipped one. A config that cannot be tabled (no input or output, a string
+  tensor, outside the subset, another model's name) is `INVALID_ARGUMENT`. Readiness of a non-shipped model is "loaded in the
+  repository" in `GpuPipeline` and the stub. Also needed for a model added after the start: `Routed::is_native` now also asks the
+  in-process registry (`Holds`), so a promoted native model is called in process instead of going to the model server, and the
+  per-model device-bytes gauge samples every model the registry holds. Tests: `repository/config_tests.rs`,
+  `repository/dynamic_tests.rs`, `models/tests/family.rs`, `tests/native/test_native_tensor_dynamic.py`. Pending wave run: the
+  GPU legs (a converted promoted YOLO26 loaded and called through `Gpu::infer_host` and `Routed` on a card) with the promote
+  path of lane v8-py-cutover.
 
 ## Phase 5: residency and the switch
 
