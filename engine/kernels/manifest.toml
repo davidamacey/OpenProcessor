@@ -70,7 +70,7 @@ entry_points = [
 [[area]]
 project = "op-nn"
 name = "conv"
-state = "source-only"
+state = "built"
 entry_points = [
     "conv_nhwc_f32",
     "conv_first_u8_f32",

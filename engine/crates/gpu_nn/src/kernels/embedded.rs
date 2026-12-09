@@ -93,9 +93,17 @@ pub(crate) const fn norm() -> AreaPtx {
         )
 }
 
-/// The embedded variants of the `conv` area (source-only: embeds nothing).
+/// The embedded variants of the `conv` area (built).
 pub(crate) const fn conv() -> AreaPtx {
     AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/conv.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
 }
 
 /// The embedded variants of the `yolo` area (source-only: embeds nothing).
