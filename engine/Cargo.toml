@@ -31,6 +31,7 @@ members = [
     "crates/op_server",
     "crates/op_storage",
     "crates/op_upload_loadgen",
+    "crates/ppocr_rs",
     "crates/vit_rs",
     "crates/yolors",
     "xtask",

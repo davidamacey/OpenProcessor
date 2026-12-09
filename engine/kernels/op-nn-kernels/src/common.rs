@@ -151,8 +151,9 @@ pub fn cell(
     (strides[level], local % widths[level], local / widths[level])
 }
 
-/// The epilogue after the sum and the bias: the activation (the codes of `conv::ACT_*`: 1 SiLU, 2 sigmoid,
-/// 3 ReLU, anything else none), the same expressions as PyTorch's `SiLU` and `sigmoid` in FP32.
+/// The epilogue after the sum and the bias: the activation (the codes of `conv::ACT_*`: 1 SiLU, 2
+/// sigmoid, 3 ReLU, 5 hard sigmoid with the exporter's slope, the FP32 value of 0.166_666_7; anything
+/// else none), the same expressions as PyTorch's in FP32. Code 4 is [`epilogue`]'s.
 #[inline(always)]
 pub fn activate(value: f32, act: u32) -> f32 {
     match act {
@@ -163,6 +164,16 @@ pub fn activate(value: f32, act: u32) -> f32 {
                 0.0
             } else {
                 value
+            }
+        }
+        5 => {
+            let y = value * 0.166_666_7 + 0.5;
+            if y < 0.0 {
+                0.0
+            } else if y > 1.0 {
+                1.0
+            } else {
+                y
             }
         }
         _ => value,

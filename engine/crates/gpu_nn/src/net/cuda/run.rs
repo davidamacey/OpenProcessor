@@ -9,7 +9,7 @@ use cudakit::{Error, KernelArea};
 use super::clip::{self, ClipKernels};
 use super::face_ops::PreluOp;
 use super::lower::{
-    AttnOp, ConvOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, launches,
+    AttnOp, ConvOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp, launches,
 };
 use super::run_heads::{
     avg_pool, box_decode, decode, distribution, nms, obb_decode, obb_nms, softmax,
@@ -561,6 +561,7 @@ impl Bound {
                 Op::Conv(c) => convolve(runner, table, c, &views)?,
                 Op::Pool(p) => pool(runner, table, p)?,
                 Op::MaxBlur(m) => max_blur(runner, table, m, &views)?,
+                Op::Window(w) => window(runner, table, w)?,
                 Op::Prelu(p) => prelu(runner, table, p, &views)?,
                 Op::Attn(a) => attention(runner, table, a)?,
                 Op::Decode(d) => decode(runner, table, d)?,
@@ -747,6 +748,21 @@ fn max_blur(
         },
         &weights[m.weight.0 as usize],
         (&mut dst, m.dst.layout),
+    )?;
+    Ok(())
+}
+
+fn window(runner: &Runner, table: &mut Table, w: &WindowOp) -> Result<(), CudaRunError> {
+    let src = table.f32_read[w.src.slot].view();
+    let mut dst = table.f32_write[w.dst.slot].view_mut();
+    runner.conv.window(
+        &runner.stream,
+        (&w.shape, w.mode),
+        ConvOperand {
+            data: &src,
+            layout: w.src.layout,
+        },
+        (&mut dst, w.dst.layout),
     )?;
     Ok(())
 }

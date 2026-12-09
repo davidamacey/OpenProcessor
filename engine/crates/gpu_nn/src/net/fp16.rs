@@ -347,12 +347,8 @@ impl Fp16Program {
         let mut island_attn = vec![false; program.steps.len()];
         for (index, step) in program.steps.iter().enumerate() {
             match step {
-                Step::MaxBlur(_) => {
-                    return Err(Fp16Error::NoFp16Form {
-                        step: index,
-                        what: "the max-blur pool",
-                    });
-                }
+                Step::MaxBlur(_) => return Err(no_form(index, "the max-blur pool")),
+                Step::Window(_) => return Err(no_form(index, "the pooling window")),
                 Step::Conv(c) if c.kind == ConvKind::Dense => check_dense(index, c)?,
                 Step::Attn(a) => match attention_form(&attn_shape(a)) {
                     AttnForm::Flash => {}
@@ -612,13 +608,17 @@ impl Fp16Program {
     }
 }
 
+fn no_form(step: usize, what: &'static str) -> Fp16Error {
+    Fp16Error::NoFp16Form { step, what }
+}
+
 /// A dense convolution's input channels and weight stride are whole 16-byte rows.
 fn check_dense(step: usize, c: &Conv) -> Result<(), Fp16Error> {
     if c.act == Activation::ReluAfterResidual {
-        return Err(Fp16Error::NoFp16Form {
+        return Err(no_form(
             step,
-            what: "a ReLU after the residual on a tensor-core convolution",
-        });
+            "a ReLU after the residual on a tensor-core convolution",
+        ));
     }
     if c.src.c.is_multiple_of(8) && c.wc.is_multiple_of(8) {
         Ok(())

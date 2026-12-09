@@ -3,7 +3,7 @@
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::nms::{BoxDecode, Nms};
 use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
-use crate::shape::{Activation, Levels};
+use crate::shape::{Activation, Levels, WindowMode, WindowShape};
 
 /// A buffer of a program: an index into [`Program::buffers`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -136,6 +136,42 @@ pub struct MaxBlur {
     pub in_hw: (usize, usize),
 }
 
+/// A pooling window moved over a view into a view (`conv_window_f32`): the largest value or the
+/// mean of each window (the positions past the end excluded). A 1 x 1 window is a strided pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// The largest value or the mean.
+    pub mode: WindowMode,
+    /// The input, `in_hw` pixels.
+    pub src: View,
+    /// The output, the same channels.
+    pub dst: View,
+    /// Input height and width.
+    pub in_hw: (usize, usize),
+    /// Window height and width.
+    pub window: (usize, usize),
+    /// Stride down and across.
+    pub stride: (usize, usize),
+    /// Positions the last windows may reach past the end, down and across, each below the window.
+    pub pad_end: (usize, usize),
+}
+
+impl Window {
+    /// The geometry for `batch` images.
+    #[must_use]
+    pub fn shape(&self, batch: usize) -> WindowShape {
+        WindowShape {
+            batch,
+            h: self.in_hw.0,
+            w: self.in_hw.1,
+            c: self.src.c,
+            window: self.window,
+            stride: self.stride,
+            pad_end: self.pad_end,
+        }
+    }
+}
+
 /// Attention over the tokens of a map (`yolo_attn_f32`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Attn {
@@ -221,6 +257,8 @@ pub enum Step {
     MaxPool5(Pool),
     /// The max-blur pool.
     MaxBlur(MaxBlur),
+    /// A pooling window: a maximum, a mean or a strided pick.
+    Window(Window),
     /// The upsample by 2.
     Upsample2(Pool),
     /// Attention.
@@ -446,6 +484,7 @@ impl Program {
                 self.check_pool(step, p, up)
             }
             Step::MaxBlur(m) => self.check_max_blur(step, m),
+            Step::Window(w) => self.check_window(step, w),
             Step::Attn(a) => self.check_attn(step, a),
             Step::Decode(d) => self.check_decode(step, d),
             Step::GlobalPool(p) => self.check_global_pool(step, p),
@@ -577,6 +616,22 @@ impl Program {
             });
         }
         self.check_weight(step, m.weight, 9 * m.src.c)
+    }
+
+    fn check_window(&self, step: usize, w: &Window) -> Result<(), ProgramError> {
+        let (oh, ow) = w.shape(1).out_size().map_err(|_| ProgramError::Geometry {
+            step,
+            reason: "a degenerate pooling window",
+        })?;
+        self.check_view(step, w.src, w.in_hw.0 * w.in_hw.1)?;
+        self.check_view(step, w.dst, oh * ow)?;
+        if w.src.c != w.dst.c {
+            return Err(ProgramError::Geometry {
+                step,
+                reason: "a pool keeps its channels",
+            });
+        }
+        Ok(())
     }
 
     fn check_attn(&self, step: usize, a: &Attn) -> Result<(), ProgramError> {
@@ -721,6 +776,7 @@ impl Step {
                 .collect(),
             Self::MaxPool5(p) | Self::Upsample2(p) => vec![p.src.buf, p.dst.buf],
             Self::MaxBlur(m) => vec![m.src.buf, m.dst.buf],
+            Self::Window(w) => vec![w.src.buf, w.dst.buf],
             Self::Attn(a) => vec![a.qkv.buf, a.ctx.buf, a.v_out.buf],
             Self::Decode(d) => {
                 let b = &d.buffers;

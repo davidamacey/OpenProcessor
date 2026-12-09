@@ -28,6 +28,8 @@ gpu_runtime = { path = "../gpu_runtime" }
 gpu_sched = { path = "../gpu_sched" }
 # The PE image encoder family (`models/pe.rs`).
 vit_rs = { path = "../vit_rs" }
+# The text detector and recogniser (`models/ocr.rs`).
+ppocr_rs = { path = "../ppocr_rs" }
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
