@@ -1095,6 +1095,29 @@ built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled
 
 ---
 
+## Tracker core (`engine/crates/gpu_track`)
+
+The video engine's native tracker (plan `docs/design/v080_rust/00_plan.md` section 6.7) is written from published
+documentation and papers; no DeepStream binary or source is read for it.
+
+- **NVIDIA Gst-nvtracker documentation** (DeepStream 9.2 developer guide, https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html):
+  the behaviour NvSORT and NvDCF are specified by (state estimator, cascaded data association, target management) and
+  the configuration keys `crates/gpu_track/src/config.rs` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
+  NVIDIA's sample file (Apache-2.0, header kept, see "Video engine" above).
+- **SORT** (Bewley, Ge, Ott, Ramos and Upcroft, "Simple Online and Realtime Tracking", ICIP 2016, https://arxiv.org/abs/1602.00763)
+  and **DeepSORT** (Wojke, Bewley and Paulus, "Simple Online and Realtime Tracking with a Deep Association Metric",
+  ICIP 2017, https://arxiv.org/abs/1703.07402): the Kalman recursion and the cascade idea.
+- **trackforge 0.5.1** (https://github.com/onuralpszr/trackforge, MIT, Copyright Onuralp Sezer): the starting-point
+  candidate of the plan. Its `utils/kalman.rs` and `utils/assignment.rs` were read as references (its state is
+  DeepSORT's `{x, y, a, h}` and its matcher takes costs, where the documentation's state is `{x, y, w, h, dx, dy}` and
+  its matcher takes scores); **no trackforge code is copied** into this tree.
+- **ultralytics/inference trackers** (https://github.com/ultralytics/inference, AGPL-3.0): the other candidate of the
+  plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
+- **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
+  vendored.
+
+---
+
 ## JNA (Java Native Access)
 
 The Android app loads the phone core's shared library through **JNA** (https://github.com/java-native-access/jna),
