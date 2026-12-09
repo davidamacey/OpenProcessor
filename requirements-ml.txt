@@ -11,8 +11,8 @@
 matplotlib==3.11.2  # required by Ultralytics and MLflow; scripts/curation/seed_docs_run_results.py
 onnxruntime-gpu==1.30.0  # probe_models.py, the bake-off; nvidia-modelopt 0.48 requires onnxruntime-gpu>=1.29,<1.31, so the ml and export images resolve one version
 opencv-python-headless==5.1.0.95  # the bake-off; Ultralytics needs OpenCV: the headless wheel, never the GUI one (see ultralytics-opencv-headless)
-pandas==3.1.1  # required by MLflow 3.18.0 (pandas<4), installed by the bake-off set
-setuptools==81.0.0  # the last release that ships pkg_resources (removed in 82.0.0, https://setuptools.pypa.io/en/latest/history.html); SAM 3 imports it at sam3/model_builder.py:8 and upstream main still does. torch only needs setuptools>=77.0.3
+pandas==3.1.2  # required by MLflow 3.18.0 (pandas<4), installed by the bake-off set
+setuptools==84.2.1  # the last release that ships pkg_resources (removed in 82.0.0, https://setuptools.pypa.io/en/latest/history.html); SAM 3 imports it at sam3/model_builder.py:8 and upstream main still does. torch only needs setuptools>=77.0.3
 torch==2.15.0
-torchvision==0.29.1
-ultralytics-opencv-headless==8.4.220  # exact, the release of ultralytics in requirements-test.txt and the `trainer` stage of the root Dockerfile (ULTRALYTICS_VERSION): the export head changed inside 8.4.x (#447). The same code under the import name `ultralytics`, but it requires opencv-python-headless where `ultralytics` requires the GUI wheel (PyPI metadata of 8.4.220; Ultralytics quickstart, Docker)
+torchvision==0.29.2
+ultralytics-opencv-headless==8.4.228  # exact, the release of ultralytics in requirements-test.txt and the `trainer` stage of the root Dockerfile (ULTRALYTICS_VERSION): the export head changed inside 8.4.x (#447). The same code under the import name `ultralytics`, but it requires opencv-python-headless where `ultralytics` requires the GUI wheel (PyPI metadata of 8.4.220; Ultralytics quickstart, Docker)

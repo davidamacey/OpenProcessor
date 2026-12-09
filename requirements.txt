@@ -1,11 +1,11 @@
 # Core Web Framework
-fastapi==0.165.0  # same pin as requirements-test.txt: the OpenAPI contract and the route warm-up are tested against it
+fastapi==0.165.2  # same pin as requirements-test.txt: the OpenAPI contract and the route warm-up are tested against it
 starlette==1.10.0  # same pin as requirements-test.txt: fastapi only floors it and contracts/json/cors_cases.json (the Rust front's CORS cases) records this release
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 orjson==3.13.0  # 2-3x faster JSON encoding/decoding vs stdlib json
 pydantic==2.14.4  # same pin as requirements-test.txt: fastapi only floors it and the OpenAPI contract depends on the exact release
-pydantic-settings==2.16.3  # Pydantic v2 settings management
+pydantic-settings==2.16.4  # Pydantic v2 settings management
 
 # This is the runtime set: what the API and every Celery worker of the API image import. The CUDA
 # machine-learning set (torch, Ultralytics, ONNX Runtime GPU, OpenCV, ...) is requirements-ml.txt
@@ -14,8 +14,8 @@ pydantic-settings==2.16.3  # Pydantic v2 settings management
 
 # Triton: src/ uses tritonclient.grpc and tritonclient.utils only
 tritonclient[grpc]==2.75.0
-grpcio==1.84.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
-protobuf==6.33.6  # the generated stubs' runtime; onnx needs protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
+grpcio==1.86.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
+protobuf==7.36.2  # the generated stubs' runtime; onnx needs protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
 
 # ONNX: src/utils/uint8_input.py and src/domain/onnx_head.py (the promote path)
 onnx==1.21.0  # nvidia-modelopt 0.48 requires onnx~=1.21.0 (export image)
@@ -38,8 +38,8 @@ httpx==0.29.0
 httpcore==1.0.9  # imported directly by src/services/labeling/vlm_pinning.py (pinned VLM transport)
 
 # src/services/curation/bulk_ingest/object_store.py (S3 and S3-compatible ingest sources)
-boto3==1.44.13
-botocore==1.44.13
+boto3==1.44.19
+botocore==1.44.19
 
 # System metrics and progress
 psutil==7.2.2
@@ -49,7 +49,7 @@ tqdm==4.70.1
 pyyaml==6.0.4
 
 # Structured Logging
-cachetools==7.3.4  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py); held on 7.x: mlflow-skinny 3.18.0 (the ml image) requires cachetools<8
+cachetools==8.0.5  # Bounded TTL/LRU per-process caches (src/services/curation/, settings_doc.py); held on 7.x: mlflow-skinny 3.18.0 (the ml image) requires cachetools<8
 structlog==26.1.0  # Structured logging with context and JSON output
 tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HTTP calls)
 
@@ -57,17 +57,17 @@ tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HT
 prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
 # Text search
-transformers==5.24.1  # CLIP tokenizer for text-to-image search
-rapidfuzz==3.14.6  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
+transformers==5.26.0  # CLIP tokenizer for text-to-image search
+rapidfuzz==3.14.7  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
 
 # Text tokenizers without torch: MobileCLIP and the PE text tower (src/utils/cache.py)
-huggingface_hub==2.5.0  # the tokenizer snapshot fetched at image build (Dockerfile, builder)
+huggingface_hub==2.6.0  # the tokenizer snapshot fetched at image build (Dockerfile, builder)
 ftfy==6.3.1  # src/utils/cache.py: the PE text cleaning before the CLIP tokenizer
 
 # FAISS: k-means, near-duplicate candidates, face-identity graph, uniqueness. Every call site runs
 # on the CPU index (no caller passes use_gpu=True), so the CUDA 12 wheels of faiss-gpu-cu12 are not
 # shipped. The pin is the one requirements-test.txt runs the tests with.
-faiss-cpu==1.16.0
+faiss-cpu==1.16.1
 
 # Duplicate Detection
 imohash==1.1.0  # Fast constant-time image hashing (48KB sampled, ~1ms for any file size)
@@ -80,7 +80,7 @@ pyexiftool==0.5.6  # GPL-3.0-or-later OR BSD (dual); the BSD terms are used
 gpxpy==1.6.2  # Apache-2.0
 
 # The PE text tokenizer's regular-expression engine (also required by transformers and dateparser)
-regex==2026.11.25
+regex==2026.12.2
 
 # Curation Clustering (lazily imported -- ImportError only surfaces on first
 # call to a clustering endpoint if these are missing from the image)
@@ -98,7 +98,7 @@ docker==7.2.0
 
 # Control plane (docs/design/v070_rebuild/01_package_pins.md section 4): PostgreSQL through
 # SQLAlchemy and Alembic, Celery on Valkey, the request id carried into every log line.
-SQLAlchemy[asyncio]==2.1.9
+SQLAlchemy[asyncio]==2.1.10
 alembic==1.20.1
 psycopg[c]==3.3.9  # built from source in the image (libpq-dev in the builder, libpq5 at run time)
 celery[redis]==5.7.0
@@ -111,7 +111,7 @@ flower==2.2.0  # the monitoring-profile Flower service runs from the api image
 # Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
 # Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
 argon2-cffi==25.1.0  # src/services/accounts/passwords.py
-anyio==4.15.1  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
+anyio==4.16.0  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
 limits==5.8.0  # src/services/accounts/rate_limits.py
 ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
 ua-parser-builtins==202610  # the precompiled rules ua-parser needs
@@ -120,18 +120,18 @@ webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration 
 # Single sign-on (chapter 13, OpenID Connect): Authlib 1.9.10's httpx client makes the authorization URL (PKCE S256)
 # and the token call; joserfc 1.8.0 checks the ID token. Authlib's client imports httpx2 (not httpx), which needs
 # httpcore2, truststore and idna (RN13, docs/research/accounts_libraries.md section 4).
-authlib==1.9.10  # src/services/accounts/oidc_provider.py
+authlib==1.9.11  # src/services/accounts/oidc_provider.py
 joserfc==1.8.0  # src/services/accounts/oidc_provider.py
-httpx2==2.13.1  # the client Authlib 1.9.10 builds on
-httpcore2==2.13.1  # httpx2's transport
-truststore==0.10.4  # httpx2 reads the system certificate store through it
-idna==3.20  # httpx2
+httpx2==2.18.0  # the client Authlib 1.9.10 builds on
+httpcore2==2.18.0  # httpx2's transport
+truststore==0.10.5  # httpx2 reads the system certificate store through it
+idna==3.21  # httpx2
 
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
 # Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.
-cryptography==50.0.2
-google-auth==2.63.1
+cryptography==51.0.1
+google-auth==2.63.3
 google-auth-oauthlib==1.5.0
 oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
 
@@ -139,7 +139,7 @@ oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth
 # reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
 # tzdata), holidays knows the public holidays per country and pycountry names its countries and
 # regions (ISO 3166) for the settings picker.
-holidays==0.109
+holidays==0.110
 icalendar==7.3.2
 pycountry==26.2.16
 recurring-ical-events==3.8.2
@@ -174,9 +174,9 @@ tzlocal==5.4.5
 # whose .pth file overwrites the `urllib3` of site-packages and would replace it for opensearch-py, botocore,
 # docker and tritonclient. tests/library/test_caldav_environment.py fails if either ever lands. Taken under
 # the Apache-2.0 option of its "GPL-3.0-or-later OR Apache-2.0" licence. The next four are its other
-# requirements (`pip install caldav==3.7.0a0`), pinned to what resolved on 25 Nov 2026.
-caldav==3.7.0a0
+# requirements (`pip install caldav==3.7.0`), pinned to what resolved on 25 Nov 2026.
+caldav==3.7.0
 calendaring-config==0.5.0
 dnspython==2.9.2
 icalendar-searcher==1.3.0
-lxml==6.2.0
+lxml==6.2.1
