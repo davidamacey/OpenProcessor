@@ -271,7 +271,7 @@ def test_the_engine_answers_every_request_before_this_client_gives_up() -> None:
     engine = json.loads(SETTINGS_CASES.read_text())['cases'][0]
     assert engine['id'] == 'defaults'
     defaults = engine['ok']
-    assert defaults['triton_timeout_seconds'] < defaults['request_deadline_seconds']
+    assert defaults['call_timeout_seconds'] < defaults['request_deadline_seconds']
     assert defaults['request_deadline_seconds'] < frame_engine.TIMEOUT_SECONDS
 
 

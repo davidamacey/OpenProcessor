@@ -117,9 +117,8 @@ async def _drive_text_hint_rescue(
     handlers = _capture_signal_handler(monkeypatch)
     monkeypatch.setenv('OP_REGION_WORKER_METRICS_PORT', '0')
 
-    pool = MagicMock(
-        initialize=AsyncMock(), close=AsyncMock(), is_model_ready=AsyncMock(return_value=False)
-    )
+    pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
+    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

@@ -7,7 +7,7 @@ response; the plan names the deployment's core encoder (``OP_CORE_ENCODER``).
 from __future__ import annotations
 
 import io
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -29,6 +29,10 @@ from tests._engine_fake import (
     ocr_outputs,
     unit,
 )
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -104,8 +108,16 @@ def test_an_inline_engine_call_gets_the_request_budget_and_a_spent_one_names_the
 
 
 def test_the_model_test_route_answers_a_good_photo_and_refuses_an_unreadable_one(
-    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    # `mine` names no folder of its own: the route tests the shipped `mine_trt_end2end` one.
+    (tmp_path / 'mine_trt_end2end').mkdir()
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
+
     async def index(_self: Any) -> list[dict[str, str]]:
         return [{'name': 'mine_trt_end2end', 'state': 'READY'}]
 
