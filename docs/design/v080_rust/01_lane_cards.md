@@ -364,8 +364,24 @@ retried without new evidence.
   for YOLO11 and the classification body, and `Answer`. Findings: `regularize_rboxes` is defined and never called
   in 8.4.220 (not applied); `torch.argsort(descending=True)` in `fast_nms` is unstable for ties (engine rule: lower
   index); `fast_nms` is not greedy NMS. Owed: the GPU rows (`tests/gpu/obb.rs`, `tests/device_gpu.rs`), the kernel
-  build and the provisional tolerances. Still to build for segment and pose: heads, mask assembly and keypoint decode (K11),
-  their converter readers, templates and the fixtures.
+  build and the provisional tolerances.
+- **Result (lane v8-p41b-segpose, CPU tiers):** segment and pose for YOLO26 and YOLO11. The converter writes and
+  verifies both (tiny synthetic models at 1e-4 per layer, rows, masks against Ultralytics `process_mask`;
+  `export/weights/yolo*.py`); `scripts/native_parity/oracle_yolo_task.py` is the Ultralytics oracle of masks and
+  keypoints. `gpu_nn` has the K11 kernels in the `yolo` area (`yolo_convt2_f32` for `Proto.upsample`,
+  `yolo_rows_extra_f32`, `yolo_kpts_f32`, `yolo_mask_logits_f32`, `yolo_masks_f32`, source-only), four steps and both
+  runners; `yolors` has `heads/{segment,pose,proto}.rs`, the YOLO26 and YOLO11 templates, the reference forward
+  of all four models (the YOLO11 NMS rows as `NMSModel`, the oracle of K10) and `Answer::{Segmented, Posed}`.
+  Findings: Ultralytics binarizes the mask logits (`gt_(0)`), so the kernel evaluates no sigmoid (`sigmoid(v) > 0.5` is
+  `v > 0`); `Proto26` adds P4 and P5 to P3 (a nearest upsample commutes with the 1x1 convolution, so the lowering
+  upsamples first and adds through the convolution's residual); `Pose26` has a separate `cv4_kpts` and decodes
+  `(raw + anchor) * stride`, `Pose` `(raw * 2 + (anchor - 0.5)) * stride`; segment and pose serve class-agnostic NMS
+  like detect (`export_kwargs`). **Not built:** the YOLO11 heads (detect, segment, pose) parse, agree with their
+  template and run in the reference, but the lowering refuses them naming K10, the axis-aligned suppression, which
+  no lane has built (the card lists it with the YOLO11 head; P4.1a built only the rotated one). Owed: the GPU rows
+  (`tests/gpu/segpose.rs`, `tests/device_gpu.rs`), the kernel build and the provisional tolerances, the mask buffer's
+  size at 640 x 640 (the answer holds 300 masks of input size, 123 MB an image: the engine wiring decides how many
+  rows leave the card).
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.

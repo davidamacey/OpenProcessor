@@ -12,17 +12,16 @@ pub use device::{DeviceError, DeviceSession, ModelFiles};
 use gpu_nn::net::Program;
 use gpu_nn::net::host::{self, HostError};
 
-use crate::arch::{Lowered, Spec, Task, lower};
+use crate::arch::{Lowered, Spec, lower};
 use crate::plan;
-use crate::{Answer, SpecError};
+use crate::{Answer, AnswerShape, SpecError};
 
 /// A model ready to run on the host.
 #[derive(Debug)]
 pub struct HostSession {
     program: Program,
     weights: Vec<Vec<f32>>,
-    task: Task,
-    classes: usize,
+    shape: AnswerShape,
 }
 
 /// Why a session could not be built or a run failed.
@@ -58,8 +57,7 @@ impl HostSession {
         let session = Self {
             program: lowered.program.clone(),
             weights,
-            task: spec.task,
-            classes: spec.class_names.len(),
+            shape: AnswerShape::of(spec, input_hw),
         };
         Ok((session, lowered))
     }
@@ -82,6 +80,6 @@ impl HostSession {
         }
         let arena = plan::arena(&self.program, batch)?;
         let rows = host::run(&self.program, &self.weights, &arena, batch, input)?;
-        Ok(Answer::split(self.task, self.classes, &rows, batch))
+        Ok(Answer::split(&self.shape, &rows, batch))
     }
 }

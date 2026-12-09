@@ -102,7 +102,7 @@ pub struct ObbNms {
 }
 
 impl Program {
-    fn check_shape(
+    pub(super) fn check_shape(
         &self,
         step: usize,
         (id, rows, c): (BufferId, usize, usize),

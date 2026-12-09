@@ -19,6 +19,13 @@ not that earlier box was itself dropped, and the sort is ``torch.argsort(descend
 (the engine breaks equal scores toward the lower index; ``tests/export/test_yolo_converter.py`` pins the source
 line and measures torch). The classify head follows ``Classify.forward``: ``Conv``, mean over the map, ``Linear``,
 ``softmax(1)``. ``regularize_rboxes`` of ``utils/ops.py`` has no caller in 8.4.220 and is not applied.
+
+The segment head follows ``Segment.forward_head`` (a coefficient branch beside the box and class branches) and
+``Proto`` / ``Proto26`` (``nn/modules/block.py``: ``Conv``, a 2x ``ConvTranspose2d``, ``Conv``, ``Conv``; YOLO26
+first sums 1x1-convolved, nearest-upsampled P4 and P5 into P3); its masks are ``utils/ops.py`` ``process_mask`` with
+``upsample=True`` (:func:`process_masks`). The pose head follows ``Pose.forward_head`` / ``Pose26.forward_head`` and
+``kpts_decode`` (export branch). Rows of both are ``[box, score, class, extras]``, the extras gathered with the box
+by ``Detect.postprocess`` (end to end) or kept by ``NMSModel`` (NMS).
 """
 
 from __future__ import annotations
@@ -56,6 +63,9 @@ def _shapes(desc: Spec, path: str, out: dict[str, tuple[int, ...]]) -> None:
     elif kind == 'Linear':
         out[f'{path}.weight'] = (a['out_features'], a['in_features'])
         out[f'{path}.bias'] = (a['out_features'],)
+    elif kind == 'ConvTranspose2d':
+        out[f'{path}.weight'] = (a['c1'], a['c2'], *a['k'])
+        out[f'{path}.bias'] = (a['c2'],)
     for name, child in desc.get('children', {}).items():
         _shapes(child, f'{path}.{name}', out)
 
@@ -125,7 +135,7 @@ def max_pool(x: np.ndarray, k: int) -> np.ndarray:
     return win.max(axis=(4, 5)).astype(_F32)
 
 
-_HEADS = ('Detect', 'OBB', 'OBB26', 'Classify')
+_HEADS = ('Detect', 'OBB', 'OBB26', 'Classify', 'Segment', 'Segment26', 'Pose', 'Pose26')
 
 # ------------------------------------------------------------------------------------------- the graph
 
@@ -155,6 +165,7 @@ class YoloNumpy:
             'Attention': self._attention,
             'Upsample': self._upsample,
             'Concat': self._concat,
+            'ConvTranspose2d': self._conv_transpose,
         }
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
@@ -181,12 +192,22 @@ class YoloNumpy:
             return record
         boxes, scores = self._head_raw(head, feats)
         record['head.boxes'], record['head.scores'] = boxes, scores
-        if head['type'] == 'Detect':
-            record['output'] = self._postprocess(head, feats, boxes, scores, image.shape[2:])
-        else:
+        kind = head['type']
+        if kind in ('OBB', 'OBB26'):
             angle = self._angle_raw(head, feats)
             record['head.angle'] = angle
             record['output'] = self._obb_postprocess(head, feats, (boxes, scores, angle))
+            return record
+        extra: np.ndarray | None = None
+        if kind in ('Segment', 'Segment26'):
+            coeffs = self._branch(head, feats, head['attrs']['mask_branch'])
+            record['head.coeffs'], record['head.protos'] = coeffs, self._protos(head, feats)
+            extra = coeffs.transpose(0, 2, 1)
+        elif kind in ('Pose', 'Pose26'):
+            raw = self._branch(head, feats, head['attrs']['kpt_branch'], head['attrs']['kpt_tail'])
+            record['head.kpts'] = raw
+            extra = self._kpts_decode(head, feats, raw)
+        record['output'] = self._postprocess(head, feats, (boxes, scores, extra), image.shape[2:])
         return record
 
     # -- modules
@@ -277,17 +298,67 @@ class YoloNumpy:
 
     # -- head
 
-    def _head_raw(self, head: Spec, feats: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-        a, kids = head['attrs'], head['children']
-        prefix = f'model.{head["index"]}'
-        box_seq, cls_seq = kids[a['box_branch']], kids[a['cls_branch']]
-        boxes, scores = [], []
+    def _branch(
+        self, head: Spec, feats: list[np.ndarray], name: str, tail: str | None = None
+    ) -> np.ndarray:
+        """``[B, C, A]``: the branch ``name`` (then its 1x1 ``tail``) over every level, flattened and concatenated
+        level after level in ``y * width + x`` order, as ``Detect.forward_head`` does with ``view`` and ``cat``."""
+        kids, prefix = head['children'], f'model.{head["index"]}'
+        parts = []
         for i, f in enumerate(feats):
-            b = self._module(box_seq['children'][str(i)], f'{prefix}.{a["box_branch"]}.{i}', f)
-            s = self._module(cls_seq['children'][str(i)], f'{prefix}.{a["cls_branch"]}.{i}', f)
-            boxes.append(b.reshape(b.shape[0], b.shape[1], -1))
-            scores.append(s.reshape(s.shape[0], s.shape[1], -1))
-        return np.concatenate(boxes, axis=2), np.concatenate(scores, axis=2)
+            y = self._module(kids[name]['children'][str(i)], f'{prefix}.{name}.{i}', f)
+            if tail is not None:
+                y = self._module(kids[tail]['children'][str(i)], f'{prefix}.{tail}.{i}', y)
+            parts.append(y.reshape(y.shape[0], y.shape[1], -1))
+        return np.concatenate(parts, axis=2)
+
+    def _head_raw(self, head: Spec, feats: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+        a = head['attrs']
+        return self._branch(head, feats, a['box_branch']), self._branch(
+            head, feats, a['cls_branch']
+        )
+
+    def _conv_transpose(self, _desc: Spec, path: str, x: np.ndarray) -> Any:
+        """``ConvTranspose2d(c, c, 2, 2)``: each input pixel writes its own 2x2 block (kernel equals stride)."""
+        w, b = self.tensors[f'{path}.weight'], self.tensors[f'{path}.bias']
+        n, _, h, wd = x.shape
+        y = np.einsum('nchw,coab->nohawb', x, w, optimize=False).astype(_F32)
+        return y.reshape(n, w.shape[1], 2 * h, 2 * wd) + b.reshape(1, -1, 1, 1)
+
+    def _protos(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
+        """``[B, nm, 2H, 2W]`` prototypes: ``Proto.forward`` over P3, or ``Proto26.forward``, which first adds the
+        1x1-convolved P4 and P5, nearest-upsampled by 2 and 4, to P3 and fuses them with a 3x3 convolution."""
+        path, proto = f'model.{head["index"]}.proto', head['children']['proto']
+        x = feats[0]
+        if proto['type'] == 'Proto26':
+            refine = proto['children']['feat_refine']['children']
+            for i in range(proto['attrs']['refine']):
+                up = self._module(refine[str(i)], f'{path}.feat_refine.{i}', feats[i + 1])
+                f = 2 ** (i + 1)
+                x = x + np.repeat(np.repeat(up, f, axis=2), f, axis=3)
+            x = self._child(proto, 'feat_fuse', path, x)
+        for name in ('cv1', 'upsample', 'cv2', 'cv3'):
+            x = self._child(proto, name, path, x)
+        return x
+
+    def _kpts_decode(self, head: Spec, feats: list[np.ndarray], raw: np.ndarray) -> np.ndarray:
+        """``[B, A, nk]`` decoded keypoints, ``Pose.kpts_decode`` / ``Pose26.kpts_decode`` (export branch): x and y
+        in input pixels from the cell centre, visibility through a sigmoid; ``nk`` is keypoint-major."""
+        a = head['attrs']
+        count, dims = a['kpt_shape']
+        points, strides = self._anchors(head, feats)
+        y = raw.reshape(raw.shape[0], count, dims, -1)
+        centre, stride = points[:, None], strides[:, None]
+        if a['kpt_form'] == 'scaled':
+            xy = (y[:, :, :2] * _F32(2) + (centre - _F32(0.5))) * stride
+        elif a['kpt_form'] == 'plain':
+            xy = (y[:, :, :2] + centre) * stride
+        else:
+            raise ConversionError(f'unknown keypoint form {a["kpt_form"]!r}')
+        out = xy if dims == 2 else np.concatenate([xy, sigmoid(y[:, :, 2:3])], axis=2)
+        return np.asarray(
+            out.reshape(raw.shape[0], count * dims, -1).transpose(0, 2, 1), dtype=_F32
+        )
 
     def _linear(self, _desc: Spec, path: str, x: np.ndarray) -> Any:
         weight, bias = self.tensors[f'{path}.weight'], self.tensors[f'{path}.bias']
@@ -301,14 +372,8 @@ class YoloNumpy:
 
     def _angle_raw(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
         """``[B, 1, A]`` angles: ``OBB.forward_head`` shifts a sigmoid, ``OBB26.forward_head`` keeps the raw value."""
-        a, kids = head['attrs'], head['children']
-        prefix = f'model.{head["index"]}'
-        seq = kids[a['angle_branch']]
-        parts = []
-        for i, f in enumerate(feats):
-            y = self._module(seq['children'][str(i)], f'{prefix}.{a["angle_branch"]}.{i}', f)
-            parts.append(y.reshape(y.shape[0], y.shape[1], -1))
-        raw = np.concatenate(parts, axis=2)
+        a = head['attrs']
+        raw = self._branch(head, feats, a['angle_branch'])
         if a['angle'] == 'raw':
             return raw
         if a['angle'] != 'sigmoid_shifted':
@@ -366,17 +431,17 @@ class YoloNumpy:
         self,
         head: Spec,
         feats: list[np.ndarray],
-        raw_boxes: np.ndarray,
-        raw_scores: np.ndarray,
+        raw: tuple[np.ndarray, np.ndarray, np.ndarray | None],
         size: tuple[int, ...],
     ) -> np.ndarray:
+        raw_boxes, raw_scores, extra = raw
         boxes = self._decode(head, feats, raw_boxes).transpose(0, 2, 1)  # (B, A, 4)
         scores = sigmoid(raw_scores).transpose(0, 2, 1)  # (B, A, nc)
         post = self.spec['postprocess']
         if post['kind'] == 'topk':
-            return topk_rows(boxes, scores, post['max_det'])
+            return topk_rows(boxes, scores, post['max_det'], extra=extra)
         if post['kind'] == 'nms':
-            return nms_rows(boxes, scores, post, max(size))
+            return nms_rows(boxes, scores, post, max(size), extra=extra)
         raise ConversionError(f'unknown postprocess {post["kind"]!r}')
 
 
@@ -508,12 +573,16 @@ def _iou_vs(box: np.ndarray, others: np.ndarray) -> np.ndarray:
     return np.asarray(inter / (area + areas - inter))
 
 
-def nms_rows(boxes: np.ndarray, scores: np.ndarray, post: Spec, size: int) -> np.ndarray:
+def nms_rows(
+    boxes: np.ndarray, scores: np.ndarray, post: Spec, size: int, extra: np.ndarray | None = None
+) -> np.ndarray:
     """Ultralytics ``NMSModel`` as the export recipe sets it (class-agnostic): score filter, boxes scaled by
-    ``1 / (max image side * classes)``, greedy IoU suppression, the first ``max_det`` kept, zero padded."""
+    ``1 / (max image side * classes)``, greedy IoU suppression, the first ``max_det`` kept, zero padded.
+    ``extra`` (``[B, A, e]``: mask coefficients or keypoints) is carried with each kept box after the class."""
     b, _, nc = scores.shape
     max_det = post['max_det']
-    out = np.zeros((b, max_det, 6), dtype=_F32)
+    width = 6 + (0 if extra is None else extra.shape[2])
+    out = np.zeros((b, max_det, width), dtype=_F32)
     for i in range(b):
         score = scores[i].max(axis=1)
         cls = scores[i].argmax(axis=1)
@@ -531,8 +600,48 @@ def nms_rows(boxes: np.ndarray, scores: np.ndarray, post: Spec, size: int) -> np
             rest = order[pos + 1 :]
             alive[pos + 1 :] &= _iou_vs(scaled[cur], scaled[rest]) <= post['iou']
         keep = keep[:max_det]
-        rows = np.concatenate(
-            [box[keep], score[keep, None], cls[keep, None].astype(_F32)], axis=1
-        ).astype(_F32)
+        columns = [box[keep], score[keep, None], cls[keep, None].astype(_F32)]
+        if extra is not None:
+            columns.append(extra[i][sel][keep])
+        rows = np.concatenate(columns, axis=1).astype(_F32)
         out[i, : len(keep)] = rows
     return out
+
+
+def bilinear_resize(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """``F.interpolate(x, size, mode='bilinear')`` (``align_corners=False``) of ``[N, h, w]``: the source of output
+    ``o`` is ``max((o + 0.5) * in / out - 0.5, 0)``, interpolated between its floor and the next, the last row and
+    column repeating."""
+
+    def axis(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        src = np.maximum(
+            (np.arange(n_out, dtype=_F32) + _F32(0.5)) * _F32(n_in / n_out) - _F32(0.5), 0
+        )
+        lo = np.minimum(src.astype(np.int64), n_in - 1)
+        hi = np.minimum(lo + 1, n_in - 1)
+        return lo, hi, (src - lo).astype(_F32)
+
+    ylo, yhi, yl = axis(x.shape[1], size[0])
+    xlo, xhi, xl = axis(x.shape[2], size[1])
+    rows = x[:, ylo] * (1 - yl)[None, :, None] + x[:, yhi] * yl[None, :, None]
+    return np.asarray(rows[:, :, xlo] * (1 - xl) + rows[:, :, xhi] * xl, dtype=_F32)
+
+
+def process_masks(
+    protos: np.ndarray, coeffs: np.ndarray, boxes: np.ndarray, shape: tuple[int, int]
+) -> np.ndarray:
+    """``utils/ops.py`` ``process_mask(..., upsample=True)``: the coefficients times the prototypes, bilinear
+    resize to the input size, ``> 0`` (the sigmoid's 0.5), then zero outside each box.
+
+    ``protos`` ``[nm, mh, mw]``, ``coeffs`` ``[N, nm]``, ``boxes`` ``[N, 4]`` xyxy in input pixels, ``shape``
+    ``(H, W)``; returns ``uint8`` ``[N, H, W]``. A pixel is inside a box when ``x1 <= column < x2`` and
+    ``y1 <= row < y2`` (``crop_mask``)."""
+    nm, mh, mw = protos.shape
+    if coeffs.shape[0] == 0:
+        return np.zeros((0, *shape), dtype=np.uint8)
+    logits = (coeffs.astype(_F32) @ protos.reshape(nm, -1)).reshape(-1, mh, mw)
+    masks = (bilinear_resize(logits, shape) > 0).astype(np.uint8)
+    cols = np.arange(shape[1], dtype=_F32)[None, None, :]
+    rows = np.arange(shape[0], dtype=_F32)[None, :, None]
+    x1, y1, x2, y2 = (boxes[:, i, None, None] for i in range(4))
+    return masks * ((cols >= x1) & (cols < x2) & (rows >= y1) & (rows < y2)).astype(np.uint8)

@@ -90,7 +90,7 @@ pub(super) fn cls_branch(lw: &mut Lowering, name: &str, x: Map, hidden: usize, d
 }
 
 /// A plain `nn.Conv2d` 1x1 (no folded batch norm: tensors `<name>.weight` and `<name>.bias`).
-fn plain_1x1(lw: &mut Lowering, name: &str, src: Map, dst: Map, act: Activation) {
+pub(super) fn plain_1x1(lw: &mut Lowering, name: &str, src: Map, dst: Map, act: Activation) {
     lw.conv(&crate::arch::graph::ConvSpec {
         params: Params::Plain(name),
         kind: gpu_nn::net::ConvKind::Dense,
@@ -135,7 +135,7 @@ impl Geometry {
     }
 }
 
-/// The end-to-end decode's buffers and step; returns the rows buffer. `boxes` holds side distances
+/// The end-to-end decode's buffers and step; returns its buffers (`rows` is the answer's first six columns). `boxes` holds side distances
 /// (`[anchors][4]`) for [`RowForm::Boxes`] and decoded oriented boxes (`[anchors][5]`) for
 /// [`RowForm::Oriented`], whose rows have seven channels.
 pub(super) fn decode_step(
@@ -143,7 +143,7 @@ pub(super) fn decode_step(
     (boxes, cls): (BufferId, BufferId),
     (nc, k): (usize, usize),
     (geometry, form): (&Geometry, RowForm),
-) -> BufferId {
+) -> DecodeBuffers {
     let anchors = geometry.anchors();
     let keys = |n: usize| n.div_ceil(TOPK_CHUNK) * k * 2;
     let row_c = match form {
@@ -170,5 +170,5 @@ pub(super) fn decode_step(
         buffers,
         form,
     }));
-    buffers.rows
+    buffers
 }

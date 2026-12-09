@@ -297,3 +297,37 @@ class = "exact"
 
 [kernels.clip_eot_f32]
 class = "exact"
+
+# The segmentation and pose kernels of the `yolo` area (card P4.1, K11), figures from
+# `OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --test numerics_segpose` on the host emulation; each limit is
+# twice the largest figure and PROVISIONAL until the wave's device legs add the device's.
+
+# 24 FP32 products summed in order and a bias: relative L2 1.0e-7, max_abs 7.2e-7 emulated.
+[kernels.yolo_convt2_f32]
+class = "fp32_reduction"
+max_rel_l2 = 2.1e-7
+max_abs = 1.5e-6
+reason = "24 FP32 products summed in order: relative L2 1.0e-7, max_abs 7.2e-7 emulated, twice that here; the device figure is pending"
+
+# Index lookups and copies.
+[kernels.yolo_rows_extra_f32]
+class = "exact"
+
+# Coordinates reach 640 pixels, so one FP32 ulp is 6.1e-5; emulated max_abs 6.0e-8 on the 250-pixel cases
+# of the test, so the limit is two ulps at the largest coordinate.
+[kernels.yolo_kpts_f32]
+class = "fp32_reduction"
+max_abs = 1.3e-4
+reason = "coordinates reach 640 pixels, so one FP32 ulp is 6.1e-5: the limit is two ulps at the largest coordinate; emulated max_abs is 6.0e-8 on the test's smaller ones, the device figure is pending"
+
+# 6 FP32 products summed in order: relative L2 6.6e-8, max_abs 2.4e-7 emulated.
+[kernels.yolo_mask_logits_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1.4e-7
+max_abs = 4.8e-7
+
+# A pixel is 0 or 1: the share of pixels that differ. None differs on the host emulation (0 of 6,144).
+[kernels.yolo_masks_f32]
+class = "fused"
+max_differing_fraction = 1e-3
+reason = "a pixel decision at the 0 threshold of an interpolated logit can flip between a fused and an unfused multiply-add: none differs on the host emulation, the limit is a tenth of a percent of the pixels; the device figure is pending"

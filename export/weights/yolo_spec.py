@@ -7,11 +7,15 @@ the attributes the forward pass uses, its children. A module class that is not o
 convolution here (``common.fold_batch_norm``, float64 arithmetic), so the written tensors are what the engine
 runs and the numeric check against the unfolded source model proves the fold too.
 
-Three tasks are converted: ``detect``, ``obb`` (the ``OBB`` head of YOLO11 and the ``OBB26`` head of YOLO26) and
-``classify`` (the ``Classify`` head). ``segment`` and ``pose`` are read by ``read_task`` and refused here.
+Five tasks are converted: ``detect``, ``obb`` (the ``OBB`` head of YOLO11 and the ``OBB26`` head of YOLO26),
+``classify`` (the ``Classify`` head), ``segment`` (``Segment`` with its ``Proto``; ``Segment26`` with ``Proto26``) and
+``pose`` (``Pose``; ``Pose26``, whose keypoint convolution is a separate ``cv4_kpts`` and whose keypoints are
+decoded without the factor two).
 
-Sources: Ultralytics 8.4.220 ``nn/modules/{conv,block,head}.py`` (``Detect``, ``OBB``, ``OBB26``, ``Classify``)
-and ``nn/tasks.py`` (``DetectionModel``, ``OBBModel``, ``ClassificationModel``, ``parse_model``);
+Sources: Ultralytics 8.4.220 ``nn/modules/{conv,block,head}.py`` (``Detect``, ``OBB``, ``OBB26``, ``Classify``,
+``Segment``, ``Segment26``, ``Pose``, ``Pose26``, ``Proto``, ``Proto26``)
+and ``nn/tasks.py`` (``DetectionModel``, ``OBBModel``, ``ClassificationModel``, ``SegmentationModel``,
+``PoseModel``, ``parse_model``);
 ``src/domain/model_families.py`` for the head kind and the served post-processing recipe.
 """
 
@@ -25,7 +29,17 @@ from typing import Any
 import numpy as np
 import torch
 from torch import nn
-from ultralytics.nn.modules.block import C2PSA, SPPF, Attention, Bottleneck, C3k, C3k2, PSABlock
+from ultralytics.nn.modules.block import (
+    C2PSA,
+    SPPF,
+    Attention,
+    Bottleneck,
+    C3k,
+    C3k2,
+    Proto,
+    Proto26,
+    PSABlock,
+)
 from ultralytics.nn.modules.conv import Concat, Conv, DWConv
 from ultralytics.nn.modules.head import (
     OBB,
@@ -37,7 +51,13 @@ from ultralytics.nn.modules.head import (
     Segment,
     Segment26,
 )
-from ultralytics.nn.tasks import ClassificationModel, DetectionModel, OBBModel
+from ultralytics.nn.tasks import (
+    ClassificationModel,
+    DetectionModel,
+    OBBModel,
+    PoseModel,
+    SegmentationModel,
+)
 
 from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, ONE2ONE, head_kind_of
 from weights.common import ConversionError, fold_batch_norm
@@ -45,7 +65,7 @@ from weights.common import ConversionError, fold_batch_norm
 
 Tensors = dict[str, np.ndarray]
 Desc = dict[str, Any]
-_FAMILY = re.compile(r'^(yolo(?:v)?\d+)[a-z]*(?:u)?(?:-(?:cls|obb))?\.ya?ml$')
+_FAMILY = re.compile(r'^(yolo(?:v)?\d+)[a-z]*(?:u)?(?:-(?:cls|obb|seg|pose))?\.ya?ml$')
 
 
 def _pair(value: Any) -> list[int]:
@@ -119,6 +139,27 @@ def _plain_conv(
     return 'Conv2d', _conv_attrs(m, path), {}
 
 
+def _conv_transpose(
+    m: nn.ConvTranspose2d, path: str, tensors: Tensors | None
+) -> tuple[str, dict[str, Any], dict]:
+    """The prototype head's 2x upsample: ``ConvTranspose2d(c, c, 2, 2, 0)``, no activation, with bias."""
+    if (
+        _pair(m.kernel_size) != [2, 2]
+        or _pair(m.stride) != [2, 2]
+        or _pair(m.padding) != [0, 0]
+        or _pair(m.output_padding) != [0, 0]
+        or _pair(m.dilation) != [1, 1]
+        or m.groups != 1
+        or m.bias is None
+    ):
+        raise ConversionError(
+            f'{path}: only ConvTranspose2d(k=2, s=2, p=0, groups=1, bias) is supported'
+        )
+    if tensors is not None:
+        tensors[f'{path}.weight'], tensors[f'{path}.bias'] = _f32(m.weight), _f32(m.bias)
+    return 'ConvTranspose2d', {'c1': int(m.in_channels), 'c2': int(m.out_channels), 'k': [2, 2]}, {}
+
+
 def _linear(m: nn.Linear, path: str, tensors: Tensors | None) -> tuple[str, dict[str, Any], dict]:
     if m.bias is None:
         raise ConversionError(f'{path}: a linear layer without bias')
@@ -154,6 +195,18 @@ _READERS: dict[type, Callable[..., Any]] = {
     DWConv: _conv_block,
     nn.Conv2d: _plain_conv,
     nn.Linear: _linear,
+    nn.ConvTranspose2d: _conv_transpose,
+    # The semantic-segmentation branch of `Proto26` (`semseg`) is training only (`Proto26.fuse` drops it): not read.
+    Proto: _with(lambda _m: {}, 'cv1', 'upsample', 'cv2', 'cv3'),
+    Proto26: _with(
+        lambda m: {'refine': len(m.feat_refine)},
+        'feat_refine',
+        'feat_fuse',
+        'cv1',
+        'upsample',
+        'cv2',
+        'cv3',
+    ),
     nn.Sequential: _container,
     nn.ModuleList: _container,
     Bottleneck: _with(lambda m: {'add': bool(m.add)}, 'cv1', 'cv2'),
@@ -211,12 +264,25 @@ def _dfl_check(head: Any, path: str) -> None:
         raise ConversionError(f'{path}.dfl: reg_max 1 needs an identity DFL')
 
 
+_HEADS: dict[type, str] = {
+    Detect: 'detect',
+    OBB: 'obb',
+    OBB26: 'obb',
+    Segment: 'segment',
+    Segment26: 'segment',
+    Pose: 'pose',
+    Pose26: 'pose',
+}
+
+
 def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
-    """The detection head, or the oriented-box head of either family (same branches plus the angle's)."""
+    """A head over three levels: detection, or detection plus the branch of a task (oriented box angle, mask
+    coefficients and prototypes, keypoints). The extra branch reads the same levels as the box branch."""
     kind = type(head)
-    if kind not in (Detect, OBB, OBB26):
+    if kind not in _HEADS:
         raise ConversionError(
-            f'{path}: head {kind.__name__} is not supported (detect, obb and classify only)'
+            f'{path}: head {kind.__name__} is not supported '
+            '(detect, obb, segment, pose and classify only)'
         )
     end2end = head_kind_of(head) == ONE2ONE and getattr(head, 'one2one_cv2', None) is not None
     prefix = 'one2one_' if end2end else ''
@@ -234,7 +300,8 @@ def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
         f'{prefix}cv2': getattr(head, f'{prefix}cv2'),
         f'{prefix}cv3': getattr(head, f'{prefix}cv3'),
     }
-    if kind is not Detect:
+    task = _HEADS[kind]
+    if task == 'obb':
         if int(head.ne) != 1:
             raise ConversionError(
                 f'{path}: an OBB head with {head.ne} extra values is not supported'
@@ -244,11 +311,43 @@ def _head(head: Any, path: str, tensors: Tensors | None) -> Desc:
         attrs['angle_branch'] = f'{prefix}cv4'
         attrs['angle'] = 'raw' if kind is OBB26 else 'sigmoid_shifted'
         kids[f'{prefix}cv4'] = getattr(head, f'{prefix}cv4')
+    elif task == 'segment':
+        # A mask-coefficient branch `cv4` (three convolutions, `nm` outputs) beside the box and class
+        # branches, and the prototype module `proto`, run once per image over the first level (`Proto`) or
+        # over all three (`Proto26`); there is no one-to-one copy of it.
+        attrs.update({'nm': int(head.nm), 'npr': int(head.npr), 'mask_branch': f'{prefix}cv4'})
+        kids[f'{prefix}cv4'] = getattr(head, f'{prefix}cv4')
+        kids['proto'] = head.proto
+    elif task == 'pose':
+        attrs.update(_pose_attrs(head, kind, prefix, path, kids))
     return {
         'type': kind.__name__,
         'attrs': attrs,
         'children': {n: describe_module(c, f'{path}.{n}', tensors) for n, c in kids.items()},
     }
+
+
+def _pose_attrs(head: Any, kind: type, prefix: str, path: str, kids: dict[str, Any]) -> dict:
+    """The keypoint branch: `Pose` has one three-convolution branch `cv4`; `Pose26` a two-convolution trunk
+    `cv4` and a 1x1 output `cv4_kpts` (its `cv4_sigma` and flow model are training only). The decode differs:
+    `Pose.kpts_decode` is `(raw * 2 + (anchor - 0.5)) * stride`, `Pose26.kpts_decode` `(raw + anchor) * stride`
+    with the anchor at the cell centre, so YOLO26's raw value is the offset from the centre."""
+    shape = [int(v) for v in head.kpt_shape]
+    if len(shape) != 2 or shape[0] < 1 or shape[1] not in (2, 3):
+        raise ConversionError(f'{path}: kpt_shape {shape} is not (keypoints, 2 or 3)')
+    if int(head.nk) != shape[0] * shape[1]:
+        raise ConversionError(f'{path}: nk {head.nk} disagrees with kpt_shape {shape}')
+    kids[f'{prefix}cv4'] = getattr(head, f'{prefix}cv4')
+    attrs: dict[str, Any] = {
+        'kpt_shape': shape,
+        'kpt_branch': f'{prefix}cv4',
+        'kpt_tail': None,
+        'kpt_form': 'plain' if kind is Pose26 else 'scaled',
+    }
+    if kind is Pose26:
+        attrs['kpt_tail'] = f'{prefix}cv4_kpts'
+        kids[f'{prefix}cv4_kpts'] = getattr(head, f'{prefix}cv4_kpts')
+    return attrs
 
 
 def _classify_head(head: Any, path: str, tensors: Tensors | None) -> Desc:
@@ -338,9 +437,17 @@ _MODELS: dict[str, type] = {
     'detect': DetectionModel,
     'obb': OBBModel,
     'classify': ClassificationModel,
+    'segment': SegmentationModel,
+    'pose': PoseModel,
 }
 CONVERTED_TASKS = tuple(_MODELS)
-_HEAD_TYPES = {'detect': ('Detect',), 'obb': ('OBB', 'OBB26'), 'classify': ('Classify',)}
+_HEAD_TYPES = {
+    'detect': ('Detect',),
+    'obb': ('OBB', 'OBB26'),
+    'classify': ('Classify',),
+    'segment': ('Segment', 'Segment26'),
+    'pose': ('Pose', 'Pose26'),
+}
 
 
 def _postprocess(task: str, head: Desc) -> Desc:
@@ -349,14 +456,15 @@ def _postprocess(task: str, head: Desc) -> Desc:
         return {'kind': 'softmax', 'max_det': 0, 'agnostic': False}
     if head['attrs']['end2end']:
         return {'kind': 'topk', 'max_det': MAX_DET, 'agnostic': False}
-    # Detect serves class-agnostic NMS (one object, one class); an oriented box keeps Ultralytics' predict
-    # default, class-aware, so the class offset of `non_max_suppression` is part of the contract.
+    # Detect, segment and pose serve class-agnostic NMS (one object, one class: `export_kwargs` of
+    # `src/domain/model_families.py`); an oriented box keeps Ultralytics' predict default, class-aware,
+    # so the class offset of `non_max_suppression` is part of the contract.
     return {
         'kind': 'nms',
         'max_det': MAX_DET,
         'conf': NMS_CONF,
         'iou': NMS_IOU,
-        'agnostic': task == 'detect',
+        'agnostic': task != 'obb',
     }
 
 
