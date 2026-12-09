@@ -225,3 +225,24 @@ fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
     drop((a, b, other));
     assert_eq!(s.dev.live_bytes(), 0);
 }
+
+#[test]
+fn computed_f16_values_are_resident_once_at_two_bytes_each() {
+    let s = stack(10 * MIB, 1);
+    let bits: Vec<u16> = (0..250).map(|i| 0x3c00 + i).collect();
+    let a = s
+        .store
+        .load_f16(&ModelId::new("a"), "dense", &bits)
+        .unwrap();
+    let b = s
+        .store
+        .load_f16(&ModelId::new("b"), "dense@copy", &bits)
+        .unwrap();
+    assert!(Arc::ptr_eq(&a, &b));
+    assert_eq!(s.dev.live_bytes(), 500);
+    // The same bytes read as F32 are another tensor: the dtype is part of the key.
+    let wide: Vec<f32> = vec![f32::from_bits(0x3c00_3c01); 125];
+    let c = s.store.load_f32(&ModelId::new("a"), "wide", &wide).unwrap();
+    assert!(!Arc::ptr_eq(&a, &c));
+    assert_eq!(s.store.resident_tensors(), 2);
+}

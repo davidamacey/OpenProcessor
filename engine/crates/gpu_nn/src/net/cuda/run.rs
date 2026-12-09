@@ -416,7 +416,20 @@ impl Bound {
         batch: usize,
         arena: &DeviceArena,
     ) -> Result<Self, CudaRunError> {
-        let plan = launches(program, plan, batch)?;
+        Self::from_plan(runner, launches(program, plan, batch)?, arena)
+    }
+
+    /// Makes the slices of an already lowered `plan` (the FP16 lowering's, see
+    /// [`super::launches_fp16`]) in `arena`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`], less the lowering's.
+    pub fn from_plan(
+        runner: &Runner,
+        plan: LaunchPlan,
+        arena: &DeviceArena,
+    ) -> Result<Self, CudaRunError> {
         if plan.ops.iter().any(Op::needs_transformer) {
             runner.transformer()?;
         }

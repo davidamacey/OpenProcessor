@@ -9,6 +9,7 @@
 //! even (IEEE binary16) and refuses a value that does not fit: a finite weight above 65504 would
 //! become infinity and poison every output it reaches.
 
+use gpu_nn::net::fp16::{Format, Fp16Program};
 use half::f16;
 
 use crate::arch::{WeightLayout, WeightPlan};
@@ -73,6 +74,14 @@ pub enum HalfError {
     /// The values and the plan disagree.
     #[error("{0} tensors for {1} planned")]
     Count(usize, usize),
+    /// The program reads the tensor in another format than its layout stores it in.
+    #[error("tensor `{name}`: the program reads {want:?}, the layout stores the other")]
+    Format {
+        /// The tensor.
+        name: String,
+        /// The format the program reads it in.
+        want: Format,
+    },
 }
 
 /// `host` (re-laid, in `plan` order) with the dense convolution weights as FP16.
@@ -116,4 +125,35 @@ pub fn to_fp16(plan: &[WeightPlan], host: Vec<Vec<f32>>) -> Result<Vec<Stored>, 
             _ => Ok(Stored::F32(values)),
         })
         .collect()
+}
+
+/// [`to_fp16`] checked against the program: every tensor the FP16 program reads as FP16 is stored
+/// as FP16 and every other as FP32, so the uploaded bytes are the ones its launchers read.
+///
+/// # Errors
+///
+/// As [`to_fp16`]; [`HalfError::Format`] naming a tensor whose format disagrees with the program's,
+/// [`HalfError::Count`] when the program has another number of weights than the plan.
+pub fn for_program(
+    fp: &Fp16Program,
+    plan: &[WeightPlan],
+    host: Vec<Vec<f32>>,
+) -> Result<Vec<Stored>, HalfError> {
+    if fp.weight_formats.len() != plan.len() {
+        return Err(HalfError::Count(fp.weight_formats.len(), plan.len()));
+    }
+    let stored = to_fp16(plan, host)?;
+    for ((w, s), want) in plan.iter().zip(&stored).zip(&fp.weight_formats) {
+        let got = match s {
+            Stored::F32(_) => Format::F32,
+            Stored::F16(_) => Format::F16,
+        };
+        if got != *want {
+            return Err(HalfError::Format {
+                name: w.name.clone(),
+                want: *want,
+            });
+        }
+    }
+    Ok(stored)
 }

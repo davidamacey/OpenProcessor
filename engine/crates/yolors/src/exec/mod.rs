@@ -31,9 +31,9 @@ pub enum RunError {
     /// The architecture could not be lowered.
     #[error(transparent)]
     Spec(#[from] SpecError),
-    /// The memory plan overflowed.
+    /// The memory plan overflowed, or the program has no FP16 form.
     #[error(transparent)]
-    Plan(#[from] gpu_runtime::PlanError),
+    Plan(#[from] plan::ArenaError),
     /// The host runner refused the program or its operands.
     #[error(transparent)]
     Host(#[from] HostError),
@@ -112,29 +112,94 @@ impl HostSession {
             return Err(RunError::EmptyBatch);
         }
         let arena = plan::arena(&self.program, batch, plan::Precision::Fp32)?;
-        if precision == plan::Precision::Fp16 {
-            match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
-                Ok(rows) => {
-                    return Ok(Outcome {
-                        answers: Answer::split(&self.shape, &rows, batch),
-                        precision,
-                        fell_back: false,
-                    });
-                }
-                Err(HostError::Fp16Overflow) => {
-                    return Ok(Outcome {
-                        answers: self.run(batch, input)?,
-                        precision: plan::Precision::Fp32,
-                        fell_back: true,
-                    });
-                }
-                Err(other) => return Err(other.into()),
-            }
-        }
-        Ok(Outcome {
-            answers: self.run(batch, input)?,
+        let (answers, precision, fell_back) = at_precision(
             precision,
-            fell_back: false,
+            || match host::run_fp16(&self.program, &self.weights, &arena, batch, input) {
+                Ok(rows) => Ok(Attempt::Done(Answer::split(&self.shape, &rows, batch))),
+                Err(HostError::Fp16Overflow) => Ok(Attempt::Overflow),
+                Err(other) => Err(other.into()),
+            },
+            || self.run(batch, input),
+        )?;
+        Ok(Outcome {
+            answers,
+            precision,
+            fell_back,
         })
+    }
+}
+
+/// What an FP16 attempt came to.
+pub(crate) enum Attempt<R> {
+    /// It produced a result.
+    Done(R),
+    /// An activation overflowed FP16: nothing is returned from it.
+    Overflow,
+}
+
+/// The control flow of a run at a requested precision, shared by the host and the device sessions:
+/// an FP32 request runs FP32; an FP16 request tries FP16 and, when an activation overflowed, reruns
+/// the same batch in FP32 and says so (`true`), so no answer is ever computed from infinities.
+pub(crate) fn at_precision<R, E>(
+    requested: plan::Precision,
+    fp16: impl FnOnce() -> Result<Attempt<R>, E>,
+    fp32: impl FnOnce() -> Result<R, E>,
+) -> Result<(R, plan::Precision, bool), E> {
+    if requested == plan::Precision::Fp16 {
+        if let Attempt::Done(result) = fp16()? {
+            return Ok((result, plan::Precision::Fp16, false));
+        }
+        return Ok((fp32()?, plan::Precision::Fp32, true));
+    }
+    Ok((fp32()?, plan::Precision::Fp32, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[derive(Debug, PartialEq)]
+    struct Boom;
+
+    #[test]
+    fn an_fp16_pass_that_overflowed_is_rerun_in_fp32_and_says_so() {
+        let reruns = Cell::new(0);
+        let got = at_precision(
+            plan::Precision::Fp16,
+            || Ok::<_, Boom>(Attempt::<u32>::Overflow),
+            || {
+                reruns.set(reruns.get() + 1);
+                Ok(7)
+            },
+        );
+        assert_eq!(got, Ok((7, plan::Precision::Fp32, true)));
+        assert_eq!(reruns.get(), 1);
+    }
+
+    #[test]
+    fn an_fp16_pass_that_finished_is_not_rerun() {
+        let got = at_precision(
+            plan::Precision::Fp16,
+            || Ok::<_, Boom>(Attempt::Done(3)),
+            || Err(Boom),
+        );
+        assert_eq!(got, Ok((3, plan::Precision::Fp16, false)));
+    }
+
+    #[test]
+    fn an_fp32_request_never_tries_fp16_and_an_error_is_not_a_fallback() {
+        let got = at_precision(
+            plan::Precision::Fp32,
+            || Err::<Attempt<u32>, _>(Boom),
+            || Ok(5),
+        );
+        assert_eq!(got, Ok((5, plan::Precision::Fp32, false)));
+        let failed = at_precision(
+            plan::Precision::Fp16,
+            || Err::<Attempt<u32>, _>(Boom),
+            || Ok(5),
+        );
+        assert_eq!(failed, Err(Boom));
     }
 }

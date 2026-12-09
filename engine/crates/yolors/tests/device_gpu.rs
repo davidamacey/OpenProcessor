@@ -20,6 +20,8 @@ use gpu_runtime::{
 use yolors::Answer;
 use yolors::arch::lower;
 use yolors::exec::{DeviceSession, HostSession, ModelFiles};
+use yolors::plan::Precision;
+use yolors::plan::tune::TuneTable;
 use yolors::weights;
 
 struct Card {
@@ -249,4 +251,68 @@ fn the_device_answers_are_the_host_answers_for_the_segmentation_and_pose_models(
         let alone = device.run(1, &image[..image.len() / 2]).expect("one image");
         assert_eq!(alone[0], got[0], "{name}: alone or in a batch");
     }
+}
+
+/// The FP16 device session on the tiny model with every channel count a multiple of 8: the rows are
+/// the host FP16 emulation's, an image alone is an image in a batch (the same bits), the session
+/// serves FP32 on request, and a session built for FP32 refuses FP16.
+///
+/// Pending wave run: needs `--features kernels` with the `convmma` area built, a card of compute
+/// capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`. The overflow rerun on a card needs a
+/// fixture whose weights overflow an activation (the host's `an_overflowing_batch_is_rerun_in_fp32`
+/// boosts one in memory, which a file-backed session cannot): owed beside it.
+#[test]
+fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
+    let Some(card) = card() else { return };
+    let (manifest, spec) = common::tiny_w8();
+    let dir = common::tiny_w8_dir();
+    let lowered = lower(&spec, (64, 64)).expect("lowers");
+    let plan = weights::load(&dir, &manifest, &lowered.weights).expect("weights");
+    let (host, _) = HostSession::new(&spec, (64, 64), plan).expect("a host session");
+    let image: Vec<u8> = (0..2 * 3 * 64 * 64).map(|i| (i * 7 % 251) as u8).collect();
+    let want = host
+        .run_at(Precision::Fp16, 2, &image)
+        .expect("host FP16 run");
+    assert!(!want.fell_back);
+    let files = ModelFiles {
+        folder: &dir,
+        manifest: &manifest,
+        spec: &spec,
+    };
+    let mut device = DeviceSession::with_precision(
+        &card.runtime,
+        (&card.store, &ModelId::new("tiny_w8")),
+        files,
+        ((64, 64), 2),
+        (Precision::Fp16, &TuneTable::new()),
+    )
+    .expect("an FP16 device session");
+    let got = device.run_at(Precision::Fp16, 2, &image).expect("device");
+    assert!(!got.fell_back && got.precision == Precision::Fp16);
+    for (i, (g, w)) in rows(&got.answers)
+        .iter()
+        .zip(rows(&want.answers))
+        .enumerate()
+    {
+        assert_same_rows(&format!("image {i}"), g, &w);
+    }
+    let one = image.len() / 2;
+    let alone = device
+        .run_at(Precision::Fp16, 1, &image[..one])
+        .expect("one image");
+    assert_eq!(
+        alone.answers[0], got.answers[0],
+        "BI-1 through the FP16 graphs"
+    );
+    let fp32 = device.run_at(Precision::Fp32, 2, &image).expect("FP32");
+    assert_eq!(fp32.precision, Precision::Fp32);
+    assert!(!fp32.fell_back);
+    let mut plain = DeviceSession::new(
+        &card.runtime,
+        (&card.store, &ModelId::new("tiny_w8_fp32")),
+        files,
+        ((64, 64), 1),
+    )
+    .expect("an FP32 session");
+    assert!(plain.run_at(Precision::Fp16, 1, &image[..one]).is_err());
 }
