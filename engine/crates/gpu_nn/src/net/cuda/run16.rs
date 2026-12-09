@@ -4,7 +4,8 @@
 
 use cudakit::cudarc::driver::{CudaSlice, CudaView};
 
-use super::lower::{AttnOp, ConvOp, FirstOp, PoolOp};
+use super::face_ops::PreluOp;
+use super::lower::{AttnOp, ConvOp, FirstOp, MaxBlurOp, PoolOp};
 use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
@@ -144,6 +145,33 @@ impl Pass<'_> {
         } else {
             layers.maxpool5(self.runner.stream(), &p.shape, from, to)?;
         }
+        Ok(())
+    }
+
+    pub(super) fn max_blur(&self, table: &mut Table, m: &MaxBlurOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[m.src.slot].view();
+        let mut dst = table.u16_write[m.dst.slot].view_mut();
+        self.kernels()?.layers.max_blur(
+            self.runner.stream(),
+            &m.shape,
+            Operand {
+                data: &src,
+                layout: m.src.layout,
+            },
+            &self.wide[m.weight.0 as usize],
+            (&mut dst, m.dst.layout),
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn prelu(&self, table: &mut Table, p: &PreluOp) -> Result<(), CudaRunError> {
+        let mut x = table.u16_write[p.x.slot].view_mut();
+        self.kernels()?.layers.prelu(
+            self.runner.stream(),
+            &p.shape,
+            (&mut x, p.x.layout),
+            &self.wide[p.slope.0 as usize],
+        )?;
         Ok(())
     }
 

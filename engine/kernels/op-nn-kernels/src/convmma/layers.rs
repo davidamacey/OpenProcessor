@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The FP16 layers around the tensor-core convolution (card P2.3, the FP16 lowering): the first
-//! layer from `uint8` pixels, the depthwise convolution, the 5x5 max pool, the upsample by 2 and
-//! the two casts to and from the FP32 island of the heads.
+//! layer from `uint8` pixels, the depthwise convolution, the 5x5 max pool, the upsample by 2, the
+//! max-blur pool and the `PReLU` of the face networks (card P4.2) and the two casts to and from the
+//! FP32 island of the heads.
 //!
 //! Storage is FP16 (`u16` bits), arithmetic FP32, one rounding on each store, as every FP16 kernel
 //! of the engine. They need no `mma` and no `cp.async`, so the sm_75 variant runs them like the
@@ -13,12 +14,18 @@
 
 use cuda_device::{DisjointSlice, kernel, thread};
 
-use crate::common::{Act, dw_entry, first_u8_entry, maxpool5_entry, upsample2_entry};
+use crate::common::{
+    Act, dw_entry, first_u8_entry, maxblur_entry, maxpool5_entry, prelu_entry, upsample2_entry,
+};
 
 first_u8_entry!(convmma_first_u8_f16, u16, u16);
 dw_entry!(convmma_dw_f16, u16, u16);
 maxpool5_entry!(convmma_maxpool5_f16, u16);
 upsample2_entry!(convmma_upsample2_f16, u16);
+
+maxblur_entry!(convmma_maxblur_f16, u16);
+
+prelu_entry!(convmma_prelu_f16, u16);
 
 /// Defines a cast kernel between two storage types: the value is loaded as FP32, stored in the
 /// destination type, and `flag[0]` is set to 1 when the stored value is not finite. For FP16 to FP32

@@ -409,51 +409,66 @@ impl Conv {
         weight: &CudaView<'_, f32>,
         (dst, dst_layout): (&mut CudaViewMut<'_, f32>, Layout),
     ) -> Result<(), Error> {
-        let context = "max_blur";
-        let (oh, ow) = shape.max_blur_size().map_err(|e| unsupported(context, e))?;
-        let MapShape { batch, h, w, c } = *shape;
-        check_holds(
-            context,
-            view_len(src.layout, batch, h * w, c),
-            src.data.len(),
-        )?;
-        check_holds(context, 9 * c, weight.len())?;
-        check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
-        let words = scalars_of(
-            context,
-            &[
-                batch,
-                h,
-                w,
-                c,
-                oh,
-                ow,
-                src.layout.pix,
-                src.layout.img,
-                dst_layout.pix,
-                dst_layout.img,
-            ],
-        )?;
-        let grid = elements(context, batch * oh * ow * c)?;
-        let lens = [src.data.len() as u64, weight.len() as u64, dst.len() as u64];
-        let mut launch = stream.launch_builder(&self.max_blur);
-        launch
-            .arg(src.data)
-            .arg(&lens[0])
-            .arg(weight)
-            .arg(&lens[1])
-            .arg(&mut *dst)
-            .arg(&lens[2]);
-        for word in &words {
-            launch.arg(word);
-        }
-        // SAFETY: the kernel is `conv_maxblur_f32` of `ABI`: three slices (pointer, `u64` length)
-        // then ten `u32` in the order of `words`; the source, the weights (`9 * c`) and the
-        // destination were checked against the shape; one thread per output element, each writing
-        // only its own.
-        unsafe { launch.launch(grid) }?;
-        Ok(())
+        launch_max_blur(
+            (&self.max_blur, "max_blur"),
+            stream,
+            shape,
+            (src.data, src.layout),
+            weight,
+            (dst, dst_layout),
+        )
     }
+}
+
+/// Launches a max-blur kernel (`conv_maxblur_f32` or `convmma_maxblur_f16`): the checks, then the
+/// three slices and ten scalars both share, over activations of element type `E`.
+pub(super) fn launch_max_blur<E: DeviceRepr>(
+    (function, context): (&CudaFunction, &'static str),
+    stream: &CudaStream,
+    shape: &MapShape,
+    (src, src_layout): (&CudaView<'_, E>, Layout),
+    weight: &CudaView<'_, f32>,
+    (dst, dst_layout): (&mut CudaViewMut<'_, E>, Layout),
+) -> Result<(), Error> {
+    let (oh, ow) = shape.max_blur_size().map_err(|e| unsupported(context, e))?;
+    let MapShape { batch, h, w, c } = *shape;
+    check_holds(context, view_len(src_layout, batch, h * w, c), src.len())?;
+    check_holds(context, 9 * c, weight.len())?;
+    check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
+    let words = scalars_of(
+        context,
+        &[
+            batch,
+            h,
+            w,
+            c,
+            oh,
+            ow,
+            src_layout.pix,
+            src_layout.img,
+            dst_layout.pix,
+            dst_layout.img,
+        ],
+    )?;
+    let grid = elements(context, batch * oh * ow * c)?;
+    let lens = [src.len() as u64, weight.len() as u64, dst.len() as u64];
+    let mut launch = stream.launch_builder(function);
+    launch
+        .arg(src)
+        .arg(&lens[0])
+        .arg(weight)
+        .arg(&lens[1])
+        .arg(&mut *dst)
+        .arg(&lens[2]);
+    for word in &words {
+        launch.arg(word);
+    }
+    // SAFETY: the kernel is `conv_maxblur_f32` or `convmma_maxblur_f16` of `ABI`: three slices
+    // (pointer, `u64` length) then ten `u32` in the order of `words`; the source, the weights
+    // (`9 * c`) and the destination were checked against the shape; one thread per output element,
+    // each writing only its own.
+    unsafe { launch.launch(grid) }?;
+    Ok(())
 }
 
 impl Conv {

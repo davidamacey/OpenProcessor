@@ -32,8 +32,8 @@ use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::fp16::Format;
 use crate::net::host::Arena;
 use crate::net::{
-    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, Pool, Program, ProgramError, ProgramInput,
-    RowForm, Step, View, WeightId,
+    Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError,
+    ProgramInput, RowForm, Step, View, WeightId,
 };
 use crate::shape::{
     Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
@@ -421,6 +421,10 @@ pub enum Op {
     Dw16(ConvOp),
     /// `convmma_maxpool5_f16` or `convmma_upsample2_f16`.
     Pool16(PoolOp),
+    /// `convmma_maxblur_f16`.
+    MaxBlur16(MaxBlurOp),
+    /// `convmma_prelu_f16`.
+    Prelu16(PreluOp),
     /// `convmma_attn_f16`, the fused attention.
     AttnFlash(AttnOp),
     /// The two-product attention: value transpose, two tensor-core products and a softmax.
@@ -470,6 +474,8 @@ impl Op {
                 | Self::ConvMma(_)
                 | Self::Dw16(_)
                 | Self::Pool16(_)
+                | Self::MaxBlur16(_)
+                | Self::Prelu16(_)
                 | Self::AttnFlash(_)
                 | Self::AttnGemm(_)
                 | Self::Cast(_)
@@ -554,6 +560,8 @@ impl Op {
             Self::Dw16(_) => &[(Convmma, "convmma_dw_f16")],
             Self::Pool16(p) if p.upsample => &[(Convmma, "convmma_upsample2_f16")],
             Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],
+            Self::MaxBlur16(_) => &[(Convmma, "convmma_maxblur_f16")],
+            Self::Prelu16(_) => &[(Convmma, "convmma_prelu_f16")],
             Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
             // The two products' tile entries are `AttnGemmOp::tiles`.
             Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],
@@ -762,6 +770,20 @@ pub(super) fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand 
     }
 }
 
+pub(super) fn max_blur_op(at: &Places<'_>, roles: Roles<'_>, m: &MaxBlur) -> MaxBlurOp {
+    MaxBlurOp {
+        shape: MapShape {
+            batch: at.batch,
+            h: m.in_hw.0,
+            w: m.in_hw.1,
+            c: m.src.c,
+        },
+        src: operand(at, roles.read, m.src),
+        weight: m.weight,
+        dst: operand(at, roles.write, m.dst),
+    }
+}
+
 pub(super) fn lower_step(
     at: &Places<'_>,
     pools: &mut Pools,
@@ -772,17 +794,7 @@ pub(super) fn lower_step(
         Step::Conv(c) => Op::Conv(conv_op(at, Roles::f32(pools), c)),
         Step::MaxPool5(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, false)),
         Step::Upsample2(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, true)),
-        Step::MaxBlur(m) => Op::MaxBlur(MaxBlurOp {
-            shape: MapShape {
-                batch: at.batch,
-                h: m.in_hw.0,
-                w: m.in_hw.1,
-                c: m.src.c,
-            },
-            src: operand(at, &mut pools.f32_read, m.src),
-            weight: m.weight,
-            dst: operand(at, &mut pools.f32_write, m.dst),
-        }),
+        Step::MaxBlur(m) => Op::MaxBlur(max_blur_op(at, Roles::f32(pools), m)),
         Step::Window(w) => Op::Window(WindowOp {
             mode: w.mode,
             shape: w.shape(at.batch),
@@ -804,7 +816,7 @@ pub(super) fn lower_step(
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
         Step::ObbNms(n) => Op::ObbNms(obb_nms(at, pools, n)?),
-        Step::Prelu(p) => Op::Prelu(prelu(at, pools, p)),
+        Step::Prelu(p) => Op::Prelu(prelu(at, &mut pools.f32_write, p)),
         Step::MapLinear(l) => Op::Linear(map_linear(at, pools, index, l)?),
         Step::BoxDecode(d) => Op::BoxDecode(box_decode(at, pools, d)),
         Step::Nms(n) => Op::Nms(nms(at, pools, n)),

@@ -94,6 +94,27 @@ fn cases() -> Vec<Case> {
             src_pix: 104,
         },
         Case {
+            name: "3x3 s1 relu after the residual",
+            shape: shape(2, (10, 10), (24, 40), (3, 1, 1)),
+            act: Activation::ReluAfterResidual,
+            residual: true,
+            src_pix: 24,
+        },
+        Case {
+            name: "2x2 s2 pad 0, the pooled shortcut",
+            shape: shape(2, (12, 14), (32, 24), (2, 2, 0)),
+            act: Activation::None,
+            residual: false,
+            src_pix: 32,
+        },
+        Case {
+            name: "3x3 s1 two output channels, the class head",
+            shape: shape(1, (10, 12), (80, 2), (3, 1, 1)),
+            act: Activation::Sigmoid,
+            residual: false,
+            src_pix: 80,
+        },
+        Case {
             name: "1x1 odd output channels",
             shape: shape(1, (6, 6), (32, 9), (1, 1, 0)),
             act: Activation::Relu,
@@ -495,5 +516,74 @@ fn the_casts_are_exact_and_the_flag_names_an_overflow_on_the_device() -> Result<
     eprintln!(
         "convmma casts: exact one way, rounded once the other, flag set for overflow, infinity and NaN"
     );
+    Ok(())
+}
+
+#[test]
+fn the_fp16_max_blur_matches_the_oracle_on_the_device() -> Result<(), Error> {
+    use gpu_nn::reference::conv::max_blur as max_blur_oracle;
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let stream = runtime.stream();
+    let layers = Layers::load(&runtime)?;
+    for (name, h, w, c) in [("even", 20, 24, 56), ("odd", 9, 11, 16)] {
+        let m = MapShape { batch: 2, h, w, c };
+        let layout = Layout::dense(h, w, c);
+        let src = halves(&values(2 * h * w * c, 15, -3.0, 3.0));
+        let weight = values(9 * c, 16, -0.5, 0.5);
+        let (oh, ow) = m.max_blur_size().expect("a valid map");
+        let out_layout = Layout::dense(oh, ow, c);
+        let (d_src, d_w) = (stream.clone_htod(&bits(&src))?, stream.clone_htod(&weight)?);
+        let mut out = stream.alloc_zeros::<u16>(2 * oh * ow * c)?;
+        layers.max_blur(
+            stream,
+            &m,
+            Operand {
+                data: &d_src.as_view(),
+                layout,
+            },
+            &d_w.as_view(),
+            (&mut out.as_view_mut(), out_layout),
+        )?;
+        let got = from_bits(&stream.clone_dtoh(&out)?);
+        let want =
+            round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
+        passes("convmma_maxblur_f16", name, &cmp16(&got, &want));
+        eprintln!(
+            "convmma_maxblur_f16 [{name}] device against emulation: {:?}",
+            cmp16(&got, &convmma::max_blur(&m, &src, layout, &weight))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_fp16_prelu_matches_the_emulation_bit_for_bit_on_the_device() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let stream = runtime.stream();
+    let layers = Layers::load(&runtime)?;
+    let m = MapShape {
+        batch: 2,
+        h: 5,
+        w: 7,
+        c: 16,
+    };
+    let layout = Layout::dense(5, 7, 16);
+    let src = halves(&values(2 * 5 * 7 * 16, 18, -3.0, 3.0));
+    let slope = values(16, 19, 0.0, 0.5);
+    let mut x = stream.clone_htod(&bits(&src))?;
+    let d_slope = stream.clone_htod(&slope)?;
+    layers.prelu(
+        stream,
+        &m,
+        (&mut x.as_view_mut(), layout),
+        &d_slope.as_view(),
+    )?;
+    let got = from_bits(&stream.clone_dtoh(&x)?);
+    let want = convmma::prelu(&m, (&src, layout), &slope);
+    assert_eq!(bits(&got), bits(&want));
     Ok(())
 }

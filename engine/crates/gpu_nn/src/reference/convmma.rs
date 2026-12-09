@@ -122,10 +122,21 @@ pub fn conv_into(dst: &mut [f16], g: &Geometry, op: &MmaOperands<'_>) {
                     for o in 0..g.shape.c_out {
                         let acc = accumulate(g, op, z, (n, y, x, o));
                         let pixel = y * ow + x;
-                        let mut v = super::conv::activate(acc * op.alpha + op.bias[o], op.act);
-                        if let Some(r) = &op.residual {
-                            v += r.data[r.layout.at(n, pixel, o)].to_f32();
-                        }
+                        let sum = acc * op.alpha + op.bias[o];
+                        let residual = op
+                            .residual
+                            .as_ref()
+                            .map(|r| r.data[r.layout.at(n, pixel, o)].to_f32());
+                        let v = match (residual, op.act) {
+                            (Some(r), Activation::ReluAfterResidual) => {
+                                super::conv::activate(sum + r, Activation::Relu)
+                            }
+                            (Some(r), act) => super::conv::activate(sum, act) + r,
+                            (None, Activation::ReluAfterResidual) => {
+                                super::conv::activate(sum, Activation::Relu)
+                            }
+                            (None, act) => super::conv::activate(sum, act),
+                        };
                         dst[z * g.dst_z + g.dst.at(n, pixel, o)] = f16::store(v);
                     }
                 }
@@ -472,6 +483,28 @@ pub fn maxpool5(shape: &MapShape, src: &[f16], layout: Layout) -> Vec<f16> {
 #[must_use]
 pub fn upsample2(shape: &MapShape, src: &[f16], layout: Layout) -> Vec<f16> {
     super::yolo::upsample2(shape, src, layout)
+}
+
+/// The max-blur pool of an FP16 view (`convmma_maxblur_f16`): the FP32 arithmetic of
+/// [`super::conv::max_blur`] over the values, one FP16 rounding on the store.
+#[must_use]
+pub fn max_blur(shape: &MapShape, src: &[f16], layout: Layout, weight: &[f32]) -> Vec<f16> {
+    let wide: Vec<f32> = src.iter().map(|v| v.to_f32()).collect();
+    super::conv::max_blur::<f32>(shape, &wide, layout, weight)
+        .into_iter()
+        .map(f16::store)
+        .collect()
+}
+
+/// The per-channel `PReLU` of an FP16 view (`convmma_prelu_f16`): a negative value times its
+/// channel's FP32 slope rounded once to FP16, any other value unchanged. Dense output.
+#[must_use]
+pub fn prelu(shape: &MapShape, x: (&[f16], Layout), slope: &[f32]) -> Vec<f16> {
+    let wide: Vec<f32> = x.0.iter().map(|v| v.to_f32()).collect();
+    super::conv::prelu::<f32>(shape, (&wide, x.1), slope)
+        .into_iter()
+        .map(f16::store)
+        .collect()
 }
 
 /// FP16 to FP32 and the overflow flag (`convmma_cast_f16_f32`): the values are exact; the flag is

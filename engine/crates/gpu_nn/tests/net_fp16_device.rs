@@ -6,6 +6,7 @@
 use gpu_nn::kernels::NnKernels;
 use gpu_nn::kernels::convmma::{self, Tile};
 use gpu_nn::net::cuda::{LowerError, Op, Pools, Spans, TileChoice, launches, launches_fp16};
+use gpu_nn::net::faces::Prelu;
 use gpu_nn::net::fp16::{AttnForm, Cast, Format, Fp16Error, Fp16Program, attention_form};
 use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::host::Arena;
@@ -199,22 +200,42 @@ fn the_cast_keeps_the_twin_and_the_island_buffer_alive_together() {
 }
 
 #[test]
-fn a_max_blur_pool_is_refused_and_so_is_a_dense_input_off_a_multiple_of_8() {
-    let mut blur = chain();
-    blur.weights.push(weight(9 * 16));
-    blur.steps[2] = Step::MaxBlur(MaxBlur {
+fn a_max_blur_pool_and_a_prelu_are_fp16_steps_with_fp32_weights() {
+    let mut p = chain();
+    p.weights.push(weight(9 * 16));
+    p.steps[2] = Step::MaxBlur(MaxBlur {
         src: view(1, 0, 16, 0),
         dst: view(2, 0, 16, 0),
         weight: WeightId(6),
         in_hw: (8, 8),
     });
-    assert_eq!(
-        Fp16Program::new(&blur),
-        Err(Fp16Error::NoFp16Form {
-            step: 2,
-            what: "the max-blur pool"
-        })
+    let fp = fp16(&p);
+    assert_eq!(fp.weight_formats[6], Format::F32);
+    assert_eq!(fp.formats[1], Format::F16);
+    assert_eq!(fp.formats[2], Format::F16);
+    let plan = launches_fp16(&fp, &arena_of(&fp, 1), 1, &Fixed).expect("lowers");
+    assert!(plan.ops.iter().any(|o| matches!(o, Op::MaxBlur16(_))));
+    assert_eq!(plan.weight_bytes[6], 9 * 16 * 4);
+
+    // A PReLU in place on the second convolution's output, between two FP16 steps.
+    let mut q = chain();
+    q.weights.push(weight(16));
+    q.steps.insert(
+        2,
+        Step::Prelu(Prelu {
+            x: view(1, 0, 16, 0),
+            hw: (8, 8),
+            slope: WeightId(6),
+        }),
     );
+    let fp = fp16(&q);
+    assert_eq!(fp.formats[1], Format::F16);
+    let plan = launches_fp16(&fp, &arena_of(&fp, 1), 1, &Fixed).expect("lowers");
+    assert!(plan.ops.iter().any(|o| matches!(o, Op::Prelu16(_))));
+}
+
+#[test]
+fn a_dense_input_off_a_multiple_of_8_is_refused() {
     let mut narrow = chain();
     narrow.buffers[0] = desc(64, 12);
     narrow.weights[0] = weight(12 * 8);
@@ -593,17 +614,19 @@ fn an_empty_batch_is_refused() {
 }
 
 #[test]
-fn a_relu_after_the_residual_has_no_tensor_core_form_and_is_refused() {
+fn a_relu_after_the_residual_lowers_to_the_tensor_core_convolution() {
     let mut p = chain();
     let Step::Conv(c) = &mut p.steps[3] else {
         panic!("a convolution")
     };
     c.residual = Some(view(0, 0, 8, 0));
     c.act = Activation::ReluAfterResidual;
-    assert!(matches!(
-        Fp16Program::new(&p),
-        Err(Fp16Error::NoFp16Form { step: 3, .. })
-    ));
+    let fp = fp16(&p);
+    let plan = launches_fp16(&fp, &arena_of(&fp, 1), 1, &Fixed).expect("lowers");
+    assert!(plan.ops.iter().any(|o| matches!(
+        o,
+        Op::ConvMma(c) if c.act == Activation::ReluAfterResidual && c.residual.is_some()
+    )));
 }
 
 #[test]
