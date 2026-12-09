@@ -72,18 +72,6 @@ final class ScreenshotTests: ScreenshotUITestCase {
     ]
   }
 
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
-  }
-
   func testEveryScreenInEveryState() {
     let sizes: [(String, [String])] = [
       ("text-default", []),

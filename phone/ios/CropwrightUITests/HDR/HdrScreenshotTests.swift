@@ -10,18 +10,6 @@ final class HdrScreenshotTests: ScreenshotUITestCase {
     let waitFor: String
   }
 
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
-  }
-
   func testTheHdrViewerInEveryState() throws {
     // Only `scripts/screens.sh` takes the pictures; the ordinary UI run leaves them to it.
     guard ProcessInfo.processInfo.environment["OP_SHOT_DIR"] != nil else { return }
