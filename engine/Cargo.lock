@@ -1800,6 +1800,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu_track"
+version = "0.7.0"
+dependencies = [
+ "nalgebra",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
