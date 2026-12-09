@@ -334,6 +334,9 @@ fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = CudaDevice::open(&selected).expect("the device");
     let on_card = dev.stream().clone_htod(&image).expect("an upload");
+    // The ranges are handed over as raw addresses with no event, so the upload (and its
+    // stream-ordered allocation) must be finished before the session's stream reads them.
+    dev.stream().synchronize().expect("the upload is done");
     let (addr, _held) = on_card.device_ptr(dev.stream());
     let mut device = session(&card, 2);
     let want = rows(&device.run(2, &image).expect("uploaded"));
