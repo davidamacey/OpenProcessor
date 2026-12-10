@@ -29,7 +29,7 @@ use gpu_runtime::{
     WeightStore,
 };
 
-const MAX_BATCH: usize = 4;
+const MAX_BATCH: usize = 5;
 const IMAGE: usize = 3 * 8 * 8;
 
 /// One primary context serves every test of the process, and the hand-off test holds a stream back
@@ -202,10 +202,19 @@ fn bits(rows: &[f32]) -> Vec<u32> {
 /// The scale at which a flat image of 255 overflows FP16 and one of 2 does not.
 const SCALE: f32 = 6.0;
 
+/// An independent FP32 answer: a session whose graphs are FP32 (captured, not the eager rerun).
+fn fp32_rows(oracle: &mut PrecisionSessions, image: &[u8]) -> Vec<f32> {
+    oracle
+        .run_at(Precision::Fp32, 1, image)
+        .expect("the FP32 oracle")
+        .rows
+}
+
 #[test]
 fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_bytes() {
     let Some(card) = card() else { return };
     let mut fp16 = open(&card, "overflow", true, SCALE);
+    let mut oracle = open(&card, "overflow_oracle", false, SCALE);
     let (dark, other, bright) = (flat(2), flat(9), flat(255));
 
     // The premise: alone, the dark images fit FP16 and the bright one does not.
@@ -219,11 +228,16 @@ fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_by
     assert_eq!(dark_alone.reran, 0, "the dark image fits FP16");
     assert_eq!(other_alone.reran, 0, "the other dark image fits FP16");
     assert_eq!(bright_alone.reran, 1, "the bright image overflows FP16");
-    let bright_fp32 = fp16.run_at(Precision::Fp32, 1, &bright).expect("fp32");
+    let bright_fp32 = fp32_rows(&mut oracle, &bright);
     assert_eq!(
         bits(&bright_alone.rows),
-        bits(&bright_fp32.rows),
-        "the rerun image is the FP32 answer"
+        bits(&bright_fp32),
+        "the rerun image is what an FP32 session answers"
+    );
+    assert_ne!(
+        bits(&dark_alone.rows),
+        bits(&fp32_rows(&mut oracle, &dark)),
+        "FP16 and FP32 bytes differ, so the bytes below tell the precisions apart"
     );
 
     // Together: the bright image in the middle of a batch of three.
@@ -233,33 +247,75 @@ fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_by
     assert_eq!(together.reran, 1);
     let per = together.rows.len() / 3;
     assert_eq!(bits(&together.rows[..per]), bits(&dark_alone.rows));
-    assert_eq!(bits(&together.rows[per..2 * per]), bits(&bright_fp32.rows));
+    assert_eq!(bits(&together.rows[per..2 * per]), bits(&bright_fp32));
     assert_eq!(bits(&together.rows[2 * per..]), bits(&other_alone.rows));
 }
 
 #[test]
-fn a_batch_of_overflowing_images_beyond_the_rerun_chunk_is_all_fp32() {
+fn flagged_images_beyond_one_rerun_chunk_are_all_fp32_and_the_rest_keep_fp16() {
     let Some(card) = card() else { return };
-    let mut fp16 = open(&card, "overflow_all", true, SCALE);
-    let bright = flat(255);
-    let alone = fp16
-        .run_at(Precision::Fp32, 1, &bright)
-        .expect("fp32 alone");
-    let batch = bright.repeat(MAX_BATCH);
+    let mut fp16 = open(&card, "overflow_chunks", true, SCALE);
+    let mut oracle = open(&card, "overflow_chunks_oracle", false, SCALE);
+    let chunk = fp16.load_report().shape.rerun_max;
+    assert!(
+        (1..MAX_BATCH - 1).contains(&chunk),
+        "the toy chain must force several chunks, got {chunk} of {MAX_BATCH}"
+    );
+    let (dark, bright) = (flat(2), flat(255));
+    let dark_alone = fp16.run_at(Precision::Fp16, 1, &dark).expect("dark");
+    let bright_fp32 = fp32_rows(&mut oracle, &bright);
+    // One more flagged image than a chunk holds, so the second chunk is short, in mixed order:
+    // flagged, dark, flagged, ..., the last flagged.
+    let flagged = chunk + 1;
+    let mut layout = vec![false; MAX_BATCH];
+    layout[0] = true;
+    for slot in layout.iter_mut().rev().take(flagged - 1) {
+        *slot = true;
+    }
+    assert_eq!(layout.iter().filter(|f| **f).count(), flagged);
+    let batch: Vec<u8> = layout
+        .iter()
+        .flat_map(|f| if *f { bright.clone() } else { dark.clone() })
+        .collect();
     let got = fp16
         .run_at(Precision::Fp16, MAX_BATCH, &batch)
         .expect("a full batch");
-    assert_eq!(got.reran, MAX_BATCH);
-    assert_eq!(got.precision, Precision::Fp32);
-    for (i, image) in got.rows.chunks(alone.rows.len()).enumerate() {
-        assert_eq!(bits(image), bits(&alone.rows), "image {i}");
+    assert_eq!(got.reran, flagged);
+    assert!(got.fell_back);
+    for (i, (image, flagged)) in got
+        .rows
+        .chunks(dark_alone.rows.len())
+        .zip(&layout)
+        .enumerate()
+    {
+        let want = if *flagged {
+            &bright_fp32
+        } else {
+            &dark_alone.rows
+        };
+        assert_eq!(bits(image), bits(want), "image {i} (flagged: {flagged})");
+    }
+    // Every image overflowing: the whole batch is FP32, in as many chunks as it takes.
+    let all = fp16
+        .run_at(Precision::Fp16, MAX_BATCH, &bright.repeat(MAX_BATCH))
+        .expect("all overflow");
+    assert_eq!((all.reran, all.precision), (MAX_BATCH, Precision::Fp32));
+    for (i, image) in all.rows.chunks(bright_fp32.len()).enumerate() {
+        assert_eq!(bits(image), bits(&bright_fp32), "image {i}");
     }
 }
 
 #[test]
 fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
     let Some(card) = card() else { return };
+    let captured_before_load = gpu_nn::net::cuda::graphs_captured();
     let mut fp16 = open(&card, "captures16", true, SCALE);
+    let captured_at_load = gpu_nn::net::cuda::graphs_captured();
+    assert_eq!(
+        captured_at_load - captured_before_load,
+        MAX_BATCH as u64,
+        "the load captured one graph per batch size, none for FP32"
+    );
     let before = fp16.load_report();
     // One eager pass and one graph per formable size, none for FP32.
     assert_eq!(before.counts.graphs, MAX_BATCH);
@@ -285,6 +341,11 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
     fp16.run_at(Precision::Fp32, 3, &flat(9).repeat(3))
         .expect("an FP32 request");
     assert_eq!(fp16.load_report(), before);
+    assert_eq!(
+        gpu_nn::net::cuda::graphs_captured(),
+        captured_at_load,
+        "no graph was captured while the session served"
+    );
 
     let fp32 = open(&card, "captures32", false, SCALE);
     let report = fp32.load_report();
@@ -304,17 +365,15 @@ fn the_fp16_arena_is_planned_for_fp16_not_for_the_larger_of_both() {
     );
 }
 
-struct Gate(Mutex<bool>, Condvar);
+/// Opens when released or after its timeout, whichever comes first.
+struct Gate(Mutex<bool>, Condvar, Duration);
 
 unsafe extern "C" fn wait_for_gate(arg: *mut c_void) {
     // SAFETY: `arg` is the `Arc<Gate>` raw pointer the test made for exactly this call.
     let gate = unsafe { Arc::from_raw(arg.cast::<Gate>()) };
     let mut open = gate.0.lock().expect("gate");
     while !*open {
-        let (next, timeout) = gate
-            .1
-            .wait_timeout(open, Duration::from_secs(60))
-            .expect("gate");
+        let (next, timeout) = gate.1.wait_timeout(open, gate.2).expect("gate");
         open = next;
         if timeout.timed_out() {
             break;
@@ -351,16 +410,7 @@ fn a_pending_hand_off_on_one_session_does_not_delay_the_batch_of_another() {
         .new_stream()
         .expect("a writer stream");
     let on_card = writer.clone_htod(&image).expect("an upload");
-    let gate = Arc::new(Gate(Mutex::new(false), Condvar::new()));
-    // SAFETY: the host function takes back the `Arc` raw pointer made here, once.
-    unsafe {
-        result::stream::launch_host_function(
-            writer.cu_stream(),
-            wait_for_gate,
-            Arc::into_raw(gate.clone()).cast_mut().cast(),
-        )
-    }
-    .expect("hold the writer back");
+    let gate = hold_back(&writer, Duration::from_secs(60));
     let event = writer.record_event(None).expect("the writer's event");
     let (addr, _held) = on_card.device_ptr(&writer);
     // SAFETY: `event` lives to the end of the test, past the first session's run.
@@ -381,8 +431,8 @@ fn a_pending_hand_off_on_one_session_does_not_delay_the_batch_of_another() {
     let free_run = std::thread::spawn(move || {
         let out = free.run_at(Precision::Fp16, 1, &image_for_free);
         free_done.send(()).expect("report");
-        // The session leaves with its result: freeing device memory waits for every stream of the
-        // context, the writer's held-back one included.
+        // The session leaves with its result and is dropped after the release; the unload while a
+        // hand-off is pending is `loading_and_unloading_a_session_...`.
         (out, free)
     });
     answered
@@ -395,12 +445,63 @@ fn a_pending_hand_off_on_one_session_does_not_delay_the_batch_of_another() {
         "the first session cannot have finished before its hand-off"
     );
 
-    *gate.0.lock().expect("gate") = true;
-    gate.1.notify_all();
+    release(&gate);
     finished
         .recv_timeout(Duration::from_secs(30))
         .expect("the first session finishes once the hand-off is released");
     let held = held.join().expect("the thread").expect("the held run");
     assert_eq!(bits(&held.rows), bits(&want.rows));
     drop(free);
+}
+
+/// Holds `writer` back with a host function until the returned gate opens.
+#[expect(unsafe_code, reason = "a host function that holds a stream back")]
+fn hold_back(writer: &cudakit::cudarc::driver::CudaStream, timeout: Duration) -> Arc<Gate> {
+    let gate = Arc::new(Gate(Mutex::new(false), Condvar::new(), timeout));
+    // SAFETY: the host function takes back the `Arc` raw pointer made here, once.
+    unsafe {
+        result::stream::launch_host_function(
+            writer.cu_stream(),
+            wait_for_gate,
+            Arc::into_raw(gate.clone()).cast_mut().cast(),
+        )
+    }
+    .expect("hold the writer back");
+    gate
+}
+
+fn release(gate: &Gate) {
+    *gate.0.lock().expect("gate") = true;
+    gate.1.notify_all();
+}
+
+/// `cuMemFreeHost` waits for the work of every stream of the context (measured: with a stream held
+/// back, freeing a pinned block took exactly the hold, while allocating one took 2 ms and freeing
+/// device memory microseconds), and so does dropping a kernel runtime (its modules and stream). The
+/// pinned blocks of the sessions are pooled, so unloading a session never frees one; the engine
+/// keeps its runtimes for the next session (`CudaSessions::session_runtime`). Loading still waits
+/// (the driver synchronises for module loads and allocations), which a pending hand-off ends within
+/// a batch.
+#[test]
+fn unloading_a_session_does_not_wait_for_a_stream_held_back() {
+    let Some(card) = card() else { return };
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let transient = open_on(&card, &runtime, "transient", true, SCALE);
+    let writer = card
+        .runtime
+        .gpu()
+        .context()
+        .new_stream()
+        .expect("a writer stream");
+    let gate = hold_back(&writer, Duration::from_secs(30));
+    let started = std::time::Instant::now();
+    drop(transient);
+    let took = started.elapsed();
+    release(&gate);
+    writer.synchronize().expect("released");
+    drop(runtime);
+    assert!(
+        took < Duration::from_secs(5),
+        "unloading a session took {took:?} behind a stream held back for 30 s"
+    );
 }

@@ -53,12 +53,17 @@ impl<T> Drop for Alias<T> {
 
 /// Aliases on `stream` of device buffers another context object allocated (the weight store's).
 ///
-/// A weight tensor belongs to the store's context object, whose event tracking stays on while a
-/// session captures its graphs on a context of its own: a view of the tensor would make the
-/// capturing stream wait on the tensor's upload event, which a capture refuses
-/// (`CUDA_ERROR_STREAM_CAPTURE_ISOLATION`). An alias is a slice of the session's own stream with
-/// no events, at the tensor's address; the stream waits for the upload here, once, before any
-/// capture. The aliases are dropped before the buffers (the caller keeps the owners beside them).
+/// Needed, not defensive. cudarc decides whether a slice waits for its write event by the slice's
+/// OWN context object (`DevicePtr::device_ptr`: `self.stream.context()`), and records the slice's read
+/// event on the using stream when the use ends. A weight tensor belongs to the store's context
+/// object, whose event tracking stays on while a session captures on a context of its own, so a
+/// view of the tensor would make the capturing stream wait on the tensor's upload event (a capture
+/// refuses it: `CUDA_ERROR_STREAM_CAPTURE_ISOLATION`; this driver happens to let it pass) and would
+/// record the shared tensor's read event into the capture, an event a later free of the tensor
+/// then waits on. An alias is a slice of the session's own stream at the tensor's address: its
+/// events belong to the session's context, which the capture pauses. The stream waits for the
+/// upload here, once, before any capture. The aliases are dropped before the buffers (the caller
+/// keeps the owners beside them).
 pub(super) fn alias_buffers(
     stream: &Arc<CudaStream>,
     buffers: &[&CudaSlice<u8>],

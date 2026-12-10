@@ -23,7 +23,6 @@ pub(super) struct Rerun {
     // the tensors they point into.
     bounds: Vec<Bound>,
     input: DeviceInput,
-    readback: Readback,
     aliases: Vec<Alias<u8>>,
     _weights: Resident,
     per_image: usize,
@@ -43,13 +42,11 @@ impl Rerun {
         let per_image = largest.plan().input_bytes / bounds.len();
         let rows_per_image = largest.plan().output.len / bounds.len();
         let input = runner.alloc_input(largest.plan().input_bytes)?;
-        let readback = Readback::new(runner.stream(), largest.read_bytes())?;
         let buffers: Vec<_> = weights.iter().map(|t| t.buffer()).collect();
         let aliases = alias_buffers(runner.stream(), &buffers);
         Ok(Self {
             bounds,
             input,
-            readback,
             aliases,
             _weights: weights,
             per_image,
@@ -61,8 +58,7 @@ impl Rerun {
     /// into `rows` (`[batch][rows][c]`) in place of its FP16 ones.
     pub(super) fn fill(
         &mut self,
-        runner: &Runner,
-        source: &DeviceInput,
+        (runner, source, readback): (&Runner, &DeviceInput, &mut Readback),
         images: &[usize],
         rows: &mut [f32],
     ) -> Result<(), CudaRunError> {
@@ -72,7 +68,7 @@ impl Rerun {
             runner.gather_images(source, (chunk, self.per_image), &mut self.input)?;
             let bound = &mut self.bounds[chunk.len() - 1];
             bound.run(runner, &self.input, &views)?;
-            let read = bound.read(runner, &mut self.readback)?;
+            let read = bound.read(runner, readback)?;
             for (j, image) in chunk.iter().enumerate() {
                 let (from, to) = (j * self.rows_per_image, image * self.rows_per_image);
                 let want = read

@@ -25,14 +25,13 @@ use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, W
 
 use self::rerun::Rerun;
 use super::{
-    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Runner, TileChoice,
+    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Readback, Runner, TileChoice,
     launches_fp16,
 };
 use crate::kernels::NnRuntime;
 use crate::net::fp16::{Fp16Error, Fp16Program, Precision};
 use crate::net::half::{HalfError, Stored, for_program};
 use crate::net::host::Arena;
-use crate::net::session;
 use crate::net::{Program, RowForm, Step};
 
 /// Why a session could not be built or a run failed.
@@ -129,6 +128,16 @@ pub struct PrecisionSessions {
     rerun: Option<Rerun>,
     captured: CapturedSession,
     shape: SessionShape,
+    arena_bytes: usize,
+}
+
+impl Drop for PrecisionSessions {
+    fn drop(&mut self) {
+        // Nothing queued on the stream may still use what the fields free next (the rerun's
+        // buffers go first), including after a run that failed half way. A failure here leaves
+        // nothing to do.
+        let _ = self.captured.stream().synchronize();
+    }
 }
 
 impl std::fmt::Debug for PrecisionSessions {
@@ -175,38 +184,65 @@ impl PrecisionSessions {
         } = model;
         let fp = fp16.then(|| Fp16Program::new(program)).transpose()?;
         let (arenas32, arenas16) = plan::plans(program, fp.as_ref(), max_batch)?;
-        let shape = SessionShape::new(&arenas32, arenas16.as_deref());
+        let shape = SessionShape::new(
+            &plan::totals(&arenas32),
+            arenas16.as_deref().map(plan::totals).as_deref(),
+        );
         let runner = runner_for(runtime, program, fp.is_some())?;
         let arena = runner.alloc_arena(shape.arena_bytes)?;
         let wide = upload_f32(store, owner, &labels, &weights)?;
-        let bounds32 = |count: usize, runner: &Runner| -> Result<Vec<Bound>, PrecisionError> {
-            (1..=count)
-                .map(|b| {
-                    let plan = session::arena(program, b)?;
-                    Ok(Bound::new(runner, program, &plan, b, &arena)?)
-                })
+        let bounds32 = |count: usize| -> Result<Vec<Bound>, PrecisionError> {
+            arenas32[..count]
+                .iter()
+                .enumerate()
+                .map(|(i, plan)| Ok(Bound::new(&runner, program, plan, i + 1, &arena)?))
                 .collect()
         };
+        let (bounds, reruns) = match (&fp, &arenas16) {
+            (Some(fp), Some(arenas)) => {
+                let bounds = arenas[..shape.captured]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, plan)| bound16(&runner, (fp, plan, i + 1), &arena, tiles))
+                    .collect::<Result<Vec<_>, _>>()?;
+                (bounds, bounds32(shape.rerun_max)?)
+            }
+            _ => (bounds32(shape.captured)?, Vec::new()),
+        };
+        // The rerun splices rows by image: refuse plans that disagree on what one image is.
+        plan::check_image_sizes(
+            bounds
+                .iter()
+                .chain(&reruns)
+                .map(|b| (b.plan().batch, b.plan().input_bytes, b.plan().output.len)),
+        )?;
+        let readback = Readback::new(
+            runner.stream(),
+            bounds
+                .iter()
+                .chain(&reruns)
+                .map(Bound::read_bytes)
+                .max()
+                .unwrap_or(0),
+            Arc::clone(store.sink()),
+        )?;
+        let arena_bytes = arena.bytes();
         let (captured, rerun) = if let Some(fp) = &fp {
             let resident = upload_fp16((store, owner), (fp, &labels), (weights, &wide))?;
-            let bounds = (1..=shape.captured)
-                .map(|b| {
-                    let plan = session::arena_fp16(fp, b)?;
-                    bound16(&runner, (fp, &plan, b), &arena, tiles)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let reruns = bounds32(shape.rerun_max, &runner)?;
             let rerun = Rerun::new(&runner, reruns, wide)?;
-            let captured = capture(runner, bounds, program, (max_batch, resident))?;
+            let captured = capture(runner, bounds, program, (max_batch, resident), readback)?;
             (captured, Some(rerun))
         } else {
-            let bounds = bounds32(shape.captured, &runner)?;
-            (capture(runner, bounds, program, (max_batch, wide))?, None)
+            (
+                capture(runner, bounds, program, (max_batch, wide), readback)?,
+                None,
+            )
         };
         Ok(Self {
             rerun,
             captured,
             shape,
+            arena_bytes,
         })
     }
 
@@ -219,7 +255,7 @@ impl PrecisionSessions {
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        usize::try_from(self.shape.arena_bytes).unwrap_or(usize::MAX)
+        self.arena_bytes
     }
 
     /// Whether the session holds the FP16 graphs.
@@ -330,12 +366,8 @@ impl PrecisionSessions {
         let rerun = self.rerun.as_mut().ok_or_else(|| {
             PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
         })?;
-        rerun.fill(
-            self.captured.runner(),
-            self.captured.staged_input(),
-            &flagged,
-            &mut rows,
-        )?;
+        let (runner, source, readback) = self.captured.rerun_parts();
+        rerun.fill((runner, source, readback), &flagged, &mut rows)?;
         Ok(Outcome {
             rows,
             precision: if flagged.len() == batch {
@@ -357,12 +389,8 @@ impl PrecisionSessions {
         let per_image = self.captured.output_len(batch)? / batch;
         let mut rows = vec![0.0; per_image * batch];
         let images: Vec<usize> = (0..batch).collect();
-        rerun.fill(
-            self.captured.runner(),
-            self.captured.staged_input(),
-            &images,
-            &mut rows,
-        )?;
+        let (runner, source, readback) = self.captured.rerun_parts();
+        rerun.fill((runner, source, readback), &images, &mut rows)?;
         Ok(Outcome {
             rows,
             precision: Precision::Fp32,
@@ -421,6 +449,7 @@ fn capture(
     bounds: Vec<Bound>,
     program: &Program,
     (max_batch, resident): (usize, Resident),
+    readback: Readback,
 ) -> Result<CapturedSession, PrecisionError> {
     let input = runner.alloc_input(max_batch * program.input.bytes(1))?;
     let buffers: Vec<_> = resident.iter().map(|t| t.buffer()).collect();
@@ -429,6 +458,7 @@ fn capture(
         bounds,
         input,
         (&buffers, Box::new(resident.clone())),
+        readback,
     )?)
 }
 

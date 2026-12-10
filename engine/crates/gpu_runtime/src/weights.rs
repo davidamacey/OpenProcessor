@@ -185,6 +185,13 @@ impl<D: DeviceBackend> WeightStore<D> {
         }
     }
 
+    /// Where the engine's copies are counted: a session that reads its outputs through its own
+    /// pinned block reports them here too, so the transfer metrics see every copy.
+    #[must_use]
+    pub fn sink(&self) -> &Arc<dyn TransferSink> {
+        &self.sink
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<TensorKey, Weak<ResidentTensor<D>>>> {
         self.resident.lock().unwrap_or_else(PoisonError::into_inner)
     }

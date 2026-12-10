@@ -21,6 +21,7 @@ mod device_input;
 
 use std::any::Any;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use cudakit::Graph;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream};
@@ -90,6 +91,18 @@ impl<G> PerBatch<G> {
     }
 }
 
+/// Graphs captured by this process, ever. Captures happen only while a session loads, so this stays
+/// put while a model serves: a test (or a metric) that reads it before and after traffic sees any
+/// capture made during traffic.
+static GRAPHS_CAPTURED: AtomicU64 = AtomicU64::new(0);
+
+/// How many graphs this process has captured so far (see [`CapturedSession::capture`], the only
+/// place one is made).
+#[must_use]
+pub fn graphs_captured() -> u64 {
+    GRAPHS_CAPTURED.load(Ordering::Relaxed)
+}
+
 /// What loading a session did: how many eager passes it ran and how many graphs it captured. Every
 /// graph is captured here and nowhere else, so a traffic run changes neither figure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +138,8 @@ impl std::fmt::Debug for CapturedSession {
 impl CapturedSession {
     /// Runs every size of `bounds` (index `batch - 1`) once eagerly, then captures its pass.
     ///
+    /// `readback` is the session's one pinned block, large enough for the largest read of `bounds`.
+    ///
     /// `keep` holds whatever owns `weights` (the weight store's tensors), kept alive for the
     /// graphs' life. The session replays on aliases of `weights` made on the runner's stream, so a
     /// capture on a context of its own never waits for an event of the store's context.
@@ -141,16 +156,24 @@ impl CapturedSession {
         bounds: Vec<Bound>,
         mut input: DeviceInput,
         weights: (&[&CudaSlice<u8>], Box<dyn Any + Send>),
+        readback: Readback,
     ) -> Result<Self, CudaRunError> {
         let (buffers, keep) = weights;
         let aliases = alias_buffers(runner.stream(), buffers);
         // The stream is idle before the first capture, whatever the store's uploads were.
         runner.stream().synchronize()?;
         let views: Vec<&CudaSlice<u8>> = aliases.iter().map(Alias::slice).collect();
-        let readback = Readback::new(
-            runner.stream(),
-            bounds.iter().map(Bound::read_bytes).max().unwrap_or(0),
-        )?;
+        if let Some(need) = bounds
+            .iter()
+            .map(Bound::read_bytes)
+            .max()
+            .filter(|n| *n > readback.bytes())
+        {
+            return Err(CudaRunError::Operands(format!(
+                "a pinned block of {} bytes for reads of {need}",
+                readback.bytes()
+            )));
+        }
         let mut bounds = bounds.into_iter();
         let mut counts = LoadCounts {
             eager_passes: 0,
@@ -179,6 +202,7 @@ impl CapturedSession {
                     .capture_nonempty::<CudaRunError>(|| bound.run(&runner, &input, &views))
             }?;
             counts.graphs += 1;
+            GRAPHS_CAPTURED.fetch_add(1, Ordering::Relaxed);
             Ok::<_, CudaRunError>((graph, bound))
         })?;
         drop(views);
@@ -258,10 +282,10 @@ impl CapturedSession {
         bound.read(&self.runner, &mut self.readback)
     }
 
-    /// The input of the last upload: the images an FP32 rerun reads again.
-    #[must_use]
-    pub fn staged_input(&self) -> &DeviceInput {
-        &self.input
+    /// What an FP32 rerun of the staged images needs: the runner, the input of the last upload
+    /// (the images it reads again) and the session's pinned block.
+    pub fn rerun_parts(&mut self) -> (&Runner, &DeviceInput, &mut Readback) {
+        (&self.runner, &self.input, &mut self.readback)
     }
 
     /// Uploads `input` as the session's input without running it.

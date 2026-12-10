@@ -68,7 +68,7 @@ pub use dual::{
     at_precision, session_arena_bytes,
 };
 pub use face_ops::PreluOp;
-pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch};
+pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, graphs_captured};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,

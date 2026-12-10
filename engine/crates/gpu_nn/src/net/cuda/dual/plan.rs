@@ -11,6 +11,7 @@
 use crate::net::Program;
 use crate::net::cuda::dual::PrecisionError;
 use crate::net::fp16::{Fp16Program, Precision};
+use crate::net::host::Arena;
 use crate::net::session;
 
 /// What a session loads for a program and a largest batch.
@@ -59,24 +60,56 @@ impl SessionShape {
     }
 }
 
-/// The arena bytes of every batch size `1..=max_batch` of `program`, at FP32 and, when `fp16`, at
-/// FP16.
+/// The arenas of every batch size `1..=max_batch` of `program`, at FP32 and, when `fp` is given,
+/// at FP16 (`[b - 1]` is the plan of `b` images).
 pub(super) fn plans(
     program: &Program,
     fp: Option<&Fp16Program>,
     max_batch: usize,
-) -> Result<(Vec<u64>, Option<Vec<u64>>), PrecisionError> {
+) -> Result<(Vec<Arena>, Option<Vec<Arena>>), PrecisionError> {
     let fp32 = (1..=max_batch)
-        .map(|b| Ok(session::arena(program, b)?.total_bytes))
+        .map(|b| Ok(session::arena(program, b)?))
         .collect::<Result<Vec<_>, PrecisionError>>()?;
     let fp16 = fp
         .map(|fp| {
             (1..=max_batch)
-                .map(|b| Ok(session::arena_fp16(fp, b)?.total_bytes))
+                .map(|b| Ok(session::arena_fp16(fp, b)?))
                 .collect::<Result<Vec<_>, PrecisionError>>()
         })
         .transpose()?;
     Ok((fp32, fp16))
+}
+
+/// The total bytes of each arena of `arenas`.
+pub(super) fn totals(arenas: &[Arena]) -> Vec<u64> {
+    arenas.iter().map(|a| a.total_bytes).collect()
+}
+
+/// Refuses sizes of one image that differ between plans: what one batch of any plan takes in and
+/// gives out per image, as `(batch, input bytes, output values)` of each plan. The FP32 rerun
+/// splices its rows into the FP16 batch's by image, so the two precisions must agree.
+///
+/// # Errors
+///
+/// [`PrecisionError::Batch`] naming the first plan that disagrees with the first one.
+pub(super) fn check_image_sizes(
+    plans: impl IntoIterator<Item = (usize, usize, usize)>,
+) -> Result<(), PrecisionError> {
+    let mut first = None;
+    for (batch, input, output) in plans {
+        let per = (input / batch.max(1), output / batch.max(1));
+        let whole = input % batch.max(1) == 0 && output % batch.max(1) == 0;
+        match first {
+            None if whole => first = Some(per),
+            Some(want) if whole && want == per => {}
+            _ => {
+                return Err(PrecisionError::Batch(format!(
+                    "a plan of {batch} images takes {input} input bytes and gives {output} output values, which is not the per-image {first:?} of the others"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The bytes of the arena a session of `program` allocates for batches of up to `max_batch`: what
@@ -93,7 +126,7 @@ pub fn session_arena_bytes(
 ) -> Result<u64, PrecisionError> {
     let fp = fp16.then(|| Fp16Program::new(program)).transpose()?;
     let (fp32, fp16) = plans(program, fp.as_ref(), max_batch)?;
-    Ok(SessionShape::new(&fp32, fp16.as_deref()).arena_bytes)
+    Ok(SessionShape::new(&totals(&fp32), fp16.as_deref().map(totals).as_deref()).arena_bytes)
 }
 
 #[cfg(test)]
@@ -123,6 +156,16 @@ mod tests {
         assert_eq!(shape.arena_bytes, 24);
         // The FP32 sizes that fit that arena: 10 and 20, not 30 or 40.
         assert_eq!(shape.rerun_max, 2);
+    }
+
+    #[test]
+    fn plans_of_one_image_size_agree_and_a_different_size_is_refused() {
+        // (batch, input bytes, output values): 3 and 12 bytes per image, 5 and 20 values
+        assert!(check_image_sizes([(1, 3, 5), (4, 12, 20), (2, 6, 10)]).is_ok());
+        for odd in [(2, 7, 10), (2, 6, 11), (2, 5, 10), (3, 9, 16)] {
+            let why = check_image_sizes([(1, 3, 5), odd]).expect_err("refused");
+            assert!(why.to_string().contains("per-image"), "{odd:?}: {why}");
+        }
     }
 
     #[test]
