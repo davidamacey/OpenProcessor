@@ -98,6 +98,60 @@ pub fn letterbox_rect(
     })
 }
 
+/// The fixed input shapes a detector is lowered and captured at for video: the square the model
+/// was converted at and the two rectangles that waste less compute on a wide or a tall frame. A
+/// video's shape depends on its own geometry only ([`Self::of_frame`]); there is no least-recently-used
+/// set and no fallback that depends on what else runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DetShape {
+    /// `side` x `side`: every frame that is neither wide nor tall.
+    Square,
+    /// `side` wide and `short_side(side)` high: frames of aspect 5:3 or wider.
+    Wide,
+    /// `short_side(side)` wide and `side` high: frames of aspect 3:5 or taller.
+    Tall,
+}
+
+impl DetShape {
+    /// Every shape of the set, the square first.
+    pub const ALL: [Self; 3] = [Self::Square, Self::Wide, Self::Tall];
+
+    /// The shape of a frame of `w` x `h`: wide when `w / h >= 5 / 3`, tall when `w / h <= 3 / 5`,
+    /// else square (integer arithmetic, so the boundaries are exact). A side that is not positive
+    /// is square: the letterbox refuses it.
+    pub fn of_frame(w: i64, h: i64) -> Self {
+        if w > 0 && h > 0 && 3 * w >= 5 * h {
+            Self::Wide
+        } else if w > 0 && h > 0 && 5 * w <= 3 * h {
+            Self::Tall
+        } else {
+            Self::Square
+        }
+    }
+
+    /// The input of a detector converted at `side`, as `(height, width)`.
+    pub fn hw(self, side: usize) -> (usize, usize) {
+        let short = short_side(side);
+        match self {
+            Self::Square => (side, side),
+            Self::Wide => (short, side),
+            Self::Tall => (side, short),
+        }
+    }
+
+    /// The input of a detector converted at `side` as `(width, height)`, the order of a canvas.
+    pub fn wh(self, side: usize) -> (usize, usize) {
+        let (h, w) = self.hw(side);
+        (w, h)
+    }
+}
+
+/// The short side of the rectangles of a detector converted at `side`: three fifths of it, down to
+/// a multiple of 32 (the largest stride of the detectors), so 640 gives 384.
+pub fn short_side(side: usize) -> usize {
+    side * 3 / 5 / 32 * 32
+}
+
 /// The whole-frame embedding input: shorter edge to the target, centre crop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Square {
@@ -558,6 +612,51 @@ mod tests {
                     frame,
                     "round trip",
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_frames_shape_depends_on_its_own_aspect_only_with_exact_boundaries() {
+        let of = DetShape::of_frame;
+        assert_eq!(of(1920, 1080), DetShape::Wide);
+        assert_eq!(of(1080, 1920), DetShape::Tall);
+        assert_eq!(of(1000, 750), DetShape::Square);
+        assert_eq!(of(640, 640), DetShape::Square);
+        // exactly 5:3 is wide, exactly 3:5 is tall; one pixel inside either is square
+        assert_eq!(of(500, 300), DetShape::Wide);
+        assert_eq!(of(499, 300), DetShape::Square);
+        assert_eq!(of(300, 500), DetShape::Tall);
+        assert_eq!(of(301, 500), DetShape::Square);
+        assert_eq!(of(0, 5), DetShape::Square);
+        assert_eq!(of(5, -1), DetShape::Square);
+        // the answer is a function of the frame alone: asking in any order, or after other frames,
+        // gives the same shape
+        let frames = [
+            (1920, 1080),
+            (1080, 1920),
+            (1000, 750),
+            (3840, 1080),
+            (9, 16),
+        ];
+        let first: Vec<_> = frames.iter().map(|&(w, h)| of(w, h)).collect();
+        let backwards: Vec<_> = frames.iter().rev().map(|&(w, h)| of(w, h)).collect();
+        let mut again = backwards;
+        again.reverse();
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn the_shape_set_of_a_detector_is_the_square_and_the_two_rectangles_of_three_fifths() {
+        assert_eq!(DetShape::Square.hw(640), (640, 640));
+        assert_eq!(DetShape::Wide.hw(640), (384, 640));
+        assert_eq!(DetShape::Tall.hw(640), (640, 384));
+        assert_eq!(DetShape::Wide.wh(640), (640, 384));
+        assert_eq!(short_side(1280), 768);
+        for side in [320, 480, 640, 960, 1280] {
+            for shape in DetShape::ALL {
+                let (h, w) = shape.hw(side);
+                assert!(h % 32 == 0 && w % 32 == 0, "{shape:?} at {side}: {h}x{w}");
             }
         }
     }

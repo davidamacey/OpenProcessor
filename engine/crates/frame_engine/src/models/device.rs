@@ -123,9 +123,31 @@ impl Reruns {
     }
 }
 
-/// A YOLO device session at one precision, counting the batches that fell back to FP32.
+/// The sessions of one model at each shape it serves, `(height, width)`, in one arena: a call runs
+/// at the shape of its own input, and a shape the model was not built for is refused, never run at
+/// a near one.
+struct ShapeSet<S> {
+    sessions: Vec<((usize, usize), S)>,
+}
+
+impl<S> ShapeSet<S> {
+    fn at(&mut self, hw: (usize, usize)) -> Result<&mut S, Fault> {
+        let built: Vec<(usize, usize)> = self.sessions.iter().map(|(k, _)| *k).collect();
+        self.sessions
+            .iter_mut()
+            .find(|(k, _)| *k == hw)
+            .map(|(_, s)| s)
+            .ok_or_else(|| {
+                Fault::Failed(format!(
+                    "no session at the input shape {hw:?}; this model was built for {built:?}"
+                ))
+            })
+    }
+}
+
+/// A YOLO device session at one precision per shape, counting the batches that fell back to FP32.
 struct YoloDevice {
-    session: yolors::exec::DeviceSession,
+    set: ShapeSet<yolors::exec::DeviceSession>,
     precision: Precision,
     reruns: Reruns,
 }
@@ -133,26 +155,30 @@ struct YoloDevice {
 impl DetectRun for YoloDevice {
     fn detect(
         &mut self,
+        hw: (usize, usize),
         batch: usize,
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<Vec<Answer>, Fault> {
+        let precision = self.precision;
         let Outcome {
             answers,
             fell_back,
             reran,
             ..
         } = self
-            .session
-            .run_from_device_at(self.precision, batch, parts)
+            .set
+            .at(hw)?
+            .run_from_device_at(precision, batch, parts)
             .map_err(|e| fault(&e))?;
         self.reruns.record(fell_back, reran);
         Ok(answers)
     }
 }
 
-/// A face network's device session at one precision, counting the batches that fell back to FP32.
+/// A face network's device session at one precision per shape, counting the batches that fell back
+/// to FP32.
 struct FacesDevice {
-    session: faces_rs::exec::DeviceSession,
+    set: ShapeSet<faces_rs::exec::DeviceSession>,
     precision: Precision,
     reruns: Reruns,
 }
@@ -160,13 +186,20 @@ struct FacesDevice {
 impl RowsRun for FacesDevice {
     fn rows(
         &mut self,
-        _trailing: &[i64],
+        trailing: &[i64],
         batch: usize,
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<Vec<f32>, Fault> {
+        let hw = match trailing {
+            [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+            _ => None,
+        }
+        .ok_or_else(|| Fault::Failed(format!("input shape {trailing:?} is not [c, h, w]")))?;
+        let precision = self.precision;
         let out = self
-            .session
-            .run_from_device_at(self.precision, batch, parts)
+            .set
+            .at(hw)?
+            .run_from_device_at(precision, batch, parts)
             .map_err(|e| fault(&e))?;
         self.reruns.record(out.fell_back, out.reran);
         Ok(out.rows)
@@ -206,27 +239,39 @@ impl Sessions<CudaDevice> for CudaSessions {
         ctx: &LoadContext<'_, CudaDevice>,
         at: &Folder,
         manifest: &yolors::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError> {
         let spec = yolors::arch::Spec::from_manifest(manifest).map_err(failed)?;
-        let hw = manifest.input_hw().map_err(failed)?;
-        let session = yolors::exec::DeviceSession::with_precision(
-            &self.session_runtime()?,
-            (ctx.weights, ctx.id),
-            yolors::exec::ModelFiles {
-                folder: &at.dir,
-                manifest,
-                spec: &spec,
-            },
-            (hw, at.max_batch),
-            (self.precision, &self.tiles),
-        )
-        .map_err(|e| match e {
+        let runtime = self.session_runtime()?;
+        let store_error = |e: yolors::exec::DeviceError| match e {
             yolors::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
-        })?;
+        };
+        let size = (at.max_batch, self.precision);
+        let arena = yolors::exec::DeviceSession::shared_arena(&runtime, &spec, shapes, size)
+            .map_err(store_error)?;
+        let sessions = shapes
+            .iter()
+            .map(|&hw| {
+                let session = yolors::exec::DeviceSession::in_arena(
+                    &runtime,
+                    (ctx.weights, ctx.id),
+                    yolors::exec::ModelFiles {
+                        folder: &at.dir,
+                        manifest,
+                        spec: &spec,
+                    },
+                    (hw, at.max_batch),
+                    (self.precision, &self.tiles),
+                    &arena,
+                )
+                .map_err(store_error)?;
+                Ok((hw, session))
+            })
+            .collect::<Result<Vec<_>, LoadError>>()?;
         let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(YoloDevice {
-            session,
+            set: ShapeSet { sessions },
             precision: self.precision,
             reruns,
         }))
@@ -324,40 +369,61 @@ impl Sessions<CudaDevice> for CudaSessions {
         ctx: &LoadContext<'_, CudaDevice>,
         at: &Folder,
         manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        let hw = match manifest.input_shape.as_slice() {
-            [3, h, w] => (*h, *w),
-            other => return Err(LoadError::Failed(format!("input_shape {other:?}"))),
+        let lower = |hw: (usize, usize)| -> Result<(faces_rs::Lowered, faces_rs::weights::Checkpoint), LoadError> {
+            let (lowered, plan) = if manifest.architecture == "scrfd" {
+                let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
+                (
+                    faces_rs::scrfd::lower(&spec, hw).map_err(failed)?,
+                    spec.tensors(),
+                )
+            } else {
+                let spec =
+                    faces_rs::arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
+                (
+                    faces_rs::arcface::lower(&spec, hw).map_err(failed)?,
+                    spec.tensors(),
+                )
+            };
+            let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
+            Ok((lowered, ckpt))
         };
-        let (lowered, plan) = if manifest.architecture == "scrfd" {
-            let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).map_err(failed)?;
-            (
-                faces_rs::scrfd::lower(&spec, hw).map_err(failed)?,
-                spec.tensors(),
-            )
-        } else {
-            let spec = faces_rs::arcface::ArcfaceSpec::from_manifest(manifest).map_err(failed)?;
-            (
-                faces_rs::arcface::lower(&spec, hw).map_err(failed)?,
-                spec.tensors(),
-            )
-        };
-        let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
         let precision = Sessions::<CudaDevice>::faces_precision(self);
-        let session = faces_rs::exec::DeviceSession::with_precision(
-            &self.session_runtime()?,
-            (ctx.weights, ctx.id),
-            (lowered, &ckpt),
-            at.max_batch,
-            (precision, &self.tiles),
-        )
-        .map_err(|e| match e {
+        let runtime = self.session_runtime()?;
+        let store_error = |e: faces_rs::exec::DeviceError| match e {
             faces_rs::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
-        })?;
+        };
+        let lowered = shapes
+            .iter()
+            .map(|&hw| lower(hw))
+            .collect::<Result<Vec<_>, LoadError>>()?;
+        let arena = faces_rs::exec::DeviceSession::shared_arena(
+            &runtime,
+            &lowered.iter().map(|(l, _)| l).collect::<Vec<_>>(),
+            (at.max_batch, precision),
+        )
+        .map_err(store_error)?;
+        let sessions = shapes
+            .iter()
+            .zip(lowered)
+            .map(|(&hw, (lowered, ckpt))| {
+                let session = faces_rs::exec::DeviceSession::in_arena(
+                    &runtime,
+                    (ctx.weights, ctx.id),
+                    (lowered, &ckpt),
+                    at.max_batch,
+                    (precision, &self.tiles),
+                    &arena,
+                )
+                .map_err(store_error)?;
+                Ok((hw, session))
+            })
+            .collect::<Result<Vec<_>, LoadError>>()?;
         let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(FacesDevice {
-            session,
+            set: ShapeSet { sessions },
             precision,
             reruns,
         }))

@@ -15,7 +15,7 @@ use ppocr_rs::decode::{best_classes, unshuffle_map};
 use vit_rs::cct::decode::read;
 
 use super::job::{InferJob, Outputs};
-use super::wired::{Forward, dim, fault, first_inputs, fp32, int32, split_rows};
+use super::wired::{Forward, dim, fault, first_input_hw, first_inputs, fp32, int32, split_rows};
 
 /// The strides of the SCRFD heads, as the tracked config names its outputs (`score_8` ...).
 const STRIDES: [usize; 3] = [8, 16, 32];
@@ -143,33 +143,30 @@ impl<R: RowsRun> Forward for PlateForward<R> {
     }
 }
 
-/// SCRFD: the nine head tensors of the shipped graph, split from the session's cell rows.
+/// SCRFD: the nine head tensors of the shipped graph, split from the session's cell rows. The
+/// anchor grid is the batch's own input shape, one of the shapes the session was built for.
 pub struct ScrfdForward<R: RowsRun> {
     run: R,
     spec: ScrfdSpec,
-    input_hw: (usize, usize),
 }
 
 impl<R: RowsRun> ScrfdForward<R> {
-    /// The forward pass over `run`, a detector of `spec` at `input_hw`.
-    pub fn new(run: R, spec: ScrfdSpec, input_hw: (usize, usize)) -> Self {
-        Self {
-            run,
-            spec,
-            input_hw,
-        }
+    /// The forward pass over `run`, a detector of `spec`.
+    pub fn new(run: R, spec: ScrfdSpec) -> Self {
+        Self { run, spec }
     }
 }
 
 impl<R: RowsRun> Forward for ScrfdForward<R> {
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+        let input_hw = first_input_hw(jobs)?;
         let mut buffer = Vec::new();
         let cut = run_batch(&mut self.run, jobs, &mut buffer)?;
         Ok(cut
             .per_job
             .iter()
             .map(|&(n, rows)| {
-                let heads = Heads::split(&self.spec, self.input_hw, rows, n);
+                let heads = Heads::split(&self.spec, input_hw, rows, n);
                 let mut out = Vec::with_capacity(9);
                 for (what, width) in [("score", 1usize), ("bbox", 4), ("kps", 10)] {
                     for (level, stride) in STRIDES.iter().enumerate() {
