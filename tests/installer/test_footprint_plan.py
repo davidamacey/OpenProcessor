@@ -322,3 +322,22 @@ def test_gpu_plan_knows_the_micro_profile_the_way_the_installer_does() -> None:
         timeout=60,
     )
     assert int(row.group(1)) == int(done.stdout) * 1024
+
+
+@pytest.mark.parametrize(
+    ('footprint', 'total_mib', 'used_mib', 'profile'),
+    [
+        ('standard', 49152, 3072, 'standard'),
+        ('standard', 24576, 0, 'standard'),
+        ('standard', 12288, 0, 'small'),
+        ('standard', 8192, 0, 'minimal'),
+        ('small', 49152, 3072, 'small'),
+        ('tiny', 49152, 3072, 'micro'),
+    ],
+)
+def test_a_footprint_without_a_cap_keeps_the_card_profile(
+    footprint: str, total_mib: int, used_mib: int, profile: str
+) -> None:
+    rc, kv = plan(total_mib, used_mib, f'footprint={footprint}')
+    assert rc == 0, kv
+    assert kv['GPU_PROFILE'] == profile
