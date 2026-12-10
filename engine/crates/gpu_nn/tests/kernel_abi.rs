@@ -491,6 +491,26 @@ fn constant(source: &str, name: &str) -> usize {
 }
 
 #[test]
+fn the_tiled_launch_shapes_share_the_device_constants() {
+    assert_eq!(
+        constant(CONV, "DENSE_THREADS"),
+        conv::DENSE_THREADS as usize
+    );
+    assert_eq!(constant(CONV, "DENSE_PIXELS"), conv::DENSE_PIXELS);
+    assert_eq!(constant(CONV, "DENSE_CHANNELS"), conv::DENSE_CHANNELS);
+    assert_eq!(conv::DENSE_THREADS % 32, 0);
+    assert_eq!(
+        constant(AVGPOOL, "AVGPOOL_THREADS"),
+        yolo::AVGPOOL_THREADS as usize
+    );
+    assert_eq!(
+        constant(AVGPOOL, "AVGPOOL_CHANNELS"),
+        yolo::AVGPOOL_CHANNELS
+    );
+    assert_eq!(yolo::AVGPOOL_THREADS as usize % yolo::AVGPOOL_CHANNELS, 0);
+}
+
+#[test]
 fn the_launch_shapes_share_the_device_constants() {
     assert_eq!(
         constant(NORM_MOD, "ROW_THREADS"),

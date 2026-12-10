@@ -4,10 +4,23 @@
 //! `softmax(1)`; the `Conv` is the conv area's, the `Linear` is cuBLASLt and the softmax the `norm`
 //! area's).
 //!
-//! One thread per `(image, channel)`: the pixels are summed in order and divided once by their
-//! count, so neighbouring threads read neighbouring channels of one pixel (coalesced).
+//! The pixels are summed in groups of `ACC_BLOCK * ACC_GROUP`, each group in blocks of `ACC_BLOCK`,
+//! and the group sums are added in order into the total, which is divided once by the pixel count.
+//! A block of [`AVGPOOL_THREADS`] threads owns [`AVGPOOL_CHANNELS`] channels of one image: its
+//! [`AVGPOOL_ROWS`] rows of threads sum that many groups at once (neighbouring lanes read
+//! neighbouring channels of one pixel, coalesced), park the group sums in shared memory, and the
+//! first row adds them to the total in group order. A map of many groups is then summed by many
+//! threads, where one thread per `(image, channel)` left a few hundred threads walking the whole
+//! map; every output adds the same group sums in the same order, so its bits do not change.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, SharedArray, kernel, thread};
+
+/// Threads per block (eight warps); the launcher mirrors this value (`tests/kernel_abi.rs`).
+pub const AVGPOOL_THREADS: usize = 256;
+/// Channels one block covers, one per lane.
+pub const AVGPOOL_CHANNELS: usize = 32;
+/// Groups a block sums at once: one per row of [`AVGPOOL_CHANNELS`] threads.
+const AVGPOOL_ROWS: usize = AVGPOOL_THREADS / AVGPOOL_CHANNELS;
 
 /// Pixels summed in sequence into a block sum.
 const ACC_BLOCK: usize = 16;
@@ -16,6 +29,8 @@ const ACC_BLOCK: usize = 16;
 const ACC_GROUP: usize = 16;
 
 /// `dst[n][0][c] = mean over the pixels of src[n][pixel][c]`.
+///
+/// Launch: blocks of [`AVGPOOL_THREADS`] over a grid of `ceil(c / AVGPOOL_CHANNELS)` by `batch`.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -31,37 +46,54 @@ pub fn yolo_avgpool_f32(
     src_img: u32,
     dst_img: u32,
 ) {
-    let i = thread::index_1d().get();
+    static mut GROUPS: SharedArray<f32, AVGPOOL_THREADS> = SharedArray::UNINIT;
+    // SAFETY: a raw pointer to this block's shared group sums, written and read behind barriers.
+    let groups = unsafe { SharedArray::as_raw_mut_ptr(&raw mut GROUPS) };
+    let tid = thread::threadIdx_x() as usize;
+    let (lane, row) = (tid % AVGPOOL_CHANNELS, tid / AVGPOOL_CHANNELS);
+    let ch = thread::blockIdx_x() as usize * AVGPOOL_CHANNELS + lane;
+    let n = thread::blockIdx_y() as usize;
     let (pixels, c) = (pixels as usize, c as usize);
-    if i >= batch as usize * c {
-        return;
-    }
-    let (ch, n) = (i % c, i / c);
-    // Blocked sum: `ACC_BLOCK` pixels add into a block sum, `ACC_GROUP` block sums into a group sum,
-    // and the group sums into the total, so the rounding error of a sum over a large map grows as
-    // `ACC_BLOCK + ACC_GROUP + pixels / (ACC_BLOCK * ACC_GROUP)` rather than `pixels`.
+    let live = ch < c && n < batch as usize;
+    let span = ACC_BLOCK * ACC_GROUP;
+    let count = pixels.div_ceil(span);
     // `gpu_nn::reference::yolo::avgpool` is the host copy of this order.
     let mut sum = 0.0f32;
-    let mut p = 0;
-    while p < pixels {
-        let end = if p + ACC_BLOCK * ACC_GROUP < pixels {
-            p + ACC_BLOCK * ACC_GROUP
-        } else {
-            pixels
-        };
+    let mut first = 0;
+    while first < count {
+        let g = first + row;
         let mut group = 0.0f32;
-        while p < end {
-            let stop = if p + ACC_BLOCK < end { p + ACC_BLOCK } else { end };
-            let mut block = 0.0f32;
-            while p < stop {
-                block += src[n * src_img as usize + p * src_pix as usize + ch];
-                p += 1;
+        if live && g < count {
+            let mut p = g * span;
+            let end = if p + span < pixels { p + span } else { pixels };
+            while p < end {
+                let stop = if p + ACC_BLOCK < end { p + ACC_BLOCK } else { end };
+                let mut block = 0.0f32;
+                while p < stop {
+                    block += src[n * src_img as usize + p * src_pix as usize + ch];
+                    p += 1;
+                }
+                group += block;
             }
-            group += block;
         }
-        sum += group;
+        // SAFETY: `tid < AVGPOOL_THREADS`, the array's length; one writer per slot.
+        unsafe { *groups.add(tid) = group };
+        thread::sync_threads();
+        if row == 0 {
+            let mut j = 0;
+            while j < AVGPOOL_ROWS && first + j < count {
+                // SAFETY: `j * AVGPOOL_CHANNELS + lane < AVGPOOL_THREADS`, written before the barrier.
+                sum += unsafe { *groups.add(j * AVGPOOL_CHANNELS + lane) };
+                j += 1;
+            }
+        }
+        // The next round overwrites the group sums.
+        thread::sync_threads();
+        first += AVGPOOL_ROWS;
     }
-    // SAFETY: `i` is below the `batch * c` outputs the launcher sized `dst` for; this thread owns
-    // its element `n * dst_img + ch`.
-    unsafe { *dst.as_mut_ptr().add(n * dst_img as usize + ch) = sum / pixels as f32 };
+    if row == 0 && live {
+        // SAFETY: `ch < c` and `n < batch`: an output the launcher sized `dst` for, owned by this
+        // thread alone (the first row of the one block of its channel and image).
+        unsafe { *dst.as_mut_ptr().add(n * dst_img as usize + ch) = sum / pixels as f32 };
+    }
 }

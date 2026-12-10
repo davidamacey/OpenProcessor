@@ -1,6 +1,7 @@
 //! The runner: kernels loaded once, the arena and input buffers, and [`Bound`], a program lowered
 //! for one batch size with its slices made, which launches one forward pass per call.
 
+mod best_read;
 mod device_input;
 mod handoff;
 mod readback;
