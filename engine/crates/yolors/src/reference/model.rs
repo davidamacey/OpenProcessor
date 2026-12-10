@@ -7,7 +7,7 @@ use super::ops::{Act, concat, conv2d, upsample2};
 use super::oriented;
 use super::tasks;
 use super::tensor::{Tensor, Weights};
-use crate::arch::spec::{Module, Spec};
+use crate::arch::spec::{ClassTower, Module, Spec};
 use gpu_nn::shape::{AngleForm, Suppress};
 
 /// A forward pass.
@@ -57,6 +57,14 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
             stride: *s,
             silu: true,
         }),
+        Module::C2f { n, shortcut, .. } => run(BlockKind::C2f {
+            n: *n,
+            shortcut: *shortcut,
+        }),
+        Module::C3 { n, shortcut, .. } => run(BlockKind::C3 {
+            n: *n,
+            shortcut: *shortcut,
+        }),
         Module::C3k2 { n, c3k, attn, .. } => {
             let mode = if *attn {
                 C3k2Mode::Attn
@@ -84,7 +92,12 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
 
 /// The head's per-level raw outputs `([n, 4 * reg_max, h*w], [n, nc, h*w])`, the box and class
 /// branches named `<prefix>cv2.<l>` and `<prefix>cv3.<l>`.
-fn head_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -> (Tensor, Tensor) {
+fn head_level(
+    w: &Weights,
+    (name, prefix, tower): (&str, &str, ClassTower),
+    l: usize,
+    x: &Tensor,
+) -> (Tensor, Tensor) {
     let b = format!("{name}.{prefix}cv2.{l}");
     let t = conv(
         w,
@@ -94,18 +107,28 @@ fn head_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -
     );
     let boxes = plain(w, &format!("{b}.2"), &t);
     let c = format!("{name}.{prefix}cv3.{l}");
-    let t = conv(
-        w,
-        &format!("{c}.0.1"),
-        &conv(w, &format!("{c}.0.0"), x, (1, true)),
-        (1, true),
-    );
-    let t = conv(
-        w,
-        &format!("{c}.1.1"),
-        &conv(w, &format!("{c}.1.0"), &t, (1, true)),
-        (1, true),
-    );
+    let t = match tower {
+        ClassTower::Depthwise => {
+            let t = conv(
+                w,
+                &format!("{c}.0.1"),
+                &conv(w, &format!("{c}.0.0"), x, (1, true)),
+                (1, true),
+            );
+            conv(
+                w,
+                &format!("{c}.1.1"),
+                &conv(w, &format!("{c}.1.0"), &t, (1, true)),
+                (1, true),
+            )
+        }
+        ClassTower::Plain => conv(
+            w,
+            &format!("{c}.1"),
+            &conv(w, &format!("{c}.0"), x, (1, true)),
+            (1, true),
+        ),
+    };
     (flatten(&boxes), flatten(&plain(w, &format!("{c}.2"), &t)))
 }
 
@@ -261,7 +284,7 @@ fn levels_head(
     let per_level: Vec<(Tensor, Tensor)> = input
         .iter()
         .enumerate()
-        .map(|(l, x)| head_level(w, (name, prefix), l, x))
+        .map(|(l, x)| head_level(w, (name, prefix, spec.class_tower), l, x))
         .collect();
     let boxes = join(&per_level.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
     let logits = join(&per_level.iter().map(|l| l.1.clone()).collect::<Vec<_>>());

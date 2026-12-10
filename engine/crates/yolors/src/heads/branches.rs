@@ -14,7 +14,7 @@ use gpu_nn::shape::{Activation, Levels, Scaling};
 use crate::SpecError;
 use crate::arch::blocks::conv::{conv_new, dwconv_new};
 use crate::arch::graph::{Lowering, Map, Params};
-use crate::arch::spec::Spec;
+use crate::arch::spec::{ClassTower, Spec};
 
 use super::MAX_DET;
 
@@ -66,6 +66,8 @@ pub(super) struct Trunk {
     pub bins: usize,
     /// The class towers' hidden width, as the weights have it.
     pub class_hidden: usize,
+    /// The form of the class towers.
+    pub class_tower: ClassTower,
 }
 
 impl Trunk {
@@ -92,6 +94,7 @@ impl Trunk {
             prefix: if spec.end2end { "one2one_" } else { "" },
             bins: 4 * spec.reg_max,
             class_hidden,
+            class_tower: spec.class_tower,
             levels,
             geometry,
         })
@@ -115,7 +118,12 @@ impl Trunk {
             let dst = flat(raw, self.bins, row_off, x.hw);
             box_branch(lw, &format!("{name}.{prefix}cv2.{l}"), *x, c2, dst);
             let dst = flat(cls, self.nc, row_off, x.hw);
-            cls_branch(lw, &format!("{name}.{prefix}cv3.{l}"), *x, c3, dst);
+            cls_branch(
+                lw,
+                &format!("{name}.{prefix}cv3.{l}"),
+                (*x, c3, self.class_tower),
+                dst,
+            );
             more(lw, (l, *x, row_off));
             row_off += self.geometry.sizes[l];
         }
@@ -144,27 +152,55 @@ pub(super) fn box_branch(lw: &mut Lowering, name: &str, x: Map, c2: usize, dst: 
     plain_1x1(lw, &format!("{name}.2"), t2, dst, Activation::None);
 }
 
-/// The class branch from `x` through `hidden` channels to the class probabilities in `dst`.
-pub(super) fn cls_branch(lw: &mut Lowering, name: &str, x: Map, hidden: usize, dst: Map) {
-    let d1 = dwconv_new(lw, &format!("{name}.0.0"), x, 3, Activation::Silu);
-    let p1 = conv_new(
-        lw,
-        &format!("{name}.0.1"),
-        d1,
-        hidden,
-        (1, 1),
-        Activation::Silu,
-    );
-    let d2 = dwconv_new(lw, &format!("{name}.1.0"), p1, 3, Activation::Silu);
-    let p2 = conv_new(
-        lw,
-        &format!("{name}.1.1"),
-        d2,
-        hidden,
-        (1, 1),
-        Activation::Silu,
-    );
-    plain_1x1(lw, &format!("{name}.2"), p2, dst, Activation::Sigmoid);
+/// The class branch from `x` through `hidden` channels to the class probabilities in `dst`: the depthwise tower
+/// of YOLO11 and YOLO26 or the two 3x3 convolutions of the `legacy` families.
+pub(super) fn cls_branch(
+    lw: &mut Lowering,
+    name: &str,
+    (x, hidden, tower): (Map, usize, ClassTower),
+    dst: Map,
+) {
+    let last = match tower {
+        ClassTower::Depthwise => {
+            let d1 = dwconv_new(lw, &format!("{name}.0.0"), x, 3, Activation::Silu);
+            let p1 = conv_new(
+                lw,
+                &format!("{name}.0.1"),
+                d1,
+                hidden,
+                (1, 1),
+                Activation::Silu,
+            );
+            let d2 = dwconv_new(lw, &format!("{name}.1.0"), p1, 3, Activation::Silu);
+            conv_new(
+                lw,
+                &format!("{name}.1.1"),
+                d2,
+                hidden,
+                (1, 1),
+                Activation::Silu,
+            )
+        }
+        ClassTower::Plain => {
+            let t1 = conv_new(
+                lw,
+                &format!("{name}.0"),
+                x,
+                hidden,
+                (3, 1),
+                Activation::Silu,
+            );
+            conv_new(
+                lw,
+                &format!("{name}.1"),
+                t1,
+                hidden,
+                (3, 1),
+                Activation::Silu,
+            )
+        }
+    };
+    plain_1x1(lw, &format!("{name}.2"), last, dst, Activation::Sigmoid);
 }
 
 /// A plain `nn.Conv2d` 1x1 (no folded batch norm: tensors `<name>.weight` and `<name>.bias`).

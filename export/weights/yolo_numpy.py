@@ -158,6 +158,8 @@ class YoloNumpy:
             'Sequential': self._sequential,
             'Bottleneck': self._bottleneck,
             'C3k': self._c3k,
+            'C3': self._c3k,
+            'C2f': self._c3k2,
             'C3k2': self._c3k2,
             'SPPF': self._sppf,
             'C2PSA': self._c2psa,

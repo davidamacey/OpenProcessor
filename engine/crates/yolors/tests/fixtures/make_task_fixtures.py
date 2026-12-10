@@ -7,7 +7,8 @@ verified by the converter itself (`export/weights/yolo.py`, which also reads the
     .venv/bin/python make_task_fixtures.py [--out DIR] [--only NAME ...]
 
 For each of `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, `tiny_seg26`, `tiny_seg11`, `tiny_pose26`,
-`tiny_pose11` and `tiny_detect11` (the YOLO11 detector, whose rows are `NMSModel`'s, the oracle of kernel K10):
+`tiny_pose11`, `tiny_detect11` (the YOLO11 detector, whose rows are `NMSModel`'s, the oracle of kernel K10),
+`tiny_detect8` (YOLOv8) and `tiny_detect5u` (YOLOv5u, the anchor-free form with `C3` blocks and a 6 x 6 stem):
 
 - ``model.safetensors`` and ``model.json``: batch norm folded, the head's own branch names;
 - ``golden.safetensors``: the uint8 input ``small/input`` (2 x 3 x 64 x 64, as floats), the output of every
@@ -65,6 +66,8 @@ CASES = [
     ('tiny_pose26', '26/yolo26-pose.yaml', PoseModel, 'pose', 2, 'yolo26'),
     ('tiny_pose11', '11/yolo11-pose.yaml', PoseModel, 'pose', 2, 'yolo11'),
     ('tiny_detect11', '11/yolo11.yaml', DetectionModel, 'detect', 3, 'yolo11'),
+    ('tiny_detect8', 'v8/yolov8.yaml', DetectionModel, 'detect', 3, 'yolov8'),
+    ('tiny_detect5u', 'v5/yolov5.yaml', DetectionModel, 'detect', 3, 'yolov5'),
 ]
 KPT_SHAPES = {
     'yolo26': (5, 3),
@@ -108,7 +111,7 @@ def build(case: tuple, gen: torch.Generator):
         # keypoints and coefficients spread enough for the decode forms and the masks to matter.
         for name in ('cv2', 'one2one_cv2'):
             for seq in getattr(head, name, None) or ():
-                seq[-1].bias.data[:] = 2.0 if family == 'yolo11' else 3.0
+                seq[-1].bias.data[:] = 3.0 if family == 'yolo26' else 2.0
         for name in ('cv3', 'one2one_cv3'):
             for seq in getattr(head, name, None) or ():
                 seq[-1].bias.data = torch.randn(seq[-1].bias.shape, generator=gen) * 0.5 - 0.3

@@ -69,6 +69,8 @@ pub(crate) fn lower(
         Module::Pose { .. } => pose::lower(lw, spec, values, (i, layer)),
         Module::Classify => classify::lower(lw, spec, values, (i, layer)),
         Module::Conv { .. }
+        | Module::C2f { .. }
+        | Module::C3 { .. }
         | Module::C3k2 { .. }
         | Module::Sppf { .. }
         | Module::C2psa { .. }

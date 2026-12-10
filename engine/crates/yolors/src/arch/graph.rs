@@ -219,7 +219,7 @@ impl Lowering {
             wc,
             k,
             stride,
-            pad: k / 2,
+            pad: (k - 1) / 2,
             act,
             centred: false,
             in_hw: self.input_hw,
@@ -245,7 +245,7 @@ impl Lowering {
             wc,
             k: c.k,
             stride: c.stride,
-            pad: c.k / 2,
+            pad: (c.k - 1) / 2,
             act: c.act,
             in_hw: c.src.hw,
         }));

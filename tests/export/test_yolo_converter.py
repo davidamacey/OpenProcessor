@@ -1069,3 +1069,82 @@ def test_oracle_yolo_task_refuses_a_detector_and_a_bad_input(tmp_path: Path, wor
         )
         == 2
     )
+
+
+# ------------------------------------------------------------------------- YOLOv8 and YOLOv5u (older families)
+
+_LEGACY = [('yolov8n', 'yolov8', 'yolov8n.yaml'), ('yolov5nu', 'yolov5u', 'yolov5nu.yaml')]
+
+
+@pytest.fixture(scope='module', params=_LEGACY, ids=[c[1] for c in _LEGACY])
+def legacy(request: pytest.FixtureRequest, work: Path) -> tuple[Path, str]:
+    stem, family, cfg = request.param
+    return _save(_synthetic(cfg, seed=1), work / f'{stem}.pt'), family
+
+
+def test_legacy_pt_converts_and_verifies(legacy: tuple[Path, str], tmp_path: Path) -> None:
+    pt, family = legacy
+    src = yolo.load_pt(pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert (done.architecture, done.scale, done.task) == (family, 'n', 'detect')
+    assert done.verification.passed
+    assert done.spec['postprocess']['kind'] == 'nms'
+    assert done.spec['layers'][-1]['attrs']['end2end'] is False
+    # the legacy class tower: two 3x3 convolutions, not the depthwise pair
+    head = len(done.spec['layers']) - 1
+    assert f'model.{head}.cv3.0.1.conv.weight' in done.tensors
+    assert not any('cv3.0.0.0' in name for name in done.tensors)
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+
+
+def test_a_checkpoint_that_records_no_yaml_or_task_is_read_from_its_run_arguments(
+    work: Path, tmp_path: Path
+) -> None:
+    """Older Ultralytics checkpoints (the released YOLOv8 weights) keep no ``yaml_file`` and no ``task`` on the
+    model; the run's ``model`` argument names the yaml and the head class the task."""
+    model = _synthetic('yolov8n.yaml')
+    del model.task
+    model.yaml.pop('yaml_file')
+    model.yaml.pop('scale')
+    model.yaml.update(depth_multiple=0.33, width_multiple=0.25)
+    path = work / 'old_yolov8n.pt'
+    torch.save({'model': model, 'train_args': {'imgsz': SIZE, 'model': 'yolov8n.yaml'}}, path)
+    done = _convert_and_verify(yolo.load_pt(path, URL), tmp_path)
+    assert (done.architecture, done.scale) == ('yolov8', 'n')
+
+
+def test_a_scale_that_is_none_of_the_familys_is_refused(work: Path) -> None:
+    model = _synthetic('yolov8n.yaml')
+    model.yaml.pop('scale')
+    model.yaml.update(depth_multiple=0.5, width_multiple=0.5)
+    path = work / 'odd_yolov8.pt'
+    torch.save({'model': model, 'train_args': {'imgsz': SIZE}}, path)
+    with pytest.raises(common.ConversionError, match='is not one of its scales'):
+        yolo.load_pt(path, URL)
+
+
+@pytest.mark.parametrize('name', ['model.0.conv.weight', 'model.22.cv3.2.1.conv.bias'])
+def test_a_planted_wrong_legacy_tensor_fails_the_numeric_check(
+    legacy: tuple[Path, str], tmp_path: Path, name: str
+) -> None:
+    src = yolo.load_pt(legacy[0], URL)
+    if name not in src.tensors:
+        pytest.skip(f'{name} is not in this architecture')
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_legacy_onnx_export_converts_and_verifies_against_onnx_runtime(
+    legacy: tuple[Path, str], tmp_path: Path
+) -> None:
+    pt, family = legacy
+    onnx_file = _export_onnx(pt, True)
+    from_onnx = yolo.load_onnx(onnx_file, URL)
+    assert from_onnx.family == family
+    done = _convert_and_verify(from_onnx, tmp_path)
+    assert done.verification.passed
+    from_pt = yolo.load_pt(pt, URL)
+    for name, array in from_pt.tensors.items():
+        np.testing.assert_allclose(from_onnx.tensors[name], array, rtol=1e-5, atol=1e-6)
+    assert from_onnx.spec == from_pt.spec
