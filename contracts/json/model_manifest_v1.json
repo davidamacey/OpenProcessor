@@ -172,6 +172,20 @@
     "converter": {
       "$ref": "#/$defs/ConverterEntry"
     },
+    "decode_score_floor": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decode Score Floor"
+    },
     "file": {
       "$ref": "#/$defs/FileEntry"
     },

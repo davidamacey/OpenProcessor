@@ -55,6 +55,11 @@ _ARCHITECTURE = 'scrfd'
 _SCALE = '10g-bnkps'
 _INPUT_SIZE = 640
 _CLASS_NAMES = ('face',)
+# The lowest score the engine's compact read of the detector's output may drop (plan 06 K3): a
+# caller whose threshold is at or above it reads only the cells holding an anchor at or above it,
+# one below it reads every anchor. The photo and video defaults are 0.5; 0.3 leaves room under
+# them, and a crowd past the read's cap per image is read whole, so no floor changes an answer.
+DECODE_SCORE_FLOOR = 0.3
 _ANCHORS = 2
 _TOWER_TAIL = ('score', 'bbox', 'kps')
 
@@ -350,6 +355,7 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
         num_classes=len(_CLASS_NAMES),
         tensor_shapes=scrfd_numpy.expected_shapes(src.spec),
         spec=src.spec,
+        decode_score_floor=DECODE_SCORE_FLOOR,
     )
 
 
