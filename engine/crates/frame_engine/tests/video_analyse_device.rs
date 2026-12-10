@@ -201,15 +201,7 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
         let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
         Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
     });
-    let card = Arc::new(
-        Card::new(
-            rig.parts,
-            Arc::clone(&rig.native.process),
-            rt.handle().clone(),
-            visual,
-        )
-        .expect("card"),
-    );
+    let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), visual).expect("card"));
     let mut lines = Vec::new();
     for (i, (path, rotation)) in clips().iter().enumerate() {
         run_clip(&card, &config, path, *rotation, &mut lines, i);
@@ -235,7 +227,6 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
         listener,
         Resources {
             parts: rig.parts,
-            calls: Arc::clone(&rig.native.process),
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
             precision: "fp32",

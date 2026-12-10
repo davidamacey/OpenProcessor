@@ -866,18 +866,13 @@ impl Gpu {
     /// What the video service builds its card side from: the context, the frame pool, the input
     /// arena and nvJPEG encoders. The service shares
     /// them with the photos, so a video frame meets the same models and the same cap a photo does.
-    pub fn video_parts(&self) -> crate::video::card::CardParts {
+    pub fn video_parts(&self) -> crate::video::card::CardParts<InProcess<CudaDevice>> {
         crate::video::card::CardParts {
             ctx: Arc::clone(&self.ctx),
             frames: self.shared.frames.clone(),
             region: self.arena.clone(),
             encoders: self.lanes.encoders(),
+            calls: Arc::clone(&self.calls),
         }
-    }
-}
-
-impl ModelCalls for Gpu {
-    async fn infer<'a>(&'a self, call: InferCall<'a>) -> Result<Vec<OutputTensor>, CallError> {
-        self.calls.infer(call).await
     }
 }

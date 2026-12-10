@@ -35,6 +35,7 @@ use crate::video::service::{
     AnalyseError, Analyser, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
 };
 use crate::video::settings::VideoSettings;
+use crate::video::stage::Answer;
 use crate::video::wiring::tracker_config;
 use crate::wire::plan::FaceSpec;
 
@@ -441,13 +442,18 @@ impl Pixels for GoldenCard {
         Ok(())
     }
 
-    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError> {
+    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
         let frame = self.frame.as_ref().expect("loaded");
-        Ok(answer(
-            call.model,
-            call.input.shape,
-            &write_input(frame, self.size, call),
-        ))
+        Ok(calls
+            .iter()
+            .map(|call| {
+                Answer::given(Ok(answer(
+                    call.model,
+                    call.input.shape,
+                    &write_input(frame, self.size, call),
+                )))
+            })
+            .collect())
     }
 
     fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {

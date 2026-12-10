@@ -1,0 +1,141 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use gpu_frame::Gate;
+use gpu_frame::input_arena::free_list::Slab;
+
+use super::*;
+
+/// The device's two uses of a slot: the writer's kernels and the model's read.
+#[derive(Default)]
+struct Device {
+    writer: AtomicBool,
+    read: AtomicBool,
+}
+
+struct DeviceGate(Arc<Device>);
+
+impl Gate for DeviceGate {
+    fn is_complete(&self) -> bool {
+        self.0.writer.load(Ordering::SeqCst) && self.0.read.load(Ordering::SeqCst)
+    }
+}
+
+/// An arena slot given back behind the device's gate when dropped, as `InputSlot` is.
+struct Slot {
+    slab: Arc<Slab>,
+    off: usize,
+    device: Arc<Device>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.slab.give_after(
+            self.off,
+            256,
+            Arc::new(DeviceGate(Arc::clone(&self.device))),
+        );
+    }
+}
+
+/// A call's unit that still runs: dropping the call waits for it, as `Pending::drop` does.
+struct Running(Duration);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        std::thread::sleep(self.0);
+    }
+}
+
+/// How long a task spawned 20 ms after the answer `spawn` gives is dropped waits to run, on the
+/// one thread of a current-thread runtime that also ran the answer's task.
+fn latency_after_dropping(spawn: impl FnOnce(&Handle) -> Answer) -> Duration {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let handle = rt.handle().clone();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let driver = std::thread::spawn(move || {
+        rt.block_on(async move {
+            let _ = stopped.await;
+        });
+    });
+    let answer = spawn(&handle);
+    std::thread::sleep(Duration::from_millis(20));
+    drop(answer);
+    std::thread::sleep(Duration::from_millis(20));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = Instant::now();
+    handle.spawn(async move {
+        let _ = tx.send(Instant::now());
+    });
+    let ran = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the task ran");
+    std::thread::sleep(Duration::from_millis(400));
+    stop.send(()).expect("stop");
+    driver.join().expect("driver");
+    ran - asked
+}
+
+#[test]
+fn a_dropped_answer_never_blocks_a_runtime_worker_and_its_slot_waits_for_the_device() {
+    let slab = Arc::new(Slab::new(256).expect("slab"));
+    let device = Arc::new(Device::default());
+    let off = slab.take_now(256).expect("the one slot");
+    let slot = Slot {
+        slab: Arc::clone(&slab),
+        off,
+        device: Arc::clone(&device),
+    };
+    let waited = latency_after_dropping(|handle| {
+        spawn_answer(handle, async move {
+            // the running unit is dropped before the slot, as in `OwnedCall`'s task
+            let _slot = slot;
+            let _unit = Running(Duration::from_millis(300));
+            std::future::pending::<CallResult>().await
+        })
+    });
+    assert!(
+        waited < Duration::from_millis(100),
+        "a task waited {waited:?} for the runtime's thread while a cancelled call's unit finished"
+    );
+    assert!(
+        slab.take_now(256).is_err(),
+        "the slot is not issued while the writer and the read are pending"
+    );
+    device.writer.store(true, Ordering::SeqCst);
+    assert!(
+        slab.take_now(256).is_err(),
+        "the model's read is still queued"
+    );
+    device.read.store(true, Ordering::SeqCst);
+    assert_eq!(slab.take_now(256).map_err(|r| r.error), Ok(off));
+}
+
+#[test]
+fn an_answer_comes_back_once_and_a_lost_task_is_unavailable_not_a_hang() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_time()
+        .build()
+        .expect("runtime");
+    let ok = spawn_answer(rt.handle(), async { Ok(Vec::new()) });
+    assert_eq!(
+        ok.wait_until(Instant::now() + Duration::from_secs(5)),
+        Ok(Vec::new())
+    );
+    let (lost, responder) = Answer::channel();
+    drop(responder);
+    assert!(matches!(
+        lost.wait_until(Instant::now() + Duration::from_secs(5)),
+        Err(CallError::Unavailable(_))
+    ));
+    let (late, _responder) = Answer::channel();
+    assert_eq!(
+        late.wait_until(Instant::now() + Duration::from_millis(10)),
+        Err(CallError::Deadline)
+    );
+}

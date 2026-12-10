@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpu_frame::ModelCalls;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::config::{TrackerConfig, VisualTrackerType};
 use gpu_track::dcf::DcfParams;
@@ -30,6 +29,7 @@ use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
     DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, TrackerKind, VideoSettings,
 };
+use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
 use crate::pipeline::Pipeline;
 use crate::repository::ModelRepository;
@@ -199,12 +199,10 @@ async fn load_models(repository: &dyn ModelRepository, s: &VideoSettings) -> Opt
     None
 }
 
-/// What the engine lends the service besides the card: the models and who calls them.
-pub struct Resources<M: ModelCalls> {
-    /// The photo engine's card resources.
-    pub parts: CardParts,
-    /// The model calls (the photo engine's own, so the resident models are shared).
-    pub calls: Arc<M>,
+/// What the engine lends the service: the card and its models.
+pub struct Resources<C: VideoCalls> {
+    /// The photo engine's card resources and model calls.
+    pub parts: CardParts<C>,
     /// The repository the models load from and report readiness through.
     pub repository: Arc<dyn ModelRepository>,
     /// The folder of the repository on disk, for the detectors' manifests.
@@ -219,20 +217,15 @@ pub struct Resources<M: ModelCalls> {
 /// # Errors
 ///
 /// The text naming what could not start: the models' manifests, the card's kernels or NVDEC.
-pub fn start<M: ModelCalls + 'static>(
+pub fn start<C: VideoCalls>(
     video: VideoSettings,
     listener: TcpListener,
-    res: Resources<M>,
+    res: Resources<C>,
 ) -> Result<VideoTask, String> {
     let config = analyser_config(&video, &res.model_dir).map_err(|e| e.to_string())?;
     let visual = config.dcf.is_some().then(visual_kernels).transpose()?;
-    let card = Card::new(
-        res.parts,
-        res.calls,
-        tokio::runtime::Handle::current(),
-        visual,
-    )
-    .map_err(|e| format!("the video kernels: {e}"))?;
+    let card = Card::new(res.parts, tokio::runtime::Handle::current(), visual)
+        .map_err(|e| format!("the video kernels: {e}"))?;
     let identity = gpu_frame::device_identity(CARD).map_err(|e| format!("no CUDA device: {e}"))?;
     let load_error = Arc::new(Mutex::new(None));
     let facts = {
@@ -318,10 +311,8 @@ pub async fn spawn(
     let listener = TcpListener::bind(("0.0.0.0", port))
         .await
         .map_err(|e| format!("the video service cannot listen on port {port}: {e}"))?;
-    let gpu = Arc::clone(pipeline.gpu());
     let res = Resources {
-        parts: gpu.video_parts(),
-        calls: gpu,
+        parts: pipeline.gpu().video_parts(),
         repository,
         model_dir: model_dir.clone(),
         precision: if settings.native.yolo_fp16 {

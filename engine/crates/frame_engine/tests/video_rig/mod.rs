@@ -11,6 +11,8 @@
     reason = "each test binary uses its own part of this module"
 )]
 
+pub mod detections;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,7 +63,7 @@ pub fn clips() -> Vec<(PathBuf, i32)> {
 /// The photo engine's in-process runtime on the card, and the resources the service borrows.
 pub struct Rig {
     pub native: Native<CudaDevice>,
-    pub parts: CardParts,
+    pub parts: CardParts<frame_engine::models::InProcess<CudaDevice>>,
 }
 
 /// Input arena bytes per slot: one detector input in flight per video (a slot's model calls are
@@ -127,6 +129,7 @@ pub fn rig_for(models: &Path, slots: usize) -> Rig {
         region: InputArena::new(&ctx, slots * ARENA_PER_SLOT).expect("arena"),
         frames,
         ctx,
+        calls: Arc::clone(&native.process),
     };
     // the lanes' nvJPEG state lives as long as the encoders it made
     std::mem::forget(lanes);

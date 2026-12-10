@@ -7,6 +7,8 @@ use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 use super::*;
 use crate::kernels::Filter;
 use crate::video::sampling::frame_geometry;
+use crate::video::stage::Answer;
+use gpu_frame::OutputTensor;
 
 const W: u32 = 640;
 const H: u32 = 480;
@@ -115,18 +117,23 @@ impl Pixels for Stub {
         Ok(())
     }
 
-    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError> {
+    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
         let mut log = self.log.lock().expect("log");
-        log.models.push(call.model.to_owned());
-        log.inputs.push(call.input.shape);
-        log.fills.push(call.fill);
-        log.rois.extend(call.resamples.iter().map(|r| r.roi));
-        log.filters.extend(call.resamples.iter().map(|r| r.filter));
-        Ok(if call.model == "yolo" {
-            yolo(&self.objects)
-        } else {
-            scrfd(self.face_score)
-        })
+        Ok(calls
+            .iter()
+            .map(|call| {
+                log.models.push(call.model.to_owned());
+                log.inputs.push(call.input.shape);
+                log.fills.push(call.fill);
+                log.rois.extend(call.resamples.iter().map(|r| r.roi));
+                log.filters.extend(call.resamples.iter().map(|r| r.filter));
+                Answer::given(Ok(if call.model == "yolo" {
+                    yolo(&self.objects)
+                } else {
+                    scrfd(self.face_score)
+                }))
+            })
+            .collect())
     }
 
     fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
@@ -514,6 +521,25 @@ impl Moving {
     fn left(&self) -> u32 {
         STOP - 4 * u32::try_from((5 - self.step).max(0)).expect("small")
     }
+
+    fn answer(&self, call: &DeviceCall<'_>) -> Vec<OutputTensor> {
+        if call.model != "yolo" {
+            return scrfd(0.0);
+        }
+        if self.step > self.last_seen {
+            return yolo(&[]);
+        }
+        let left = self.left() as f32;
+        // the detector's rows are in the letterboxed square: the 480-row frame starts at row 80
+        yolo(&[[
+            left,
+            TOP as f32 + 80.0,
+            left + SIDE as f32,
+            (TOP + SIDE) as f32 + 80.0,
+            0.9,
+            0.0,
+        ]])
+    }
 }
 
 impl Pixels for Moving {
@@ -535,23 +561,11 @@ impl Pixels for Moving {
         Ok(())
     }
 
-    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError> {
-        if call.model != "yolo" {
-            return Ok(scrfd(0.0));
-        }
-        if self.step > self.last_seen {
-            return Ok(yolo(&[]));
-        }
-        let left = self.left() as f32;
-        // the detector's rows are in the letterboxed square: the 480-row frame starts at row 80
-        Ok(yolo(&[[
-            left,
-            TOP as f32 + 80.0,
-            left + SIDE as f32,
-            (TOP + SIDE) as f32 + 80.0,
-            0.9,
-            0.0,
-        ]]))
+    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
+        Ok(calls
+            .iter()
+            .map(|call| Answer::given(Ok(self.answer(call))))
+            .collect())
     }
 
     fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {

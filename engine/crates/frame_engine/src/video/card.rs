@@ -7,8 +7,9 @@
 //! 1. [`Pixels::load`]: the decoded planes become the shown RGB frame in a pool buffer
 //!    (`video.cu`), and the stream is waited for, because the decoder reuses its surface when the
 //!    call returns;
-//! 2. [`Pixels::infer`]: the input slot is taken from the region, filled, written by the
-//!    photo path's resample kernels, the stream waited for, and the call awaited on the runtime;
+//! 2. [`Pixels::submit`]: every call of the frame takes its input slot from the region, which is
+//!    filled and written by the photo path's resample kernels; the calls go out together, each
+//!    owning its slot ([`OwnedCall`]), and their answers are waited for together by the analyser;
 //! 3. [`Pixels::encode_jpeg`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
 //!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
 //!    the card keeps at most two, not one per video.
@@ -18,38 +19,35 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
-    CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall,
-    InputArena, InputSlot, InputTensor, ModelCalls, OutputTensor, Stream, WaitOnDrop,
+    CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InputArena,
+    InputSlot, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
 use gpu_video::session::DecodedFrame;
 use tokio::runtime::Handle;
-use tokio::time::Instant;
 
 use super::analyser::{DeviceCall, Pixels};
 use super::analysers::PixelsFactory;
 use super::kernel::VideoKernels;
 use super::sampling::Geometry;
 use super::service::AnalyseError;
+use super::stage::{Answer, OwnedCall, VideoCalls};
 use super::stills::STILL_QUALITY;
-use crate::branches::InputSpec;
 use crate::fault::GpuFault;
 use crate::kernels::{FrameRef, PrepKernels, WEIGHT_CACHE_BYTES, WeightCache};
 use gpu_frame::Kernels;
 
 /// How long an input slot is waited for when the region is full.
 const SLOT_WAIT: Duration = Duration::from_secs(30);
-/// The bound of one model call.
-const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a video's call waits in a model's queue for company. A video's frames are serial, so a
 /// call waiting for a preferred batch holds its own video back and gains only what other videos
 /// have queued by then, which a zero-delay call takes along anyway. Zero until a measured delay
 /// (0 to 1 ms, the wave's queue-time and rows-per-batch series) says otherwise.
 const VIDEO_CALL_DELAY: Duration = Duration::ZERO;
 
-/// What the engine lends the video service: the photo engine's card resources.
-pub struct CardParts {
+/// What the engine lends the video service: the photo engine's card resources and its models.
+pub struct CardParts<C: VideoCalls> {
     /// The card's context.
     pub ctx: Arc<Context>,
     /// The pool every frame is allocated from, and its cap.
@@ -58,6 +56,8 @@ pub struct CardParts {
     pub region: InputArena,
     /// What makes an nvJPEG encoder.
     pub encoders: Encoders,
+    /// The model calls (the photo engine's own, so the resident models are shared).
+    pub calls: Arc<C>,
 }
 
 /// The shown frame on the card.
@@ -192,29 +192,27 @@ pub type Stills = Shelf<Encoder>;
 const STILL_ENCODERS: usize = 2;
 
 /// Everything the videos share.
-pub struct Card<M: ModelCalls> {
-    parts: CardParts,
+pub struct Card<C: VideoCalls> {
+    parts: CardParts<C>,
     stills: Stills,
     prep: PrepKernels,
     video: VideoKernels,
-    calls: Arc<M>,
     runtime: Handle,
     visual: Option<Arc<DcfKernels>>,
     /// Videos opened so far: each gets its own round-robin key in the models' queues.
     opened: AtomicU64,
 }
 
-impl<M: ModelCalls + 'static> Card<M> {
-    /// The card side over `parts`, calling models through `calls`; `runtime` is the tokio runtime
-    /// the calls are awaited on from the videos' blocking threads. `visual` is the correlation
-    /// filter's kernels, present when the tracker's configuration selects that tracker.
+impl<C: VideoCalls> Card<C> {
+    /// The card side over `parts`; `runtime` is the tokio runtime the model calls run on.
+    /// `visual` is the correlation filter's kernels, present when the tracker's configuration
+    /// selects that tracker.
     ///
     /// # Errors
     ///
     /// The kernels cannot be loaded for the card.
     pub fn new(
-        parts: CardParts,
-        calls: Arc<M>,
+        parts: CardParts<C>,
         runtime: Handle,
         visual: Option<Arc<DcfKernels>>,
     ) -> Result<Self, GpuFault> {
@@ -226,7 +224,6 @@ impl<M: ModelCalls + 'static> Card<M> {
             stills: Stills::new(STILL_ENCODERS, SLOT_WAIT),
             prep,
             video,
-            calls,
             runtime,
             visual,
             opened: AtomicU64::new(0),
@@ -242,14 +239,14 @@ impl<M: ModelCalls + 'static> Card<M> {
 }
 
 /// One video's card side.
-pub struct GpuPixels<M: ModelCalls> {
+pub struct GpuPixels<C: VideoCalls> {
     // before the stream: the buffer is freed in order on it
     frame: Option<Rgb>,
     // the visual tracker's view of `frame`
     view: Option<FrameView>,
     weights: WeightCache<DeviceBuf>,
     stream: Arc<Stream>,
-    card: Arc<Card<M>>,
+    card: Arc<Card<C>>,
     rotation_deg: i32,
     owner: [u8; 16],
 }
@@ -258,13 +255,13 @@ fn fault(e: impl std::fmt::Display) -> AnalyseError {
     AnalyseError(e.to_string())
 }
 
-impl<M: ModelCalls + 'static> GpuPixels<M> {
+impl<C: VideoCalls> GpuPixels<C> {
     /// A video's card side, turning its frames by `rotation_deg`.
     ///
     /// # Errors
     ///
     /// The stream cannot be made.
-    pub fn open(card: &Arc<Card<M>>, rotation_deg: i32) -> Result<Self, AnalyseError> {
+    pub fn open(card: &Arc<Card<C>>, rotation_deg: i32) -> Result<Self, AnalyseError> {
         let ctx = &card.parts.ctx;
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
@@ -308,7 +305,7 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
     }
 }
 
-impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
+impl<C: VideoCalls> Pixels for GpuPixels<C> {
     type Backend = GpuBackend;
 
     fn backend(&mut self, params: DcfParams) -> Result<GpuBackend, AnalyseError> {
@@ -358,15 +355,18 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
         self.stream.synchronize().map_err(fault)
     }
 
-    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError> {
+    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
         let card = Arc::clone(&self.card);
         card.parts.ctx.bind().map_err(fault)?;
         let Some(frame) = self.frame.take() else {
             return Err(AnalyseError("no frame is loaded".into()));
         };
-        let result = self.run_call(&card, &frame, call);
+        let answers = calls
+            .iter()
+            .map(|call| self.submit_one(&card, &frame, call))
+            .collect();
         self.frame = Some(frame);
-        result
+        answers
     }
 
     fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
@@ -396,47 +396,43 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
     }
 }
 
-impl<M: ModelCalls + 'static> GpuPixels<M> {
-    fn run_call(
+impl<C: VideoCalls> GpuPixels<C> {
+    /// One call: its input slot written from `frame`, then submitted owning the slot.
+    fn submit_one(
         &mut self,
-        card: &Card<M>,
+        card: &Card<C>,
         frame: &Rgb,
         call: &DeviceCall<'_>,
-    ) -> Result<Vec<OutputTensor>, AnalyseError> {
-        let InputSpec { name, shape } = call.input;
-        let slice = card
+    ) -> Result<Answer, AnalyseError> {
+        let slot = card
             .parts
             .region
             .slice_blocking(call.input.bytes(), SLOT_WAIT)
             .map_err(fault)?;
-        self.write_input(frame, call, &slice).map_err(fault)?;
-        let inputs = [InputTensor {
-            name,
-            datatype: InputSpec::DATATYPE,
-            shape,
-            slice: &slice,
-            body: None,
-        }];
-        card.runtime
-            .block_on(card.calls.infer(InferCall {
-                model: call.model,
-                inputs: &inputs,
+        self.write_input(frame, call, &slot).map_err(fault)?;
+        let ready = Arc::new(self.stream.record().map_err(fault)?);
+        Ok(Arc::clone(&card.parts.calls).submit(
+            OwnedCall {
+                model: call.model.to_owned(),
+                input: call.input.clone(),
+                slot,
                 outputs: call.outputs,
-                deadline: Instant::now() + CALL_TIMEOUT,
                 turn: CallTurn {
                     owner: Some(self.owner),
                     delay: Some(VIDEO_CALL_DELAY),
                 },
-            }))
-            .map_err(fault)
+                ready,
+            },
+            &card.runtime,
+        ))
     }
 }
 
 /// Makes a [`GpuPixels`] per request.
-pub struct GpuPixelsFactory<M: ModelCalls>(pub Arc<Card<M>>);
+pub struct GpuPixelsFactory<C: VideoCalls>(pub Arc<Card<C>>);
 
-impl<M: ModelCalls + 'static> PixelsFactory for GpuPixelsFactory<M> {
-    type Pixels = GpuPixels<M>;
+impl<C: VideoCalls> PixelsFactory for GpuPixelsFactory<C> {
+    type Pixels = GpuPixels<C>;
 
     fn open(&self, rotation_deg: i32) -> Result<Self::Pixels, AnalyseError> {
         GpuPixels::open(&self.0, rotation_deg)

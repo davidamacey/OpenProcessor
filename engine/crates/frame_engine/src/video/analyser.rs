@@ -17,13 +17,12 @@
 //! same pixels meet the same models the same way. Faces are tracked as a class of their own beside
 //! the objects (face path F of the video engine).
 //!
-//! The card is behind [`Pixels`]: what makes the shown RGB frame, runs a model on it and encodes a
-//! still of it. The rules above are tested against a stub of it with no card; `card.rs` is the
+//! The card is behind [`Pixels`]: what makes the shown RGB frame, submits the model calls on it
+//! (every call of a frame at once, waited for together) and encodes a still of it. The rules above are tested against a stub of it with no card; `card.rs` is the
 //! real one.
 
 use std::sync::Arc;
 
-use gpu_frame::OutputTensor;
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
 use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
@@ -32,6 +31,7 @@ use gpu_video::session::DecodedFrame;
 
 use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
 use super::service::{AnalyseError, Analyser, Observation};
+use super::stage::{Answer, Answered, Answers, BUSY_BOUND, CALL_TIMEOUT};
 use crate::branches::{InputSpec, detect, faces};
 use crate::kernels::{Filter, Resample};
 use crate::wire::plan::FaceSpec;
@@ -56,7 +56,7 @@ pub struct DeviceCall<'a> {
     /// The resamples of the frame into the input.
     pub resamples: &'a [Resample],
     /// The outputs to return.
-    pub outputs: &'a [&'a str],
+    pub outputs: &'static [&'static str],
 }
 
 /// What the analyser needs of the card.
@@ -83,12 +83,13 @@ pub trait Pixels: Send {
     /// [`AnalyseError`] for a fault of the card.
     fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError>;
 
-    /// One model call on the resident frame.
+    /// Writes every call's input from the resident frame and submits the calls together; never
+    /// waits for an answer. The answers come back in the order of `calls`.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when the call fails or the card does.
-    fn infer(&mut self, call: &DeviceCall<'_>) -> Result<Vec<OutputTensor>, AnalyseError>;
+    /// [`AnalyseError`] when no frame is resident or the card fails before a call goes out.
+    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError>;
 
     /// The JPEG of the resident frame.
     ///
@@ -193,56 +194,94 @@ impl<P: Pixels> VideoAnalyser<P> {
         })
     }
 
-    /// The objects the detector found on the resident frame, in frame pixels.
-    fn detect_objects(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
-        let model = &self.config.objects;
-        let canvas = object_canvas(model, shown)?;
-        let outputs = self.pixels.infer(&DeviceCall {
-            model: &model.name,
-            input: &canvas.input,
-            fill: canvas.fill,
-            resamples: std::slice::from_ref(&canvas.resample),
-            outputs: &[detect::OUTPUT],
-        })?;
-        let found = detect::settle(&outputs, &canvas.letterbox, shown.width, shown.height)
-            .map_err(AnalyseError)?;
-        let classes = self.config.labels.len();
-        Ok(found
-            .frame_boxes()
-            .into_iter()
-            .zip(&found.scores)
-            .zip(&found.classes)
-            .filter(|&((_, score), &class)| {
-                *score >= model.threshold && usize::try_from(class).is_ok_and(|c| c < classes)
-            })
-            .filter_map(|((b, &score), &class)| detection(b, class, score, shown))
-            .collect())
-    }
-
-    /// The faces on the resident frame, in frame pixels.
-    fn detect_faces(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
+    /// The detector calls of a frame of `shown` size, submitted together: the object detector's
+    /// letterbox, then the face detector's passes.
+    fn submit(&mut self, shown: FrameSize, ran: Ran) -> Result<Answers, AnalyseError> {
+        let objects = ran
+            .objects
+            .then(|| object_canvas(&self.config.objects, shown))
+            .transpose()?;
         let spec = &self.config.faces.spec;
-        let calls = faces::detector_calls(spec, shown.width, shown.height).map_err(AnalyseError)?;
-        let mut answers = Vec::with_capacity(calls.len());
-        for call in &calls {
-            answers.push(self.pixels.infer(&DeviceCall {
+        let face_calls = ran
+            .faces
+            .then(|| faces::detector_calls(spec, shown.width, shown.height))
+            .transpose()
+            .map_err(AnalyseError)?;
+        let mut calls = Vec::new();
+        if let Some(canvas) = &objects {
+            calls.push(DeviceCall {
+                model: &self.config.objects.name,
+                input: &canvas.input,
+                fill: canvas.fill,
+                resamples: std::slice::from_ref(&canvas.resample),
+                outputs: &[detect::OUTPUT],
+            });
+        }
+        for call in face_calls.iter().flatten() {
+            calls.push(DeviceCall {
                 model: &spec.detector,
                 input: &call.input,
                 fill: 0,
                 resamples: &call.resamples,
                 outputs: &faces::scrfd::OUTPUT_NAMES,
-            })?);
+            });
         }
-        let found = faces::settle(spec, shown.width, shown.height, &calls, &answers)
-            .map_err(AnalyseError)?;
-        let class = self.config.face_class();
-        Ok(found
-            .dets
-            .boxes
-            .iter()
-            .zip(&found.dets.scores)
-            .filter_map(|(b, &score)| detection(b.map(f64::from), class, score, shown))
-            .collect())
+        let mut answers = self.pixels.submit(&calls)?.into_iter();
+        let mut next = || {
+            answers
+                .next()
+                .ok_or_else(|| AnalyseError("the card gave fewer answers than calls".into()))
+        };
+        let objects = objects.map(|canvas| Ok((next()?, canvas))).transpose()?;
+        let faces = face_calls
+            .map(|calls| {
+                let answers = calls.iter().map(|_| next()).collect::<Result<_, _>>()?;
+                Ok::<_, AnalyseError>((answers, calls))
+            })
+            .transpose()?;
+        Ok(Answers { objects, faces })
+    }
+
+    /// The detections of a frame's answers, in frame pixels: the objects, then the faces.
+    fn settle(
+        &self,
+        answered: &Answered,
+        shown: FrameSize,
+    ) -> Result<Vec<Detection>, AnalyseError> {
+        let mut found = Vec::new();
+        if let Some((outputs, canvas)) = &answered.objects {
+            let model = &self.config.objects;
+            let boxes = detect::settle(outputs, &canvas.letterbox, shown.width, shown.height)
+                .map_err(AnalyseError)?;
+            let classes = self.config.labels.len();
+            found.extend(
+                boxes
+                    .frame_boxes()
+                    .into_iter()
+                    .zip(&boxes.scores)
+                    .zip(&boxes.classes)
+                    .filter(|&((_, score), &class)| {
+                        *score >= model.threshold
+                            && usize::try_from(class).is_ok_and(|c| c < classes)
+                    })
+                    .filter_map(|((b, &score), &class)| detection(b, class, score, shown)),
+            );
+        }
+        if let Some((outputs, calls)) = &answered.faces {
+            let spec = &self.config.faces.spec;
+            let faces = faces::settle(spec, shown.width, shown.height, calls, outputs)
+                .map_err(AnalyseError)?;
+            let class = self.config.face_class();
+            found.extend(
+                faces
+                    .dets
+                    .boxes
+                    .iter()
+                    .zip(&faces.dets.scores)
+                    .filter_map(|(b, &score)| detection(b.map(f64::from), class, score, shown)),
+            );
+        }
+        Ok(found)
     }
 
     /// One tracker step on the resident frame: with the visual tracker when the configuration has
@@ -424,13 +463,15 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         }
         self.pixels.load(frame, geometry)?;
         self.resident = true;
-        let mut found = Vec::new();
-        if ran.objects {
-            found = self.detect_objects(shown)?;
-        }
-        if ran.faces {
-            found.extend(self.detect_faces(shown)?);
-        }
+        let found = if run {
+            let answered = self
+                .submit(shown, ran)?
+                .wait_all(CALL_TIMEOUT + BUSY_BOUND)
+                .map_err(fault)?;
+            self.settle(&answered, shown)?
+        } else {
+            Vec::new()
+        };
         let result = self.step(&found, ran)?;
         Ok(self.observation(&found, result, shown, run))
     }
