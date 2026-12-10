@@ -333,8 +333,7 @@ Both readers fitted a level, so the starting values 16 and 280 are not used. The
 
 ## Model card
 
-The card that ships beside the weights is `scripts/release/onnx_asset_cards/identity_text_detector.md` (the release
-asset `identity_text_detector.MODEL_CARD.md`); this section is its summary. Data and counts: the three tables
+If the weights are ever published, a model card ships beside them; this section is its summary. Data and counts: the three tables
 above (Open Images V7 only, CC BY 2.0 images, CC BY 4.0 annotations; the author and original URL of every image
 are in the `ATTRIBUTION.csv` released with the weights). Licence: AGPL-3.0 (base `yolo26n.pt` AGPL-3.0,
 Ultralytics 8.4.220). Recipe, bars and results: "Registered before any training" and "Results". Operating point:
@@ -342,9 +341,8 @@ confidence floor 0.5022. Known limits: the country mix of Open Images, plates un
 (readers need about 32 px of plate height), night photos and heavy angles, and the non-exhaustive labels.
 **Intended use: reading plates in your own photos. It is not for surveillance and not for a lookup of owners.**
 The weights are released with the attribution file; this note asserts nothing more about whether weights are an
-adaptation of the training images (the law differs by jurisdiction). Release assets are built locally by
-`scripts/release/publish_onnx_assets.py`; nothing is published until the owner says so, and the install pins the
-released ONNX by SHA-256 (`export/export_identity_text_detector.py`).
+adaptation of the training images (the law differs by jurisdiction). The weights are not published: an install has the
+detector only when its user supplies one (`export/install_weights.py` converts it).
 
 ## Reproduce
 
