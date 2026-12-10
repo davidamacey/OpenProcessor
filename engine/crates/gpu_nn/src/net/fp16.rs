@@ -6,7 +6,7 @@
 //! a [`Format`], and a kernel reads and writes one format only. [`Fp16Program::new`] decides them:
 //!
 //! - **FP16 steps** are the first layer, the convolutions (dense on the tensor cores, depthwise), the
-//!   max pool, the upsample and the attention. Everything else is the FP32 island of the heads
+//!   max pool, the max-blur pool, the `PReLU`, the upsample and the attention. Everything else is the FP32 island of the heads
 //!   (decode, DFL, softmax, NMS, masks, ...): the same launchers as the FP32 path.
 //! - A buffer that only FP16 steps touch is FP16; one that only island steps touch (and the
 //!   program's output) is FP32. A buffer both touch is split: the island keeps the buffer, the FP16
@@ -27,7 +27,28 @@ use super::program::conv_out;
 use super::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, Pool, Program, ProgramError, Step, View, WeightId,
 };
-use crate::shape::{Activation, AttnShape};
+use crate::shape::AttnShape;
+
+/// The precision of the activations a forward pass keeps in the arena.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Precision {
+    /// FP32 everywhere: the reference.
+    Fp32,
+    /// FP16 activations for the steps that have FP16 kernels (the tensor-core convolution, the
+    /// pools, the upsample and the attention); the heads stay FP32 behind casts.
+    Fp16,
+}
+
+impl Precision {
+    /// The name the command line and the plan use.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fp32 => "fp32",
+            Self::Fp16 => "fp16",
+        }
+    }
+}
 
 /// The element format of a buffer or weight on the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,6 +223,24 @@ fn operands(step: &mut Step) -> Vec<Operand<'_>> {
         }
         Step::MaxPool5(p) => pool_operands(p, 1),
         Step::Upsample2(p) => pool_operands(p, 4),
+        Step::MaxBlur(m) => {
+            let px =
+                ((m.in_hw.0.saturating_sub(2)) / 2 + 1) * ((m.in_hw.1.saturating_sub(2)) / 2 + 1);
+            vec![
+                Operand {
+                    view: &mut m.src,
+                    written: None,
+                },
+                Operand {
+                    view: &mut m.dst,
+                    written: Some(px),
+                },
+            ]
+        }
+        Step::Prelu(p) => vec![Operand {
+            view: &mut p.x,
+            written: Some(p.hw.0 * p.hw.1),
+        }],
         Step::Attn(a) => attn_operands(a),
         _ => Vec::new(),
     }
@@ -253,7 +292,12 @@ fn attn_shape(a: &Attn) -> AttnShape {
 /// Whether a step is an FP16 step (an attention in the island form is not, once rewritten).
 fn is_fp16(step: &Step, island_attn: bool) -> bool {
     match step {
-        Step::First(_) | Step::Conv(_) | Step::MaxPool5(_) | Step::Upsample2(_) => true,
+        Step::First(_)
+        | Step::Conv(_)
+        | Step::MaxPool5(_)
+        | Step::Upsample2(_)
+        | Step::MaxBlur(_)
+        | Step::Prelu(_) => true,
         Step::Attn(_) => !island_attn,
         _ => false,
     }
@@ -321,7 +365,7 @@ impl Fp16Program {
     ///
     /// # Errors
     ///
-    /// [`Fp16Error`] for an invalid program, a step with no FP16 form (the max-blur pool), a dense
+    /// [`Fp16Error`] for an invalid program, a step with no FP16 form (the pooling window), a dense
     /// convolution that reads a channel count that is not a multiple of 8, buffers touched in an
     /// order the casts cannot serve, or a weight wanted in two formats.
     pub fn new(program: &Program) -> Result<Self, Fp16Error> {
@@ -347,7 +391,6 @@ impl Fp16Program {
         let mut island_attn = vec![false; program.steps.len()];
         for (index, step) in program.steps.iter().enumerate() {
             match step {
-                Step::MaxBlur(_) => return Err(no_form(index, "the max-blur pool")),
                 Step::Window(_) => return Err(no_form(index, "the pooling window")),
                 Step::Conv(c) if c.kind == ConvKind::Dense => check_dense(index, c)?,
                 Step::Attn(a) => match attention_form(&attn_shape(a)) {
@@ -614,12 +657,6 @@ fn no_form(step: usize, what: &'static str) -> Fp16Error {
 
 /// A dense convolution's input channels and weight stride are whole 16-byte rows.
 fn check_dense(step: usize, c: &Conv) -> Result<(), Fp16Error> {
-    if c.act == Activation::ReluAfterResidual {
-        return Err(no_form(
-            step,
-            "a ReLU after the residual on a tensor-core convolution",
-        ));
-    }
     if c.src.c.is_multiple_of(8) && c.wc.is_multiple_of(8) {
         Ok(())
     } else {

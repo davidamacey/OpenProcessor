@@ -224,7 +224,7 @@ def _patch_worker_io(
     pool = MagicMock()
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
-    pool.is_model_ready = AsyncMock(return_value=False)
+    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
     if seed_default_project:
         install_static_project_registry(monkeypatch)
     RecordStandIn({}).install(monkeypatch)

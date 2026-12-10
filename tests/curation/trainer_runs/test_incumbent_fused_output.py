@@ -3,35 +3,62 @@ boxes back to the image's pixels."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import incumbent_compare
 import numpy as np
 import pytest
+import tritonclient.grpc as grpcclient
+from tritonclient.utils import InferenceServerException
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-class _Response:
-    def __init__(
-        self, outputs: list[dict[str, Any]], document: dict[str, Any] | None = None
-    ) -> None:
+class _Result:
+    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
         self._outputs = outputs
-        self._document = document
 
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> dict[str, Any]:
-        return self._document if self._document is not None else {'outputs': self._outputs}
+    def as_numpy(self, name: str) -> np.ndarray | None:
+        return self._outputs.get(name)
 
 
-def _metadata(datatype: str) -> _Response:
-    return _Response(
-        [], {'name': 'incumbent', 'inputs': [{'name': 'images', 'datatype': datatype}]}
-    )
+class _Engine:
+    """The frame engine's gRPC tensor API: the model's input datatype, and what one inference returns."""
+
+    def __init__(
+        self,
+        datatype: str,
+        outputs: dict[str, np.ndarray] | None = None,
+        error: InferenceServerException | None = None,
+    ) -> None:
+        self.datatype = datatype
+        self.outputs = outputs or {}
+        self.error = error
+        self.sent: list[Any] = []
+        self.requested: list[str] = []
+
+    def get_model_metadata(self, _model: str, client_timeout: float | None = None) -> Any:
+        return SimpleNamespace(inputs=[SimpleNamespace(name='images', datatype=self.datatype)])
+
+    def infer(
+        self,
+        _model: str,
+        inputs: list[Any],
+        outputs: list[Any],
+        client_timeout: float | None = None,
+    ) -> _Result:
+        if self.error is not None:
+            raise self.error
+        self.sent.extend(inputs)
+        self.requested.extend(o.name() for o in outputs)
+        return _Result(self.outputs)
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, engine: _Engine) -> None:
+    monkeypatch.setattr(grpcclient, 'InferenceServerClient', lambda **_k: engine)
 
 
 def _image(tmp_path: Path, w: int, h: int) -> Path:
@@ -45,26 +72,16 @@ def _image(tmp_path: Path, w: int, h: int) -> Path:
 def test_the_request_asks_for_output0_and_boxes_return_in_image_pixels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
-    rows = np.zeros((300, 6), dtype=np.float32)
+    rows = np.zeros((1, 300, 6), dtype=np.float32)
     # Letterbox pixels of a 1000x500 image in a 640 frame: scale 0.64, 160 px of vertical pad.
-    rows[0] = (64, 200, 320, 360, 0.9, 2)
-    rows[1] = (10, 10, 50, 50, 0.0, 1)  # padding: score 0
-    sent: list[dict[str, Any]] = []
-
-    def post(_url: str, json: dict[str, Any], timeout: float) -> _Response:
-        sent.append(json)
-        return _Response(
-            [{'name': 'output0', 'shape': [1, 300, 6], 'data': rows.flatten().tolist()}]
-        )
-
-    monkeypatch.setattr(requests, 'post', post)
-    monkeypatch.setattr(requests, 'get', lambda *_a, **_k: _metadata('FP32'))
+    rows[0, 0] = (64, 200, 320, 360, 0.9, 2)
+    rows[0, 1] = (10, 10, 50, 50, 0.0, 1)  # padding: score 0
+    engine = _Engine('FP32', {'output0': rows})
+    _serve(monkeypatch, engine)
 
     (dets,) = incumbent_compare.run_incumbent_inference([_image(tmp_path, 1000, 500)], 'incumbent')
 
-    assert sent[0]['outputs'] == [{'name': 'output0'}]
+    assert engine.requested == ['output0']
     assert len(dets) == 1
     assert dets[0][:4] == pytest.approx((100.0, 62.5, 500.0, 312.5))
     assert dets[0][4] == pytest.approx(0.9)
@@ -74,30 +91,20 @@ def test_the_request_asks_for_output0_and_boxes_return_in_image_pixels(
 def test_a_uint8_incumbent_is_sent_uint8_pixels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
-    sent: list[dict[str, Any]] = []
-
-    def post(_url: str, json: dict[str, Any], timeout: float) -> _Response:
-        sent.append(json)
-        return _Response([{'name': 'output0', 'data': [0.0] * 6}])
-
-    monkeypatch.setattr(requests, 'post', post)
-    monkeypatch.setattr(requests, 'get', lambda *_a, **_k: _metadata('UINT8'))
+    engine = _Engine('UINT8', {'output0': np.zeros((1, 1, 6), dtype=np.float32)})
+    _serve(monkeypatch, engine)
 
     incumbent_compare.run_incumbent_inference([_image(tmp_path, 640, 640)], 'incumbent')
 
-    tensor = sent[0]['inputs'][0]
-    assert tensor['datatype'] == 'UINT8'
-    assert all(isinstance(v, int) and 0 <= v <= 255 for v in tensor['data'][:50])
+    (tensor,) = engine.sent
+    assert tensor.datatype() == 'UINT8'
+    assert len(tensor._raw_content) == 3 * 640 * 640  # one byte a value
 
 
 def test_an_input_dtype_the_comparison_cannot_feed_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
-    monkeypatch.setattr(requests, 'get', lambda *_a, **_k: _metadata('INT64'))
+    _serve(monkeypatch, _Engine('INT64'))
 
     with pytest.raises(incumbent_compare.IncumbentInferenceError, match='INT64'):
         incumbent_compare.run_incumbent_inference([_image(tmp_path, 640, 640)], 'incumbent')
@@ -106,13 +113,7 @@ def test_an_input_dtype_the_comparison_cannot_feed_fails(
 def test_an_inference_error_fails_the_comparison_instead_of_an_empty_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
-    def post(*_a: Any, **_k: Any) -> _Response:
-        raise requests.ConnectionError('triton down')
-
-    monkeypatch.setattr(requests, 'post', post)
-    monkeypatch.setattr(requests, 'get', lambda *_a, **_k: _metadata('FP32'))
+    _serve(monkeypatch, _Engine('FP32', error=InferenceServerException('engine down')))
 
     with pytest.raises(incumbent_compare.IncumbentInferenceError):
         incumbent_compare.run_incumbent_inference([_image(tmp_path, 640, 640)], 'incumbent')
@@ -141,12 +142,7 @@ def test_a_failed_incumbent_sweep_propagates_to_the_trainer_eval_handler(
 def test_a_model_without_output0_fails_the_comparison(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import requests
-
-    monkeypatch.setattr(
-        requests, 'post', lambda *_a, **_k: _Response([{'name': 'det_boxes', 'data': []}])
-    )
-    monkeypatch.setattr(requests, 'get', lambda *_a, **_k: _metadata('FP32'))
+    _serve(monkeypatch, _Engine('FP32', {'det_boxes': np.zeros((1, 0, 6), dtype=np.float32)}))
 
     with pytest.raises(incumbent_compare.IncumbentInferenceError, match='output0'):
         incumbent_compare.run_incumbent_inference([_image(tmp_path, 640, 640)], 'old')

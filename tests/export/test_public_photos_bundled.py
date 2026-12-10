@@ -22,7 +22,7 @@ def test_both_photos_are_bundled_with_their_licence_notice() -> None:
     for name in public_images.NAMES.values():
         row = next((ln for ln in notice.splitlines() if ln.startswith(f'| `{name}`')), None)
         assert row is not None, f'{name} has no row in the notice'
-        assert 'creativecommons.org/licenses/' in row, f'{name}: no licence'
+        assert 'creativecommons.org/licenses/' in row, f'{name}: no license'
         assert 'staticflickr.com' in row, f'{name}: no Flickr URL'
         assert row.rstrip('| ').rsplit('|', 1)[-1].strip(), f'{name}: no author column'
 

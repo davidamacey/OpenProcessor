@@ -23,8 +23,8 @@ use frame_engine::video::card::CardParts;
 use frame_engine::video::settings::VideoSettings;
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
-use yolors::plan::Precision;
 
 pub const MIB: u64 = 1 << 20;
 

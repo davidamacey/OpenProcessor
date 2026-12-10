@@ -172,9 +172,9 @@ async def _drive_worker(
     ``region_embed_ready`` (R-M1 re-review fix gate, 2026-09-27): every
     other test leaves this False, which is exactly the pre-existing gap
     the re-review flagged -- ``run()``'s readiness probe
-    (``pool.is_model_ready(...)``) always fails against a bare
-    ``MagicMock``, so the region-embed stage is silently disabled and no
-    test here ever drove it. Passing True stubs ``pool.is_model_ready``
+    (``model_residency.is_ready(...)``) finds no engine, so the
+    region-embed stage is silently disabled and no
+    test here ever drove it. Passing True stubs ``model_residency.is_ready``
     to succeed so a caller can also patch
     ``src.clients.pe_encoder.PEEncoder`` and assert on the REAL written
     ``F.embedding`` / published event, instead of spying on an internal
@@ -186,7 +186,9 @@ async def _drive_worker(
         register_profile(dataclasses.replace(_profile(), **profile_overrides), default=True)
 
     pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    pool.is_model_ready = AsyncMock(return_value=region_embed_ready)
+    monkeypatch.setattr(
+        runner_mod.model_residency, 'is_ready', AsyncMock(return_value=region_embed_ready)
+    )
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

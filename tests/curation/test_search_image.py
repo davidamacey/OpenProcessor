@@ -121,27 +121,26 @@ def test_happy_path_sends_the_engine_one_call_with_the_pe_crop_plan(client):
 def test_no_core_encoder_setting_changes_the_plan(
     client, monkeypatch: pytest.MonkeyPatch, encoder: str
 ):
+    from src.clients import engine_control
     from src.config.settings import TritonModelConfig
 
-    class _ReadyPool:
-        """Triton with every model loaded; records which models the call made sure of."""
+    asked: list[str] = []
 
-        def __init__(self) -> None:
-            self.asked: list[str] = []
+    class _ReadyEngine:
+        """An engine with every model loaded; records which models the call made sure of."""
 
-        async def is_model_ready(self, name: str, **_: object) -> bool:
-            self.asked.append(name)
+        async def is_ready(self, name: str) -> bool:
+            asked.append(name)
             return True
 
-    pool = _ReadyPool()
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
+    monkeypatch.setattr(engine_control, 'EngineControl', _ReadyEngine)
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
     assert plan.crop_embed == crop_embed_spec(None)
     # The plan is the same; only where its model sits differs: the PE model of an install serving
     # MobileCLIP loads on demand (the inactive family), on a PE install it is preloaded.
-    assert pool.asked == ([] if encoder == 'pe' else [plan.crop_embed.model])
+    assert asked == ([] if encoder == 'pe' else [plan.crop_embed.model])
 
 
 def test_item_target_does_not_report_a_matched_box(client):

@@ -39,6 +39,7 @@
 
 mod clip;
 mod clip_ops;
+mod dual;
 mod face_ops;
 mod graph;
 mod heads;
@@ -58,6 +59,7 @@ mod transformer;
 mod views;
 
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
+pub use dual::{Attempt, Model, Outcome, PrecisionError, PrecisionSessions, at_precision};
 pub use face_ops::PreluOp;
 pub use graph::{BatchOutOfRange, CapturedSession, PerBatch};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};

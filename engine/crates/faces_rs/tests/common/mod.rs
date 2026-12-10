@@ -9,7 +9,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
+use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_runtime::{
+    CudaDevice, DeviceSelection, EvictingGovernor, NoSink, PinnedPool, VramBudget, WeightStore,
+};
 use safetensors::{Dtype, SafeTensors};
 
 /// The score tolerance of the detector against the oracle (absolute).
@@ -110,4 +116,40 @@ pub fn copy_of(name: &str) -> tempfile::TempDir {
         std::fs::copy(fixture(name).join(file), dir.path().join(file)).expect("a fixture file");
     }
     dir
+}
+
+/// The kernel runtime of card 0 and a weight store on the same context.
+pub struct Card {
+    pub runtime: Arc<NnRuntime>,
+    pub store: WeightStore<CudaDevice>,
+}
+
+/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
+pub fn card() -> Option<Card> {
+    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
+        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
+        return None;
+    }
+    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
+    // One context for the kernels and the weight store: a graph capture pauses cudarc's event
+    // tracking on the runtime's context only (`CudaDevice::open_on`).
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
+    );
+    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
+    let gov = Arc::new(
+        EvictingGovernor::new(
+            VramBudget {
+                budget_bytes: total / 2,
+                headroom_bytes: 0,
+                reserved_external_bytes: 0,
+            },
+            dev.clone(),
+        )
+        .expect("a governor"),
+    );
+    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
+    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(60));
+    Some(Card { runtime, store })
 }

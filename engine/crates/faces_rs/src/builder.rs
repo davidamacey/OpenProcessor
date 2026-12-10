@@ -27,11 +27,23 @@ pub struct Lowered {
     pub weights: Vec<WeightPlan>,
 }
 
-/// A feature map: a view and its height and width in pixels.
+/// A feature map: a view, its height and width in pixels and the channels the network has there.
+///
+/// A map held in a buffer of its own has its channels padded to a multiple of 8 (`view.c`): a
+/// tensor-core convolution reads 16-byte rows. The padded channels are exactly zero (their weights and
+/// biases are zero), so the FP32 path adds the same numbers in the same order and the FP16 path has a
+/// form. A map that is a range of channels of a shared buffer keeps its own count (`real == view.c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Map {
     pub view: View,
     pub hw: (usize, usize),
+    /// The channels of the network's tensor; `view.c` is this rounded up to a multiple of 8, or this.
+    pub real: usize,
+}
+
+/// `c` rounded up to the 16-byte row of the tensor-core kernels (eight FP16 channels).
+pub(crate) const fn padded(c: usize) -> usize {
+    c.next_multiple_of(8)
 }
 
 /// The geometry of one dense convolution.
@@ -86,11 +98,12 @@ impl Builder {
         }
     }
 
-    /// A map of `hw` pixels of `c` channels in a buffer of its own.
+    /// A map of `hw` pixels of `c` channels in a buffer of its own, padded to a multiple of 8.
     pub fn map(&mut self, hw: (usize, usize), c: usize) -> Map {
         Map {
-            view: self.buffer(hw.0 * hw.1, c),
+            view: self.buffer(hw.0 * hw.1, padded(c)),
             hw,
+            real: c,
         }
     }
 
@@ -128,26 +141,24 @@ impl Builder {
         act: Activation,
         residual: Option<Map>,
     ) {
-        let wc = src.view.c.next_multiple_of(8);
-        let (oc, ic, tensor) = (dst.view.c, src.view.c, format!("{name}.weight"));
+        let wc = padded(src.view.c);
+        let (rows, oc, ic) = (dst.view.c, dst.real, src.real);
+        let tensor = format!("{name}.weight");
         let recipe = if taps.pooled {
             Recipe::PooledTaps {
                 name: tensor,
-                oc,
-                ic,
-                wc,
+                shape: (oc, ic, wc),
+                rows,
             }
         } else {
             Recipe::DenseTaps {
                 name: tensor,
-                oc,
-                ic,
-                k: taps.k,
-                wc,
+                shape: (oc, ic, taps.k, wc),
+                rows,
             }
         };
-        let weight = self.weight(recipe, oc * taps.k * taps.k * wc);
-        let bias = self.plain(&format!("{name}.bias"), dst.view.c);
+        let weight = self.weight(recipe, rows * taps.k * taps.k * wc);
+        let bias = self.padded_plain(&format!("{name}.bias"), oc, rows);
         self.push(Step::Conv(Conv {
             kind: ConvKind::Dense,
             src: src.view,
@@ -169,9 +180,22 @@ impl Builder {
         self.weight(Recipe::Plain(name.to_owned()), len)
     }
 
+    /// A checkpoint tensor of `len` values followed by zeros up to `rows`.
+    pub fn padded_plain(&mut self, name: &str, len: usize, rows: usize) -> WeightId {
+        let recipe = if len == rows {
+            Recipe::Plain(name.to_owned())
+        } else {
+            Recipe::Padded {
+                name: name.to_owned(),
+                rows,
+            }
+        };
+        self.weight(recipe, rows)
+    }
+
     /// `PReLU` in place with the slopes `name`.
     pub fn prelu(&mut self, name: &str, x: Map) {
-        let slope = self.plain(name, x.view.c);
+        let slope = self.padded_plain(name, x.real, x.view.c);
         self.push(Step::Prelu(Prelu {
             x: x.view,
             hw: x.hw,
@@ -182,9 +206,9 @@ impl Builder {
     /// `dst = src * scale + shift` per channel with the tensors `{name}.scale` and `{name}.shift`: a
     /// 1 x 1 depthwise convolution, so a batch norm ahead of a padded convolution stays exact.
     pub fn affine(&mut self, name: &str, (src, dst): (Map, Map)) {
-        let c = src.view.c;
-        let weight = self.plain(&format!("{name}.scale"), c);
-        let bias = self.plain(&format!("{name}.shift"), c);
+        let (c, real) = (src.view.c, src.real);
+        let weight = self.padded_plain(&format!("{name}.scale"), real, c);
+        let bias = self.padded_plain(&format!("{name}.shift"), real, c);
         self.push(Step::Conv(Conv {
             kind: ConvKind::Depthwise,
             src: src.view,

@@ -10,9 +10,10 @@
 //! The tile of each tensor-core convolution is chosen by the caller ([`TileChoice`]): `gpu_nn`
 //! cannot depend on the family crate that tunes it (plan section 4.2).
 
+use super::face_ops::prelu;
 use super::lower::{
     AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
-    conv_op, first, lower_step, operand, pool_op, refuse,
+    conv_op, first, lower_step, max_blur_op, operand, pool_op, refuse,
 };
 use crate::kernels::convmma::Tile;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
@@ -189,6 +190,8 @@ fn lower_step16(
         Step::Conv(c) => conv16(at, pools, (index, c), tiles)?,
         Step::MaxPool5(p) => Op::Pool16(pool16(at, pools, p, false)),
         Step::Upsample2(p) => Op::Pool16(pool16(at, pools, p, true)),
+        Step::MaxBlur(m) => Op::MaxBlur16(max_blur_op(at, Roles::f16(pools), m)),
+        Step::Prelu(p) => Op::Prelu16(prelu(at, &mut pools.u16_write, p)),
         Step::Attn(a) if fp.formats[a.qkv.buf.0 as usize] == Format::F16 => {
             attn16(at, pools, (fp, index, a), tiles)?
         }

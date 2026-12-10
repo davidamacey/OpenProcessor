@@ -3,24 +3,24 @@
 //! operands they share with the other ops).
 
 use super::lower::{
-    LinearOp, LowerError, MATMUL_ALIGNMENT, Operand, Places, Pools, operand, refuse,
+    LinearOp, LowerError, MATMUL_ALIGNMENT, Operand, Places, Pools, Spans, operand, refuse,
 };
 use crate::net::faces::{MapLinear, Prelu};
 use crate::net::{View, WeightId};
 use crate::shape::{Layout, LinearShape, MapShape};
 
-/// `PReLU` in place (`conv_prelu_f32`).
+/// `PReLU` in place (`conv_prelu_f32`, or `convmma_prelu_f16` on the FP16 pools).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreluOp {
     /// The map.
     pub shape: MapShape,
-    /// The map, in place (`f32` write pool).
+    /// The map, in place (the write pool of its format).
     pub x: Operand,
     /// The slopes, `shape.c` values.
     pub slope: WeightId,
 }
 
-pub(super) fn prelu(at: &Places<'_>, pools: &mut Pools, p: &Prelu) -> PreluOp {
+pub(super) fn prelu(at: &Places<'_>, pool: &mut Spans, p: &Prelu) -> PreluOp {
     PreluOp {
         shape: MapShape {
             batch: at.batch,
@@ -28,7 +28,7 @@ pub(super) fn prelu(at: &Places<'_>, pools: &mut Pools, p: &Prelu) -> PreluOp {
             w: p.hw.1,
             c: p.x.c,
         },
-        x: operand(at, &mut pools.f32_write, p.x),
+        x: operand(at, pool, p.x),
         slope: p.slope,
     }
 }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
-use yolors::plan::Precision;
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use crate::metrics::Metrics;
@@ -56,11 +56,10 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     } else {
         Precision::Fp32
     };
-    let sessions = Arc::new(CudaSessions::new(
-        runtime,
-        precision,
-        metrics.models.clone(),
-    ));
+    let sessions = Arc::new(
+        CudaSessions::new(runtime, precision, metrics.models.clone())
+            .with_faces_precision(s.native.faces_precision),
+    );
     let cfg = NativeConfig {
         pool_bytes: u64::from(s.pool_mib) * MIB,
         reserve_bytes: u64::from(s.native.vram_reserve_mib) * MIB,

@@ -8,51 +8,15 @@
 
 mod common;
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use common::{Golden, fixture, relative};
+use common::{Golden, card, fixture, relative};
 use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::exec::{DeviceSession, HostSession};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use faces_rs::weights::{self, Checkpoint};
-use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_runtime::{
-    CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
-    WeightStore,
-};
-
-struct Card {
-    runtime: Arc<NnRuntime>,
-    store: WeightStore<CudaDevice>,
-}
-
-/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let dev = Arc::new(CudaDevice::open(&selected).expect("the device"));
-    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
-    let gov = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: total / 2,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            dev.clone(),
-        )
-        .expect("a governor"),
-    );
-    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
-    Some(Card { runtime, store })
-}
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
+use gpu_runtime::ModelId;
 
 fn images(folder: &str) -> Vec<u8> {
     let g = Golden::open(&fixture(folder));
@@ -121,4 +85,75 @@ fn the_recogniser_on_the_card_is_the_recogniser_on_the_host() {
     let per = input.len() / 3;
     let alone = device.run(1, &input[..per]).expect("a single run");
     assert_eq!(alone, got[..12], "an image alone is the same bits");
+}
+
+/// An FP16 session of a tiny network on the card against the host's FP16 run of the same program
+/// (the emulations of the kernels), and each image alone against the same image in a batch.
+fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
+    let Some(card) = card() else { return };
+    let dir = fixture(folder);
+    let manifest = Manifest::read(&dir).expect("manifest");
+    let (lowered, ckpt): (faces_rs::Lowered, Checkpoint) = if detector {
+        let spec = ScrfdSpec::from_manifest(&manifest).expect("spec");
+        let ckpt = weights::read(&dir, &manifest, &spec.tensors()).expect("weights");
+        (scrfd::lower(&spec, hw).expect("lowers"), ckpt)
+    } else {
+        let spec = ArcfaceSpec::from_manifest(&manifest).expect("spec");
+        let ckpt = weights::read(&dir, &manifest, &spec.tensors()).expect("weights");
+        (arcface::lower(&spec, hw).expect("lowers"), ckpt)
+    };
+    let input = images(folder);
+    let host = HostSession::new(lowered.clone(), &ckpt).expect("a host session");
+    let want = host
+        .run_at(Precision::Fp16, 3, &input)
+        .expect("host fp16")
+        .rows;
+    let mut device = DeviceSession::with_precision(
+        &card.runtime,
+        (
+            &card.store,
+            &ModelId::new(if detector {
+                "tiny_scrfd_fp16"
+            } else {
+                "tiny_arcface_fp16"
+            }),
+        ),
+        (lowered, &ckpt),
+        3,
+        (Precision::Fp16, &TuneTable::new()),
+    )
+    .expect("an FP16 device session");
+    let run = device
+        .run_at(Precision::Fp16, 3, &input)
+        .expect("device run");
+    assert!(!run.fell_back && run.precision == Precision::Fp16);
+    let distance = relative(&want, &run.rows);
+    eprintln!("{folder}: device FP16 against host FP16, relative {distance:e}");
+    assert!(distance < 5e-3, "{folder}: {distance}");
+    let per = input.len() / 3;
+    let rows = want.len() / 3;
+    for i in 0..3 {
+        let alone = device
+            .run_at(Precision::Fp16, 1, &input[i * per..(i + 1) * per])
+            .expect("alone")
+            .rows;
+        assert_eq!(alone, run.rows[i * rows..(i + 1) * rows], "image {i}");
+    }
+    // The FP32 graphs of the same session are the FP32 run.
+    let fp32 = device
+        .run_at(Precision::Fp32, 3, &input)
+        .expect("fp32 graphs");
+    assert_eq!(fp32.precision, Precision::Fp32);
+    let host32 = host.run(3, &input).expect("host");
+    assert!(relative(&host32, &fp32.rows) < 1e-4);
+}
+
+#[test]
+fn the_fp16_detector_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
+    fp16_on_the_card("tiny_scrfd", (64, 64), true);
+}
+
+#[test]
+fn the_fp16_recogniser_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
+    fp16_on_the_card("tiny_arcface", (32, 32), false);
 }

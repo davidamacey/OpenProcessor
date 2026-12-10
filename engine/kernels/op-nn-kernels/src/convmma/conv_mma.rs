@@ -63,7 +63,7 @@ mod body {
     use cuda_device::{DynamicSharedArray, device, thread};
 
     use super::Geometry;
-    use crate::common::{f16_of, f32_of};
+    use crate::common::{epilogue, f16_of, f32_of};
     use crate::convmma::{BK, STAGES};
 
     /// Physical half offset of segment `seg` (0..4, eight halves each) of row `row` in a
@@ -71,22 +71,6 @@ mod body {
     #[inline(always)]
     fn swz(row: usize, seg: usize) -> usize {
         row * 32 + ((seg ^ (row & 3)) << 3)
-    }
-
-    #[inline(always)]
-    fn activate(value: f32, act: u32) -> f32 {
-        match act {
-            1 => value / (1.0 + (-value).exp()),
-            2 => 1.0 / (1.0 + (-value).exp()),
-            3 => {
-                if value < 0.0 {
-                    0.0
-                } else {
-                    value
-                }
-            }
-            _ => value,
-        }
     }
 
     /// One block tile: `BM x BN` outputs, `WARPS_M x WARPS_N` warps, `MI x NI` mma tiles per
@@ -267,15 +251,21 @@ mod body {
                         while e < 2 {
                             let n = bn0 + wn + ni * 8 + (lane & 3) * 2 + e;
                             if n < c_out {
-                                let mut v =
-                                    activate(acc[mi][ni][half * 2 + e] * g.alpha + bias[n], g.act);
-                                if g.has_res != 0 {
-                                    v += f32_of(
+                                let residual = if g.has_res != 0 {
+                                    f32_of(
                                         res[img * g.res_img as usize
                                             + rem * g.res_pix as usize
                                             + n],
-                                    );
-                                }
+                                    )
+                                } else {
+                                    0.0
+                                };
+                                let v = epilogue(
+                                    acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
+                                    g.act,
+                                    residual,
+                                    g.has_res != 0,
+                                );
                                 let at =
                                     dst_z + img * g.dst_img as usize + rem * g.dst_pix as usize + n;
                                 // SAFETY: `at` is this thread's own element of an output view

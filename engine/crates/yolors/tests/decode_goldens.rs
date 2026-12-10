@@ -8,6 +8,7 @@
 
 mod common;
 
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{Feed, run_with};
 use gpu_nn::net::{
     BufferDesc, BufferId, Decode, DecodeBuffers, Program, ProgramInput, RowForm, Step,
@@ -93,7 +94,7 @@ fn decode_case(store: &Weights, case: &str) -> (Vec<f32>, Vec<f32>) {
     };
     let k = 300.min(anchors);
     let p = program(nc, anchors, k, geometry);
-    let arena = plan::arena(&p, batch, plan::Precision::Fp32).expect("a plan");
+    let arena = plan::arena(&p, batch, Precision::Fp32).expect("a plan");
     let (cls, bx) = (transpose(scores), transpose(boxes));
     let feeds = [
         Feed {

@@ -4,9 +4,9 @@
 mod common;
 
 use common::{tiny_w8, tiny_w8_dir};
+use gpu_nn::net::fp16::Precision;
 use yolors::arch::lower;
 use yolors::exec::HostSession;
-use yolors::plan::Precision;
 use yolors::weights;
 use yolors::{Answer, Detections};
 

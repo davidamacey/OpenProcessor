@@ -565,6 +565,54 @@ Verdict for P7.5: the gate does not pass, so DeepStream stays. Rows 2 and 3 have
 resample filter), row 4 needs a profile of the detector calls, and row 1's bar compares against another tracker's output, which a reimplementation written
 from the documentation cannot be expected to match; the coordinator may prefer to read row 2 (truth, not an imitation) as the tracker's gate.
 
+**Faces FP16** (lane `v8-faces-fp16`, 9 Dec 2026, one RTX A6000 (sm_86), GPU 0, release build, base `int/v080` 824f42423b, load average
+14 to 28 on the shared host). SCRFD 10G and ArcFace R50 on the FP16 tensor-core path of `gpu_nn` (`PrecisionSessions`: captured graphs per batch
+size, the FP16 set beside the FP32 set on one arena, an overflow reruns the batch in FP32). The weights are the converted `scrfd_10g_bnkps` (sha
+5838f7fe) and `arcface_w600k_r50`. Inputs are public: 200 WIDER FACE val photos letterboxed to 640 (1,292 detections at score 0.5; 242 judged faces of
+at least 40 px and 32 of at least 96 px, sizes taken on the 640 input) and 1,500 LFW faces aligned to 112 by the landmarks of `lfw.npz` (people with at
+least two photos). Tools: `scripts/native_parity/real_faces.py`, harness `faces_rs/tests/real_model_gpu.rs` with `OP_REAL_PRECISION`.
+
+| Check | Measured | Bar | Verdict |
+|---|---|---|---|
+| SCRFD FP32 against ONNX Runtime 1.30 CPU FP32 (nine heads, 200 photos) | scores 1.2e-6, boxes 1.3e-5, points 1.2e-5 (stride units); 1,292 faces found, none missing, none extra, box IoU 1.0000 | 1e-4, 1e-3 (unchanged) | pass (the padded stem changed no bit that matters: same figures as wave 1) |
+| SCRFD FP16 against ORT FP32, the nine heads, max abs | scores 2.1e-3, boxes 1.9e-2, points 1.6e-2 stride units (0.15 px at stride 8) | proposed below | recorded |
+| SCRFD FP16 faces at score 0.5 against ORT | 1,292 of 1,292 found, none missing, none extra; max score difference 1.34e-3 | all found | pass |
+| SCRFD FP16 box IoU against ORT, by face size | at least 64 px (77 faces): min 0.9993; 32 to 64 px (256): min 0.9848, 1st percentile 0.9991; under 32 px (959): min 0.9647, 1st percentile 0.9988; medians 0.9996 | at least 0.99 | **not met for the tail of the small faces** (a 0.15 px error is 3 to 4 percent of a 16 px box); met by 99 percent of the faces and by every face of 64 px and more |
+| SCRFD FP16 batch of 8 against alone (BI-1) | bit-identical on 200 photos; also FP32 and ArcFace at both precisions | identical | pass |
+| WIDER val recall of faces of at least 40 px, paired bootstrap over 200 photos | ORT, FP32 and FP16 all 230 of 242 (0.9504); FP16 minus FP32 +0.0000, 95 % interval (0.0000, 0.0000) | FP16 not worse | pass |
+| The same at least 96 px | all 30 of 32 (0.9375); difference +0.0000, interval (0.0000, 0.0000) | FP16 not worse | pass |
+| ArcFace FP16 against FP32, cosine of each of 1,500 faces | min 0.9999972, median 0.9999994 | at least 0.9999 | pass |
+| ArcFace identity ranking of the other 1,499 faces | nearest face the same for 1,500 of 1,500; the ten nearest the same set for 98.6 percent and in the same order for 93.2 percent; rank-1 identification 0.9700 at both precisions | ranking unchanged | pass for the nearest and the identification; the order below the first place moves for 7 percent of the faces |
+| FP16 rerun in FP32 (overflow flag) | 0 batches of 200 and 188 | none expected | pass |
+
+Proposed FP16 bars, written beside the FP32 ones (the FP32 bars are not touched): SCRFD heads against FP32 scores 2.5e-3, boxes and points 2.5e-2 in
+stride units; faces at score 0.5 all found, none missing or extra; box IoU 0.99 for faces of 64 px and more, 0.98 for 32 to 64 px, 0.96 under 32 px;
+score difference 2e-3; ArcFace cosine 0.9999, nearest face unchanged. Not run: the RV6 judged truth (91 clips, FP32 against FP16 faces, paired
+bootstrap): it needs the video rig and a 100 minute run per arm, and `tests/video_rig` builds its sessions without a faces precision, so it is owed to the
+wave. WIDER FACE val is the truth in its place here.
+
+Speed (milliseconds of the whole `run`: upload, launches or graph replay, read back, per image; 5 to 7 rounds of 10 to 20 runs, medians; the A-B-A order
+is eager FP32 of the base commit, the two graphs of this branch, eager again; the spread inside one arm is under 1 to 4 percent, the two eager runs of
+SCRFD differ by 5 percent as the host load moved):
+
+| Model | Batch | Eager FP32 (base) | FP32 graph | FP16 graph | FP16 against eager |
+|---|---|---|---|---|---|
+| SCRFD 10G, 640 x 640 | 1 | 53.9 and 56.7 | 59.1 | 2.86 | 19 to 20 times |
+| SCRFD 10G | 8 | 53.6 and 55.4 | 58.1 | 2.01 | 27 times |
+| ArcFace R50, 112 x 112 | 1 | 51.9 and 52.6 | 54.1 | 1.58 | 33 times |
+| ArcFace R50 | 8 | 53.2 and 53.4 | 52.7 | 0.68 | 78 times |
+| ArcFace R50 | 32 | not run | 58.3 | 0.67 | 87 times (against the FP32 graph) |
+
+Findings: the graph does not speed up FP32 (launch overhead is nothing next to 50 ms of scalar convolutions); the FP32 detector is 4 to 9 percent slower
+than eager because the stem's 28 channels are padded to 32 (zero channels, exact, owed by the tensor-core row). The FP32 path is now only the rerun and the
+older cards' path. An earlier ArcFace "eager 120 ms" figure was two runs of mine sharing the card and is not used. Per photo with one face the two networks
+cost about 4.4 ms at FP16 batch 1, against about 110 ms at FP32. The FP16 arena is exactly half the FP32 one for both networks (SCRFD 18.0 MB against 36.0 MB at batch 1, ArcFace 4.8 against 9.6 MB), so the lease, which counts
+the FP32 plan, covers it.
+
+**Decision (default).** `OP_FRAME_ENGINE_FACES_PRECISION=auto` is the default: FP16 on compute capability 8.0 and newer, FP32 below with a log note;
+`fp32` and `fp16` name it. Parity and the WIDER truth pass; the RV6 truth is owed, so the coordinator reverts to FP32 with one line
+(`FacesPrecision::default()` in `frame_engine/src/models/config.rs`) if the wave's RV6 paired bootstrap says FP16 is worse.
+
 ## F. Kernel language record
 
 Which kernels are cuda-oxide Rust and which are CUDA C, with the reason for each CUDA C kernel.

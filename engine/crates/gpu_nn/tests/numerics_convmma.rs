@@ -568,3 +568,103 @@ fn pools_upsample_and_casts_are_exact_and_the_flag_names_an_overflow() {
     let (_, flag) = convmma::cast_to_f16(&[f32::NAN]);
     assert!(flag);
 }
+
+#[test]
+fn the_fp16_max_blur_agrees_with_the_oracle_and_a_wrong_window_is_caught() {
+    use gpu_nn::reference::conv::max_blur as max_blur_oracle;
+    for (name, h, w) in [("even", 10, 12), ("odd", 9, 11)] {
+        let m = MapShape {
+            batch: 2,
+            h,
+            w,
+            c: 16,
+        };
+        let layout = Layout::dense(h, w, 16);
+        let src = halves(&values(2 * h * w * 16, 15, -3.0, 3.0));
+        let weight = values(9 * 16, 16, -0.5, 0.5);
+        let got = convmma::max_blur(&m, &src, layout, &weight);
+        let want =
+            round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
+        passes("convmma_maxblur_f16", name, &cmp16(&got, &want));
+    }
+    // The stem pool of the detector: a one-tap kernel makes it a 2 x 2 max at stride 2, exactly.
+    let m = MapShape {
+        batch: 1,
+        h: 8,
+        w: 8,
+        c: 8,
+    };
+    let layout = Layout::dense(8, 8, 8);
+    let src = halves(&values(8 * 8 * 8, 17, -3.0, 3.0));
+    let mut one_tap = vec![0.0f32; 9 * 8];
+    one_tap[..8].fill(1.0);
+    let pooled = convmma::max_blur(&m, &src, layout, &one_tap);
+    for y in 0..4 {
+        for x in 0..4 {
+            for c in 0..8 {
+                let at = |dy: usize, dx: usize| src[((2 * y + dy) * 8 + 2 * x + dx) * 8 + c];
+                let best = [at(0, 0), at(0, 1), at(1, 0), at(1, 1)]
+                    .into_iter()
+                    .fold(f16::NEG_INFINITY, f16::max);
+                assert_eq!(pooled[(y * 4 + x) * 8 + c].to_bits(), best.to_bits());
+            }
+        }
+    }
+    // A kernel that blurs over a 3 x 3 window of unpooled values is far from the row.
+    let weight = values(9 * 16, 16, -0.5, 0.5);
+    let m = MapShape {
+        batch: 2,
+        h: 10,
+        w: 12,
+        c: 16,
+    };
+    let layout = Layout::dense(10, 12, 16);
+    let src = halves(&values(2 * 10 * 12 * 16, 15, -3.0, 3.0));
+    let want =
+        round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
+    let shifted: Vec<f16> = want
+        .iter()
+        .skip(16)
+        .chain(want.iter().take(16))
+        .copied()
+        .collect();
+    caught(
+        "convmma_maxblur_f16",
+        "outputs shifted by one pixel",
+        &cmp16(&shifted, &want),
+    );
+}
+
+#[test]
+fn the_fp16_prelu_scales_only_the_negative_values_and_is_exact() {
+    use gpu_nn::reference::conv::prelu as prelu_oracle;
+    let m = MapShape {
+        batch: 2,
+        h: 5,
+        w: 7,
+        c: 16,
+    };
+    let layout = Layout::dense(5, 7, 16);
+    let mut raw = values(2 * 5 * 7 * 16, 18, -3.0, 3.0);
+    raw[3] = f32::NAN;
+    let src = halves(&raw);
+    let slope = values(16, 19, 0.0, 0.5);
+    let got = convmma::prelu(&m, (&src, layout), &slope);
+    // The device multiplies in FP32 and rounds once; the oracle's f64 product rounds to the same FP16
+    // except where the FP32 product sits on a tie, which these values do not hit.
+    let want = round16(prelu_oracle::<f64>(&m, (&wide(&src), layout), &wide32(&slope)).into_iter());
+    let bits = |v: &[f16]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&got), bits(&want));
+    assert!(got[3].is_nan(), "a NaN stays a NaN");
+    // A slope applied to the positive side too is caught.
+    let flipped: Vec<f16> = src
+        .iter()
+        .enumerate()
+        .map(|(i, v)| f16::from_f32(v.to_f32().abs() * slope[i % 16]))
+        .collect();
+    caught(
+        "convmma_prelu_f16",
+        "the slope on every value",
+        &cmp16(&flipped, &want),
+    );
+}

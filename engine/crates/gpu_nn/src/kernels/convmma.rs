@@ -137,6 +137,8 @@ pub const ENTRIES: &[&str] = &[
     "convmma_dw_f16",
     "convmma_maxpool5_f16",
     "convmma_upsample2_f16",
+    "convmma_maxblur_f16",
+    "convmma_prelu_f16",
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",
 ];
@@ -372,14 +374,14 @@ impl ConvMma {
             .unwrap_or_else(|| unreachable!("every tile is loaded"))
     }
 
-    /// `dst = act(alpha * conv(src) + bias) + residual`, FP16 in and out, FP32 accumulate, written
+    /// `dst = act(alpha * conv(src) + bias) + residual` (`max(.. + residual, 0)` with
+    /// `Activation::ReluAfterResidual`), FP16 in and out, FP32 accumulate, written
     /// through `dst_layout` (group `z` at `z * dst_z`).
     ///
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a degenerate shape, `c_in` or a stride or offset that is not a
-    /// multiple of 8, a weight stride below the row length, a residual with several groups or
-    /// `Activation::ReluAfterResidual`;
+    /// multiple of 8, a weight stride below the row length or a residual with several groups;
     /// [`Error::BufferLength`] when a view or the weights do not cover what the shape touches; a
     /// launch error.
     pub fn conv(
@@ -392,12 +394,6 @@ impl ConvMma {
         let context = "convmma";
         let (g, s) = (&args.geometry, &args.geometry.shape);
         let (oh, ow) = s.out_size().map_err(|e| unsupported(context, e))?;
-        if args.act == Activation::ReluAfterResidual {
-            return Err(unsupported(
-                context,
-                "the tensor-core epilogue has no ReLU after the residual",
-            ));
-        }
         let (res, has_res) = check_conv(args, (dst.len(), dst_layout))?;
         let scalars = [
             s.batch,
