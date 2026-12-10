@@ -341,3 +341,27 @@ def test_a_footprint_without_a_cap_keeps_the_card_profile(
     rc, kv = plan(total_mib, used_mib, f'footprint={footprint}')
     assert rc == 0, kv
     assert kv['GPU_PROFILE'] == profile
+
+
+def test_an_engine_gpu_plan_sizes_the_profile_from_the_engine_card(shimmed: Shimmed) -> None:
+    """--layout home --gpu-plan engine=0 on a host whose smallest usable card is a 12 GB one: the profile
+    follows GPU 0 (46 GB free, full), not the card the automatic placement had chosen for the engine."""
+    shimmed.gpus(
+        '0, NVIDIA RTX A6000, 49140, 3000, 8.6\n'
+        '1, NVIDIA GeForce RTX 3080 Ti, 12288, 100, 8.6\n'
+        '2, NVIDIA RTX A6000, 49140, 100, 8.6\n'
+    )
+    done = configure(
+        shimmed,
+        '--layout',
+        'home',
+        '--gpu-plan',
+        'engine=0',
+        tiers='core,cropwright',
+        OP_HOST_MEM_MB=RAM_64G,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    env = env_file(shimmed)
+    assert env['OP_FOOTPRINT'] == 'standard'
+    assert env['GPU_PROFILE'] == 'full'
+    assert env['OP_FRAME_ENGINE_LANES'] != '1'

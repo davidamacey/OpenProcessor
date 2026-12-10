@@ -1234,6 +1234,9 @@ __op_define() {
                 case "$key" in
                     engine)
                         tri=${pos[$val]}
+                        # The profile follows the card the engine now runs on, not the one the automatic
+                        # placement chose (the single-card rule above keeps its own cap).
+                        ((k == 1)) || profile=$(_profile_for_free_gb "${free[tri]}")
                         pe_extra=()
                         for v in "${listed[@]}"; do
                             ((v == lowest)) || pe_extra+=("${pos[$v]}")
