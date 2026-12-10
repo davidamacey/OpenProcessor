@@ -180,6 +180,23 @@ struct SinkSlot(Option<*mut dyn FrameSink>);
 // is borrowed; between calls the slot is `None`.
 unsafe impl Send for SinkSlot {}
 
+/// What a decoder is made for: a sequence that changes any of it needs a new one. The surface
+/// count is in it: a sequence of the same size that asks for more decode surfaces (a second SPS
+/// with a larger `max_dec_frame_buffering`, a concatenated clip) would otherwise be decoded into a
+/// decoder too small for the picture indices its parser now hands out. The NVDEC programming
+/// guide's sequence callback makes a new decoder (or reconfigures it) on any such change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SequenceKey {
+    codec: c_int,
+    width: u32,
+    height: u32,
+    surface: c_int,
+    depth: u8,
+    surfaces: u32,
+    /// The deinterlacing is fixed when the decoder is made.
+    interlaced: bool,
+}
+
 struct Core {
     lib: Arc<Nvcuvid>,
     /// The stream the decoder post-processes a mapped picture on (`output_stream`): its own, so a
@@ -189,7 +206,7 @@ struct Core {
     sink: SinkSlot,
     decoder: Option<Nvdec>,
     /// What the decoder was made for, to tell a new sequence that needs a new decoder.
-    made_for: Option<(c_int, u32, u32, c_int, u8)>,
+    made_for: Option<SequenceKey>,
     format: Option<(PixelFormat, u32, u32, [i32; 4], ColourSpec)>,
     error: Option<VideoError>,
     /// Pictures of the running call the decoder reported as failed, handed to the sink when it ends.
@@ -247,13 +264,15 @@ impl Core {
             (PixelFormat::P016, SURFACE_P016)
         };
         let surfaces = u32::from(format.min_num_decode_surfaces).max(1);
-        let key = (
-            format.codec,
-            format.coded_width,
-            format.coded_height,
+        let key = SequenceKey {
+            codec: format.codec,
+            width: format.coded_width,
+            height: format.coded_height,
             surface,
             depth,
-        );
+            surfaces,
+            interlaced: format.progressive_sequence == 0,
+        };
         if self.made_for != Some(key) {
             // A new decoder replaces the old one; the old one must be gone first so the card holds one.
             self.decoder = None;
@@ -587,6 +606,25 @@ mod tests {
         let out = parser_outcome(None, true, parser);
         assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
         assert!(parser_outcome(None, true, Ok(())).is_ok());
+    }
+
+    fn key(surfaces: u32, interlaced: bool) -> SequenceKey {
+        SequenceKey {
+            codec: 4,
+            width: 1920,
+            height: 1088,
+            surface: 0,
+            depth: 0,
+            surfaces,
+            interlaced,
+        }
+    }
+
+    #[test]
+    fn a_sequence_of_the_same_size_with_more_surfaces_needs_a_new_decoder() {
+        assert_eq!(key(4, false), key(4, false));
+        assert_ne!(key(4, false), key(6, false));
+        assert_ne!(key(4, false), key(4, true));
     }
 
     #[test]
