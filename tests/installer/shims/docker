@@ -3,7 +3,8 @@
 # $SHIM_LOG and answers from fixture files in $SHIM_STATE:
 #   docker_down         present -> every call fails like an unreachable daemon
 #   ps_fail             present -> `docker ps` fails
-#   containers.tsv      project|working_dir|name|ports (| keeps empty fields)
+#   containers.tsv      project|working_dir|name|ports|service (| keeps empty fields; service is the compose
+#                       service label, `docker ps --format '{{.Label "com.docker.compose.service"}}'`)
 #   containers_stopped.tsv  same columns: containers `docker ps -a` lists besides the running ones
 #   volumes.txt         `docker volume ls` output
 #   volume_device/<vol> the `device` option of a bind volume (`docker volume inspect`); no file: no options
@@ -14,6 +15,9 @@
 #   images/<ref>        a "local" image: its RepoDigests, one per line
 #   compose_version     `docker compose version --short` output
 #   services            `compose config --services` output (default: postgres, frame-engine, api)
+#   services_layout_profiles  the services only the layout profiles (split-app, split-workers) add: printed
+#                       besides `services` when `config --services` runs with `--profile split-app` or
+#                       `--profile split-workers`
 #   running_services    `compose ps --services --status running` output
 #   training_lock       present -> `compose exec ... lock-check` finds the GPU lock
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
@@ -22,6 +26,8 @@
 #   top_fail            container names (one per line) whose `docker top` fails, as for a restarting one
 #                       (vlm_container: its `docker top` pids come from own_pids;
 #                       api_container: the running API container)
+#   jobs_running        the number `compose exec ... psql` answers for the running-jobs count of `layout set`
+#                       (absent: 0)
 #   device_mib          the number `compose exec ... psql` answers for a device_mib_measured query
 #   postgres_stopped_container   (any <service>_stopped_container) present -> `compose ps -a -q <service>`
 #                       prints a container id although `compose ps -q <service>` (running only) prints none
@@ -126,12 +132,13 @@ cmd_ps() {
         echo "permission denied" >&2; exit 1
     }
     [[ -n "$filter_ancestor" ]] && exit 0
-    local project wd name ports
-    while IFS='|' read -r project wd name ports; do
+    local project wd name ports service
+    while IFS='|' read -r project wd name ports service; do
         [[ -z "$project$name" ]] && continue
         [[ -n "$filter_project" && "$project" != "$filter_project" ]] && continue
         [[ -n "$filter_name" && "$name" != "$filter_name" ]] && continue
         case "$fmt" in
+            *'"com.docker.compose.service"'*) echo "$service" ;;
             *'.Names}}|'*working_dir*) echo "${name}|${wd}" ;;
             *'.Names}}|'*) echo "${name}|${project}" ;;
             *working_dir*) echo "$wd" ;;
@@ -184,6 +191,9 @@ cmd_compose() {
         config)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
                 if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'postgres\nframe-engine\napi\n'; fi
+                if [[ "$cli_profiles" == *,split-app,* || "$cli_profiles" == *,split-workers,* ]]; then
+                    cat "${state}/services_layout_profiles" 2> /dev/null || true
+                fi
                 return 0
             fi
             local cpn="${COMPOSE_PROJECT_NAME:-}"
@@ -373,6 +383,10 @@ JSON
                 *" pg_dump "*)
                     [[ -e "${state}/pg_dump_fail" ]] && exit 1
                     printf 'PGDMP-shim-%s\n' "$(date -u +%s%N)"
+                    ;;
+                *" psql "*"FROM jobs"*)
+                    cat "${state}/jobs_running" 2> /dev/null || echo 0
+                    exit 0
                     ;;
                 *" psql "*"device_mib_measured"*)
                     # the registry's measured MiB of one model: present -> that number

@@ -154,7 +154,7 @@ _vlm_own_mib() {
 # (the database is reachable there; the host holds no credentials): lock-check, pause-create,
 # pause-remove (scripts/db/vlm_pause.py)
 _vlm_in_api() {
-    dc exec -T api-py python -m scripts.db.vlm_pause "$1"
+    dc_py_exec "$PROJECT_DIR" python -m scripts.db.vlm_pause "$1"
 }
 
 # _vlm_hf_ok REPO -- a gated entry needs an HF_TOKEN that can see the repo
@@ -211,8 +211,13 @@ _vlm_recreate_targets() {
     local clients="$1" svc running
     echo vlm
     [[ "$clients" == 1 ]] || return 0
+    if compose_home_layout "$PROJECT_DIR"; then
+        # The workers that read the model name are processes of the combined container: it is recreated.
+        echo api
+        return 0
+    fi
     running="$(dc ps --services --status running 2> /dev/null || true)"
-    for svc in api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker; do
+    for svc in api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker; do # layout-ok: scale only, the home layout returned above
         [[ $'\n'"$running"$'\n' == *$'\n'"$svc"$'\n'* ]] && echo "$svc"
     done
     return 0
@@ -397,7 +402,7 @@ _vlm_switch() {
     local created_pause=0 paused
     paused="$(_vlm_in_api pause-create 2> /dev/null || true)"
     if [[ "$paused" != created && "$paused" != present ]]; then
-        log_error "cannot reach the api-py container to pause the workers; is the stack running?"
+        log_error "cannot reach the API container to pause the workers; is the stack running?"
         return 1
     fi
     [[ "$paused" == created ]] && created_pause=1

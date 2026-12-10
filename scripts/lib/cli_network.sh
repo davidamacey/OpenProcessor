@@ -91,7 +91,8 @@ _network_apply() {
     configure_lan_access "$PROJECT_DIR" "$bind" "$port" "$url" || return 1
     sync_tls_hsts "$PROJECT_DIR"
     # phone-upload is published where the web app is and serves the same certificate: it moves with it.
-    dc up -d --no-deps --force-recreate cropwright phone-upload api api-py || {
+    # shellcheck disable=SC2046  # the service names are words: `api` alone on home, `api` and `api-py` on scale
+    dc up -d --no-deps --force-recreate cropwright phone-upload $(compose_app_services "$PROJECT_DIR") || {
         log_error "could not recreate the web app, the phone upload service and the API"; return 1
     }
     host="$bind"
@@ -121,6 +122,7 @@ _network_lan() {
                     return 2
                 fi
                 address="$2"
+                # shellcheck disable=SC2034 # OP_LAN_ADDRESS is read by scripts/lib/setup_access.sh (configure_lan_access)
                 OP_LAN_ADDRESS="$2"; shift 2
                 ;;
             --url)

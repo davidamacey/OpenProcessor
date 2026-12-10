@@ -50,6 +50,20 @@ OP_MODEL_PRELOAD := $(shell bash -c 'source scripts/lib/compose_files.sh && comp
 endif
 export OP_MODEL_PRELOAD
 
+# The layout of this install: OP_LAYOUT of .env, else the one its footprint implies (tiny and small are home).
+# This Makefile is the scale and checkout path: it lists the split services of docker-compose.yml, which a home
+# install does not run (its app is one combined `api` container), so the targets that start, restart or address
+# those services stop on home and name ./openprocessor, which follows the layout (scripts/lib/compose_files.sh).
+OP_LAYOUT_EFFECTIVE = $(or $(OP_LAYOUT),$(if $(filter tiny small,$(OP_FOOTPRINT)),home,scale))
+
+.PHONY: layout-guard
+layout-guard:
+	@if [ "$(OP_LAYOUT_EFFECTIVE)" = home ]; then \
+		echo "This install runs the home layout (one combined api container): this target would start the split services of the scale layout."; \
+		echo "Use ./openprocessor start|stop|restart|logs|reload, or ./openprocessor layout set scale."; \
+		exit 1; \
+	fi
+
 # Port configurations (G-01/G-03: override via .env or `make API_PORT=...`)
 API_PORT ?= 4603
 # Curation project the curation make targets act on (every curation route is
@@ -104,7 +118,7 @@ ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invokin
 	done
 
 .PHONY: up
-up: ensure-host-bind-mount-dirs ## Start the core stack (frame engine + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
+up: layout-guard ensure-host-bind-mount-dirs ## Start the core stack (frame engine + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
 	@echo "Starting core services..."
 	$(COMPOSE) up -d --remove-orphans
 	@echo ""
@@ -113,17 +127,17 @@ up: ensure-host-bind-mount-dirs ## Start the core stack (frame engine + API + Po
 	@echo "Monitoring (Prometheus/Grafana/Loki/dcgm) is opt-in: make up-monitoring"
 
 .PHONY: cluster-gpu
-cluster-gpu: ## Recreate the auto-label worker with one GPU (OP_CLUSTER_GPU_DEVICE, default 0) for cuML clustering
+cluster-gpu: layout-guard ## Recreate the auto-label worker with one GPU (OP_CLUSTER_GPU_DEVICE, default 0) for cuML clustering
 	$(COMPOSE) -f docker-compose.gpu-clustering.yml --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
 	@echo "Worker recreated with GPU passthrough. The next recluster probes free VRAM and reports backend gpu or cpu in the auto-label status."
 
 .PHONY: cluster-cpu
-cluster-cpu: ## Recreate the auto-label worker without GPU passthrough (sklearn / umap-learn)
+cluster-cpu: layout-guard ## Recreate the auto-label worker without GPU passthrough (sklearn / umap-learn)
 	$(COMPOSE) --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
 	@echo "Worker recreated without GPU passthrough (clustering runs on CPU)."
 
 .PHONY: up-monitoring
-up-monitoring: ensure-host-bind-mount-dirs ## Start the core stack PLUS monitoring (opt-in on a shared host -- alloy mounts docker.sock and tails every container, dcgm-exporter reserves all GPUs)
+up-monitoring: layout-guard ensure-host-bind-mount-dirs ## Start the core stack PLUS monitoring (opt-in on a shared host -- alloy mounts docker.sock and tails every container, dcgm-exporter reserves all GPUs)
 	@echo "Starting core + monitoring services..."
 	$(COMPOSE) --profile monitoring up -d --remove-orphans
 	@echo ""
@@ -132,11 +146,11 @@ up-monitoring: ensure-host-bind-mount-dirs ## Start the core stack PLUS monitori
 	@echo "Grafana dashboard: http://localhost:$(GRAFANA_PORT) (admin/admin)"
 
 .PHONY: dev-up
-dev-up: ensure-host-bind-mount-dirs ffmpeg-base ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
+dev-up: layout-guard ensure-host-bind-mount-dirs ffmpeg-base ## Single canonical dev deployment: dev overlay + GPU arbiter overlay + curation/segmenter/vlm/training profiles
 	$(DEV_COMPOSE) up -d --build --remove-orphans
 
 .PHONY: dev-monitoring-up
-dev-monitoring-up: ensure-host-bind-mount-dirs ffmpeg-base ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
+dev-monitoring-up: layout-guard ensure-host-bind-mount-dirs ffmpeg-base ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
 	$(DEV_COMPOSE) --profile monitoring up -d --build --remove-orphans
 
 .PHONY: dev-down
@@ -144,8 +158,8 @@ dev-down: ## Stop the dev deployment started by 'make dev-up' (keeps volumes)
 	$(DEV_COMPOSE) down
 
 .PHONY: dev-restart
-dev-restart: ## Restart the code-mounting containers (api + workers) after pulling/merging code; does not recreate or re-read .env
-	$(DEV_COMPOSE) restart api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker
+dev-restart: layout-guard ## Restart the code-mounting containers (api + workers) after pulling/merging code; does not recreate or re-read .env
+	$(DEV_COMPOSE) restart api-py curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker # layout-ok: scale only, layout-guard refuses a home install
 
 .PHONY: dev-ps
 dev-ps: ## Show the dev deployment's containers
@@ -157,7 +171,7 @@ down: ## Stop all services
 	$(COMPOSE) down
 
 .PHONY: restart
-restart: ## Restart all services
+restart: layout-guard ## Restart all services
 	@echo "Restarting all services..."
 	$(COMPOSE) restart
 	@echo "Services restarted. Check status with: make status"
@@ -168,7 +182,7 @@ reload-promoted: ## Re-load promoted models that dropped to UNAVAILABLE after an
 		echo "API not reachable on port $(API_PORT) (it also runs this once at its own startup and every ~15s on its reconcile tick)"
 
 .PHONY: restart-api
-restart-api: ## Restart only API service
+restart-api: layout-guard ## Restart only API service
 	@echo "Restarting API service..."
 	$(COMPOSE) restart $(API_SERVICE)
 
@@ -199,7 +213,7 @@ logs: ## Follow logs from all services
 	$(COMPOSE) logs -f
 
 .PHONY: logs-api
-logs-api: ## Follow the API logs (the Rust front and the Python API)
+logs-api: layout-guard ## Follow the API logs (the Rust front and the Python API)
 	$(COMPOSE) logs -f api $(API_SERVICE)
 
 .PHONY: status
@@ -399,7 +413,7 @@ bench-results: ## Show recent benchmark results
 	@ls -lt $(BENCHMARK_DIR)/results/ 2>/dev/null | head -n 10 || echo "No results yet"
 
 .PHONY: bench-python
-bench-python: ## Run Python benchmark script with httpx
+bench-python: layout-guard ## Run Python benchmark script with httpx
 	@echo "Running Python benchmark..."
 	$(COMPOSE) exec $(API_SERVICE) python /app/benchmarks/scripts/benchmark.py
 
@@ -420,11 +434,11 @@ models-status: ## Check model health
 # ==================================================================================
 
 .PHONY: shell-api
-shell-api: ## Open shell in API container
+shell-api: layout-guard ## Open shell in API container
 	$(COMPOSE) exec $(API_SERVICE) /bin/bash
 
 .PHONY: profile-api
-profile-api: ## Profile API with py-spy (DURATION=30, OUTPUT=profile.svg)
+profile-api: layout-guard ## Profile API with py-spy (DURATION=30, OUTPUT=profile.svg)
 	@echo "======================================"
 	@echo "FastAPI Performance Profiling"
 	@echo "======================================"
@@ -817,7 +831,7 @@ clone-ref: ## Clone a specific reference repo (usage: make clone-ref REPO=ultral
 # never touch them. Use the targets below instead.
 
 .PHONY: curation-up
-curation-up: ## Start the curation workers (all, or SERVICES="curation-vlm-worker ...")
+curation-up: layout-guard ## Start the curation workers (all, or SERVICES="curation-vlm-worker ...")
 	$(if $(filter-out $(CURATION_SERVICES),$(SERVICES)),$(error Not a curation service: $(filter-out $(CURATION_SERVICES),$(SERVICES)). Choose from: $(CURATION_SERVICES)))
 	@echo "Starting curation subsystem (profile: curation)..."
 	$(COMPOSE) --profile curation up -d $(SERVICES)
@@ -825,21 +839,21 @@ curation-up: ## Start the curation workers (all, or SERVICES="curation-vlm-worke
 	@echo "Curation services starting. Check status with: make curation-status"
 
 .PHONY: curation-down
-curation-down: ## Stop the curation worker services
+curation-down: layout-guard ## Stop the curation worker services
 	@echo "Stopping curation subsystem (profile: curation)..."
 	$(COMPOSE) --profile curation down
 
 .PHONY: curation-logs
-curation-logs: ## Follow logs from the curation worker services
+curation-logs: layout-guard ## Follow logs from the curation worker services
 	$(COMPOSE) --profile curation logs -f \
 		curation-detection-worker curation-vlm-worker \
-		curation-auto-label-worker curation-assist-loop-worker
+		curation-auto-label-worker curation-assist-loop-worker # layout-ok: scale only, layout-guard refuses a home install
 
 .PHONY: curation-status
-curation-status: ## Show running curation worker containers
+curation-status: layout-guard ## Show running curation worker containers
 	$(COMPOSE) --profile curation ps \
 		curation-detection-worker curation-vlm-worker \
-		curation-auto-label-worker curation-assist-loop-worker curation-evaluator
+		curation-auto-label-worker curation-assist-loop-worker curation-evaluator # layout-ok: scale only, layout-guard refuses a home install
 
 .PHONY: sample-coco
 sample-coco: ## Fetch the public COCO sample set (800 images, 10 classes + upload/post_promote side sets)

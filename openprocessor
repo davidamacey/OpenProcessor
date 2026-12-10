@@ -243,6 +243,9 @@ cmd_start() {
     if [[ -n "$(_env_value OP_SOURCE_EXTRA_ROOTS)" || -f "$PROJECT_DIR/$SOURCE_ROOTS_OVERLAY" ]]; then
         source_roots_write "$PROJECT_DIR" || exit 1
     fi
+    # Before any compose call under this project name: a live stack of another directory is not touched, not even to list it.
+    assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"
+    compose_stop_inactive "$PROJECT_DIR" || exit 1
     dc up -d --remove-orphans
     log_success "Services started"
     # The containers are up once they answer /live; the engine loads its models after that. Waiting for
@@ -265,6 +268,12 @@ cmd_restart() {
     local service="${1:-}"
 
     if [[ -n "$service" ]]; then
+        local target
+        target="$(compose_service_for "$PROJECT_DIR" "$service")"
+        if [[ "$target" != "$service" ]]; then
+            log_info "${service} is a process of the combined api container on the home layout: recreating api (every member stops in order, up to 260 s, and the UI is down meanwhile; ./openprocessor reload ${service} restarts only that member, code edits only)"
+            service="$target"
+        fi
         log_step "Recreating $service from the current configuration..."
         cd "$PROJECT_DIR"
         # `docker compose restart` keeps the old container, so a changed .env key or mount is not
@@ -286,10 +295,18 @@ cmd_logs() {
     cd "$PROJECT_DIR"
 
     if [[ -n "$service" ]]; then
+        # A member of the combined container has no log of its own: its lines are the api log's lines of that member.
+        local target filter=""
+        target="$(compose_service_for "$PROJECT_DIR" "$service")"
+        if [[ "$target" != "$service" ]]; then
+            filter="$service"
+            service="$target"
+            log_info "showing the api log lines of ${filter}"
+        fi
         if [[ "$follow" == "-f" ]] || [[ "$follow" == "--follow" ]]; then
-            dc logs -f "$service"
+            dc logs -f "$service" | grep --line-buffered -F -- "${filter}" || true
         else
-            dc logs --tail=100 "$service"
+            dc logs --tail=100 "$service" | grep -F -- "${filter}" || true
         fi
     else
         if [[ "$1" == "-f" ]] || [[ "$1" == "--follow" ]]; then
@@ -326,7 +343,7 @@ status_probe() {
 status_internal_services() {
     local active="$1" ps svc line state health code
     ps="$(dc ps --all --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' 2> /dev/null || true)"
-    for svc in api-py frame-engine postgres valkey db-migrate jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower library-render; do
+    for svc in "$(compose_python_service "$PROJECT_DIR")" frame-engine postgres valkey db-migrate jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower library-render; do # layout-ok: names are looked up in the ps output, never passed to compose
         if [[ -n "$active" ]] && ! grep -qx -- "$svc" <<< "$active"; then
             printf '  %-20snot part of this install\n' "${svc}:"
             continue
@@ -345,6 +362,16 @@ status_internal_services() {
             printf '  %-20s%b%s%b\n' "${svc}:" "$RED" "${health:-$state}" "$NC"
         fi
     done
+}
+
+# status_api_members -- the home layout's combined container runs several processes; one line per member
+# (s6 state and uptime, the Celery pool check, the beat schedule's age) from the container's own check
+# (app_healthcheck.py --members, in the image's scripts/healthcheck). Nothing on the scale layout, where each is a container.
+status_api_members() {
+    compose_home_layout "$PROJECT_DIR" || return 0
+    echo -e "${BOLD}Members of api:${NC}"
+    dc exec -T api python /app/scripts/healthcheck/app_healthcheck.py --members 2> /dev/null | sed 's/^/  /' \
+        || echo "  not available: the api container is not running"
 }
 
 cmd_status() {
@@ -376,6 +403,7 @@ cmd_status() {
         "localhost:${FRAME_ENGINE_METRICS_PORT}/metrics" "$RED"
     status_probe "Grafana (${GRAFANA_PORT}):   " "$active" grafana "localhost:${GRAFANA_PORT}/api/health" "$YELLOW"
     status_internal_services "$active"
+    status_api_members || true
 
     echo ""
     storage_check_data_location "$PROJECT_DIR"
@@ -517,6 +545,14 @@ main() {
         footprint)
             load_cli_core_lib
             cmd_footprint "$@"
+            ;;
+        layout)
+            load_cli_core_lib
+            cmd_layout "$@"
+            ;;
+        reload)
+            load_cli_core_lib
+            cmd_reload "$@"
             ;;
         gpu)
             load_cli_gpu_lib

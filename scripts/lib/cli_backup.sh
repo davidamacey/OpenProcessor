@@ -10,12 +10,13 @@
 # Losing a repository password loses the copies: https://restic.readthedocs.io/en/stable/070_encryption.html
 
 # Workers and apps that must be stopped while the database is replaced (backup-worker too: its
-# beat-driven stall tick must not send the restore's executor again while the CLI runs it; `worker` and
-# `worker-fast` are the home layout's merged workers).
+# beat-driven stall tick must not send the restore's executor again while the CLI runs it). The list is filtered by
+# the active services below, so on the home layout the split names are not part of it and `api` is the combined
+# container; tests/installer/test_backup_app_services.py pins every name to a service some layout defines.
 _BACKUP_APP_SERVICES=(
     api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker library-scan-worker media-remux-worker media-transcode-worker media-analyse-worker library-render
     curation-detection-worker curation-vlm-worker curation-auto-label-worker
-    curation-assist-loop-worker backup-worker worker worker-fast
+    curation-assist-loop-worker backup-worker
 )
 
 _BACKUP_USAGE="usage: openprocessor backup init

@@ -70,6 +70,7 @@ start_services_step() {
 
     # Start all services (the engine loads the model weights installed above)
     log_info "Starting all services..."
+    OP_PROJECT="${compose_project:-$(basename "$PROJECT_DIR")}" compose_stop_inactive "$PROJECT_DIR" || return 1
     dc up -d --remove-orphans
 
     # Wait for services to be ready

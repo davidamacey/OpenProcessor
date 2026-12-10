@@ -93,6 +93,7 @@ def test_an_unknown_footprint_does_not_fit_anything() -> None:
 # Table keys that are read by the installer, never written to .env.
 NOT_ENV_KEYS = {
     'API_WORKERS_CAP',
+    'API_WORKERS_CAP_HOME',
     'MIN_RAM_MIB',
     'MIN_FREE_VRAM_MIB',
     'AUTO_MIN_FREE_VRAM_MIB',
@@ -100,8 +101,8 @@ NOT_ENV_KEYS = {
 }
 
 
-def _env_lines(name: str, free_gb: int) -> dict[str, str]:
-    done = _foot(f'footprint_env_lines {name} {free_gb}')
+def _env_lines(name: str, free_gb: int, layout: str = '') -> dict[str, str]:
+    done = _foot(f'footprint_env_lines {name} {free_gb} {layout}')
     assert done.returncode == 0, done.stderr
     return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
 
@@ -128,6 +129,27 @@ def test_standard_writes_only_its_name_because_the_host_sizing_and_compose_defau
     None
 ):
     assert _env_lines('standard', 24) == {'OP_FOOTPRINT': 'standard'}
+    assert _env_lines('standard', 24, 'scale') == {'OP_FOOTPRINT': 'standard'}
+
+
+def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
+    """A home install on a standard host is not sized as tiny (plan 07 section 5)."""
+    lines = _env_lines('standard', 24, 'home')
+    assert lines == {
+        'OP_FOOTPRINT': 'standard',
+        **{
+            key: fp.value('standard', key)
+            for key in fp.TABLE
+            if key.startswith('OP_HOME_') and fp.value('standard', key)
+        },
+    }
+    assert lines['OP_HOME_APP_MEM_LIMIT'] == '12g'
+
+
+@pytest.mark.parametrize('name', ['tiny', 'small'])
+def test_a_scale_layout_writes_no_home_cell_and_is_refused_below_standard(name: str) -> None:
+    assert _foot(f'footprint_env_lines {name} 12 scale').returncode != 0
+    assert not [k for k in _env_lines('standard', 24, 'scale') if k.startswith('OP_HOME_')]
 
 
 def test_every_table_key_is_written_or_listed_as_not_written() -> None:

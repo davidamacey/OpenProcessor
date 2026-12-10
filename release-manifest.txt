@@ -16,6 +16,7 @@ scripts/lib/env_generator.sh
 scripts/lib/config_models.sh
 scripts/lib/cli_core.sh
 scripts/lib/cli_footprint.sh
+scripts/lib/cli_layout.sh
 scripts/lib/cli_backup.sh
 scripts/lib/cli_dev.sh
 scripts/lib/cli_gpu.sh

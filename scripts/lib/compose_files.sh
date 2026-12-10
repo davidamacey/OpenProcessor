@@ -15,6 +15,8 @@ _COMPOSE_FILES_SH_LOADED=1
 
 # shellcheck source=model_groups.sh
 source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
+# shellcheck source=footprint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
 
 # compose_env_value ENV_FILE KEY: the last value of KEY in the file (exact key match), else empty.
 compose_env_value() {
@@ -97,33 +99,172 @@ compose_setting() {
     printf '%s\n' "$value"
 }
 
-# compose_home_footprint DIR: succeeds when the install at DIR runs the home layout (OP_FOOTPRINT tiny or
-# small, docker-compose.home.yml).
-compose_home_footprint() {
-    case "$(compose_setting "$1" OP_FOOTPRINT | tr '[:upper:]' '[:lower:]')" in
-        tiny | small) [[ -f "$1/docker-compose.home.yml" ]] ;;
-        *) return 1 ;;
+# compose_layout DIR: the layout of the install at DIR: OP_LAYOUT (shell, else .env), else the one its OP_FOOTPRINT
+# implies (an install made before layouts existed keeps its shape: tiny and small are home, standard is scale).
+compose_layout() {
+    local layout footprint
+    layout="$(compose_setting "$1" OP_LAYOUT | tr '[:upper:]' '[:lower:]')"
+    if [[ -z "$layout" ]]; then
+        footprint="$(compose_setting "$1" OP_FOOTPRINT | tr '[:upper:]' '[:lower:]')"
+        layout="$(layout_for_footprint "${footprint:-standard}" 2> /dev/null || echo scale)"
+    fi
+    echo "$layout"
+}
+
+# compose_home_layout DIR: succeeds when the install at DIR runs the home layout: one combined `api` container
+# (docker-compose.home.yml), selected by OP_LAYOUT.
+compose_home_layout() {
+    [[ "$(compose_layout "$1")" == home && -f "$1/docker-compose.home.yml" ]]
+}
+
+# compose_python_service DIR: the service that runs the Python API: `api` on home (the combined container), `api-py`
+# on scale. Naming a service on a command line activates its profile (Compose "Using profiles",
+# https://docs.docker.com/compose/how-tos/profiles/), so a literal `api-py` on home would start a second, split
+# copy of the API next to the combined one. Every command that addresses the Python API goes through
+# these helpers; tests/installer/test_no_literal_layout_services.py guards the callers.
+compose_python_service() {
+    if compose_home_layout "$1"; then echo api; else echo api-py; fi
+}
+
+# dc_py_exec DIR ARGS...: `dc exec -T` in the Python API's service. Needs dc() of the caller.
+dc_py_exec() {
+    local dir="$1"
+    shift
+    dc exec -T "$(compose_python_service "$dir")" "$@"
+}
+
+# dc_py_run DIR [RUN OPTIONS...] -- COMMAND...: a one-off `dc run --rm --no-deps -T -w /app` of COMMAND in the Python
+# API's image. On home the service's entrypoint is the supervisor (/init), which would start a second front, workers
+# and beat and run the command as its CMD; `--entrypoint ''` makes the container run the command alone
+# (`docker compose run --entrypoint`, https://docs.docker.com/reference/cli/docker/compose/run/). Needs dc().
+dc_py_run() {
+    local dir="$1"
+    shift
+    local -a opts=()
+    while (($# > 0)) && [[ "$1" != -- ]]; do
+        opts+=("$1")
+        shift
+    done
+    (($# > 0)) || return 2
+    shift
+    if compose_home_layout "$dir"; then
+        opts+=(--entrypoint '')
+    fi
+    dc run --rm --no-deps -T -w /app "${opts[@]}" "$(compose_python_service "$dir")" "$@"
+}
+
+# compose_home_curation DIR: prints 1 when the curation tier is on (COMPOSE_PROFILES holds `curation`), else nothing. The
+# combined container's curation members and the curation queues of its bulk worker follow it
+# (docker-compose.home.yml, OP_HOME_CURATION). Nothing reads OP_TIERS for this: an empty OP_TIERS means every tier.
+compose_home_curation() {
+    case ",$(compose_setting "$1" COMPOSE_PROFILES)," in
+        *,curation,*) echo 1 ;;
     esac
 }
 
-# compose_home_curation_queues DIR: the queues the home `worker` consumes besides the core ones, as a comma
-# list: the curation tier's three when COMPOSE_PROFILES holds `curation` (the tier whose workers it
-# replaces), else nothing. The overlay appends it to -Q (docker-compose.home.yml, OP_HOME_CURATION_QUEUES).
-compose_home_curation_queues() {
-    case ",$(compose_setting "$1" COMPOSE_PROFILES)," in
-        *,curation,*) echo 'cluster,autolabel,assist_loop' ;;
-    esac
+# compose_stop_inactive DIR: stop and remove the containers of the project that run a service the install's file
+# list no longer starts because of its LAYOUT. A start with `up -d --remove-orphans` removes the containers of
+# services no file defines any more (the old home `worker` and `worker-fast`), and does not stop a running service
+# whose profile became inactive: after the home overlay moves `api-py`, `jobs-beat` and the curation workers into
+# the profile `split-app`, they would keep running beside the combined `api` (two containers answering the name
+# `api-py`, the old beat holding the beat lock). So, before every such start: the services the layout profiles
+# add (`--profile split-app --profile split-workers config --services`) minus the active ones
+# (`config --services`), that have a container (`docker ps -a` with the compose service label), are stopped and
+# removed. A service of another profile (flower, segmenter, evaluator, monitoring) is not a layout service and is
+# never touched. Needs dc(), log_info() and OP_PROJECT from the caller; non-zero when compose or docker cannot answer.
+# Docs: https://docs.docker.com/reference/cli/docker/compose/config/ , https://docs.docker.com/compose/how-tos/profiles/
+# (naming a service on the command line enables its profile, which is why stop and rm can address them),
+# https://docs.docker.com/reference/cli/docker/compose/stop/ , https://docs.docker.com/reference/cli/docker/compose/rm/
+compose_stop_inactive() {
+    local layout_only running svc
+    local -a stale=()
+    layout_only="$(compose_layout_only_services)" || return 1
+    running="$(docker ps -a --filter "label=com.docker.compose.project=${OP_PROJECT:?OP_PROJECT not set}" \
+        --format '{{.Label "com.docker.compose.service"}}')" || return 1
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        grep -qxF -- "$svc" <<< "$running" || continue
+        [[ " ${stale[*]:-} " == *" ${svc} "* ]] || stale+=("$svc")
+    done <<< "$layout_only"
+    ((${#stale[@]})) || return 0
+    log_info "the ${OP_PROJECT} project still runs services this layout does not start (${stale[*]}); stopping and removing them first"
+    dc stop "${stale[@]}" || return 1
+    dc rm -f "${stale[@]}"
+}
+
+# compose_layout_only_services: the services only the layout profiles add and the file list does not start:
+# `--profile split-app --profile split-workers config --services` minus `config --services`. Needs dc().
+compose_layout_only_services() {
+    local active with_layout svc
+    active="$(dc config --services)" || return 1
+    with_layout="$(dc --profile split-app --profile split-workers config --services)" || return 1
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        grep -qxF -- "$svc" <<< "$active" || echo "$svc"
+    done <<< "$with_layout"
+}
+
+# The processes of the combined container on home, by their s6 service names (plan 07 section 3.1; the folder names
+# under docker/app/s6-rc.d/). `reload MEMBER` restarts one of them inside the container.
+COMPOSE_HOME_MEMBERS=(front api-py worker worker-fast beat curation-detection curation-vlm)
+
+# compose_service_for DIR NAME: the compose service to act on for NAME. On home a name that is a member of the
+# combined container (a process of COMPOSE_HOME_MEMBERS, or a split service the layout profiles keep out of the file
+# list, e.g. a one-queue worker) is `api`: restarting any of them recreates the container. Otherwise NAME.
+compose_service_for() {
+    local dir="$1" name="$2" svc
+    compose_home_layout "$dir" || {
+        echo "$name"
+        return 0
+    }
+    [[ "$name" != api ]] || {
+        echo api
+        return 0
+    }
+    for svc in "${COMPOSE_HOME_MEMBERS[@]}"; do
+        [[ "$svc" != "$name" ]] || {
+            echo api
+            return 0
+        }
+    done
+    # captured first: under `set -o pipefail` a `grep -q` that stops reading would fail its writer with SIGPIPE
+    local split
+    split="$(compose_layout_only_services)" || return 1
+    if grep -qxF -- "$name" <<< "$split"; then echo api; else echo "$name"; fi
+}
+
+# compose_app_services DIR: the services that run the app image or the front, for a pull or a build: `api` on home (the
+# combined container), `api` and `api-py` on scale (the front image and the Python API image).
+compose_app_services() {
+    if compose_home_layout "$1"; then echo api; else echo "api api-py"; fi
+}
+
+# compose_reload_members DIR MEMBER...: restart the named processes of the combined container with
+# `s6-svc -r` (a restart, not a recreate: it applies code edits, never a changed .env key or mount). The s6 tools live
+# in /command, which is not on the image's PATH. Refuses a name that is not a member. Needs dc().
+compose_reload_members() {
+    local dir="$1" member known svc
+    shift
+    for member in "$@"; do
+        known=0
+        for svc in "${COMPOSE_HOME_MEMBERS[@]}"; do [[ "$svc" == "$member" ]] && known=1; done
+        ((known)) || {
+            log_error "${member} is not a member of the combined api container (${COMPOSE_HOME_MEMBERS[*]})"
+            return 2
+        }
+        dc exec -T "$(compose_python_service "$dir")" /command/s6-svc -r "/run/service/${member}" || return 1
+    done
 }
 
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
 # at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the home
-# layout on a tiny or small footprint, then the overlays that DIR/.env switches on, then the user's own
-# docker-compose.local.yml last so it wins.
+# layout (OP_LAYOUT) and in a checkout its dev twin, then the overlays that DIR/.env switches on, then the
+# user's own docker-compose.local.yml last so it wins.
 # It also exports OP_MODEL_PRELOAD when compose_model_preload has a value (the shell wins over .env
 # in Compose's interpolation, which is why a value no overlay carries can reach the engine), and
-# OP_HOME_CURATION_QUEUES the same way on the home layout.
+# OP_HOME_CURATION the same way on the home layout.
 compose_file_args() {
-    local dir="$1" env_file="$1/.env" preload queues
+    local dir="$1" env_file="$1/.env" preload curation
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.dev.yml")
@@ -137,33 +278,29 @@ compose_file_args() {
         export OP_MODEL_PRELOAD="$preload"
         _COMPOSE_PRELOAD_DERIVED="$preload"
     fi
-    # The home layout: two merged Celery workers instead of one container per queue.
-    if [[ -n "${_COMPOSE_HOME_QUEUES_DERIVED:-}" && "${OP_HOME_CURATION_QUEUES:-}" == "$_COMPOSE_HOME_QUEUES_DERIVED" ]]; then
-        unset OP_HOME_CURATION_QUEUES _COMPOSE_HOME_QUEUES_DERIVED
+    # The home layout: one combined `api` container instead of one container per queue.
+    if [[ -n "${_COMPOSE_HOME_CURATION_DERIVED:-}" && "${OP_HOME_CURATION:-}" == "$_COMPOSE_HOME_CURATION_DERIVED" ]]; then
+        unset OP_HOME_CURATION _COMPOSE_HOME_CURATION_DERIVED
     fi
-    if compose_home_footprint "$dir"; then
+    if compose_home_layout "$dir"; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home.yml")
-        queues="$(compose_home_curation_queues "$dir")"
-        if [[ -n "$queues" && -z "${OP_HOME_CURATION_QUEUES:-}" ]]; then
-            export OP_HOME_CURATION_QUEUES="$queues"
-            _COMPOSE_HOME_QUEUES_DERIVED="$queues"
+        if [[ -f "$dir/src/main.py" && -f "$dir/docker-compose.home-dev.yml" ]]; then
+            COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-dev.yml")
+        fi
+        curation="$(compose_home_curation "$dir")"
+        if [[ -n "$curation" && -z "${OP_HOME_CURATION:-}" ]]; then
+            export OP_HOME_CURATION="$curation"
+            _COMPOSE_HOME_CURATION_DERIVED="$curation"
         fi
     fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
     if [[ -f "$dir/docker-compose.data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.data-dir.yml")
     fi
-    # The home worker's view of the Postgres folder, from the data directory (the base file's named volume stays empty there).
-    if compose_home_footprint "$dir" && [[ -f "$dir/docker-compose.home-data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-data-dir.yml")
-    fi
-    # The NAS backup place: backup-worker (and the home layout's merged `worker`) mount OP_BACKUP_NAS_DIR at
-    # /backup/nas. The start checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
+    # The NAS backup place: backup-worker mounts OP_BACKUP_NAS_DIR at /backup/nas on both layouts. The start
+    # checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
     if [[ -f "$dir/docker-compose.backup-nas.yml" && -n "$(compose_env_value "$env_file" OP_BACKUP_NAS_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.backup-nas.yml")
-        if compose_home_footprint "$dir" && [[ -f "$dir/docker-compose.home-backup-nas.yml" ]]; then
-            COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-backup-nas.yml")
-        fi
     fi
     # The extra source roots of OP_SOURCE_EXTRA_ROOTS, mounted into every service that reads sources
     # (generated by scripts/lib/source_roots.sh).

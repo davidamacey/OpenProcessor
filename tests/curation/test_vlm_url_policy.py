@@ -5,6 +5,7 @@ external-images acknowledgement. Every DNS answer here is pinned through
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -122,6 +123,17 @@ def test_the_denied_service_list_is_every_non_vlm_compose_service() -> None:
     assert 'vlm' in services
     missing = services - {'vlm'} - DENIED_INTERNAL_SERVICES
     assert missing == set(), f'not denied as VLM endpoints: {sorted(missing)}'
+
+
+def test_the_merged_home_workers_are_not_listed_because_no_layout_defines_them() -> None:
+    """The combined `api` container replaced the home layout's `worker` and `worker-fast`; the list keeps real
+    service names (`api` among them), so a name nobody defines does not pile up."""
+    defined = set(yaml.safe_load((REPO / 'docker-compose.yml').read_text())['services'])
+    assert not {'worker', 'worker-fast'} & defined
+    home = (REPO / 'docker-compose.home.yml').read_text()
+    assert not re.search(r'^  (worker|worker-fast):', home, re.M)
+    assert not {'worker', 'worker-fast'} & DENIED_INTERNAL_SERVICES
+    assert 'api' in DENIED_INTERNAL_SERVICES
 
 
 def test_container_names_of_this_stack_are_denied_except_the_vlm(

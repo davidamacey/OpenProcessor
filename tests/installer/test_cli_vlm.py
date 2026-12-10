@@ -255,7 +255,7 @@ def test_an_unreachable_api_container_aborts_before_touching_env(
     before = (stack / '.env').read_text()
     result = use(shimmed, stack)
     assert result.returncode == 1
-    assert 'cannot reach the api-py container' in result.stdout + result.stderr
+    assert 'cannot reach the API container' in result.stdout + result.stderr
     assert (stack / '.env').read_text() == before
 
 

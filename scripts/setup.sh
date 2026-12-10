@@ -217,7 +217,8 @@ build_docker_images() {
     # Fall back to building from Dockerfiles if pull fails (e.g., first release,
     # no internet, or user wants a custom build).
     log_step "Pulling pre-built images from Docker Hub..."
-    if dc pull api api-py frame-engine 2> /dev/null; then
+    # shellcheck disable=SC2046  # the service names are words
+    if dc pull $(compose_app_services "$PROJECT_DIR") frame-engine 2> /dev/null; then
         log_success "Pre-built images pulled from Docker Hub"
         return 0
     else
@@ -228,7 +229,8 @@ build_docker_images() {
 
     # Build from Dockerfiles
     local svc
-    for svc in api-py api frame-engine; do
+    # shellcheck disable=SC2046  # the service names are words
+    for svc in $(compose_app_services "$PROJECT_DIR") frame-engine; do
         log_step "Building ${svc} image..."
         if ! dc build "$svc"; then
             log_error "Failed to build ${svc} image"

@@ -84,8 +84,6 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'db-migrate',
         'volumes-init',
         'jobs-worker',
-        'worker',
-        'worker-fast',
         'jobs-beat',
         'periodic-worker',
         'open-vocab-worker',

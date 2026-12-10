@@ -1,22 +1,27 @@
 #!/bin/bash
 # =============================================================================
-# footprint.sh - the one table of values per footprint (tiny | small | standard)
+# footprint.sh - the one table of values per footprint (tiny | small | standard), and the layouts
 # =============================================================================
 # Sourced by host_sizing.sh (and through it by setup-openprocessor.sh and config.sh), and by
 # `openprocessor`. src/config/footprint.py is the Python twin; tests/test_footprint_tables.py keeps the two
 # equal, the way pe_crop_mib is kept equal across files.
 #
 # EVERY NUMBER HERE IS A PROPOSAL (docs/design/deployment_profiles_plan.md sections 5.3, 5.4, 6.3, 7.1 and
-# 7.2). The measurement wave (lane 10) replaces them, which changes numbers in this table and no code.
+# 7.2, docs/design/v080_rust/07_deployment_layouts_plan.md section 5). The measurement wave replaces them,
+# which changes numbers in this table and no code.
 # An empty cell means the footprint does not set the key (the compose default, or today's behaviour, stays).
 #
 # Keys:
-#   API_WORKERS_CAP                 uvicorn workers are min(nproc, cap)   (the one source of API_WORKERS)
-#   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB, OP_STOP_GRACE_HOME
-#                                   the two merged Celery workers of the home layout
-#   OP_HOME_BULK_MEM_LIMIT, OP_HOME_FAST_MEM_LIMIT, OP_HOME_API_MEM_LIMIT, OP_HOME_ENGINE_MEM_RESERVATION
-#                                   memory limits of the two workers and api-py, the engine's host-memory reservation
-#                                   (docker-compose.home.yml; plan section 5.5)
+#   API_WORKERS_CAP                 uvicorn workers are min(nproc, cap) on the scale layout (the one source of
+#                                   API_WORKERS); API_WORKERS_CAP_HOME is the cap on the home layout
+#   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB
+#                                   the two Celery workers inside the combined `api` container of the home layout
+#   OP_HOME_APP_MEM_LIMIT           the one cgroup limit of that container: the sum of its members
+#   OP_HOME_BACKUP_MEM_LIMIT        the backup runner, its own container on home (tiny 768m: with the 4352m combined
+#                                   container it keeps the 8 GiB worst case under the 7.5 GiB bar)
+#   OP_HOME_ENGINE_MEM_RESERVATION  the engine's host-memory reservation (docker-compose.home.yml)
+#   The OP_HOME_* cells are written only on the home layout; every footprint has one for the keys above except
+#   the engine reservation, which `standard` leaves to the compose default.
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
 #   OP_MODEL_ON_DEMAND, OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
@@ -31,22 +36,31 @@
 
 FOOTPRINTS=(tiny small standard)
 
+# The layout is the packaging, a setting of its own beside the footprint (the sizes): `home` runs the app's
+# processes in one combined container, `scale` runs one container per queue. `home` works with every footprint;
+# `scale` needs `standard`. An install made before layouts existed keeps its shape: tiny and small are home,
+# standard is scale (plan 07 section 5, decision D2).
+LAYOUTS=(home scale)
+
 # _footprint_row KEY -> "tiny|small|standard" cells of KEY; non-zero for an unknown key.
 _footprint_row() {
     case "$1" in
         # standard stays at today's installer value (32) until lane 10's 8-versus-32 UI latency check
         # decides the cap (plan section 5.3); the compose default and env.template still say 8.
         API_WORKERS_CAP) echo '1|2|32' ;;
-        OP_HOME_BULK_CONCURRENCY) echo '1|3|' ;;
-        OP_HOME_FAST_CONCURRENCY) echo '3|3|' ;;
-        OP_HOME_MAX_MEMORY_PER_CHILD_KB) echo '1200000|1000000|' ;;
-        OP_STOP_GRACE_HOME) echo '210|210|' ;;
-        OP_HOME_BULK_MEM_LIMIT) echo '1536m|3g|' ;;
-        OP_HOME_FAST_MEM_LIMIT) echo '1g|1g|' ;;
-        OP_HOME_API_MEM_LIMIT) echo '1g|1536m|' ;;
+        # The compose default is 8; on home the one container holds the workers' memory too.
+        API_WORKERS_CAP_HOME) echo '1|2|8' ;;
+        OP_HOME_BULK_CONCURRENCY) echo '1|3|4' ;;
+        OP_HOME_FAST_CONCURRENCY) echo '3|3|3' ;;
+        OP_HOME_MAX_MEMORY_PER_CHILD_KB) echo '1200000|1000000|1200000' ;;
+        # tiny: front 256, uvicorn 1024, worker 1536, worker-fast 1024, beat 512. small: 256, 1536, 3072, 1024, 512.
+        # standard: front 256, 8 uvicorn processes at about 0.4 GiB, 4 bulk slots at the 1.2 GB child cap, 3 fast slots,
+        # beat. The curation tier's two stream workers add 512m in the overlay.
+        OP_HOME_APP_MEM_LIMIT) echo '4352m|6400m|12g' ;;
+        OP_HOME_BACKUP_MEM_LIMIT) echo '768m|2g|2g' ;;
         OP_HOME_ENGINE_MEM_RESERVATION) echo '1g|1536m|' ;;
         OP_PG_SHARED_BUFFERS) echo '256MB|512MB|1GB' ;;
-        OP_PG_MAX_CONNECTIONS) echo '60|100|400' ;;
+        OP_PG_MAX_CONNECTIONS) echo '64|100|400' ;;
         OP_PG_MEM_LIMIT) echo '1g|2g|4g' ;;
         OP_PG_EFFECTIVE_CACHE_SIZE) echo '2GB|4GB|3GB' ;;
         OP_PG_WORK_MEM) echo '4MB|8MB|16MB' ;;
@@ -85,10 +99,44 @@ footprint_value() {
     printf '%s\n' "${cells[col]:-}"
 }
 
-# footprint_api_workers FOOTPRINT -> API_WORKERS: min(nproc, cap). OP_NPROC overrides nproc (tests).
+# layout_valid NAME -> 0 when NAME is a layout.
+layout_valid() {
+    local l
+    for l in "${LAYOUTS[@]}"; do [[ "$1" == "$l" ]] && return 0; done
+    return 1
+}
+
+# layout_for_footprint FOOTPRINT -> the layout an install of that footprint has when it records none (decision D2).
+layout_for_footprint() {
+    case "$1" in
+        tiny | small) echo home ;;
+        standard) echo scale ;;
+        *) return 1 ;;
+    esac
+}
+
+# layout_pair_valid LAYOUT FOOTPRINT -> 0 when the pair is allowed: `home` with any footprint, `scale` with `standard`.
+layout_pair_valid() {
+    layout_valid "$1" && footprint_valid "$2" || return 1
+    [[ "$1" == home || "$2" == standard ]]
+}
+
+# layout_line LAYOUT -> the one line the installer's plan and `openprocessor layout show` / `config show` print.
+layout_line() {
+    case "$1" in
+        home) echo "LAYOUT home: 8 containers (api runs front, api-py, worker, worker-fast, beat)" ;;
+        scale) echo "LAYOUT scale: one container per queue (19 containers with the default tiers)" ;;
+        *) return 1 ;;
+    esac
+}
+
+# footprint_api_workers FOOTPRINT [LAYOUT] -> API_WORKERS: min(nproc, cap), the home cap on the home layout (the
+# layout of the footprint when none is given). OP_NPROC overrides nproc (tests).
 footprint_api_workers() {
-    local cap n="${OP_NPROC:-}"
-    cap="$(footprint_value "$1" API_WORKERS_CAP)" || return 1
+    local cap n="${OP_NPROC:-}" layout="${2:-}" key=API_WORKERS_CAP
+    [[ -n "$layout" ]] || layout="$(layout_for_footprint "$1")" || return 1
+    [[ "$layout" != home ]] || key=API_WORKERS_CAP_HOME
+    cap="$(footprint_value "$1" "$key")" || return 1
     [[ "$n" =~ ^[0-9]+$ ]] || n="$(nproc 2> /dev/null)"
     [[ "$n" =~ ^[0-9]+$ ]] && ((n >= 1)) || return 1
     ((n > cap)) && n="$cap"
@@ -176,31 +224,36 @@ footprint_fits() {
     fi
 }
 
-# The table keys that are .env settings (the rest, API_WORKERS_CAP, the floors and OP_DEFAULT_TIERS, are read
-# by the installer and written nowhere). tests/installer/test_footprint_choice.py keeps this list and that
-# set equal to the table.
+# The table keys that are .env settings (the rest, API_WORKERS_CAP, API_WORKERS_CAP_HOME, the floors and
+# OP_DEFAULT_TIERS, are read by the installer and written nowhere). The OP_HOME_* keys are written on the home
+# layout only. tests/installer/test_footprint_choice.py keeps this list and that set equal to the table.
 FOOTPRINT_ENV_KEYS=(
-    OP_HOME_BULK_CONCURRENCY OP_HOME_FAST_CONCURRENCY OP_HOME_MAX_MEMORY_PER_CHILD_KB OP_STOP_GRACE_HOME
-    OP_HOME_BULK_MEM_LIMIT OP_HOME_FAST_MEM_LIMIT OP_HOME_API_MEM_LIMIT OP_HOME_ENGINE_MEM_RESERVATION
+    OP_HOME_BULK_CONCURRENCY OP_HOME_FAST_CONCURRENCY OP_HOME_MAX_MEMORY_PER_CHILD_KB
+    OP_HOME_APP_MEM_LIMIT OP_HOME_BACKUP_MEM_LIMIT OP_HOME_ENGINE_MEM_RESERVATION
     OP_PG_SHARED_BUFFERS OP_PG_MAX_CONNECTIONS OP_PG_MEM_LIMIT OP_PG_EFFECTIVE_CACHE_SIZE OP_PG_WORK_MEM
     OP_PG_MAINTENANCE_WORK_MEM OP_VALKEY_MAXMEMORY OP_VALKEY_MEM_LIMIT OP_DB_API_CONNECTIONS_TOTAL
     OP_MODEL_ON_DEMAND OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
 )
 
-# footprint_env_lines FOOTPRINT FREE_GB -> the KEY=VALUE lines the installer and `openprocessor footprint set`
-# write into .env: OP_FOOTPRINT always; for a home footprint (tiny, small) every non-empty cell of the table
-# and OP_MODEL_PRELOAD for the card (footprint_preload). `standard` writes its name only: its values are the
-# compose defaults and the host-sized PostgreSQL and worker values of host_sizing.sh (a test keeps the
-# `standard` cells equal to the compose defaults).
+# footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
+# and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table
+# and OP_MODEL_PRELOAD for the card (footprint_preload); on the home layout the OP_HOME_* cells too, which for
+# `standard` are all it writes (its other values are the compose defaults and the host-sized PostgreSQL and
+# worker values of host_sizing.sh; a test keeps those `standard` cells equal to the compose defaults). LAYOUT
+# defaults to the footprint's own; a pair that is not valid (scale below standard) is refused.
 footprint_env_lines() {
-    local name="$1" key cell preload
+    local name="$1" layout="${3:-}" key cell preload
     footprint_valid "$name" || return 1
+    [[ -n "$layout" ]] || layout="$(layout_for_footprint "$name")" || return 1
+    layout_pair_valid "$layout" "$name" || return 1
     echo "OP_FOOTPRINT=${name}"
-    [[ "$name" != standard ]] || return 0
     for key in "${FOOTPRINT_ENV_KEYS[@]}"; do
+        [[ "$layout" == home || "$key" != OP_HOME_* ]] || continue
+        [[ "$name" != standard || "$key" == OP_HOME_* ]] || continue
         cell="$(footprint_value "$name" "$key")"
         [[ -z "$cell" ]] || echo "${key}=${cell}"
     done
+    [[ "$name" != standard ]] || return 0
     preload="$(footprint_preload "$name" "$2")" || return 1
     [[ -z "$preload" ]] || echo "OP_MODEL_PRELOAD=${preload}"
 }

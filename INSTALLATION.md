@@ -203,6 +203,7 @@ Every flag also has an environment variable (the flag wins).
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card) |
 | `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
+| `--layout auto\|home\|scale` | `OP_LAYOUT` | how the app's processes are packaged: `home` is one combined `api` container (8 containers in all), `scale` one container per queue (needs the `standard` footprint); default `auto`, which is `home` on a fresh install; a re-run keeps the installed one, and a 0.7.0 install keeps its shape; `./openprocessor layout set home\|scale` changes it later |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
 | `--transcribe-url URL` | none | your OpenTranscribe server's own address, no `/api`; written as `OP_TRANSCRIBE_URL`, kept on a re-run |
