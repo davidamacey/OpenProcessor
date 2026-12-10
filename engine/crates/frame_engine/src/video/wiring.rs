@@ -108,11 +108,21 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
 /// `OP_VIDEO_TRACKER=sort` and `OP_VIDEO_TRACKER_FEATURE_LEVEL` over the file's
 /// `featureImgSizeLevel`; with the correlation filter's tables when the visual tracker is on.
 ///
+/// Over the file's keys, the rules the video gate adopted (plan 05 section 3.5, lane
+/// v8-video-interval): a frame the detector skipped counts toward a target's age (FR5), and the
+/// recovery stage runs by overlap and where last seen, within its age bound (`gpu_track::sort`).
+/// On the 91 judged clips they bring coverage, purity and tracks per appearance to at least the
+/// other arm's, at no detector cost.
+///
 /// # Errors
 ///
 /// The tracker file or the tables do not build.
 pub fn tracker_config(s: &VideoSettings) -> Result<(TrackerConfig, Option<DcfParams>), String> {
     let mut tracker = TrackerConfig::parse(TRACKER_CONFIG).map_err(|e| e.to_string())?;
+    let targets = &mut tracker.targets;
+    targets.age_skipped_frames = true;
+    targets.recovery.by_overlap = true;
+    targets.recovery.where_last_seen = true;
     match s.tracker {
         TrackerKind::Sort => tracker.visual.tracker = VisualTrackerType::None,
         TrackerKind::Nvdcf => {
@@ -328,7 +338,7 @@ pub async fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use gpu_track::config::VisualTrackerType;
+    use gpu_track::config::{RECOVERY_MAX_AGE, VisualTrackerType};
 
     use super::{MAX_FACES, tracker_config};
     use crate::video::settings::VideoSettings;
@@ -348,6 +358,19 @@ mod tests {
         assert_eq!(tracker.visual.tracker, VisualTrackerType::Dcf);
         assert_eq!(tracker.visual.feature_img_size_level, 2);
         assert!(dcf.is_some());
+    }
+
+    #[test]
+    fn the_service_adds_the_rules_the_gate_adopted_to_the_files_keys() {
+        // Plan 05 section 3.5: skipped frames count toward the age (FR5) and the recovery stage
+        // runs by overlap and where last seen, within its age bound; both trackers.
+        for vars in [&[][..], &[("OP_VIDEO_TRACKER", "sort")][..]] {
+            let (tracker, _) = tracker_config(&settings(vars)).expect("tracker");
+            let t = &tracker.targets;
+            assert!(t.age_skipped_frames);
+            assert!(t.recovery.by_overlap && t.recovery.where_last_seen);
+            assert_eq!(t.recovery.max_age, RECOVERY_MAX_AGE);
+        }
     }
 
     #[test]
