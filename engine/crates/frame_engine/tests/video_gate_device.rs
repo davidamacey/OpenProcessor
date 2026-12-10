@@ -42,15 +42,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use frame_engine::kernels::WEIGHT_CACHE_BYTES;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::analyser::{AnalyserConfig, FrontCard, TrackCard};
 use frame_engine::video::card::{Card, GpuPixels, GpuTrack};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
+use frame_engine::video::ring::rgb_bytes;
 use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
 use frame_engine::video::service::{Decoders, Sources};
-use frame_engine::video::stage::Halt;
+use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::BBox;
@@ -61,10 +63,11 @@ use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use video_rig::coco::coco_rows;
 use video_rig::detections::{Cuda, native_detections, write_detections};
 use video_rig::drive::{drive, pair};
 use video_rig::shown::Shown;
-use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
+use video_rig::{MIB, apply_arm, clips, load_models, models_dir, rig, settings_with};
 
 /// A request with faces and no still: the gate's runs read the boxes only.
 fn faces_only() -> AnalyseRequest {
@@ -641,7 +644,21 @@ fn vram_per_slot_parts() {
         })
         .collect();
     for (src, dec) in sources.iter_mut().zip(decoders.iter_mut()) {
-        feed(&mut **src, &mut **dec, 30, rotation, &mut |_, _| {});
+        let mut real = 0;
+        feed(&mut **src, &mut **dec, 30, rotation, &mut |f, _| {
+            let surface = surface_bytes(f.format, f.coded_width, f.coded_height);
+            real = usize::max(real, f.decode_surfaces as usize * surface);
+        });
+        let info = src.info();
+        let estimate = decoder_estimate(FrameSize {
+            width: info.width,
+            height: info.height,
+        });
+        println!(
+            "decoder charge: estimate {:.1} MiB, surfaces reported {:.1} MiB",
+            estimate as f64 / MIB as f64,
+            real as f64 / MIB as f64
+        );
     }
     step("decoders, 30 frames each");
     let mut pixels: Vec<_> = (0..slots)
@@ -686,6 +703,57 @@ fn vram_per_slot_parts() {
     step("all dropped");
     analyse_on_every_slot(&s, &factory, &path, rotation, slots);
     step("after full analyses (ended)");
+    drop(s.rt);
+}
+
+/// The parts the videos share and the parts the code charges a video (plan 06b section 3.4) at
+/// 1080p and 4K: ring slots at W 1, 2 and 4, the decoder's estimate, two detector inputs; printed
+/// beside the process's device memory before and after the models.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS and OP_VIDEO_TEST_CLIPS"]
+fn vram_base_parts() {
+    let ctx = gpu_frame::Context::new(0).expect("context");
+    let before = process_mib(&ctx);
+    let s = setup(None);
+    let after = process_mib(&ctx);
+    println!(
+        "VRAM {before} MiB before the models, {after} MiB after; weight cache {WEIGHT_CACHE_BYTES} B"
+    );
+    let mib = |b: usize| b as f64 / MIB as f64;
+    for (name, width, height) in [("1080p", 1920, 1080), ("4K", 3840, 2160)] {
+        let size = FrameSize { width, height };
+        for w in [1, 2, 4] {
+            let slots = ring_target(w, s.config.interval, s.config.dcf.is_some());
+            println!(
+                "{name} W {w}: {slots} ring slots, {:.1} MiB",
+                mib(slots * rgb_bytes(size))
+            );
+        }
+        println!(
+            "{name}: decoder estimate {:.1} MiB, two detector inputs {:.1} MiB",
+            mib(decoder_estimate(size)),
+            mib(2 * 640 * 640 * 3)
+        );
+    }
+    drop(s.rt);
+}
+
+/// COCO val2017 through the video prep path (`video_rig::coco`): the images of
+/// `OP_VIDEO_TEST_COCO_LIST` (`video_prep_coco.py list`), one row each to `OP_GATE_COCO_OUT` for
+/// `video_prep_coco.py score`.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_VIDEO_TEST_COCO_LIST and OP_GATE_COCO_OUT"]
+fn coco_through_the_video_prep() {
+    let s = setup(None);
+    let list =
+        PathBuf::from(std::env::var("OP_VIDEO_TEST_COCO_LIST").expect("OP_VIDEO_TEST_COCO_LIST"));
+    let out = std::env::var("OP_GATE_COCO_OUT").expect("OP_GATE_COCO_OUT");
+    let mut out = BufWriter::new(File::create(out).expect("the rows file"));
+    let mut pixels = GpuPixels::open(&s.card, 0).expect("card side");
+    let images = coco_rows(&mut pixels, &s.config, &list, &mut out);
+    out.flush().expect("flush");
+    println!("{images} COCO images through the video prep path");
+    drop(pixels);
     drop(s.rt);
 }
 
@@ -829,6 +897,7 @@ async fn serve_clips_through_the_service() {
             } else {
                 "fp32"
             },
+            on_run_end: video_rig::metrics_sink(),
         },
     )
     .expect("start");

@@ -12,6 +12,7 @@ use super::*;
 use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
+use crate::video::metrics::{DecodeTotals, StageClock};
 use crate::video::ring::{Lease, SlotMemory};
 use crate::video::settings::VideoSettings;
 use crate::video::stage::{Answer, Bounds, POLL, Responder, StagePair};
@@ -202,6 +203,14 @@ impl DecodeStage for TimedDecode {
     fn closer(&self) -> RingCloser {
         self.inner.closer()
     }
+
+    fn clock(&mut self) -> &mut StageClock {
+        self.inner.clock()
+    }
+
+    fn totals(&self) -> DecodeTotals {
+        self.inner.totals()
+    }
 }
 
 struct TimedTrack {
@@ -233,6 +242,10 @@ impl TrackStage for TimedTrack {
 
     fn closer(&self) -> RingCloser {
         self.inner.closer()
+    }
+
+    fn clock(&mut self) -> &mut StageClock {
+        self.inner.clock()
     }
 }
 
@@ -355,6 +368,7 @@ fn run_with(
             media_roots: vec![ROOT.into()],
             idle,
             queue,
+            on_run_end: crate::video::metrics::log_sink(),
         },
         deps,
         Arc::new(|| Facts {

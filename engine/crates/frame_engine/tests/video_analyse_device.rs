@@ -217,6 +217,7 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
             precision: "fp32",
+            on_run_end: video_rig::metrics_sink(),
         },
     )
     .expect("start");

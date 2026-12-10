@@ -10,6 +10,7 @@ use tokio_stream::StreamExt;
 use tonic::Code;
 
 use super::*;
+use crate::video::metrics::{DecodeTotals, StageClock};
 use crate::video::proto::{StatusRequest, Still, WindowEnd};
 use crate::video::ring::RingCloser;
 use crate::video::sampling::{
@@ -221,6 +222,7 @@ struct StubDecode {
     shown: u64,
     pending: u32,
     last_error: Option<VideoError>,
+    clock: StageClock,
 }
 
 impl FrameSink for StubDecode {
@@ -294,9 +296,22 @@ impl DecodeStage for StubDecode {
     fn closer(&self) -> RingCloser {
         RingCloser::new(|| {})
     }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
+    }
+
+    fn totals(&self) -> DecodeTotals {
+        DecodeTotals {
+            clock: self.clock.clone(),
+            frames: self.shown,
+            ..DecodeTotals::default()
+        }
+    }
 }
 
 struct StubTrack {
+    clock: StageClock,
     rx: crossbeam_channel::Receiver<Next>,
     halt: Halt,
 }
@@ -316,6 +331,10 @@ impl TrackStage for StubTrack {
 
     fn closer(&self) -> RingCloser {
         RingCloser::new(|| {})
+    }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
     }
 }
 
@@ -338,8 +357,13 @@ impl Analysers for StubAnalysers {
                 shown: 0,
                 pending: 0,
                 last_error: None,
+                clock: StageClock::default(),
             }),
-            track: Box::new(StubTrack { rx, halt: run.halt }),
+            track: Box::new(StubTrack {
+                clock: StageClock::default(),
+                rx,
+                halt: run.halt,
+            }),
         })
     }
 
@@ -382,6 +406,7 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(5),
             queue,
+            on_run_end: crate::video::metrics::log_sink(),
         },
         deps,
         Arc::new(|| Facts {

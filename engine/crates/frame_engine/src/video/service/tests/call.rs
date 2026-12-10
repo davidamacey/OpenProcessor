@@ -51,6 +51,7 @@ async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavai
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(1),
             queue: 4,
+            on_run_end: crate::video::metrics::log_sink(),
         },
         rig.service.shared.deps.clone(),
         Arc::new(|| Facts {

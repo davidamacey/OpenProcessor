@@ -745,6 +745,11 @@ pub fn request(clip: &Clip) -> AnalyseRequest {
 
 /// The service over the golden's stub card for `clip`.
 pub fn service(clip: &Clip) -> VideoService {
+    service_with(clip, crate::video::metrics::log_sink())
+}
+
+/// [`service`], each run's totals handed to `on_run_end`.
+pub fn service_with(clip: &Clip, on_run_end: crate::video::metrics::RunSink) -> VideoService {
     let deps = Deps {
         sources: Arc::new(ClipSources(
             [(format!("{ROOT}/{}.mp4", clip.name), clip.clone())].into(),
@@ -759,6 +764,7 @@ pub fn service(clip: &Clip) -> VideoService {
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(5),
             queue: 4,
+            on_run_end,
         },
         deps,
         Arc::new(|| Facts {
@@ -870,4 +876,60 @@ fn the_fixture_covers_tracks_stills_skips_errors_and_windows() {
     );
     assert!(FIXTURE.contains("Faces"), "faces are observed");
     assert!(FIXTURE.contains("terminated: [") && !FIXTURE.contains("Err("));
+}
+
+/// A run's totals reach the service's sink: the frames and detector frames the golden shows,
+/// every stage of both threads, and one host wait per convert, still, answer and visual step.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_hands_its_stage_totals_to_the_sink() {
+    let clip = clips()
+        .into_iter()
+        .find(|c| c.name == "marks")
+        .expect("marks");
+    assert!(clip.visual);
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let got = Arc::clone(&got);
+        Arc::new(move |t: &crate::video::metrics::RunTotals| {
+            got.lock().expect("totals").push(t.clone());
+        })
+    };
+    events(&service_with(&clip, sink), &clip).await;
+    let totals = got.lock().expect("totals").clone();
+    let [t] = totals.as_slice() else {
+        panic!("one run, one total: {totals:?}");
+    };
+    let shown = fixture_observations(clip.name);
+    let detector = shown
+        .iter()
+        .filter(|l| l.contains("inferred: true"))
+        .count() as u64;
+    assert_eq!(
+        (t.video_ref.as_str(), t.frames),
+        (clip.name, shown.len() as u64)
+    );
+    assert_eq!(t.detector_frames, detector);
+    let stages: Vec<&str> = t.stages.iter().map(|s| s.stage).collect();
+    for stage in [
+        "vdec.demux",
+        "vdec.decode",
+        "vdec.convert",
+        "vdec.inputs",
+        "vdec.submit",
+        "vdec.still",
+        "vtrk.wait",
+        "vtrk.answers",
+        "vtrk.track",
+        "vtrk.windows",
+        "vtrk.send",
+    ] {
+        assert!(stages.contains(&stage), "{stage} in {stages:?}");
+    }
+    // the visual tracker: every frame is converted and stepped; the stills come on top
+    assert!(
+        (t.frames..=t.frames + detector).contains(&t.blocking_dec),
+        "{t:?}"
+    );
+    assert_eq!(t.blocking_trk, detector + t.frames, "{t:?}");
+    assert!(t.ring.bytes_peak > 0, "{t:?}");
 }

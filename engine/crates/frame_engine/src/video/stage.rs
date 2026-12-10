@@ -29,6 +29,7 @@ use tokio::sync::oneshot;
 use gpu_video::VideoError;
 use gpu_video::session::{FrameSink, PixelFormat};
 
+use super::metrics::{DecodeTotals, StageClock};
 use super::proto::Refusal;
 use super::ring::{Lease, RingCloser, RingError, SlotMemory};
 use super::sampling::{FrameObs, FrameSize, Geometry, StillOutcome};
@@ -318,6 +319,10 @@ pub trait DecodeStage: FrameSink + Send {
     fn end(&mut self) -> Result<(), StageError>;
     /// Closes the video's ring (the stage guards).
     fn closer(&self) -> RingCloser;
+    /// The stage's clock, for the steps the run times around it (demux, decode).
+    fn clock(&mut self) -> &mut StageClock;
+    /// What the stage counted so far.
+    fn totals(&self) -> DecodeTotals;
 }
 
 /// The track side of one video.
@@ -330,6 +335,8 @@ pub trait TrackStage: Send {
     fn next(&mut self) -> Result<Next, StageError>;
     /// Closes the video's ring (the stage guards).
     fn closer(&self) -> RingCloser;
+    /// The stage's clock, for the steps the run times around it (windows, send).
+    fn clock(&mut self) -> &mut StageClock;
 }
 
 /// Both sides of a video, joined by a bounded channel private to them.

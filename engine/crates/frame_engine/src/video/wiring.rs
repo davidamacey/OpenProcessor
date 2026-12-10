@@ -209,6 +209,8 @@ pub struct Resources<C: VideoCalls> {
     pub model_dir: PathBuf,
     /// The detectors' precision as `Status` names it.
     pub precision: &'static str,
+    /// Where each run's stage totals go ([`crate::video::metrics::log_sink`] in the engine).
+    pub on_run_end: crate::video::metrics::RunSink,
 }
 
 /// Starts the service on `listener` with `video`'s settings: it serves until the engine stops it
@@ -254,6 +256,7 @@ pub fn start<C: VideoCalls>(
             media_roots: video.media_roots.clone(),
             idle: IDLE,
             queue: EVENT_QUEUE,
+            on_run_end: res.on_run_end,
         },
         deps,
         facts,
@@ -320,6 +323,7 @@ pub async fn spawn(
         } else {
             "fp32"
         },
+        on_run_end: crate::video::metrics::log_sink(),
     };
     let slots = video.slots;
     let task = start(video, listener, res)?;

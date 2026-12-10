@@ -16,6 +16,7 @@
 //! - [`analyser`] and [`analysers`]: the analysis of one video as two stages, the decode side (shown
 //!   frame, detector calls, still) over [`analyser::FrontCard`] and the track side (answers,
 //!   tracker, observations) over [`analyser::TrackCard`], and the factory the service takes;
+//! - [`metrics`]: the stage timers of a run's two threads and the run's totals;
 //! - [`ring`]: the ring of a video's shown frames, each slot reused only after its readers' fences;
 //! - [`stage`]: the model calls of a frame as the video submits them, together, each owning its
 //!   input slot;
@@ -37,6 +38,7 @@ pub mod card;
 pub mod convert;
 pub mod device;
 pub mod kernel;
+pub mod metrics;
 pub mod models;
 pub mod proto;
 pub mod ring;

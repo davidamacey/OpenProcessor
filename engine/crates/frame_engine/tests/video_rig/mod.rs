@@ -6,17 +6,20 @@
 //! `OP_VIDEO_TEST_CLIPS` (a TSV of path and rotation), `OP_VIDEO_TEST_FP16` (FP16 sessions),
 //! `OP_GATE_SLOTS` (the videos at once the frame pool and the input arena are sized for),
 //! `OP_VIDEO_TEST_ACTIVE` (the videos the look-ahead counts as running, default 1: W 4; 2 gives
-//! W 2, 4 gives W 1).
+//! W 2, 4 gives W 1), `OP_GATE_METRICS_OUT` (a file each service run's stage totals are appended
+//! to, one JSON line per run).
 #![cfg(feature = "gpu-tests")]
 #![allow(
     dead_code,
     reason = "each test binary uses its own part of this module"
 )]
 
+pub mod coco;
 pub mod detections;
 pub mod drive;
 pub mod shown;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +30,7 @@ use frame_engine::models::device::CudaSessions;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::analyser::AnalyserConfig;
 use frame_engine::video::card::CardParts;
+use frame_engine::video::metrics::{RunSink, RunTotals, log_sink};
 use frame_engine::video::settings::VideoSettings;
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{NnRuntime, Options};
@@ -43,6 +47,26 @@ impl MemoryProbe for Declared {
     fn bytes(&self) -> Result<u64, GpuError> {
         Ok(0)
     }
+}
+
+/// Where the service's runs hand their stage totals: appended as JSON lines to
+/// `OP_GATE_METRICS_OUT` when it is set, else the engine's debug log.
+pub fn metrics_sink() -> RunSink {
+    let Ok(path) = std::env::var("OP_GATE_METRICS_OUT") else {
+        return log_sink();
+    };
+    let file = std::sync::Mutex::new(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .expect("OP_GATE_METRICS_OUT"),
+    );
+    Arc::new(move |totals: &RunTotals| {
+        let line = serde_json::to_string(totals).expect("totals as JSON");
+        let mut file = file.lock().expect("the metrics file");
+        writeln!(file, "{line}").expect("write the totals");
+    })
 }
 
 /// The videos the look-ahead counts as running (`OP_VIDEO_TEST_ACTIVE`, default 1).

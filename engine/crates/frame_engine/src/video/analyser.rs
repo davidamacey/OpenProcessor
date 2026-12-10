@@ -37,6 +37,7 @@ use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink};
 
+use super::metrics::{DecodeTotals, StageClock, StageName};
 use super::proto::AnalyseRequest;
 use super::ring::{
     HostContract, Lease, Progress, Release, Releaser, Ring, RingCloser, RingError, SlotMemory,
@@ -256,6 +257,8 @@ struct DecodeHalf<F: FrontCard> {
     last_error: Option<VideoError>,
     /// The first error of the sink, answered by every later callback of the call.
     latched: Option<String>,
+    clock: StageClock,
+    detector_frames: u64,
 }
 
 /// The track side over a card.
@@ -270,6 +273,7 @@ struct TrackHalf<T: TrackCard> {
     halt: Halt,
     answer_bound: Duration,
     next_seq: u64,
+    clock: StageClock,
 }
 
 /// Charges and the bytes they hold together.
@@ -362,6 +366,8 @@ where
         pending_errors: 0,
         last_error: None,
         latched: None,
+        clock: StageClock::default(),
+        detector_frames: 0,
     };
     let track = TrackHalf {
         card: track,
@@ -374,6 +380,7 @@ where
         halt,
         answer_bound: bounds.answers,
         next_seq: 0,
+        clock: StageClock::default(),
     };
     Ok(StagePair {
         decode: Box::new(decode),
@@ -406,6 +413,7 @@ impl<F: FrontCard> DecodeHalf<F> {
                     .is_multiple_of(u64::from(self.config.faces_interval) + 1),
         };
         if ran.any() {
+            self.detector_frames += 1;
             let w = lookahead((self.active_videos)());
             self.ring
                 .set_target(ring_target(w, self.config.interval, self.visual));
@@ -420,12 +428,21 @@ impl<F: FrontCard> DecodeHalf<F> {
             decode_errors: std::mem::take(&mut self.pending_errors),
         };
         let mut slot = if ran.any() || self.visual {
-            Some(self.slot(frame, &geometry)?)
+            let started = Instant::now();
+            let slot = self.slot(frame, &geometry)?;
+            self.clock.add(StageName::Convert, started.elapsed());
+            self.clock.blocking();
+            Some(slot)
         } else {
             None
         };
         let answers = match (&slot, ran.any()) {
-            (Some(from), true) => Some(self.submit(from, geometry.shown, ran)?),
+            (Some(from), true) => {
+                let started = Instant::now();
+                let answers = self.submit(from, geometry.shown, ran)?;
+                self.clock.add(StageName::Inputs, started.elapsed());
+                Some(answers)
+            }
             _ => None,
         };
         let (still, jpeg) = match slot.as_mut() {
@@ -557,7 +574,10 @@ impl<F: FrontCard> DecodeHalf<F> {
         if !self.schedule.due(t_s, run) {
             return (StillOutcome::None, Vec::new());
         }
+        let started = Instant::now();
         let encoded = self.front.encode_still(slot, &self.halt);
+        self.clock.add(StageName::Still, started.elapsed());
+        self.clock.blocking();
         if let Err(e) = &encoded {
             tracing::warn!(t_s, error = %e, "the still of a due frame was skipped");
         }
@@ -572,7 +592,14 @@ impl<F: FrontCard> DecodeHalf<F> {
 
     /// Hands `flow` to the track side: waits while the channel is full, polling the halt, until
     /// the track side has not finished a ticket for the stall bound.
-    fn send(&self, flow: Flow<F::Memory>) -> Result<(), StageError> {
+    fn send(&mut self, flow: Flow<F::Memory>) -> Result<(), StageError> {
+        let started = Instant::now();
+        let sent = self.send_polled(flow);
+        self.clock.add(StageName::Submit, started.elapsed());
+        sent
+    }
+
+    fn send_polled(&self, flow: Flow<F::Memory>) -> Result<(), StageError> {
         let mut flow = flow;
         let mut watched = (self.progress.get(), Instant::now());
         loop {
@@ -633,6 +660,19 @@ impl<F: FrontCard> DecodeStage for DecodeHalf<F> {
     fn closer(&self) -> RingCloser {
         self.ring.closer()
     }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
+    }
+
+    fn totals(&self) -> DecodeTotals {
+        DecodeTotals {
+            clock: self.clock.clone(),
+            frames: self.frame_no,
+            detector_frames: self.detector_frames,
+            ring: self.ring.stats(),
+        }
+    }
 }
 
 impl<T: TrackCard> TrackHalf<T> {
@@ -671,15 +711,25 @@ impl<T: TrackCard> TrackHalf<T> {
         let size = shown.geometry.shown;
         let found = match answers {
             Some(answers) => {
+                let started = Instant::now();
                 let answered = answers.wait_all(self.answer_bound, &self.halt)?;
-                self.settle(&answered, size)
-                    .map_err(|e| StageError::Fault(e.0))?
+                let found = self
+                    .settle(&answered, size)
+                    .map_err(|e| StageError::Fault(e.0))?;
+                self.clock.add(StageName::Answers, started.elapsed());
+                self.clock.blocking();
+                found
             }
             None => Vec::new(),
         };
+        let started = Instant::now();
         let result = self
             .step(slot.as_mut(), &found, shown.ran)
             .map_err(|e| StageError::Fault(e.0))?;
+        self.clock.add(StageName::Track, started.elapsed());
+        if self.visual.is_some() {
+            self.clock.blocking();
+        }
         if let Some(slot) = slot {
             slot.release();
         }
@@ -702,7 +752,10 @@ impl<T: TrackCard> TrackHalf<T> {
 
 impl<T: TrackCard> TrackStage for TrackHalf<T> {
     fn next(&mut self) -> Result<Next, StageError> {
-        match self.receive()? {
+        let started = Instant::now();
+        let flow = self.receive();
+        self.clock.add(StageName::Wait, started.elapsed());
+        match flow? {
             Flow::Frame(ticket) => self.track(ticket),
             Flow::End(end) => Ok(Next::End(end)),
         }
@@ -710,6 +763,10 @@ impl<T: TrackCard> TrackStage for TrackHalf<T> {
 
     fn closer(&self) -> RingCloser {
         self.releaser.closer()
+    }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
     }
 }
 

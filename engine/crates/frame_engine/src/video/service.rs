@@ -13,7 +13,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpu_video::demux::{PacketSource, StreamInfo};
 use gpu_video::session::Decoder;
@@ -25,6 +25,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::analyser::ActiveVideos;
+use super::metrics::{RunSink, RunTotals, StageClock, StageName};
 use super::proto::video_engine_server::{VideoEngine, VideoEngineServer};
 use super::proto::{
     AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, ModelStatus, Priority,
@@ -123,7 +124,7 @@ pub struct Facts {
 }
 
 /// Settings of a service.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ServiceConfig {
     /// K.
     pub slots: u32,
@@ -135,6 +136,8 @@ pub struct ServiceConfig {
     pub idle: Duration,
     /// Events a run may have in flight to its client: the backpressure bound.
     pub queue: usize,
+    /// Where each run's stage totals go when it ends ([`super::metrics::log_sink`] in the engine).
+    pub on_run_end: RunSink,
 }
 
 /// The service.
@@ -325,8 +328,14 @@ fn track_loop(
     loop {
         match track.next().map_err(stage)? {
             Next::Frame { obs, still, jpeg } => {
-                for event in builder.add_frame(&obs, still, jpeg) {
-                    send(event, outbox, shared, halt)?;
+                let started = Instant::now();
+                let events = builder.add_frame(&obs, still, jpeg);
+                track.clock().add(StageName::Windows, started.elapsed());
+                for event in events {
+                    let started = Instant::now();
+                    let sent = send(event, outbox, shared, halt);
+                    track.clock().add(StageName::Send, started.elapsed());
+                    sent?;
                 }
             }
             Next::End(end) => return finish(&mut builder, end, outbox, shared, has_video, halt),
@@ -403,7 +412,10 @@ fn decode_loop(
         if let Some(cause) = halt.cause() {
             return Err(cause);
         }
-        let packet = match source.next_packet() {
+        let started = Instant::now();
+        let next = source.next_packet();
+        decode.clock().add(StageName::Demux, started.elapsed());
+        let packet = match next {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
             // a malformed sample (the demuxer has moved past it): lost, and the next one is read
@@ -419,7 +431,10 @@ fn decode_loop(
             }
             Err(e) => return Err(from_video(&e, has_video)),
         };
-        match decoder.decode(&packet, decode) {
+        let started = Instant::now();
+        let decoded = decoder.decode(&packet, decode);
+        decode.clock().add(StageName::Decode, started.elapsed());
+        match decoded {
             Ok(()) => {}
             Err(e @ VideoError::Bitstream(_)) if halt.cause().is_none() => decode.lose(e),
             Err(e) => return Err(ended(&e)),
@@ -505,6 +520,7 @@ fn analyse(
                 {
                     halt.stop(cause);
                 }
+                track.clock().clone()
             });
         let tracking = match tracking {
             Ok(t) => t,
@@ -513,7 +529,7 @@ fn analyse(
                 return;
             }
         };
-        {
+        let decoded = {
             let mut decode = decode;
             let _guard = StageGuard::new("decode", &halt, decode.closer());
             if let Err(cause) = decode_loop(
@@ -525,15 +541,18 @@ fn analyse(
             ) {
                 halt.stop(cause);
             }
-        }
-        if let Err(payload) = tracking.join() {
+            decode.totals()
+        };
+        let tracked = tracking.join().unwrap_or_else(|payload| {
             // the track guard recorded the fault; the payload goes to the log
             tracing::error!(
                 video = %request.video_ref,
                 "the track stage panicked: {}",
                 gpu_video::panic_message(&*payload)
             );
-        }
+            StageClock::default()
+        });
+        (shared.config.on_run_end)(&RunTotals::of(&request.video_ref, &decoded, &tracked));
     });
     halt.cause().map_or(Ok(()), Err)
 }
