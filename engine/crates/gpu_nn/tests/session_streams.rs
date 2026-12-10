@@ -88,7 +88,7 @@ fn view(buf: u32, c: usize) -> View {
     }
 }
 
-fn conv(src: View, dst: View, w: u32) -> Step {
+fn conv(src: View, dst: View, w: u32, hw: (usize, usize)) -> Step {
     Step::Conv(Conv {
         kind: ConvKind::Dense,
         src,
@@ -101,14 +101,21 @@ fn conv(src: View, dst: View, w: u32) -> Step {
         stride: 1,
         pad: 0,
         act: Activation::Silu,
-        in_hw: (8, 8),
+        in_hw: hw,
     })
 }
 
 /// First layer 3 -> 8, dense 8 -> 16, 5x5 pool, dense 16 -> 8, then an FP32 island: a softmax. Every
 /// image is 8 x 8 pixels; the answer is 64 rows of 8 values.
 fn chain() -> Program {
-    let buf = |c| BufferDesc { rows: 64, c };
+    chain_at((8, 8))
+}
+
+/// [`chain`] for images of `hw` pixels: the same weights at any shape, the rows of one image
+/// `h * w`.
+fn chain_at(hw: (usize, usize)) -> Program {
+    let rows = hw.0 * hw.1;
+    let buf = |c| BufferDesc { rows, c };
     Program {
         buffers: vec![buf(8), buf(16), buf(16), buf(8), buf(8)],
         weights: [64, 8, 128, 16, 128, 8]
@@ -125,22 +132,22 @@ fn chain() -> Program {
                 pad: 0,
                 act: Activation::Silu,
                 centred: false,
-                in_hw: (8, 8),
+                in_hw: hw,
             }),
-            conv(view(0, 8), view(1, 16), 2),
+            conv(view(0, 8), view(1, 16), 2, hw),
             Step::MaxPool5(Pool {
                 src: view(1, 16),
                 dst: view(2, 16),
-                in_hw: (8, 8),
+                in_hw: hw,
             }),
-            conv(view(2, 16), view(3, 8), 4),
+            conv(view(2, 16), view(3, 8), 4, hw),
             Step::Softmax(Softmax {
                 src: view(3, 8),
                 dst: view(4, 8),
-                rows: 64,
+                rows,
             }),
         ],
-        input: ProgramInput::Planes { hw: (8, 8) },
+        input: ProgramInput::Planes { hw },
         output: BufferId(4),
     }
 }
@@ -566,4 +573,214 @@ fn a_failed_call_waits_for_the_read_it_queued_before_it_returns() {
         "the read is complete when the error returns"
     );
     drop(session);
+}
+
+/// The shapes of a model served at fixed rectangles: square, wide and tall (height, width).
+const SHAPES: [(usize, usize); 3] = [(8, 8), (8, 16), (16, 8)];
+
+/// Opens the session of `chain_at(hw)` on `runtime`, in `arena` when given. The weights are the
+/// same at every shape, under the same labels and owner.
+fn open_shape(
+    card: &Card,
+    runtime: &Arc<NnRuntime>,
+    (name, hw, fp16): (&str, (usize, usize), bool),
+    arena: Option<&gpu_nn::net::cuda::DeviceArena>,
+) -> PrecisionSessions {
+    let program = chain_at(hw);
+    let labels: Vec<String> = (0..program.weights.len())
+        .map(|i| format!("{name}_{i}"))
+        .collect();
+    PrecisionSessions::load_in(
+        runtime,
+        (&card.store, &ModelId::new(name)),
+        Model {
+            program: &program,
+            labels: labels.iter().map(String::as_str).collect(),
+            weights: weights(&program, SCALE),
+        },
+        (MAX_BATCH, fp16, &Tiles(&TuneTable::new())),
+        arena,
+    )
+    .expect("a shape's session")
+}
+
+/// An image of `hw` whose bytes differ by `seed` and stay far from FP16 overflow.
+fn picture(hw: (usize, usize), seed: usize) -> Vec<u8> {
+    (0..3 * hw.0 * hw.1)
+        .map(|i| u8::try_from((i * 7 + seed * 13) % 40).expect("a byte"))
+        .collect()
+}
+
+#[test]
+fn a_shape_set_shares_one_arena_captures_only_at_load_and_holds_its_weights_once() {
+    let Some(card) = card() else { return };
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let programs: Vec<Program> = SHAPES.iter().map(|&hw| chain_at(hw)).collect();
+    let refs: Vec<&Program> = programs.iter().collect();
+    let own: Vec<u64> = refs
+        .iter()
+        .map(|p| session_arena_bytes(p, true, MAX_BATCH).expect("a plan"))
+        .collect();
+    let largest = *own.iter().max().expect("a shape");
+    assert!(
+        own.iter().any(|b| *b < largest),
+        "the shapes need different arenas: {own:?}"
+    );
+
+    let resident_before = card.store.resident_bytes();
+    let captured_before = gpu_nn::net::cuda::graphs_captured();
+    let arena = PrecisionSessions::shared_arena(&runtime, &refs, (MAX_BATCH, true)).expect("arena");
+    assert_eq!(
+        arena.bytes() as u64,
+        largest,
+        "one arena for the largest plan"
+    );
+    assert_eq!(
+        gpu_nn::net::cuda::shared_arena_bytes(&refs, true, MAX_BATCH).expect("bytes"),
+        largest
+    );
+    let mut sessions: Vec<PrecisionSessions> = Vec::new();
+    let mut resident_after_first = 0;
+    for &hw in &SHAPES {
+        sessions.push(open_shape(&card, &runtime, ("set", hw, true), Some(&arena)));
+        if sessions.len() == 1 {
+            resident_after_first = card.store.resident_bytes();
+        }
+    }
+    assert!(
+        resident_after_first > resident_before,
+        "the weights were uploaded"
+    );
+    assert_eq!(
+        card.store.resident_bytes(),
+        resident_after_first,
+        "the second and third shape added no weight bytes"
+    );
+    for s in &sessions {
+        assert_eq!(
+            s.arena_bytes() as u64,
+            largest,
+            "every shape lives in the one arena"
+        );
+        assert_eq!(s.load_report().shape.arena_bytes, largest);
+    }
+    let captured_at_load = gpu_nn::net::cuda::graphs_captured();
+    assert_eq!(
+        captured_at_load - captured_before,
+        (SHAPES.len() * MAX_BATCH) as u64,
+        "one graph per shape and batch size, captured at load"
+    );
+    let reports: Vec<_> = sessions
+        .iter()
+        .map(PrecisionSessions::load_report)
+        .collect();
+
+    serve_every_shape_twice(&mut sessions);
+    assert_eq!(gpu_nn::net::cuda::graphs_captured(), captured_at_load);
+    let after: Vec<_> = sessions
+        .iter()
+        .map(PrecisionSessions::load_report)
+        .collect();
+    assert_eq!(after, reports);
+}
+
+/// Traffic at every shape and size, interleaved, with an overflowing image and an FP32 request:
+/// nothing is captured and nothing about a session's load changes.
+fn serve_every_shape_twice(sessions: &mut [PrecisionSessions]) {
+    for round in 0..2 {
+        for (hw, s) in SHAPES.iter().zip(sessions.iter_mut()) {
+            for batch in 1..=MAX_BATCH {
+                let images: Vec<u8> = (0..batch).flat_map(|i| picture(*hw, i + round)).collect();
+                s.run_at(Precision::Fp16, batch, &images).expect("a run");
+            }
+            let bright = vec![255; 3 * hw.0 * hw.1];
+            let two = [bright, picture(*hw, 1)].concat();
+            s.run_at(Precision::Fp16, 2, &two)
+                .expect("an overflowing batch");
+            s.run_at(Precision::Fp32, 3, &picture(*hw, 2).repeat(3))
+                .expect("an FP32 request");
+        }
+    }
+}
+
+#[test]
+fn a_shape_larger_than_the_arena_it_is_given_is_refused() {
+    let Some(card) = card() else { return };
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let small = chain_at(SHAPES[0]);
+    let arena = PrecisionSessions::shared_arena(&runtime, &[&small], (MAX_BATCH, true))
+        .expect("an arena for the small shape");
+    let program = chain_at((16, 16));
+    let labels: Vec<String> = (0..program.weights.len())
+        .map(|i| format!("big_{i}"))
+        .collect();
+    let refused = PrecisionSessions::load_in(
+        &runtime,
+        (&card.store, &ModelId::new("big")),
+        Model {
+            program: &program,
+            labels: labels.iter().map(String::as_str).collect(),
+            weights: weights(&program, SCALE),
+        },
+        (MAX_BATCH, true, &Tiles(&TuneTable::new())),
+        Some(&arena),
+    );
+    assert!(refused.is_err(), "a plan larger than the shared arena");
+}
+
+#[test]
+fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another() {
+    let Some(card) = card() else { return };
+    for fp16 in [true, false] {
+        let name = if fp16 { "bi16" } else { "bi32" };
+        let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+        let programs: Vec<Program> = SHAPES.iter().map(|&hw| chain_at(hw)).collect();
+        let refs: Vec<&Program> = programs.iter().collect();
+        let arena =
+            PrecisionSessions::shared_arena(&runtime, &refs, (MAX_BATCH, fp16)).expect("arena");
+        let mut set: Vec<PrecisionSessions> = SHAPES
+            .iter()
+            .map(|&hw| open_shape(&card, &runtime, (name, hw, fp16), Some(&arena)))
+            .collect();
+        // The references: each shape alone, in an arena of its own, on a runtime of its own.
+        let mut alone: Vec<PrecisionSessions> = SHAPES
+            .iter()
+            .map(|&hw| {
+                let own = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+                open_shape(&card, &own, (&format!("{name}_alone"), hw, fp16), None)
+            })
+            .collect();
+        let precision = if fp16 {
+            Precision::Fp16
+        } else {
+            Precision::Fp32
+        };
+        // Shapes in turn, in a different order from the loads, so each runs on an arena the others
+        // have written.
+        for round in 0..2 {
+            for k in [2, 0, 1] {
+                let hw = SHAPES[k];
+                let images: Vec<Vec<u8>> = (0..MAX_BATCH).map(|i| picture(hw, i + round)).collect();
+                let together = set[k]
+                    .run_at(precision, MAX_BATCH, &images.concat())
+                    .expect("a full batch");
+                assert_eq!(together.reran, 0, "no image overflowed");
+                let per = together.rows.len() / MAX_BATCH;
+                for (i, image) in images.iter().enumerate() {
+                    let one = set[k].run_at(precision, 1, image).expect("one image");
+                    assert_eq!(
+                        bits(&one.rows),
+                        bits(&together.rows[i * per..(i + 1) * per]),
+                        "{hw:?} image {i}: batch 1 against batch {MAX_BATCH} (fp16: {fp16})"
+                    );
+                    let reference = alone[k].run_at(precision, 1, image).expect("the reference");
+                    assert_eq!(
+                        bits(&one.rows),
+                        bits(&reference.rows),
+                        "{hw:?} image {i}: the shape set against the shape alone (fp16: {fp16})"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -37,25 +37,42 @@ impl SessionShape {
     /// refuses before this is called.
     #[must_use]
     pub fn new(fp32: &[u64], fp16: Option<&[u64]>) -> Self {
-        let Some(fp16) = fp16 else {
-            return Self {
+        Self::in_arena(fp32, fp16, Self::own_arena_bytes(fp32, fp16))
+    }
+
+    /// The arena this plan needs on its own: the largest plan of the precision it captures, or the
+    /// FP32 plan of one image when that is larger (the rerun needs room for one image).
+    #[must_use]
+    pub fn own_arena_bytes(fp32: &[u64], fp16: Option<&[u64]>) -> u64 {
+        match fp16 {
+            None => fp32.iter().copied().max().unwrap_or(0),
+            Some(fp16) => fp16
+                .iter()
+                .copied()
+                .max()
+                .unwrap_or(0)
+                .max(fp32.first().copied().unwrap_or(0)),
+        }
+    }
+
+    /// The shape of a session that lives in an arena of `arena_bytes`, which may be larger than its
+    /// own plan needs (an arena shared with the sessions of the other input shapes of the same
+    /// model): the FP32 rerun takes as many images at once as fit that arena.
+    #[must_use]
+    pub fn in_arena(fp32: &[u64], fp16: Option<&[u64]>, arena_bytes: u64) -> Self {
+        match fp16 {
+            None => Self {
                 precision: Precision::Fp32,
-                arena_bytes: fp32.iter().copied().max().unwrap_or(0),
+                arena_bytes,
                 captured: fp32.len(),
                 rerun_max: 0,
-            };
-        };
-        let arena_bytes = fp16
-            .iter()
-            .copied()
-            .max()
-            .unwrap_or(0)
-            .max(fp32.first().copied().unwrap_or(0));
-        Self {
-            precision: Precision::Fp16,
-            arena_bytes,
-            captured: fp16.len(),
-            rerun_max: fp32.iter().take_while(|b| **b <= arena_bytes).count(),
+            },
+            Some(fp16) => Self {
+                precision: Precision::Fp16,
+                arena_bytes,
+                captured: fp16.len(),
+                rerun_max: fp32.iter().take_while(|b| **b <= arena_bytes).count(),
+            },
         }
     }
 }
@@ -78,6 +95,28 @@ pub(super) fn plans(
         })
         .transpose()?;
     Ok((fp32, fp16))
+}
+
+/// The bytes of the one arena that holds the sessions of every one of `programs` (one model at
+/// several input shapes) for batches of up to `max_batch`: the largest of their own arenas, which
+/// is what the governor's lease must equal.
+///
+/// # Errors
+///
+/// As [`session_arena_bytes`]; [`PrecisionError::Batch`] for no program.
+pub fn shared_arena_bytes(
+    programs: &[&Program],
+    fp16: bool,
+    max_batch: usize,
+) -> Result<u64, PrecisionError> {
+    if programs.is_empty() {
+        return Err(PrecisionError::Batch("a shape set of no shape".into()));
+    }
+    let mut most = 0;
+    for program in programs {
+        most = most.max(session_arena_bytes(program, fp16, max_batch)?);
+    }
+    Ok(most)
 }
 
 /// The total bytes of each arena of `arenas`.
@@ -166,6 +205,22 @@ mod tests {
             let why = check_image_sizes([(1, 3, 5), odd]).expect_err("refused");
             assert!(why.to_string().contains("per-image"), "{odd:?}: {why}");
         }
+    }
+
+    #[test]
+    fn a_session_in_a_larger_arena_reruns_as_many_images_as_that_arena_holds() {
+        // On its own the small shape reruns two images at once (the FP32 plans 10 and 20 fit 24);
+        // in the arena of a shape that needs 48, all four sizes fit.
+        let (fp32, fp16) = ([10, 20, 30, 40], [6, 12, 18, 24]);
+        let alone = SessionShape::new(&fp32, Some(&fp16));
+        assert_eq!((alone.arena_bytes, alone.rerun_max), (24, 2));
+        let shared = SessionShape::in_arena(&fp32, Some(&fp16), 48);
+        assert_eq!((shared.arena_bytes, shared.rerun_max), (48, 4));
+        assert_eq!(shared.captured, alone.captured);
+        // an FP32 session never reruns, whatever its arena
+        let wide = SessionShape::in_arena(&fp32, None, 48);
+        assert_eq!((wide.arena_bytes, wide.rerun_max), (48, 0));
+        assert_eq!(SessionShape::own_arena_bytes(&fp32, Some(&fp16)), 24);
     }
 
     #[test]
