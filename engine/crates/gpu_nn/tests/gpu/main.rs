@@ -23,6 +23,8 @@ mod conv_speed;
 mod convmma;
 mod device;
 mod elementwise;
+#[path = "../common/fp16_bound.rs"]
+mod fp16_bound;
 mod gelu;
 mod net_cuda;
 #[expect(
@@ -37,3 +39,5 @@ mod obb;
 mod scaled;
 mod segpose;
 mod track;
+mod track_fft;
+mod track_speed;

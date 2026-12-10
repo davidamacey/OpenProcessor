@@ -7,26 +7,42 @@
 //! batch is `[target][channel][n * n]` and the filter state is `[slot][channel][n * n]` (the
 //! `FilterState` layout of the reference), `n` a power of two the transform supports.
 
-use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, CudaViewMut, PushKernelArg};
+use cudakit::cudarc::driver::{
+    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+};
 use cudakit::{Error, check_len, element_count};
 
 use super::conv::scalars_of;
-use super::launch::{elements, unsupported};
+use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
 use crate::reference::track::{CONSTS_LEN, FeatureShape};
 
 /// The entry points the host looks up in this area.
 pub const ENTRIES: &[&str] = &[
     "track_features_f32",
-    "track_fft_lines_f32",
+    "track_fft2_f32",
     "track_train_f32",
     "track_respond_f32",
     "track_weights_f32",
     "track_peak_f32",
 ];
 
-/// The side lengths the transform kernel supports (a power of two with a shared twiddle table).
+/// The side lengths the transform kernel supports (a power of two a shared-memory tile holds, with
+/// a twiddle table; the largest is `fft::MAX_SIDE` of the device crate).
 pub const SIDES: [usize; 2] = [16, 32];
+
+/// Threads per block of `track_train_f32`, one block per `(target, channel)`: `filter::TRAIN_THREADS`
+/// of the device crate and [`crate::reference::track::TRAIN_THREADS`] on the host
+/// (`tests/kernel_abi.rs` keeps the three equal).
+pub const TRAIN_THREADS: u32 = 256;
+
+/// Threads per block of `track_peak_f32`, one block per target: `peak::PEAK_THREADS` of the device
+/// crate (`tests/kernel_abi.rs` keeps the two equal).
+pub const PEAK_THREADS: u32 = 256;
+
+/// Most channels `track_weights_f32` serves, one warp each: `filter::MAX_CHANNELS` of the device
+/// crate (`tests/kernel_abi.rs` keeps the two equal). The shipped configuration has 10 to 28.
+pub const MAX_CHANNELS: usize = 32;
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
 pub const ABI: &[(&str, &str)] = &[
@@ -36,9 +52,8 @@ pub const ABI: &[(&str, &str)] = &[
          targets: u32, n: u32, width: u32, height: u32, pitch: u32, use_cn: u32, use_hog: u32",
     ),
     (
-        "track_fft_lines_f32",
-        "data: DisjointSlice<f32>, tw: &[f32], lines: u32, n: u32, log2n: u32, axis: u32, \
-         inverse: u32",
+        "track_fft2_f32",
+        "data: DisjointSlice<f32>, tw: &[f32], items: u32, n: u32, log2n: u32, inverse: u32",
     ),
     (
         "track_train_f32",
@@ -153,7 +168,7 @@ impl Track {
         let kernels = runtime.load_embedded(NnKernels::Track)?;
         Ok(Self {
             features: kernels.function("track_features_f32")?,
-            fft: kernels.function("track_fft_lines_f32")?,
+            fft: kernels.function("track_fft2_f32")?,
             train: kernels.function("track_train_f32")?,
             respond: kernels.function("track_respond_f32")?,
             weights: kernels.function("track_weights_f32")?,
@@ -268,21 +283,22 @@ impl Track {
         check_len(context, n, tw.len())?;
         let log2n = n.trailing_zeros() as usize;
         let lens = [data.len() as u64, tw.len() as u64];
-        let grid = elements(context, items * n)?;
-        for axis in [0usize, 1] {
-            let words = scalars_of(context, &[items * n, n, log2n, axis, usize::from(inverse)])?;
-            let mut launch = stream.launch_builder(&self.fft);
-            launch.arg(&mut *data).arg(&lens[0]).arg(tw).arg(&lens[1]);
-            for word in &words {
-                launch.arg(word);
-            }
-            // SAFETY: the kernel is `track_fft_lines_f32` of `ABI`: two slices (pointer, `u64`
-            // length) then five `u32` in the order of `words`; `data` holds `items` images of
-            // `n x n` complex samples and `tw` the `n` floats the side needs (both checked); one
-            // thread per line, each touching only its own row or column, and the two passes are
-            // ordered by the stream.
-            unsafe { launch.launch(grid) }?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, items)?, 1, 1),
+            block_dim: (u32_of(context, n * n / 2)?, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let words = scalars_of(context, &[items, n, log2n, usize::from(inverse)])?;
+        let mut launch = stream.launch_builder(&self.fft);
+        launch.arg(&mut *data).arg(&lens[0]).arg(tw).arg(&lens[1]);
+        for word in &words {
+            launch.arg(word);
         }
+        // SAFETY: the kernel is `track_fft2_f32` of `ABI`: two slices (pointer, `u64` length) then
+        // four `u32` in the order of `words`; `data` holds `items` images of `n x n` complex
+        // samples and `tw` the `n` floats the side needs (both checked); one block per image, each
+        // touching only its own image, and `n` is a side the kernel's shared tiles hold.
+        unsafe { launch.launch(grid) }?;
         Ok(())
     }
 
@@ -317,7 +333,11 @@ impl Track {
             state.lambda.len(),
         )?;
         let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
-        let grid = elements(context, batch.targets * batch.channels)?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, batch.targets * batch.channels)?, 1, 1),
+            block_dim: (TRAIN_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [
             x.len() as u64,
             y.len() as u64,
@@ -436,6 +456,12 @@ impl Track {
     ) -> Result<(), Error> {
         let context = "track_weights";
         batch.check(context)?;
+        if batch.channels > MAX_CHANNELS {
+            return Err(unsupported(
+                context,
+                format!("{} channels, at most {MAX_CHANNELS}", batch.channels),
+            ));
+        }
         check_len(context, batch.spectra(context)?, x.len())?;
         check_len(context, batch.targets, slots.len())?;
         check_len(context, 2 * batch.targets, rates.len())?;
@@ -448,7 +474,11 @@ impl Track {
         )?;
         check_len(context, state.lambda.len(), weights.len())?;
         let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
-        let grid = elements(context, batch.targets)?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, batch.targets)?, 1, 1),
+            block_dim: (u32_of(context, 32 * batch.channels)?, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [
             x.len() as u64,
             state.a.len() as u64,
@@ -479,7 +509,7 @@ impl Track {
         }
         // SAFETY: the kernel is `track_weights_f32` of `ABI`: seven slices (pointer, `u64`
         // length) then three `u32` in the order of `words`; the buffers are the sizes checked
-        // above, the kernel writes nothing for a slot beyond the state, and one thread owns each
+        // above, the kernel writes nothing for a slot beyond the state, and one block owns each
         // target's slot row while a slot appears once.
         unsafe { launch.launch(grid) }?;
         Ok(())
@@ -511,7 +541,11 @@ impl Track {
         )?;
         check_len(context, 4 * targets, out.len())?;
         let words = scalars_of(context, &[targets, n])?;
-        let grid = elements(context, targets)?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, targets)?, 1, 1),
+            block_dim: (PEAK_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [resp.len() as u64, out.len() as u64];
         let mut launch = stream.launch_builder(&self.peak);
         launch.arg(resp).arg(&lens[0]).arg(&mut *out).arg(&lens[1]);
@@ -519,8 +553,8 @@ impl Track {
             launch.arg(word);
         }
         // SAFETY: the kernel is `track_peak_f32` of `ABI`: two slices (pointer, `u64` length) then
-        // `targets` and `n` (`u32`); the buffers are the sizes checked above; one thread per
-        // target, each writing only its own four floats.
+        // `targets` and `n` (`u32`); the buffers are the sizes checked above; one block per
+        // target, whose thread 0 alone writes the target's four floats.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

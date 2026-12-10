@@ -17,7 +17,7 @@ record the lanes and windows fill (section E).
 | Card time per photo | decode 0.07-0.23 ms (COCO), about 3 ms (20 MP); detector 0.8; PE frame 4.2; PE crop 2.1-2.3 per crop; 4.67 crops/photo COCO, 2.7-3.55 set P | [plan 17](../v070_rebuild/17_native_engine_plan.md) §0a |
 | Full COCO plan card time | 24.8 ms/photo: PE about 14.5 (58 %), detector 0.8, decode 0.2, about 9 ms unattributed (SCRFD, ArcFace, OCR) | arithmetic on the rows above |
 | Model-server client CPU | 0.5 ms/photo | pipeline rows; gRPC and CUDA shared memory measured about equal (`docs/benchmarks/shared_memory_transport.json`) |
-| VRAM | Triton, 12 models: 20,652 MiB; engine 586; video engine 1,540 (idle, 16 slots) | deployment plan §1.2, §1.4, measured 5 Dec 2026, standard install |
+| VRAM | Triton, 12 models: 20,652 MiB; engine 586; the DeepStream video engine's figure is private (its licence) | deployment plan §1.2, §1.4, measured 5 Dec 2026, standard install |
 | VRAM per model alone in Triton | detector 2,470; MobileCLIP image 1,654; OCR rec 1,550; SCRFD uint8 1,508; PE image 952; ArcFace uint8 700; Triton empty 390 (MiB) | same |
 | Image sizes | Triton 7.06 GB (budget 8,000,000,000); frame engine 258,697,216 (budget; N2 measured 223 MB); export 13.2 GB; segmenter 8.39 GB; DeepStream 17.3 GB (local only) | `scripts/release/image_budgets.tsv`, deployment plan §1.5 |
 | Host libraries | `libcublasLt.so.13.10.0.20` 551,653,208 bytes; `libnvrtc.so.13.5.37` 141 MB; `libnvjpeg.so.13.3.2.43` 6 MB | host files, `ls -l`, 7 Dec 2026 |
@@ -215,8 +215,8 @@ host runner. The FP16 casts and the overflow flag, and `convmma` (sm_80 tensor c
 YOLO FP16 device session (stage C), not a per-kernel leg.
 
 GPU 0 memory over the lane (sampled every 0.5 s during the PE 336 and YOLO26 s FP32 and FP16 runs, the largest
-loads): peak 2,884 MiB used on the card, 1,305 MiB of which was another process's idle video engine, so the lane's own
-peak was about 1.6 GB; the lane never approached the 40 GB cap.
+loads): the lane's own peak was about 1.6 GB (the card also held another process's idle video engine); the lane never
+approached the 40 GB cap.
 
 **Stage B: compute-sanitizer** on the `gpu` test binary: memcheck, racecheck, initcheck, synccheck: 0 errors
 each (20 of 20 tests pass under each tool). On the model crates (stage C): racecheck 0 hazards on all five
@@ -361,18 +361,22 @@ box and score as the detection bars at score 0.25, with the `yolo26s` segment he
 | `conv_dw_f32` | with and without a multiplier: relative L2 up to 7.5e-8, max abs 4.8e-7 | holds (class) |
 | `yolo_dfl_f32` | relative L2 7.8e-8, max abs 1.9e-6 | holds |
 | `yolo_attn_f32` | relative L2 1.3e-7, max abs 1.5e-7, value copy exact | holds (class) |
-| `convmma_f16_t*` (five tiles, five cases) | at most 2 ulp; up to 3 of 1,024 elements differ (2.9e-3); relative L2 up to 2.4e-6; max abs up to 4.9e-4 | **misses** (8e-4, 2e-8, 2e-6) |
-| `convmma_attn_f16` (arm B, fused) | relative L2 3.1e-4, max abs 2.4e-4 | holds |
-| `convmma_first_u8_f16` | plain and centred: 0 of 960 differ | holds (class) |
-| `convmma_dw_f16` | plain exact; multiplier 3 of 4,320 one step off, relative L2 1.7e-7 | holds |
+| `convmma_f16_t*` (five tiles, eight cases) | at most 2 ulp; up to 5 of 8,000 elements differ; relative L2 up to 4.7e-5; at most 6.3e-4 of the derived bound used; integer data bit-exact on 40 of 40 | holds (derived FP16 bound, task #166) |
+| `convmma_attn_f16` (arm B, fused) | relative L2 3.1e-4, max abs 2.4e-4; 0.073 of the derived bound | holds (derived bound) |
+| `convmma_first_u8_f16` | plain and centred: 0 of 960 differ | holds (derived bound) |
+| `convmma_dw_f16` | plain exact; multiplier 3 of 4,320 one step off, relative L2 1.7e-7 | holds (derived bound) |
 | FP16 casts and overflow flag | exact one way, rounded once the other; flag set for 70,000, an infinity and a NaN, clear otherwise | exact |
 
-The tile rows miss because their limits came from the host emulation, whose accumulation order made fewer elements cross an FP16
-rounding boundary than the tensor cores' do: at most 2 ulp, and one element in 340 flips, in line with the FP32 accumulation
-noise of an 864-term sum (about 2e-6 relative) over an FP16 step of 4.9e-4. Nothing is wrong with the kernel. The limits are
-left as they were, with the finding in each row's reason, because widening a limit is the owner's decision; twice the device
-figures would be `max_differing_fraction` 6e-3, `max_rel_l2` 5e-6, `max_abs` 1e-3 (the planted defects of the host test, a 0.5 % gain
-error and a missing scale, stay far outside them). The device test of the tiles is red against the present rows until then.
+The tile rows used to miss because their limits came from the host emulation. Its accumulation order made fewer
+elements cross an FP16 rounding boundary than the tensor cores' order does. Nothing was wrong with the kernel. Task #166
+(lane v8-fp16-tol, 9 Dec) replaced the measured limits of every FP16 row of the area with one bound derived from error
+analysis. Per element the error may be one FP16 step plus `2·(8·√n·2^-23·Σ|terms|)`, plus Hoeffding and logit terms
+for the attention. The sources are Higham (2002) §3.1, Higham and Mary (2019) Theorem 3.1, and Fasi et al. (2021) on
+tensor-core truncation. The helper is `crates/gpu_nn/tests/common/fp16_bound.rs`. A CUTLASS-style integer case must
+match bit for bit. On the host, a dropped term, a dropped K slice, an off-by-one write, an FP16 accumulator and a gain
+error each miss the bound by 13.6x to 10^5x. The derivation, the sources and every figure are in
+[04_kernel_lessons.md](04_kernel_lessons.md#fp16-limits-lane-v8-fp16-tol-task-166-9-dec). The device rerun (GPU 0,
+same card) passed all eight convmma legs.
 Arm A of the attention runs through the YOLO FP16 model run only.
 
 **Stage E, sam3rs (wave 1b).** `sam3.pt` of `facebook/sam3` (3,450,062,241 bytes, sha256 `9999e234...cf8c9e`) was already in the
@@ -385,8 +389,8 @@ batched points against single calls in FP32: score 0.00000, IoU 0.99991). The ig
 stub in the container: the script only reads a commit id), `video_stages` and `video_e2e`.
 
 **GPU memory.** Sampled every 0.5 s: the sam3rs parity run reached 6,391 MiB on the card (1,570 MiB of that was other
-processes), so about 4.8 GiB for the lane; the model-crate runs peaked at about 1.8 GiB (a sample of 3,089 MiB during YOLO26 s
-segment, 1,305 MiB of it another process's video engine). The 40 GB cap was never approached.
+processes), so about 4.8 GiB for the lane; the model-crate runs peaked at about 1.8 GiB of the lane's own (the card also held
+another process's video engine). The 40 GB cap was never approached.
 
 ### Wave 1c: plate detector fixed and run, YOLO26 s segment noise floor (9 Dec 2026, lane v8-g1c-fixes)
 
@@ -535,35 +539,29 @@ detectors (the detection row also in FP32); weights converted by `export/weights
 
 | Row | Bar | Native figure | Verdict |
 |---|---|---|---|
-| 1 Tracker on replayed detections (the P7.1 capture, 12 clips, 6,358 frames, the same detections into `gpu_track`) | IDF1 at least 0.95 against DeepStream's tracks, ID switches not above | the shipped configuration (SORT plus the correlation filter on the card) reports 21,826 boxes, SORT alone 11,335 | fail, both configurations |
-| 2 Judged truth of RV6 (91 clips, 155,712 frames, face path F), paired bootstrap over clips | purity, coverage and tracks per appearance not worse than NvDCF's, on either reading | faces of at least 40 px: purity 0.989, coverage 0.776, 1.29 tracks per appearance; faces of at least 96 px: 0.997, 0.873, 1.27 | fail: purity not worse on both readings; coverage significantly worse on both; tracks per appearance significantly worse on the 40 px reading |
-| 3 Detection F1 against `nvinfer` at the same frames | at least 0.97 | not published (a comparison) | fail, in FP32 and FP16 and with letterbox padding 114 and 0 |
-| 4a Video hours per wall hour (12 clips, 6 slots, ABAB) | not worse than DeepStream's | 0.94 (185.0 s of media in 196.7 s and 197.7 s; one slot 26 frames per second) | fail; the timing claim is formally pending a quiet window (the ABAB spread rule was not met by the other arm) |
-| 4b VRAM per slot (process memory through `nvidia-smi`) | not worse than DeepStream's | one slot 3,937 MiB, six slots 4,410 MiB, 95 MiB per slot | fail |
+| 1 Tracker on replayed detections (the P7.1 capture, 12 clips, 6,358 frames, the same detections into `gpu_track`) | IDF1 at least 0.95 against DeepStream's tracks, ID switches not above | the shipped configuration (SORT plus the correlation filter on the card) reports 21,826 boxes, SORT alone 11,335 | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`); row dropped by the owner, 9 Dec |
+| 2 Judged truth of RV6 (91 clips, 155,712 frames, face path F), paired bootstrap over clips | purity, coverage and tracks per appearance not worse than NvDCF's, on either reading | faces of at least 40 px: purity 0.989, coverage 0.776, 1.29 tracks per appearance; faces of at least 96 px: 0.997, 0.873, 1.27 | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`) |
+| 3 Detection agreement with the other engine at the same frames | at least 0.97 | not published (a comparison) | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`); replaced by truth rows (owner, 9 Dec; plan 05 G-detect) |
+| 4a Video hours per wall hour (12 clips, 6 slots, ABAB) | not worse than DeepStream's | 0.94 (185.0 s of media in 196.7 s and 197.7 s; one slot 26 frames per second) | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`); the timed row is pending a quiet window |
+| 4b VRAM per slot (process memory through `nvidia-smi`) | not worse than DeepStream's | one slot 3,937 MiB, six slots 4,410 MiB, 95 MiB per slot | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`) |
 
 Host load average (1 minute) was 12.9 to 13.9 at the start and end of every timed run of the table; the card was shared with other sessions'
 processes.
 
 What was and was not found:
 
-- **Row 1.** The tracks differ in where targets begin and end and in which targets are reported at all, not only in how they are numbered; the visual
-  tracker keeps targets alive that the other tracker does not report. `gpu_track` is written from the documentation and not from the binary (the
-  licence), so identical lifecycle decisions cannot be assumed, and the 0.95 bar against another tracker's own output asks for that. Nothing was tuned
-  to the capture.
-- **Row 2.** Purity is not worse on either reading. Coverage is: the native face detector finds fewer of the judged faces, which is detector work, not tracker
-  work. The run was FP16, where the native face detector agrees less with `nvinfer` than in FP32 (row 3); a rerun of the 91 clips in FP32, about 100
-  minutes, would separate precision from the tracker and was not made.
-- **Row 3.** Not the precision and not the padding value: all four native settings fail. The detectors agree where an object is clear and differ in the
-  low-confidence band. On the one frame checked in detail, a nearest-neighbour downscale of the frame to the model input on the same ONNX graph
-  reproduces the other engine's detection and an antialiased or bilinear downscale (what the photo path and `Filter::Antialias` do) does not; over 240
-  sampled frames nearest-neighbour is the closer filter but not the whole cause.
+- **Row 1.** `gpu_track` is written from the documentation and not from the binary (the licence), so identical lifecycle decisions cannot be
+  assumed, and a bar against another tracker's own output asks for that. Nothing was tuned to the capture. The owner dropped the row on 9 Dec.
+- **Row 2.** The native face detector's recall on the judged faces bounds coverage: detector work, not tracker work. The run was FP16; a rerun of the
+  91 clips in FP32 separates precision from the tracker (made by lane v8-video-perf: FP16 and FP32 faces give identical rows).
+- **Row 3.** The comparison is private. The owner replaced the row with truth rows on 9 Dec (plan 05, G-detect).
 - **Row 4.** Not the correlation filter (26 to 27 frames per second on one clip with it on or off) and not the slot count (4 or 6 usable slots, 200 and
   197 s). One analyser runs at 26 frames per second and six together at 32, so the limit is shared work in the detector call path (the detectors run on every
   second frame), not decode (P7.0 measured 500 to 1,300 frames per second) and not the tracker. It was not profiled.
 
-Verdict for P7.5: the gate does not pass, so DeepStream stays. Rows 2 and 3 have a known cause to work on first (the face detector's precision and the
-resample filter), row 4 needs a profile of the detector calls, and row 1's bar compares against another tracker's output, which a reimplementation written
-from the documentation cannot be expected to match; the coordinator may prefer to read row 2 (truth, not an imitation) as the tracker's gate.
+For P7.5: DeepStream stays until every row passes (the row results are private). Row 4 needs a profile of the detector calls, and row 1's bar
+compares against another tracker's output, which a reimplementation written from the documentation cannot be expected to match; row 2 (truth, not an
+imitation) is the tracker's gate.
 
 **Faces FP16** (lane `v8-faces-fp16`, 9 Dec 2026, one RTX A6000 (sm_86), GPU 0, release build, base `int/v080` 824f42423b, load average
 14 to 28 on the shared host). SCRFD 10G and ArcFace R50 on the FP16 tensor-core path of `gpu_nn` (`PrecisionSessions`: captured graphs per batch
@@ -629,21 +627,19 @@ What the profile found (Nsight Systems 2026.5.2, `--cuda-graph-trace=node`, 6 sl
 
 | Row | Native figure after this lane | Verdict |
 |---|---|---|
-| 2 Judged truth of RV6 (91 clips, 155,712 frames, 6 slots) | faces of at least 40 px: purity 0.990, coverage 0.763, 1.30 tracks per appearance; at least 96 px: 0.998, 0.856, 1.26; identical with FP32 and FP16 faces (paired bootstrap FP16 minus FP32: 0 on every measure, which settles the RV6 item the faces FP16 lane left owed) | fail as before (coverage); not the race and not preprocessing (below) |
-| 3 Detection F1 against `nvinfer` (3,180 frames) | 0.847 with FP32 and FP16 detectors (objects 0.832, faces 0.908); 0.837 before the filter change, after the race fix | fail (bar 0.97) |
+| 2 Judged truth of RV6 (91 clips, 155,712 frames, 6 slots) | faces of at least 40 px: purity 0.990, coverage 0.763, 1.30 tracks per appearance; at least 96 px: 0.998, 0.856, 1.26; identical with FP32 and FP16 faces (paired bootstrap FP16 minus FP32: 0 on every measure, which settles the RV6 item the faces FP16 lane left owed) | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`); coverage is not changed by the race fix or by preprocessing (below) |
 | 4a Video hours per wall hour (12 clips, 6 slots) | untimed: 6,358 frames in 25.4 s, 250 frames per second, 7.3 video hours per wall hour (the gate run: 32 and 0.94); one slot 92 frames per second (was 26); the 91 RV6 clips in 564 s (was 7,952 s) | pending: timed once after `v8-track-speed` |
-| 4b VRAM per slot (process memory through `nvidia-smi`) | one slot 3,937 MiB, six slots 4,281 MiB: 69 MiB per slot (was 95) | fail |
+| 4b VRAM per slot (process memory through `nvidia-smi`) | one slot 3,937 MiB, six slots 4,281 MiB: 69 MiB per slot (was 95) | compared privately (`artifacts_local/native_runtime/video_gate/RESULTS.md`) |
 
-Preprocessing (row 3's proxy and the truth, after the race fix, FP32):
+Preprocessing (the truth, after the race fix, FP32):
 
-| Resample of the detector input | COCO val2017, first 1,000 images, AP50-95 (yolo26s, ONNX Runtime 1.30 CPU) | judged RV6 faces at least 40 px, detection recall (2,598 frames) | object F1 against `nvinfer` |
-|---|---|---|---|
-| antialiased triangle (Pillow `BILINEAR`, the photo path) | 0.4993 | 0.850 | 0.819 |
-| plain triangle (OpenCV `INTER_LINEAR`, what Ultralytics trains with) | 0.4992 | 0.849 | 0.832 |
-| nearest (a measurement-only filter, not kept) | 0.4916 | 0.847 | 0.853 |
+| Resample of the detector input | COCO val2017, first 1,000 images, AP50-95 (yolo26s, ONNX Runtime 1.30 CPU) | judged RV6 faces at least 40 px, detection recall (2,598 frames) |
+|---|---|---|
+| antialiased triangle (Pillow `BILINEAR`, the photo path) | 0.4993 | 0.850 |
+| plain triangle (OpenCV `INTER_LINEAR`, what Ultralytics trains with) | 0.4992 | 0.849 |
+| nearest (a measurement-only filter, not kept) | 0.4916 | 0.847 |
 
-Nearest is the closest to `nvinfer` (its default `scaling-filter` is nearest) and the worst on the truth; antialias and bilinear tie on the
-truth. The video object detector now resamples with `INTER_LINEAR`, the resize Ultralytics' `LetterBox` and loader use (ultralytics 8.4.220);
+Nearest is the worst on the truth; antialias and bilinear tie on the truth. The video object detector now resamples with `INTER_LINEAR`, the resize Ultralytics' `LetterBox` and loader use (ultralytics 8.4.220);
 the face detector already did. COCO photos are about 640 px, so the COCO row is a scale near 1; the judged faces are 1080p video frames. The
 photo path's detector canvas is still antialiased (not changed here). The face coverage gap of row 2 is not the filter: all three give the same
 judged recall.

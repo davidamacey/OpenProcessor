@@ -139,7 +139,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
         }
         let oracle = round32(want.iter().copied());
         passes(
-            "track_fft_lines_f32",
+            "track_fft2_f32",
             &format!("3 images {n} x {n}, forward"),
             &cmp32(&got, &oracle),
         );
@@ -148,11 +148,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
             for axis in [0u32, 1] {
                 fft_lines(&mut wrong, &tw, (n, log2n), axis, true);
             }
-            caught(
-                "track_fft_lines_f32",
-                "inverse sign",
-                &cmp32(&wrong, &oracle),
-            );
+            caught("track_fft2_f32", "inverse sign", &cmp32(&wrong, &oracle));
             let unscaled: Vec<f32> = {
                 let mut inv = data.clone();
                 for axis in [0u32, 1] {
@@ -161,7 +157,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
                 inv.iter().map(|v| v * (n * n) as f32).collect()
             };
             caught(
-                "track_fft_lines_f32",
+                "track_fft2_f32",
                 "inverse not scaled",
                 &cmp32(&unscaled, &data),
             );
@@ -433,5 +429,56 @@ fn the_kernels_chained_follow_a_translated_patch() {
         p[2] > 0.3,
         "the peak of a true match is a clear one: {}",
         p[2]
+    );
+}
+
+/// `2^24` first in a plane of ones: a sequential FP32 sum keeps `2^24` (each `+ 1` rounds back),
+/// while the kernels' parallel sums (`lambda`'s block sum, the reliability's warp sum) recover most
+/// of the ones. The hand value is the exact sum `2^24 + 255`.
+const BIG: f32 = 16_777_216.0;
+
+#[test]
+fn lambda_is_the_mean_of_b_summed_in_the_blocks_order() {
+    // One target, one channel, n = 16: B is |x|^2 of the first update, `x[0] = 4096` (B = 2^24)
+    // and 1 elsewhere. reg = 1 makes lambda the mean of B.
+    let (n, plane) = (16usize, 256usize);
+    let mut x = vec![0.0f32; plane * 2];
+    for k in 0..plane {
+        x[2 * k] = if k == 0 { 4096.0 } else { 1.0 };
+    }
+    let y = vec![0.0f32; plane * 2];
+    let mut state = FilterState::<f32>::new(1, 1, n);
+    train(&mut state, (&x, &y), (&[0], &[1.0, 1.0]), 1.0);
+    let exact = f64::from(BIG) + 255.0;
+    let got = f64::from(state.lambda[0]) * plane as f64;
+    // the sequential sum is 2^24, off by 255 (1.5e-5); the block order loses at most one 1
+    assert!(
+        (got - exact).abs() / exact < 1.0e-7,
+        "lambda * plane = {got}, exact {exact}"
+    );
+}
+
+#[test]
+fn the_channel_weights_add_a_reliability_in_the_warps_order() {
+    // Two channels, n = 16, A real, B = 1, X real, lambda 0: channel 0's terms are 2^24 then ones,
+    // channel 1's all ones, so the weights are r / (r0 + r1) with the reliabilities r = mean term.
+    let (n, plane) = (16usize, 256usize);
+    let mut state = FilterState::<f32>::new(1, 2, n);
+    let mut x = vec![0.0f32; 2 * plane * 2];
+    for c in 0..2 {
+        for k in 0..plane {
+            x[(c * plane + k) * 2] = 1.0;
+            state.a[(c * plane + k) * 2] = if c == 0 && k == 0 { BIG } else { 1.0 };
+            state.b[c * plane + k] = 1.0;
+        }
+    }
+    update_weights(&mut state, &x, (&[0], &[1.0, 1.0]));
+    let r0 = (f64::from(BIG) + 255.0) / plane as f64;
+    let want = 1.0 / (r0 + 1.0);
+    let got = f64::from(state.weights[1]);
+    // the sequential sum gives r0 too small by 1.5e-5, hence a weight too large by as much
+    assert!(
+        (got - want).abs() / want < 1.0e-6,
+        "weight {got}, exact {want}"
     );
 }
