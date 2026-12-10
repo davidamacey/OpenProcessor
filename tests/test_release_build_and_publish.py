@@ -677,6 +677,30 @@ def test_push_accepts_a_wider_gate_that_keeps_critical(
     assert '--severity HIGH,CRITICAL' in log.read_text()
 
 
+def test_no_scan_dry_run_builds_without_running_trivy(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / 'trivy.calls'
+    _write_shim(fake_bin / 'trivy', f'echo "$@" >> {log}; exit 10')
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api', '--no-scan'])
+    assert result.returncode == 0, result.stderr
+    assert not log.exists()
+    assert 'scan skipped' in result.stderr
+
+
+def test_no_scan_with_push_is_refused_before_any_build(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'api', '--no-scan'])
+    assert result.returncode == 2, result.stderr
+    assert '--no-scan is valid only with --dry-run' in result.stderr
+    calls = fake_bin.parent / 'docker_calls.log'
+    assert not calls.exists() or 'build' not in calls.read_text(errors='replace')
+
+
+def test_no_scan_is_in_the_usage(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--help'])
+    assert '--no-scan' in result.stderr
+
+
 # --- OS package refresh: a warm build cache must not replay an old `apt-get upgrade` ----------
 
 

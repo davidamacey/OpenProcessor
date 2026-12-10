@@ -232,3 +232,65 @@ send_in_parts() {
     done
     ev "new project ${slug} active with ${total} photos (dry runs said ${dry_sum}; each photo once); classes merged by name: $(jqb '[.classes[].class_name] | join(",")')"
 }
+
+# video_tier_installed: this project runs a video engine container (the `video` tier). Read from the
+# project's own containers, the way evaluator_ids is.
+video_tier_installed() {
+    [[ -n "$PROJECT_NAME" ]] || return 1
+    command -v docker > /dev/null || return 1
+    [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" \
+        --filter "label=com.docker.compose.service=video-engine-0" 2> /dev/null)" ]]
+}
+# video_required: the phase gates the run when a clip is given or the video tier is installed.
+video_required() { [[ -n "$VIDEO_DIR" ]] || video_tier_installed; }
+
+# video: one public clip (--video-dir, a folder of the stack's source root) enters a throwaway library
+# by a bulk run, is analysed, and its poster, objects and face tracks are read back (plan 07 section 7,
+# "Video"). Public data only: pass a clip of the public set V.
+ph_video() {
+    if [[ -z "$VIDEO_DIR" ]]; then
+        video_tier_installed && fail "the video tier is installed: pass --video-dir with one public clip"
+        skip "needs --video-dir (a folder of the stack's source root holding one public clip)"
+    fi
+    local lib="${SLUG}-vid" lib_api run_id id state objects poster
+    lib_api="${API_PREFIX}/projects/${lib}"
+    api GET "$lib_api"
+    [[ "$HTTP_CODE" == 404 ]] || fail "library '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    track_extra_project "$lib"
+    create_project_and_wait "$lib" "" library
+    api_json POST "${lib_api}/ingest/bulk" "$(jq -nc --arg f "$VIDEO_DIR" '{folder:$f, source:"acceptance_video"}')"
+    expect 202
+    run_id="$(jqb '.run_id')"
+    [[ -n "$run_id" && "$run_id" != null ]] || fail "bulk run answered no run_id: $(snippet)"
+    _video_run_done() {
+        api GET "${lib_api}/ingest/bulk/${run_id}"
+        [[ "$HTTP_CODE" == 200 ]] && [[ "$(jqb '.status')" =~ ^(${LIBRARY_JOB_FINAL})$ ]]
+    }
+    poll "$PHASE_TIMEOUT" _video_run_done || fail "bulk run ${run_id} not finished within ${PHASE_TIMEOUT}s"
+    [[ "$(jqb '.status')" == completed ]] || fail "bulk run ${run_id} ended $(jqb '.status')"
+    api GET "${lib_api}/library/videos"
+    expect 200
+    [[ "$(jqb '.total')" == 1 ]] || fail "the library lists $(jqb '.total') videos after one clip"
+    id="$(jqb '.videos[0].image_id')"
+    ev "clip registered as video ${id}"
+    api_json POST "${lib_api}/library/videos/analyse" "$(jq -nc --arg i "$id" '{image_ids:[$i]}')"
+    expect 202
+    _video_analysed() {
+        api GET "${lib_api}/library/videos/${id}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        state="$(jqb '.analysis.state')"
+        [[ "$state" != refused ]] || fail "the video analysis was refused: $(jqb '.analysis.refusal')"
+        [[ "$state" == "done" ]]
+    }
+    poll "$PHASE_TIMEOUT" _video_analysed || fail "video ${id} analysis state is '${state:-?}' after ${PHASE_TIMEOUT}s"
+    objects="$(jqb '.objects | length')"
+    [[ "$objects" =~ ^[0-9]+$ && "$objects" -gt 0 ]] || fail "the analysed video has no object track"
+    poster="$(jqb '.poster_url')"
+    [[ -n "$poster" && "$poster" != null ]] || fail "the analysed video has no poster"
+    ev "analysis done: ${objects} object classes with spans, poster ${poster}"
+    api GET "$poster"
+    expect 200
+    api GET "${lib_api}/library/videos/${id}/face_tracks"
+    expect 200
+    ev "poster still served; face tracks read back: $(jqb '.tracks | length')"
+}
