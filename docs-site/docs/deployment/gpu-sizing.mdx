@@ -24,9 +24,9 @@ even `tiny` does not fit.
 
 | Footprint | RAM for Docker | Free VRAM | GPU profile | Layout |
 |---|---|---|---|---|
-| `tiny` | 7 GiB | 3.2 GiB | `micro` | two merged workers, models loaded on demand, staged ingest |
-| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GB free), `small` (12 GB or more) | two merged workers, models loaded on demand |
-| `standard` | 28 GiB | 8 GiB | by the free VRAM, below | one container per queue |
+| `tiny` | 7 GiB | 3.2 GiB | `micro` | home layout, models loaded on demand, staged ingest |
+| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GB free), `small` (12 GB or more) | home layout, models loaded on demand |
+| `standard` | 28 GiB | 8 GiB | by the free VRAM, below | home or scale ([layouts](./homelab.mdx)) |
 
 A bigger card does not raise the profile of `tiny` or `small`: the RAM is the limit. `./openprocessor footprint`
 shows the choice and `./openprocessor footprint set` changes it. The numbers are proposals until the measurement

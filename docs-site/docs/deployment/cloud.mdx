@@ -5,7 +5,7 @@ title: A GPU server in the cloud
 
 # A GPU server in the cloud
 
-OpenProcessor runs on any cloud GPU server. A cloud-init document (`deploy/cloud/user-data.yaml`) installs everything on the first boot: Docker and the NVIDIA Container Toolkit if the image lacks them, then the installer with the footprint that fits the server's RAM and GPU memory, with Cropwright on. You paste it into the provider's *user data* field; no account of ours is involved and nothing is downloaded from us except the release you pin.
+OpenProcessor runs on any cloud GPU server. A cloud-init document (`deploy/cloud/user-data.yaml`) installs everything on the first boot: Docker and the NVIDIA Container Toolkit if the image lacks them, then the installer, which gives a single box the `home` layout (8 containers) and the footprint that fits the server's RAM and GPU memory, with Cropwright on. You paste it into the provider's *user data* field; no account of ours is involved and nothing is downloaded from us except the release you pin.
 
 :::note Status
 The document is tested with fake commands (the install flow, the banner, the license screen). It has not been run on a real cloud yet, and the `--footprint` flag it passes arrives with the installer change that adds it. No listing exists on any marketplace.

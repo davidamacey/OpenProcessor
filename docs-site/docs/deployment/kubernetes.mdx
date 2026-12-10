@@ -5,7 +5,7 @@ title: Kubernetes (scale-out)
 
 # Kubernetes (scale-out)
 
-For a home or a single machine use the [installer](../getting-started/installer.mdx). The Helm chart is for the case where one machine is not enough: many workers on many nodes, each kind of job scaled on its own queue. It lives in `deploy/helm/openprocessor` and is not published to a chart repository yet; install it from a checkout.
+For a home or a single machine use the [installer](../getting-started/installer.mdx) and its `home` layout; its `scale` layout is one machine with one container per queue ([layouts](./homelab.mdx)). The Helm chart is the multi-node form of scale. It is for the case where one machine is not enough: many workers on many nodes, each kind of job scaled on its own queue. It lives in `deploy/helm/openprocessor` and is not published to a chart repository yet; install it from a checkout.
 
 :::note Status
 The chart is checked by rendering (`helm lint`, `helm template`, kubeconform) and by tests that compare it with the compose stack. It has not run on a cluster yet.
