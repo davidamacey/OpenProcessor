@@ -209,6 +209,7 @@ impl DeviceSession {
             answers: Answer::split(&self.shape, &run.rows, batch),
             precision: run.precision,
             fell_back: run.fell_back,
+            reran: run.reran,
         }
     }
 }

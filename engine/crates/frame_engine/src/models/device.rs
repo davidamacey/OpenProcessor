@@ -12,7 +12,7 @@ use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::PrecisionError;
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
-use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
+use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
 use super::config::FacesPrecision;
@@ -79,11 +79,37 @@ fn failed(error: impl std::fmt::Display) -> LoadError {
     LoadError::Failed(error.to_string())
 }
 
+/// The FP32 reruns of one model: the batches that had one and the images rerun, the series a
+/// silent rerun (slower, other bytes) shows up in.
+struct Reruns {
+    batches: Counter,
+    images: Counter,
+}
+
+impl Reruns {
+    fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
+        let by = ByModel {
+            model: model.as_str().to_owned(),
+        };
+        Self {
+            batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
+            images: metrics.fp16_reruns.get_or_create(&by).clone(),
+        }
+    }
+
+    fn record(&self, fell_back: bool, reran: usize) {
+        if fell_back {
+            self.batches.inc();
+            self.images.inc_by(reran as u64);
+        }
+    }
+}
+
 /// A YOLO device session at one precision, counting the batches that fell back to FP32.
 struct YoloDevice {
     session: yolors::exec::DeviceSession,
     precision: Precision,
-    fallbacks: Counter,
+    reruns: Reruns,
 }
 
 impl DetectRun for YoloDevice {
@@ -93,14 +119,15 @@ impl DetectRun for YoloDevice {
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<Vec<Answer>, Fault> {
         let Outcome {
-            answers, fell_back, ..
+            answers,
+            fell_back,
+            reran,
+            ..
         } = self
             .session
             .run_from_device_at(self.precision, batch, parts)
             .map_err(|e| fault(&e))?;
-        if fell_back {
-            self.fallbacks.inc();
-        }
+        self.reruns.record(fell_back, reran);
         Ok(answers)
     }
 }
@@ -109,7 +136,7 @@ impl DetectRun for YoloDevice {
 struct FacesDevice {
     session: faces_rs::exec::DeviceSession,
     precision: Precision,
-    fallbacks: Counter,
+    reruns: Reruns,
 }
 
 impl RowsRun for FacesDevice {
@@ -123,9 +150,7 @@ impl RowsRun for FacesDevice {
             .session
             .run_from_device_at(self.precision, batch, parts)
             .map_err(|e| fault(&e))?;
-        if out.fell_back {
-            self.fallbacks.inc();
-        }
+        self.reruns.record(out.fell_back, out.reran);
         Ok(out.rows)
     }
 }
@@ -181,17 +206,11 @@ impl Sessions<CudaDevice> for CudaSessions {
             yolors::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        let fallbacks = self
-            .metrics
-            .fp16_fallbacks
-            .get_or_create(&ByModel {
-                model: ctx.id.as_str().to_owned(),
-            })
-            .clone();
+        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(YoloDevice {
             session,
             precision: self.precision,
-            fallbacks,
+            reruns,
         }))
     }
 
@@ -318,17 +337,11 @@ impl Sessions<CudaDevice> for CudaSessions {
             faces_rs::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        let fallbacks = self
-            .metrics
-            .fp16_fallbacks
-            .get_or_create(&ByModel {
-                model: ctx.id.as_str().to_owned(),
-            })
-            .clone();
+        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(FacesDevice {
             session,
             precision,
-            fallbacks,
+            reruns,
         }))
     }
 
@@ -387,5 +400,25 @@ fn vit_failed(error: vit_rs::exec::DeviceError) -> LoadError {
     match error {
         vit_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
         other => failed(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rerun_is_counted_by_batch_and_by_image_and_a_clean_batch_by_neither() {
+        let metrics = ModelMetrics::default();
+        let model = ModelId::new("det");
+        let reruns = Reruns::of(&metrics, &model);
+        reruns.record(false, 0);
+        reruns.record(true, 3);
+        reruns.record(true, 1);
+        let by = ByModel {
+            model: "det".to_owned(),
+        };
+        assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 2);
+        assert_eq!(metrics.fp16_reruns.get_or_create(&by).get(), 4);
     }
 }

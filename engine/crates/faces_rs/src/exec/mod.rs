@@ -54,7 +54,8 @@ pub struct Outcome {
     pub rows: Vec<f32>,
     /// The precision the rows were computed in.
     pub precision: Precision,
-    /// Whether an FP16 run overflowed and the batch was rerun in FP32 (then `precision` is FP32).
+    /// Whether an FP16 run overflowed and the whole batch was rerun in FP32 (then `precision` is
+    /// FP32); the card reruns only the overflowed images (`gpu_nn::net::cuda::Outcome::reran`).
     pub fell_back: bool,
 }
 
