@@ -234,3 +234,42 @@ def test_parity_passes_on_the_reference_and_fails_when_a_detection_is_missing(
     assert gate.main([*base, '--reference', str(short)]) == 1
     assert 'FAIL set F1' in capsys.readouterr().out
     assert gate.main([*base[:-1], '30.0', '--reference', str(same)]) == 1  # AP gap of 10
+
+
+def test_write_reference_is_deterministic_refuses_to_overwrite_and_feeds_parity(
+    stand_in: str, picture: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ref = tmp_path / 'out' / 'ref.json'
+    write = [
+        '--url', stand_in, 'parity', '--images', str(picture.parent), '--reference', str(ref),
+        '--write-reference', '--reference-url', stand_in, '--prompts', 'wheel', '--absent', 'unicorn',
+    ]  # fmt: skip
+    assert gate.main(write) == 0
+    first = ref.read_bytes()
+    assert gate.main(write) == 1  # exists: refused, file untouched
+    assert 'pass --force' in capsys.readouterr().out
+    assert ref.read_bytes() == first
+    assert gate.main([*write, '--force']) == 0
+    assert ref.read_bytes() == first  # same service, same inputs, same bytes
+    body = json.loads(first)
+    assert [p['prompt'] for p in body['images'][0]['prompts']] == ['wheel', 'unicorn']
+    assert len(body['images'][0]['sha256']) == 64
+    base = ['--url', stand_in, 'parity', '--images', str(picture.parent), '--reference', str(ref)]
+    assert gate.main(base) == 0  # the written file is what parity reads
+
+
+def test_parity_without_a_reference_fails_and_says_how_to_write_it(
+    stand_in: str, picture: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / 'none.json'
+    args = [
+        '--url',
+        stand_in,
+        'parity',
+        '--images',
+        str(picture.parent),
+        '--reference',
+        str(missing),
+    ]
+    assert gate.main(args) == 1
+    assert '--write-reference' in capsys.readouterr().out
