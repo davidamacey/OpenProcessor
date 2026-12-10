@@ -445,10 +445,7 @@ fn postprocess(
             | Module::Pose { .. }
             | Module::Obb { .. },
             "nms",
-        ) if !end2end
-            && post.max_det == MAX_DET
-            && (post.agnostic || matches!(last, Module::Obb { .. })) =>
-        {
+        ) if !end2end && post.max_det == MAX_DET => {
             let (Some(conf), Some(iou)) = (post.conf, post.iou) else {
                 return Err(SpecError::Live(
                     "an nms recipe without its score floor and overlap threshold".to_owned(),
