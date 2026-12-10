@@ -16,12 +16,17 @@ use yolors::Answer;
 use yolors::arch::{Spec, Task, Template};
 
 use super::*;
+use crate::models::executor::PlacedTails;
 use crate::models::executor::Reason;
 use crate::models::metrics::ModelEvents;
+use crate::models::rows::RowsRun;
 use crate::models::tests::family::FakeSessions;
 use crate::models::trt::TrtHost;
+use crate::models::trt::detect::detector_lease;
 use crate::models::trt::engine_dir::sha256_file;
 use crate::models::trt::engine_json::read_engine_json;
+use crate::models::trt::faces::{FaceTails, face_lease};
+use crate::models::trt::trunk::TrunkTails;
 
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
@@ -89,6 +94,32 @@ impl TrtSide<FakeDevice> for FakeTrtSide {
             .expect("lock")
             .push(placement.engine.dir.clone());
         Ok(Box::new(NoBoxes))
+    }
+
+    fn faces(
+        &self,
+        _ctx: &LoadContext<'_, FakeDevice>,
+        _at: &Folder,
+        placement: &TrtPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        self.opened
+            .lock()
+            .expect("lock")
+            .push(placement.engine.dir.clone());
+        Ok(Box::new(NoRows))
+    }
+}
+
+struct NoRows;
+
+impl RowsRun for NoRows {
+    fn rows(
+        &mut self,
+        _trailing: &[i64],
+        _batch: usize,
+        _parts: &[DeviceSource],
+    ) -> Result<Vec<f32>, Fault> {
+        Ok(Vec::new())
     }
 }
 
@@ -346,6 +377,7 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
         placement.lease(),
         Some(detector_lease(&p.engine.record, &tails, MAX_BATCH, false).expect("a lease"))
     );
+    assert!(matches!(p.tails, PlacedTails::Detector(_)));
     assert_eq!(
         *trt.opened.lock().expect("lock"),
         std::slice::from_ref(&p.engine.dir)
@@ -364,24 +396,155 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
 #[test]
 fn a_family_with_no_tensorrt_engine_in_this_build_runs_on_rust_or_is_refused_by_name() {
     let f = fixture_card();
-    let id = ModelId::new("faces");
+    let id = ModelId::new("ocr");
     let refused = ExecutorChoices {
         default: ExecutorChoice::Auto,
-        families: vec![(Family::Faces, ExecutorChoice::TensorRt)],
+        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
     };
     let (s, _) = sessions(&f, Ok(host()), refused);
     let why = s
-        .rust_only(&id, Family::Faces)
+        .rust_only(&id, Family::Ocr)
         .expect_err("refused")
         .to_string();
     assert!(
-        why.contains("faces") && why.contains("no faces engine"),
+        why.contains("ocr") && why.contains("no ocr engine"),
         "{why}"
     );
     s.rust_only(&id, Family::Pe).expect("auto falls back");
     ModelEvents(f.metrics.clone()).model_loaded(&id, true);
     assert_eq!(
         gauge(&f.metrics),
-        "op_frame_engine_model_executor{model=\"faces\",executor=\"rust\",reason=\"engine_missing\"} 1"
+        "op_frame_engine_model_executor{model=\"ocr\",executor=\"rust\",reason=\"engine_missing\"} 1"
     );
+}
+
+const FACE_HW: (usize, usize) = (64, 64);
+
+fn face_manifest() -> faces_rs::manifest::Manifest {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../faces_rs/tests/fixtures/tiny_scrfd");
+    faces_rs::manifest::Manifest::read(&dir).expect("the fixture")
+}
+
+/// A version folder of the tiny detector SCRFD, with its engine at `card` when one is asked for.
+fn face_model(card: Option<&str>) -> (tempfile::TempDir, Folder) {
+    let root = tempfile::tempdir().expect("a repository");
+    let dir = root.path().join("1");
+    std::fs::create_dir_all(&dir).expect("a version");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../faces_rs/tests/fixtures/tiny_scrfd");
+    std::fs::copy(from.join("model.json"), dir.join("model.json")).expect("the manifest");
+    let at = Folder {
+        dir,
+        max_batch: MAX_BATCH,
+    };
+    if let Some(card) = card {
+        write_face_engine(&at, card);
+    }
+    (root, at)
+}
+
+/// An `engine.json` a build of the tiny detector would write at the card `card`: one output of
+/// `cells`.
+fn write_face_engine(at: &Folder, card: &str) {
+    let tails = FaceTails::of(&face_manifest(), &[FACE_HW]).expect("tails");
+    let desc = tails.programs()[0].buffers[0];
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(at.dir.join("model.json")).expect("read"))
+            .expect("JSON");
+    let (model_json_sha256, _) = sha256_file(&at.dir.join("model.json")).expect("hashed");
+    std::fs::write(at.dir.join("plan.tmp"), PLAN).expect("plan");
+    let (plan_sha256, _) = sha256_file(&at.dir.join("plan.tmp")).expect("hashed");
+    let sha = "0".repeat(64);
+    let engine = json!({
+        "schema_version": 1, "model": "face", "version": 1, "family": "faces",
+        "source_sha256": manifest["source"]["sha256"], "onnx_sha256": sha,
+        "model_json_sha256": model_json_sha256,
+        "safetensors_sha256": manifest["file"]["sha256"],
+        "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},
+        "card": {"compute_capability": "8.6", "name": card},
+        "build": {"precision": "fp32", "tf32": true, "autocast": null, "optimization_level": 3,
+                  "recipe": 2, "calibration_sha256": null, "tool": sha},
+        "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
+                           "shape": [-1, 3, -1, -1]}],
+               "outputs": [{"name": "cells", "dtype": "float32", "layout": "nrc",
+                            "role": "cells", "shape": [-1, -1, desc.c as i64],
+                            "levels": [8, 16, 32], "sources": ["score_8"]}]},
+        "cut": [],
+        "profiles": [{"shape": [FACE_HW.0, FACE_HW.1], "min": 1, "opt": 2, "max": MAX_BATCH,
+                      "device_memory_bytes": 4096,
+                      "outputs": [{"name": "cells",
+                                   "shape": [MAX_BATCH, desc.rows, desc.c]}]}],
+        "plan_sha256": plan_sha256, "plan_bytes": PLAN.len(), "weights_bytes": 0,
+        "built_at": "2026-12-10T12:00:00Z",
+    });
+    let text = serde_json::to_string_pretty(&engine).expect("text");
+    let key = read_engine_json(&text).expect("a valid engine.json").key;
+    let folder = at.dir.join("trt").join(key);
+    std::fs::create_dir_all(&folder).expect("a key folder");
+    std::fs::write(folder.join("engine.json"), text).expect("engine.json");
+    std::fs::rename(at.dir.join("plan.tmp"), folder.join("engine.plan")).expect("engine.plan");
+}
+
+/// Places and opens the face network `face` as the families do, then reports it loaded.
+fn load_faces(
+    f: &Fixture,
+    s: &ExecutorSessions<FakeDevice>,
+    at: &Folder,
+) -> Result<Placement, LoadError> {
+    let manifest = face_manifest();
+    let placement = s.place_faces("face", at, &manifest, &[FACE_HW], &f.governor)?;
+    let id = ModelId::new("face");
+    let ctx = LoadContext {
+        id: &id,
+        weights: &f.weights,
+        device: &f.dev,
+    };
+    s.faces_on(&ctx, at, &manifest, &[FACE_HW], &placement)?;
+    ModelEvents(f.metrics.clone()).model_loaded(&id, true);
+    Ok(placement)
+}
+
+#[test]
+fn a_face_network_follows_the_same_table_with_its_own_lease_and_tails() {
+    let f = fixture_card();
+    // a current engine: TensorRT, the lease planned from its record, the face tails placed
+    let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (_current, at) = face_model(Some("NVIDIA RTX A6000"));
+    let placement = load_faces(&f, &s, &at).expect("loads on TensorRT");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt);
+    let p = placement.trt.as_ref().expect("an engine");
+    let PlacedTails::Faces(tails) = &p.tails else {
+        panic!("the face tails");
+    };
+    assert_eq!(
+        placement.lease(),
+        Some(face_lease(&p.engine.record, tails, MAX_BATCH, false).expect("a lease"))
+    );
+    assert_eq!(
+        *trt.opened.lock().expect("lock"),
+        std::slice::from_ref(&p.engine.dir)
+    );
+    assert_eq!(
+        gauge(&f.metrics),
+        "op_frame_engine_model_executor{model=\"face\",executor=\"tensorrt\",reason=\"chosen\"} 1"
+    );
+    // another card's engine: refused under `tensorrt` naming the cause, `rust` under `auto`
+    let (_other, stale) = face_model(Some("NVIDIA GeForce RTX 3080 Ti"));
+    let (strict, _) = sessions(&f, Ok(host()), every(ExecutorChoice::TensorRt));
+    let why = load_faces(&f, &strict, &stale)
+        .expect_err("stale")
+        .to_string();
+    assert!(why.contains("card.name") && why.contains("faces"), "{why}");
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("face"), false);
+    let placement = load_faces(&f, &s, &stale).expect("falls back");
+    assert_eq!(placement.resolution.reason, Reason::EngineStale);
+    assert!(placement.lease().is_none());
+    // the detectors' setting does not decide the face networks'
+    let only_yolo_rust = ExecutorChoices {
+        default: ExecutorChoice::Auto,
+        families: vec![(Family::Yolo, ExecutorChoice::Rust)],
+    };
+    let (s, _) = sessions(&f, Ok(host()), only_yolo_rust);
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("face"), false);
+    let placement = load_faces(&f, &s, &at).expect("loads");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt);
 }

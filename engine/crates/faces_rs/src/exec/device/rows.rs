@@ -26,7 +26,9 @@ pub struct CompactRows {
 }
 
 impl CompactRows {
-    fn spec(self) -> RowsReadSpec {
+    /// What the read gathers on the card: whole cells, one key column per anchor's score.
+    #[must_use]
+    pub fn spec(self) -> RowsReadSpec {
         RowsReadSpec {
             width: 15 * self.anchors,
             keys: (0..self.anchors).collect(),

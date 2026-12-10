@@ -13,7 +13,7 @@
 //!   engine, opened on the first flag, and counted in `op_frame_engine_model_fp16_fallbacks` and
 //!   `op_frame_engine_model_fp16_reruns`. A flagged image is never answered from its infinities.
 
-use gpu_nn::net::cuda::{DeviceSource, ShapeSpec, TrunkLayout, TrunkRead};
+use gpu_nn::net::cuda::{CompactRead, DeviceSource, TrunkLayout, TrunkRead};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step};
 use gpu_runtime::Fault;
 use prometheus_client::metrics::counter::Counter;
@@ -21,11 +21,8 @@ use yolors::arch::{Spec, Task, lower, lower_tail};
 use yolors::{Answer, AnswerShape};
 
 use super::engine_json::EngineRecord;
-use super::trunk::{PlannedTrunk, RoleMaps};
+use super::trunk::{CHANNELS, PlannedTrunk, RoleMaps, TrunkTails};
 use crate::models::yolo::DetectRun;
-
-/// Channels of a detector's input planes.
-const CHANNELS: usize = 3;
 
 /// The tails of a detector at each shape it serves, and the maps its engine's roles fill.
 #[derive(Debug, Clone, PartialEq)]
@@ -153,18 +150,19 @@ impl DetectorTails {
             None => Ok(()),
         }
     }
+}
 
-    /// The shapes of a trunk session over these tails.
-    #[must_use]
-    pub fn specs(&self) -> Vec<ShapeSpec<'_>> {
-        self.tails
-            .iter()
-            .zip(&self.hw)
-            .map(|(tail, (h, w))| ShapeSpec {
-                tail,
-                input_bytes: CHANNELS * h * w,
-            })
-            .collect()
+impl TrunkTails for DetectorTails {
+    fn hw(&self) -> &[(usize, usize)] {
+        &self.hw
+    }
+
+    fn roles(&self) -> &[RoleMaps] {
+        &self.roles
+    }
+
+    fn programs(&self) -> &[Program] {
+        &self.tails
     }
 }
 
@@ -182,7 +180,22 @@ pub fn detector_lease(
     guard: bool,
 ) -> Result<u64, String> {
     tails.check_levels(record)?;
-    let planned = PlannedTrunk::of(record, &tails.hw, &tails.roles).map_err(|e| e.to_string())?;
+    trunk_lease(record, tails, max_batch, guard)
+}
+
+/// The device bytes of a session of `record`'s engine serving `tails` (any family's) at batches up to
+/// `max_batch`: the arena, the input and, with the guard, the flags.
+///
+/// # Errors
+///
+/// The text of a record the tails do not fit, or a layout refused.
+pub fn trunk_lease(
+    record: &EngineRecord,
+    tails: &impl TrunkTails,
+    max_batch: usize,
+    guard: bool,
+) -> Result<u64, String> {
+    let planned = PlannedTrunk::of(record, tails.hw(), tails.roles()).map_err(|e| e.to_string())?;
     let layout =
         TrunkLayout::plan(&tails.specs(), &planned, max_batch).map_err(|e| e.to_string())?;
     Ok(layout.device_bytes(guard))
@@ -202,6 +215,21 @@ pub trait TrunkRun: Send {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<TrunkRead, Fault>;
+
+    /// The rows the session's compact read gathers, and the flagged images. A session built without
+    /// the read refuses.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure, or that it has no compact read.
+    fn run_compact(
+        &mut self,
+        _shape: usize,
+        _batch: usize,
+        _parts: &[DeviceSource],
+    ) -> Result<CompactRead, Fault> {
+        Err(Fault::Failed("this session has no compact read".to_owned()))
+    }
 }
 
 impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
@@ -212,6 +240,16 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
         parts: &[DeviceSource],
     ) -> Result<TrunkRead, Fault> {
         self.run_from_device(gpu_nn::net::cuda::ContextKey { shape, batch }, parts)
+            .map_err(|e| crate::models::wired::fault(&e))
+    }
+
+    fn run_compact(
+        &mut self,
+        shape: usize,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<CompactRead, Fault> {
+        self.run_compact_from_device(gpu_nn::net::cuda::ContextKey { shape, batch }, parts)
             .map_err(|e| crate::models::wired::fault(&e))
     }
 }
@@ -270,49 +308,40 @@ fn image_source(parts: &[DeviceSource], image: usize, per_image: usize) -> Optio
     None
 }
 
-/// A detector's TensorRT session (module docs).
-pub struct TrtDetect {
-    primary: Box<dyn TrunkRun>,
+/// A family's FP32 rerun path: the FP32 engine's session, opened on the first flag, and the counts.
+pub struct Reruns {
     rerun: Option<Rerun>,
-    tails: DetectorTails,
     counts: RerunCounts,
 }
 
-impl TrtDetect {
-    /// `primary` serving `tails`; an FP16 engine has the FP32 `rerun`, an FP32 one none.
-    pub fn new(
-        primary: Box<dyn TrunkRun>,
-        rerun: Option<Rerun>,
-        tails: DetectorTails,
-        counts: RerunCounts,
-    ) -> Self {
-        Self {
-            primary,
-            rerun,
-            tails,
-            counts,
-        }
+impl Reruns {
+    /// An FP16 engine has the FP32 `rerun`, an FP32 one none.
+    pub fn new(rerun: Option<Rerun>, counts: RerunCounts) -> Self {
+        Self { rerun, counts }
     }
 
-    /// The rows of the flagged images, rerun one by one on the FP32 engine and spliced in.
-    fn settle(
+    /// The rows of the `flagged` images of a batch, each rerun alone at `shape` on the FP32 engine
+    /// from its own range of `parts` (`per_image` input bytes each) and `each` values long, counted
+    /// once for the batch. A flagged image is never answered from its infinities: an engine with no
+    /// FP32 path, an image outside the batch and an answer that is flagged or of another size fail.
+    ///
+    /// # Errors
+    ///
+    /// The FP32 engine's failure, or the text above as [`Fault::Failed`].
+    pub fn rows(
         &mut self,
-        (shape, batch, parts): (usize, usize, &[DeviceSource]),
-        read: TrunkRead,
-    ) -> Result<Vec<f32>, Fault> {
-        let TrunkRead { mut rows, flagged } = read;
-        if flagged.is_empty() {
-            return Ok(rows);
-        }
+        (shape, per_image): (usize, usize),
+        parts: &[DeviceSource],
+        flagged: &[usize],
+        each: usize,
+    ) -> Result<Vec<Vec<f32>>, Fault> {
         let rerun = self.rerun.as_mut().ok_or_else(|| {
             Fault::Failed("an engine with no FP16 guard reported a non-finite image".to_owned())
         })?;
-        let (h, w) = self.tails.hw[shape];
-        let per_image = CHANNELS * h * w;
-        let each = rows.len() / batch.max(1);
-        for &image in &flagged {
+        let mut rows = Vec::with_capacity(flagged.len());
+        for &image in flagged {
             let source = image_source(parts, image, per_image).ok_or_else(|| {
-                Fault::Failed(format!("image {image} is outside the batch of {batch}"))
+                Fault::Failed(format!("image {image} is outside the batch of its parts"))
             })?;
             let again = rerun.session()?.run(shape, 1, &[source])?;
             if again.rows.len() != each || !again.flagged.is_empty() {
@@ -322,11 +351,53 @@ impl TrtDetect {
                     again.flagged
                 )));
             }
-            rows[image * each..(image + 1) * each].copy_from_slice(&again.rows);
+            rows.push(again.rows);
         }
         self.counts.batches.inc();
         self.counts.images.inc_by(flagged.len() as u64);
         Ok(rows)
+    }
+
+    /// `read`'s rows with each flagged image's rows replaced by its FP32 rerun
+    /// ([`Self::rows`]); `batch` images, `per_image` input bytes each, at `shape`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::rows`].
+    pub fn settle_rows(
+        &mut self,
+        (shape, batch, per_image): (usize, usize, usize),
+        parts: &[DeviceSource],
+        read: TrunkRead,
+    ) -> Result<Vec<f32>, Fault> {
+        let TrunkRead { mut rows, flagged } = read;
+        if flagged.is_empty() {
+            return Ok(rows);
+        }
+        let each = rows.len() / batch.max(1);
+        let again = self.rows((shape, per_image), parts, &flagged, each)?;
+        for (&image, again) in flagged.iter().zip(&again) {
+            rows[image * each..(image + 1) * each].copy_from_slice(again);
+        }
+        Ok(rows)
+    }
+}
+
+/// A detector's TensorRT session (module docs).
+pub struct TrtDetect {
+    primary: Box<dyn TrunkRun>,
+    reruns: Reruns,
+    tails: DetectorTails,
+}
+
+impl TrtDetect {
+    /// `primary` serving `tails`; an FP16 engine's `reruns` have the FP32 engine.
+    pub fn new(primary: Box<dyn TrunkRun>, reruns: Reruns, tails: DetectorTails) -> Self {
+        Self {
+            primary,
+            reruns,
+            tails,
+        }
     }
 }
 
@@ -344,7 +415,10 @@ impl DetectRun for TrtDetect {
             ))
         })?;
         let read = self.primary.run(shape, batch, parts)?;
-        let rows = self.settle((shape, batch, parts), read)?;
+        let (h, w) = self.tails.hw[shape];
+        let rows = self
+            .reruns
+            .settle_rows((shape, batch, CHANNELS * h * w), parts, read)?;
         Ok(Answer::split(&self.tails.answers[shape], &rows, batch))
     }
 }
