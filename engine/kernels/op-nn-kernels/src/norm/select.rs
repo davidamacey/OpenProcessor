@@ -247,10 +247,11 @@ pub fn norm_topk_select(
             while round < rounds {
                 let i = round * THREADS + warp_index * TILE + lane as usize;
                 let value = if i < n { ordered(scores[base + i]) } else { 0 };
-                let wanted_here =
-                    i < n && (pass == 0 || ((u64::from(value ^ prefix)) >> (shift + DIGIT_BITS)) == 0);
+                let wanted_here = i < n
+                    && (pass == 0 || ((u64::from(value ^ prefix)) >> (shift + DIGIT_BITS)) == 0);
                 let digit = (value >> shift) & (BINS as u32 - 1);
-                let group = warp::match_any_sync(u32::MAX, if wanted_here { digit } else { u32::MAX });
+                let group =
+                    warp::match_any_sync(u32::MAX, if wanted_here { digit } else { u32::MAX });
                 if wanted_here && group.trailing_zeros() == lane {
                     let cell = hist.add(warp_index * BINS + digit as usize);
                     cell.write(cell.read() + group.count_ones());
@@ -288,7 +289,11 @@ pub fn norm_topk_select(
         // `threshold` is the `wanted`-th largest ordered score; `take` how many scores equal to it
         // are wanted (none when the threshold is a NaN's 0: every real score is then kept).
         let threshold = state.read();
-        let take = if threshold == 0 { 0 } else { state.add(1).read() };
+        let take = if threshold == 0 {
+            0
+        } else {
+            state.add(1).read()
+        };
         let mut round = 0;
         while round < rounds {
             let i = round * THREADS + warp_index * TILE + lane as usize;
@@ -311,7 +316,11 @@ pub fn norm_topk_select(
                 let (higher, ties) = (above.add(t).read(), equal.add(t).read());
                 let takes = if take > ties_before {
                     let wanted_ties = take - ties_before;
-                    if wanted_ties < ties { wanted_ties } else { ties }
+                    if wanted_ties < ties {
+                        wanted_ties
+                    } else {
+                        ties
+                    }
                 } else {
                     0
                 };

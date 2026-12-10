@@ -175,6 +175,9 @@ class = "exact"
 [kernels.norm_topk_select]
 class = "exact"
 
+[kernels.norm_rows_above_f32]
+class = "exact"
+
 # The `conv` area (P2.2). FP32 sums of up to 864 terms (the deepest case measured: 3x3 over 96
 # channels) against the f64 oracle, host emulation only; the device's figure joins at the wave. The
 # dense kernel sums in blocks (16 channels to a block sum, 16 block sums to a group sum, wave 1d), so

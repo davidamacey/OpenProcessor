@@ -81,7 +81,7 @@ shared memory) is not stored in the manifests: read it with
 | `ncopy` | `src/ncopy.rs` | `ncopy_u32` | `gpu_nn::kernels` (smoke test) |
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
-| `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_select` | `gpu_nn::kernels::norm` |
+| `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_select`, `norm_rows_above_f32` | `gpu_nn::kernels::norm` |
 | `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur,prelu}_f32` | `gpu_nn::kernels::conv` |
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks,boxes,nms,rows_nms}_f32` (the last three are K10, the YOLO11 head's axis-aligned NMS: no libdevice call, so no area of its own) | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
@@ -95,7 +95,7 @@ shared memory) is not stored in the manifests: read it with
 `_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
 `conv` and `yolo` areas are FP32 only (the reference precision of the detection family, card P2.2): they
 read and write strided views of NHWC buffers. `norm_topk_select` takes `k` up to 512 for the detector's 300
-rows. `attn` is the vision
+rows; `norm_rows_above_f32` copies the rows of every image whose key column is at or above a floor (up to a cap per image, the true count beside them; plan 06 K3: the face detector's 16,800 anchors become the few that score), one global atomic add per warp. `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
 warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's

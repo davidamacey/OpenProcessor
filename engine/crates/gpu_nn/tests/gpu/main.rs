@@ -42,6 +42,7 @@ mod net_cuda;
 #[path = "../net_programs/mod.rs"]
 mod net_programs;
 mod norm;
+mod norm_rows;
 mod obb;
 #[path = "../common/scaled.rs"]
 mod scaled;

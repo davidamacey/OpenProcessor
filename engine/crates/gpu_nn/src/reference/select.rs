@@ -139,3 +139,20 @@ pub fn topk_radix(x: &[f32], d: usize, k: usize) -> Vec<(u32, f32)> {
     }
     out
 }
+
+/// The indexes of the rows of `src` (rows of `width` floats) whose `key` column is at or above
+/// `floor`, in row order. A NaN is not at or above anything. The oracle of `norm_rows_above_f32`,
+/// which writes the same rows in no fixed order.
+///
+/// # Panics
+///
+/// When `width` is zero, `key` is not inside a row or `src` is not whole rows.
+#[must_use]
+pub fn rows_above(src: &[f32], width: usize, key: usize, floor: f32) -> Vec<usize> {
+    assert!(key < width && src.len().is_multiple_of(width));
+    src.chunks_exact(width)
+        .enumerate()
+        .filter(|(_, row)| row[key] >= floor)
+        .map(|(i, _)| i)
+        .collect()
+}

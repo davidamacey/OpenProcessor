@@ -24,6 +24,7 @@ pub const ENTRIES: &[&str] = &[
     "norm_argmax_f16",
     "norm_argmax_f32",
     "norm_topk_select",
+    "norm_rows_above_f32",
 ];
 
 /// Each kernel's parameter list in the device source, with `{T}` for the element type;
@@ -45,10 +46,17 @@ pub const ABI: &[(&str, &str)] = &[
 ];
 
 /// The FP32-only kernels' parameter lists.
-pub const ABI_F32_ONLY: &[(&str, &str)] = &[(
-    "norm_topk_select",
-    "scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>, out: DisjointSlice<u32>",
-)];
+pub const ABI_F32_ONLY: &[(&str, &str)] = &[
+    (
+        "norm_topk_select",
+        "scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>, out: DisjointSlice<u32>",
+    ),
+    (
+        "norm_rows_above_f32",
+        "src: &[f32], rows: u32, width: u32, key: u32, floor: f32, cap: u32, \
+         out: DisjointSlice<f32>, counts: &[DeviceAtomicU32]",
+    ),
+];
 
 /// Threads per block of every kernel here: `norm::ROW_THREADS` of the device crate, and
 /// [`crate::reference::emulate::ROW_THREADS`] on the host (`tests/kernel_abi.rs` keeps the three equal).
@@ -60,6 +68,20 @@ pub const TOPK_CHUNK: usize = 2048;
 pub const MAX_K: usize = 512;
 /// The largest row the top-k kernel takes (`norm::select::MAX_N`).
 pub const MAX_N: usize = 65_536;
+
+/// The shape of a row-compaction launch: `batch` images of `rows` rows of `width` floats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsShape {
+    /// Images.
+    pub batch: usize,
+    /// Rows per image.
+    pub rows: usize,
+    /// Floats per row.
+    pub width: usize,
+}
+
+/// The largest batch of a row-compaction launch: the grid's y limit.
+pub const MAX_GRID_Y: usize = 65_535;
 
 /// A layer norm's FP16 or FP32 gain and bias, `[d]` each, and its epsilon.
 #[derive(Debug, Clone, Copy)]
@@ -138,6 +160,7 @@ pub struct Norm {
     softmax: ByPrecision,
     argmax: ByPrecision,
     topk: CudaFunction,
+    rows_above: CudaFunction,
 }
 
 impl Norm {
@@ -163,6 +186,7 @@ impl Norm {
             softmax: pair("norm_softmax")?,
             argmax: pair("norm_argmax")?,
             topk: kernels.function("norm_topk_select")?,
+            rows_above: kernels.function("norm_rows_above_f32")?,
         })
     }
 
@@ -365,6 +389,91 @@ impl Norm {
         // `out` `2 * rows * k` words, `1 <= k <= MAX_K`; the grid is one block of ROW_THREADS per
         // row, each block writing only its row's keys and `2 * k` words.
         unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// The rows of every image of `src` (`[batch, rows, width]`) whose column `key` is at or above
+    /// `floor`, at most `cap` per image, copied to `out` (`[batch, cap, width + 1]`: the row's
+    /// index as the bits of an `f32`, then its `width` values). `counts` (`[batch]`, zeroed by the
+    /// caller on this stream first) gets the
+    /// number of rows at or above the floor, `cap` or not; a count above `cap` means `out` holds
+    /// only some of them and the caller reads the image whole. The rows of an image come in no
+    /// fixed order; sort by the index. A NaN key is never kept. See `norm::rows`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty shape, `key >= width`, `cap == 0`, a NaN floor or a batch
+    /// past the grid's limit; [`Error::BufferLength`] when a buffer is not its size; a launch error.
+    pub fn rows_above(
+        &self,
+        stream: &CudaStream,
+        src: &CudaView<'_, f32>,
+        shape: RowsShape,
+        (key, floor, cap): (usize, f32, usize),
+        out: &mut CudaViewMut<'_, f32>,
+        counts: &mut CudaViewMut<'_, u32>,
+    ) -> Result<(), Error> {
+        let context = "rows_above";
+        let RowsShape { batch, rows, width } = shape;
+        if batch == 0 || rows == 0 || width == 0 || cap == 0 || key >= width || floor.is_nan() {
+            return Err(unsupported(
+                context,
+                "a non-empty shape, a key column inside the row, a cap of at least one and a floor that is a number",
+            ));
+        }
+        if batch > MAX_GRID_Y {
+            return Err(unsupported(
+                context,
+                format!("batch {batch} is past {MAX_GRID_Y}"),
+            ));
+        }
+        check_len(
+            context,
+            element_count(context, &[batch, rows, width])?,
+            src.len(),
+        )?;
+        check_len(
+            context,
+            element_count(context, &[batch, cap, width + 1])?,
+            out.len(),
+        )?;
+        check_len(context, batch, counts.len())?;
+        let (src_len, out_len, counts_len) =
+            (src.len() as u64, out.len() as u64, counts.len() as u64);
+        let (rows32, width32, key32, cap32) = (
+            u32_of(context, rows)?,
+            u32_of(context, width)?,
+            u32_of(context, key)?,
+            u32_of(context, cap)?,
+        );
+        let config = LaunchConfig {
+            grid_dim: (
+                u32_of(context, rows.div_ceil(ROW_THREADS as usize))?,
+                u32_of(context, batch)?,
+                1,
+            ),
+            block_dim: (ROW_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut launch = stream.launch_builder(&self.rows_above);
+        launch
+            .arg(src)
+            .arg(&src_len)
+            .arg(&rows32)
+            .arg(&width32)
+            .arg(&key32)
+            .arg(&floor)
+            .arg(&cap32)
+            .arg(&mut *out)
+            .arg(&out_len)
+            .arg(&mut *counts)
+            .arg(&counts_len);
+        // SAFETY: the kernel is `(src: &[f32], rows: u32, width: u32, key: u32, floor: f32, cap: u32,
+        // out: DisjointSlice<f32>, counts: &[DeviceAtomicU32])`, pointers and `u64` lengths as
+        // pushed. `src` is `batch * rows * width`, `out` `batch * cap * (width + 1)` and `counts`
+        // `batch` words the caller zeroed on this stream; `key < width`; a thread writes only the slot
+        // its counter gave it, `slot < cap`, and counts with an atomic add.
+        unsafe { launch.launch(config) }?;
         Ok(())
     }
 }
