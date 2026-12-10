@@ -5,7 +5,7 @@
 //! The engine is behind the [`Trunk`] trait, so this crate holds no FFI and the layout rules are
 //! tested with a fake. [`layout`] is the arithmetic (the arena, the offsets, the bindings of every
 //! `(shape, batch)` context); [`session`] is the device side: it binds the contexts, runs each once
-//! eagerly and captures `[trunk enqueue] + [tail launches]` as one CUDA graph
+//! eagerly and captures `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph
 //! per context, then replays them.
 //!
 //! Docs read: `TensorRT` 11.5 "Optimizing `TensorRT` Performance", section "CUDA Graphs" (`enqueueV3`

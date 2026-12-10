@@ -1,5 +1,5 @@
 //! The device side of a trunk session: binds the engine's contexts, runs each once eagerly and
-//! captures `[trunk enqueue] + [tail launches]` as one CUDA graph per
+//! captures `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph per
 //! `(shape, batch)`, then replays them.
 //!
 //! The capture follows `TensorRT` 11.5 "Optimizing `TensorRT` Performance", "CUDA Graphs": the engine's
@@ -21,13 +21,13 @@ use gpu_runtime::TransferSink;
 
 use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
 use crate::kernels::NnRuntime;
-use crate::net::Program;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
 use crate::net::cuda::run::{
     Bound, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, Runner, expect_total,
 };
 use crate::net::cuda::views::{Alias, alias_buffers};
+use crate::net::{Program, ProgramInput};
 
 /// Why a trunk session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -72,6 +72,9 @@ pub struct TrunkLoad<'a> {
     pub shapes: Vec<ShapeSpec<'a>>,
     /// The largest batch served; every size `1..=max_batch` gets a graph.
     pub max_batch: usize,
+    /// Whether each replay flags the images whose trunk outputs hold a NaN or an infinity
+    /// ([`TrunkRead::flagged`]): the guard of an FP16 engine.
+    pub guard: bool,
     /// The tails' weights.
     pub weights: TrunkWeights<'a>,
     /// Where the pinned read-back reports its copies.
@@ -83,13 +86,23 @@ pub struct TrunkLoad<'a> {
 pub struct TrunkRead {
     /// The tail's output buffer, `[batch][rows][c]`.
     pub rows: Vec<f32>,
+    /// The images (by position) whose trunk outputs held a non-finite value: their rows are not an
+    /// answer. Always empty without the guard.
+    pub flagged: Vec<usize>,
 }
+
+/// The per-image non-finite flags and the launch that sets them.
+struct Guard {
+    flags: CudaSlice<u32>,
+}
+
 /// A session whose forward pass of every `(shape, batch)` is a captured graph that runs the
 /// engine's trunk and the tail on the session's stream.
 pub struct TrunkSession {
     // Field order is drop order: the graphs go first, then what they replay on, the engine's
     // contexts after every graph that enqueues them, the runner (and its stream) last.
     graphs: Vec<PerBatch<(Graph, Bound)>>,
+    guard: Option<Guard>,
     input: DeviceInput,
     readback: Readback,
     layout: TrunkLayout,
@@ -110,18 +123,32 @@ impl std::fmt::Debug for TrunkSession {
     }
 }
 
-/// Everything one pass of a context queues besides the engine.
+/// Everything one pass of a context queues besides the engine and the flags.
 struct Pass<'a> {
     runner: &'a Runner,
+    arena: &'a DeviceArena,
     empty: &'a DeviceInput,
     weights: &'a [&'a CudaSlice<u8>],
     key: ContextKey,
+    outputs: Vec<(u64, usize)>,
 }
 
 impl Pass<'_> {
-    /// Queues the pass on the session's stream: the engine's trunk, then the tail.
-    fn queue(&self, trunk: &mut dyn Trunk, bound: &mut Bound) -> Result<(), TrunkSessionError> {
+    /// Queues the pass on the session's stream: zero the flags, the engine's trunk, the guard
+    /// over every output, the tail.
+    fn queue(
+        &self,
+        trunk: &mut dyn Trunk,
+        bound: &mut Bound,
+        guard: Option<&mut Guard>,
+    ) -> Result<(), TrunkSessionError> {
         let stream = self.runner.stream();
+        let mut guard = guard;
+        if let Some(g) = guard.as_deref_mut() {
+            stream
+                .memset_zeros(&mut g.flags)
+                .map_err(CudaRunError::from)?;
+        }
         let raw = u64::try_from(stream.cu_stream().addr()).map_err(|_| {
             TrunkSessionError::Operands("a stream handle outside 64 bits".to_owned())
         })?;
@@ -129,6 +156,19 @@ impl Pass<'_> {
             // The slot-release rule: nothing queued on the stream may outlive the failed call.
             let _ = stream.synchronize();
             return Err(error.into());
+        }
+        if let Some(g) = guard {
+            let batch = self.key.batch;
+            let mut flags = g.flags.slice_mut(..batch);
+            for &(at, per_image) in &self.outputs {
+                let view = self.arena.f32_view(at, batch * per_image).ok_or_else(|| {
+                    TrunkSessionError::Operands("an output outside the arena".to_owned())
+                })?;
+                self.runner
+                    .norm()
+                    .finite_flags(stream, &view, per_image, &mut flags)
+                    .map_err(CudaRunError::from)?;
+            }
         }
         bound.run(self.runner, self.empty, self.weights)?;
         Ok(())
@@ -156,6 +196,7 @@ impl TrunkSession {
         let TrunkLoad {
             shapes,
             max_batch,
+            guard,
             weights,
             sink,
         } = params;
@@ -171,6 +212,11 @@ impl TrunkSession {
             trunk.as_mut(),
             (arena.base_address(&stream), input.base_address(&stream)),
         )?;
+        let mut guard = guard
+            .then(|| stream.alloc_zeros::<u32>(max_batch))
+            .transpose()
+            .map_err(CudaRunError::from)?
+            .map(|flags| Guard { flags });
         let aliases = alias_buffers(&stream, weights.buffers);
         // The stream is idle before the first capture, whatever the store's uploads were.
         stream.synchronize().map_err(CudaRunError::from)?;
@@ -178,6 +224,7 @@ impl TrunkSession {
         let mut graphs = Vec::with_capacity(shapes.len());
         let mut reads = 0;
         for (shape, spec) in shapes.iter().enumerate() {
+            let per_image = output_floats(spec.tail, shape)?;
             let captured = PerBatch::capture(max_batch, |batch| {
                 let key = ContextKey { shape, batch };
                 let context = layout.context(key)?;
@@ -185,18 +232,25 @@ impl TrunkSession {
                 reads = reads.max(bound.read_bytes());
                 let pass = Pass {
                     runner: &runner,
+                    arena: &arena,
                     empty: &empty,
                     weights: &views,
                     key,
+                    outputs: context
+                        .outputs
+                        .iter()
+                        .copied()
+                        .zip(per_image.iter().copied())
+                        .collect(),
                 };
                 // The eager pass the engine's documentation asks for before a capture; it also
                 // loads the kernels.
-                pass.queue(trunk.as_mut(), &mut bound)?;
+                pass.queue(trunk.as_mut(), &mut bound, guard.as_mut())?;
                 stream.synchronize().map_err(CudaRunError::from)?;
                 // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured
                 // addresses for every replay, (2) no other thread uses the stream during the
                 // capture, (3) a queued replay finishes before the buffers go. (1): the arena, the
-                // input, the weight aliases and the engine (whose contexts hold the
+                // input, the flags, the weight aliases and the engine (whose contexts hold the
                 // bound addresses) are fields of the session, none ever replaced, and the bound
                 // addresses never change after `bind_contexts`. (2): the session is built on one
                 // thread and its stream is its own (one runtime per session). (3): `Drop`
@@ -207,7 +261,7 @@ impl TrunkSession {
                         .runtime()
                         .gpu()
                         .capture_nonempty::<TrunkSessionError>(|| {
-                            pass.queue(trunk.as_mut(), &mut bound)
+                            pass.queue(trunk.as_mut(), &mut bound, guard.as_mut())
                         })
                 }?;
                 Ok::<_, TrunkSessionError>((graph, bound))
@@ -219,6 +273,7 @@ impl TrunkSession {
         let input_per_image = shapes.iter().map(|s| s.input_bytes).collect();
         Ok(Self {
             graphs,
+            guard,
             input,
             readback,
             layout,
@@ -303,7 +358,26 @@ impl TrunkSession {
         let (graph, bound) = per_shape.get(key.batch)?;
         graph.launch()?;
         let read = bound.read(&self.runner, &mut self.readback)?;
-        Ok(TrunkRead { rows: read.rows })
+        let flagged = match &self.guard {
+            Some(g) => {
+                let words = self
+                    .runner
+                    .stream()
+                    .clone_dtoh(&g.flags.slice(..key.batch))
+                    .map_err(CudaRunError::from)?;
+                words
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| **w != 0)
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        Ok(TrunkRead {
+            rows: read.rows,
+            flagged,
+        })
     }
 }
 
@@ -312,4 +386,15 @@ impl Drop for TrunkSession {
         // A queued replay would write buffers freed next. A failure here leaves nothing to do.
         let _ = self.runner.stream().synchronize();
     }
+}
+
+/// The floats of one image of each of the tail's maps, in map order.
+fn output_floats(tail: &Program, shape: usize) -> Result<Vec<usize>, TrunkSessionError> {
+    let ProgramInput::Maps(maps) = tail.input else {
+        return Err(LayoutError::NotMaps { shape }.into());
+    };
+    Ok(maps
+        .ids()
+        .map(|id| usize::try_from(tail.buffer_bytes(id, 1) / 4).unwrap_or(usize::MAX))
+        .collect())
 }

@@ -416,6 +416,24 @@ impl DeviceArena {
         let (address, _guard) = self.buffer.device_ptr(stream);
         address
     }
+
+    /// `len` `f32` values from byte `at` of the arena, or `None` when they do not fit inside it.
+    #[expect(
+        unsafe_code,
+        reason = "a typed view of arena bytes the caller's plan places on an f32 boundary"
+    )]
+    pub(super) fn f32_view(&self, at: u64, len: usize) -> Option<CudaView<'_, f32>> {
+        let first = usize::try_from(at).ok()?;
+        let end = first.checked_add(len.checked_mul(4)?)?;
+        if first % 4 != 0 {
+            return None;
+        }
+        let bytes = self.buffer.try_slice(first..end)?;
+        // SAFETY: `bytes` is `len * 4` bytes inside the arena at a multiple of four from an
+        // allocation aligned to at least 256; every bit pattern is a valid `f32`
+        // (`transmute` returns `None` if the view is shorter than `len` floats).
+        unsafe { bytes.transmute::<f32>(len) }
+    }
 }
 
 /// A device buffer holding one batch of `uint8` input.
