@@ -10,8 +10,8 @@ The rule (``engine/crates/frame_engine/src/branches/detect.rs`` ``canvas_rect``,
 (Pillow ``BILINEAR``) to ``new_w x new_h``, one scale for both axes (the smaller fit), and pasted on a canvas of the
 model's input size filled with 114 at ``left = (W - new_w) // 2`` and ``top = (H - new_h) // 2``, each axis centred on
 its own side. The planes are RGB, channel first, and the value is the byte over 255 in float32 (the model's first layer
-reads ``byte / 255``). The square geometry is :func:`src.domain.image_geometry.letterbox_geometry`; ``letterbox_rect``
-below is its per-axis form and is checked against the Rust golden in the test.
+reads ``byte / 255``). The geometry is :func:`src.domain.image_geometry.letterbox_rect`, held to the Rust golden in
+``tests/test_image_geometry.py``.
 
 Pillow rounds between its two passes and the engine's kernel does not, so a pixel can differ by one level from the
 engine's own output; ``tests/research_scripts/test_input_pin.py`` holds it to the kernel's arithmetic within that.
@@ -24,8 +24,8 @@ Outputs, next to ``--out``:
   ``n`` of the header, ``n`` bytes of JSON (shape, dtype, preprocessing parameters, the sha256 of every source photo
   and the row each photo fills), then the float32 values little-endian, row-major.
 
-``--rows`` repeats the photos in order up to that many rows (``trt_arm.py`` needs at least as many rows as its largest
-batch; ``yolors bench`` repeats rows by itself, but a pin of equal rows for both arms is the fair one).
+``--rows`` (default 64, the largest D0 batch, or the photo count when larger) repeats the photos in order up to that many
+rows: ``trt_arm.py`` needs at least as many rows as its largest batch, and both arms then see the same rows.
 
     python -m scripts.research.detector_speed.input_pin --photos /path/to/val2017 --count 64 --size 640 \\
         --out pin640
@@ -49,25 +49,13 @@ from typing import Any
 
 import numpy as np
 
-from src.domain.image_geometry import letterbox_geometry
+from src.domain.image_geometry import letterbox_rect
 
 
 FILL = 114
+DEFAULT_ROWS = 64
 MAGIC = b'OPPIN1\0\0'
 PHOTO_SUFFIXES = ('.jpg', '.jpeg', '.png')
-
-
-@dataclass(frozen=True)
-class Letterbox:
-    """``geometry.rs`` ``Letterbox``: where the scaled frame sits on the canvas."""
-
-    new_w: int
-    new_h: int
-    left: int
-    top: int
-    scale: float
-    pad_w: float
-    pad_h: float
 
 
 @dataclass(frozen=True)
@@ -77,25 +65,6 @@ class Pin:
     input_name: str
     tensor: np.ndarray
     header: dict[str, Any]
-
-
-def letterbox_rect(w: int, h: int, target_w: int, target_h: int) -> Letterbox:
-    """``geometry.rs`` ``letterbox_rect``: one scale for both axes, the margin of each axis split on its own side.
-
-    A square canvas is :func:`src.domain.image_geometry.letterbox_geometry` itself.
-    """
-    if target_w == target_h:
-        lb = letterbox_geometry(w, h, target_w)
-        return Letterbox(*lb)
-    if w <= 0 or h <= 0:
-        msg = f'degenerate image size: ({w}, {h})'
-        raise ValueError(msg)
-    scale = min(target_h / h, target_w / w)
-    new_w = max(1, round(w * scale))
-    new_h = max(1, round(h * scale))
-    left = (target_w - new_w) // 2
-    top = (target_h - new_h) // 2
-    return Letterbox(new_w, new_h, left, top, float(scale), float(left), float(top))
 
 
 def preprocess(img: Any, width: int, height: int, fill: int = FILL) -> np.ndarray:
@@ -135,7 +104,7 @@ def build(
     ordered = sorted(photos)
     if not ordered:
         raise SystemExit('no photos')
-    total = rows if rows is not None else len(ordered)
+    total = rows if rows is not None else max(DEFAULT_ROWS, len(ordered))
     if total < len(ordered):
         raise SystemExit(f'--rows {total} is fewer than the {len(ordered)} photos')
     done: list[np.ndarray] = []
@@ -209,7 +178,11 @@ def main(argv: list[str] | None = None) -> int:
         '--size', type=int, nargs='+', required=True, metavar='N', help='W (square) or W H'
     )
     parser.add_argument('--input-name', default='images', help='the ONNX input name (npz key)')
-    parser.add_argument('--rows', type=int, help='repeat the photos in order up to this many rows')
+    parser.add_argument(
+        '--rows',
+        type=int,
+        help=f'repeat the photos in order up to this many rows (default {DEFAULT_ROWS})',
+    )
     parser.add_argument(
         '--out', type=Path, required=True, help='output stem: writes <out>.npz and <out>.f32'
     )

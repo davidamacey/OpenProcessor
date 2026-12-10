@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from scripts.research.detector_speed import input_pin
+from src.domain.image_geometry import Letterbox, letterbox_rect
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,7 +36,7 @@ def _weights(n_in: int, n_out: int) -> np.ndarray:
 
 
 def _engine_letterbox(
-    rgb: np.ndarray, width: int, height: int, fill: int, lb: input_pin.Letterbox
+    rgb: np.ndarray, width: int, height: int, fill: int, lb: Letterbox
 ) -> np.ndarray:
     """The kernel's arithmetic: float32 horizontal pass, float32 vertical pass, round half even."""
     wx = _weights(rgb.shape[1], lb.new_w)
@@ -53,19 +54,19 @@ def test_the_square_geometry_is_the_rust_golden_row_for_row() -> None:
     golden = json.loads(GEOMETRY_GOLDEN.read_text())['letterbox']
     assert len(golden) > 1000
     for w, h, target, new_w, new_h, left, top, scale, pad_w, pad_h in golden[::37]:
-        lb = input_pin.letterbox_rect(w, h, target, target)
+        lb = letterbox_rect(w, h, target, target)
         assert (lb.new_w, lb.new_h, lb.left, lb.top) == (new_w, new_h, left, top)
         assert (lb.scale, lb.pad_w, lb.pad_h) == (scale, pad_w, pad_h)
 
 
 def test_the_rect_geometry_centres_each_axis_on_its_own_side() -> None:
     # frame_engine detect_tests: 1920x1080 in 640x384 is 640x360 with 12 rows above and below
-    wide = input_pin.letterbox_rect(1920, 1080, 640, 384)
+    wide = letterbox_rect(1920, 1080, 640, 384)
     assert (wide.new_w, wide.new_h, wide.left, wide.top) == (640, 360, 0, 12)
-    tall = input_pin.letterbox_rect(1080, 1920, 384, 640)
+    tall = letterbox_rect(1080, 1920, 384, 640)
     assert (tall.new_w, tall.new_h, tall.left, tall.top) == (360, 640, 12, 0)
     # an odd margin puts the extra pixel right/below (floor division of the margin)
-    odd = input_pin.letterbox_rect(1000, 501, 640, 384)
+    odd = letterbox_rect(1000, 501, 640, 384)
     assert (odd.left, odd.top) == ((640 - odd.new_w) // 2, (384 - odd.new_h) // 2)
 
 
@@ -82,7 +83,7 @@ def test_the_pixels_equal_the_engine_arithmetic_within_one_level(
         tensor = input_pin.preprocess(img, width, height)
     assert tensor.shape == (3, height, width)
     assert tensor.dtype == np.float32
-    lb = input_pin.letterbox_rect(rgb.shape[1], rgb.shape[0], width, height)
+    lb = letterbox_rect(rgb.shape[1], rgb.shape[0], width, height)
     want = _engine_letterbox(rgb, width, height, 114, lb).transpose(2, 0, 1)
     levels = np.rint(tensor * 255.0)
     # the tensor is bytes over 255, exactly
@@ -127,6 +128,11 @@ def test_a_damaged_raw_file_is_refused(tmp_path: Path) -> None:
     raw.write_bytes(raw.read_bytes()[:-4])
     with pytest.raises(ValueError, match='bytes'):
         input_pin.read_raw(raw)
+
+
+def test_the_default_rows_fill_the_largest_batch() -> None:
+    pin = input_pin.build(CHECK_PHOTOS, 16, 16, input_name='images')
+    assert pin.tensor.shape == (64, 3, 16, 16)
 
 
 def test_a_folder_takes_the_first_count_in_sorted_order(tmp_path: Path) -> None:
