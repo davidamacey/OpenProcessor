@@ -136,6 +136,17 @@ def test_a_global_outside_the_list_is_refused_naming_it(tmp_path: Path) -> None:
         yolov5_pt.load_checkpoint(path)
 
 
+def test_a_numpy_global_other_than_the_array_rebuild_is_refused(tmp_path: Path) -> None:
+    """The restricted load admits what rebuilds a float64 array (the v5.0 trainer's ``best_fitness``) and no other
+    NumPy global: a NumPy scalar pickles through ``numpy._core.multiarray.scalar``."""
+    model, ckpt = synthetic()
+    ckpt['model'] = model
+    ckpt['extra'] = np.float32(1.0)
+    path = save(ckpt, tmp_path / 'scalar.pt')
+    with pytest.raises(common.ConversionError, match='scalar'):
+        yolov5_pt.load_checkpoint(path)
+
+
 def pathlib_global() -> object:
     return Path('/tmp/x')
 

@@ -11,18 +11,24 @@ from __future__ import annotations
 
 import sys
 import types
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
+import numpy as np
 import torch
+import ultralytics
+import yaml
 from torch import nn
 from ultralytics.nn.modules import C3, SPP, SPPF, Bottleneck, Concat, Conv, Focus
 from ultralytics.nn.tasks import DetectionModel
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 SIZE = 64
+TINY = [
+    0.5,
+    0.03125,
+    1024,
+]  # scale `t`: the committed P6 fixture's, small enough for the 10 MB file limit
 NC = 3
 ANCHORS = (  # pixels, P3 to P5: yolov5 v7.0 models/yolov5s.yaml
     ((10, 13), (16, 30), (33, 23)),
@@ -81,16 +87,26 @@ def _randomise(module: nn.Module, gen: torch.Generator) -> None:
 
 
 def synthetic(
-    *, focus: bool = False, spp: bool = False, p6: bool = False, seed: int = 1, nc: int = NC
+    *,
+    focus: bool = False,
+    spp: bool = False,
+    p6: bool = False,
+    seed: int = 1,
+    nc: int = NC,
+    scale: str = 'n',
 ) -> tuple[Any, dict[str, Any]]:
     """``(model, checkpoint)``: an ``n``-scale model of the YOLOv5 yaml (``focus``: the v5.0 stem, ``spp``: the v5.0
-    pyramid pooling, ``p6``: the four-level ``yolov5-p6.yaml`` graph) in the repository's pickle layout."""
+    pyramid pooling, ``p6``: the four-level ``yolov5-p6.yaml`` graph; ``scale`` ``t`` is a still smaller width, depth 0.5 and
+    width 1/32, which keeps a committed P6 fixture small) in the repository's pickle layout."""
     subs = _register()
     gen = torch.Generator().manual_seed(seed)
     torch.manual_seed(seed)
-    base: Any = DetectionModel(
-        'yolov5n-p6.yaml' if p6 else 'yolov5nu.yaml', ch=3, nc=nc, verbose=False
-    )
+    cfg = 'v5/yolov5-p6.yaml' if p6 else 'v5/yolov5.yaml'
+    with (Path(ultralytics.__file__).parent / 'cfg/models' / cfg).open() as handle:
+        yaml_cfg = yaml.safe_load(handle)
+    yaml_cfg['scales']['t'] = TINY
+    yaml_cfg['scale'], yaml_cfg['nc'] = scale, nc
+    base: Any = DetectionModel(yaml_cfg, ch=3, nc=nc, verbose=False)
     taps: list[int] = list(base.model[-1].f)
     layers: list[Any] = list(base.model[:-1])
     if (
@@ -124,7 +140,8 @@ def synthetic(
         bias[:, 4] = 1.0
         bias[:, 5:] = torch.randn(detect.na, nc, generator=gen) * 1.5
         conv.weight.data *= 5.0
-    model.yaml = {'nc': nc, 'ch': 3, 'depth_multiple': 0.33, 'width_multiple': 0.25}
+    depth, width, _ = TINY if scale == 't' else {'n': (0.33, 0.25, 0)}[scale]
+    model.yaml = {'nc': nc, 'ch': 3, 'depth_multiple': depth, 'width_multiple': width}
     model.names = [f'class_{i}' for i in range(nc)]
     model.stride, model.save = (
         stride,
@@ -133,7 +150,7 @@ def synthetic(
     model = model.train(False).half()
     return model, {
         'epoch': -1,
-        'best_fitness': None,
+        'best_fitness': np.array([0.5]),  # the v5.0 trainer saves its fitness as a NumPy array
         'model': model,
         'ema': None,
         'opt': {'imgsz': SIZE, 'epochs': 1},

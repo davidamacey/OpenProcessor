@@ -26,6 +26,7 @@ Docs read: PyTorch 2.15 ``torch.load`` (``weights_only``), ``torch.serialization
 
 from __future__ import annotations
 
+import importlib
 import pickle  # nosec B403 - only the exception class; nothing is unpickled here
 from typing import TYPE_CHECKING, Any
 
@@ -140,7 +141,17 @@ def _allowed() -> list[Any]:
         nn.ModuleList,
         nn.Identity,
     )
-    return [*((cls, name) for name, cls in named.items()), *torch_nn]
+    # The trainer of v5.0 saves `best_fitness` as a NumPy array: the pieces that rebuild one (a float64 array;
+    # the legacy `numpy.core` and the NumPy 2 `numpy._core` name of the rebuild function) and nothing else of NumPy.
+    rebuild = importlib.import_module('numpy._core.multiarray')._reconstruct
+    arrays = [
+        (np.ndarray, 'numpy.ndarray'),
+        (np.dtype, 'numpy.dtype'),
+        (type(np.dtype('f8')), 'numpy.dtypes.Float64DType'),
+        (rebuild, 'numpy.core.multiarray._reconstruct'),
+        (rebuild, 'numpy._core.multiarray._reconstruct'),
+    ]
+    return [*((cls, name) for name, cls in named.items()), *torch_nn, *arrays]
 
 
 def load_checkpoint(path: Path) -> tuple[Any, dict[str, Any]]:
