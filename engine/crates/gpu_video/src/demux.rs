@@ -482,21 +482,26 @@ fn presentation_start(trak: &Trak, stbl: &Stbl) -> Result<i64, VideoError> {
 /// Expands the sample tables into one entry per sample.
 fn build_samples(stbl: &Stbl, start: i64) -> Result<Vec<Sample>, VideoError> {
     let table = |what: String| VideoError::SampleTable(what);
-    let sizes: Vec<u32> = match &stbl.stsz.samples {
-        StszSamples::Identical { count, size } => vec![*size; *count as usize],
-        StszSamples::Different { sizes } => sizes.clone(),
+    // The count is a `u32` of the file: it is bounded before any vector of that length is built
+    // (`vec![size; 0xFFFF_FFF0]` is a 16 GiB allocation, and a failed allocation aborts the process).
+    let claimed = match &stbl.stsz.samples {
+        StszSamples::Identical { count, .. } => *count as usize,
+        StszSamples::Different { sizes } => sizes.len(),
     };
-    let count = sizes.len();
-    if count == 0 {
+    if claimed == 0 {
         return Err(VideoError::NoVideo(
             "the video track lists no samples".into(),
         ));
     }
-    if count > MAX_SAMPLES {
+    if claimed > MAX_SAMPLES {
         return Err(table(format!(
-            "{count} samples are more than the {MAX_SAMPLES} read"
+            "{claimed} samples are more than the {MAX_SAMPLES} read"
         )));
     }
+    let sizes: Vec<u32> = match &stbl.stsz.samples {
+        StszSamples::Identical { size, .. } => vec![*size; claimed],
+        StszSamples::Different { sizes } => sizes.clone(),
+    };
     let mut samples = place_samples(stbl, &sizes)?;
     apply_times(stbl, &mut samples, start)?;
     mark_key_frames(stbl, &mut samples)?;

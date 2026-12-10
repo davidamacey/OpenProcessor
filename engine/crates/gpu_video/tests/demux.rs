@@ -21,6 +21,8 @@ struct S {
 }
 
 struct Build {
+    /// Replaces `stsz` with the identical-size form claiming this many samples.
+    stsz_count: Option<u32>,
     codec: VideoCodec,
     timescale: u32,
     samples: Vec<S>,
@@ -35,6 +37,7 @@ struct Build {
 impl Build {
     fn new(samples: Vec<S>) -> Self {
         Self {
+            stsz_count: None,
             codec: VideoCodec::H264,
             timescale: 1000,
             samples,
@@ -134,7 +137,10 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
             }],
         },
         stsz: Stsz {
-            samples: StszSamples::Different { sizes },
+            samples: match b.stsz_count {
+                Some(count) => StszSamples::Identical { count, size: 8 },
+                None => StszSamples::Different { sizes },
+            },
         },
         stco: (!b.wide_offsets).then(|| Stco {
             entries: chunk_offsets.iter().map(|o| *o as u32).collect(),
@@ -508,4 +514,15 @@ fn a_corrupt_nal_length_is_a_corrupt_bitstream() {
     let mut d = Mp4Demuxer::open(&path).expect("the fixture is valid");
     let err = d.next_packet().expect_err("the file is refused");
     assert_eq!(err.refusal(), Some(Refusal::Corrupt), "{err}");
+}
+
+#[test]
+fn an_stsz_that_claims_billions_of_samples_is_refused_before_anything_is_allocated() {
+    // 0xFFFF_FFF0 samples of 8 bytes would be a 32 GiB vector: the abort of the engine process
+    // that the photos share. The count is checked against MAX_SAMPLES before the table is built.
+    let mut b = Build::new(key_every(1, 4));
+    b.stsz_count = Some(0xFFFF_FFF0);
+    let (refusal, text) = refusal_of(&file_bytes(&b));
+    assert_eq!(refusal, Refusal::Unreadable, "{text}");
+    assert!(text.contains("samples"), "{text}");
 }
