@@ -9,9 +9,13 @@
 //! one slot per target, handed out and taken back as targets begin and end.
 //!
 //! The frame is the card side's pool buffer, not this backend's: it is lent for the length of one
-//! call as a view of the same device memory ([`FrameView`]). Every kernel of a call runs on a stream
-//! of this backend, which the call waits for before it returns, so the card side may overwrite its
-//! buffer as soon as a call has returned.
+//! call as a view of the same device memory ([`FrameView`]). Every kernel and copy of a call runs on
+//! one stream of this backend, in order (CUDA Programming Guide, "Streams"), so the buffers reach
+//! the kernels as plain addresses ([`Span`]): no slice wraps the frame or the pool, which would
+//! create events for each call and wait on and record them at each launch. A call makes one
+//! upload, from a pinned block, and a localize one read, into a pinned block, and each call waits
+//! for its stream before it returns, so the card side may overwrite its buffer as soon as a call
+//! has returned and the pinned blocks are free again.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -19,9 +23,11 @@ use std::sync::Arc;
 
 use super::backend::{DcfError, Raw, Request, Update, VisualBackend};
 use super::params::{DcfParams, REGULARISATION};
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView};
+use cudakit::cudarc::driver::{
+    CudaSlice, CudaStream, DevicePtr, DeviceRepr, PinnedHostSlice, ValidAsZeroBits, result,
+};
 use gpu_nn::kernels::NnRuntime;
-use gpu_nn::kernels::track::{Batch, DeviceFrame, StateMut, StateRef, Track};
+use gpu_nn::kernels::track::{Batch, FrameSpan, Span, SpanMut, StateSpans, StateSpansMut, Track};
 use gpu_nn::reference::track::{FeatureShape, constants};
 
 /// Why the device backend failed.
@@ -31,6 +37,11 @@ pub struct DeviceError(String);
 
 fn fault(e: impl Display) -> DeviceError {
     DeviceError(e.to_string())
+}
+
+/// A buffer of the card does not hold the batch.
+fn too_small() -> DeviceError {
+    fault("a buffer of the backend is smaller than the batch")
 }
 
 /// The shown RGB frame as the backend reads it: its device address and size. The frame is
@@ -58,6 +69,19 @@ impl FrameView {
     fn bytes(&self) -> usize {
         3 * self.width * self.height
     }
+
+    /// The frame as the kernels read it.
+    fn span(&self) -> FrameSpan<'_> {
+        // SAFETY: `from_device` promises `bytes()` live bytes at `ptr`, not written while a call
+        // that takes this view runs, and the span lives no longer than the borrow of the view.
+        let data = unsafe { Span::from_device(self.ptr, self.bytes()) };
+        FrameSpan {
+            data,
+            width: self.width,
+            height: self.height,
+            pitch: 3 * self.width,
+        }
+    }
 }
 
 /// What every backend of a card shares: the runtime and the loaded kernels.
@@ -78,33 +102,86 @@ impl DcfKernels {
     }
 }
 
+/// A buffer of the card that the backend owns for its lifetime, handed to the kernels by address.
+/// The address is read once, here, so a launch asks the driver for nothing about it.
+struct DevBuf<T> {
+    slice: CudaSlice<T>,
+    ptr: u64,
+}
+
+impl<T> DevBuf<T> {
+    fn of(slice: CudaSlice<T>, stream: &Arc<CudaStream>) -> Self {
+        let ptr = {
+            let (ptr, _record) = slice.device_ptr(stream);
+            ptr
+        };
+        Self { slice, ptr }
+    }
+
+    fn zeroed(stream: &Arc<CudaStream>, len: usize) -> Result<Self, DeviceError>
+    where
+        T: DeviceRepr + ValidAsZeroBits,
+    {
+        let slice = stream.alloc_zeros::<T>(len).map_err(fault)?;
+        Ok(Self::of(slice, stream))
+    }
+
+    fn uploaded(stream: &Arc<CudaStream>, host: &[T]) -> Result<Self, DeviceError>
+    where
+        T: DeviceRepr,
+    {
+        let slice = stream.clone_htod(host).map_err(fault)?;
+        Ok(Self::of(slice, stream))
+    }
+
+    fn span(&self) -> Span<'_, T> {
+        // SAFETY: `slice` owns `len` elements at `ptr` for as long as `self` lives, and every
+        // launch that names the span is on the backend's one stream.
+        unsafe { Span::from_device(self.ptr, self.slice.len()) }
+    }
+
+    fn span_mut(&mut self) -> SpanMut<'_, T> {
+        // SAFETY: as `span`, and the exclusive borrow of `self` keeps any other span of the buffer
+        // out of the same launch.
+        unsafe { SpanMut::from_device(self.ptr, self.slice.len()) }
+    }
+}
+
 /// The tables on the card.
 struct Tables {
-    consts: CudaSlice<f32>,
-    window: CudaSlice<f32>,
-    twiddles: CudaSlice<f32>,
-    desired: CudaSlice<f32>,
+    consts: DevBuf<f32>,
+    window: DevBuf<f32>,
+    twiddles: DevBuf<f32>,
+    desired: DevBuf<f32>,
 }
 
 /// The filter state, every slot.
 struct State {
-    a: CudaSlice<f32>,
-    b: CudaSlice<f32>,
-    lambda: CudaSlice<f32>,
-    weights: CudaSlice<f32>,
+    a: DevBuf<f32>,
+    b: DevBuf<f32>,
+    lambda: DevBuf<f32>,
+    weights: DevBuf<f32>,
 }
 
+/// Words an upload carries per target: a box (4 floats), a slot (1) and two rates.
+const UPLOAD_WORDS: usize = 7;
+
 /// The per-call buffers, allocated once for `max_targets` targets and reused by every call, so a
-/// call allocates and frees nothing on the card (with cudarc's event tracking, which is on, every
-/// allocation creates two events and every free destroys them). Each call writes the front of a
-/// buffer and the kernels read exactly that front, as a view of the batch's size.
+/// call allocates and frees nothing on the card. Each call writes the front of a buffer and the
+/// kernels read exactly that front.
 struct Pool {
-    boxes: CudaSlice<f32>,
-    slots: CudaSlice<u32>,
-    rates: CudaSlice<f32>,
-    spectra: CudaSlice<f32>,
-    response: CudaSlice<f32>,
-    peak: CudaSlice<f32>,
+    /// The words of one upload, `[box: 4 f32 x targets][slot: u32 x targets][rate: 2 f32 x
+    /// targets]`; the rates only when learning.
+    upload: DevBuf<u32>,
+    spectra: DevBuf<f32>,
+    /// What one read brings back, `[peak: 4 f32 x targets][response: 2 f32 x n x n x targets]`.
+    out: DevBuf<f32>,
+}
+
+/// The pinned blocks the upload comes from and the read goes to.
+struct Staging {
+    upload: PinnedHostSlice<u32>,
+    download: PinnedHostSlice<f32>,
 }
 
 /// The filters of one video on the card.
@@ -115,6 +192,7 @@ pub struct GpuBackend {
     tables: Tables,
     state: State,
     pool: Pool,
+    staging: Staging,
     slot_of: BTreeMap<u64, usize>,
     free: Vec<usize>,
 }
@@ -126,40 +204,36 @@ impl GpuBackend {
     ///
     /// The card refuses the state or the tables.
     pub fn new(shared: &Arc<DcfKernels>, params: DcfParams) -> Result<Self, DeviceError> {
-        let stream = shared.runtime.gpu().context().new_stream().map_err(fault)?;
+        let context = shared.runtime.gpu().context();
+        let stream = context.new_stream().map_err(fault)?;
         let row = params.channels() * params.n * params.n;
+        let (targets, n) = (params.max_targets, params.n);
         let tables = Tables {
-            consts: stream.clone_htod(&constants()).map_err(fault)?,
-            window: stream.clone_htod(&params.window).map_err(fault)?,
-            twiddles: stream.clone_htod(&params.twiddles).map_err(fault)?,
-            desired: stream.clone_htod(&params.desired).map_err(fault)?,
+            consts: DevBuf::uploaded(&stream, &constants())?,
+            window: DevBuf::uploaded(&stream, &params.window)?,
+            twiddles: DevBuf::uploaded(&stream, &params.twiddles)?,
+            desired: DevBuf::uploaded(&stream, &params.desired)?,
         };
         let state = State {
-            a: stream
-                .alloc_zeros::<f32>(2 * params.max_targets * row)
-                .map_err(fault)?,
-            b: stream
-                .alloc_zeros::<f32>(params.max_targets * row)
-                .map_err(fault)?,
-            lambda: stream
-                .alloc_zeros::<f32>(params.max_targets * params.channels())
-                .map_err(fault)?,
-            weights: stream
-                .alloc_zeros::<f32>(params.max_targets * params.channels())
-                .map_err(fault)?,
+            a: DevBuf::zeroed(&stream, 2 * targets * row)?,
+            b: DevBuf::zeroed(&stream, targets * row)?,
+            lambda: DevBuf::zeroed(&stream, targets * params.channels())?,
+            weights: DevBuf::zeroed(&stream, targets * params.channels())?,
         };
-        let (targets, n) = (params.max_targets, params.n);
         let pool = Pool {
-            boxes: stream.alloc_zeros::<f32>(4 * targets).map_err(fault)?,
-            slots: stream.alloc_zeros::<u32>(targets).map_err(fault)?,
-            rates: stream.alloc_zeros::<f32>(2 * targets).map_err(fault)?,
-            spectra: stream
-                .alloc_zeros::<f32>(2 * targets * row)
-                .map_err(fault)?,
-            response: stream
-                .alloc_zeros::<f32>(2 * targets * n * n)
-                .map_err(fault)?,
-            peak: stream.alloc_zeros::<f32>(4 * targets).map_err(fault)?,
+            upload: DevBuf::zeroed(&stream, UPLOAD_WORDS * targets)?,
+            spectra: DevBuf::zeroed(&stream, 2 * targets * row)?,
+            out: DevBuf::zeroed(&stream, targets * (4 + 2 * n * n))?,
+        };
+        // SAFETY: both blocks are zeroed before they are used; the write-combined upload block is
+        // only written by the host and the download block only read after its copy has landed.
+        let staging = unsafe {
+            Staging {
+                upload: pinned(context.alloc_pinned::<u32>(UPLOAD_WORDS * targets))?,
+                download: pinned(
+                    context.alloc_pinned_with_flags::<f32>(targets * (4 + 2 * n * n), 0),
+                )?,
+            }
         };
         Ok(Self {
             shared: Arc::clone(shared),
@@ -169,6 +243,7 @@ impl GpuBackend {
             tables,
             state,
             pool,
+            staging,
             slot_of: BTreeMap::new(),
         })
     }
@@ -197,79 +272,248 @@ impl GpuBackend {
         Ok(())
     }
 
-    /// The windowed, transformed features of `regions` on the frame, left in the pool's spectra
-    /// buffer (`[target][channel][n * n]` complex).
-    fn spectra(&mut self, frame: &FrameView, regions: &[[f32; 4]]) -> Result<(), DeviceError> {
-        self.check_batch(regions.len())?;
+    /// One upload of the batch: its boxes, then its slots, then (to learn) its rates, written to
+    /// the pinned block and copied to the card in one transfer.
+    fn upload(
+        &mut self,
+        regions: &[[f32; 4]],
+        slots: &[u32],
+        rates: Option<&[f32]>,
+    ) -> Result<(), DeviceError> {
+        let targets = regions.len();
+        let words = 4 * targets + targets + rates.map_or(0, <[f32]>::len);
+        let host = self.staging.upload.as_mut_slice().map_err(fault)?;
+        let host = host.get_mut(..words).ok_or_else(too_small)?;
+        let (boxes, rest) = host.split_at_mut(4 * targets);
+        let (slot_words, rate_words) = rest.split_at_mut(targets);
+        for (word, v) in boxes.iter_mut().zip(regions.iter().flatten()) {
+            *word = v.to_bits();
+        }
+        slot_words.copy_from_slice(slots);
+        for (word, v) in rate_words.iter_mut().zip(rates.unwrap_or_default()) {
+            *word = v.to_bits();
+        }
+        self.stream.context().bind_to_thread().map_err(fault)?;
+        // SAFETY: `host` is the front of the pinned upload block, `words` long, and the card side
+        // of the copy is the same number of words at the front of the upload buffer; the block is
+        // not written again before the call ends with a wait for the stream.
+        unsafe { result::memcpy_htod_async(self.pool.upload.ptr, host, self.stream.cu_stream()) }
+            .map_err(fault)
+    }
+
+    /// The windowed, transformed features of the uploaded boxes, left in the pool's spectra buffer
+    /// (`[target][channel][n * n]` complex).
+    fn spectra(&mut self, frame: &FrameView, targets: usize) -> Result<(), DeviceError> {
         let p = &self.params;
-        let boxes: Vec<f32> = regions.iter().flatten().copied().collect();
-        self.stream
-            .memcpy_htod(&boxes, &mut self.pool.boxes.slice_mut(..boxes.len()))
-            .map_err(fault)?;
-        let len = 2 * regions.len() * p.channels() * p.n * p.n;
-        let lent = Lent::of(&self.stream, frame);
-        let view = lent.view().ok_or_else(|| fault("the frame view is gone"))?;
-        let mut x = self.pool.spectra.slice_mut(..len);
-        self.shared
-            .track
-            .features(
+        let boxes = self
+            .pool
+            .upload
+            .span()
+            .sub(0, 4 * targets)
+            .ok_or_else(too_small)?
+            .cast::<f32>();
+        let len = 2 * targets * p.channels() * p.n * p.n;
+        let (mut x, _) = self
+            .pool
+            .spectra
+            .span_mut()
+            .split_at(len)
+            .ok_or_else(too_small)?;
+        let track = &self.shared.track;
+        track
+            .features_at(
                 &self.stream,
-                DeviceFrame {
-                    data: &view,
-                    width: frame.width,
-                    height: frame.height,
-                    pitch: 3 * frame.width,
-                },
+                frame.span(),
                 (
-                    &self.pool.boxes.slice(..boxes.len()),
-                    (&self.tables.consts.as_view(), &self.tables.window.as_view()),
+                    boxes,
+                    (self.tables.consts.span(), self.tables.window.span()),
                 ),
                 &FeatureShape {
-                    targets: regions.len(),
+                    targets,
                     n: p.n,
                     use_cn: p.use_cn,
                     use_hog: p.use_hog,
                 },
-                &mut x,
+                x.reborrow(),
             )
             .map_err(fault)?;
-        self.shared
-            .track
-            .fft2(
+        track
+            .fft2_at(
                 &self.stream,
-                &mut x,
-                &self.tables.twiddles.as_view(),
-                (regions.len() * p.channels(), p.n),
+                x,
+                self.tables.twiddles.span(),
+                (targets * p.channels(), p.n),
                 false,
             )
             .map_err(fault)
     }
-}
 
-/// The frame's memory lent to the kernels as a slice that is never freed here.
-struct Lent(Option<CudaSlice<u8>>);
-
-impl Lent {
-    fn of(stream: &Arc<CudaStream>, frame: &FrameView) -> Self {
-        // SAFETY: `FrameView::from_device` promises `frame.bytes()` live bytes at `frame.ptr`,
-        // allocated and unwritten for the whole call; `Drop` gives the slice back with `leak`, so
-        // the buffer is never freed here.
-        let slice = unsafe { stream.upgrade_device_ptr::<u8>(frame.ptr, frame.bytes()) };
-        Self(Some(slice))
+    /// Waits for the stream, so the frame is read for the last time and the pinned blocks are free.
+    fn finish(&self) -> Result<(), DeviceError> {
+        self.stream.synchronize().map_err(fault)
     }
 
-    /// The view of the lent memory; empty only after the drop, which nothing can observe.
-    fn view(&self) -> Option<CudaView<'_, u8>> {
-        self.0.as_ref().map(CudaSlice::as_view)
-    }
-}
-
-impl Drop for Lent {
-    fn drop(&mut self) {
-        if let Some(slice) = self.0.take() {
-            // the buffer is the card side's: only the slice's bookkeeping is released
-            let _address = slice.leak();
+    /// Runs one call; when it fails with work queued, the stream is drained before the error is
+    /// returned, so a copy in flight never reads a pinned block the next call writes.
+    fn run<R>(
+        &mut self,
+        call: impl FnOnce(&mut Self) -> Result<R, DeviceError>,
+    ) -> Result<R, DeviceError> {
+        let result = call(self);
+        if result.is_err() {
+            self.finish().ok();
         }
+        result
+    }
+
+    fn localize_live(
+        &mut self,
+        frame: &FrameView,
+        regions: &[[f32; 4]],
+        slots: &[u32],
+    ) -> Result<Vec<f32>, DeviceError> {
+        let targets = regions.len();
+        let n = self.params.n;
+        self.check_batch(targets)?;
+        self.upload(regions, slots, None)?;
+        self.spectra(frame, targets)?;
+        let batch = self.batch(targets);
+        let x = self
+            .pool
+            .spectra
+            .span()
+            .sub(0, 2 * targets * batch.channels * n * n)
+            .ok_or_else(too_small)?;
+        let slots = self
+            .pool
+            .upload
+            .span()
+            .sub(4 * targets, targets)
+            .ok_or_else(too_small)?;
+        let (peak, rest) = self
+            .pool
+            .out
+            .span_mut()
+            .split_at(4 * targets)
+            .ok_or_else(too_small)?;
+        let (mut resp, _) = rest.split_at(2 * targets * n * n).ok_or_else(too_small)?;
+        let state = StateSpans {
+            a: self.state.a.span(),
+            b: self.state.b.span(),
+            lambda: self.state.lambda.span(),
+        };
+        let track = &self.shared.track;
+        track
+            .respond_at(
+                &self.stream,
+                batch,
+                (x, slots),
+                (state, self.state.weights.span()),
+                resp.reborrow(),
+            )
+            .map_err(fault)?;
+        track
+            .fft2_at(
+                &self.stream,
+                resp.reborrow(),
+                self.tables.twiddles.span(),
+                (targets, n),
+                true,
+            )
+            .map_err(fault)?;
+        track
+            .peak_at(&self.stream, (targets, n), resp.as_span(), peak)
+            .map_err(fault)?;
+        self.read(targets * (4 + 2 * n * n))
+    }
+
+    fn learn_batch(
+        &mut self,
+        frame: &FrameView,
+        regions: &[[f32; 4]],
+        slots: &[u32],
+        rates: &[f32],
+    ) -> Result<(), DeviceError> {
+        let targets = regions.len();
+        self.check_batch(targets)?;
+        self.upload(regions, slots, Some(rates))?;
+        self.spectra(frame, targets)?;
+        let shape = self.batch(targets);
+        let x = self
+            .pool
+            .spectra
+            .span()
+            .sub(0, 2 * targets * shape.channels * shape.n * shape.n)
+            .ok_or_else(too_small)?;
+        let upload = self.pool.upload.span();
+        let d_slots = upload.sub(4 * targets, targets).ok_or_else(too_small)?;
+        let d_rates = upload
+            .sub(5 * targets, 2 * targets)
+            .ok_or_else(too_small)?
+            .cast::<f32>();
+        let track = &self.shared.track;
+        track
+            .train_at(
+                &self.stream,
+                shape,
+                (x, self.tables.desired.span()),
+                (d_slots, d_rates),
+                StateSpansMut {
+                    a: self.state.a.span_mut(),
+                    b: self.state.b.span_mut(),
+                    lambda: self.state.lambda.span_mut(),
+                },
+                REGULARISATION,
+            )
+            .map_err(fault)?;
+        let state = StateSpans {
+            a: self.state.a.span(),
+            b: self.state.b.span(),
+            lambda: self.state.lambda.span(),
+        };
+        track
+            .weights_at(
+                &self.stream,
+                shape,
+                (x, state),
+                (d_slots, d_rates),
+                self.state.weights.span_mut(),
+            )
+            .map_err(fault)?;
+        // the frame is the card side's buffer, which its next conversion overwrites on its own
+        // stream: nothing here may still read it; the pinned upload block is free again too
+        self.finish()
+    }
+
+    /// One read of the front of the output buffer, into the pinned block; waits for the stream.
+    fn read(&mut self, words: usize) -> Result<Vec<f32>, DeviceError> {
+        let host = self.staging.download.as_mut_slice().map_err(fault)?;
+        let host = host.get_mut(..words).ok_or_else(too_small)?;
+        self.stream.context().bind_to_thread().map_err(fault)?;
+        // SAFETY: `host` is the front of the pinned download block, `words` long, and the card
+        // side is the same number of floats at the front of the output buffer; the copy has landed
+        // when the wait below returns, and the block is read only after it.
+        unsafe { result::memcpy_dtoh_async(host, self.pool.out.ptr, self.stream.cu_stream()) }
+            .map_err(fault)?;
+        self.finish()?;
+        let landed = self.staging.download.as_slice().map_err(fault)?;
+        Ok(landed.get(..words).ok_or_else(too_small)?.to_vec())
+    }
+}
+
+/// A pinned block, zeroed.
+fn pinned<T: ValidAsZeroBits + DeviceRepr + Default + Clone>(
+    block: Result<PinnedHostSlice<T>, cudakit::cudarc::driver::DriverError>,
+) -> Result<PinnedHostSlice<T>, DeviceError> {
+    let mut block = block.map_err(fault)?;
+    block.as_mut_slice().map_err(fault)?.fill(T::default());
+    Ok(block)
+}
+
+impl Drop for GpuBackend {
+    fn drop(&mut self) {
+        // nothing of the card may still be reading the pinned blocks when they are freed
+        self.finish().ok();
     }
 }
 
@@ -310,68 +554,9 @@ impl VisualBackend for GpuBackend {
         let regions: Vec<[f32; 4]> = live.iter().map(|&(i, _)| requests[i].region).collect();
         let slots: Vec<u32> = live.iter().map(|&(_, s)| slot_word(s)).collect();
         let n = self.params.n;
-        self.spectra(frame, &regions)?;
         let targets = live.len();
-        self.stream
-            .memcpy_htod(&slots, &mut self.pool.slots.slice_mut(..targets))
-            .map_err(fault)?;
-        let batch = self.batch(targets);
-        {
-            let x = self
-                .pool
-                .spectra
-                .slice(..2 * targets * batch.channels * n * n);
-            let mut resp = self.pool.response.slice_mut(..2 * targets * n * n);
-            let (a, b, l, w) = (
-                self.state.a.as_view(),
-                self.state.b.as_view(),
-                self.state.lambda.as_view(),
-                self.state.weights.as_view(),
-            );
-            let track = &self.shared.track;
-            track
-                .respond(
-                    &self.stream,
-                    batch,
-                    (&x, &self.pool.slots.slice(..targets)),
-                    (
-                        StateRef {
-                            a: &a,
-                            b: &b,
-                            lambda: &l,
-                        },
-                        &w,
-                    ),
-                    &mut resp,
-                )
-                .map_err(fault)?;
-            track
-                .fft2(
-                    &self.stream,
-                    &mut resp,
-                    &self.tables.twiddles.as_view(),
-                    (targets, n),
-                    true,
-                )
-                .map_err(fault)?;
-            track
-                .peak(
-                    &self.stream,
-                    (targets, n),
-                    &resp.as_view(),
-                    &mut self.pool.peak.slice_mut(..4 * targets),
-                )
-                .map_err(fault)?;
-        }
-        // the copies wait for the stream, so the frame is read for the last time before they return
-        let found = self
-            .stream
-            .clone_dtoh(&self.pool.peak.slice(..4 * targets))
-            .map_err(fault)?;
-        let response = self
-            .stream
-            .clone_dtoh(&self.pool.response.slice(..2 * targets * n * n))
-            .map_err(fault)?;
+        let read = self.run(|backend| backend.localize_live(frame, &regions, &slots))?;
+        let (found, response) = read.split_at(4 * targets);
         for (k, &(i, _)) in live.iter().enumerate() {
             out[i] = Some(Raw {
                 displacement: (found[4 * k], found[4 * k + 1]),
@@ -413,62 +598,7 @@ impl VisualBackend for GpuBackend {
                 }
             })
             .collect();
-        self.spectra(frame, &regions)?;
-        let targets = batch.len();
-        self.stream
-            .memcpy_htod(&slots, &mut self.pool.slots.slice_mut(..targets))
-            .map_err(fault)?;
-        self.stream
-            .memcpy_htod(&rates, &mut self.pool.rates.slice_mut(..2 * targets))
-            .map_err(fault)?;
-        let shape = self.batch(targets);
-        let x = self
-            .pool
-            .spectra
-            .slice(..2 * targets * shape.channels * shape.n * shape.n);
-        let (d_slots, d_rates) = (
-            self.pool.slots.slice(..targets),
-            self.pool.rates.slice(..2 * targets),
-        );
-        let track = &self.shared.track;
-        track
-            .train(
-                &self.stream,
-                shape,
-                (&x, &self.tables.desired.as_view()),
-                (&d_slots, &d_rates),
-                StateMut {
-                    a: &mut self.state.a.as_view_mut(),
-                    b: &mut self.state.b.as_view_mut(),
-                    lambda: &mut self.state.lambda.as_view_mut(),
-                },
-                REGULARISATION,
-            )
-            .map_err(fault)?;
-        let (a, b, l) = (
-            self.state.a.as_view(),
-            self.state.b.as_view(),
-            self.state.lambda.as_view(),
-        );
-        track
-            .weights(
-                &self.stream,
-                shape,
-                (
-                    &x,
-                    StateRef {
-                        a: &a,
-                        b: &b,
-                        lambda: &l,
-                    },
-                ),
-                (&d_slots, &d_rates),
-                &mut self.state.weights.as_view_mut(),
-            )
-            .map_err(fault)?;
-        // the frame is the card side's buffer, which its next conversion overwrites on its own
-        // stream: nothing here may still read it
-        self.stream.synchronize().map_err(fault)
+        self.run(|backend| backend.learn_batch(frame, &regions, &slots, &rates))
     }
 
     fn forget(&mut self, ids: &[u64]) {

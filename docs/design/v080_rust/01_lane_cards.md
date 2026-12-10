@@ -1230,6 +1230,28 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+## Plan 06
+
+### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
+
+**Result.** The device backend of the visual tracker no longer lends the frame or the pool to the kernels as
+cudarc slices. `gpu_nn::kernels::track` has launchers that take `Span`/`SpanMut` (address and checked length,
+`*_at`); the view-taking launchers are thin wrappers over them (the `gpu_nn` device tests still use those).
+`GpuBackend` owns its buffers as `DevBuf` (address read once), uploads one pinned block per call (boxes, slots,
+rates, one copy) and reads one pinned block per localize (peaks and response maps, one copy); every launch and copy
+is on the backend's one stream. The context-wide `disable_event_tracking` is not used. Counted on GPU 2 with nsys
+(`a_steady_state_round_creates_no_event_and_blocks_twice`, per round of one learn and one localize): cuEventCreate
+4 to 0, cuEventDestroy 4 to 0, cuEventRecord 46 to 0, cuStreamWaitEvent 66 to 0, uploads 5 to 2, reads 2 to 1,
+cuStreamSynchronize 1 to 2 (the read now waits on the stream; the learn wait is the kept one), launches 9 to 9.
+The answers equal the old backend's bit for bit (`device_answers.txt`, recorded from the old code first). Four
+cuEventSynchronize calls per round remain: cudarc's `PinnedHostSlice` accessors wait on an event that is never
+recorded, so they return at once. **Owed:** lane E1 removes the learn sync and must then keep the pinned upload block
+from being refilled while a copy reads it (every call ends with a stream wait today and the code comment says so).
+
+### v8-vp-convref (A3, e2e item 27)
+
+Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.
@@ -1243,9 +1265,3 @@ Merge finished lanes `--no-ff`; one test wave per batch (plan §9.2); build and 
 (plan §10) with the peer sessions; record results in 02_sources §E; remove merged worktrees and lane cargo
 folders; at each phase exit an independent review of the test and CI pipeline for duplicate runs and
 rebuilds.
-
-## Plan 06
-
-### v8-vp-convref (A3, e2e item 27)
-
-Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.

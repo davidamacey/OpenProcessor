@@ -202,6 +202,214 @@ fn a_target_without_a_filter_or_off_the_frame_is_not_localized_and_slots_come_ba
     assert_eq!(device.held(), 2);
 }
 
+/// What the backend answered through four learns and four moved frames, one line per answer:
+/// the bits of the displacement and the peak, and a hash of the bits of the response map.
+fn recorded_answers(shared: &Arc<DcfKernels>, stream: &Arc<CudaStream>) -> Vec<String> {
+    let mut device = GpuBackend::new(shared, params(8)).expect("the device backend");
+    let mut lines = Vec::new();
+    for step in 0..4 {
+        let (here, next) = (
+            upload(stream, &frame_of(step)),
+            upload(stream, &frame_of(step + 1)),
+        );
+        device
+            .learn(&here.view, &updates(step))
+            .expect("device learns");
+        let asks: Vec<Request> = updates(step)
+            .iter()
+            .map(|u| Request {
+                id: u.id,
+                region: u.region,
+            })
+            .collect();
+        let answers = device
+            .localize(&next.view, &asks)
+            .expect("device localizes");
+        for (ask, raw) in asks.iter().zip(&answers) {
+            let raw = raw.as_ref().expect("a filter");
+            let hash = raw.map.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, v| {
+                (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3)
+            });
+            lines.push(format!(
+                "step {step} id {} dx {:08x} dy {:08x} peak {:08x} map {hash:016x}",
+                ask.id,
+                raw.displacement.0.to_bits(),
+                raw.displacement.1.to_bits(),
+                raw.peak.to_bits()
+            ));
+        }
+    }
+    lines
+}
+
+/// The answers are those the backend gave before its calls stopped tracking buffers with events:
+/// the same kernels on the same inputs, so every bit equal. `OP_TRACK_GOLDEN=write` records them
+/// again (only after a change of the kernels or of the scene).
+#[test]
+fn the_answers_equal_the_recorded_ones_bit_for_bit() {
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/device_answers.txt");
+    let now = recorded_answers(&shared, &stream).join("\n") + "\n";
+    if std::env::var_os("OP_TRACK_GOLDEN").is_some_and(|v| v == "write") {
+        std::fs::write(&path, &now).expect("the answers are written");
+        return;
+    }
+    let recorded = std::fs::read_to_string(&path).expect("the recorded answers");
+    assert_eq!(now, recorded, "the device answers changed");
+}
+
+/// Rounds of one `learn` and one `localize` on three targets, for the driver-call counts below.
+/// Does nothing unless `OP_TRACK_ROUNDS` says how many; the parent test runs it under nsys.
+#[test]
+fn driver_call_rounds() {
+    let Some(rounds) = std::env::var("OP_TRACK_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
+        return;
+    };
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
+    let frame = upload(&stream, &frame_of(0));
+    let asks: Vec<Request> = updates(0)
+        .iter()
+        .map(|u| Request {
+            id: u.id,
+            region: u.region,
+        })
+        .collect();
+    for _ in 0..rounds {
+        device.learn(&frame.view, &updates(0)).expect("learns");
+        device.localize(&frame.view, &asks).expect("localizes");
+    }
+}
+
+/// The calls of the CUDA driver API a profile counts, by name.
+type ApiCalls = std::collections::BTreeMap<String, u64>;
+
+/// Runs [`driver_call_rounds`] in a child under `nsys` and counts its driver API calls
+/// (`nsys stats --report cuda_api_sum`); `None` when `nsys` is not installed.
+fn driver_calls_of(rounds: usize, scratch: &Path) -> Option<ApiCalls> {
+    use std::process::Command;
+    let nsys = ["nsys", "/usr/local/cuda/bin/nsys"].into_iter().find(|n| {
+        Command::new(n)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })?;
+    let report = scratch.join(format!("rounds{rounds}"));
+    let run = Command::new(nsys)
+        .args([
+            "profile",
+            "--trace=cuda",
+            "--force-overwrite=true",
+            "--stats=false",
+            "-o",
+        ])
+        .arg(&report)
+        .arg(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", "driver_call_rounds", "--nocapture"])
+        .env("OP_TRACK_ROUNDS", rounds.to_string())
+        .output()
+        .expect("nsys runs");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stats = Command::new(nsys)
+        .args([
+            "stats",
+            "--report",
+            "cuda_api_sum",
+            "--format",
+            "csv",
+            "--force-export=true",
+        ])
+        .arg(report.with_extension("nsys-rep"))
+        .output()
+        .expect("nsys stats runs");
+    let text = String::from_utf8_lossy(&stats.stdout);
+    let mut calls = ApiCalls::new();
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split(',').map(|f| f.trim_matches('"')).collect();
+        if let (Some(count), Some(name)) = (fields.get(2), fields.last())
+            && let Ok(count) = count.parse::<u64>()
+        {
+            calls.insert((*name).to_owned(), count);
+        }
+    }
+    assert!(!calls.is_empty(), "no API calls in the profile: {text}");
+    Some(calls)
+}
+
+/// Calls per round of `name`, from a short and a long run (the setup cancels out).
+fn per_round(short: &ApiCalls, long: &ApiCalls, name: &str, extra_rounds: usize) -> f64 {
+    let at = |c: &ApiCalls| {
+        c.iter()
+            .filter(|(k, _)| k.starts_with(name))
+            .map(|(_, v)| *v)
+            .sum::<u64>()
+    };
+    (at(long) as f64 - at(short) as f64) / extra_rounds as f64
+}
+
+/// A steady-state round (one learn, one localize) makes no event, issues one upload per call and
+/// one read and waits for its stream once per call.
+///
+/// Counts, not times: the driver API calls of a short and of a long run are compared, so the
+/// setup (module load, the first allocations) cancels out. Needs `nsys` and a card.
+#[test]
+fn a_steady_state_round_creates_no_event_and_blocks_twice() {
+    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
+        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
+        return;
+    }
+    let scratch = std::env::temp_dir().join(format!("op-track-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("a scratch folder");
+    let (short, long) = (driver_calls_of(5, &scratch), driver_calls_of(45, &scratch));
+    std::fs::remove_dir_all(&scratch).ok();
+    let (Some(short), Some(long)) = (short, long) else {
+        eprintln!("skipping: nsys is not installed");
+        return;
+    };
+    let rate = |name: &str| per_round(&short, &long, name, 40);
+    eprintln!(
+        "per round: create {} destroy {} record {} wait {} sync {} event sync {} htod {} dtoh {} launches {}",
+        rate("cuEventCreate"),
+        rate("cuEventDestroy"),
+        rate("cuEventRecord"),
+        rate("cuStreamWaitEvent"),
+        rate("cuStreamSynchronize"),
+        rate("cuEventSynchronize"),
+        rate("cuMemcpyHtoDAsync"),
+        rate("cuMemcpyDtoHAsync"),
+        rate("cuLaunchKernel"),
+    );
+    for name in [
+        "cuEventCreate",
+        "cuEventDestroy",
+        "cuEventRecord",
+        "cuStreamWaitEvent",
+    ] {
+        assert!(
+            rate(name) == 0.0,
+            "{name}: {} per round, want none",
+            rate(name)
+        );
+    }
+    assert!(
+        rate("cuStreamSynchronize") <= 2.0,
+        "learn and localize wait once each"
+    );
+    assert!(rate("cuMemcpyHtoDAsync") <= 2.0, "one upload per call");
+    assert!(rate("cuMemcpyDtoHAsync") <= 1.0, "one read per round");
+}
+
 /// The host-side cost of one `learn` and one `localize` call (each waits for its stream, so this
 /// is the wall time of a call as the video service sees it): the median of 200 calls after a
 /// warm-up, on 1280 x 720 noise with a grid of targets.
