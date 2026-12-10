@@ -1421,6 +1421,53 @@ launcher still sizes a `partial` buffer of `rows * ceil(n / 2048) * k` keys alth
 `rows * k`; dropping it needs the program IR (`Decode.buffers.scratch`, the heads of `yolors` and `faces_rs`),
 which is outside B1's files, so the argument stays as real staging.
 
+### v8-vp-rect (D2, plan 06 L5's shape part: a fixed shape set of 640 x 640, 640 x 384 and 384 x 640)
+
+**Result.** Both detectors can now be served at three fixed shapes from one arena; the video does not use them yet (F1).
+*Geometry* (`frame_engine/src/geometry.rs`): `letterbox_rect(w, h, target_w, target_h)` with one scale for both axes and the
+margin of each axis split on that axis (the square form is the same function and equal to the Python goldens to the bit on
+the 4,000 golden rows); `DetShape` (`Square`, `Wide`, `Tall`) with `DetShape::of_frame(w, h)`, a pure function of the frame
+(`3w >= 5h` is wide, `5w <= 3h` is tall, else square, integer arithmetic) and `hw(side)` (the short side is three fifths of the
+long side down to a multiple of 32, so 384 at 640); no least-recently-used set and no fallback that depends on load.
+`detect::canvas_rect`, `faces::passes::{fit_rect, whole_pass_rect}` and `faces::rect_call` (a `DetCall` now carries `net_w` and
+`net_h`, so the settle decodes against the call's own grid; the two orientations have the same number of anchors, so only the call
+tells them apart). *Sessions:* `PrecisionSessions::{shared_arena, load_in}` (`gpu_nn`): the arena is allocated once for the largest
+plan of any shape (`shared_arena_bytes`), each shape is one session on the model's own runtime and stream, every graph of every
+shape is captured at load, and `SessionShape::in_arena` gives the FP32 rerun chunk of each shape the images that fit the shared arena.
+`yolors` and `faces_rs` gain `DeviceSession::{shared_arena, in_arena}`; `YoloBuilder::with_shapes` and `FacesBuilder::with_shapes`
+lease the largest plan over the set at the session's precision; `NativeFamilies::with_rect_shapes(true)` (off by default, F1 turns it
+on) serves every square-converted detector and SCRFD at the three shapes, and `Sessions::{yolo, faces}` take the shapes. A call runs at
+the shape of its own input (`first_input_hw`); a batch of two shapes or a shape the model was not built for is refused, never run at
+a near one. `gpu_nn::net::tune::{layer_keys_of, TuneTable::unmeasured}` list the layer rows of the whole set (a layer's key holds its
+output height and width, so the rectangles have rows of their own). Tests, each seen red first: the geometry undo tests (four of
+them failed with the rect form ignoring the second axis), the rect canvas, `fit_rect` and the face top-left pass (failed with the
+second axis ignored), the shared arena and the one-arena size check on the card (failed with the arena not shared: `25600` against
+`51200` bytes), `DetShape` and the lease of the set (compile red). Device legs on GPU 2 (tiny): one arena for three shapes,
+`graphs_captured` equal before and after traffic at every shape (3 x 5 graphs at load), the weights resident once (the store's
+`resident_bytes` equal after the second and third shape), batch 1 equal to batch 5 bit for bit at each shape in FP16 and FP32, shapes
+in another order and against the shape alone bit for bit, and the tiny YOLO26 and SCRFD rows at each shape equal to the host session.
+**Rung 3 at the rect shapes** (real YOLO26 s and SCRFD 10G weights, 16 public photos each, FP32 on GPU 2, correctness only):
+the references are the existing rung-3 path with a size argument, no new reference code under `export/weights/` (nothing needs
+exporting): `real_inputs.py letterbox_rect --hw` (COCO val2017, `coco_va_200.json`) and `real_faces.py wider --hw` (WIDER FACE val
+on the NAS), the torch oracle of `real_oracle.py yolo` on `yolo26s.pt` (sha256 `646f8bc3...` is the pin in `export/model_sources.py`;
+Ultralytics' network is fully convolutional, so any multiple of 32 runs) and ONNX Runtime CPU on `scrfd_10g_bnkps.onnx` (sha256
+`5838f7fe...` is the pin of `export/scrfd_constants.py`; its input is dynamic in height and width), and the harnesses take
+`OP_REAL_HW`. YOLO26 s against the torch FP32 forward, rows matched by class and IoU 0.9: at 384 x 640 score max 1.26e-4, box max
+1.5e-4 px at 0.25 and 6.7e-4 px at 0.05, 91 and 198 rows found, none missing or extra, min IoU 0.99999; at 640 x 384 score max
+4.0e-5, box max 5.3e-4 px at both floors, 85 and 221 rows, none missing or extra: inside the committed bars of 02_sources (score
+1.3e-4, box 8.1e-4 px at 0.25 and 1.9e-3 px at 0.05; no tolerance changed). SCRFD against ONNX Runtime (head tensors, in stride
+units): 384 x 640 scores 4.2e-7, boxes 1.1e-5, points 1.0e-5; 640 x 384 scores 3.6e-7, boxes 1.2e-5, points 1.1e-5 (the bar is
+1e-4 for scores and 1e-3 px for boxes); 112 and 84 faces at 0.5 found with none missing or extra, box IoU 1.0000. Batch 8 equals
+alone, bit for bit, on every file (both models, both shapes, FP32 and FP16). Measured, no bar yet: YOLO26 s FP16 against the FP32
+reference score max 8.1e-3 (384 x 640) and 1.9e-2 (640 x 384), box max 0.18 and 0.37 px, one row of 198 and of 221 at 0.05 missing
+and one extra; SCRFD FP16 scores 9.1e-4, box IoU min 0.9991, recall of WIDER faces equal to FP32. **Owed (wave):** the real-engine
+load with the shape set on GPU 0 (load time and VRAM of three shapes against one: three lowerings and 15 more graphs per model; the
+square and the rectangles share the weights and the arena, the extra memory is the per-shape input and rerun buffers and the
+graphs), the 91-clip and COCO truth rows (F1), measured tile rows for the rectangles (`layer_keys_of` and `unmeasured` list what a
+tune has left; the heuristic serves them until then), the 64-photo rows through `NativeFamilies::with_rect_shapes`, and nsys of
+the rect shapes' kernels. **Not done, by design:** the video stays on the square (F1); the plan's `Sessions` default of one shape
+keeps photos unchanged.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.
