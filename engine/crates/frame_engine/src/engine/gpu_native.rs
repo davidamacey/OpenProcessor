@@ -42,8 +42,9 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     let selected = DeviceSelection::new(0)
         .resolve_system()
         .map_err(|e| format!("card 0: {e}"))?;
-    // One context for the kernels and the weight store: a graph capture pauses cudarc's event
-    // tracking on the runtime's context only (`CudaDevice::open_on`).
+    // The first runtime: the weight store shares its context (`CudaDevice::open_on`), and the
+    // sessions open a runtime of their own each (`CudaSessions::session_runtime`), so a graph
+    // capture pauses cudarc's event tracking on that session's context only.
     let runtime = Arc::new(
         NnRuntime::open(0, Options::default()).map_err(|e| format!("the kernel runtime: {e}"))?,
     );

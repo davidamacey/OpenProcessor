@@ -293,6 +293,19 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
         (Precision::Fp16, &TuneTable::new()),
     )
     .expect("an FP16 device session");
+    // The session allocates what the engine leases: the largest plan of its precision, by the
+    // planner's own figure.
+    let largest = |precision| {
+        (1..=2)
+            .map(|b| {
+                yolors::plan::arena(device.program(), b, precision)
+                    .expect("a plan")
+                    .total_bytes
+            })
+            .max()
+            .expect("a size")
+    };
+    assert_eq!(device.arena_bytes() as u64, largest(Precision::Fp16));
     let got = device.run_at(Precision::Fp16, 2, &image).expect("device");
     assert!(!got.fell_back && got.precision == Precision::Fp16);
     for (i, (g, w)) in rows(&got.answers)
@@ -320,6 +333,12 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
         ((64, 64), 1),
     )
     .expect("an FP32 session");
+    assert_eq!(plain.arena_bytes() as u64, {
+        let p = plain.program();
+        yolors::plan::arena(p, 1, Precision::Fp32)
+            .expect("a plan")
+            .total_bytes
+    });
     assert!(plain.run_at(Precision::Fp16, 1, &image[..one]).is_err());
 }
 

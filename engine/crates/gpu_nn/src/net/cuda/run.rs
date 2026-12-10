@@ -3,9 +3,11 @@
 
 mod device_input;
 mod handoff;
+mod readback;
 
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
+pub use readback::{Read, Readback};
 
 use std::sync::Arc;
 
@@ -94,10 +96,6 @@ pub enum CudaRunError {
     /// The program has FP16 steps and the runner was not given the `convmma` area.
     #[error("the program has FP16 steps; load the runner with `Runner::with_convmma`")]
     ConvmmaNotLoaded,
-    /// An FP16 pass produced a value FP16 cannot hold (not finite, or past 65504): the batch must
-    /// be run again in FP32.
-    #[error("an FP16 activation overflowed; the batch must be rerun in FP32")]
-    Fp16Overflow,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -424,7 +422,7 @@ pub struct Bound {
     // Declared before `arena`: the aliases give their pointers back before the memory can go.
     table: Table,
     arena: DeviceArena,
-    /// The pass's overflow word, set by the casts; zeroed at the start of every pass.
+    /// One overflow word per image, set by the casts; zeroed at the start of every pass.
     flag: Option<CudaSlice<u32>>,
     /// Zeros the two-product attention reads as its bias.
     zeros: Option<CudaSlice<f32>>,
@@ -496,7 +494,7 @@ impl Bound {
         let table = Table::new(&runner.stream, &arena.buffer, &plan.pools)?;
         let flag = plan
             .flags
-            .then(|| runner.stream.alloc_zeros::<u32>(1))
+            .then(|| runner.stream.alloc_zeros::<u32>(plan.batch))
             .transpose()?;
         let zeros = (plan.zeros > 0)
             .then(|| runner.stream.alloc_zeros::<f32>(plan.zeros))
@@ -645,21 +643,24 @@ impl Bound {
         Ok(())
     }
 
-    /// Waits for the queued pass and says whether an FP16 cast flagged a value FP16 cannot hold.
-    /// Always `false` for a pass with no casts.
+    /// The bytes [`Self::read`] copies to the host: one overflow word per image when the plan has
+    /// casts, then the output.
+    #[must_use]
+    pub fn read_bytes(&self) -> usize {
+        self.flag.as_ref().map_or(0, |f| f.len() * 4) + self.plan.output.len * 4
+    }
+
+    /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values, and the
+    /// images whose FP16 casts flagged a value FP16 cannot hold (their rows are not an answer; none
+    /// for a pass with no casts). Both are copied through `readback`'s pinned block, one wait.
     ///
     /// # Errors
     ///
-    /// [`CudaRunError::Driver`] when the copy or the pass failed.
-    pub fn overflowed(&self, runner: &Runner) -> Result<bool, CudaRunError> {
-        match &self.flag {
-            Some(flag) => Ok(runner
-                .stream
-                .clone_dtoh(flag)?
-                .first()
-                .is_some_and(|w| *w != 0)),
-            None => Ok(false),
-        }
+    /// [`CudaRunError::Driver`] when the copy or the pass failed; [`CudaRunError::Operands`] when
+    /// `readback` is smaller than [`Self::read_bytes`].
+    pub fn read(&self, runner: &Runner, readback: &mut Readback) -> Result<Read, CudaRunError> {
+        let region = self.output_region()?;
+        readback.download(&runner.stream, self.flag.as_ref(), &region)
     }
 
     /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values.
@@ -668,11 +669,7 @@ impl Bound {
     ///
     /// [`CudaRunError::Driver`] when the copy or the pass failed.
     pub fn read_output(&self, runner: &Runner) -> Result<Vec<f32>, CudaRunError> {
-        let out = self.plan.output;
-        let first = usize::try_from(out.byte).map_err(|_| {
-            CudaRunError::Operands("the output is outside the address space".into())
-        })?;
-        let region = self.arena.buffer.slice(first..first + out.len * 4);
+        let region = self.output_region()?;
         let bytes = runner.stream.clone_dtoh(&region)?;
         Ok(bytes
             .as_chunks::<4>()
@@ -680,6 +677,14 @@ impl Bound {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect())
+    }
+
+    fn output_region(&self) -> Result<CudaView<'_, u8>, CudaRunError> {
+        let out = self.plan.output;
+        let first = usize::try_from(out.byte).map_err(|_| {
+            CudaRunError::Operands("the output is outside the address space".into())
+        })?;
+        Ok(self.arena.buffer.slice(first..first + out.len * 4))
     }
 }
 

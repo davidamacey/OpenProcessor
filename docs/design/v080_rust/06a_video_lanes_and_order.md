@@ -263,6 +263,12 @@ v8-video-robust has not coded `session.rs` yet, the coordinator adds this to its
 
 ### D2 `v8-vp-rect` (Sonnet, high)
 
+- **Shared files with B2 (merged):** B2 changed `frame_engine/src/models/{yolo,faces}.rs` (the builders take the
+  session's precision: `YoloBuilder::with_precision`/`with_spec_at`, `FacesBuilder::with_precision`; the arena lease
+  is `gpu_nn::net::cuda::session_arena_bytes`, the largest plan of that precision) and `families.rs`
+  (`Sessions::yolo_precision`, `faces_precision`, required). A rect set plans its lease the same way: the largest
+  plan of the session's precision over every shape, and the FP32 rerun chunk comes from `SessionShape`.
+
 - **A fixed shape set per model:** 640 x 640, 640 x 384 and 384 x 640 (the longer side the manifest's side, both
   multiples of the largest stride), all lowered, the arena planned once at load for the largest, all captured at
   load (B2's rule). **A video's shape depends only on its own geometry** (aspect at least 5:3 takes 640 x 384, at most
