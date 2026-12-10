@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import re
 import stat
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 import test_cli_project
+from installer_harness import REPO_ROOT
 from test_cli_project import cli
 
 
@@ -280,3 +282,25 @@ def test_status_on_home_lists_the_combined_api_and_asks_it_for_its_members(
         'exec -T api python /app/scripts/healthcheck/app_healthcheck.py --members' in ln
         for ln in shimmed.log_lines('docker compose')
     )
+
+
+def test_the_reload_names_are_the_s6_members_of_the_image() -> None:
+    """`reload MEMBER` addresses /run/service/<member>: the names are the folders of docker/app/s6-rc.d, less the
+    one-shot settings check."""
+    members = (
+        subprocess.run(
+            [
+                'bash',
+                '-c',
+                f'source "{REPO_ROOT}/scripts/lib/compose_files.sh"; echo "${{COMPOSE_HOME_MEMBERS[*]}}"',
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        .stdout.strip()
+        .split()
+    )
+    image = {p.name for p in (REPO_ROOT / 'docker/app/s6-rc.d').iterdir() if p.is_dir()}
+    assert set(members) == image - {'settings-check'}
