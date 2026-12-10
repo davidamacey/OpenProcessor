@@ -485,8 +485,10 @@ class = "exact"
 # (`OP_NUMERICS_MEASURE=1 CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu track`, RTX A6000,
 # sm_86, chained on the leg's four regions of a noise frame, 9 Dec 2026); each limit is twice the larger of the two
 # figures. The `max_abs` figures follow the magnitudes the kernel handles (spectra reach 140, the running denominator
-# B 1e3), not a worse relative error. The device leg has no stage of its own for `track_fft_lines_f32` (it runs inside
-# the chain), so that row's device figure is still pending.
+# B 1e3), not a worse relative error. `track_fft2_f32` has a device leg of its own (`gpu/track_fft.rs`, 9 Dec 2026, RTX A6000,
+# five images per side): relative L2 1.0e-7 and max_abs 2.3e-5 forward at the side of 32, inside the row. Lane track speed (9 Dec
+# 2026) moved the sums of `track_train_f32` and `track_weights_f32` into blocks and warps, which only shortens their chains: the
+# device lambda is 3.6e-7 (was 6.2e-7) and the weights 1.9e-7 (was 2.6e-7), so those rows are unchanged.
 
 # Cell means of bilinear samples, a normalised inverse-square-distance sum and products with the window:
 # relative L2 up to 4.9e-7 (the gradient channels, where a difference of two means cancels), max_abs 5.4e-7.
@@ -497,11 +499,11 @@ max_abs = 3e-6
 reason = "the gradient channels difference two cell means, which cancels: relative L2 4.9e-7 emulated and 7.2e-7 on the device (max_abs 1.5e-6), against 1.5e-7 for a plain FP32 reduction; the device figures x 2"
 
 # Five butterfly stages per pass, twice: relative L2 1.05e-7, max_abs 1.5e-5 over spectra of magnitude up to 140.
-[kernels.track_fft_lines_f32]
+[kernels.track_fft2_f32]
 class = "fp32_reduction"
 max_rel_l2 = 2.2e-7
 max_abs = 3.2e-5
-reason = "max_abs is 1.5e-5 emulated on spectra of magnitude up to 140 (relative 1e-7); emulated figures x 2, device figure pending"
+reason = "max_abs is 1.5e-5 emulated on spectra of magnitude up to 140 (relative 1e-7), 2.3e-5 on the device (relative L2 1.0e-7), over a shared-memory block with the same butterflies; the emulated figures x 2, which hold the device"
 
 # The moving averages of A, B and the regulariser: relative L2 up to 3.9e-7 (lambda), max_abs 2.4e-4 (B, magnitude
 # up to 1e3).

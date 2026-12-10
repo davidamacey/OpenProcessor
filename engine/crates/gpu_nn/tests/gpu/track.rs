@@ -282,3 +282,160 @@ fn the_tracker_kernels_chained_match_the_oracle_and_follow_a_shift_on_the_device
     );
     Ok(())
 }
+
+/// `2^24` first in a plane of ones: a sequential FP32 sum keeps `2^24`, the kernels' parallel sums
+/// recover the ones. The hand value is the exact sum `2^24 + 255` (host twins:
+/// `numerics_track::lambda_is_the_mean_of_b_summed_in_the_blocks_order` and
+/// `the_channel_weights_add_a_reliability_in_the_warps_order`).
+#[test]
+fn the_train_and_weights_sums_recover_the_ones_after_a_big_term_on_the_device() -> Result<(), Error>
+{
+    let Some(rt) = open()? else {
+        return Ok(());
+    };
+    let k = Track::load(&rt)?;
+    let stream = rt.stream();
+    let plane = N * N;
+    let big = 16_777_216.0f32;
+    let exact = f64::from(big) + 255.0;
+    // lambda: one target, one channel, X = 4096 then 1, so B = 2^24 then 1; reg = 1.
+    let mut x = vec![0.0f32; plane * 2];
+    for i in 0..plane {
+        x[2 * i] = if i == 0 { 4096.0 } else { 1.0 };
+    }
+    let (dx, dy) = (
+        stream.clone_htod(&x)?,
+        stream.clone_htod(&vec![0.0f32; plane * 2])?,
+    );
+    let (dslots, drates) = (
+        stream.clone_htod(&[0u32])?,
+        stream.clone_htod(&[1.0f32; 2])?,
+    );
+    let mut a = stream.alloc_zeros::<f32>(plane * 2)?;
+    let mut b = stream.alloc_zeros::<f32>(plane)?;
+    let mut lambda = stream.alloc_zeros::<f32>(1)?;
+    let one = Batch {
+        targets: 1,
+        channels: 1,
+        n: N,
+    };
+    k.train(
+        stream,
+        one,
+        (&dx.as_view(), &dy.as_view()),
+        (&dslots.as_view(), &drates.as_view()),
+        StateMut {
+            a: &mut a.as_view_mut(),
+            b: &mut b.as_view_mut(),
+            lambda: &mut lambda.as_view_mut(),
+        },
+        1.0,
+    )?;
+    let got = f64::from(stream.clone_dtoh(&lambda)?[0]) * plane as f64;
+    assert!(
+        (got - exact).abs() / exact < 1.0e-7,
+        "lambda * plane = {got}, exact {exact}"
+    );
+    // weights: two channels, X = 1, B = 1, A = 2^24 then 1 (channel 0) or 1 (channel 1), lambda 0.
+    let mut x = vec![0.0f32; 2 * plane * 2];
+    let mut a = vec![0.0f32; 2 * plane * 2];
+    for c in 0..2 {
+        for i in 0..plane {
+            x[(c * plane + i) * 2] = 1.0;
+            a[(c * plane + i) * 2] = if c == 0 && i == 0 { big } else { 1.0 };
+        }
+    }
+    let (dx, da) = (stream.clone_htod(&x)?, stream.clone_htod(&a)?);
+    let (db, dl) = (
+        stream.clone_htod(&vec![1.0f32; 2 * plane])?,
+        stream.clone_htod(&[0.0f32; 2])?,
+    );
+    let mut weights = stream.alloc_zeros::<f32>(2)?;
+    let two = Batch {
+        targets: 1,
+        channels: 2,
+        n: N,
+    };
+    k.weights(
+        stream,
+        two,
+        (
+            &dx.as_view(),
+            StateRef {
+                a: &da.as_view(),
+                b: &db.as_view(),
+                lambda: &dl.as_view(),
+            },
+        ),
+        (&dslots.as_view(), &drates.as_view()),
+        &mut weights.as_view_mut(),
+    )?;
+    let r0 = exact / plane as f64;
+    let want = 1.0 / (r0 + 1.0);
+    let got = f64::from(stream.clone_dtoh(&weights)?[1]);
+    assert!(
+        (got - want).abs() / want < 1.0e-6,
+        "weight {got}, exact {want}"
+    );
+    Ok(())
+}
+
+/// The peak search of a block per target finds what a sequential scan finds: the first maximum in
+/// row-major order on a tie, a maximum in the last sample or a late warp, an origin that nobody
+/// beats, and an all-equal map; on both sides (32 holds four samples per thread).
+#[test]
+fn the_peak_block_search_agrees_with_the_sequential_scan_on_the_device() -> Result<(), Error> {
+    let Some(rt) = open()? else {
+        return Ok(());
+    };
+    let k = Track::load(&rt)?;
+    let stream = rt.stream();
+    for n in [16usize, 32] {
+        let plane = n * n;
+        let targets = 7;
+        let mut resp = vec![0.0f32; targets * plane * 2];
+        for (i, v) in values(targets * plane, 61 + n as u32, -1.0, 0.9)
+            .iter()
+            .enumerate()
+        {
+            resp[2 * i] = *v;
+        }
+        let at = |t: usize, y: usize, x: usize| (t * plane + y * n + x) * 2;
+        resp[at(0, 5, 7)] = 1.0;
+        resp[at(1, 3, 9)] = 1.0;
+        resp[at(1, 3, 2)] = 1.0;
+        resp[at(2, n - 1, n - 1)] = 1.0;
+        resp[at(3, n - 2, 4)] = 1.0;
+        resp[at(4, 0, 0)] = 1.0;
+        resp[at(4, 6, 6)] = 1.0;
+        for i in 0..plane {
+            resp[(5 * plane + i) * 2] = 0.25;
+        }
+        for i in 0..plane {
+            resp[(6 * plane + i) * 2] = -(i as f32);
+        }
+        let dresp = stream.clone_htod(&resp)?;
+        let mut dout = stream.alloc_zeros::<f32>(4 * targets)?;
+        k.peak(
+            stream,
+            (targets, n),
+            &dresp.as_view(),
+            &mut dout.as_view_mut(),
+        )?;
+        let got = stream.clone_dtoh(&dout)?;
+        let host: Vec<f32> = peaks(&resp, targets, n);
+        let oracle: Vec<f64> = peaks(&wide(&resp), targets, n);
+        passes(
+            "track_peak_f32",
+            &format!("seven planted maps {n} x {n} on the device"),
+            &cmp32(&got, &round32(oracle.iter().copied())),
+        );
+        for (i, (g, h)) in got.iter().zip(&host).enumerate() {
+            assert!(
+                (g - h).abs() < 1.0e-5,
+                "side {n} value {i}: device {g}, host {h}"
+            );
+        }
+    }
+    Ok(())
+}

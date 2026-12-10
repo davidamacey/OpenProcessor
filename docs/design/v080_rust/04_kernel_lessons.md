@@ -99,6 +99,44 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - **Report the parabola's height, not the sample's.** A correlation peak between two samples read 0.3 to 0.5 lower than
   one on a sample, which made the tracker's confidence jump with sub-sample motion.
 
+## What the track speed lane taught (9 Dec, lane v8-track-speed)
+
+- **Profile the serial loops first.** `track_weights_f32` (one thread per target, each adding 256 to 1,024 terms for every
+  channel, twice) took 663 us at 4 targets and 10.6 ms at 28 channels and a 32 side, 29 % of the video service's GPU time.
+  A block per target with a warp per channel (lane-strided partial sums, then the xor butterfly of `common::block_reduce`,
+  the reliabilities in a `SharedArray`) takes 12 us and 26 us. `track_train_f32` (one thread per target and channel adding
+  256 terms) became a block of 256 threads per target and channel with `common::block_sum`: 141 us to 12 us. Both kernels
+  are more accurate for it (a shorter chain: the device lambda error fell from 6.2e-7 to 3.6e-7), and the emulation had
+  to follow the order (`warp_sum` and `block_sum` in `reference::track`, generic over `Real`, so the f64 oracle sums in
+  the same order too).
+- **A tiny FFT wants a block, not a thread.** The one-thread-per-line FFT kept its line in global memory, so every butterfly
+  waited on a store to reach a load: 70 us for 640 lines. One block per image in shared memory, `n * n / 2` threads, one
+  butterfly per thread per stage and a barrier between stages, with the row pass and the column pass in one launch (the
+  bit reversal done while moving the data, the inverse's `1 / n` scale folded into the moves), runs in 7 us (16 side) and 52
+  us (32 side, 28 channels, 16 targets) with the same butterflies, so the result keeps the emulation's arithmetic.
+  `SharedArray` indexing is bounds-checked on v0.5.0, so the kernel works through the raw pointer of `as_raw_mut_ptr`, as
+  `norm::l2` does, and a `static mut` array per buffer needs no `unsafe` beyond that call.
+- **An arg-max is a reduction too.** `track_peak_f32` scanned the 256 to 1,024 samples of a map on one thread (25 to 106 us).
+  Every thread starts from the origin sample and takes the first strictly greater sample of its own stride; warp xor
+  butterflies (`shuffle_xor_f32` for the value, `shuffle_xor` for the index) and the warp partials keep the larger value
+  and, on a tie, the lower index, which is the first maximum in row-major order a sequential scan returns, a NaN origin
+  included. 3.5 us to 9.5 us. A planted-tie device test (`gpu/track.rs`) guards the order.
+- **Check what the host pays per call, not only the card.** The device backend allocated six buffers a call
+  (`alloc_zeros`, `clone_htod`); with cudarc's event tracking on (the default), each slice creates two events and destroys
+  them on drop, which is the 56 thousand `cuEventDestroy` of the Nsight profile. The backend now holds one pool sized for
+  `maxTargetsPerStream` and copies into the front of it (`memcpy_htod` into a `slice_mut`): 70 to 80 us of host time a
+  frame pair (a `learn` and a `localize`) became 27 us.
+- **Do not switch event tracking off for a buffer.** cudarc 0.19 (cudakit-cudarc 0.19.10) has
+  `CudaContext::disable_event_tracking`, an `unsafe` switch of the whole context: every slice created after it, by any
+  thread, goes untracked, and the caller must order every cross-stream use itself (docs: "Safety: It is up to the user to
+  ensure proper synchronization between multiple streams"). Seven track launches enqueued in 70 us with tracking on and
+  34 us with it off on one thread, so it is worth about 40 us a frame, but the video engine shares the context with the
+  decoder and the model streams, and an allocation racing the switch would lose its events silently. Not adopted; the
+  pool already removed the create-and-destroy part.
+- **A measurement is a cudaEvent pair around several launches, repeated.** `gpu_nn/tests/gpu/track_speed.rs`
+  (`OP_TRACK_BENCH=1`) times each kernel alone as a median of 50 samples of 8 launches; two builds run back to back
+  agreed within 1 %. A card shared with other work moves a 6 us kernel to 12 us, so compare builds run in the same minute.
+
 ## What the blocked sums taught (wave 1d, lane v8-conv-accum)
 
 - **A long FP32 sum in one thread is a defect at 25,000 terms and a tail at 4,000.** A sequential sum of n terms

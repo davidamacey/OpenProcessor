@@ -201,3 +201,82 @@ fn a_target_without_a_filter_or_off_the_frame_is_not_localized_and_slots_come_ba
     learn(&mut device, 3, 220.0).expect("the freed slot is reused");
     assert_eq!(device.held(), 2);
 }
+
+/// The host-side cost of one `learn` and one `localize` call (each waits for its stream, so this
+/// is the wall time of a call as the video service sees it): the median of 200 calls after a
+/// warm-up, on 1280 x 720 noise with a grid of targets.
+///
+/// A measurement, not a check: it returns at once unless `OP_TRACK_BENCH=1` is set (and
+/// `CUDAKIT_REQUIRE_GPU=1`, as every device test). Run a before and an after build back to back:
+/// `OP_TRACK_BENCH=1 CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_track --features gpu-tests --test device -- --nocapture --exact the_device_backend_call_time`
+#[test]
+fn the_device_backend_call_time() {
+    if std::env::var_os("OP_TRACK_BENCH").is_none_or(|v| v != "1") {
+        eprintln!("skipping: set OP_TRACK_BENCH=1 to time the calls");
+        return;
+    }
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let big = (1280, 720);
+    let data = background(big.0, big.1);
+    let uploaded = stream.clone_htod(&data).expect("upload");
+    stream.synchronize().expect("synchronize");
+    let ptr = {
+        let (ptr, _guard) = uploaded.device_ptr(&stream);
+        ptr
+    };
+    // SAFETY: `ptr` addresses the `3 * 1280 * 720` bytes `uploaded` holds, kept alive below, and
+    // nothing writes them.
+    let view = unsafe { FrameView::from_device(ptr, big.0, big.1) };
+    for count in [4usize, 16, 64] {
+        let mut device = GpuBackend::new(&shared, params(150)).expect("the device backend");
+        let regions: Vec<[f32; 4]> = (0..count)
+            .map(|i| {
+                let (col, row) = ((i % 16) as f32, (i / 16) as f32);
+                search_region(
+                    &BBox::new(20.0 + 75.0 * col, 20.0 + 60.0 * row, 60.0, 44.0),
+                    1.0,
+                )
+            })
+            .collect();
+        let updates: Vec<Update> = regions
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Update {
+                id: i as u64,
+                region: *r,
+            })
+            .collect();
+        let asks: Vec<Request> = regions
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Request {
+                id: i as u64,
+                region: *r,
+            })
+            .collect();
+        let median = |mut us: Vec<f64>| {
+            us.sort_by(f64::total_cmp);
+            us[us.len() / 2]
+        };
+        let (mut learns, mut localizes) = (Vec::new(), Vec::new());
+        for round in 0..220 {
+            let start = std::time::Instant::now();
+            device.learn(&view, &updates).expect("learns");
+            let learned = start.elapsed();
+            let start = std::time::Instant::now();
+            device.localize(&view, &asks).expect("localizes");
+            let located = start.elapsed();
+            if round >= 20 {
+                learns.push(learned.as_secs_f64() * 1e6);
+                localizes.push(located.as_secs_f64() * 1e6);
+            }
+        }
+        println!(
+            "TRACKHOST targets {count}: learn {:.0} us, localize {:.0} us",
+            median(learns),
+            median(localizes)
+        );
+    }
+}
