@@ -380,6 +380,10 @@ impl Nvcuvid {
 /// The three parser callbacks. Each returns what the parser expects: the sequence callback the
 /// number of decode surfaces (one or less is a failure), the other two 1, or 0 to stop.
 pub trait ParserEvents: Send {
+    /// A callback panicked (`what` is the panic's message). The trampoline stops the parser with
+    /// the callback's failure code; this records why, so the failure is not read as a damaged
+    /// stream.
+    fn panicked(&mut self, what: &str);
     /// A new sequence (the first, or one that changes the coded size, codec or chroma format).
     fn sequence(&mut self, format: &VideoFormat) -> c_int;
     /// A picture to decode.
@@ -519,47 +523,57 @@ impl Drop for Parser {
     }
 }
 
-/// Runs a callback body; a panic must not unwind into C, so it counts as the callback's failure.
-fn guarded(body: impl FnOnce() -> c_int) -> c_int {
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or(0)
+/// Runs a callback body on the parser's events. A panic must not unwind into C: it stops the
+/// parser (the callback's failure code, 0) and is handed to the events, which keep it as the cause.
+///
+/// # Safety
+///
+/// `user` is the pointer [`Parser::new`] leaked, alive until the parser is dropped; the parser
+/// calls its callbacks one at a time on the thread inside `parse`.
+unsafe fn guarded(user: *mut c_void, body: impl FnOnce(&mut dyn ParserEvents) -> c_int) -> c_int {
+    // SAFETY: the caller's contract above.
+    let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
+    match catch_unwind(AssertUnwindSafe(|| body(&mut *events))) {
+        Ok(code) => code,
+        Err(payload) => {
+            let what = crate::error::panic_message(&*payload);
+            // a second panic out of the handler would unwind into C: it is the same failure
+            let _ = catch_unwind(AssertUnwindSafe(|| events.panicked(&what)));
+            0
+        }
+    }
 }
 
 unsafe extern "C" fn sequence_trampoline(user: *mut c_void, format: *mut VideoFormat) -> c_int {
-    guarded(|| {
-        // SAFETY: `user` is the pointer `Parser::new` leaked, alive until the parser is dropped,
-        // and the parser calls its callbacks one at a time on the thread inside `parse`;
-        // `format` is valid for the call.
-        let (events, format) = unsafe { (&mut **user.cast::<Box<dyn ParserEvents>>(), &*format) };
-        events.sequence(format)
-    })
+    // SAFETY: see `guarded`; `format` is valid for the call.
+    unsafe { guarded(user, |events| events.sequence(&*format)) }
 }
 
 unsafe extern "C" fn decode_trampoline(user: *mut c_void, picture: *mut PicParams) -> c_int {
-    guarded(|| {
-        let Some(ptr) = NonNull::new(picture) else {
-            return 0;
-        };
-        // SAFETY: as in `sequence_trampoline`; the picture is valid only for this call, and
-        // `PicRef` borrows it for no longer.
-        let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
-        events.decode(PicRef {
-            ptr,
-            _scope: PhantomData,
+    // SAFETY: see `guarded`; the picture is valid only for this call, and `PicRef` borrows it for
+    // no longer.
+    unsafe {
+        guarded(user, |events| {
+            let Some(ptr) = NonNull::new(picture) else {
+                return 0;
+            };
+            events.decode(PicRef {
+                ptr,
+                _scope: PhantomData,
+            })
         })
-    })
+    }
 }
 
 unsafe extern "C" fn display_trampoline(user: *mut c_void, info: *mut DispInfo) -> c_int {
-    guarded(|| {
-        // SAFETY: as in `sequence_trampoline`. A null `info` is the end-of-stream notice
-        // (`CUVID_PKT_NOTIFY_EOS`, which this crate does not ask for): nothing to show.
-        let Some(info) = (unsafe { info.as_ref() }) else {
-            return 1;
-        };
-        // SAFETY: as above.
-        let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
-        events.display(info)
-    })
+    // SAFETY: see `guarded`. A null `info` is the end-of-stream notice (`CUVID_PKT_NOTIFY_EOS`,
+    // which this crate does not ask for): nothing to show.
+    unsafe {
+        guarded(user, |events| match info.as_ref() {
+            Some(info) => events.display(info),
+            None => 1,
+        })
+    }
 }
 
 /// The hardware decoder of one sequence.
@@ -712,5 +726,68 @@ mod layout {
         assert_eq!(size_of::<DecodeCaps>(), 88);
         assert_eq!(size_of::<CreateInfo>(), 176);
         assert_eq!(size_of::<ProcParams>(), 264);
+    }
+}
+
+#[cfg(test)]
+mod callbacks {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    struct Panicky {
+        saw: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ParserEvents for Panicky {
+        fn panicked(&mut self, what: &str) {
+            self.saw.lock().expect("lock").push(what.to_owned());
+        }
+        fn sequence(&mut self, _format: &VideoFormat) -> c_int {
+            panic!("a tracker bug");
+        }
+        fn decode(&mut self, _picture: PicRef<'_>) -> c_int {
+            1
+        }
+        fn display(&mut self, _info: &DispInfo) -> c_int {
+            1
+        }
+    }
+
+    pub(super) fn format() -> VideoFormat {
+        VideoFormat {
+            codec: CudaVideoCodec::H264 as c_int,
+            frame_rate_num: 30,
+            frame_rate_den: 1,
+            progressive_sequence: 1,
+            bit_depth_luma_minus8: 0,
+            bit_depth_chroma_minus8: 0,
+            min_num_decode_surfaces: 4,
+            coded_width: 64,
+            coded_height: 48,
+            display_area: [0, 0, 64, 48],
+            chroma_format: CHROMA_420,
+            bitrate: 0,
+            display_aspect_ratio: [4, 3],
+            video_signal: [0; 4],
+            seqhdr_data_length: 0,
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_callback_stops_the_parser_and_reaches_the_events() {
+        let saw = Arc::new(Mutex::new(Vec::new()));
+        let events: Box<dyn ParserEvents> = Box::new(Panicky {
+            saw: Arc::clone(&saw),
+        });
+        let user = Box::into_raw(Box::new(events));
+        let mut format = format();
+        // SAFETY: `user` is a live leaked box of the kind `Parser::new` makes, freed just below;
+        // `format` is valid for the call.
+        let code = unsafe { sequence_trampoline(user.cast(), &raw mut format) };
+        // SAFETY: made by `Box::into_raw` above and not used again.
+        drop(unsafe { Box::from_raw(user) });
+        assert_eq!(code, 0, "the parser is stopped, not unwound through");
+        assert_eq!(*saw.lock().expect("lock"), ["a tracker bug"]);
     }
 }

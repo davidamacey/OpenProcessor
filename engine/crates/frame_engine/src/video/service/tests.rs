@@ -173,6 +173,8 @@ impl Decoders for StubDecoders {
 /// A person who stays in the middle of the displayed frame and is tracked as target 7.
 struct StubAnalyser {
     frames: Arc<AtomicUsize>,
+    /// Panics on the first frame, as a bug in the tracker or a model would.
+    panics: bool,
 }
 
 impl Analyser for StubAnalyser {
@@ -182,6 +184,7 @@ impl Analyser for StubAnalyser {
         geometry: &Geometry,
         _t_s: f64,
     ) -> Result<Observation, AnalyseError> {
+        assert!(!self.panics, "the stub analyser's bug");
         self.frames.fetch_add(1, Ordering::SeqCst);
         let (w, h) = (geometry.shown.width as f32, geometry.shown.height as f32);
         Ok(Observation {
@@ -212,9 +215,10 @@ struct StubAnalysers {
 }
 
 impl Analysers for StubAnalysers {
-    fn create(&self, _request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
+    fn create(&self, request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
         Ok(Box::new(StubAnalyser {
             frames: Arc::clone(&self.frames),
+            panics: request.path.ends_with("panics.mp4"),
         }))
     }
 
@@ -504,6 +508,18 @@ async fn a_bitstream_error_is_video_corrupt_and_ends_the_stream() {
         windows(&events).iter().all(|w| !w.done),
         "no last window after a refusal"
     );
+}
+
+#[tokio::test]
+async fn a_panic_in_the_analysis_ends_the_stream_with_internal_not_with_silence() {
+    let panics = "/data/store/panics.mp4";
+    let rig = rig(&[(panics, clip(5, 1920, 1080))]);
+    let status = collect(&rig, request(panics))
+        .await
+        .expect_err("a status, not a clean end of stream");
+    assert_eq!(status.code(), Code::Internal, "{status}");
+    assert!(status.message().contains("stub analyser's bug"), "{status}");
+    assert_eq!(rig.service.status().slots_free, 2, "the slot is back");
 }
 
 #[test]

@@ -347,6 +347,14 @@ impl ParserEvents for Events {
             Err(e) => core.fail(e),
         }
     }
+
+    fn panicked(&mut self, what: &str) {
+        // a panic is the engine's bug, never a verdict on the video: it must not read as a
+        // damaged stream
+        self.core().fail(VideoError::Sink(format!(
+            "a decoder callback panicked: {what}"
+        )));
+    }
 }
 
 /// The card's NVDEC: the library and the device's primary context, from which a decoder is made per video.
@@ -452,16 +460,20 @@ impl NvdecDecoder {
         let result = call(parser);
         let mut core = lock(&self.core);
         core.sink = SinkSlot(None);
-        // A callback's own error is the cause; the parser only says that it stopped.
-        match core.error.take() {
-            Some(e) => Err(e),
-            None => result.map_err(|e| match e {
-                VideoError::Driver { call, code } => {
-                    VideoError::Bitstream(format!("{call} rejected the stream (status {code})"))
-                }
-                other => other,
-            }),
-        }
+        parser_outcome(core.error.take(), result)
+    }
+}
+
+/// What a call to the parser came to. A callback's own error is the cause: the parser only says
+/// that it stopped. A parser failure no callback explains is a fault of the card or the driver
+/// (an Xid, a lost context), never a verdict on the video: it must not be stored as a corrupt one.
+fn parser_outcome(
+    callback: Option<VideoError>,
+    parser: Result<(), VideoError>,
+) -> Result<(), VideoError> {
+    match callback {
+        Some(e) => Err(e),
+        None => parser,
     }
 }
 
@@ -507,6 +519,31 @@ impl Drop for NvdecDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parser_failure_nothing_explains_stays_a_fault_of_the_card() {
+        let driver = VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        };
+        let out = parser_outcome(None, Err(driver));
+        assert!(
+            matches!(out, Err(VideoError::Driver { code: 999, .. })),
+            "{out:?}"
+        );
+        assert_eq!(out.expect_err("a fault").refusal(), None);
+    }
+
+    #[test]
+    fn a_callbacks_own_error_is_the_cause_not_the_parsers_status() {
+        let cause = VideoError::Bitstream("a picture came before any sequence".into());
+        let parser = Err(VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        });
+        let out = parser_outcome(Some(cause), parser);
+        assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
+    }
 
     #[test]
     fn a_named_matrix_is_taken_as_signalled() {

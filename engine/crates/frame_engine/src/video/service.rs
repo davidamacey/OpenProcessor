@@ -471,9 +471,20 @@ fn analyse(
     }
 }
 
-/// Runs a video and answers however it ends.
+/// Runs a video and answers however it ends. A panic anywhere in the run (the analysis, the
+/// tracker, a model) is a fault of the engine: it ends the stream with `INTERNAL`, never with a
+/// clean end of stream and no status.
 fn run_video(shared: &Shared, request: &AnalyseRequest, guard: &SlotGuard, outbox: &Outbox) {
-    let last = match analyse(shared, request, guard, outbox) {
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        analyse(shared, request, guard, outbox)
+    }))
+    .unwrap_or_else(|payload| {
+        Err(Stop::Fault(format!(
+            "the video run panicked: {}",
+            gpu_video::panic_message(&*payload)
+        )))
+    });
+    let last = match ended {
         Ok(()) | Err(Stop::ClientGone) => return,
         Err(Stop::Refused(r)) => Ok(AnalyseEvent {
             event: Some(analyse_event::Event::Refusal(r)),

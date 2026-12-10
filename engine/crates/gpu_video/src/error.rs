@@ -69,6 +69,16 @@ pub enum VideoError {
     Sink(String),
 }
 
+/// The message a caught panic carried, for the error it becomes.
+#[must_use]
+pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic with no message".to_owned())
+}
+
 impl VideoError {
     /// The refusal this error is, or `None` for a fault of the engine or the card (those are not
     /// the video's fault and never become a refusal).
