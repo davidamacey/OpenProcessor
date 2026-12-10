@@ -121,6 +121,15 @@ layout_pair_valid() {
     [[ "$1" == home || "$2" == standard ]]
 }
 
+# layout_line LAYOUT -> the one line the installer's plan and `openprocessor layout show` / `config show` print.
+layout_line() {
+    case "$1" in
+        home) echo "LAYOUT home: 8 containers (api runs front, api-py, worker, worker-fast, beat)" ;;
+        scale) echo "LAYOUT scale: one container per queue (19 containers with the default tiers)" ;;
+        *) return 1 ;;
+    esac
+}
+
 # footprint_api_workers FOOTPRINT [LAYOUT] -> API_WORKERS: min(nproc, cap), the home cap on the home layout (the
 # layout of the footprint when none is given). OP_NPROC overrides nproc (tests).
 footprint_api_workers() {

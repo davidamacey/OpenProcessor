@@ -54,7 +54,10 @@ _transcribe_connect() {
     fi
     _vlm_env_set OP_TRANSCRIBE_URL "$url" || return 1
     log_success "OpenTranscribe address set to ${url}"
-    for s in "${_TRANSCRIBE_SERVICES[@]}"; do
+    # On home the services are processes of one container: it is recreated once, not once per name.
+    local -a targets
+    mapfile -t targets < <(for s in "${_TRANSCRIBE_SERVICES[@]}"; do compose_service_for "$PROJECT_DIR" "$s"; done | awk '!seen[$0]++')
+    for s in "${targets[@]}"; do
         cmd_restart "$s" || log_warn "could not recreate ${s}; run ./openprocessor restart ${s} if it is meant to run"
     done
     _transcribe_status

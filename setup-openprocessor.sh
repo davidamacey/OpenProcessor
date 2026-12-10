@@ -2883,7 +2883,7 @@ sys.exit(1)
         elif ((api_rc != 0)); then
             fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
         else
-            if ! dc exec -T api-py python -c "$_API_PROBE_PY" "http://api:8000"; then
+            if ! dc_py_exec "$OP_DIR" python -c "$_API_PROBE_PY" "http://api:8000"; then
                 fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
             fi
         fi
@@ -4830,7 +4830,12 @@ EOF
         out="$("${OP_DIR}/openprocessor" user service-keys)" || return 1
         printf '%s\n' "$out"
         if _has_tier curation && grep -Eq ': (made|rotated)$' <<< "$out"; then
-            dc restart curation-detection-worker curation-vlm-worker || return 1
+            if compose_home_layout "$OP_DIR"; then
+                # processes of the combined container: a member restart reads the new key file
+                compose_reload_members "$OP_DIR" curation-detection curation-vlm || return 1
+            else
+                dc restart curation-detection-worker curation-vlm-worker || return 1 # layout-ok: scale only
+            fi
         fi
     }
 

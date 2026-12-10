@@ -350,7 +350,7 @@ model_setup_run_groups() {
 # and the network. A data set that is already loaded is left alone unless --force. Exit 1 means
 # "places: not loaded" (no network, or files that are not GeoNames).
 model_setup_places() {
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.library.install_places "$@" < /dev/null
+    dc_py_run "$OP_DIR" -- python -m scripts.library.install_places "$@" < /dev/null
 }
 
 # model_setup_sample_coco [--full]

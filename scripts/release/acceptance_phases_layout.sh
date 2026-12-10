@@ -314,7 +314,7 @@ ph_upgrade_layout() {
     [[ "$got" == "$want" ]] || fail "the upgrade wrote OP_LAYOUT=${got:-<unset>}, not ${want}"
     ev "OP_LAYOUT=${got} derived from footprint ${footprint:-<unset>}"
     assert_layout_services "$want"
-    addrs="$(docker compose -p "$PROJECT_NAME" exec -T api getent ahostsv4 api-py | awk '{print $1}' | sort -u | wc -l)"
+    addrs="$(docker compose -p "$PROJECT_NAME" exec -T api getent ahostsv4 api-py | awk '{print $1}' | sort -u | wc -l)" # layout-ok: api-py is the DNS name being resolved, not a compose service
     [[ "$addrs" == 1 ]] || fail "the name api-py resolves to ${addrs} addresses inside api; exactly one container may answer it"
     ev "api-py resolves to exactly one address"
     if [[ "$want" == home ]]; then

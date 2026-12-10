@@ -13,6 +13,8 @@ _CLI_CORE_SH_LOADED=1
 
 # shellcheck source=cli_footprint.sh
 source "$(dirname "${BASH_SOURCE[0]}")/cli_footprint.sh"
+# shellcheck source=cli_layout.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cli_layout.sh"
 
 # =============================================================================
 # Model Management
@@ -108,7 +110,7 @@ cmd_models_install() {
     dc up -d frame-engine
     dc restart frame-engine
     if [[ -z "$only" || "$only" == pe ]] && [[ "$_MODELS_TIERS" == *curation* ]]; then
-        dc restart api-py
+        dc restart "$(compose_python_service "$PROJECT_DIR")"
     fi
 }
 
@@ -138,22 +140,22 @@ cmd_faces() {
         case "$configured" in
             0 | false | no | off) ;;
             *)
-                log_error "refusing to purge while faces are on: set OP_FACES_ENABLED=false in ${PROJECT_DIR}/.env and restart api-py first"
+                log_error "refusing to purge while faces are on: set OP_FACES_ENABLED=false in ${PROJECT_DIR}/.env and restart $(compose_python_service "$PROJECT_DIR") first"
                 return 2
                 ;;
         esac
-        if [[ -n "$(dc ps --status running -q api-py 2> /dev/null)" ]]; then
-            running="$(dc exec -T api-py printenv OP_FACES_ENABLED 2> /dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
+        if [[ -n "$(dc ps --status running -q "$(compose_python_service "$PROJECT_DIR")" 2> /dev/null)" ]]; then
+            running="$(dc_py_exec "$PROJECT_DIR" printenv OP_FACES_ENABLED 2> /dev/null | tr '[:upper:]' '[:lower:]' | tr -d '\r')"
             case "$running" in
                 0 | false | no | off) ;;
                 *)
-                    log_error "the running api-py still has faces on: ./openprocessor restart api-py, then purge again"
+                    log_error "the running API still has faces on: ./openprocessor restart $(compose_python_service "$PROJECT_DIR"), then purge again"
                     return 2
                     ;;
             esac
         fi
     fi
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_face_data "${flags[@]}"
+    dc_py_run "$PROJECT_DIR" -- python -m scripts.purge_face_data "${flags[@]}"
 }
 
 # user service-keys [--rotate] [--service NAME]...: make or rotate the API keys of the services that call
@@ -194,14 +196,14 @@ cmd_user() {
             if (($#)); then
                 log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link ${link_flags[@]+"${link_flags[@]}"}
+            dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users setup-link ${link_flags[@]+"${link_flags[@]}"}
             ;;
         reset-link)
             shift
             if (($# != 1)); then
                 log_error "reset-link takes one email; $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1" ${link_flags[@]+"${link_flags[@]}"}
+            dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users reset-link "$1" ${link_flags[@]+"${link_flags[@]}"}
             ;;
         list)
             shift
@@ -212,14 +214,14 @@ cmd_user() {
                 fi
                 filter=("$1" "$2")
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users list "${filter[@]}"
+            dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users list "${filter[@]}"
             ;;
         disable | enable | sessions-revoke)
             shift
             if (($# != 1)); then
                 log_error "${sub} takes one email; $usage"; return 2
             fi
-            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users "$sub" "$1"
+            dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users "$sub" "$1"
             ;;
         *)
             log_error "$usage"; return 2
@@ -250,9 +252,13 @@ _user_service_keys() {
         esac
     done
     ensure_service_key_files "$PROJECT_DIR" || return 1
-    dc run --rm --no-deps -T -w /app -v "${PROJECT_DIR}/secrets/service_keys:/out" api-py \
+    dc_py_run "$PROJECT_DIR" -v "${PROJECT_DIR}/secrets/service_keys:/out" -- \
         python -m scripts.admin.service_keys --out-dir /out "${flags[@]}"
-    log_info "restart the services that read a changed key: ./openprocessor restart <service>"
+    if compose_home_layout "$PROJECT_DIR"; then
+        log_info "reload the processes that read a changed key: ./openprocessor reload curation-detection; ./openprocessor reload curation-vlm"
+    else
+        log_info "restart the services that read a changed key: ./openprocessor restart <service>"
+    fi
 }
 
 # ocr purge [--dry-run] [--yes]: forwards exactly the flags given to the purge script, which
@@ -275,7 +281,7 @@ cmd_ocr() {
                 ;;
         esac
     done
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_text_data "${flags[@]}"
+    dc_py_run "$PROJECT_DIR" -- python -m scripts.purge_text_data "${flags[@]}"
 }
 
 # places install [--force]: fetch the GeoNames place names and load them (the library's place job
@@ -347,7 +353,7 @@ cmd_identity_text() {
     fi
     local -a flags=(--project "$project")
     [[ -n "$flag" ]] && flags+=("$flag")
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
+    dc_py_run "$PROJECT_DIR" -- python -m scripts.purge_identity_text "${flags[@]}"
 }
 
 # cmd_download [all|essential|ocr|<model>]: download the publishers' pinned source files into
@@ -389,6 +395,13 @@ cmd_curation() {
 
     cd "$PROJECT_DIR"
 
+    # On the home layout the curation workers are members of the combined api container, not services of their own.
+    if compose_home_layout "$PROJECT_DIR" && [[ "$subcommand" =~ ^(up|down|logs|status)$ ]]; then
+        log_info "on the home layout the curation workers run inside the api container (curation-detection and curation-vlm; its worker reads the auto-label and assist-loop queues) and follow the installed tier, not this command"
+        log_info "tiers: ./openprocessor upgrade --tiers LIST; one member: ./openprocessor reload curation-detection; its lines: ./openprocessor logs curation-detection"
+        return 0
+    fi
+
     case "$subcommand" in
         up)
             if (($# > 0)); then
@@ -418,12 +431,12 @@ cmd_curation() {
         logs)
             dc --profile curation logs -f \
                 curation-detection-worker curation-vlm-worker \
-                curation-auto-label-worker curation-assist-loop-worker
+                curation-auto-label-worker curation-assist-loop-worker # layout-ok: scale only, the home layout returned above
             ;;
         status)
             dc --profile curation ps \
                 curation-detection-worker curation-vlm-worker \
-                curation-auto-label-worker curation-assist-loop-worker curation-evaluator
+                curation-auto-label-worker curation-assist-loop-worker curation-evaluator # layout-ok: scale only, the home layout returned above
             ;;
         seed)
             log_warn "curation seed: not yet implemented."
@@ -503,6 +516,16 @@ Configuration:
                       against the footprint's floors (exit 4 below them, unless --force), rewrites
                       its values in .env and restarts the services;
                       refused while a training, probe or bake-off run holds the GPUs
+  layout [show]       Show the install's layout: home (one combined api container, 8 containers in
+                      all) or scale (one container per queue)
+  layout set home|scale [--wait] [--timeout SECONDS]
+                      Change the layout: re-runs this install's installer, which stops the services the
+                      new layout does not start and starts the new set; no data is moved. Refused while
+                      a run holds the GPUs and while any job runs, unless --wait (bounded by --timeout,
+                      default 1800 s); scale needs the standard footprint
+  reload MEMBER       Home layout: restart one process of the api container (front, api-py, worker,
+                      worker-fast, beat, curation-detection, curation-vlm); code edits only, a changed
+                      .env needs restart. Scale layout: restarts that service's container
 
 Testing:
   test [type]         Run tests
@@ -658,6 +681,7 @@ cmd_config() {
                 log_error "no .env at ${env_file}"; return 1
             }
             _config_footprint_line
+            _config_layout_line
             _config_storage_line
             _config_upload_line
             # Redact every token/key/secret/password/credential/auth value, with or

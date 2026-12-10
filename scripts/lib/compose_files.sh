@@ -176,22 +176,84 @@ compose_home_curation() {
 # (naming a service on the command line enables its profile, which is why stop and rm can address them),
 # https://docs.docker.com/reference/cli/docker/compose/stop/ , https://docs.docker.com/reference/cli/docker/compose/rm/
 compose_stop_inactive() {
-    local active with_layout running svc
+    local layout_only running svc
     local -a stale=()
-    active="$(dc config --services)" || return 1
-    with_layout="$(dc --profile split-app --profile split-workers config --services)" || return 1
+    layout_only="$(compose_layout_only_services)" || return 1
     running="$(docker ps -a --filter "label=com.docker.compose.project=${OP_PROJECT:?OP_PROJECT not set}" \
         --format '{{.Label "com.docker.compose.service"}}')" || return 1
     while IFS= read -r svc; do
         [[ -n "$svc" ]] || continue
-        grep -qxF -- "$svc" <<< "$active" && continue
         grep -qxF -- "$svc" <<< "$running" || continue
         [[ " ${stale[*]:-} " == *" ${svc} "* ]] || stale+=("$svc")
-    done <<< "$with_layout"
+    done <<< "$layout_only"
     ((${#stale[@]})) || return 0
     log_info "the ${OP_PROJECT} project still runs services this layout does not start (${stale[*]}); stopping and removing them first"
     dc stop "${stale[@]}" || return 1
     dc rm -f "${stale[@]}"
+}
+
+# compose_layout_only_services: the services only the layout profiles add and the file list does not start:
+# `--profile split-app --profile split-workers config --services` minus `config --services`. Needs dc().
+compose_layout_only_services() {
+    local active with_layout svc
+    active="$(dc config --services)" || return 1
+    with_layout="$(dc --profile split-app --profile split-workers config --services)" || return 1
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] || continue
+        grep -qxF -- "$svc" <<< "$active" || echo "$svc"
+    done <<< "$with_layout"
+}
+
+# The processes of the combined container on home, by their s6 service names (plan 07 section 3.1; the folder names
+# under docker/app/s6-rc.d/). `reload MEMBER` restarts one of them inside the container.
+COMPOSE_HOME_MEMBERS=(front api-py worker worker-fast beat curation-detection curation-vlm)
+
+# compose_service_for DIR NAME: the compose service to act on for NAME. On home a name that is a member of the
+# combined container (a process of COMPOSE_HOME_MEMBERS, or a split service the layout profiles keep out of the file
+# list, e.g. a one-queue worker) is `api`: restarting any of them recreates the container. Otherwise NAME.
+compose_service_for() {
+    local dir="$1" name="$2" svc
+    compose_home_layout "$dir" || {
+        echo "$name"
+        return 0
+    }
+    [[ "$name" != api ]] || {
+        echo api
+        return 0
+    }
+    for svc in "${COMPOSE_HOME_MEMBERS[@]}"; do
+        [[ "$svc" != "$name" ]] || {
+            echo api
+            return 0
+        }
+    done
+    # captured first: under `set -o pipefail` a `grep -q` that stops reading would fail its writer with SIGPIPE
+    local split
+    split="$(compose_layout_only_services)" || return 1
+    if grep -qxF -- "$name" <<< "$split"; then echo api; else echo "$name"; fi
+}
+
+# compose_app_services DIR: the services that run the app image or the front, for a pull or a build: `api` on home (the
+# combined container), `api` and `api-py` on scale (the front image and the Python API image).
+compose_app_services() {
+    if compose_home_layout "$1"; then echo api; else echo "api api-py"; fi
+}
+
+# compose_reload_members DIR MEMBER...: restart the named processes of the combined container with
+# `s6-svc -r` (a restart, not a recreate: it applies code edits, never a changed .env key or mount). The s6 tools live
+# in /command, which is not on the image's PATH. Refuses a name that is not a member. Needs dc().
+compose_reload_members() {
+    local dir="$1" member known svc
+    shift
+    for member in "$@"; do
+        known=0
+        for svc in "${COMPOSE_HOME_MEMBERS[@]}"; do [[ "$svc" == "$member" ]] && known=1; done
+        ((known)) || {
+            log_error "${member} is not a member of the combined api container (${COMPOSE_HOME_MEMBERS[*]})"
+            return 2
+        }
+        dc exec -T "$(compose_python_service "$dir")" /command/s6-svc -r "/run/service/${member}" || return 1
+    done
 }
 
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout

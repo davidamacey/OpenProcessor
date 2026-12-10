@@ -26,6 +26,8 @@
 #   top_fail            container names (one per line) whose `docker top` fails, as for a restarting one
 #                       (vlm_container: its `docker top` pids come from own_pids;
 #                       api_container: the running API container)
+#   jobs_running        the number `compose exec ... psql` answers for the running-jobs count of `layout set`
+#                       (absent: 0)
 #   device_mib          the number `compose exec ... psql` answers for a device_mib_measured query
 #   postgres_stopped_container   (any <service>_stopped_container) present -> `compose ps -a -q <service>`
 #                       prints a container id although `compose ps -q <service>` (running only) prints none
@@ -381,6 +383,10 @@ JSON
                 *" pg_dump "*)
                     [[ -e "${state}/pg_dump_fail" ]] && exit 1
                     printf 'PGDMP-shim-%s\n' "$(date -u +%s%N)"
+                    ;;
+                *" psql "*"FROM jobs"*)
+                    cat "${state}/jobs_running" 2> /dev/null || echo 0
+                    exit 0
                     ;;
                 *" psql "*"device_mib_measured"*)
                     # the registry's measured MiB of one model: present -> that number
