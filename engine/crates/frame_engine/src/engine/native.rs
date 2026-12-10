@@ -315,10 +315,12 @@ pub fn native_models(dir: &Path) -> Result<Vec<String>, StartError> {
     Ok(names)
 }
 
-/// The OCR shape buckets the engine lowers the networks at when nothing else is asked: detector
-/// canvases of the common sides (multiples of 32) and the recogniser's line widths. The set is a
-/// placeholder for the buckets the wave measures (card P4.3: the engine's use of the native
-/// detector at batch above 1); a shape outside it is refused by the session, not served by guess.
+/// The OCR shapes the engine lowers the networks at when they load: detector canvases of the
+/// common sides (multiples of 32) and the recogniser's line widths. They are the shapes ready at
+/// the first call, not the shapes served: the preprocess sizes the detector input from the photo
+/// as PaddleOCR does and the recogniser's batch from its widest line, and the session lowers any
+/// other size of the network on its first use (`ppocr_rs::buckets::ShapeSlots`), never running a
+/// call at a near one.
 #[must_use]
 pub fn default_ocr_shapes() -> Vec<Shape> {
     const DET_SIDES: [usize; 3] = [480, 640, 960];
