@@ -23,6 +23,8 @@ struct StubSource {
     packets: Vec<Packet>,
     next: usize,
     seeks: Arc<Mutex<Vec<f64>>>,
+    /// The packet whose read fails, as a sample past the end of a cut-off file does.
+    fail_at: Option<usize>,
 }
 
 impl StubSource {
@@ -42,10 +44,12 @@ impl StubSource {
                 height,
                 duration_s: f64::from(seconds),
                 samples: packets.len(),
+                start_s: 0.0,
             },
             packets,
             next: 0,
             seeks: Arc::default(),
+            fail_at: None,
         }
     }
 }
@@ -68,9 +72,14 @@ impl PacketSource for StubSource {
     }
 
     fn next_packet(&mut self) -> Result<Option<Packet>, VideoError> {
-        let p = self.packets.get(self.next).cloned();
+        let at = self.next;
         self.next += 1;
-        Ok(p)
+        if self.fail_at == Some(at) {
+            return Err(VideoError::SampleTable(
+                "a sample lies past the end of the file".into(),
+            ));
+        }
+        Ok(self.packets.get(at).cloned())
     }
 }
 
@@ -85,6 +94,10 @@ enum File {
         height: u32,
     },
     OpenFails(fn() -> VideoError),
+    /// Five seconds at 2 frames a second whose file ends before packet `at`.
+    CutOff {
+        at: usize,
+    },
 }
 
 struct StubSources {
@@ -106,15 +119,24 @@ impl Sources for StubSources {
                 source.seeks = Arc::clone(&self.seeks);
                 Ok(Box::new(source))
             }
+            Some(File::CutOff { at }) => {
+                let mut source = StubSource::new(5, 2, 2, 1920, 1080);
+                source.fail_at = Some(*at);
+                Ok(Box::new(source))
+            }
             Some(File::OpenFails(make)) => Err(make()),
             None => Err(VideoError::Container("no such stub file".into())),
         }
     }
 }
 
-/// One frame per packet; fails with a bitstream error at packet `fail_at`.
+/// One frame per packet. A packet whose number is `fail_at` makes the decoder fail with a
+/// bitstream error, from `fail_from` on every packet does; the one at `damaged_at` is a picture
+/// the card reports as failed (no frame, one counted error, no error returned).
 struct StubDecoder {
     fail_at: Option<usize>,
+    fail_from: Option<usize>,
+    damaged_at: Option<usize>,
     seen: usize,
     info: StreamInfo,
 }
@@ -122,8 +144,12 @@ struct StubDecoder {
 impl Decoder for StubDecoder {
     fn decode(&mut self, packet: &Packet, sink: &mut dyn FrameSink) -> Result<(), VideoError> {
         self.seen += 1;
-        if self.fail_at == Some(self.seen) {
+        if self.fail_at == Some(self.seen) || self.fail_from.is_some_and(|n| self.seen >= n) {
             return Err(VideoError::Bitstream("the stub stream is damaged".into()));
+        }
+        if self.damaged_at == Some(self.seen) {
+            sink.decode_errors(1);
+            return Ok(());
         }
         sink.frame(&DecodedFrame {
             pts_us: packet.pts_us,
@@ -151,8 +177,11 @@ impl Decoder for StubDecoder {
     }
 }
 
+#[derive(Default)]
 struct StubDecoders {
     fail_at: Option<usize>,
+    fail_from: Option<usize>,
+    damaged_at: Option<usize>,
     unsupported: bool,
 }
 
@@ -163,6 +192,8 @@ impl Decoders for StubDecoders {
         }
         Ok(Box::new(StubDecoder {
             fail_at: self.fail_at,
+            fail_from: self.fail_from,
+            damaged_at: self.damaged_at,
             seen: 0,
             info: info.clone(),
         }))
@@ -172,6 +203,8 @@ impl Decoders for StubDecoders {
 /// A person who stays in the middle of the displayed frame and is tracked as target 7.
 struct StubAnalyser {
     frames: Arc<AtomicUsize>,
+    /// Panics on the first frame, as a bug in the tracker or a model would.
+    panics: bool,
 }
 
 impl Analyser for StubAnalyser {
@@ -181,6 +214,7 @@ impl Analyser for StubAnalyser {
         geometry: &Geometry,
         _t_s: f64,
     ) -> Result<Observation, AnalyseError> {
+        assert!(!self.panics, "the stub analyser's bug");
         self.frames.fetch_add(1, Ordering::SeqCst);
         let (w, h) = (geometry.shown.width as f32, geometry.shown.height as f32);
         Ok(Observation {
@@ -211,9 +245,10 @@ struct StubAnalysers {
 }
 
 impl Analysers for StubAnalysers {
-    fn create(&self, _request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
+    fn create(&self, request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
         Ok(Box::new(StubAnalyser {
             frames: Arc::clone(&self.frames),
+            panics: request.path.ends_with("panics.mp4"),
         }))
     }
 
@@ -289,6 +324,7 @@ fn rig(files: &[(&str, File)]) -> Rig {
         StubDecoders {
             fail_at: None,
             unsupported: false,
+            ..StubDecoders::default()
         },
         2,
         16,
@@ -469,6 +505,7 @@ async fn a_codec_the_card_lacks_is_video_codec_before_any_frame() {
         StubDecoders {
             fail_at: None,
             unsupported: true,
+            ..StubDecoders::default()
         },
         2,
         16,
@@ -480,29 +517,100 @@ async fn a_codec_the_card_lacks_is_video_codec_before_any_frame() {
     assert_eq!(rig.frames.load(Ordering::SeqCst), 0);
 }
 
+fn decode_errors_of(events: &[AnalyseEvent]) -> u64 {
+    windows(events)
+        .iter()
+        .map(|w| w.counters.as_ref().expect("counters").decode_errors)
+        .sum()
+}
+
 #[tokio::test]
-async fn a_bitstream_error_is_video_corrupt_and_ends_the_stream() {
+async fn a_bitstream_error_is_counted_and_the_video_goes_on() {
     let rig = rig_with(
         &[(VIDEO, clip(5, 1920, 1080))],
         StubDecoders {
             fail_at: Some(3),
-            unsupported: false,
+            ..StubDecoders::default()
         },
         2,
         16,
     );
     let events = collect(&rig, request(VIDEO)).await.expect("call");
-    let last = events.last().expect("an event");
-    match &last.event {
-        Some(analyse_event::Event::Refusal(r)) => {
-            assert_eq!(r.code, RefusalCode::VideoCorrupt as i32);
-        }
-        other => panic!("{other:?}"),
-    }
-    assert!(
-        windows(&events).iter().all(|w| !w.done),
-        "no last window after a refusal"
+    let w = windows(&events);
+    assert!(w.last().expect("a window").done, "the video ran to its end");
+    assert_eq!(decode_errors_of(&events), 1);
+    assert_eq!(
+        rig.frames.load(Ordering::SeqCst),
+        9,
+        "every other packet gave a frame"
     );
+}
+
+#[tokio::test]
+async fn a_picture_the_card_reports_as_failed_is_counted_and_the_video_goes_on() {
+    let rig = rig_with(
+        &[(VIDEO, clip(5, 1920, 1080))],
+        StubDecoders {
+            damaged_at: Some(3),
+            ..StubDecoders::default()
+        },
+        2,
+        16,
+    );
+    let events = collect(&rig, request(VIDEO)).await.expect("call");
+    assert!(windows(&events).last().expect("a window").done);
+    assert_eq!(decode_errors_of(&events), 1);
+    assert_eq!(rig.frames.load(Ordering::SeqCst), 9);
+}
+
+#[tokio::test]
+async fn a_stream_that_never_gives_a_frame_is_video_corrupt() {
+    let rig = rig_with(
+        &[(VIDEO, clip(5, 1920, 1080))],
+        StubDecoders {
+            fail_from: Some(1),
+            ..StubDecoders::default()
+        },
+        2,
+        16,
+    );
+    let events = collect(&rig, request(VIDEO)).await.expect("call");
+    assert_eq!(refusal_code(&events), RefusalCode::VideoCorrupt);
+}
+
+#[tokio::test]
+async fn a_file_cut_off_after_some_frames_ends_with_one_counted_error() {
+    let rig = rig(&[(VIDEO, File::CutOff { at: 8 })]);
+    let events = collect(&rig, request(VIDEO)).await.expect("call");
+    assert!(windows(&events).last().expect("a window").done);
+    assert_eq!(decode_errors_of(&events), 1);
+    assert_eq!(rig.frames.load(Ordering::SeqCst), 8);
+}
+
+#[tokio::test]
+async fn a_file_cut_off_before_any_frame_is_unreadable() {
+    let rig = rig(&[(VIDEO, File::CutOff { at: 0 })]);
+    let events = collect(&rig, request(VIDEO)).await.expect("call");
+    assert_eq!(refusal_code(&events), RefusalCode::VideoUnreadable);
+}
+
+#[tokio::test]
+async fn a_panic_in_the_analysis_ends_the_stream_with_internal_not_with_silence() {
+    let panics = "/data/store/panics.mp4";
+    let rig = rig(&[(panics, clip(5, 1920, 1080))]);
+    let status = collect(&rig, request(panics))
+        .await
+        .expect_err("a status, not a clean end of stream");
+    assert_eq!(status.code(), Code::Internal, "{status}");
+    assert!(status.message().contains("stub analyser's bug"), "{status}");
+    // the error is the last thing the run sends; the slot comes back as the run's thread ends
+    for _ in 0..200 {
+        if rig.service.status().slots_free == 2 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the slot did not come back after the panic");
 }
 
 #[test]
@@ -632,6 +740,7 @@ async fn cancel_of_an_unknown_video_is_not_found_and_of_a_running_one_ends_its_s
         StubDecoders {
             fail_at: None,
             unsupported: false,
+            ..StubDecoders::default()
         },
         1,
         1,
@@ -687,6 +796,7 @@ async fn a_second_run_of_the_same_reference_is_refused_and_a_full_line_is_resour
         StubDecoders {
             fail_at: None,
             unsupported: false,
+            ..StubDecoders::default()
         },
         1,
         1,
@@ -727,6 +837,7 @@ async fn a_draining_engine_ends_a_running_video_at_its_next_window_with_the_time
         StubDecoders {
             fail_at: None,
             unsupported: false,
+            ..StubDecoders::default()
         },
         1,
         // a queue of one holds the run at its second event until the test reads, so the drain

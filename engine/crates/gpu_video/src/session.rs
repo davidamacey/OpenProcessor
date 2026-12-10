@@ -19,7 +19,7 @@ use crate::demux::{Packet, VideoCodec};
 use crate::error::VideoError;
 use crate::ffi::{
     CHROMA_420, CreateInfo, CudaVideoCodec, Decoder as Nvdec, DispInfo, Nvcuvid, PacketFlags,
-    Parser, ParserEvents, PicRef, SURFACE_NV12, SURFACE_P016, VideoFormat,
+    Parser, ParserEvents, PicRef, PictureStatus, SURFACE_NV12, SURFACE_P016, VideoFormat,
 };
 
 /// The unit of the packets' timestamps in the parser.
@@ -134,6 +134,11 @@ pub trait FrameSink {
     ///
     /// Any error stops the decode; it comes back from [`Decoder::decode`].
     fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError>;
+
+    /// `count` pictures of the call that just ended failed to decode (or decoded with an error the
+    /// decoder concealed). The decode went on; a failed picture is not shown. The count comes
+    /// after the frames of the call, so a sink adds it to the next frame it takes.
+    fn decode_errors(&mut self, _count: u32) {}
 }
 
 /// A video decoder: packets in, frames to a sink.
@@ -175,6 +180,23 @@ struct SinkSlot(Option<*mut dyn FrameSink>);
 // is borrowed; between calls the slot is `None`.
 unsafe impl Send for SinkSlot {}
 
+/// What a decoder is made for: a sequence that changes any of it needs a new one. The surface
+/// count is in it: a sequence of the same size that asks for more decode surfaces (a second SPS
+/// with a larger `max_dec_frame_buffering`, a concatenated clip) would otherwise be decoded into a
+/// decoder too small for the picture indices its parser now hands out. The NVDEC programming
+/// guide's sequence callback makes a new decoder (or reconfigures it) on any such change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SequenceKey {
+    codec: c_int,
+    width: u32,
+    height: u32,
+    surface: c_int,
+    depth: u8,
+    surfaces: u32,
+    /// The deinterlacing is fixed when the decoder is made.
+    interlaced: bool,
+}
+
 struct Core {
     lib: Arc<Nvcuvid>,
     /// The stream the decoder post-processes a mapped picture on (`output_stream`): its own, so a
@@ -184,9 +206,11 @@ struct Core {
     sink: SinkSlot,
     decoder: Option<Nvdec>,
     /// What the decoder was made for, to tell a new sequence that needs a new decoder.
-    made_for: Option<(c_int, u32, u32, c_int, u8)>,
+    made_for: Option<SequenceKey>,
     format: Option<(PixelFormat, u32, u32, [i32; 4], ColourSpec)>,
     error: Option<VideoError>,
+    /// Pictures of the running call the decoder reported as failed, handed to the sink when it ends.
+    pending_errors: u32,
 }
 
 impl Core {
@@ -240,13 +264,15 @@ impl Core {
             (PixelFormat::P016, SURFACE_P016)
         };
         let surfaces = u32::from(format.min_num_decode_surfaces).max(1);
-        let key = (
-            format.codec,
-            format.coded_width,
-            format.coded_height,
+        let key = SequenceKey {
+            codec: format.codec,
+            width: format.coded_width,
+            height: format.coded_height,
             surface,
             depth,
-        );
+            surfaces,
+            interlaced: format.progressive_sequence == 0,
+        };
         if self.made_for != Some(key) {
             // A new decoder replaces the old one; the old one must be gone first so the card holds one.
             self.decoder = None;
@@ -266,7 +292,7 @@ impl Core {
         Ok(c_int::try_from(surfaces).unwrap_or(c_int::MAX))
     }
 
-    fn show(&self, info: &DispInfo) -> Result<(), VideoError> {
+    fn show(&mut self, info: &DispInfo) -> Result<(), VideoError> {
         let (Some(decoder), Some((pixel, width, height, area, colour))) =
             (&self.decoder, self.format)
         else {
@@ -278,6 +304,18 @@ impl Core {
             return Err(VideoError::Sink(
                 "a picture was shown outside a decode call".into(),
             ));
+        };
+        // Damaged pictures are counted and the video goes on (the Video Codec SDK's `NvDecoder`
+        // reads `cuvidGetDecodeStatus` the same way); one that holds nothing usable is not shown.
+        let status = decoder.status(info.picture_index);
+        if status != PictureStatus::Fine {
+            self.pending_errors += 1;
+            if status == PictureStatus::Failed {
+                return Ok(());
+            }
+        }
+        let Some(decoder) = &self.decoder else {
+            return Ok(());
         };
         let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
         // the sink reads the surface on a stream of its own: the post-processing that writes it
@@ -347,6 +385,14 @@ impl ParserEvents for Events {
             Err(e) => core.fail(e),
         }
     }
+
+    fn panicked(&mut self, what: &str) {
+        // a panic is the engine's bug, never a verdict on the video: it must not read as a
+        // damaged stream
+        self.core().fail(VideoError::Sink(format!(
+            "a decoder callback panicked: {what}"
+        )));
+    }
 }
 
 /// The card's NVDEC: the library and the device's primary context, from which a decoder is made per video.
@@ -412,6 +458,7 @@ impl NvdecDecoder {
             made_for: None,
             format: None,
             error: None,
+            pending_errors: 0,
         }));
         let parser = Parser::new(
             lib,
@@ -452,16 +499,33 @@ impl NvdecDecoder {
         let result = call(parser);
         let mut core = lock(&self.core);
         core.sink = SinkSlot(None);
-        // A callback's own error is the cause; the parser only says that it stopped.
-        match core.error.take() {
-            Some(e) => Err(e),
-            None => result.map_err(|e| match e {
-                VideoError::Driver { call, code } => {
-                    VideoError::Bitstream(format!("{call} rejected the stream (status {code})"))
-                }
-                other => other,
-            }),
+        let errors = std::mem::take(&mut core.pending_errors);
+        let outcome = parser_outcome(core.error.take(), errors > 0, result);
+        drop(core);
+        if errors > 0 {
+            sink.decode_errors(errors);
         }
+        outcome
+    }
+}
+
+/// What a call to the parser came to. A callback's own error is the cause: the parser only says
+/// that it stopped. A parser failure that no callback and no failed picture explains is a fault of
+/// the card or the driver (an Xid, a lost context), never a verdict on the video: it must not be
+/// stored as a corrupt one. After a failed picture the parser's failure is the damaged stream's.
+fn parser_outcome(
+    callback: Option<VideoError>,
+    failed_pictures: bool,
+    parser: Result<(), VideoError>,
+) -> Result<(), VideoError> {
+    match (callback, parser) {
+        (Some(e), _) => Err(e),
+        (None, Err(VideoError::Driver { call, code })) if failed_pictures => {
+            Err(VideoError::Bitstream(format!(
+                "{call} stopped after a failed picture (status {code})"
+            )))
+        }
+        (None, parser) => parser,
     }
 }
 
@@ -507,6 +571,61 @@ impl Drop for NvdecDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parser_failure_nothing_explains_stays_a_fault_of_the_card() {
+        let driver = VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        };
+        let out = parser_outcome(None, false, Err(driver));
+        assert!(
+            matches!(out, Err(VideoError::Driver { code: 999, .. })),
+            "{out:?}"
+        );
+        assert_eq!(out.expect_err("a fault").refusal(), None);
+    }
+
+    #[test]
+    fn a_callbacks_own_error_is_the_cause_not_the_parsers_status() {
+        let cause = VideoError::Bitstream("a picture came before any sequence".into());
+        let parser = Err(VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        });
+        let out = parser_outcome(Some(cause), false, parser);
+        assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
+    }
+
+    #[test]
+    fn a_parser_failure_after_a_failed_picture_is_the_damaged_streams() {
+        let parser = Err(VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        });
+        let out = parser_outcome(None, true, parser);
+        assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
+        assert!(parser_outcome(None, true, Ok(())).is_ok());
+    }
+
+    fn key(surfaces: u32, interlaced: bool) -> SequenceKey {
+        SequenceKey {
+            codec: 4,
+            width: 1920,
+            height: 1088,
+            surface: 0,
+            depth: 0,
+            surfaces,
+            interlaced,
+        }
+    }
+
+    #[test]
+    fn a_sequence_of_the_same_size_with_more_surfaces_needs_a_new_decoder() {
+        assert_eq!(key(4, false), key(4, false));
+        assert_ne!(key(4, false), key(6, false));
+        assert_ne!(key(4, false), key(4, true));
+    }
 
     #[test]
     fn a_named_matrix_is_taken_as_signalled() {

@@ -19,4 +19,4 @@ mod fragments;
 pub mod matroska;
 pub mod session;
 
-pub use error::{Refusal, VideoError};
+pub use error::{Refusal, VideoError, panic_message};
