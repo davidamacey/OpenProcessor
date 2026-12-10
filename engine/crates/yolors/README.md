@@ -5,7 +5,9 @@ model, its weights, the memory plan of a forward pass, execution on `gpu_nn`, an
 reference of every block. Built: YOLO26 **detect**, **classify** and **obb** (oriented boxes) of both families
 (YOLO26 and YOLO11); segment, pose and YOLO11 detect are refused with a typed error. The older detectors: **YOLOv8** (`C2f`),
 **YOLOv5u** (Ultralytics' anchor-free YOLOv5, `C3` and a 6 x 6 stem) and the **original YOLOv5** (the `ultralytics/yolov5` repository's
-anchor-based head with objectness, from its `.pt` through `export/weights/yolov5_pt.py`).
+anchor-based head with objectness, from its `.pt` through `export/weights/yolov5_pt.py`). Each of the three also has its **P6** form: a
+fourth level at stride 64 (`yolov8-p6.yaml`, `yolov5-p6.yaml` of Ultralytics, `yolov5s6.yaml` of the original repository; the YOLOv8 one has the `C2` block in its neck),
+families `yolov8-p6`, `yolov5u-p6` and `yolov5-p6`; only the detection head takes four levels.
 
 | Module | What it does |
 |---|---|
@@ -44,7 +46,7 @@ PyTorch's output at every layer, one case per block, and decode goldens with del
 `src/arch/tests.rs` judges every block (reference against PyTorch, lowering against reference),
 `tests/model_fixture.rs` the whole model, `tests/spec_refusals.rs` and `tests/manifest_spec.rs` every typed refusal,
 `tests/task_heads.rs` the oriented-box and classification models of both families (tiny fixtures `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, written by `make_task_fixtures.py` through the converter): spec, reference against `PyTorch`, top-k order and keep sets through the host runner, batch invariance, planted angle form and tensor, device lowering;
-`tests/legacy_detect.rs` the YOLOv8 and YOLOv5u models (`tiny_detect8`, `tiny_detect5u`) and `tests/original_yolov5.rs` the original YOLOv5 ones (`tiny_detect_v5`, and `_focus` with the v5.0 stem and pooling; `make_yolov5_fixture.py`): spec, reference against PyTorch, keep set through the host runner, batch invariance, planted defects; `tests/real_model_host.rs` runs a real converted model on the host runner for the parity gate;
+`tests/legacy_detect.rs` the YOLOv8 and YOLOv5u models (`tiny_detect8`, `tiny_detect5u`) and `tests/p6_detect.rs` their P6 forms (`tiny_detect8_p6`, `tiny_detect5u_p6`, `tiny_detect_v5_p6`: a 1 x 1 map at stride 64), `tests/original_yolov5.rs` the original YOLOv5 ones (`tiny_detect_v5`, and `_focus` with the v5.0 stem and pooling; `make_yolov5_fixture.py`): spec, reference against PyTorch, keep set through the host runner, batch invariance, planted defects; `tests/real_model_host.rs` runs a real converted model on the host runner for the parity gate;
 `tests/device_lowering.rs` the device runner's view offsets against the host runner's (any machine) and
 `tests/device_gpu.rs` the device session against the host one (pending wave run: `--features kernels`,
 `CUDAKIT_REQUIRE_GPU=1`).

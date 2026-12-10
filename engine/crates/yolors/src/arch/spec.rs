@@ -105,6 +105,19 @@ pub enum Module {
         /// The bottlenecks add their input (the yaml's `shortcut`).
         shortcut: bool,
     },
+    /// `C2` of the `YOLOv8` P6 yaml's neck: a 1x1 convolution to `2 * hidden` channels split in two halves, `n`
+    /// bottlenecks (two 3x3 convolutions, hidden ratio 1) in a row over the first, and a 1x1 convolution over the
+    /// result and the second half (`cv2(cat(m(a), b))`).
+    C2 {
+        /// Output channels.
+        c_out: usize,
+        /// Inner blocks.
+        n: usize,
+        /// Hidden channels, `int(c_out * 0.5)`.
+        hidden: usize,
+        /// The bottlenecks add their input (the yaml's `shortcut`).
+        shortcut: bool,
+    },
     /// `C3` of `YOLOv5`: two 1x1 convolutions to `hidden` channels, `n` bottlenecks (a 1x1 and a 3x3 convolution,
     /// hidden ratio 1) over one of them, and a 1x1 convolution over the concatenation of the two.
     C3 {
@@ -269,6 +282,9 @@ impl Template {
             ("yolo26" | "yolo11", Task::Classify) => include_str!("templates/cls.json"),
             ("yolo26", _) => include_str!("templates/yolo26.json"),
             ("yolov8", _) => include_str!("templates/yolov8.json"),
+            ("yolov8-p6", _) => include_str!("templates/yolov8_p6.json"),
+            ("yolov5u-p6", _) => include_str!("templates/yolov5u_p6.json"),
+            ("yolov5-p6", _) => include_str!("templates/yolov5_p6.json"),
             ("yolov5u", _) => include_str!("templates/yolov5u.json"),
             ("yolov5", _) => include_str!("templates/yolov5.json"),
             ("yolo11", _) => include_str!("templates/yolo11.json"),
@@ -578,26 +594,32 @@ impl Row<'_> {
         }
     }
 
-    /// `C2f` or `C3`: the width, the repeats and the `shortcut` of the row (`C2f(c1, c2, n, shortcut=False)`,
-    /// `C3(c1, c2, n, shortcut=True)`: the second argument overrides the module's own default).
+    /// `C2f`, `C2` or `C3`: the width, the repeats and the `shortcut` of the row (`C2f(c1, c2, n, shortcut=False)`,
+    /// `C2(c1, c2, n, shortcut=True)`, `C3(c1, c2, n, shortcut=True)`: the second argument overrides the module's
+    /// own default).
     fn csp(&self, repeats: f64) -> Result<(Module, usize), SpecError> {
         let c = self.scaled(self.int(0)?);
         let c2f = self.name == "C2f";
-        let (n, hidden, shortcut) = (self.repeats(repeats), c / 2, self.flag(1, !c2f)?);
-        let module = if c2f {
-            Module::C2f {
-                c_out: c,
+        let (c_out, n, hidden, shortcut) = (c, self.repeats(repeats), c / 2, self.flag(1, !c2f)?);
+        let module = match self.name {
+            "C2f" => Module::C2f {
+                c_out,
                 n,
                 hidden,
                 shortcut,
-            }
-        } else {
-            Module::C3 {
-                c_out: c,
+            },
+            "C2" => Module::C2 {
+                c_out,
                 n,
                 hidden,
                 shortcut,
-            }
+            },
+            _ => Module::C3 {
+                c_out,
+                n,
+                hidden,
+                shortcut,
+            },
         };
         Ok((module, c))
     }
@@ -666,7 +688,7 @@ impl Row<'_> {
                     c,
                 )
             }
-            "C2f" | "C3" => self.csp(repeats)?,
+            "C2f" | "C2" | "C3" => self.csp(repeats)?,
             "C3k2" => {
                 let c = self.scaled(self.int(0)?);
                 let forced = matches!(self.scale, "m" | "l" | "x");

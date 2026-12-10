@@ -623,6 +623,26 @@ fn c2f_module(at: &At<'_>, m: &LiveModule, c_in: usize) -> Result<(Module, usize
     ))
 }
 
+/// A `C2` (the `YOLOv8` P6 neck): a 1x1 convolution to two halves of `c` channels, `n` bottlenecks over the first,
+/// a 1x1 over the result and the second half.
+fn c2_module(at: &At<'_>, m: &LiveModule, c_in: usize) -> Result<(Module, usize), SpecError> {
+    let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
+    let cv2 = at.child(m, "cv2")?;
+    let c_out = at.count(cv2, "c2")?;
+    conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, 2 * c, "silu"))?;
+    conv1x1(at, cv2, "cv2", (2 * c, c_out, "silu"))?;
+    let shortcut = inner_shortcut(at, at.child(m, "m")?, n)?;
+    Ok((
+        Module::C2 {
+            c_out,
+            n,
+            hidden: c,
+            shortcut,
+        },
+        c_out,
+    ))
+}
+
 /// A `C3` (`YOLOv5`): two 1x1 convolutions to `hidden` channels, `n` bottlenecks, a 1x1 over the pair.
 fn c3_module(at: &At<'_>, m: &LiveModule, c_in: usize) -> Result<(Module, usize), SpecError> {
     let blocks = at.child(m, "m")?;
@@ -664,6 +684,7 @@ fn module_of(
             ))
         }
         "C2f" => c2f_module(at, m, c_in),
+        "C2" => c2_module(at, m, c_in),
         "C3" => c3_module(at, m, c_in),
         "C3k2" => {
             let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
