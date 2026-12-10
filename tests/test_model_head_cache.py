@@ -1,4 +1,5 @@
-"""``head_of`` parses a version's ``model.json`` once, and still sees a model that was replaced or removed."""
+"""``head_of`` parses a version's ``model.json`` once and still sees a model that was replaced or removed; stored
+settings are held against the head when a plan is built."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from src.domain.suppression import SuppressionRefusedError, SuppressionSettings
 from src.services.models import suppression as service
 from tests._suppression_fake import NMS, TOPK, write_model
 
@@ -75,3 +77,31 @@ async def test_a_new_version_is_read_and_the_served_one_is_the_highest(
     )
     assert (await service.head_of('det')).has_nms is False
     assert len(parses) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_stored_iou_on_a_model_that_became_a_top_k_head_is_refused_naming_the_field(
+    repo: Path,
+) -> None:
+    write_model(repo, 'was_nms', TOPK)
+    write_model(repo, 'still_nms', NMS)
+    with pytest.raises(SuppressionRefusedError, match='iou') as refused:
+        await service.refuse_stored_unusable(
+            {
+                'still_nms': SuppressionSettings(iou=0.4, agnostic=True),
+                'was_nms': SuppressionSettings(conf=0.3, iou=0.4),
+            }
+        )
+    assert refused.value.field == 'iou'
+    assert 'was_nms' in str(refused.value)
+
+
+@pytest.mark.asyncio
+async def test_the_settings_a_head_can_take_and_a_model_not_served_pass(repo: Path) -> None:
+    write_model(repo, 'top_k', TOPK)
+    await service.refuse_stored_unusable(
+        {
+            'top_k': SuppressionSettings(conf=0.3, max_det=10),
+            'nowhere': SuppressionSettings(iou=0.4),
+        }
+    )

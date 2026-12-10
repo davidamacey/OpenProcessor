@@ -170,9 +170,33 @@ async def replace(
 
 
 async def stored_for(models: Sequence[str]) -> dict[str, SuppressionSettings]:
-    """:func:`stored` on a session of its own, for a job that has none: the settings an ingest plan carries."""
+    """:func:`stored` on a session of its own, for a job that has none: the settings an ingest plan carries.
+
+    Each model's stored settings are held against its head here, when the plan is built: a model that was
+    replaced by one with no suppression (a YOLO26 where a YOLO11 was) must not send its old ``iou`` to an engine
+    that refuses it on every photo.
+
+    Raises:
+        SuppressionRefusedError: stored ``iou`` or ``agnostic`` for a model whose head has no suppression.
+    """
     async with async_session_factory()() as session:
-        return await stored(session, models)
+        found = await stored(session, models)
+    await refuse_stored_unusable(found)
+    return found
+
+
+async def refuse_stored_unusable(found: dict[str, SuppressionSettings]) -> None:
+    """Hold each model's stored settings against its head.
+
+    Raises:
+        SuppressionRefusedError: stored ``iou`` or ``agnostic`` for a model whose head has no suppression.
+    """
+    for model, settings in found.items():
+        try:
+            head = await head_of(model)
+        except ModelHeadError:
+            continue  # a model that is not served is the engine's refusal to name, not this check's
+        refuse_unusable(settings, model=model, has_nms=head.has_nms)
 
 
 async def for_request(
