@@ -458,9 +458,37 @@ pub struct PacketFlags {
     pub discontinuity: bool,
 }
 
+/// The parser's creation parameters (`CUVIDPARSERPARAMS`).
+fn parser_params(
+    codec: CudaVideoCodec,
+    clock_rate: u32,
+    display_delay: u32,
+    user_data: *mut c_void,
+) -> ParserParams {
+    ParserParams {
+        codec_type: codec as c_int,
+        // The sequence callback's answer sets the real count; the parser needs a bound first.
+        max_num_decode_surfaces: 1,
+        clock_rate,
+        error_threshold: 100,
+        max_display_delay: display_delay,
+        flags: 0,
+        reserved1: [0; 4],
+        user_data,
+        sequence: Some(sequence_trampoline),
+        decode: Some(decode_trampoline),
+        display: Some(display_trampoline),
+        operating_point: None,
+        sei: None,
+        reserved2: [ptr::null_mut(); 5],
+        ext_video_info: ptr::null_mut(),
+    }
+}
+
 impl Parser {
     /// A parser for `codec` that calls `events`. `clock_rate` is the unit of the packets'
-    /// timestamps (microseconds here); `max_display_delay` 0 shows a picture as soon as it is decoded.
+    /// timestamps (microseconds here); `display_delay` is the parser's `ulMaxDisplayDelay`: 0 shows
+    /// a picture as soon as it is decoded, `n` lets the decoder work `n` pictures ahead of the display.
     ///
     /// # Errors
     ///
@@ -469,27 +497,11 @@ impl Parser {
         lib: &Arc<Nvcuvid>,
         codec: CudaVideoCodec,
         clock_rate: u32,
+        display_delay: u32,
         events: Box<dyn ParserEvents>,
     ) -> Result<Self, VideoError> {
         let events = NonNull::from(Box::leak(Box::new(events)));
-        let mut params = ParserParams {
-            codec_type: codec as c_int,
-            // The sequence callback's answer sets the real count; the parser needs a bound first.
-            max_num_decode_surfaces: 1,
-            clock_rate,
-            error_threshold: 100,
-            max_display_delay: 0,
-            flags: 0,
-            reserved1: [0; 4],
-            user_data: events.as_ptr().cast(),
-            sequence: Some(sequence_trampoline),
-            decode: Some(decode_trampoline),
-            display: Some(display_trampoline),
-            operating_point: None,
-            sei: None,
-            reserved2: [ptr::null_mut(); 5],
-            ext_video_info: ptr::null_mut(),
-        };
+        let mut params = parser_params(codec, clock_rate, display_delay, events.as_ptr().cast());
         let mut handle: Handle = ptr::null_mut();
         // SAFETY: `params` and `handle` are live for the call; the callbacks and `user_data`
         // stay valid until `Drop` destroys the parser and then frees `events`.
@@ -835,6 +847,19 @@ mod callbacks {
             video_signal: [0; 4],
             seqhdr_data_length: 0,
         }
+    }
+
+    #[test]
+    fn the_parser_shows_pictures_after_the_display_delay() {
+        let params = |delay| {
+            parser_params(CudaVideoCodec::H264, 1_000_000, delay, ptr::null_mut()).max_display_delay
+        };
+        assert_eq!(
+            params(0),
+            0,
+            "the default shows a picture as soon as it is decoded"
+        );
+        assert_eq!(params(2), 2);
     }
 
     #[test]
