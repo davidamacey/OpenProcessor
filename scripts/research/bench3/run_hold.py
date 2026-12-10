@@ -86,7 +86,7 @@ class RealHost:
         return float(Path('/proc/loadavg').read_text().split()[0])
 
     def clocks(self) -> str:
-        done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell; a plan command is the coordinator's own
+        done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell
             ['nvidia-smi', '-i', str(self.gpu_index), '-q', '-d', 'CLOCK,PERFORMANCE'],
             capture_output=True,
             text=True,
@@ -96,7 +96,7 @@ class RealHost:
         return done.stdout
 
     def gpu_bus_id(self, index: int) -> str:
-        done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell; a plan command is the coordinator's own
+        done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell
             ['nvidia-smi', f'--id={index}', '--query-gpu=pci.bus_id', '--format=csv,noheader'],
             capture_output=True,
             text=True,
@@ -111,7 +111,7 @@ class RealHost:
     def run(self, argv: list[str], timeout_s: float, warmup: bool = False) -> tuple[int, str]:
         env = {**self.env, WARM_ENV: '1'} if warmup else self.env
         try:
-            done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell; a plan command is the coordinator's own
+            done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell
                 argv, capture_output=True, text=True, timeout=timeout_s, env=env, check=False
             )
         except subprocess.TimeoutExpired as exc:
