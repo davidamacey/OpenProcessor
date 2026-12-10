@@ -8,6 +8,7 @@
 //!   record and bound by role.
 //! - [`detect`]: the box detectors: their tails, their lease, their run and the FP32 rerun.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
+//! - [`needed`]: the engines the settings need, for the build, and their status.
 //! - [`TrtSide`]: what the executor's sessions ask of the TensorRT side, so the choice of executor
 //!   is tested on the fake card.
 //!
@@ -18,6 +19,7 @@ pub mod detect;
 pub mod device;
 pub mod engine_dir;
 pub mod engine_json;
+pub mod needed;
 pub(crate) mod strict_json;
 pub mod trunk;
 

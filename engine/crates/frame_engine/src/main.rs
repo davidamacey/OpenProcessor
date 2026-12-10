@@ -3,9 +3,11 @@
 //! Start, serve, drain on SIGTERM (readiness turns false, photos in flight get
 //! `OP_FRAME_ENGINE_DRAIN_SECONDS`), exit 0; a lost CUDA context ends the process with 1 for the
 //! restart policy. The pipeline that makes the answers is chosen by `--pipeline`: `stub` needs no
-//! GPU, `gpu` is the engine (device 0 as `CUDA_VISIBLE_DEVICES` numbers it). Two subcommands:
-//! `health` (the container's health check: the running engine answers `ModelReady`) and
-//! `self-check` (one photo through plans F and C on the card, one line per stage).
+//! GPU, `gpu` is the engine (device 0 as `CUDA_VISIBLE_DEVICES` numbers it). Subcommands:
+//! `health` (the container's health check: the running engine answers `ModelReady`),
+//! `self-check` (one photo through plans F and C on the card, one line per stage), and
+//! `engines needed` and `engines check` (the TensorRT engines the settings need and their status,
+//! plan 09 section 4.3).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,6 +20,7 @@ use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
 use frame_engine::health;
 use frame_engine::metrics::{self, Metrics};
+use frame_engine::models::trt::needed;
 use frame_engine::photo::derived_files::DerivedStore;
 use frame_engine::pipeline::Pipeline;
 use frame_engine::self_check::{self, Models};
@@ -62,6 +65,63 @@ enum Command {
         #[arg(long, default_value_t = 30.0)]
         ready_seconds: f64,
     },
+    /// The TensorRT engines the settings need (plan 09 section 4.3).
+    Engines {
+        #[command(subcommand)]
+        action: EnginesAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum EnginesAction {
+    /// Print one JSON request line per engine the settings need, for `export/trt/build_engines.py
+    /// --needed`.
+    Needed {
+        /// The model repository (default `OP_FRAME_ENGINE_MODEL_DIR`).
+        #[arg(long)]
+        model_dir: Option<PathBuf>,
+        /// Every model of the repository, not only `OP_FRAME_ENGINE_PRELOAD`.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Print each needed engine's status (current, missing, corrupt or stale with the field) for
+    /// this card and library; exit 0 only when every one is current.
+    Check {
+        /// The model repository (default `OP_FRAME_ENGINE_MODEL_DIR`).
+        #[arg(long)]
+        model_dir: Option<PathBuf>,
+        /// Every model of the repository, not only `OP_FRAME_ENGINE_PRELOAD`.
+        #[arg(long)]
+        all: bool,
+    },
+}
+
+/// `engines needed` and `engines check`: the lines on stdout, and whether every engine is current
+/// (always true for `needed`).
+fn engines(action: &EnginesAction, settings: &Settings) -> Result<(Vec<String>, bool), String> {
+    let (dir, all, check) = match action {
+        EnginesAction::Needed { model_dir, all } => (model_dir, *all, false),
+        EnginesAction::Check { model_dir, all } => (model_dir, *all, true),
+    };
+    let root = dir
+        .clone()
+        .or_else(|| settings.native.model_dir.clone())
+        .ok_or("no repository: pass --model-dir or set OP_FRAME_ENGINE_MODEL_DIR")?;
+    let wanted = needed::needed(&root, &settings.native, all)?;
+    if !check {
+        return Ok((wanted.iter().map(needed::Needed::line).collect(), true));
+    }
+    let host = needed::host(&settings.native);
+    let mut whole = true;
+    let lines = wanted
+        .iter()
+        .map(|n| {
+            let (line, current) = needed::check_line(n, host.as_ref().map_err(Clone::clone));
+            whole &= current;
+            line
+        })
+        .collect();
+    Ok((lines, whole))
 }
 
 #[derive(Debug, Parser)]
@@ -149,6 +209,7 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 })
             }
+            (Some(Command::Engines { action }), _) => Ok(engines_exit(&action, &settings)),
             (None, Some(PipelineChoice::Gpu)) => {
                 let metrics = Metrics::new();
                 let store = derived_store(&settings)?;
@@ -183,6 +244,27 @@ fn main() -> ExitCode {
         Err(e) => {
             tracing::error!("{e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints the lines of `engines needed` or `engines check` to stdout: 0 when every engine is
+/// current (always for `needed`), 1 when one is not, 2 when the list cannot be made.
+fn engines_exit(action: &EnginesAction, settings: &Settings) -> ExitCode {
+    match engines(action, settings) {
+        Ok((lines, whole)) => {
+            for line in lines {
+                println!("{line}");
+            }
+            if whole {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => {
+            tracing::error!("engines: {e}");
+            ExitCode::from(2)
         }
     }
 }
