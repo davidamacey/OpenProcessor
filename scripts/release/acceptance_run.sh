@@ -41,12 +41,12 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
-    ingest_folder:0
+    upgrade_layout:0 health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
+    ingest_folder:0 video:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
-    installer_uninstall:0 teardown:1
+    layout:0 installer_uninstall:0 teardown:1
 )
 
 BASE_URL="${OP_BASE_URL:-http://127.0.0.1:4603}"
@@ -77,6 +77,11 @@ EXCLUDE_CLASS=""
 VLM_SWITCH_ID=""
 VLM_SWITCH_FORCE=0
 UPGRADE_VERSION=""
+LAYOUT=""
+UPGRADE_FROM=""
+PREPARE_ONLY=0
+OLD_INSTALL_ARGS=""
+VIDEO_DIR=""
 WORKDIR=""
 LOG_REPEAT_MAX=25
 METRICS_MAX_PROJECT_LABELS=50
@@ -149,6 +154,21 @@ Options:
                          the library (a class the detector finds often, e.g. person or car) and
                          send_to_project checks the send leaves exactly those photos out; the phase is
                          then required
+  --layout home|scale    the container layout the stack was installed with (passed to the installer phases);
+                         enables the layout phase (container set; on home the s6 supervision, stop order and
+                         restart/reload checks), which is then required
+  --upgrade-from vX.Y.Z  the stack under test is an install of that older release: the upgrade_layout phase
+                         ingests public photos, runs the upgrade with --installer-args, and checks the layout
+                         the footprint maps to, no leftover container, one api-py address, one beat and the
+                         photos kept; required. Step 1 is --prepare-only (below), step 2 this run
+  --prepare-only         with --upgrade-from: install that release from its published installer
+                         (gh release download, checksum checked) into the empty --install-dir and stop;
+                         needs no API key. Make the owner key, then run the acceptance run for step 2
+  --old-install-args "A.."  extra arguments of the old installer in --prepare-only, e.g.
+                         "--footprint tiny --tiers core,cropwright,curation --port-base 4700"
+  --video-dir DIR        folder inside the stack's source root that holds ONE public video clip; enables the
+                         video phase (a library project, bulk ingest, analyse, poster, objects and face
+                         tracks read back). Required when the video tier is installed
   --strict               optional-phase failures also fail the run
   --report PATH          JSON report path (default acceptance-report.json)
   --workdir DIR          scratch/evidence directory (default: mktemp); must hold no state of an earlier run
@@ -258,6 +278,21 @@ while (($#)); do
         --exclude-class)
             EXCLUDE_CLASS="${2:?}"; shift 2
             ;;
+        --layout)
+            LAYOUT="${2:?}"; shift 2
+            ;;
+        --upgrade-from)
+            UPGRADE_FROM="${2:?}"; shift 2
+            ;;
+        --prepare-only)
+            PREPARE_ONLY=1; shift
+            ;;
+        --old-install-args)
+            OLD_INSTALL_ARGS="${2:?}"; shift 2
+            ;;
+        --video-dir)
+            VIDEO_DIR="${2:?}"; shift 2
+            ;;
         --strict)
             STRICT=1; shift
             ;;
@@ -278,12 +313,15 @@ while (($#)); do
     esac
 done
 
+case "$LAYOUT" in '' | home | scale) ;; *) die_usage "--layout must be home or scale" ;; esac
+[[ -z "$UPGRADE_FROM" || "$UPGRADE_FROM" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die_usage "--upgrade-from must look like v0.7.0"
+((PREPARE_ONLY == 0)) || [[ -n "$UPGRADE_FROM" ]] || die_usage "--prepare-only needs --upgrade-from"
 command -v curl > /dev/null || die_usage "curl is required"
 command -v jq > /dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
-[[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
+((PREPARE_ONLY)) || [[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
 if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then
     _host="${BASE_URL#http://}"
     _host="${_host%%[/:]*}"
@@ -319,6 +357,9 @@ PHASES_JSONL="$WORKDIR/phases.jsonl"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_EPOCH="$(date +%s)"
 read -r -a INSTALLER_ARGS_ARR <<< "${INSTALLER_ARGS}"
+# --layout goes to the installer phases only: the upgrade must derive its own layout
+LAYOUT_ARGS_ARR=()
+[[ -z "$LAYOUT" ]] || LAYOUT_ARGS_ARR=(--layout "$LAYOUT")
 ((NO_INSTALLER_PHASES)) && SKIP="${SKIP:+${SKIP},}installer_rerun,installer_repair,installer_upgrade,installer_uninstall"
 PROJECT_API="${API_PREFIX}/projects/${SLUG}"
 
@@ -333,6 +374,13 @@ source "${_ACC_DIR}/acceptance_phases_review.sh"
 source "${_ACC_DIR}/acceptance_phases_import.sh"
 # shellcheck source=scripts/release/acceptance_phases_library.sh
 source "${_ACC_DIR}/acceptance_phases_library.sh"
+# shellcheck source=scripts/release/acceptance_phases_layout.sh
+source "${_ACC_DIR}/acceptance_phases_layout.sh"
+
+if ((PREPARE_ONLY)); then
+    prepare_old_install
+    exit $?
+fi
 
 # ===========================================================================
 # runner
@@ -367,6 +415,9 @@ for entry in "${PHASES[@]}"; do
     [[ "$name" == ingest_folder && -n "$SOURCE_DIR" ]] && required=1
     [[ "$name" == library_ingest || "$name" == send_to_project ]] && ((WITH_LIBRARY)) && required=1
     [[ "$name" == exclusion_rule && -n "$EXCLUDE_CLASS" ]] && required=1
+    [[ "$name" == layout && -n "$LAYOUT" ]] && required=1
+    [[ "$name" == upgrade_layout && -n "$UPGRADE_FROM" ]] && required=1
+    [[ "$name" == video ]] && video_required && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
     ("ph_${name}") >> "$WORKDIR/phase.${name}.out" 2>&1 &
