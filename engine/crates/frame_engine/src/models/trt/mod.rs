@@ -7,18 +7,19 @@
 //! - [`trunk`]: a deserialized engine as the trunk of a `gpu_nn` trunk session, checked against its
 //!   record and bound by role.
 //! - [`detect`]: the box detectors: their tails, their lease, their run and the FP32 rerun.
+//! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
 //! - [`needed`]: the engines the settings need, for the build, and their status.
 //! - [`TrtSide`]: what the executor's sessions ask of the TensorRT side, so the choice of executor
 //!   is tested on the fake card.
 //!
-//! The families the TensorRT executor serves in this build are [`SERVED`]; the others run on `rust`
-//! (their engines come with plan 09 cards T6 and T7).
+//! The families the TensorRT executor serves in this build are [`SERVED`]; the others run on `rust`.
 
 pub mod detect;
 pub mod device;
 pub mod engine_dir;
 pub mod engine_json;
+pub mod faces;
 pub mod needed;
 pub(crate) mod strict_json;
 pub mod trunk;
@@ -31,6 +32,7 @@ use gpu_runtime::{DeviceBackend, LoadContext, LoadError};
 use self::engine_dir::{CurrentEngine, Expected, RECIPE_VERSION, Status, TRT_DIR, sha256_file};
 use super::executor::{EngineState, TrtPlacement};
 use super::families::{Family, Folder};
+use super::rows::RowsRun;
 use super::yolo::DetectRun;
 
 /// The CUDA flavour of the TensorRT runtime the frame-engine image carries
@@ -38,7 +40,7 @@ use super::yolo::DetectRun;
 pub const TRT_CUDA: &str = "cu13";
 
 /// The families the TensorRT executor runs in this build.
-pub const SERVED: [Family; 1] = [Family::Yolo];
+pub const SERVED: [Family; 2] = [Family::Yolo, Family::Faces];
 
 /// The library and the card an engine must have been built for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +79,19 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
         at: &Folder,
         placement: &TrtPlacement,
     ) -> Result<Box<dyn DetectRun>, LoadError>;
+
+    /// SCRFD or ArcFace on the engine `placement` names, serving its tails; an FP16 engine's
+    /// flagged images rerun on an engine that is `placement.rerun`.
+    ///
+    /// # Errors
+    ///
+    /// The load refusal: an over-budget lease, an engine that does not match its record.
+    fn faces(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        placement: &TrtPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError>;
 }
 
 /// The identity of a model's converted weights, as an engine records it.

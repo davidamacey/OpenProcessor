@@ -22,14 +22,44 @@
 
 use std::collections::HashMap;
 
-use gpu_nn::net::BufferId;
-use gpu_nn::net::cuda::{Bindings, ContextKey, ShapeProfile, Trunk, TrunkError, TrunkOutput};
+use gpu_nn::net::cuda::{
+    Bindings, ContextKey, ShapeProfile, ShapeSpec, Trunk, TrunkError, TrunkOutput,
+};
+use gpu_nn::net::{BufferId, Program};
 use gpu_trt::{Context, DataType, Engine, IoMode, IoTensor, TensorFormat, TrtError};
 
 use super::engine_json::{EngineRecord, ProfileRecord};
 
 /// The map of the tail each role of `engine.json` fills, for one input shape.
 pub type RoleMaps = Vec<(&'static str, BufferId)>;
+
+/// Channels of every engine's input planes.
+pub const CHANNELS: usize = 3;
+
+/// What a trunk session is built from, whatever the family: the shapes it serves, the tail program
+/// of each (fed the engine's maps) and the map each role of `engine.json` fills at each.
+pub trait TrunkTails {
+    /// `(height, width)` of each shape.
+    fn hw(&self) -> &[(usize, usize)];
+
+    /// The map of each role, per shape.
+    fn roles(&self) -> &[RoleMaps];
+
+    /// The tail program of each shape.
+    fn programs(&self) -> &[Program];
+
+    /// The shapes of a trunk session over these tails.
+    fn specs(&self) -> Vec<ShapeSpec<'_>> {
+        self.programs()
+            .iter()
+            .zip(self.hw())
+            .map(|(tail, (h, w))| ShapeSpec {
+                tail,
+                input_bytes: CHANNELS * h * w,
+            })
+            .collect()
+    }
+}
 
 /// Why an engine cannot be the trunk of a session: the record and the engine, or the record and
 /// the tail, disagree.

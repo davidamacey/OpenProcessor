@@ -19,6 +19,7 @@ use super::engine_dir::{CurrentEngine, verdict};
 use super::{SERVED, TrtHost, expected_of, precision_name};
 use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
+use crate::models::faces::manifest_hw;
 use crate::models::families::{Family, Folder, detector_shapes};
 use crate::repository::{read_config, versions};
 
@@ -82,6 +83,33 @@ fn architecture(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} names no architecture", path.display()))
 }
 
+/// The input shapes `family`'s model (`manifest` its `model.json` text) is served at, one profile
+/// each, and the precision setting that chooses its engines: photos and video share the detectors'
+/// shape set, the recogniser serves its one.
+fn served_shapes(
+    family: Family,
+    manifest: &str,
+    settings: &NativeSettings,
+) -> Result<(Vec<(usize, usize)>, PrecisionChoice), String> {
+    match family {
+        Family::Yolo => {
+            let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = m.input_hw().map_err(|e| e.to_string())?;
+            Ok((detector_shapes(own, true), settings.yolo_precision))
+        }
+        Family::Faces => {
+            let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = manifest_hw(&m).map_err(|e| e.to_string())?;
+            let detector = m.architecture == "scrfd";
+            Ok((detector_shapes(own, detector), settings.faces_precision))
+        }
+        other => Err(format!(
+            "the TensorRT executor serves no {} engine",
+            other.name()
+        )),
+    }
+}
+
 /// The engines model `name` of the repository at `root` needs under `settings`; none for a family
 /// the TensorRT executor does not serve or the settings keep on `rust`.
 ///
@@ -112,8 +140,8 @@ pub fn needed_for(
     }
     let text =
         fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
-    let manifest = yolors::manifest::Manifest::parse(&text).map_err(|e| format!("{name}: {e}"))?;
-    let own = manifest.input_hw().map_err(|e| format!("{name}: {e}"))?;
+    let (shapes, choice) =
+        served_shapes(family, &text, settings).map_err(|e| format!("{name}: {e}"))?;
     let max_batch = batcher.max_batch as usize;
     let opt_batch = batcher
         .preferred_batch_sizes
@@ -122,15 +150,14 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    Ok(precisions(settings.yolo_precision)
+    Ok(precisions(choice)
         .iter()
         .map(|&precision| Needed {
             model: name.to_owned(),
             version,
             family,
             precision,
-            // photos and video: the detector's shape set (lane v8-vp-rect), one profile each
-            shapes: detector_shapes(own, true),
+            shapes: shapes.clone(),
             max_batch,
             opt_batch,
             dir: version_dir.clone(),

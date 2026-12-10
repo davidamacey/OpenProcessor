@@ -40,11 +40,53 @@ cmd_models() {
             done
             cmd_models_install "$only"
             ;;
+        engines)
+            local rebuild=0
+            while [[ $# -gt 0 ]]; do
+                case "$1" in
+                    --rebuild)
+                        rebuild=1; shift
+                        ;;
+                    *)
+                        log_error "unknown option: $1"; return 2
+                        ;;
+                esac
+            done
+            cmd_models_engines "$rebuild"
+            ;;
         *)
-            log_error "usage: openprocessor models status|install|repair [--only GROUP] [--yes]"
+            log_error "usage: openprocessor models status|install|repair [--only GROUP] [--yes] | models engines [--rebuild]"
             return 2
             ;;
     esac
+}
+
+# models engines [--rebuild]: the engines step of the installer on its own (plan 09 section 4.3): builds the
+# TensorRT engines the frame engine's settings need and are missing or stale, or all of them with --rebuild,
+# checks them, and restarts the frame engine to load them. Refused while the executor setting keeps every
+# family on rust.
+cmd_models_engines() {
+    local rebuild="$1" rc=0
+    _models_load_env
+    model_setup_engines_enabled || rc=$?
+    if ((rc == 1)); then
+        log_error "OP_FRAME_ENGINE_EXECUTOR=rust: no TensorRT engine is used, so none is built (set auto or tensorrt in .env to build them)"
+        return 1
+    fi
+    ((rc == 0)) || return 2
+    MODEL_SETUP_ENGINES_REBUILD="$rebuild"
+    export MODEL_SETUP_ENGINES_REBUILD
+    cmd_models_install engines
+}
+
+# _models_engines_verify: `engines check` after a build or an image pull: 0 when every engine the settings need
+# is current (or none is needed), 1 when one is missing, corrupt or stale (its status line says which field).
+_models_engines_verify() {
+    local rc=0
+    model_setup_engines_enabled || rc=$?
+    ((rc == 1)) && return 0
+    ((rc == 0)) || return 2
+    model_setup_engines_check
 }
 
 # Every model of the install's groups against the model repository: its verified weights are there or
@@ -82,13 +124,15 @@ _models_load_env() {
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
     OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"
+    OP_FRAME_ENGINE_EXECUTOR="$(_env_value OP_FRAME_ENGINE_EXECUTOR)"
+    OP_FRAME_ENGINE_EXECUTOR_FAMILIES="$(_env_value OP_FRAME_ENGINE_EXECUTOR_FAMILIES)"
     GPU_PROFILE="$(_env_value GPU_PROFILE)"
     if [[ -f "$PROJECT_DIR/.install/state.json" ]]; then
         # --encoder both was recorded: both model sets are installed whichever one serves.
         [[ "$(sed -n -E 's/^  "encoders": "([^"]*)",?$/\1/p' "$PROJECT_DIR/.install/state.json" | head -n1)" == both ]] \
             && MODEL_SETUP_BOTH_ENCODERS=1
     fi
-    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER MODEL_SETUP_BOTH_ENCODERS GPU_PROFILE
+    export OP_DIR OP_FACES_ENABLED OP_CORE_ENCODER OP_FRAME_ENGINE_EXECUTOR OP_FRAME_ENGINE_EXECUTOR_FAMILIES MODEL_SETUP_BOTH_ENCODERS GPU_PROFILE
 }
 
 # One implementation with the installer: scripts/lib/model_setup.sh. The weights go in, then the engine
@@ -105,6 +149,10 @@ cmd_models_install() {
         log_success "model groups done"
     else
         log_error "some model groups failed; see ${PROJECT_DIR}/.install/logs"
+        return 1
+    fi
+    if [[ -z "$only" || "$only" == engines ]] && ! _models_engines_verify; then
+        log_error "an engine is missing or stale (the lines above name the field); see ${PROJECT_DIR}/.install/logs, then ./openprocessor models engines"
         return 1
     fi
     dc up -d frame-engine
@@ -474,6 +522,12 @@ cmd_update() {
     # The one-shot export image sits in the `setup` profile, which a plain build skips.
     dc --profile setup build model-export
 
+    # A new engine image may carry a new TensorRT pin, which makes every built engine stale by design: say so here.
+    _models_load_env
+    if ! _models_engines_verify; then
+        log_warn "the TensorRT engines are not current for these images; a family on auto runs the rust executor until they are rebuilt: ./openprocessor models engines"
+    fi
+
     log_success "Update complete"
     log_info "Restart to apply: ./scripts/openprocessor.sh restart"
 }
@@ -502,7 +556,10 @@ Model Commands:
   models [status]     List the model weights of this install
   models install [--only GROUP] [--yes]
                       Fetch and verify the model weights, then restart the frame engine
-  models repair       Same as install: re-runs failed or missing groups
+  models repair       Same as install: re-runs failed or missing groups, then checks the TensorRT engines
+  models engines [--rebuild]
+                      Build the TensorRT engines the frame engine's settings need (all of them
+                      with --rebuild), check them, restart the frame engine
   download <model>    Download the publishers' pinned files without converting them
                       Options: all, essential, ocr, <model-name>
 

@@ -28,7 +28,7 @@ use super::yolo::DetectRun;
 /// The most cells of one score column a compact face read gathers per image: a few faces' worth
 /// of cells (a face covers a handful of anchors over its pyramid levels), 3 % of the 8,400 cells
 /// of a 640 x 640 input. An image with more is read whole.
-const COMPACT_CELL_CAP: usize = 256;
+pub(crate) const COMPACT_CELL_CAP: usize = 256;
 
 /// The device sessions of the engine's card.
 ///
@@ -189,7 +189,7 @@ struct FacesDevice {
 }
 
 /// The `(height, width)` of a face call's trailing input shape `[c, h, w]`.
-fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
+pub(crate) fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
     match trailing {
         [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
         _ => None,
