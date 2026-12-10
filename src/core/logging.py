@@ -17,6 +17,7 @@ from typing import Any
 import structlog
 from asgi_correlation_id import correlation_id
 
+from src.config.env import env_optional_str
 from src.utils.log_redaction import REDACTED, scrub_leaking_lines
 
 
@@ -56,6 +57,22 @@ def add_process_id(
     worker log to the same stream, and a failure must be traceable to the process that had it
     (its channels, its ExifTool processes, its in-flight calls)."""
     event_dict.setdefault('pid', os.getpid())
+    return event_dict
+
+
+LOG_SOURCE_ENV = 'OP_LOG_SOURCE'
+LOG_SOURCE_FIELD = 'log_source'
+
+
+def add_log_source(
+    _logger: Any, _method: str, event_dict: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Write the member of the combined ``api`` container that logs (``OP_LOG_SOURCE``, set by that
+    member's run script) into every event, so the interleaved lines of its seven writers stay
+    attributable. Without the variable nothing is added."""
+    source = env_optional_str(LOG_SOURCE_ENV)
+    if source:
+        event_dict.setdefault(LOG_SOURCE_FIELD, source)
     return event_dict
 
 
@@ -202,6 +219,7 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
         structlog.contextvars.merge_contextvars,
         add_request_id,
         add_process_id,
+        add_log_source,
         redact_identity_text,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,

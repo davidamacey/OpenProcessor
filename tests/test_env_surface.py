@@ -89,6 +89,7 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # installed profiles and each member's s6 run script (docker/app/s6-rc.d/*/run) names its own key file
     # and log source.
     'OP_SERVICE_KEY_FILE': 'a member run script of the combined api container names its own key file',
+    'OP_LOG_SOURCE': 'a member run script of the combined api container names itself in its log lines',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
