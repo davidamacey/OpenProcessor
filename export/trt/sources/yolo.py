@@ -40,6 +40,9 @@ if TYPE_CHECKING:
 FAMILY = 'yolo'
 DETECT_HEADS = frozenset({'Detect'})
 FLOAT32 = 'float32'
+#: The class branch's last convolution carries a sigmoid in the lowered program (``yolors``
+#: ``heads/branches.rs`` ``cls_branch``): its flat buffer holds probabilities, so the engine's class rows do too.
+SIGMOID_ROLES = frozenset({'cls'})
 
 
 class IdentityError(CutError):
@@ -68,11 +71,20 @@ def export_onnx(checkpoint: Path, work: Path, size: int) -> Path:
     shutil.copy2(checkpoint, copy)
     if checkpoint.suffix == '.onnx':
         return copy
-    return Path(
-        YOLO(str(copy)).export(
-            format='onnx', imgsz=size, dynamic=True, simplify=True, device='cpu', nms=False
+    # Ultralytics' CPU export sets CUDA_VISIBLE_DEVICES=-1 in this process, which would blind the TensorRT build
+    # that follows; the card choice made before this call is put back
+    visible = os.environ.get('CUDA_VISIBLE_DEVICES')
+    try:
+        return Path(
+            YOLO(str(copy)).export(
+                format='onnx', imgsz=size, dynamic=True, simplify=True, device='cpu', nms=False
+            )
         )
-    )
+    finally:
+        if visible is None:
+            os.environ.pop('CUDA_VISIBLE_DEVICES', None)
+        else:
+            os.environ['CUDA_VISIBLE_DEVICES'] = visible
 
 
 def _node_base(model: onnx.ModelProto) -> str:
@@ -81,7 +93,8 @@ def _node_base(model: onnx.ModelProto) -> str:
 
 
 def cut_map(spec: dict[str, Any], model: onnx.ModelProto) -> list[CutTensor]:
-    """The cut tensors of a detection head, box maps level by level, then class maps.
+    """The per-level maps of a detection head (the last convolution of each box and class branch), box maps level
+    by level, then class maps; ``role`` is ``box`` or ``cls`` and ``levels`` the level's stride.
 
     Raises:
         CutError: The head is not a detection head, or a level's branch does not end in one tensor.
@@ -98,7 +111,16 @@ def cut_map(spec: dict[str, Any], model: onnx.ModelProto) -> list[CutTensor]:
     ):
         for level in range(attrs['nl']):
             tensor = onnx_cut.the_tensor_leaving(model, f'{base}{branch}.{level}/')
-            out.append(CutTensor(tensor, f'{kind}.{level}', (-1, channels, -1, -1), FLOAT32))
+            out.append(
+                CutTensor(
+                    tensor,
+                    f'{kind}.{level}',
+                    (-1, channels, -1, -1),
+                    FLOAT32,
+                    role=kind,
+                    levels=(int(attrs['strides'][level]),),
+                )
+            )
     return out
 
 
@@ -116,26 +138,28 @@ def prepare(folder: Path, checkpoint: Path, work: Path) -> Prepared:
     full = export_onnx(checkpoint, work, size)
     proto = onnx.load(str(full), load_external_data=False)
     cuts = cut_map(manifest.spec, proto)
-    cut_path = work / 'cut.onnx'
+    maps_path, cut_path = work / 'maps.onnx', work / 'cut.onnx'
     input_name = proto.graph.input[0].name
-    cut_graph = onnx_cut.extract_cut(full, cut_path, input_name, [c.tensor for c in cuts])
+    cut_graph = onnx_cut.extract_cut(full, maps_path, input_name, [c.tensor for c in cuts])
     for c in cuts:
         dtype, _ = onnx_cut.output_description(cut_graph, c.tensor)
         if dtype != FLOAT32:
             raise CutError(f'{c.tensor}: the cut tensor is {dtype}, the tail reads {FLOAT32}')
-    prove_identity(cut_path, cuts, folder, manifest.spec, size)
-    return Prepared(cut_path, input_name, tuple(cuts), common.sha256_file(cut_path), size)
-
-
-def _flatten(maps: Sequence[np.ndarray]) -> np.ndarray:
-    """Level maps ``[B, C, h, w]`` as ``[B, C, anchors]``, level after level, ``y * w + x`` within a level."""
-    return np.concatenate([m.reshape(m.shape[0], m.shape[1], -1) for m in maps], axis=2)
+    rows = onnx_cut.outputs_to_rows(maps_path, cut_path, cuts, sigmoid_roles=SIGMOID_ROLES)
+    prove_identity(cut_path, rows, folder, manifest.spec, size)
+    return Prepared(cut_path, input_name, tuple(rows), common.sha256_file(cut_path), size)
 
 
 def prove_identity(
     cut_path: Path, cuts: Sequence[CutTensor], folder: Path, spec: dict[str, Any], size: int
 ) -> dict[str, float]:
-    """ONNX Runtime on the cut graph against the NumPy forward of the written weights, at the cut.
+    """ONNX Runtime on the cut graph against the NumPy forward of the written weights, in the layout the tail reads.
+
+    Each engine output is the flat anchor buffer of one role, ``[B, anchors, C]`` with the levels' rows one after
+    another (``y * W + x`` within a level): the box buffer holds the raw box maps, the class buffer their sigmoid.
+    The NumPy forward holds ``[B, C, anchors]`` raw maps in the same level order, so it is transposed (and, for the
+    classes, passed through ``yolo_numpy.sigmoid``) the same way. A wrong level order or a missing transpose changes
+    the numbers, and this is where it is caught.
 
     Raises:
         IdentityError: A cut map differs from the NumPy forward by more than ``reference.RTOL``.
@@ -152,12 +176,14 @@ def prove_identity(
     for photo, image in yolo.public_images(size).items():
         mine = forward.run(image)
         theirs = dict(zip(names, session.run(names, {input_name: image}), strict=True))
-        for kind, key in (('box', 'head.boxes'), ('cls', 'head.scores')):
-            maps = [theirs[c.tensor] for c in cuts if c.buffer.startswith(f'{kind}.')]
-            expected[f'{photo}.{kind}'] = mine[key]
-            actual[f'{photo}.{kind}'] = _flatten(maps)
+        for cut in cuts:
+            raw = mine['head.boxes' if cut.role == 'box' else 'head.scores'].transpose(0, 2, 1)
+            expected[f'{photo}.{cut.role}'] = (
+                yolo_numpy.sigmoid(raw) if cut.role in SIGMOID_ROLES else raw
+            )
+            actual[f'{photo}.{cut.role}'] = theirs[cut.tensor]
     try:
-        return reference.compare(expected, actual)
+        return reference.compare_final_outputs(expected, actual)
     except reference.ReferenceMismatchError as exc:
         raise IdentityError(
             f'{cut_path}: the cut graph is not the weights of {folder}: {exc}'

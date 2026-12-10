@@ -56,23 +56,25 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # export/: weights, trt, model_sources
 
-import numpy as np
-import onnx
 from weights import common
 
 from src.utils.atomic_write import atomic_write_bytes
 from trt import engine_key as ek, uint8_input
+from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
 from trt.calibration import CalibrationError, calibration_files, calibration_sha256, load_bgr
 from trt.onnx_cut import CutError
 from trt.sources import yolo as yolo_source
@@ -81,6 +83,8 @@ from trt.sources import yolo as yolo_source
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from types import ModuleType
+
+    from trt.onnx_cut import CutTensor
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +95,11 @@ TIMING_DIR = 'tensorrt_timing'
 TRT_DIR = 'trt'
 SCRATCH_PREFIX = '.tmp-'
 ASIDE_PREFIX = '.old-'
+SCRATCH_GRACE_S = 30 * 60  # a scratch folder younger than this is never pruned
+_SCRATCH_OWNER = re.compile(r'^\.(?:tmp|old)-(\d+)-(\d+)-')
 OPTIMIZATION_LEVEL = (
     3  # TensorRT's documented default, written down so the key does not move with a library default
 )
-WORKSPACE_BYTES = 4 << 30  # the v0.7.0 default target (``trt_build_settings``)
 AUTOCAST_DATA_MAX = (
     512  # ModelOpt's default; the cut puts the pixel-space box arithmetic outside the graph
 )
@@ -102,10 +107,6 @@ AUTOCAST_INIT_MAX = 65504
 PRECISIONS = ('fp16', 'fp32')
 #: A family's module: ``prepare(folder, checkpoint, work)`` and ``calibration_input(photos, size)``.
 SOURCES: dict[str, ModuleType] = {yolo_source.FAMILY: yolo_source}
-
-
-class BuildError(Exception):
-    """An engine could not be built: a bad request, a missing source, a failed bake or build."""
 
 
 @dataclass(frozen=True)
@@ -122,90 +123,101 @@ class Needed:
 
     @classmethod
     def parse(cls, line: str) -> Needed:
+        """One request line. The refusal text is built here, the same words the Rust reader uses:
+        ``not JSON``, ``duplicate key <k>``, ``non-finite number at <path>``, ``wrong type at <path>``,
+        ``missing field <path>``, ``unknown field <path>``, ``invalid value at <path>``. Numbers are JSON
+        integers: ``1.0``, ``"1"`` and ``true`` are not."""
         try:
-            raw = json.loads(line)
-            needed = cls(
-                model=str(raw['model']),
-                version=int(raw['version']),
-                family=str(raw['family']),
-                precision=str(raw['precision']),
-                shapes=tuple((int(h), int(w)) for h, w in raw['shapes']),
-                max_batch=int(raw['max_batch']),
-                opt_batch=int(raw['opt_batch']),
-            )
-        except (ValueError, KeyError, TypeError) as exc:
-            raise BuildError(f'not an engine request: {line.strip()!r}: {exc!r}') from exc
+            raw = ek.loads_strict(line)
+        except ek.JsonRefusedError as exc:
+            raise BuildError(str(exc)) from None
+        if not isinstance(raw, dict):
+            raise BuildError('wrong type at $')
+        for key in raw:
+            if key not in REQUEST_FIELDS:
+                raise BuildError(f'unknown field {key}')
+        for key in REQUEST_FIELDS:
+            if key not in raw:
+                raise BuildError(f'missing field {key}')
+        text = {k: _string(raw, k) for k in ('model', 'family', 'precision')}
+        whole = {k: _whole(raw[k], k) for k in ('version', 'max_batch', 'opt_batch')}
+        shapes = _shapes(raw['shapes'])
+        needed = cls(
+            model=text['model'],
+            version=whole['version'],
+            family=text['family'],
+            precision=text['precision'],
+            shapes=shapes,
+            max_batch=whole['max_batch'],
+            opt_batch=whole['opt_batch'],
+        )
         needed.validate()
         return needed
 
     def validate(self) -> None:
-        if self.precision not in PRECISIONS:
-            raise BuildError(
-                f'{self.model}: precision {self.precision!r} is not one of {PRECISIONS}'
-            )
-        if not self.shapes or any(h < 1 or w < 1 for h, w in self.shapes):
-            raise BuildError(f'{self.model}: shapes {self.shapes} are not positive')
+        bad = (
+            ('model', not valid_model_name(self.model)),
+            ('version', self.version < 1),
+            ('family', self.family not in SOURCES),
+            ('precision', self.precision not in PRECISIONS),
+            ('max_batch', self.max_batch < 1),
+            ('opt_batch', not 1 <= self.opt_batch <= max(self.max_batch, 1)),
+        )
+        for field, wrong in bad:
+            if wrong:
+                raise BuildError(f'invalid value at {field}')
         if len(set(self.shapes)) != len(self.shapes):
-            raise BuildError(f'{self.model}: a shape is listed twice: {self.shapes}')
-        if not 1 <= self.opt_batch <= self.max_batch:
-            raise BuildError(f'{self.model}: needs 1 <= opt_batch <= max_batch')
-        if self.family not in SOURCES:
-            raise BuildError(f'{self.model}: no engine build for family {self.family!r}')
+            raise BuildError('invalid value at shapes')
+
+
+REQUEST_FIELDS = ('model', 'version', 'family', 'precision', 'shapes', 'max_batch', 'opt_batch')
+MAX_MODEL_NAME = 128
+
+
+def valid_model_name(name: str) -> bool:
+    """The repository's rule for a model name (``models/config.rs`` ``valid_name``): ASCII letters, digits,
+    ``_``, ``-`` and ``.``, starting with a letter or digit, at most 128 bytes (so never a path)."""
+    return (
+        0 < len(name) <= MAX_MODEL_NAME
+        and name[0].isascii()
+        and name[0].isalnum()
+        and all(c.isascii() and (c.isalnum() or c in '_-.') for c in name)
+    )
+
+
+def _string(raw: dict[str, Any], key: str) -> str:
+    if not isinstance(raw[key], str):
+        raise BuildError(f'wrong type at {key}')
+    return str(raw[key])
+
+
+def _whole(value: Any, path: str) -> int:
+    if type(value) is not int:
+        raise BuildError(f'wrong type at {path}')
+    return int(value)
+
+
+def _shapes(value: Any) -> tuple[tuple[int, int], ...]:
+    if not isinstance(value, list):
+        raise BuildError('wrong type at shapes')
+    out = []
+    for index, pair in enumerate(value):
+        where = f'shapes[{index}]'
+        if not isinstance(pair, list):
+            raise BuildError(f'wrong type at {where}')
+        if len(pair) != 2:
+            raise BuildError(f'invalid value at {where}')
+        height, width = (_whole(v, f'{where}[{i}]') for i, v in enumerate(pair))
+        if height < 1 or width < 1:
+            raise BuildError(f'invalid value at {where}')
+        out.append((height, width))
+    if not out:
+        raise BuildError('invalid value at shapes')
+    return tuple(out)
 
 
 def parse_needed(text: str) -> list[Needed]:
     return [Needed.parse(line) for line in text.splitlines() if line.strip()]
-
-
-@dataclass(frozen=True)
-class Profile:
-    """One optimisation profile: a fixed input shape and a batch range."""
-
-    shape: tuple[int, int]
-    min_batch: int
-    opt_batch: int
-    max_batch: int
-
-
-@dataclass(frozen=True)
-class Built:
-    """What a TensorRT build reports about the plan it made."""
-
-    plan: bytes
-    inputs: list[ek.IoTensor]
-    outputs: list[ek.IoTensor]
-    device_memory_bytes: list[int]
-    weights_bytes: int
-    #: per profile, each output's shape with the input at its largest batch (``-1`` only if TensorRT cannot resolve)
-    resolved: list[dict[str, list[int]]]
-
-
-class Backend(Protocol):
-    """TensorRT and ModelOpt (the real one imports them here, a test's does not)."""
-
-    def trt_version(self) -> str: ...
-
-    def card(self) -> tuple[str, str]:
-        """``(compute capability, name)`` of the card the engine is built on."""
-        ...
-
-    def bake_fp16(
-        self,
-        onnx_in: Path,
-        onnx_out: Path,
-        calibration: dict[str, np.ndarray],
-        autocast: ek.Autocast,
-    ) -> None: ...
-
-    def build(
-        self,
-        onnx_path: Path,
-        profiles: Sequence[Profile],
-        *,
-        tf32: bool,
-        optimization_level: int,
-        timing_cache: Path,
-    ) -> Built: ...
 
 
 @dataclass(frozen=True)
@@ -216,7 +228,6 @@ class Context:
     calibration_dir: Path | None
     autocast: ek.Autocast
     tf32: bool = True
-    gpu_index: int = 0
 
     def trt_dir(self, needed: Needed) -> Path:
         return self.models_dir / needed.model / str(needed.version) / TRT_DIR
@@ -226,8 +237,9 @@ class Context:
 
 
 def tool_digest() -> str:
-    """SHA-256 of the build recipe: the text of every ``export/trt/**/*.py`` (so a changed recipe makes every
-    engine stale; the export image carries no git history to name it by commit)."""
+    """SHA-256 of the text of every ``export/trt/**/*.py``: provenance written to ``engine.json`` (``build.tool``,
+    the export image carries no git history to name the recipe by commit). It is neither keyed nor checked: an
+    engine goes stale on a change of what a plan is only through ``engine_key.RECIPE_VERSION``."""
     digest = hashlib.sha256()
     root = Path(__file__).resolve().parent
     for path in sorted(root.rglob('*.py')):
@@ -238,25 +250,36 @@ def tool_digest() -> str:
     return digest.hexdigest()
 
 
-def expected_for(
-    needed: Needed, folder: Path, backend: Backend, *, tf32: bool = True
-) -> ek.Expected:
-    """What the loaded model, the library and the card ask of an engine for ``needed``."""
+def calibration_of(needed: Needed, ctx: Context) -> str | None:
+    """The digest of the calibration photos an FP16 engine of ``needed`` is baked on (``None`` for FP32)."""
+    if needed.precision != 'fp16':
+        return None
+    return calibration_sha256(calibration_files(ctx.calibration_dir))
+
+
+def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -> ek.Expected:
+    """What the loaded model, the library, the card and this install's settings ask of an engine for ``needed``."""
     manifest = common.require_loadable(folder)
     capability, name = backend.card()
+    trt = backend.trt()
+    fp16 = needed.precision == 'fp16'
     return ek.Expected(
         model=needed.model,
         version=needed.version,
         source_sha256=manifest.source.sha256,
         model_json_sha256=ek.sha256_file(folder / common.MANIFEST_FILE),
         safetensors_sha256=manifest.file.sha256,
-        trt_version=backend.trt_version(),
+        trt_version=trt.version,
+        trt_lib_version=trt.lib_version,
+        trt_cuda=trt.cuda,
         compute_capability=capability,
         card_name=name,
         precision=needed.precision,
         shapes=needed.shapes,
         max_batch=needed.max_batch,
-        tf32=tf32,
+        tf32=ctx.tf32,
+        autocast=ctx.autocast if fp16 else None,
+        calibration_sha256=calibration_of(needed, ctx),
     )
 
 
@@ -286,6 +309,37 @@ def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
 # --------------------------------------------------------------------------------------- building
 
 
+def process_start(pid: int) -> str | None:
+    """The start time of process ``pid`` in clock ticks since boot (field 22 of ``/proc/<pid>/stat``, proc(5)), or
+    ``None`` when there is no such process or no ``/proc``."""
+    try:
+        stat = Path(f'/proc/{pid}/stat').read_text()
+    except OSError:
+        return None
+    # the command name is in parentheses and may hold spaces: the fields after it start at the last ')'
+    return stat[stat.rindex(')') + 2 :].split()[19]
+
+
+def scratch_prefix(kind: str = SCRATCH_PREFIX) -> str:
+    """``.tmp-<pid>-<start>-``: a scratch folder names its owner, so a prune can tell a live build from a dead one
+    (a reused pid has another start time). No file lock: the name is the claim (repository rule)."""
+    pid = os.getpid()
+    return f'{kind}{pid}-{process_start(pid) or 0}-'
+
+
+def scratch_in_use(folder: Path, now: float | None = None) -> bool:
+    """A scratch folder that a live build owns, or that is younger than the grace period."""
+    if now is None:
+        now = time.time()
+    try:
+        if now - folder.lstat().st_mtime < SCRATCH_GRACE_S:
+            return True
+    except OSError:
+        return True
+    owner = _SCRATCH_OWNER.match(folder.name)
+    return owner is not None and process_start(int(owner[1])) == owner[2]
+
+
 def _profiles(needed: Needed) -> list[Profile]:
     return [Profile(shape, 1, needed.opt_batch, needed.max_batch) for shape in needed.shapes]
 
@@ -300,7 +354,7 @@ class PreparedCache:
     def get(self, needed: Needed, trt_dir: Path, make: Callable[[Path], Any]) -> Any:
         key = (needed.model, needed.version)
         if key not in self._items:
-            root = Path(tempfile.mkdtemp(dir=trt_dir, prefix=f'{SCRATCH_PREFIX}prepared-'))
+            root = Path(tempfile.mkdtemp(dir=trt_dir, prefix=f'{scratch_prefix()}prepared-'))
             try:
                 self._items[key] = (root, make(root))
             except BaseException:
@@ -324,14 +378,14 @@ def build_one(
     """
     folder = ctx.models_dir / needed.model / str(needed.version)
     try:
-        want = expected_for(needed, folder, backend, tf32=ctx.tf32)
+        want = expected_for(needed, folder, backend, ctx)
     except (common.VerificationError, OSError) as exc:
         raise BuildError(f'{needed.model}: the weights are not loadable: {exc}') from exc
     source = SOURCES[needed.family]
     checkpoint = source_checkpoint(needed.model, ctx.source_dir, want.source_sha256)
     trt_dir = ctx.trt_dir(needed)
     trt_dir.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=SCRATCH_PREFIX))
+    work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=scratch_prefix()))
     own = cache or PreparedCache()
     try:
         scratch = work / 'scratch'
@@ -340,7 +394,7 @@ def build_one(
         typed, calibration = prepared.onnx_path, None
         if needed.precision == 'fp16':
             files = calibration_files(ctx.calibration_dir)
-            calibration = calibration_sha256(files)
+            calibration = want.calibration_sha256
             typed = scratch / 'cut.fp16.onnx'
             data = source.calibration_input(load_bgr(files), prepared.size)
             backend.bake_fp16(prepared.onnx_path, typed, {prepared.input_name: data}, ctx.autocast)
@@ -364,27 +418,31 @@ def build_one(
             own.close()
 
 
-def _free_dims(needed: Needed, built: Built) -> list[ek.IoTensor]:
-    """The outputs with ``-1`` on every axis that is not the same in all profiles, after checking that TensorRT
-    resolves each output at each profile to a map the input divides into by one stride (an output that kept the
-    spatial size of another profile means the graph has a size baked in)."""
-    outputs = []
-    for out in built.outputs:
-        shapes = [r[out.name] for r in built.resolved]
-        for (height, width), shape in zip(needed.shapes, shapes, strict=True):
+def _profile_outputs(
+    needed: Needed, built: Built, outputs: Sequence[ek.OutputTensor], cuts: Sequence[CutTensor]
+) -> list[list[ek.OutputShape]]:
+    """Each profile's resolved output shapes, after checking that TensorRT resolves every output at every profile
+    to ``[max batch, rows, C]``, ``rows`` being the anchors of the levels it holds at that profile's input shape
+    (``H / stride * W / stride`` per level). A size baked into the graph, a wrong level or a missing level shows
+    here, whatever the sizes of the other outputs."""
+    per_profile = []
+    for (height, width), resolved in zip(needed.shapes, built.resolved, strict=True):
+        shapes = []
+        for out, cut in zip(outputs, cuts, strict=True):
+            shape = resolved[out.name]
+            anchors = sum((height // s) * (width // s) for s in out.levels)
             if (
-                shape[0] != needed.max_batch
-                or min(shape) < 1
-                or height % shape[2]
-                or width % shape[3]
-                or height // shape[2] != width // shape[3]
+                height % min(out.levels)
+                or width % min(out.levels)
+                or shape != [needed.max_batch, anchors, cut.shape[2]]
             ):
                 raise BuildError(
-                    f'{needed.model}: {out.name} resolves to {shape} at {height}x{width}, batch {needed.max_batch}'
+                    f'{needed.model}: {out.name} resolves to {shape} at {height}x{width}, '
+                    f'expected [{needed.max_batch}, {anchors}, {cut.shape[2]}]'
                 )
-        free = [d if all(s[i] == d for s in shapes) else -1 for i, d in enumerate(shapes[0])]
-        outputs.append(ek.IoTensor(name=out.name, dtype=out.dtype, shape=[-1, *free[1:]]))
-    return outputs
+            shapes.append(ek.OutputShape(name=out.name, shape=shape))
+        per_profile.append(shapes)
+    return per_profile
 
 
 def _engine_json(
@@ -406,7 +464,23 @@ def _engine_json(
         raise BuildError(
             f'{needed.model}: the engine has {len(built.device_memory_bytes)} profiles'
         )
-    outputs = _free_dims(needed, built)
+    outputs = [
+        ek.OutputTensor(
+            name=o.name,
+            dtype=o.dtype,
+            shape=o.shape,
+            layout='nrc',
+            role=c.role,
+            levels=list(c.levels),
+            sources=list(c.sources),
+        )
+        for o, c in zip(built.outputs, prepared.cut, strict=True)
+    ]
+    inputs = [
+        ek.InputTensor(name=i.name, dtype=i.dtype, shape=i.shape, layout='nchw')
+        for i in built.inputs
+    ]
+    profile_outputs = _profile_outputs(needed, built, outputs, prepared.cut)
     fp16 = needed.precision == 'fp16'
     return ek.EngineJson(
         model=needed.model,
@@ -416,17 +490,18 @@ def _engine_json(
         onnx_sha256=prepared.onnx_sha256,
         model_json_sha256=want.model_json_sha256,
         safetensors_sha256=want.safetensors_sha256,
-        trt=ek.Trt(version=want.trt_version),
+        trt=ek.Trt(version=want.trt_version, lib_version=want.trt_lib_version, cuda=want.trt_cuda),
         card=ek.Card(compute_capability=want.compute_capability, name=want.card_name),
         build=ek.Build(
-            precision=needed.precision,
+            precision='fp16' if fp16 else 'fp32',
             tf32=ctx.tf32,
             autocast=ctx.autocast if fp16 else None,
             optimization_level=OPTIMIZATION_LEVEL,
+            recipe=ek.RECIPE_VERSION,
             calibration_sha256=calibration,
             tool=tool_digest(),
         ),
-        io=ek.Io(inputs=built.inputs, outputs=outputs),
+        io=ek.Io(inputs=inputs, outputs=outputs),
         cut=[
             ek.CutEntry(tensor=c.tensor, buffer=c.buffer, shape=list(c.shape), dtype=c.dtype)
             for c in prepared.cut
@@ -438,51 +513,87 @@ def _engine_json(
                 opt=p.opt_batch,
                 max=p.max_batch,
                 device_memory_bytes=memory,
+                outputs=outputs,
             )
-            for p, memory in zip(_profiles(needed), built.device_memory_bytes, strict=True)
+            for p, memory, outputs in zip(
+                _profiles(needed), built.device_memory_bytes, profile_outputs, strict=True
+            )
         ],
         plan_sha256=hashlib.sha256(built.plan).hexdigest(),
         plan_bytes=len(built.plan),
         weights_bytes=built.weights_bytes,
+        built_at=datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
     )
 
 
+def _fsync_dir(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def place(work: Path, trt_dir: Path, key: str) -> Path:
-    """Move the finished scratch folder to ``trt_dir/key`` in one rename; the engine already there (the same key)
+    """Move the finished scratch folder to ``trt_dir/key`` in one rename (folder mode 0755, files 0644, the
+    parent directory synced after). An engine already there with the same plan (the same key, a rebuild after
+    ``model.json`` changed) keeps its plan and gets the new ``engine.json`` in one atomic replace; a different plan
     is moved aside first and removed after, so a reader finds a whole engine or none."""
     for name in (ek.ENGINE_JSON, ek.ENGINE_PLAN):
+        (work / name).chmod(0o644)
         with (work / name).open('rb') as handle:
             os.fsync(handle.fileno())
+    work.chmod(0o755)
     target = trt_dir / key
+    if target.is_dir() and not target.is_symlink():
+        plan = target / ek.ENGINE_PLAN
+        if (
+            plan.is_file()
+            and not plan.is_symlink()
+            and ek.sha256_file(plan) == ek.sha256_file(work / ek.ENGINE_PLAN)
+        ):
+            atomic_write_bytes(target / ek.ENGINE_JSON, (work / ek.ENGINE_JSON).read_bytes())
+            shutil.rmtree(work, ignore_errors=True)
+            return target
     aside = None
-    if target.exists():
-        aside = trt_dir / f'{ASIDE_PREFIX}{key}-{os.getpid()}'
+    if target.exists() or target.is_symlink():
+        aside = trt_dir / f'{scratch_prefix(ASIDE_PREFIX)}{key}'
         target.rename(aside)
     work.rename(target)
+    _fsync_dir(trt_dir)
     if aside is not None:
-        shutil.rmtree(aside, ignore_errors=True)
+        _remove(aside)
     return target
+
+
+def _remove(folder: Path) -> None:
+    if folder.is_symlink():
+        folder.unlink()
+    else:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def prune(
     trt_dir: Path, wanted: Sequence[ek.Expected], *, drop_other_cards: bool = False
 ) -> list[Path]:
     """Remove what no ``wanted`` engine needs: scratch folders, engines of other weights or TensorRT builds,
-    broken folders and older duplicates. An engine of another card is kept (``drop_other_cards`` removes it)."""
+    broken folders and older duplicates. An engine of another card is kept (``drop_other_cards`` removes it).
+    A scratch folder (name starting with ``.``) is kept while the build that owns it is alive (its pid and start
+    time are in the name) and for 30 minutes after it was last touched: a prune beside a running build never
+    removes the builder's files."""
     if not trt_dir.is_dir():
         return []
     newest = {ek.verdict(trt_dir, w).current for w in wanted} - {None}
     removed = []
     for folder in sorted(trt_dir.iterdir()):
-        if folder in newest or not folder.is_dir():
+        if folder in newest or not (folder.is_dir() or folder.is_symlink()):
             continue
-        if (
-            not folder.name.startswith('.')
-            and not drop_other_cards
-            and _other_card_only(folder, wanted)
-        ):
+        scratch = folder.name.startswith('.')
+        if scratch and scratch_in_use(folder):
             continue
-        shutil.rmtree(folder, ignore_errors=True)
+        if not scratch and not drop_other_cards and _other_card_only(folder, wanted):
+            continue
+        _remove(folder)
         removed.append(folder)
     return removed
 
@@ -498,155 +609,22 @@ def _other_card_only(folder: Path, wanted: Sequence[ek.Expected]) -> bool:
     return False
 
 
-# ------------------------------------------------------------------------------ the real backend
-
-
-class TensorRtBackend:
-    """TensorRT 11.5 and ModelOpt 0.48, imported when used."""
-
-    def __init__(self, gpu_index: int = 0) -> None:
-        self.gpu_index = gpu_index
-
-    def trt_version(self) -> str:
-        import tensorrt as trt
-
-        return str(trt.__version__)
-
-    def card(self) -> tuple[str, str]:
-        import pynvml
-
-        pynvml.nvmlInit()
-        try:
-            visible = os.environ.get('CUDA_VISIBLE_DEVICES', '').split(',')[0].strip()
-            if visible.startswith(('GPU-', 'MIG-')):
-                handle = pynvml.nvmlDeviceGetHandleByUUID(visible)
-            else:
-                handle = pynvml.nvmlDeviceGetHandleByIndex(
-                    int(visible) if visible else self.gpu_index
-                )
-            name = pynvml.nvmlDeviceGetName(handle)
-            major, minor = pynvml.nvmlDeviceGetCudaComputeCapability(handle)
-        finally:
-            pynvml.nvmlShutdown()
-        return f'{major}.{minor}', name.decode() if isinstance(name, bytes) else str(name)
-
-    def bake_fp16(
-        self,
-        onnx_in: Path,
-        onnx_out: Path,
-        calibration: dict[str, np.ndarray],
-        autocast: ek.Autocast,
-    ) -> None:
-        from modelopt.onnx import autocast as modelopt_autocast
-
-        with tempfile.TemporaryDirectory(prefix='autocast-') as scratch:
-            data = Path(scratch) / 'calibration.npz'
-            arrays: dict[str, Any] = dict(calibration)
-            np.savez(data, **arrays)
-            mixed = modelopt_autocast.convert_to_mixed_precision(
-                str(onnx_in),
-                low_precision_type='fp16',
-                nodes_to_exclude=list(autocast.nodes_to_exclude),
-                data_max=float(autocast.data_max),
-                init_max=float(autocast.init_max),
-                keep_io_types=True,
-                calibration_data=str(data),
-                providers=['cpu'],
-            )
-        onnx.save(mixed, str(onnx_out))
-
-    def build(
-        self,
-        onnx_path: Path,
-        profiles: Sequence[Profile],
-        *,
-        tf32: bool,
-        optimization_level: int,
-        timing_cache: Path,
-    ) -> Built:
-        import tensorrt as trt
-
-        trt_logger = trt.Logger(trt.Logger.INFO)
-        builder = trt.Builder(trt_logger)
-        network = builder.create_network(0)  # TensorRT 11: every network is strongly typed
-        parser = trt.OnnxParser(network, trt_logger)
-        if not parser.parse_from_file(str(onnx_path)):
-            errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
-            raise BuildError(f'{onnx_path}: TensorRT cannot parse the graph: {errors}')
-        config = builder.create_builder_config()
-        config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_BYTES)
-        config.builder_optimization_level = optimization_level
-        logger.info('TensorRT optimization level %d', config.builder_optimization_level)
-        if not tf32:
-            config.clear_flag(trt.BuilderFlag.TF32)
-        name = network.get_input(0).name
-        for p in profiles:
-            profile = builder.create_optimization_profile()
-            side = (3, *p.shape)
-            profile.set_shape(
-                name, (p.min_batch, *side), (p.opt_batch, *side), (p.max_batch, *side)
-            )
-            config.add_optimization_profile(profile)
-        cache = config.create_timing_cache(
-            timing_cache.read_bytes() if timing_cache.is_file() else b''
-        )
-        config.set_timing_cache(cache, False)
-        logger.info('building a TensorRT engine from %s (this takes minutes)', onnx_path.name)
-        serialized = builder.build_serialized_network(network, config)
-        if serialized is None:
-            raise BuildError(f'{onnx_path}: the TensorRT build returned no plan')
-        atomic_write_bytes(timing_cache, bytes(cache.serialize()))
-        plan = bytes(serialized)
-        return self._facts(trt, trt_logger, plan, profiles)
-
-    @staticmethod
-    def _facts(trt: Any, trt_logger: Any, plan: bytes, profiles: Sequence[Profile]) -> Built:
-        engine = trt.Runtime(trt_logger).deserialize_cuda_engine(plan)
-        if engine is None:
-            raise BuildError('TensorRT cannot deserialize the plan it just built')
-        io: dict[bool, list[ek.IoTensor]] = {True: [], False: []}
-        for i in range(engine.num_io_tensors):
-            name = engine.get_tensor_name(i)
-            dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(name))).name
-            shape = [int(d) for d in engine.get_tensor_shape(name)]
-            is_input = engine.get_tensor_mode(name) == trt.TensorIOMode.INPUT
-            io[is_input].append(ek.IoTensor(name=name, dtype=dtype, shape=shape))
-        return Built(
-            plan=plan,
-            inputs=io[True],
-            outputs=io[False],
-            device_memory_bytes=[
-                int(engine.get_device_memory_size_for_profile_v2(i)) for i in range(len(profiles))
-            ],
-            weights_bytes=int(engine.get_engine_stat(trt.EngineStat.TOTAL_WEIGHTS_SIZE)),
-            resolved=_resolve_profiles(trt, engine, profiles, [o.name for o in io[False]]),
-        )
-
-
-def _resolve_profiles(
-    trt: Any, engine: Any, profiles: Sequence[Profile], outputs: Sequence[str]
-) -> list[dict[str, list[int]]]:
-    context = engine.create_execution_context()
-    if context is None:
-        raise BuildError('TensorRT cannot create an execution context for the plan it just built')
-    name = next(
-        engine.get_tensor_name(i)
-        for i in range(engine.num_io_tensors)
-        if engine.get_tensor_mode(engine.get_tensor_name(i)) == trt.TensorIOMode.INPUT
-    )
-    found = []
-    for index, p in enumerate(profiles):
-        if not context.set_optimization_profile_async(index, 0):
-            raise BuildError(f'TensorRT refuses profile {index}')
-        if not context.set_input_shape(name, (p.max_batch, 3, *p.shape)):
-            raise BuildError(
-                f'TensorRT refuses {p.shape} at batch {p.max_batch} in profile {index}'
-            )
-        found.append({o: [int(d) for d in context.get_tensor_shape(o)] for o in outputs})
-    return found
-
-
 # ----------------------------------------------------------------------------------------- the CLI
+
+
+#: What a single engine's build may raise without ending the install: a refusal of ours, a conversion, a
+#: library (Ultralytics, ONNX Runtime, TensorRT raise ``RuntimeError``), an output that is not four-dimensional.
+FAILURES = (
+    BuildError,
+    CutError,
+    CalibrationError,
+    common.ConversionError,
+    common.VerificationError,
+    OSError,
+    ValueError,
+    RuntimeError,
+    IndexError,
+)
 
 
 def run(
@@ -668,12 +646,10 @@ def run(
         trt_dir = ctx.trt_dir(item)
         line = {'model': item.model, 'precision': item.precision}
         try:
-            want = expected_for(
-                item, ctx.models_dir / item.model / str(item.version), backend, tf32=ctx.tf32
-            )
+            want = expected_for(item, ctx.models_dir / item.model / str(item.version), backend, ctx)
             groups.setdefault(trt_dir, []).append(want)
             found = ek.verdict(trt_dir, want)
-            if found.current is not None and not rebuild:
+            if found.current is not None and (check_only or not rebuild):
                 lines.append({**line, 'status': 'current', 'key': found.current.name})
                 continue
             if check_only:
@@ -685,16 +661,11 @@ def run(
                 continue
             done = build_one(item, ctx, backend, cache)
             lines.append({**line, 'status': 'built', 'key': done.name})
-        except (
-            BuildError,
-            CutError,
-            CalibrationError,
-            common.VerificationError,
-            OSError,
-            ValueError,
-        ) as exc:
-            logger.error('%s %s: %s', item.model, item.precision, exc)
-            lines.append({**line, 'status': 'failed', 'reason': str(exc)})
+        except FAILURES as exc:
+            # one engine failing never stops the others; the line says what failed
+            reason = f'{type(exc).__name__}: {exc}'
+            logger.error('%s %s: %s', item.model, item.precision, reason)
+            lines.append({**line, 'status': 'failed', 'reason': reason})
             whole = False
     cache.close()
     if prune_after and not check_only:
@@ -719,9 +690,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--calibration-dir',
         type=Path,
-        help='public photos for the FP16 bake (default: the bundled two)',
+        help='public photos for the FP16 bake (default: the 64 photos of the export image)',
     )
-    parser.add_argument('--gpu-index', type=int, default=0)
+    parser.add_argument(
+        '--gpu-index', type=int, help='the card to build on (default: the first visible one)'
+    )
     parser.add_argument(
         '--rebuild', action='store_true', help='build even when a current engine exists'
     )
@@ -753,6 +726,7 @@ def main(argv: Sequence[str] | None = None, backend: Backend | None = None) -> i
         sys.stderr.write('--data-max and --data-max-reason go together\n')
         return 2
     os.environ.setdefault('YOLO_AUTOINSTALL', 'False')
+    select_gpu(args.gpu_index)
     text = sys.stdin.read() if args.needed == '-' else Path(args.needed).read_text(encoding='utf-8')
     try:
         needed = parse_needed(text)
@@ -774,12 +748,11 @@ def main(argv: Sequence[str] | None = None, backend: Backend | None = None) -> i
             reason=args.data_max_reason,
         ),
         tf32=not args.strict_fp32,
-        gpu_index=args.gpu_index,
     )
     lines, whole = run(
         needed,
         ctx,
-        backend or TensorRtBackend(args.gpu_index),
+        backend or TensorRtBackend(),
         check_only=args.check,
         rebuild=args.rebuild,
         prune_after=args.prune,

@@ -16,8 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import numpy as np
 import onnx
-from onnx import helper
+from onnx import helper, numpy_helper
 
 
 if TYPE_CHECKING:
@@ -35,12 +36,17 @@ class CutError(Exception):
 @dataclass(frozen=True)
 class CutTensor:
     """One tensor the trunk hands to the tail: the ONNX tensor, the tail buffer it fills, shape (``-1`` where
-    the graph leaves an axis free) and dtype name."""
+    the graph leaves an axis free), dtype name and layout of the axes; ``role``, ``levels`` (strides, in row order) and
+    ``sources`` say which buffer it is."""
 
     tensor: str
     buffer: str
     shape: tuple[int, ...]
     dtype: str
+    layout: str = 'nchw'
+    role: str = ''
+    levels: tuple[int, ...] = ()
+    sources: tuple[str, ...] = ()
 
 
 def _producers_and_consumers(
@@ -97,6 +103,92 @@ def extract_cut(
     if left:
         raise CutError(f'{onnx_out}: the cut graph still holds {left}')
     return cut
+
+
+def outputs_to_rows(
+    onnx_in: Path,
+    onnx_out: Path,
+    maps: Sequence[CutTensor],
+    *,
+    sigmoid_roles: frozenset[str] = frozenset(),
+) -> list[CutTensor]:
+    """Write ``onnx_out``: ``onnx_in`` with its per-level maps turned into the flat anchor buffers the lowered tail
+    reads (``yolors`` ``heads/branches.rs``: ``[anchors][channels]``, levels one after another, ``y * W + x`` within
+    a level): per level ``Transpose`` (``perm`` 0, 2, 3, 1) and ``Reshape`` to ``[batch][H * W][C]``, then one
+    ``Concat`` over the levels (axis 1, in the order ``maps`` lists them) per role. A role in ``sigmoid_roles`` ends in
+    a ``Sigmoid``: the class branch's last convolution carries it in the lowered program, so the buffer holds
+    probabilities.
+
+    Each map is a four-dimensional ``nchw`` ``CutTensor`` whose ``role`` names the buffer, whose ``levels`` is its
+    one stride and whose ``shape[1]`` is its channels. Returns one ``CutTensor`` per role, in the order roles first
+    appear: ``tensor`` ``<role>_rows``, ``layout`` ``nrc``, ``shape`` ``[-1, -1, C]``, ``levels`` the strides in row
+    order, ``sources`` the map tensors in the same order.
+
+    Raises:
+        CutError: A map is not a four-dimensional ``nchw`` output of the graph, has no role, or a role's maps differ in
+            channels.
+    """
+    model = onnx.load(str(onnx_in))
+    by_name = {o.name: o for o in model.graph.output}
+    groups: dict[str, list[CutTensor]] = {}
+    for cut in maps:
+        if cut.layout != 'nchw' or len(cut.shape) != 4 or cut.tensor not in by_name or not cut.role:
+            raise CutError(f'{cut.tensor}: not a four-dimensional nchw output of {onnx_in}')
+        groups.setdefault(cut.role, []).append(cut)
+    outputs = []
+    rows = []
+    for role, members in groups.items():
+        channels = {m.shape[1] for m in members}
+        if len(channels) != 1:
+            raise CutError(f'the {role} maps differ in channels: {sorted(channels)}')
+        (width,) = channels
+        name = f'{role}_rows'
+        shape = numpy_helper.from_array(np.array([0, -1, width], dtype=np.int64), f'{name}/shape')
+        model.graph.initializer.append(shape)
+        parts = []
+        for member in members:
+            nhwc = f'{member.tensor}/nhwc'
+            flat = f'{member.tensor}/rows'
+            model.graph.node.append(
+                helper.make_node(
+                    'Transpose',
+                    [member.tensor],
+                    [nhwc],
+                    name=f'{nhwc}/Transpose',
+                    perm=[0, 2, 3, 1],
+                )
+            )
+            model.graph.node.append(
+                helper.make_node('Reshape', [nhwc, shape.name], [flat], name=f'{flat}/Reshape')
+            )
+            parts.append(flat)
+        joined = f'{name}/concat' if role in sigmoid_roles else name
+        model.graph.node.append(
+            helper.make_node('Concat', parts, [joined], name=f'{name}/Concat', axis=1)
+        )
+        if role in sigmoid_roles:
+            model.graph.node.append(
+                helper.make_node('Sigmoid', [joined], [name], name=f'{name}/Sigmoid')
+            )
+        elem_type = by_name[members[0].tensor].type.tensor_type.elem_type
+        outputs.append(helper.make_tensor_value_info(name, elem_type, [None, None, width]))
+        rows.append(
+            CutTensor(
+                name,
+                role,
+                (-1, -1, width),
+                members[0].dtype,
+                layout='nrc',
+                role=role,
+                levels=tuple(lv for m in members for lv in m.levels),
+                sources=tuple(m.tensor for m in members),
+            )
+        )
+    del model.graph.output[:]
+    model.graph.output.extend(outputs)
+    onnx.checker.check_model(model)
+    onnx.save(model, str(onnx_out))
+    return rows
 
 
 def output_description(model: onnx.ModelProto, tensor: str) -> tuple[str, tuple[int, ...]]:

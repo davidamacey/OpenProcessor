@@ -11,8 +11,10 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,15 +26,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
-from trt import build_engines as be, engine_key as ek
+from trt import backend as bk, build_engines as be, calibration, engine_key as ek
 from trt.sources import yolo as yolo_source
-from weights import common, yolo
+from weights import common, public_images, yolo
 from yolo_tiny import SIZE, save as _save, synthetic as _synthetic
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+PHOTOS = public_images.PHOTO_DIR  # the two bundled photos: for tests only
 MODEL = 'yolo26_small_trt'  # the recipe that names ``yolo26s.pt`` as its source
 CARD = ('8.6', 'NVIDIA RTX A6000')
 
@@ -40,14 +43,17 @@ CARD = ('8.6', 'NVIDIA RTX A6000')
 class FakeBackend:
     """TensorRT and ModelOpt as a recorder: the plan is the engine graph's bytes behind a marker."""
 
-    def __init__(self, version: str = '11.5.0.63', card: tuple[str, str] = CARD) -> None:
-        self.version, self._card = version, card
+    def __init__(
+        self, version: str = '11.5.0.63', card: tuple[str, str] = CARD, lib_version: int = 110500
+    ) -> None:
+        self.version, self._card, self.lib_version = version, card, lib_version
         self.bakes: list[dict[str, Any]] = []
         self.builds: list[dict[str, Any]] = []
         self.fail: BaseException | None = None
+        self.fail_once = False
 
-    def trt_version(self) -> str:
-        return self.version
+    def trt(self) -> ek.Trt:
+        return ek.Trt(version=self.version, lib_version=self.lib_version, cuda='cu13')
 
     def card(self) -> tuple[str, str]:
         return self._card
@@ -72,7 +78,8 @@ class FakeBackend:
         timing_cache: Path,
     ) -> be.Built:
         if self.fail:
-            raise self.fail
+            failure, self.fail = self.fail, None if self.fail_once else self.fail
+            raise failure
         graph = onnx.load(str(onnx_path)).graph
         self.builds.append(
             {
@@ -101,20 +108,16 @@ class FakeBackend:
 
     @staticmethod
     def resolved(graph: Any, profiles: Sequence[be.Profile]) -> list[dict[str, list[int]]]:
-        """What a context would say: level ``i % 3`` of a detector has stride 8, 16 or 32."""
+        """What a context would say: the rows of the three levels of a detector, strides 8, 16, 32."""
         out = []
         for p in profiles:
-            maps = {}
-            for index, o in enumerate(graph.output):
-                dims = o.type.tensor_type.shape.dim
-                stride = 8 << (index % 3)
-                maps[o.name] = [
-                    p.max_batch,
-                    dims[1].dim_value,
-                    p.shape[0] // stride,
-                    p.shape[1] // stride,
-                ]
-            out.append(maps)
+            rows = sum((p.shape[0] // s) * (p.shape[1] // s) for s in (8, 16, 32))
+            out.append(
+                {
+                    o.name: [p.max_batch, rows, o.type.tensor_type.shape.dim[2].dim_value]
+                    for o in graph.output
+                }
+            )
         return out
 
 
@@ -167,7 +170,7 @@ def ctx(tiny: Path, tmp_path: Path) -> be.Context:
         models_dir=tmp_path / 'models',
         source_dir=tmp_path / 'pytorch_models',
         cache_dir=tmp_path / 'cache',
-        calibration_dir=None,
+        calibration_dir=PHOTOS,
         autocast=ek.Autocast(data_max=512, init_max=65504, nodes_to_exclude=[], reason='default'),
     )
 
@@ -211,10 +214,10 @@ def test_an_fp16_engine_is_baked_prefixed_built_and_keyed(ctx: be.Context) -> No
     assert data.shape == (2, 3, SIZE, SIZE)
     assert data.min() >= 0.0
     assert data.max() <= 1.0
-    # the engine takes planar uint8 named images and ends in the six cut maps
+    # the engine takes planar uint8 named images and ends in the two row buffers of the three levels
     assert [(i.name, i.dtype) for i in engine.io.inputs] == [('images', 'uint8')]
     assert [o.name for o in engine.io.outputs] == [c.tensor for c in engine.cut]
-    assert [c.buffer for c in engine.cut] == ['box.0', 'box.1', 'box.2', 'cls.0', 'cls.1', 'cls.2']
+    assert [c.buffer for c in engine.cut] == ['box', 'cls']
     assert [(p.shape, p.min, p.opt, p.max) for p in engine.profiles] == [
         ([64, 64], 1, 4, 8),
         ([32, 64], 1, 4, 8),
@@ -229,12 +232,17 @@ def test_an_fp16_engine_is_baked_prefixed_built_and_keyed(ctx: be.Context) -> No
     assert backend.builds[0]['cache'] == ctx.cache_dir / 'tensorrt_timing' / '8.6_11.5.0.63.cache'
 
 
-def test_an_output_axis_is_free_only_where_the_profiles_differ(ctx: be.Context) -> None:
+def test_io_holds_what_the_engine_reports_and_each_profile_what_a_context_resolves(
+    ctx: be.Context,
+) -> None:
     engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
-    # shapes 64x64 and 32x64: height differs, width does not; batch is always free
-    assert [o.shape[0] for o in engine.io.outputs] == [-1] * 6
-    assert all(o.shape[2] == -1 for o in engine.io.outputs)
-    assert [o.shape[3] for o in engine.io.outputs] == [8, 4, 2] * 2
+    assert all(o.shape[0] == -1 for o in engine.io.outputs)  # the engine's own view: batch is free
+    # shapes 64x64 and 32x64: the rows are the anchors of strides 8, 16, 32 at the profile's shape, at its
+    # largest batch: 64 + 16 + 4 and 32 + 8 + 2
+    assert [[o.shape for o in p.outputs] for p in engine.profiles] == [
+        [[8, 84, 4], [8, 84, 2]],
+        [[8, 42, 4], [8, 42, 2]],
+    ]
 
 
 def test_an_output_that_keeps_one_profiles_size_in_another_is_refused(ctx: be.Context) -> None:
@@ -252,7 +260,7 @@ def test_an_output_that_keeps_one_profiles_size_in_another_is_refused(ctx: be.Co
 def test_the_built_engine_passes_the_checks_it_will_meet(ctx: be.Context) -> None:
     backend = FakeBackend()
     folder = be.build_one(need(), ctx, backend)
-    want = be.expected_for(need(), folder.parents[1], backend)
+    want = be.expected_for(need(), folder.parents[1], backend, ctx)
     assert ek.check_engine(folder, want).model == MODEL
     assert ek.verdict(folder.parent, want).current == folder
 
@@ -274,25 +282,77 @@ def test_a_strict_fp32_engine_is_never_taken_for_a_product_engine(ctx: be.Contex
     strict = be.Context(**{**ctx.__dict__, 'tf32': False})
     folder = be.build_one(need('fp32'), strict, backend)
     assert backend.builds[0]['tf32'] is False
-    product = be.expected_for(need('fp32'), folder.parents[1], backend)
+    product = be.expected_for(need('fp32'), folder.parents[1], backend, ctx)
     with pytest.raises(ek.EngineRefusalError) as refusal:
         ek.check_engine(folder, product)
     assert refusal.value.field == 'build.tf32'
 
 
-def test_the_public_photos_are_the_default_calibration_and_a_named_set_is_digested(
+def test_a_named_calibration_set_is_digested_and_a_changed_set_makes_the_engine_stale(
     ctx: be.Context, tmp_path: Path
 ) -> None:
-    default = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    backend = FakeBackend()
+    first = ek.read_engine_json(be.build_one(need(), ctx, backend))
     photos = tmp_path / 'photos'
     photos.mkdir()
-    shutil.copy(
-        next(iter(__import__('weights').public_images.PHOTO_DIR.glob('*.jpg'))), photos / 'a.jpg'
-    )
+    shutil.copy(next(iter(PHOTOS.glob('*.jpg'))), photos / 'a.jpg')
     named = be.Context(**{**ctx.__dict__, 'calibration_dir': photos})
-    other = ek.read_engine_json(be.build_one(need(), named, FakeBackend()))
-    assert default.build.calibration_sha256 != other.build.calibration_sha256
-    assert default.build.calibration_sha256 is not None
+    lines, _ = be.run([need()], named, backend, check_only=True)
+    assert lines[0]['status'] == 'stale'
+    assert 'build.calibration_sha256' in lines[0]['reason']
+    lines, whole = be.run([need()], named, backend)
+    assert whole
+    assert lines[0]['status'] == 'built'
+    second = max((ek.read_engine_json(p) for p in engines(ctx)), key=lambda e: e.built_at)
+    assert first.build.calibration_sha256 != second.build.calibration_sha256
+    assert second.build.calibration_sha256 == calibration.calibration_sha256(
+        calibration.calibration_files(photos)
+    )
+
+
+def test_a_changed_autocast_setting_makes_the_engine_stale(ctx: be.Context) -> None:
+    backend = FakeBackend()
+    be.run([need()], ctx, backend)
+    changed = be.Context(
+        **{
+            **ctx.__dict__,
+            'autocast': ek.Autocast(
+                data_max=65504, init_max=65504, nodes_to_exclude=[], reason='box maps'
+            ),
+        }
+    )
+    lines, _ = be.run([need()], changed, backend, check_only=True)
+    assert lines[0]['status'] == 'stale'
+    assert 'build.autocast' in lines[0]['reason']
+
+
+def test_the_install_default_is_the_64_pinned_photos_and_fails_closed_without_them(
+    ctx: be.Context, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rows = calibration.pinned_photos()
+    assert len(rows) == 64
+    assert len({name for name, _ in rows}) == 64
+    assert all(len(digest) == 64 and int(digest, 16) >= 0 for _, digest in rows)
+    licences = {
+        line.split('\t')[3]
+        for line in calibration.PHOTO_LIST.read_text().splitlines()
+        if line and not line.startswith('#')
+    }
+    assert licences == {'4'}  # COCO licence id 4: CC BY 2.0
+    monkeypatch.setattr(calibration, 'DEFAULT_DIR', tmp_path / 'not_fetched')
+    default = be.Context(**{**ctx.__dict__, 'calibration_dir': None})
+    lines, whole = be.run([need()], default, FakeBackend())
+    assert not whole
+    assert lines[0]['status'] == 'failed'
+    assert 'CalibrationError' in lines[0]['reason']
+    assert 'is missing' in lines[0]['reason']
+    # a photo that is not the pinned bytes is refused too
+    fetched = tmp_path / 'fetched'
+    fetched.mkdir()
+    (fetched / rows[0][0]).write_bytes(b'not the photo')
+    monkeypatch.setattr(calibration, 'DEFAULT_DIR', fetched)
+    with pytest.raises(calibration.CalibrationError, match='SHA-256 is not'):
+        calibration.default_files()
 
 
 def test_a_changed_autocast_setting_is_recorded_with_its_reason(ctx: be.Context) -> None:
@@ -435,6 +495,15 @@ def test_both_precisions_of_a_model_share_one_export_and_proof(
     assert [p.name for p in ctx.trt_dir(need()).iterdir() if p.name.startswith('.')] == []
 
 
+def test_check_with_rebuild_reports_a_current_engine_as_current(ctx: be.Context) -> None:
+    backend = FakeBackend()
+    be.run([need()], ctx, backend)
+    lines, whole = be.run([need()], ctx, backend, check_only=True, rebuild=True)
+    assert whole
+    assert lines[0]['status'] == 'current'
+    assert len(backend.builds) == 1
+
+
 def test_check_only_reports_missing_and_builds_nothing(ctx: be.Context) -> None:
     backend = FakeBackend()
     lines, whole = be.run([need()], ctx, backend, check_only=True)
@@ -481,11 +550,13 @@ def test_prune_keeps_another_cards_engine_unless_told_and_removes_scratch_and_br
     be.run([need()], ctx, FakeBackend(card=('8.9', 'NVIDIA GeForce RTX 4090')))
     be.run([need()], ctx, FakeBackend())
     trt_dir = ctx.trt_dir(need())
-    (trt_dir / '.tmp-left-behind').mkdir()
+    left = trt_dir / '.tmp-4194999-1-left-behind'  # its builder is gone
+    left.mkdir()
+    os.utime(left, (time.time() - 7200,) * 2)
     (trt_dir / 'deadbeefdeadbeef').mkdir()
     lines, _ = be.run([need()], ctx, FakeBackend(), prune_after=True)
     pruned = {Path(line['path']).name for line in lines if line['status'] == 'pruned'}
-    assert pruned == {'.tmp-left-behind', 'deadbeefdeadbeef'}
+    assert pruned == {left.name, 'deadbeefdeadbeef'}
     assert len(engines(ctx)) == 2
     lines, _ = be.run([need()], ctx, FakeBackend(), prune_after=True, drop_other_cards=True)
     assert sum(line['status'] == 'pruned' for line in lines) == 1
@@ -508,20 +579,194 @@ def test_a_tampered_engine_is_rebuilt_not_trusted(ctx: be.Context) -> None:
     assert whole
     assert lines[0]['status'] == 'built'
     (only,) = engines(ctx)
-    assert ek.check_engine(only, be.expected_for(need(), only.parents[1], backend))
+    assert ek.check_engine(only, be.expected_for(need(), only.parents[1], backend, ctx))
+
+
+def _work(trt_dir: Path, plan: str, text: str = '{}') -> Path:
+    work = trt_dir / '.tmp-1-2-work'
+    work.mkdir(parents=True)
+    work.chmod(0o700)
+    (work / 'engine.json').write_text(text)
+    (work / 'engine.plan').write_text(plan)
+    return work
 
 
 def test_place_replaces_an_engine_of_the_same_key_whole(tmp_path: Path) -> None:
     trt_dir = tmp_path / 'trt'
     (trt_dir / 'k').mkdir(parents=True)
+    (trt_dir / 'k' / 'engine.plan').write_text('old plan')
     (trt_dir / 'k' / 'old').write_text('old')
-    work = trt_dir / '.tmp-1'
-    work.mkdir()
-    for name in ('engine.json', 'engine.plan'):
-        (work / name).write_text('new')
-    target = be.place(work, trt_dir, 'k')
+    target = be.place(_work(trt_dir, 'new plan'), trt_dir, 'k')
     assert sorted(p.name for p in target.iterdir()) == ['engine.json', 'engine.plan']
+    assert (target / 'engine.plan').read_text() == 'new plan'
     assert sorted(p.name for p in trt_dir.iterdir()) == ['k']
+
+
+def test_place_publishes_a_folder_anyone_can_read(tmp_path: Path) -> None:
+    trt_dir = tmp_path / 'trt'
+    trt_dir.mkdir()
+    target = be.place(_work(trt_dir, 'plan'), trt_dir, 'k')
+    assert target.stat().st_mode & 0o777 == 0o755
+    assert {(target / n).stat().st_mode & 0o777 for n in ('engine.json', 'engine.plan')} == {0o644}
+
+
+def test_place_keeps_the_plan_it_already_has_and_replaces_only_engine_json(tmp_path: Path) -> None:
+    trt_dir = tmp_path / 'trt'
+    (trt_dir / 'k').mkdir(parents=True)
+    (trt_dir / 'k' / 'engine.plan').write_text('same plan')
+    (trt_dir / 'k' / 'engine.json').write_text('{"built_at": "old"}')
+    inode = (trt_dir / 'k' / 'engine.plan').stat().st_ino
+    target = be.place(_work(trt_dir, 'same plan', '{"built_at": "new"}'), trt_dir, 'k')
+    assert target.joinpath('engine.json').read_text() == '{"built_at": "new"}'
+    assert target.joinpath('engine.plan').stat().st_ino == inode
+    assert sorted(p.name for p in trt_dir.iterdir()) == ['k']
+
+
+# ------------------------------------------------------------------- scratch folders and prune
+
+
+def test_a_scratch_folder_names_its_owner_and_a_live_one_is_not_pruned(ctx: be.Context) -> None:
+    prefix = be.scratch_prefix()
+    pid = os.getpid()
+    assert prefix == f'.tmp-{pid}-{be.process_start(pid)}-'
+    assert be.process_start(pid) is not None
+    trt_dir = ctx.trt_dir(need())
+    trt_dir.mkdir(parents=True)
+    mine = trt_dir / f'{prefix}running'
+    mine.mkdir()
+    old = time.time() - 3 * 3600
+    os.utime(mine, (old, old))  # old, but its builder (this process) is alive
+    assert be.scratch_in_use(mine)
+    # a dead owner (a pid that cannot exist) and a pid reused by another process
+    dead = trt_dir / '.tmp-4194999-123-gone'
+    reused = trt_dir / f'.tmp-{pid}-1-reused'
+    for folder in (dead, reused):
+        folder.mkdir()
+        os.utime(folder, (old, old))
+    assert not be.scratch_in_use(dead)
+    assert not be.scratch_in_use(reused)
+    removed = be.prune(trt_dir, [])
+    assert sorted(p.name for p in removed) == sorted([dead.name, reused.name])
+    assert mine.is_dir()
+
+
+def test_a_young_scratch_folder_is_never_pruned_whoever_owns_it(ctx: be.Context) -> None:
+    trt_dir = ctx.trt_dir(need())
+    young = trt_dir / '.tmp-4194999-123-fresh'
+    young.mkdir(parents=True)
+    assert be.scratch_in_use(young)
+    assert be.prune(trt_dir, []) == []
+    assert young.is_dir()
+    assert be.scratch_in_use(young, now=time.time() + be.SCRATCH_GRACE_S + 5) is False
+
+
+def test_a_symlinked_engine_folder_is_removed_by_prune_without_following_it(
+    ctx: be.Context, tmp_path: Path
+) -> None:
+    trt_dir = ctx.trt_dir(need())
+    trt_dir.mkdir(parents=True)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'precious').write_text('keep')
+    (trt_dir / 'abcdabcdabcdabcd').symlink_to(outside)
+    removed = be.prune(trt_dir, [])
+    assert [p.name for p in removed] == ['abcdabcdabcdabcd']
+    assert (outside / 'precious').read_text() == 'keep'
+
+
+# ------------------------------------------------------- one failing engine does not stop the rest
+
+
+@pytest.mark.parametrize(
+    ('failure', 'kind'),
+    [
+        (RuntimeError('onnxruntime says no'), 'RuntimeError'),
+        (IndexError('tuple index out of range'), 'IndexError'),
+        (common.ConversionError('no such module'), 'ConversionError'),
+    ],
+)
+def test_a_library_failure_is_a_failed_line_with_its_type_and_the_next_engine_still_builds(
+    ctx: be.Context, failure: Exception, kind: str
+) -> None:
+    backend = FakeBackend()
+    backend.fail, backend.fail_once = failure, True
+    lines, whole = be.run([need(), need('fp32')], ctx, backend)
+    assert not whole
+    assert [line['status'] for line in lines] == ['failed', 'built']
+    assert lines[0]['reason'] == f'{kind}: {failure}'
+    assert lines[0]['precision'] == 'fp16'
+    assert len(engines(ctx)) == 1
+
+
+# --------------------------------------------------------------------- the card and the library
+
+
+def test_the_card_is_the_cuda_device_after_nvml_agrees() -> None:
+    assert bk.cross_check(('8.6', 'RTX A6000'), ('8.6', 'RTX A6000')) == ('8.6', 'RTX A6000')
+    with pytest.raises(be.BuildError, match='NVML reports'):
+        bk.cross_check(('8.6', 'RTX A6000'), ('8.6', 'RTX 3080 Ti'))
+    with pytest.raises(be.BuildError, match='NVML reports'):
+        bk.cross_check(('8.6', 'RTX A6000'), ('8.9', 'RTX A6000'))
+
+
+def test_the_pci_bus_id_is_the_text_nvml_takes() -> None:
+    assert bk.pci_bus_id(0, 0x81, 0) == '00000000:81:00.0'
+    assert bk.pci_bus_id(1, 0x0A, 0x1F) == '00000001:0A:1F.0'
+
+
+def test_the_gpu_is_chosen_by_pci_bus_order_before_cuda_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('CUDA_VISIBLE_DEVICES', raising=False)
+    monkeypatch.setenv('CUDA_DEVICE_ORDER', 'FASTEST_FIRST')
+    bk.select_gpu(None)
+    assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'
+    assert 'CUDA_VISIBLE_DEVICES' not in os.environ
+    bk.select_gpu(1)
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == '1'
+
+
+def test_the_library_version_and_the_cuda_flavour() -> None:
+    assert bk.lib_version_of('11.5.0.63') == 110500
+    assert bk.lib_version_of('10.13.3.9') == 101303
+    assert bk.cuda_flavour(['numpy', 'tensorrt_cu13', 'tensorrt-cu13-libs']) == 'cu13'
+    for names in (['numpy'], ['tensorrt-cu12', 'tensorrt_cu13']):
+        with pytest.raises(be.BuildError, match='expected one tensorrt-cu'):
+            bk.cuda_flavour(names)
+
+
+def test_another_library_or_cuda_build_makes_the_engine_stale(ctx: be.Context) -> None:
+    be.run([need()], ctx, FakeBackend())
+    lines, _ = be.run([need()], ctx, FakeBackend(lib_version=110600), check_only=True)
+    assert 'trt.lib_version' in lines[0]['reason']
+
+
+def test_every_output_is_a_row_buffer_that_says_which_map_it_fills(ctx: be.Context) -> None:
+    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    assert [i.layout for i in engine.io.inputs] == ['nchw']
+    assert {o.layout for o in engine.io.outputs} == {'nrc'}
+    assert [(o.role, o.levels) for o in engine.io.outputs] == [
+        ('box', [8, 16, 32]),
+        ('cls', [8, 16, 32]),
+    ]
+    assert [o.shape for o in engine.io.outputs] == [[-1, -1, 4], [-1, -1, 2]]
+    assert [c.shape for c in engine.cut] == [[-1, -1, 4], [-1, -1, 2]]
+    assert [o.name for o in engine.io.outputs] == ['box_rows', 'cls_rows']
+    # every level's source map is named: what a reader binds by, not by size
+    assert all(len(o.sources) == 3 and len(set(o.sources)) == 3 for o in engine.io.outputs)
+
+
+def test_the_engine_records_when_and_with_what_it_was_built(ctx: be.Context) -> None:
+    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    assert engine.build.recipe == ek.RECIPE_VERSION
+    assert (engine.trt.lib_version, engine.trt.cuda) == (110500, 'cu13')
+    assert engine.built_at.endswith('Z')
+    assert engine.profiles[0].outputs[0].shape == [
+        8,
+        84,
+        4,
+    ]  # batch 8, a 64 px input: 8*8 + 4*4 + 2*2
+    assert [o.name for o in engine.profiles[1].outputs] == [o.name for o in engine.io.outputs]
 
 
 # ------------------------------------------------------------------------------------------ the CLI
@@ -543,6 +788,8 @@ def _main(
                 str(ctx.source_dir),
                 '--cache-dir',
                 str(ctx.cache_dir),
+                '--calibration-dir',
+                str(PHOTOS),
                 *flags,
             ],
             backend=backend or FakeBackend(),

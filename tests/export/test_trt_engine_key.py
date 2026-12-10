@@ -1,7 +1,9 @@
-"""export/trt/engine_key.py: the key of an engine and every refusal of plan 09 section 4.4.
+"""export/trt/engine_key.py: the key of an engine, the strict reader and every refusal of plan 09 section 4.4.
 
 The refusals are checked on a folder written to disk, one case per field, with both values in the text, and the
-cases are the shared golden file the Rust reader replays (``scripts/codegen/frame_engine_trt_goldens.py``).
+cases are the shared golden files the Rust reader replays (``scripts/codegen/frame_engine_trt_goldens.py``). The
+``found`` text of every refusal is built by the reader itself; a test pins the exact words for the malformed
+documents.
 """
 
 from __future__ import annotations
@@ -19,33 +21,30 @@ from pydantic import ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
-from trt import engine_key as ek
+from trt import build_engines as be, engine_key as ek
 
 from scripts.codegen import frame_engine_trt_goldens as goldens
 
 
 GOLDEN = json.loads(goldens.GOLDEN.read_text())
 CASES = {case['name']: case for case in GOLDEN['cases']}
-
-
-def _expected(case: dict[str, Any]) -> ek.Expected:
-    return ek.Expected(
-        **{**case['expected'], 'shapes': tuple(tuple(s) for s in case['expected']['shapes'])}
-    )
+VERDICTS = {case['name']: case for case in GOLDEN['verdict_cases']}
+NEEDED = {case['name']: case for case in json.loads(goldens.NEEDED_GOLDEN.read_text())['cases']}
 
 
 def _check(case: dict[str, Any], tmp_path: Path) -> ek.EngineRefusalError | None:
-    folder = tmp_path / case['folder']
-    goldens.write_folder(folder, case['files'])
+    folder = goldens.write_folder(tmp_path, case)
     try:
-        ek.check_engine(folder, _expected(case))
+        ek.check_engine(folder, goldens.expected_from_json(case['expected']))
     except ek.EngineRefusalError as refusal:
         return refusal
     return None
 
 
-def test_the_golden_file_is_what_the_writer_derives() -> None:
+def test_the_golden_files_are_what_the_writers_derive() -> None:
     assert goldens.GOLDEN.read_text() == goldens.render(goldens.document())
+    assert goldens.NEEDED_GOLDEN.read_text() == goldens.render(goldens.needed_document())
+    assert goldens.main(['--check']) == 0
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
@@ -57,12 +56,7 @@ def test_every_case_gets_the_refusal_the_golden_records(name: str, tmp_path: Pat
         assert got is None
     else:
         assert got is not None, f'{name}: the engine was accepted'
-        assert {
-            'status': got.status,
-            'field': got.field,
-            'expected': got.expected,
-            'found': got.found,
-        } == want
+        assert goldens._refusal_dict(got) == want
 
 
 @pytest.mark.parametrize(
@@ -70,8 +64,14 @@ def test_every_case_gets_the_refusal_the_golden_records(name: str, tmp_path: Pat
     [
         ('no_engine_json', 'missing', 'engine.json'),
         ('no_engine_plan', 'missing', 'engine.plan'),
+        ('plan_is_a_symlink', 'corrupt', 'symlink'),
+        ('engine_json_is_a_symlink', 'corrupt', 'symlink'),
+        ('folder_is_a_symlink', 'corrupt', 'symlink'),
         ('engine_json_not_json', 'corrupt', 'engine.json'),
-        ('engine_json_missing_field', 'corrupt', 'engine.json'),
+        ('duplicate_key', 'corrupt', 'engine.json'),
+        ('nan_number', 'corrupt', 'engine.json'),
+        ('tf32_is_yes', 'corrupt', 'engine.json'),
+        ('schema_version_true', 'corrupt', 'engine.json'),
         ('other_schema', 'stale', 'schema_version'),
         ('plan_bytes_changed', 'corrupt', 'plan_sha256'),
         ('tampered_trt_version_under_the_old_key', 'corrupt', 'key'),
@@ -81,11 +81,17 @@ def test_every_case_gets_the_refusal_the_golden_records(name: str, tmp_path: Pat
         ('model_json_changed', 'stale', 'model_json_sha256'),
         ('safetensors_changed', 'stale', 'safetensors_sha256'),
         ('source_changed', 'stale', 'source_sha256'),
+        ('onnx_changed', 'stale', 'onnx_sha256'),
         ('other_trt_version', 'stale', 'trt.version'),
+        ('other_trt_library', 'stale', 'trt.lib_version'),
+        ('other_cuda_flavour', 'stale', 'trt.cuda'),
         ('other_compute_capability', 'stale', 'card.compute_capability'),
         ('other_card_same_capability', 'stale', 'card.name'),
         ('other_precision', 'stale', 'build.precision'),
         ('strict_fp32_asked_for_tf32_engine', 'stale', 'build.tf32'),
+        ('recipe_stale', 'stale', 'build.recipe'),
+        ('autocast_changed', 'stale', 'build.autocast'),
+        ('calibration_changed', 'stale', 'build.calibration_sha256'),
         ('shape_without_a_profile', 'stale', 'profiles'),
         ('batch_above_the_profile_maximum', 'stale', 'profiles'),
     ],
@@ -101,10 +107,45 @@ def test_each_refusal_names_its_status_field_and_both_values(
     assert got.found in str(got)
 
 
-def test_a_stale_trt_version_names_both_versions(tmp_path: Path) -> None:
-    got = _check(CASES['other_trt_version'], tmp_path)
+@pytest.mark.parametrize(
+    ('name', 'found'),
+    [
+        ('engine_json_not_json', 'not JSON'),
+        ('engine_json_empty', 'not JSON'),
+        ('duplicate_key', 'duplicate key family'),
+        ('nan_number', 'non-finite number at weights_bytes'),
+        ('infinite_number', 'non-finite number at weights_bytes'),
+        ('document_is_an_array', 'wrong type at $'),
+        ('schema_version_missing', 'missing field schema_version'),
+        ('schema_version_true', 'wrong type at schema_version'),
+        ('schema_version_float', 'wrong type at schema_version'),
+        ('missing_field', 'missing field card'),
+        ('unknown_field', 'unknown field extra'),
+        ('tf32_is_yes', 'wrong type at build.tf32'),
+        ('tf32_is_one', 'wrong type at build.tf32'),
+        ('plan_bytes_is_a_float', 'wrong type at plan_bytes'),
+        ('a_nested_field_of_a_list_has_the_wrong_type', 'wrong type at profiles[0].min'),
+        ('an_unknown_layout', 'invalid value at io.outputs[0].layout'),
+        ('a_value_the_schema_forbids', 'invalid value at source_sha256'),
+    ],
+)
+def test_a_malformed_document_is_refused_in_words_the_reader_builds(
+    name: str, found: str, tmp_path: Path
+) -> None:
+    got = _check(CASES[name], tmp_path)
     assert got is not None
-    assert (got.expected, got.found) == ('11.5.0.64', '11.5.0.63')
+    assert (got.status, got.field, got.expected, got.found) == (
+        'corrupt',
+        'engine.json',
+        'schema 1',
+        found,
+    )
+
+
+def test_a_symlink_names_what_is_linked(tmp_path: Path) -> None:
+    got = _check(CASES['plan_is_a_symlink'], tmp_path)
+    assert got is not None
+    assert got.found == 'engine.plan is a symbolic link'
 
 
 def test_the_checks_run_in_the_documented_order(tmp_path: Path) -> None:
@@ -117,29 +158,102 @@ def test_the_checks_run_in_the_documented_order(tmp_path: Path) -> None:
     assert ek.CHECK_ORDER.index('plan_sha256') < ek.CHECK_ORDER.index('model_json_sha256')
 
 
-def test_the_key_is_the_first_16_hex_digits_of_the_digest_of_the_keyed_fields() -> None:
-    example = GOLDEN['key_example']
+def test_the_golden_names_the_order_and_the_recipe() -> None:
+    assert GOLDEN['check_order'] == list(ek.CHECK_ORDER)
+    assert GOLDEN['recipe_version'] == ek.RECIPE_VERSION
+
+
+@pytest.mark.parametrize('name', sorted(VERDICTS))
+def test_the_engine_that_runs_is_the_one_the_golden_names(name: str, tmp_path: Path) -> None:
+    case = VERDICTS[name]
+    trt_dir = tmp_path / 'trt'
+    trt_dir.mkdir()
+    for spec in case['folders']:
+        goldens.write_folder(trt_dir, spec)
+    got = ek.verdict(trt_dir, goldens.expected_from_json(case['expected']))
+    assert (got.current.name if got.current else None) == case['result']['current']
+    assert goldens._refusal_dict(got.refusal) == case['result']['refusal']
+
+
+def test_of_two_current_engines_the_newest_built_at_runs_whatever_the_folder_names() -> None:
+    for name in ('the_newest_built_at_wins', 'the_newest_wins_whatever_the_folder_names'):
+        key = VERDICTS[name]['result']['current']
+        assert key is not None
+        built = {
+            spec['folder']: spec['files'][ek.ENGINE_JSON]['built_at']
+            for spec in VERDICTS[name]['folders']
+        }
+        assert built[key] == max(built.values())
+
+
+def test_a_tie_in_built_at_goes_to_the_greatest_folder_name() -> None:
+    result = VERDICTS['the_greatest_folder_name_wins_a_tie']['result']['current']
+    assert result == max(
+        s['folder'] for s in VERDICTS['the_greatest_folder_name_wins_a_tie']['folders']
+    )
+
+
+def test_a_scratch_folder_never_wins() -> None:
+    result = VERDICTS['scratch_folders_are_skipped']['result']
+    assert result['current'] is None
+    assert result['refusal']['status'] == 'missing'
+
+
+# ---------------------------------------------------------------------------------------- the key
+
+
+@pytest.mark.parametrize('index', [0, 1])
+def test_the_key_is_the_first_16_hex_digits_of_the_digest_of_the_keyed_fields(index: int) -> None:
+    example = GOLDEN['key_examples'][index]
     model = ek.EngineJson.model_validate(example['engine'])
     assert ek.key_digest(model) == example['digest']
     assert ek.key_name(model) == example['digest'][:16] == example['key']
+    assert ek.canonical_json(ek.keyed(model)) == example['canonical_text']
     assert (
         ek.key_digest(model)
         == __import__('hashlib').sha256(example['canonical_text'].encode()).hexdigest()
     )
-    assert ' ' not in example['canonical_text'].replace('NVIDIA RTX A6000', '')
+
+
+def test_the_examples_cover_fp16_and_fp32_with_null_bake_fields() -> None:
+    fp16, fp32 = (e['engine'] for e in GOLDEN['key_examples'])
+    assert (fp16['build']['precision'], fp32['build']['precision']) == ('fp16', 'fp32')
+    assert fp32['build']['autocast'] is None
+    assert fp32['build']['calibration_sha256'] is None
+    assert '"autocast":null' in GOLDEN['key_examples'][1]['canonical_text']
+
+
+def test_the_keyed_text_holds_the_inputs_only() -> None:
+    keyed = json.loads(GOLDEN['key_examples'][0]['canonical_text'])
+    assert sorted(keyed) == [
+        'build',
+        'card',
+        'onnx_sha256',
+        'profiles',
+        'safetensors_sha256',
+        'source_sha256',
+        'trt',
+    ]
+    assert 'tool' not in keyed['build']
+    assert all(sorted(p) == ['max', 'min', 'opt', 'shape'] for p in keyed['profiles'])
 
 
 @pytest.mark.parametrize(
     'change',
     [
         lambda d: d['trt'].update(version='11.5.0.64'),
+        lambda d: d['trt'].update(lib_version=110600),
+        lambda d: d['trt'].update(cuda='cu12'),
         lambda d: d['card'].update(name='Another card'),
         lambda d: d['build'].update(optimization_level=4),
+        lambda d: d['build'].update(recipe=3),
+        lambda d: d['build'].update(calibration_sha256='b' * 64),
+        lambda d: d['build']['autocast'].update(data_max=65504),
         lambda d: d['profiles'][0].update(max=64),
         lambda d: d.update(onnx_sha256='b' * 64),
     ],
 )
-def test_a_keyed_field_changes_the_key(change: Any) -> None:
+def test_an_input_of_the_build_changes_the_key(change: Any) -> None:
     base = goldens.base_engine()
     other = copy.deepcopy(base)
     change(other)
@@ -148,9 +262,22 @@ def test_a_keyed_field_changes_the_key(change: Any) -> None:
     )
 
 
-def test_a_field_outside_the_key_does_not_change_it() -> None:
+@pytest.mark.parametrize(
+    'change',
+    [
+        lambda d: d.update(model_json_sha256='c' * 64),
+        lambda d: d.update(weights_bytes=1),
+        lambda d: d.update(built_at='2027-01-01T00:00:00Z'),
+        lambda d: d['build'].update(tool='d' * 64),
+        lambda d: d['profiles'][0].update(device_memory_bytes=1),
+        lambda d: d['profiles'][0]['outputs'][0].update(shape=[1, 1, 1, 1]),
+        lambda d: d['io']['outputs'][0].update(shape=[-1, 1, 1, 1]),
+    ],
+)
+def test_what_the_build_measured_or_recorded_does_not_change_the_key(change: Any) -> None:
     base = goldens.base_engine()
-    other = {**base, 'model_json_sha256': 'c' * 64, 'weights_bytes': 1}
+    other = copy.deepcopy(base)
+    change(other)
     assert ek.key_name(ek.EngineJson.model_validate(other)) == ek.key_name(
         ek.EngineJson.model_validate(base)
     )
@@ -158,7 +285,18 @@ def test_a_field_outside_the_key_does_not_change_it() -> None:
 
 def test_engine_json_round_trips_through_its_text() -> None:
     model = ek.EngineJson.model_validate(goldens.base_engine())
-    assert ek.EngineJson.model_validate_json(ek.render(model)) == model
+    assert ek.parse_engine_json(ek.render(model)) == model
+
+
+def test_a_profile_records_the_resolved_output_shapes_of_a_one_and_a_three_profile_model() -> None:
+    one = CASES['current_one_profile']['files'][ek.ENGINE_JSON]
+    three = CASES['current_three_profiles']['files'][ek.ENGINE_JSON]
+    assert [len(p['outputs']) for p in one['profiles']] == [2]
+    assert [len(p['outputs']) for p in three['profiles']] == [2, 2, 2]
+    # [max batch, anchors, C] at 384 x 640: 48 * 80 + 24 * 40 + 12 * 20 rows
+    assert three['profiles'][1]['outputs'][0]['shape'] == [32, 5040, 64]
+    # the engine-level shapes are what TensorRT reports, free where the engine does not fix them
+    assert three['io']['outputs'][0]['shape'][0] == -1
 
 
 @pytest.mark.parametrize(
@@ -166,21 +304,21 @@ def test_engine_json_round_trips_through_its_text() -> None:
     [
         {'build': {'precision': 'fp16', 'autocast': None, 'calibration_sha256': None}},
         {'build': {'precision': 'fp32'}},
-        {
-            'profiles': [
-                {'shape': [640, 640], 'min': 4, 'opt': 2, 'max': 8, 'device_memory_bytes': 0}
-            ]
-        },
+        {'profiles': [{'shape': [640, 640], 'min': 4, 'opt': 2, 'max': 8}]},
         {'card': {'compute_capability': '8', 'name': 'x'}},
         {'card': {'compute_capability': '8.6', 'name': 'café'}},
         {'trt': {'version': '11.5'}},
         {'unknown_field': 1},
+        {'built_at': 'yesterday'},
     ],
 )
 def test_a_document_the_schema_forbids_is_not_an_engine(bad: dict[str, Any]) -> None:
     doc = goldens.base_engine()
     for field, change in bad.items():
-        doc[field] = {**doc[field], **change} if isinstance(change, dict) else change
+        if field == 'profiles':
+            doc[field][0].update(change[0])
+        else:
+            doc[field] = {**doc[field], **change} if isinstance(change, dict) else change
     with pytest.raises(ValidationError):
         ek.EngineJson.model_validate(doc)
 
@@ -192,31 +330,111 @@ def test_a_float_where_an_integer_belongs_is_refused() -> None:
         ek.EngineJson.model_validate(doc)
 
 
-def test_the_verdict_names_the_folder_that_got_furthest(tmp_path: Path) -> None:
-    trt_dir = tmp_path / 'trt'
-    goldens.write_folder(trt_dir / ('b' * 16), CASES['plan_bytes_changed']['files'])
-    stale = CASES['model_json_changed']
-    goldens.write_folder(trt_dir / stale['folder'], stale['files'])
-    got = ek.verdict(trt_dir, _expected(stale))
-    assert got.current is None
-    assert got.refusal is not None
-    assert got.refusal.field == 'model_json_sha256'
+def test_the_strict_reader_refuses_what_serde_would() -> None:
+    with pytest.raises(ek.JsonRefusedError, match='duplicate key a'):
+        ek.loads_strict('{"a": 1, "a": 2}')
+    with pytest.raises(ek.JsonRefusedError, match=r'non-finite number at x\[1\]'):
+        ek.loads_strict('{"x": [1, Infinity]}')
+    with pytest.raises(ek.JsonRefusedError, match='not JSON'):
+        ek.loads_strict('{')
+    assert ek.loads_strict('{"a": {"a": 1}}') == {
+        'a': {'a': 1}
+    }  # the same name at another depth is fine
 
 
-def test_the_verdict_finds_the_current_folder_among_others(tmp_path: Path) -> None:
-    trt_dir = tmp_path / 'trt'
-    goldens.write_folder(trt_dir / ('b' * 16), CASES['plan_bytes_changed']['files'])
-    current = CASES['current']
-    goldens.write_folder(trt_dir / current['folder'], current['files'])
-    (trt_dir / '.tmp-build').mkdir()
-    got = ek.verdict(trt_dir, _expected(current))
-    assert got.current == trt_dir / current['folder']
-    assert got.refusal is None
+def test_the_golden_engines_say_which_map_each_output_fills() -> None:
+    engine = CASES['current']['files'][ek.ENGINE_JSON]
+    assert [i['layout'] for i in engine['io']['inputs']] == ['nchw']
+    assert [(o['name'], o['layout'], o['role']) for o in engine['io']['outputs']] == [
+        ('box_rows', 'nrc', 'box'),
+        ('cls_rows', 'nrc', 'cls'),
+    ]
+    assert all(
+        o['levels'] == [8, 16, 32] and len(o['sources']) == 3 for o in engine['io']['outputs']
+    )
+    assert [c['shape'] for c in engine['cut']] == [[-1, -1, 64], [-1, -1, 80]]
+    assert engine['io']['outputs'][0]['shape'] == [-1, 8400, 64]
 
 
-def test_an_empty_or_absent_trt_folder_is_missing(tmp_path: Path) -> None:
-    for trt_dir in (tmp_path / 'nope', tmp_path):
-        got = ek.verdict(trt_dir, _expected(CASES['current']))
-        assert got.current is None
-        assert got.refusal is not None
-        assert got.refusal.status == 'missing'
+def test_two_outputs_of_one_size_are_told_apart_by_identity_and_not_by_size() -> None:
+    engine = ek.EngineJson.model_validate(
+        CASES['current_with_two_equal_size_outputs']['files'][ek.ENGINE_JSON]
+    )
+    box, cls = engine.io.outputs
+    assert box.shape == cls.shape
+    assert (box.role, cls.role) == ('box', 'cls')
+    assert box.sources != cls.sources
+    assert CASES['current_with_two_equal_size_outputs']['refusal'] is None
+
+
+@pytest.mark.parametrize('field', ['role', 'levels', 'sources'])
+def test_an_output_that_does_not_say_what_it_fills_is_not_an_engine(field: str) -> None:
+    doc = goldens.base_engine()
+    del doc['io']['outputs'][0][field]
+    with pytest.raises(ValidationError, match=field):
+        ek.EngineJson.model_validate(doc)
+
+
+def test_the_recipe_version_is_the_number_the_golden_pins() -> None:
+    assert goldens.base_engine()['build']['recipe'] == ek.RECIPE_VERSION == 2
+
+
+# ------------------------------------------------------------------------------ the request line
+
+
+@pytest.mark.parametrize('name', sorted(NEEDED))
+def test_every_request_line_gets_the_answer_the_golden_records(name: str) -> None:
+    case = NEEDED[name]
+    if 'refused' in case:
+        with pytest.raises(be.BuildError) as refusal:
+            be.Needed.parse(case['line'])
+        assert str(refusal.value) == case['refused']
+    else:
+        needed = be.Needed.parse(case['line'])
+        assert needed.precision == case['accepted']['precision']
+        assert [list(s) for s in needed.shapes] == case['accepted']['shapes']
+
+
+@pytest.mark.parametrize(
+    ('name', 'text'),
+    [
+        ('not_json', 'not JSON'),
+        ('duplicate_key', 'duplicate key family'),
+        ('nan_number', 'non-finite number at max_batch'),
+        ('not_an_object', 'wrong type at $'),
+        ('missing_field', 'missing field opt_batch'),
+        ('unknown_field', 'unknown field extra'),
+        ('version_is_a_float', 'wrong type at version'),
+        ('version_is_a_string', 'wrong type at version'),
+        ('version_is_a_bool', 'wrong type at version'),
+        ('model_with_a_path_part', 'invalid value at model'),
+        ('model_too_long', 'invalid value at model'),
+        ('a_shape_with_a_float', 'wrong type at shapes[0][0]'),
+        ('a_shape_with_three_numbers', 'invalid value at shapes[0]'),
+        ('opt_above_max', 'invalid value at opt_batch'),
+    ],
+)
+def test_a_malformed_request_line_is_refused_in_the_readers_own_words(name: str, text: str) -> None:
+    assert NEEDED[name]['refused'] == text
+
+
+@pytest.mark.parametrize(
+    ('name', 'ok'),
+    [
+        ('yolo26_small_trt', True),
+        ('a', True),
+        ('a.b-c_d', True),
+        ('a' * 128, True),
+        ('a' * 129, False),
+        ('', False),
+        ('../x', False),
+        ('a/b', False),
+        ('.x', False),
+        ('-x', False),
+        ('a b', False),
+        ('café', False),
+        ('a\x00b', False),
+    ],
+)
+def test_a_model_name_follows_the_repository_rule(name: str, ok: bool) -> None:
+    assert be.valid_model_name(name) is ok

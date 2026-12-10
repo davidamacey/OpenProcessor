@@ -9,6 +9,7 @@ lets the engine refuse a stale one:
 - ``onnx_cut``: the ONNX of the network cut at the tail, and the ``uint8`` input prefix lives in ``uint8_input``;
 - ``calibration``: the public photos the FP16 AutoCast bake observes;
 - ``sources/<family>``: where a family's ONNX comes from and how its cut is named (YOLO here);
+- ``backend``: the TensorRT and ModelOpt calls behind one small interface (a test replaces it), the card checks;
 - ``build_engines``: the install step (``python export/trt/build_engines.py --needed FILE``).
 
 TensorRT and ModelOpt are imported where an engine is built, never at import, so the key and the cut run (and
