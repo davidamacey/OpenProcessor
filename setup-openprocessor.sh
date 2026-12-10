@@ -156,6 +156,11 @@ __op_define() {
             -e 's/(^|[^A-Za-z0-9_])([A-Z0-9_]*(_API_KEY|_TOKEN|_SECRET|_PASSWORD))=[^[:space:]]*/\1\2=***REDACTED***/g'
     }
 
+    # The console shows the owner's one-time setup link once; the persistent install log never holds its token.
+    _op_redact_setup_link() {
+        sed -u -E 's#(/setup/)[A-Za-z0-9._~-]+#\1***REDACTED***#g'
+    }
+
     # --- 5.1 Compose invocation rule: every compose call goes through dc(). ---
     # _dc_is_readonly ARGS... -> 0 if the compose subcommand never changes state
     _dc_is_readonly() {
@@ -4857,6 +4862,7 @@ EOF
         # shellcheck disable=SC2034
         MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
         local group_rc=0
+        local -a failed_steps=()
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
             log_info "--skip-models: the model weights are not installed; run ./openprocessor models install later"
         else
@@ -4889,7 +4895,10 @@ EOF
         fi
         log_step "Service keys"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            make_service_keys || log_warn "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+            make_service_keys || {
+                log_error "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+                failed_steps+=("service keys")
+            }
         else
             log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
         fi
@@ -4909,14 +4918,17 @@ EOF
         state_write
         print_summary "$(_health_host)"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            print_owner_setup_link "$(_health_host)"
+            print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi
         if [[ "$OP_DRY_RUN" == 1 ]]; then
             dry_run_report
             log_info "dry-run finished: nothing was written, pulled, started or removed"
             return 0
         fi
-        if ((health_rc != 0 || group_rc != 0)); then
+        if ((${#failed_steps[@]})); then
+            log_error "install failed at: ${failed_steps[*]}"
+        fi
+        if ((health_rc != 0 || group_rc != 0 || ${#failed_steps[@]})); then
             log_error "install finished with failures (see above); fix and run ./setup-openprocessor.sh --repair"
             exit "$EXIT_HEALTH"
         fi
@@ -5031,8 +5043,8 @@ EOF
                 : >> "${OP_DIR}/.install/install.log"
                 chmod 600 "${OP_DIR}/.install/install.log"
                 exec {_OP_TTY_FD}>&2
-                exec > >(_op_redact | tee -a "${OP_DIR}/.install/install.log") \
-                    2> >(_op_redact | tee -a "${OP_DIR}/.install/install.log" >&2)
+                exec > >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log")) \
+                    2> >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log") >&2)
             fi
         fi
         if [[ "$OP_DRY_RUN" != 1 ]] && command -v flock > /dev/null 2>&1; then

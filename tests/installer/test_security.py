@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,8 +13,6 @@ from installer_harness import PROJECT, RELEASE, SCRIPT
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from installer_harness import Shimmed
 
 
@@ -133,6 +132,29 @@ def test_install_log_is_redacted(bash) -> None:
     assert 'sk-123' not in out
     assert 'p4ss' not in out
     assert 'fine=value' in out
+
+
+MODEL_SETUP = Path(__file__).resolve().parents[2] / 'scripts' / 'lib' / 'model_setup.sh'
+LINK = 'https://photos.example.test/setup/AbC123_tok-en'
+
+
+def test_install_log_file_hides_the_one_time_setup_token(bash) -> None:
+    """The console shows the owner's link once; the persistent install.log filter never holds its token."""
+    result = bash(
+        f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; printf "%s\\n" "Setup link: {LINK}" '
+        '"POST http://api:4613/curation/auth/setup/AbC123_tok-en/password failed" | _op_redact_setup_link'
+    )
+    assert 'AbC123_tok-en' not in result.stdout
+    assert '/setup/' in result.stdout
+
+
+def test_step_logs_hide_the_one_time_setup_token(bash) -> None:
+    result = bash(
+        f'source "{MODEL_SETUP}"; printf "%s\\n" "httpx error for url {LINK}" | model_setup_redact'
+    )
+    assert result.returncode == 0, result.stderr
+    assert 'AbC123_tok-en' not in result.stdout
+    assert 'httpx error' in result.stdout
 
 
 # --- HF_TOKEN_FILE permissions ------------------------------------------------------

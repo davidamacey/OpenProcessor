@@ -15,7 +15,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ('scripts/curation', 'scripts/db')
+FOLDERS = ('scripts/curation', 'scripts/db', 'scripts/admin')
 
 NO_ASYNC_SESSION = {
     'scripts/curation/ingest_upload.py': 'talks to the API over HTTP',

@@ -57,11 +57,14 @@ def test_a_made_key_restarts_no_worker_the_install_lacks(shimmed: Shimmed) -> No
     assert not [ln for ln in m if ' restart ' in ln]
 
 
-def test_a_failed_key_step_warns_and_does_not_fail_the_install(shimmed: Shimmed) -> None:
+def test_a_failed_key_step_fails_the_install_and_names_the_step(shimmed: Shimmed) -> None:
     shimmed.flag('service_keys_fail')
     result = install(shimmed, tiers='core,curation')
-    assert result.returncode == 0, result.stderr[-3000:]
-    assert './openprocessor user service-keys' in result.stdout + result.stderr
+    assert result.returncode == 8, result.stderr[-3000:]
+    out = result.stdout + result.stderr
+    assert 'service keys' in out
+    assert './openprocessor user service-keys' in out
+    assert 'is installed and healthy' not in out
 
 
 def test_no_keys_are_made_in_an_unhealthy_stack(shimmed: Shimmed) -> None:

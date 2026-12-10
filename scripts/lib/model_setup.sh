@@ -39,6 +39,7 @@ fi
 model_setup_redact() {
     sed -u -E \
         -e 's/hf_[A-Za-z0-9]{10,}/hf_***REDACTED***/g' \
+        -e 's#(/setup/)[A-Za-z0-9._~-]+#\1***REDACTED***#g' \
         -e 's/(Bearer)[[:space:]]+[^[:space:]"]+/\1 ***REDACTED***/g' \
         -e 's/(^|[^A-Za-z0-9_])([A-Z0-9_]*(_API_KEY|_TOKEN|_SECRET|_PASSWORD))=[^[:space:]]*/\1\2=***REDACTED***/g'
 }
