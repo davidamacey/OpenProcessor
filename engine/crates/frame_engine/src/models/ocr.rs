@@ -3,15 +3,16 @@
 //!
 //! [`OcrBuilder`] reads a converted model's manifest, names which network it is, checks its spec
 //! (`ppocr_rs::DetSpec`, `ppocr_rs::RecSpec`) and lowers it at every shape bucket it is asked to
-//! serve (`ppocr_rs::buckets::Shape`), for the memory plan of the session's arena (the largest
-//! bucket's). The wired session is [`ppocr_rs::exec::DeviceSession`], one program per bucket;
+//! have ready (`ppocr_rs::buckets::Shape`); the session's arena is planned for the largest shape the
+//! network takes, because any other shape is lowered on its first call. The wired session is
+//! [`ppocr_rs::exec::DeviceSession`], one program per shape;
 //! [`super::rows::OcrDetForward`] answers the detector's `fetch_name_0` map and
 //! [`super::rows::OcrRecForward`] the recogniser's `indices` and `scores`.
 
 use gpu_nn::net::Program;
 use gpu_runtime::DeviceBackend;
 use ppocr_rs::buckets::Shape;
-use ppocr_rs::graph::{lower_det, lower_rec};
+use ppocr_rs::graph::{MAX_SIDE, MAX_WIDTH, lower_det, lower_rec};
 use ppocr_rs::manifest::Manifest;
 use ppocr_rs::{DetSpec, RecSpec, SpecError};
 
@@ -45,10 +46,13 @@ pub enum Network {
     Rec(Box<RecSpec>),
 }
 
-/// The memory plan of one OCR network's session: which network it is and its program per bucket.
+/// The memory plan of one OCR network's session: which network it is, its program per bucket and
+/// the program of the largest shape it takes. The session's arena is sized for that one, so a
+/// shape outside the buckets is lowered on its first call and always fits.
 pub struct OcrPlan {
     network: Network,
     programs: Vec<(Shape, Program)>,
+    ceiling: Program,
 }
 
 impl OcrPlan {
@@ -67,9 +71,14 @@ impl OcrPlan {
 
 impl SessionPlan for OcrPlan {
     fn arena_bytes(&self, max_batch: u32) -> Result<u64, String> {
-        largest_arena(self.programs.iter().map(|(_, p)| p), max_batch, |p, b| {
-            ppocr_rs::plan::arena(p, b).map(|a| a.total_bytes)
-        })
+        largest_arena(
+            self.programs
+                .iter()
+                .map(|(_, p)| p)
+                .chain(std::iter::once(&self.ceiling)),
+            max_batch,
+            |p, b| ppocr_rs::plan::arena(p, b).map(|a| a.total_bytes),
+        )
     }
 }
 
@@ -88,7 +97,7 @@ impl<D: DeviceBackend> OcrBuilder<D> {
         if shapes.is_empty() || shapes.len() > MAX_BUCKETS {
             return Err(OcrError::Buckets(shapes.len()));
         }
-        let (network, programs) = match manifest.architecture.as_str() {
+        let (network, programs, ceiling) = match manifest.architecture.as_str() {
             "ppocr_det" => {
                 let spec = DetSpec::from_manifest(manifest)?;
                 let programs = shapes
@@ -98,7 +107,8 @@ impl<D: DeviceBackend> OcrBuilder<D> {
                         Shape::Rec { .. } => Err(OcrError::WrongShape(s)),
                     })
                     .collect::<Result<Vec<_>, OcrError>>()?;
-                (Network::Det(Box::new(spec)), programs)
+                let ceiling = lower_det(&spec, (MAX_SIDE, MAX_SIDE))?.program;
+                (Network::Det(Box::new(spec)), programs, ceiling)
             }
             "ppocr_rec" => {
                 let spec = RecSpec::from_manifest(manifest)?;
@@ -109,11 +119,19 @@ impl<D: DeviceBackend> OcrBuilder<D> {
                         Shape::Det { .. } => Err(OcrError::WrongShape(s)),
                     })
                     .collect::<Result<Vec<_>, OcrError>>()?;
-                (Network::Rec(Box::new(spec)), programs)
+                let ceiling = lower_rec(&spec, MAX_WIDTH)?.program;
+                (Network::Rec(Box::new(spec)), programs, ceiling)
             }
             other => return Err(SpecError::UnknownArchitecture(other.to_owned()).into()),
         };
-        Ok(Self::with_plan(OcrPlan { network, programs }, wiring))
+        Ok(Self::with_plan(
+            OcrPlan {
+                network,
+                programs,
+                ceiling,
+            },
+            wiring,
+        ))
     }
 }
 
@@ -149,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn the_arena_is_the_largest_buckets_memory_plan_and_grows_with_the_batch() {
+    fn the_arena_is_the_largest_shapes_memory_plan_and_grows_with_the_batch() {
         let shapes = [det(32, 32), det(64, 96)];
         let builder = OcrBuilder::new(&fixture("tiny_det"), &shapes, wiring(3)).expect("det");
         let spec = DetSpec::from_manifest(&fixture("tiny_det")).expect("spec");
@@ -159,10 +177,14 @@ mod tests {
                 .expect("a plan")
                 .total_bytes
         };
-        assert_eq!(builder.session_bytes().expect("a plan"), plan(64, 96, 3));
-        assert!(plan(64, 96, 3) > plan(64, 96, 1));
-        let small = OcrBuilder::new(&fixture("tiny_det"), &[det(32, 32)], wiring(3)).expect("det");
-        assert!(small.session_bytes().expect("a plan") < builder.session_bytes().expect("a plan"));
+        // a shape outside the buckets is lowered on its first call, so the arena holds the
+        // largest shape the network takes, not the largest bucket
+        let session = builder.session_bytes().expect("a plan");
+        assert_eq!(session, plan(MAX_SIDE, MAX_SIDE, 3));
+        assert!(session > plan(64, 96, 3));
+        assert!(plan(MAX_SIDE, MAX_SIDE, 3) > plan(MAX_SIDE, MAX_SIDE, 1));
+        let narrow = OcrBuilder::new(&fixture("tiny_det"), &[det(32, 32)], wiring(3)).expect("det");
+        assert_eq!(narrow.session_bytes().expect("a plan"), session);
     }
 
     #[test]

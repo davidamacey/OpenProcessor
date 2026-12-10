@@ -4,7 +4,6 @@
 use gpu_nn::net::cuda::{DeviceSource, expect_total};
 
 use super::{DeviceError, DeviceSession};
-use crate::SpecError;
 use crate::buckets::Shape;
 
 impl DeviceSession {
@@ -20,23 +19,9 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
-        let largest = self.max_batch;
-        if !(1..=largest).contains(&batch) {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {largest}"
-            )));
-        }
-        let Some(at) = self.residents.iter().position(|r| r.shape == shape) else {
-            return Err(
-                SpecError::Shape(format!("{shape:?} is not one of {:?}", self.shapes())).into(),
-            );
-        };
-        expect_total(parts, batch * shape.input_bytes())?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
-        let resident = &mut self.residents[at];
-        let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut resident.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        self.run_with(shape, batch, |runner, staged| {
+            expect_total(parts, batch * shape.input_bytes())?;
+            Ok(runner.copy_input_from_device(parts, staged)?)
+        })
     }
 }

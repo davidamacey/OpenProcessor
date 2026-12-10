@@ -139,3 +139,66 @@ fn the_best_class_of_a_column_is_the_first_maximum_of_the_real_classes() {
     assert_eq!(indices, [1, 0]);
     assert_eq!(scores, [0.5, 0.9]);
 }
+
+#[test]
+fn a_shape_not_loaded_is_made_on_its_first_call_and_the_loaded_ones_stay() {
+    use ppocr_rs::buckets::{MAX_LAZY, ShapeSlots};
+    let mut slots = ShapeSlots::new([(det(64, 96), "warm")]);
+    let made = std::cell::Cell::new(0);
+    let make = |v| {
+        made.set(made.get() + 1);
+        Ok::<_, ()>(v)
+    };
+    assert_eq!(
+        slots.get_or_make(det(64, 96), || make("late")),
+        Ok(&mut "warm")
+    );
+    assert_eq!(made.get(), 0);
+    assert_eq!(
+        slots.get_or_make(det(736, 992), || make("new")),
+        Ok(&mut "new")
+    );
+    assert_eq!(
+        slots.get_or_make(det(736, 992), || make("again")),
+        Ok(&mut "new")
+    );
+    assert_eq!(made.get(), 1);
+    // more shapes than MAX_LAZY: the least recently used go, the loaded one never does
+    for i in 0..MAX_LAZY + 4 {
+        let shape = det(96 + 32 * i, 32);
+        slots
+            .get_or_make(shape, || Ok::<_, ()>("lazy"))
+            .expect("made");
+    }
+    assert!(slots.get(det(64, 96)).is_some());
+    assert!(slots.get(det(736, 992)).is_none());
+    assert_eq!(slots.shapes().len(), 1 + MAX_LAZY);
+    assert!(slots.get(det(96 + 32 * (MAX_LAZY + 3), 32)).is_some());
+}
+
+#[test]
+fn a_shape_that_fails_to_be_made_is_not_held() {
+    use ppocr_rs::buckets::ShapeSlots;
+    let mut slots: ShapeSlots<u8> = ShapeSlots::new([]);
+    assert_eq!(slots.get_or_make(det(64, 96), || Err("no")), Err("no"));
+    assert!(slots.get(det(64, 96)).is_none());
+}
+
+#[test]
+fn every_size_of_the_range_reads_the_weights_of_one_program() {
+    use ppocr_rs::graph::lower_rec;
+    let (_, spec, _) = common::tiny_det();
+    let base = lower_det(&spec, (64, 96)).expect("lowers").weights;
+    for hw in [(32, 32), (96, 64), (736, 992), (992, 736), (1920, 1920)] {
+        assert_eq!(
+            lower_det(&spec, hw).expect("lowers").weights,
+            base,
+            "{hw:?}"
+        );
+    }
+    let (_, spec, _) = common::tiny_rec();
+    let base = lower_rec(&spec, 72).expect("lowers").weights;
+    for w in [16, 75, 356, 1488, 2048] {
+        assert_eq!(lower_rec(&spec, w).expect("lowers").weights, base, "{w}");
+    }
+}
