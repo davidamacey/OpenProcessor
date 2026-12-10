@@ -208,6 +208,16 @@
   {
    "name": "xtask",
    "dependencies": []
+  },
+  {
+   "name": "gpu_trt",
+   "dependencies": [
+    {
+     "name": "gpu_runtime",
+     "kind": null,
+     "path": "/w/engine/crates/gpu_runtime"
+    }
+   ]
   }
  ]
 }

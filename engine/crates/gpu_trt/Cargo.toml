@@ -1,0 +1,28 @@
+[package]
+name = "gpu_trt"
+description = "TensorRT 11.5 engines inside the native engine: a C shim over the runtime's C++ classes, the library opened at run time and refused at any other version, owning runtime, engine and context types on the caller's streams and device memory, the weights allocator leased from the VRAM governor, and a fake for card-free tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The VRAM governor every weight allocation is leased from, the model id and the load error (plan 09 section 3.3).
+gpu_runtime = { path = "../gpu_runtime" }
+# libnvinfer.so.11 is opened at run time, so the crate builds and its tests run with no TensorRT installed
+# (https://docs.rs/libloading/0.9.1).
+libloading.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+# Compiles shim/op_trt_shim.cpp against the vendored headers (https://docs.rs/cc/1.13.0).
+cc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

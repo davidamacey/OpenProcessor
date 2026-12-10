@@ -29,8 +29,9 @@ function bodies). Contracts:
    section 2.2); a workspace crate without a row fails, so the slice that adds a crate adds its row.
    ``--crate-externals`` (v0.8.0 plan section 4.2, read from full ``cargo metadata``): only the
    CUDA crates name ``cudakit``, nobody names upstream ``cudarc``, the CUDA-free crates reach no
-   ``tonic``/``axum``/``prost``/CUDA crate even transitively, and the model-family crates hold no
-   ``extern "C"`` and no ``libloading``.
+   ``tonic``/``axum``/``prost``/CUDA crate even transitively, the model-family crates hold no
+   ``extern "C"`` and no ``libloading``, and among the ``gpu_*`` crates only those that open a
+   library at run time (:data:`_LIBLOADING_CRATES`) name ``libloading``.
 
 10. ``src/services/sharing/`` must not import a graph repository (``src.db.repos.graph_*``, also as
    ``from src.db.repos import graph_x``): a share never reads the knowledge graph, whose relations name people
@@ -250,7 +251,6 @@ PLANNED_CRATES = frozenset(
         'faces_rs',
         'vit_rs',
         'ppocr_rs',
-        'gpu_trt',
         'gpu_video',
         'gpu_track',
         'op_segment',
@@ -359,6 +359,10 @@ _CUDA_FREE_CRATES = frozenset({'gpu_parity', 'gpu_sched'})
 # ``gpu_*`` crate, a family crate or ``op_segment`` stays free of tonic, axum and prost.
 _SERVER_CRATES = frozenset({'frame_engine', 'op_segmenter'})
 _FAMILY_CRATES = frozenset({'yolors', 'faces_rs', 'vit_rs', 'ppocr_rs'})
+# The ``gpu_*`` crates that open a library at run time: nvJPEG (``gpu_frame``), NVDEC's libnvcuvid
+# (``gpu_video``) and TensorRT's libnvinfer (``gpu_trt``, plan 09 section 3.6). No other ``gpu_*``
+# crate names ``libloading``.
+_LIBLOADING_CRATES = frozenset({'gpu_frame', 'gpu_video', 'gpu_trt'})
 _EXTERN_C = re.compile(r'\bextern\s+"C"')
 
 # ``(crate, dependency)`` -> reason, for a dependency the plan removes in a named lane. An entry
@@ -408,7 +412,9 @@ def _banned_for(name: str, shipped: set[str]) -> list[str]:
             and (name.startswith('gpu_') or name in _FAMILY_CRATES or name == 'op_segment')
         ):
             banned.add(dep)
-        if name in _FAMILY_CRATES and dep == 'libloading':
+        if dep == 'libloading' and (
+            name in _FAMILY_CRATES or (name.startswith('gpu_') and name not in _LIBLOADING_CRATES)
+        ):
             banned.add(dep)
     return sorted(banned)
 
