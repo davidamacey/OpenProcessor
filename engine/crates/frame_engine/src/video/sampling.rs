@@ -468,7 +468,10 @@ pub struct WindowBuilder {
 
 impl WindowBuilder {
     /// `labels` are the object detector's class names in index order; `max_shadow_tracking_age`
-    /// is the tracker's, which the track expiry must exceed.
+    /// is the tracker's, counted in the frames this builder counts (frames any detector ran on),
+    /// which the track expiry must exceed. The expiry is [`TRACK_EXPIRY_FRAMES`], or one frame
+    /// more than the shadow age where that is longer (a detector that runs less often than
+    /// another holds its targets for more of the counted frames).
     ///
     /// # Errors
     ///
@@ -482,7 +485,7 @@ impl WindowBuilder {
             request,
             labels,
             max_shadow_tracking_age,
-            TRACK_EXPIRY_FRAMES,
+            TRACK_EXPIRY_FRAMES.max(max_shadow_tracking_age.saturating_add(1)),
         )
     }
 
