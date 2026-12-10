@@ -12,8 +12,8 @@ required keys of :data:`REQUIRED_EVIDENCE`, optional ``hold_budget_s``, and ``ro
 ``precision`` (per stack), ``in_flight``, ``batch``, ``warmup_s``, ``pass_s`` (expected seconds of one pass),
 ``timeout_s``, and ``commands``: one argv per stack that may differ only in the endpoint (``host:port`` or URL) and in
 the flags the row lists as ``stack_flags``. A command's last stdout line is one JSON object
-``{"value": <number>, "unit": "<the row's unit>", "raw": {...}}``; anything else
-fails the pass. Warm-up runs the command with ``BENCH3_WARMUP=1`` and discards its output.
+``{"value": <number>, "unit": "<the row's unit>", "raw": {...}}``
+(the wrappers are in ``scripts/research/bench3/clients/``); anything else fails the pass. Warm-up runs the command with ``BENCH3_WARMUP=1`` and discards its output.
 
 Per pass: the 1-minute load at the start; the cumulative clock-event counters of the card before and after (the delta
 over the pass is the throttle judgement, ``rules.counter_fractions``); the SM clock sampled during the pass; the compute
