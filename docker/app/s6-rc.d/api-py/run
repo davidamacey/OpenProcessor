@@ -1,0 +1,19 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The Python API: the uvicorn command of `api-py` in docker-compose.yml. Ready when /live answers.
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_backoff_wait api-py
+member_metrics_dir api-py
+OP_LOG_SOURCE=api-py
+WEB_CONCURRENCY=${API_WORKERS:-8}
+MALLOC_TRIM_THRESHOLD_=134217728
+MALLOC_TOP_PAD_=67108864
+MALLOC_MMAP_THRESHOLD_=33554432
+export OP_LOG_SOURCE WEB_CONCURRENCY MALLOC_TRIM_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_MMAP_THRESHOLD_
+exec /command/s6-notifyoncheck -d -n 0 -w 1000 -t 9500 /command/cd /app \
+    uvicorn src.main:app --host=0.0.0.0 --port=4613 --no-proxy-headers \
+    --limit-max-requests=10000 --limit-max-requests-jitter=1000 \
+    --loop=uvloop --http=httptools --backlog=4096 --limit-concurrency=512 \
+    --timeout-keep-alive=75 --timeout-graceful-shutdown=30 --access-log --log-level=info

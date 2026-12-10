@@ -1,0 +1,13 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The one beat. A second beat that loses the lock exits 3 (src/tasks/beat_lock.py); the back-off slows
+# that loop.
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_backoff_wait beat
+mkdir -p /run/beat
+OP_LOG_SOURCE=beat
+export OP_LOG_SOURCE
+cd /app
+exec celery -A src.tasks.app beat -s /run/beat/celerybeat-schedule

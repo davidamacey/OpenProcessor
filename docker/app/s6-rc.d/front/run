@@ -1,0 +1,17 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The front: answers the routes Rust owns and forwards the rest to uvicorn on loopback. Ready when it
+# answers `/` through to the Python API (the health check `api` has in the split layout).
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_backoff_wait front
+OP_LOG_SOURCE=front
+OP_SOURCE_ROOT=/data/keys
+OP_API_LISTEN=0.0.0.0:8000
+OP_API_INTERNAL_LISTEN=0.0.0.0:8001
+OP_PY_API_URL=http://127.0.0.1:4613
+OP_LANDING_ROOT=/data/store/landing
+OP_STORAGE_CACHE_ROOT=/data/store-cache
+export OP_LOG_SOURCE OP_SOURCE_ROOT OP_API_LISTEN OP_API_INTERNAL_LISTEN OP_PY_API_URL OP_LANDING_ROOT OP_STORAGE_CACHE_ROOT
+exec /command/s6-notifyoncheck -d -n 0 -w 1000 -t 9500 op-server api
