@@ -9,7 +9,7 @@ made by ``setup_links`` (the product's own service), audited, redeemable at the 
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -22,8 +22,22 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
 
+def _without_engine(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool]]:
+    """Stand in for ``run_with_engine`` (the in-memory world has no database); records each binding."""
+    bound: list[tuple[str, bool]] = []
+
+    async def run(awaitable: Any, name: str, *, one_shot: bool = False) -> Any:
+        bound.append((name, one_shot))
+        return await awaitable
+
+    monkeypatch.setattr(script, 'run_with_engine', run)
+    return bound
+
+
 @pytest.fixture
 def owner_world(world: World, monkeypatch: pytest.MonkeyPatch) -> World:
+    _without_engine(monkeypatch)
+
     async def owner_user(_s: object) -> object:
         return next((u for u in world.users.values() if u.is_owner), None)
 
@@ -168,3 +182,14 @@ def test_an_api_published_beyond_this_computer_says_the_calls_need_https(
     owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
     assert script.main(['setup-link', '--no-web-app', '--api-url', 'http://192.168.1.20:4603']) == 0
     assert 'only over https' in capsys.readouterr().out
+
+
+def test_the_one_shot_binds_its_own_database_engine_not_the_apis(
+    owner_world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the API container sets ``WEB_CONCURRENCY``; the home layout runs this in the combined ``api`` container."""
+    bound = _without_engine(monkeypatch)
+    monkeypatch.setattr(script, 'bind_script_actor', lambda _reason: None)
+    owner_world.add_user(is_owner=True, state='pending', role='admin', password_hash=None)
+    assert script.main(['setup-link']) == 0
+    assert bound == [('op-admin-users', True)]

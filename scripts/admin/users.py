@@ -36,6 +36,7 @@ from src.config.accounts import is_loopback_address
 from src.config.curation_accessors import base_curation_config
 from src.config.env import env_optional_str
 from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
+from src.db.engine import run_with_engine
 from src.domain.access import USER_STATES
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.services.accounts import AccountRefusalError, admin, audit, setup_links
@@ -237,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             run = set_state(args.email, 'active')
         case _:
             run = revoke_sessions(args.email)
-    return asyncio.run(run)
+    return asyncio.run(run_with_engine(run, 'op-admin-users', one_shot=True))
 
 
 if __name__ == '__main__':

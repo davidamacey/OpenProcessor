@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _admin_fakes import AdminWorld, install_admin
@@ -25,6 +25,11 @@ if TYPE_CHECKING:
 @pytest.fixture
 def extra(monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     monkeypatch.setattr(script, 'bind_script_actor', lambda _reason: None)
+
+    async def without_engine(awaitable: Any, _name: str, **_: Any) -> Any:
+        return await awaitable
+
+    monkeypatch.setattr(script, 'run_with_engine', without_engine)
     return install_admin(World(), monkeypatch)
 
 
