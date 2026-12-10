@@ -26,12 +26,12 @@ MobileCLIP2-S2 generates the image and text embeddings of the library side (the 
 - **Repository:** https://github.com/apple/ml-mobileclip
 - **Paper:** "MobileCLIP: Fast Image-Text Models through Multi-Modal Reinforced Training"
 - **Model:** MobileCLIP2-S2 (35.7M parameters, 77.2% ImageNet accuracy)
-- **Code license:** Apple Sample Code License (`ml-mobileclip` repository)
+- **Code license:** MIT (`LICENSE` of the `ml-mobileclip` repository, Copyright 2024 Apple Inc.); the `mobileclip` package is installed in the export image from that repository at a pinned commit (`pip install` from git, as its README says), only to read the checkpoint
 
 ### Model-weight license note (separate from the code license)
 
 The pretrained **weights** used by this project come from
-`apple/MobileCLIP2-S2` on the HuggingFace Hub, published under the
+`apple/MobileCLIP2-S2` on the HuggingFace Hub (`mobileclip2_s2.pt`, pinned by commit and SHA-256), downloaded from Apple and converted on your machine (this project republishes no weights), published under the
 **Apple ML Research (`apple-amlr`) model license** — a research-only
 term distinct from both the Apache-licensed code and the code-level
 Apple Sample Code License above. **Not redistributable** for commercial
@@ -43,14 +43,12 @@ deployment.
 
 ### Usage in This Project
 
-- Image encoder exported to TensorRT for GPU-accelerated embedding generation
-- Text encoder exported to TensorRT for text query embedding
-- Reference implementation cloned to `reference_repos/ml-mobileclip/` during setup
+- Image and text towers converted on the install machine to verified safetensors weights the frame engine serves (`export/weights/mobileclip.py`)
 - 512-dimensional L2-normalized embeddings for similarity search
 
 ### Integration
 
-The MobileCLIP models are exported to TensorRT via the export scripts. The repository applies patches to OpenCLIP for MobileCLIP2 support.
+The MobileCLIP models are converted by the export scripts from Apple's own checkpoint; no OpenCLIP patch is involved.
 
 ---
 

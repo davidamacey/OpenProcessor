@@ -202,7 +202,9 @@ COPY requirements-export.txt ./
 
 # perception_models (top-level `core`) is installed with --no-deps: its own requirements exact-pin
 # ~30 research packages (timm==1.0.15, numpy==2.1.2, ...) that conflict with open-clip-torch. Only
-# the converters import it; the API tokenizes the PE text tower without it.
+# the converters import it; the API tokenizes the PE text tower without it. The same goes for Apple's
+# `mobileclip` (ml-mobileclip, MIT): its converter reads Apple's checkpoint through it, and its requirements
+# (clip-benchmark, datasets) are not wanted; timm and open-clip-torch come from the ML set.
 RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
     && pip install --user --no-warn-script-location \
         -c /tmp/ml.freeze \
@@ -210,6 +212,7 @@ RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/si
         -r requirements-export.txt \
     && pip install --user --no-warn-script-location --no-deps \
         "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66" \
+        "mobileclip @ git+https://github.com/apple/ml-mobileclip.git@48faa0fea4b08d74188b3841771aca6ff2c92852" \
     && pip freeze --user | LC_ALL=C sort > /tmp/export.freeze \
     && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/export.freeze)" \
     && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \

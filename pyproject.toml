@@ -145,6 +145,11 @@ ml = [
 pe = [
     "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66",
 ]
+# Apple's MobileCLIP package (MIT), installed the same way: its requirements pull benchmark and dataset
+# libraries, and the export image already holds timm and open-clip-torch.
+mobileclip = [
+    "mobileclip @ git+https://github.com/apple/ml-mobileclip.git@48faa0fea4b08d74188b3841771aca6ff2c92852",
+]
 dev = [
     "pre-commit==4.7.0",
     "ruff==0.17.6",
