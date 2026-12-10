@@ -17,27 +17,27 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
-use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
+use gpu_track::dcf::RgbFrame;
 use gpu_video::VideoError;
 use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
 use gpu_video::session::{ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
 use tokio_stream::StreamExt;
 
-use super::{Done, HostSlots, held};
 use crate::kernels::Resample;
 use crate::video::analyser::{
-    AnalyserConfig, DeviceCall, FaceModel, ObjectModel, Pixels, VideoAnalyser,
+    AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
 use crate::video::analysers::{EngineAnalysers, PixelsFactory};
 use crate::video::proto::AnalyseRequest;
 use crate::video::proto::video_engine_server::VideoEngine;
-use crate::video::ring::{HostContract, Lease, Release};
-use crate::video::sampling::{FrameSize, Geometry, frame_geometry};
+use crate::video::ring::Lease;
+use crate::video::sampling::{FrameSize, Geometry};
 use crate::video::service::{
-    AnalyseError, Analyser, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
+    AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
 };
 use crate::video::settings::VideoSettings;
-use crate::video::stage::Answer;
+use crate::video::stage::{Answer, Bounds, Halt, Next, StagePair};
+use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held};
 use crate::video::wiring::tracker_config;
 use crate::wire::plan::FaceSpec;
 
@@ -424,25 +424,20 @@ pub fn still_of(frame: &RgbFrame) -> Result<Vec<u8>, AnalyseError> {
 /// The stub card of the golden: the shown frame is the scene of the picture's number.
 pub struct GoldenCard;
 
-impl Pixels for GoldenCard {
+impl FrontCard for GoldenCard {
     type Memory = HostSlots;
-    type Backend = CpuBackend;
 
     fn memory(&self) -> Arc<HostSlots> {
-        Arc::new(HostSlots)
-    }
-
-    fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
-        Ok(CpuBackend::new(params))
+        Arc::new(HostSlots::default())
     }
 
     fn convert(
         &mut self,
         frame: &DecodedFrame,
         geometry: &Geometry,
-        into: &mut Option<RgbFrame>,
+        into: &mut HostBuf,
     ) -> Result<(), AnalyseError> {
-        *into = Some(scene(frame.pts_us / FRAME_US, geometry.shown));
+        into.frame = Some(scene(frame.pts_us / FRAME_US, geometry.shown));
         Ok(())
     }
 
@@ -466,23 +461,16 @@ impl Pixels for GoldenCard {
     fn encode_still(&mut self, from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
         still_of(held(from))
     }
-
-    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
-        step(held(slot))
-    }
-
-    fn release_of_step(&self) -> Release<Done> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
-    }
 }
 
 struct GoldenFactory;
 
 impl PixelsFactory for GoldenFactory {
-    type Pixels = GoldenCard;
+    type Front = GoldenCard;
+    type Track = HostTrack;
 
-    fn open(&self, _rotation_deg: i32) -> Result<GoldenCard, AnalyseError> {
-        Ok(GoldenCard)
+    fn open(&self, _rotation_deg: i32) -> Result<(GoldenCard, HostTrack), AnalyseError> {
+        Ok((GoldenCard, HostTrack))
     }
 }
 
@@ -545,22 +533,58 @@ fn decoded(p: &Pic) -> DecodedFrame {
 
 // -- the observations ---------------------------------------------------------------------------
 
-/// Every observation of the clip, one line each, from the analyser on its own.
+/// Every observation of the clip, one line each, from its two stages on two threads: the clip's
+/// decode calls drive the decode side, the track side's frames are written down in order.
 fn observations(clip: &Clip) -> Vec<String> {
-    let mut a = VideoAnalyser::new(GoldenCard, Arc::new(config(clip)), &request(clip))
-        .expect("an analyser");
-    let mut lines = Vec::new();
-    for p in clip.calls.iter().flat_map(|c| &c.shows) {
-        if p.pts_us < 0 {
-            continue;
+    let StagePair { decode, track } = stages(
+        GoldenCard,
+        HostTrack,
+        StageSetup {
+            config: Arc::new(config(clip)),
+            request: request(clip),
+            container: clip.container,
+            halt: Halt::new(Box::new(|| None)),
+            bounds: Bounds::for_idle(Duration::from_secs(5)),
+        },
+    )
+    .expect("the stages");
+    std::thread::scope(|s| {
+        let lines = s.spawn(move || {
+            let mut track = track;
+            let mut lines = Vec::new();
+            loop {
+                match track.next().expect("a frame") {
+                    Next::Frame { obs, .. } => lines.push(format!(
+                        "{} Observation {{ inferred: {:?}, objects: {:?}, terminated: {:?} }}",
+                        (obs.t_s * 1e6).round() as i64,
+                        obs.inferred,
+                        obs.objects,
+                        obs.terminated
+                    )),
+                    Next::End(_) => return lines,
+                }
+            }
+        });
+        let mut decode = decode;
+        let mut decoder = ClipDecoder {
+            calls: clip.calls.clone(),
+            flush_errors: clip.flush_errors,
+        };
+        for at in 0..clip.calls.len() {
+            let packet = Packet {
+                data: Vec::new(),
+                pts_us: at as i64,
+                key: at == 0,
+                discontinuity: false,
+            };
+            // a damaged sample is the events' concern; the observations go on
+            let _ = decoder.decode(&packet, &mut *decode);
         }
-        let g = frame_geometry((0, 0, p.width, p.height), clip.container, clip.rotation);
-        let o = a
-            .observe(&decoded(p), &g, p.pts_us as f64 / 1e6)
-            .expect("observes");
-        lines.push(format!("{} {:?}", p.pts_us, o.obs));
-    }
-    lines
+        decoder.flush(&mut *decode).expect("flush");
+        decode.end().expect("the end");
+        drop(decode);
+        lines.join().expect("the track side")
+    })
 }
 
 // -- the events ---------------------------------------------------------------------------------

@@ -1464,6 +1464,7 @@ dependencies = [
  "bytes",
  "clap",
  "crc32fast",
+ "crossbeam-channel",
  "faces_rs",
  "frame_engine_cubins",
  "gpu_frame",

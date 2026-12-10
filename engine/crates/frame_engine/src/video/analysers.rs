@@ -1,23 +1,26 @@
-//! The service's [`Analysers`]: an analyser per request over a factory of card sides, and the
-//! settings every analyser shares.
+//! The service's [`Analysers`]: the two stages of a request's analysis over a factory of card
+//! sides, and the settings every analysis shares.
 
 use std::sync::Arc;
 
-use super::analyser::{AnalyserConfig, Pixels, VideoAnalyser};
+use super::analyser::{AnalyserConfig, FrontCard, StageSetup, TrackCard, stages};
 use super::proto::AnalyseRequest;
-use super::service::{AnalyseError, Analyser, Analysers};
+use super::service::{AnalyseError, Analysers, RunContext};
+use super::stage::StagePair;
 
-/// Makes the card side of a video.
+/// Makes the two card sides of a video.
 pub trait PixelsFactory: Send + Sync {
-    /// What it makes.
-    type Pixels: Pixels + 'static;
+    /// The decode side's card.
+    type Front: FrontCard;
+    /// The track side's card, over the decode side's memory.
+    type Track: TrackCard<Memory = <Self::Front as FrontCard>::Memory>;
 
-    /// The card side of a video whose frames are turned by `rotation_deg`.
+    /// The card sides of a video whose frames are turned by `rotation_deg`.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when the card cannot give one.
-    fn open(&self, rotation_deg: i32) -> Result<Self::Pixels, AnalyseError>;
+    /// [`AnalyseError`] when the card cannot give them.
+    fn open(&self, rotation_deg: i32) -> Result<(Self::Front, Self::Track), AnalyseError>;
 }
 
 /// [`Analysers`] over a factory.
@@ -38,13 +41,19 @@ impl<F: PixelsFactory> EngineAnalysers<F> {
 }
 
 impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
-    fn create(&self, request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
-        let pixels = self.factory.open(request.rotation_deg)?;
-        Ok(Box::new(VideoAnalyser::new(
-            pixels,
-            Arc::clone(&self.config),
-            request,
-        )?))
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError> {
+        let (front, track) = self.factory.open(request.rotation_deg)?;
+        stages(
+            front,
+            track,
+            StageSetup {
+                config: Arc::clone(&self.config),
+                request: request.clone(),
+                container: run.container,
+                halt: run.halt,
+                bounds: run.bounds,
+            },
+        )
     }
 
     fn labels(&self) -> &[String] {

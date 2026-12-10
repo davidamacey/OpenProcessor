@@ -43,13 +43,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::{AnalyserConfig, Pixels, VideoAnalyser};
-use frame_engine::video::card::{Card, GpuPixels};
+use frame_engine::video::analyser::{AnalyserConfig, FrontCard, TrackCard};
+use frame_engine::video::card::{Card, GpuPixels, GpuTrack};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
-use frame_engine::video::sampling::{FrameSize, frame_geometry};
-use frame_engine::video::service::{Analyser, Decoders, Sources};
+use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
+use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::BBox;
@@ -61,6 +61,7 @@ use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use video_rig::detections::{Cuda, native_detections, write_detections};
+use video_rig::drive::{drive, pair};
 use video_rig::shown::Shown;
 use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
 
@@ -312,13 +313,14 @@ fn replay_capture_through_the_trackers() {
     for (r, (path, rotation)) in list.iter().enumerate() {
         let lines = &capture[r];
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut track = GpuTrack::new(&s.card);
         let mut shown = Shown::default();
         let params = s
             .config
             .dcf
             .clone()
             .expect("the shipped config has the visual tracker");
-        let mut dcf = Dcf::new(pixels.backend(params).expect("a backend"));
+        let mut dcf = Dcf::new(track.backend(params).expect("a backend"));
         let mut sort = SortTracker::new({
             let mut c = s.config.tracker.clone();
             c.visual.tracker = gpu_track::config::VisualTrackerType::None;
@@ -356,7 +358,7 @@ fn replay_capture_through_the_trackers() {
                 return Ok(());
             }
             let (sort_result, dcf_result);
-            dcf_result = pixels
+            dcf_result = track
                 .step_with(shown.frame(), |frame_ref| {
                     let mut view = dcf.frame(frame_ref);
                     if line.inferred {
@@ -628,7 +630,11 @@ fn vram_per_slot_parts() {
     let params = s.config.dcf.clone().expect("the visual tracker");
     let backends: Vec<_> = pixels
         .iter_mut()
-        .map(|(px, _)| px.backend(params.clone()).expect("backend"))
+        .map(|_| {
+            GpuTrack::new(&s.card)
+                .backend(params.clone())
+                .expect("backend")
+        })
         .collect();
     step("visual tracker state");
     drop(backends);
@@ -638,18 +644,27 @@ fn vram_per_slot_parts() {
     step("all dropped");
     let list = vec![(path.clone(), rotation); slots];
     run_pool(&list, slots, |_, path, rotation| {
-        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let mut analyser = VideoAnalyser::new(pixels, Arc::new(s.config.clone()), &faces_only())
-            .expect("analyser");
         let mut source = FileSources.open(path).expect("demux");
+        let info = source.info().clone();
         let mut decoder = NvdecDecoders(factory.clone())
-            .create(source.info())
+            .create(&info)
             .expect("decoder");
-        feed(&mut *source, &mut *decoder, 120, rotation, &mut |f, g| {
-            analyser
-                .observe(f, g, f.pts_us as f64 / 1e6)
-                .expect("observe");
-        });
+        let request = AnalyseRequest {
+            rotation_deg: rotation,
+            ..faces_only()
+        };
+        let container = FrameSize {
+            width: info.width,
+            height: info.height,
+        };
+        drive(
+            pair(&s.card, &s.config, &request, container),
+            source.as_mut(),
+            decoder.as_mut(),
+            120,
+            |_, _, _| {},
+        )
+        .expect("analysed");
     });
     step("after full analyses (ended)");
     drop(s.rt);
@@ -657,13 +672,29 @@ fn vram_per_slot_parts() {
 
 // ------------------------------------------------------------------------------------------ dump
 
-struct Dumper<'a> {
-    analyser: Box<dyn Analyser + 'a>,
-    clip: usize,
-    lines: Vec<String>,
-    inferred: u64,
-    media_end: f64,
-    first_pts: Option<f64>,
+/// One frame of the dump: the capture's row layout.
+fn dump_line(clip: usize, seen: &FrameObs) -> String {
+    let rows: Vec<Value> = seen
+        .objects
+        .iter()
+        .map(|o| {
+            let face = matches!(o.source, frame_engine::video::sampling::Source::Faces);
+            json!([
+                if face { 2 } else { 1 },
+                o.target_id
+                    .map_or(-1_i64, |id| i64::try_from(id).unwrap_or(-1)),
+                -1,
+                o.class_id,
+                o.left,
+                o.top,
+                o.left + o.width,
+                o.top + o.height,
+                o.confidence,
+            ])
+        })
+        .collect();
+    json!({"s": clip, "pts": seen.t_s, "w": seen.size.width, "h": seen.size.height, "o": rows})
+        .to_string()
 }
 
 #[test]
@@ -675,64 +706,39 @@ fn analyse_clips_to_a_dump() {
     let out = out_dir();
     let started = Instant::now();
     let per_clip = run_pool(&list, slots, |i, path, rotation| {
-        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let analyser = VideoAnalyser::new(pixels, Arc::new(s.config.clone()), &faces_only())
-            .expect("analyser");
-        let mut d = Dumper {
-            analyser: Box::new(analyser),
-            clip: i,
-            lines: Vec::new(),
-            inferred: 0,
-            media_end: 0.0,
-            first_pts: None,
+        let mut source = FileSources.open(path).expect("demux");
+        let info = source.info().clone();
+        let mut decoder = NvdecDecoders(NvdecFactory::open(0).expect("NVDEC"))
+            .create(&info)
+            .expect("decoder");
+        let request = AnalyseRequest {
+            rotation_deg: rotation,
+            ..faces_only()
         };
+        let container = FrameSize {
+            width: info.width,
+            height: info.height,
+        };
+        let (mut lines, mut media_end, mut first_pts) = (Vec::new(), 0.0, None);
         let t0 = Instant::now();
-        let (frames, _) = decode_clip(path, rotation, |frame, geometry| {
-            let t = frame.pts_us as f64 / 1e6;
-            let seen = d
-                .analyser
-                .observe(frame, geometry, t)
-                .map_err(|e| VideoError::Sink(e.to_string()))?
-                .obs;
-            d.inferred += u64::from(seen.inferred);
-            d.media_end = t;
-            d.first_pts.get_or_insert(t);
-            let rows: Vec<Value> = seen
-                .objects
-                .iter()
-                .map(|o| {
-                    let face = matches!(o.source, frame_engine::video::sampling::Source::Faces);
-                    json!([
-                        if face { 2 } else { 1 },
-                        o.target_id
-                            .map_or(-1_i64, |id| i64::try_from(id).unwrap_or(-1)),
-                        -1,
-                        o.class_id,
-                        o.left,
-                        o.top,
-                        o.left + o.width,
-                        o.top + o.height,
-                        o.confidence,
-                    ])
-                })
-                .collect();
-            d.lines.push(
-                json!({"s": d.clip, "pts": t, "w": geometry.shown.width, "h": geometry.shown.height, "o": rows})
-                    .to_string(),
-            );
-            Ok(())
-        });
+        let frames = drive(
+            pair(&s.card, &s.config, &request, container),
+            source.as_mut(),
+            decoder.as_mut(),
+            usize::MAX,
+            |seen, _, _| {
+                media_end = seen.t_s;
+                first_pts.get_or_insert(seen.t_s);
+                lines.push(dump_line(i, &seen));
+            },
+        )
+        .expect("analysed");
         let wall = t0.elapsed().as_secs_f64();
         println!(
             "clip {i} {}: {frames} frames in {wall:.1} s",
             path.display()
         );
-        (
-            d.lines,
-            frames,
-            d.media_end - d.first_pts.unwrap_or(0.0),
-            wall,
-        )
+        (lines, frames, media_end - first_pts.unwrap_or(0.0), wall)
     });
     let total_wall = started.elapsed().as_secs_f64();
     let mut dump = writer(&out.join("dump.jsonl"));

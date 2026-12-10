@@ -1,3 +1,9 @@
+//! The two stages of a video and what they hand each other (plan 06b section 4): the decode side
+//! ([`DecodeStage`], the decoder's sink, on the run's blocking thread) tickets each shown frame
+//! ([`Ticket`]) to the track side ([`TrackStage`], a scoped thread) over a bounded channel; the run's
+//! [`Halt`] holds the first cause of a stop, and a [`StageGuard`] closes the ring however a stage
+//! ends, so the other stage wakes within [`POLL`].
+//!
 //! The model calls of a video as the analysis submits them: every call of a detector frame goes out
 //! at once, each owning its input slot, and the frame's answers are waited for together
 //! ([`Answers::wait_all`]), so the object and face detectors of one frame run side by side instead
@@ -18,7 +24,12 @@ use gpu_frame::{CallError, CallTurn, Event, InferCall, InputSlot, InputTensor, O
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
+use gpu_video::VideoError;
+use gpu_video::session::FrameSink;
+
 use super::proto::Refusal;
+use super::ring::{Lease, RingCloser, SlotMemory};
+use super::sampling::{FrameObs, Geometry, StillOutcome};
 use crate::branches::{InputSpec, detect, faces};
 use crate::models::{Handoff, InProcess};
 
@@ -136,6 +147,198 @@ impl Halt {
     }
 }
 
+/// Added to [`CALL_TIMEOUT`] and [`BUSY_BOUND`] in [`stall_bound`].
+pub const STALL_MARGIN: Duration = Duration::from_secs(5);
+
+/// The decode side's bound on a slot or ticket wait, counted since the track side last finished
+/// a ticket: past the track side's own worst case for one ticket (one answer wait, then a send to
+/// a client that may take `idle`), so it fires only when the track side is stuck.
+#[must_use]
+pub fn stall_bound(idle: Duration) -> Duration {
+    CALL_TIMEOUT + BUSY_BOUND + idle + STALL_MARGIN
+}
+
+/// How long the stages of a run wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bounds {
+    /// The track side's wait for a frame's answers.
+    pub answers: Duration,
+    /// The decode side's wait for a slot or for room in the ticket channel, since the track side
+    /// last finished a ticket.
+    pub stall: Duration,
+}
+
+impl Bounds {
+    /// The bounds of a run whose client may take `idle` to read an event.
+    #[must_use]
+    pub fn for_idle(idle: Duration) -> Self {
+        Self {
+            answers: CALL_TIMEOUT + BUSY_BOUND,
+            stall: stall_bound(idle),
+        }
+    }
+}
+
+/// Which detectors run on a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ran {
+    /// The object detector.
+    pub objects: bool,
+    /// The face detector.
+    pub faces: bool,
+}
+
+impl Ran {
+    /// Whether any detector runs.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.objects || self.faces
+    }
+}
+
+/// One shown frame as the decode side numbered it.
+#[derive(Debug, Clone, Copy)]
+pub struct Shown {
+    /// Its place among the shown frames of the run, from 0.
+    pub seq: u64,
+    /// Presentation time in seconds.
+    pub t_s: f64,
+    /// The crop and the shown size.
+    pub geometry: Geometry,
+    /// The detectors that run on it.
+    pub ran: Ran,
+    /// Pictures the decoder or the demuxer lost since the previous shown frame.
+    pub decode_errors: u32,
+}
+
+/// What the decode side hands the track side for one frame: `slot` is `None` on a frame the track
+/// side does not read (the visual tracker off), `answers` on a frame with no detector run.
+pub struct Ticket<M: SlotMemory> {
+    /// The frame.
+    pub shown: Shown,
+    /// Its slot, for the visual tracker.
+    pub slot: Option<Lease<M>>,
+    /// Its detector calls in flight.
+    pub answers: Option<Answers>,
+    /// What the still step did.
+    pub still: StillOutcome,
+    /// The still's JPEG when it was encoded.
+    pub jpeg: Vec<u8>,
+}
+
+/// One message of the ticket channel.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "every message but the last is a frame: boxing it would allocate per frame for nothing"
+)]
+pub enum Flow<M: SlotMemory> {
+    /// A shown frame.
+    Frame(Ticket<M>),
+    /// The end of the stream.
+    End(EndOfStream),
+}
+
+/// What the decode side knows at the end of the stream.
+#[derive(Debug, Default)]
+pub struct EndOfStream {
+    /// Pictures lost after the last shown frame: they have no frame to ride on.
+    pub trailing_errors: u32,
+    /// The error behind the latest lost picture, which refuses a video that never gave a frame.
+    pub last_error: Option<VideoError>,
+}
+
+/// What the track side gives for each frame, in display order, then the end.
+#[derive(Debug)]
+pub enum Next {
+    /// One frame's boxes and its still.
+    Frame {
+        /// The frame's boxes.
+        obs: FrameObs,
+        /// What the still step did.
+        still: StillOutcome,
+        /// The still's JPEG when it was encoded.
+        jpeg: Vec<u8>,
+    },
+    /// The end of the stream.
+    End(EndOfStream),
+}
+
+/// The decode side of one video: the decoder's sink. Each shown frame is ticketed inside its
+/// display callback (plan 06b section 3.2, rule 2); the first error is latched, and every later
+/// callback of the call answers it without touching the ring, the arena or the models.
+pub trait DecodeStage: FrameSink + Send {
+    /// A picture or sample the demuxer or the decoder lost: counted on the next frame.
+    fn lose(&mut self, error: VideoError);
+    /// Shown frames ticketed so far.
+    fn frames_shown(&self) -> u64;
+    /// The end of the stream: hands the track side the trailing errors.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError`] when the end cannot be handed over (the run halted).
+    fn end(&mut self) -> Result<(), StageError>;
+    /// Closes the video's ring (the stage guards).
+    fn closer(&self) -> RingCloser;
+}
+
+/// The track side of one video.
+pub trait TrackStage: Send {
+    /// The next frame's boxes in display order, or the end.
+    ///
+    /// # Errors
+    ///
+    /// [`StageError`] for a halted run or a fault of the tracker, the answers or the order.
+    fn next(&mut self) -> Result<Next, StageError>;
+    /// Closes the video's ring (the stage guards).
+    fn closer(&self) -> RingCloser;
+}
+
+/// Both sides of a video, joined by a bounded channel private to them.
+pub struct StagePair {
+    /// The decode side (`T_dec`).
+    pub decode: Box<dyn DecodeStage>,
+    /// The track side (`T_trk`).
+    pub track: Box<dyn TrackStage>,
+}
+
+/// Records a stage that unwinds as a fault naming it, and closes the ring however the stage ends,
+/// so the other stage wakes within [`POLL`].
+pub struct StageGuard<'a> {
+    name: &'static str,
+    halt: &'a Halt,
+    closer: RingCloser,
+}
+
+impl<'a> StageGuard<'a> {
+    /// A guard for the stage `name` of the run `halt`.
+    #[must_use]
+    pub fn new(name: &'static str, halt: &'a Halt, closer: RingCloser) -> Self {
+        Self { name, halt, closer }
+    }
+}
+
+impl Drop for StageGuard<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.halt.stop(StopCause::Fault(format!(
+                "the {} stage panicked",
+                self.name
+            )));
+        }
+        self.closer.close();
+    }
+}
+
+/// The cause a stage error records: a fault or a busy card; a halt was recorded by whoever halted.
+#[must_use]
+pub fn cause_of(error: &StageError) -> Option<StopCause> {
+    match error {
+        StageError::Halted => None,
+        StageError::Busy(what) => Some(StopCause::Busy(what.clone())),
+        StageError::Fault(why) => Some(StopCause::Fault(why.clone())),
+    }
+}
+
 /// What a model call gives.
 pub type CallResult = Result<Vec<OutputTensor>, CallError>;
 
@@ -180,6 +383,20 @@ impl Answer {
         let (answer, responder) = Self::channel();
         let _ = responder.result.send(result);
         answer
+    }
+
+    /// The call's result by `deadline`, looking at `halt` every [`POLL`]. A call the stop made
+    /// fail is a fault here; [`Halt::cause`] puts the stop before it (plan 06b section 5).
+    fn wait_polled(&self, deadline: Instant, halt: &Halt) -> Result<Vec<OutputTensor>, StageError> {
+        loop {
+            halt.check()?;
+            let step = deadline.min(Instant::now() + POLL);
+            match self.wait_until(step) {
+                Ok(outputs) => return Ok(outputs),
+                Err(CallError::Deadline) if Instant::now() < deadline => {}
+                Err(e) => return Err(StageError::Fault(e.to_string())),
+            }
+        }
     }
 
     /// The call's result, waiting until `deadline` at most.
@@ -298,23 +515,23 @@ pub struct Answered {
 }
 
 impl Answers {
-    /// Every answer of the frame, waited for together within `bound`: one host wait.
+    /// Every answer of the frame, waited for together within `bound`, looking at `halt` every
+    /// [`POLL`]: one host wait.
     ///
     /// # Errors
     ///
-    /// The first call's error in call order; [`CallError::Deadline`] past `bound`.
-    pub fn wait_all(self, bound: Duration) -> Result<Answered, CallError> {
+    /// [`StageError::Halted`] once the run halts; else the first call's error in call order as a
+    /// fault (no answer within `bound` is one).
+    pub fn wait_all(self, bound: Duration, halt: &Halt) -> Result<Answered, StageError> {
         let deadline = Instant::now() + bound;
+        let wait = |answer: &Answer| answer.wait_polled(deadline, halt);
         let objects = match self.objects {
-            Some((answer, canvas)) => Some((answer.wait_until(deadline)?, canvas)),
+            Some((answer, canvas)) => Some((wait(&answer)?, canvas)),
             None => None,
         };
         let faces = match self.faces {
             Some((answers, calls)) => Some((
-                answers
-                    .iter()
-                    .map(|a| a.wait_until(deadline))
-                    .collect::<Result<Vec<_>, _>>()?,
+                answers.iter().map(wait).collect::<Result<Vec<_>, _>>()?,
                 calls,
             )),
             None => None,

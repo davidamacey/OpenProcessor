@@ -1,8 +1,11 @@
-//! The engine's [`Analyser`]: one video's frames to boxes and tracks.
+//! The analysis of one video on two threads (plan 06b sections 2 and 4): the decode side
+//! ([`DecodeStage`]) and the track side ([`TrackStage`]), joined by a bounded channel of tickets
+//! and the ring of shown frames ([`Ring`]).
 //!
 //! ```text
-//! decoded frame -> shown RGB frame (crop, rotate) -> object detector (letterbox) -> faces (SCRFD)
-//!               -> SORT tracker -> boxes with target ids
+//! T_dec: decoded frame -> slot of the ring (crop, rotate) -> object detector (letterbox) and faces
+//!        (SCRFD) submitted together -> still -> ticket
+//! T_trk: ticket -> answers settled -> SORT tracker (visual on the slot) -> boxes with target ids
 //! ```
 //!
 //! The object detector's letterbox resamples with `OBJECT_FILTER`, the resize it was trained
@@ -10,31 +13,42 @@
 //!
 //! The detectors run on every `interval + 1`-th frame (the C++ engine's `interval=1`); the frames
 //! between carry the tracker's prediction. With the correlation-filter visual tracker on (the
-//! shipped configuration's `visualTrackerType`) every frame is converted to RGB and each target is
-//! localized in it, detector frame or not; without it only the detector frames are converted. The branches are the photo path's own: the letterbox and
-//! the settle of [`crate::branches::detect`] for the detector, the whole-frame pass, the anchor
-//! decode and the NMS of [`crate::branches::faces`] for SCRFD, so a video frame and a photo of the
-//! same pixels meet the same models the same way. Faces are tracked as a class of their own beside
-//! the objects (face path F of the video engine).
+//! shipped configuration's `visualTrackerType`) every frame gets a slot and each target is
+//! localized in it, detector frame or not; without it only the detector frames do, and their slot
+//! goes back as soon as the calls and the still were queued. The branches are the photo path's
+//! own: the letterbox and the settle of [`crate::branches::detect`] for the detector, the
+//! whole-frame pass, the anchor decode and the NMS of [`crate::branches::faces`] for SCRFD, so a
+//! video frame and a photo of the same pixels meet the same models the same way. Faces are tracked
+//! as a class of their own beside the objects (face path F of the video engine).
 //!
-//! The card is behind [`Pixels`]: what makes the shown RGB frame, submits the model calls on it
-//! (every call of a frame at once, waited for together) and encodes a still of it. The rules above are tested against a stub of it with no card; `card.rs` is the
-//! real one.
+//! Each shown frame is ticketed inside the decoder's display callback; the track side takes the
+//! tickets in display order and faults on a gap, so the tracker sees the frames in the order a
+//! single thread would, whatever order the models answer in. The card is behind [`FrontCard`] and
+//! [`TrackCard`]; the rules are tested against stubs with no card, and `card.rs` is the real one.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use crossbeam_channel::{Receiver, RecvTimeoutError, SendTimeoutError, Sender};
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
 use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
-use gpu_video::session::DecodedFrame;
+use gpu_video::VideoError;
+use gpu_video::session::{DecodedFrame, FrameSink};
 
 use super::proto::AnalyseRequest;
-use super::ring::{HostContract, Lease, Progress, Release, Releaser, Ring, SlotMemory};
-use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
-use super::sampling::{StillOutcome, StillSchedule};
-use super::service::{AnalyseError, Analyser, Observation, Seen};
-use super::stage::{Answer, Answered, Answers, BASE_SLOTS, BUSY_BOUND, CALL_TIMEOUT, Halt};
+use super::ring::{
+    HostContract, Lease, Progress, Release, Releaser, Ring, RingCloser, RingError, SlotMemory,
+};
+use super::sampling::{
+    FrameObs, FrameSize, Geometry, ObjectObs, Source, StillOutcome, StillSchedule, frame_geometry,
+};
+use super::service::{AnalyseError, Observation};
+use super::stage::{
+    Answer, Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, EndOfStream, Flow, Halt, Next,
+    POLL, Ran, Shown, StageError, StagePair, Ticket, TrackStage, cause_of,
+};
 use super::stills;
 use crate::branches::{InputSpec, detect, faces};
 use crate::kernels::{Filter, Resample};
@@ -63,28 +77,16 @@ pub struct DeviceCall<'a> {
     pub outputs: &'static [&'static str],
 }
 
-/// What the analyser needs of the card. A shown frame lives in a slot of the video's ring
-/// ([`Ring`]), which the card's memory ([`Pixels::Memory`]) allocates.
-pub trait Pixels: Send {
+/// The card on the decode side.
+pub trait FrontCard: Send + 'static {
     /// The memory of the video's ring.
     type Memory: SlotMemory;
-    /// The visual tracker's backend over the frames this card side keeps; its reads of a frame
-    /// are over when a step returns ([`HostCompleteStep`]).
-    type Backend: VisualBackend<Error: std::fmt::Display> + HostCompleteStep + Send;
 
     /// The memory the video's ring allocates its slots from.
     fn memory(&self) -> Arc<Self::Memory>;
 
-    /// A visual tracker backend for one video with `params`.
-    ///
-    /// # Errors
-    ///
-    /// [`AnalyseError`] when the card cannot give one.
-    fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
-
-    /// The shown frame of `frame` (the crop of `geometry`, turned by the request's rotation) into
-    /// the slot `into`. Everything that reads `frame` is finished when this returns: the decoder
-    /// reuses its surface after the call.
+    /// Inside the display callback: the shown frame of `frame` (the crop of `geometry`, turned)
+    /// into the slot `into`; complete on the card when it returns (the decoder unmaps next).
     ///
     /// # Errors
     ///
@@ -115,6 +117,21 @@ pub trait Pixels: Send {
     ///
     /// [`AnalyseError`] when the encode fails.
     fn encode_still(&mut self, from: &Lease<Self::Memory>) -> Result<Vec<u8>, AnalyseError>;
+}
+
+/// The card on the track side.
+pub trait TrackCard: Send + 'static {
+    /// The memory of the video's ring (the decode side's).
+    type Memory: SlotMemory;
+    /// The visual tracker's backend.
+    type Backend: VisualBackend<Error: std::fmt::Display> + HostCompleteStep + Send;
+
+    /// A visual tracker backend for one video with `params`.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the card cannot give one.
+    fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
 
     /// Runs `step` on the visual tracker's view of the held slot `slot`: the lease keeps the slot
     /// allocated and unwritten for the length of the step.
@@ -124,11 +141,9 @@ pub trait Pixels: Send {
         step: impl FnOnce(&<Self::Backend as VisualBackend>::Frame) -> R,
     ) -> R;
 
-    /// How the tracker's reads of the slot just stepped end: every call of a backend that ends
-    /// with a wait for its stream has finished reading when it returns (plan 06b section 3.3).
+    /// How the tracker's reads of the slot just stepped end (plan 06b section 3.3).
     fn release_of_step(&self) -> Release<<Self::Memory as SlotMemory>::Fence>;
 }
-
 /// A visual tracker backend whose every call waits for its own stream before it returns, so its
 /// reads of a frame are over when a step returns: the correlation filter's card backend (lane A2's
 /// `finish`; lane E1 replaces the wait by an event fence) and its host backend.
@@ -186,126 +201,225 @@ impl AnalyserConfig {
     }
 }
 
-/// Which detectors ran on a frame.
-#[derive(Debug, Clone, Copy)]
-struct Ran {
-    objects: bool,
-    faces: bool,
+/// What both halves of a video need to start.
+pub struct StageSetup {
+    /// The settings every analyser shares.
+    pub config: Arc<AnalyserConfig>,
+    /// The request.
+    pub request: AnalyseRequest,
+    /// The container's frame size (the shown size before the codec's crop).
+    pub container: FrameSize,
+    /// The run's stop.
+    pub halt: Halt,
+    /// How long the stages wait.
+    pub bounds: Bounds,
 }
 
-/// Both halves of a video's ring.
-type RingHalves<M> = (Ring<M>, Releaser<M>);
-
-/// One video's analysis over a card.
-pub struct VideoAnalyser<P: Pixels> {
-    pixels: P,
+/// The decode side over a card.
+struct DecodeHalf<F: FrontCard> {
+    front: F,
     config: Arc<AnalyserConfig>,
     want_faces: bool,
-    tracker: SortTracker,
-    visual: Option<Dcf<P::Backend>>,
-    frame_no: u64,
-    /// The video's ring of shown frames, made at the first frame that needs a slot.
-    ring: Option<RingHalves<P::Memory>>,
-    /// Which frames get a still: decided here, on the frame's own slot, before tracking.
+    visual: bool,
+    container: FrameSize,
+    rotation: i32,
     schedule: StillSchedule,
+    ring: Ring<F::Memory>,
+    tickets: Sender<Flow<F::Memory>>,
+    progress: Arc<Progress>,
     halt: Halt,
+    stall: Duration,
+    /// Detector cadence: frames numbered from the first shown one.
+    frame_no: u64,
+    pending_errors: u32,
+    last_error: Option<VideoError>,
+    /// The first error of the sink, answered by every later callback of the call.
+    latched: Option<String>,
 }
 
-impl<P: Pixels> VideoAnalyser<P> {
-    /// An analyser for one request: its faces flag and its still schedule (`sample_every_s`,
-    /// `max_stills`).
-    ///
-    /// # Errors
-    ///
-    /// [`AnalyseError`] when the card cannot give the visual tracker its state.
-    pub fn new(
-        mut pixels: P,
-        config: Arc<AnalyserConfig>,
-        request: &AnalyseRequest,
-    ) -> Result<Self, AnalyseError> {
-        let want_faces = request.want_faces;
-        let tracker = SortTracker::new(config.tracker.clone());
-        let visual = config
-            .dcf
-            .clone()
-            .map(|params| pixels.backend(params).map(Dcf::new))
-            .transpose()?;
-        Ok(Self {
-            pixels,
-            config,
-            want_faces,
-            tracker,
-            visual,
-            frame_no: 0,
-            ring: None,
-            schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
-            halt: Halt::new(Box::new(|| None)),
-        })
+/// The track side over a card.
+struct TrackHalf<T: TrackCard> {
+    card: T,
+    config: Arc<AnalyserConfig>,
+    tracker: SortTracker,
+    visual: Option<Dcf<T::Backend>>,
+    tickets: Receiver<Flow<T::Memory>>,
+    releaser: Releaser<T::Memory>,
+    progress: Arc<Progress>,
+    halt: Halt,
+    answer_bound: Duration,
+    next_seq: u64,
+}
+
+/// Both halves of a video over its card sides: the ring of shown frames at the container's shown
+/// size ([`BASE_SLOTS`]), and the ticket channel, as long as the ring holds slots plus one.
+///
+/// # Errors
+///
+/// [`AnalyseError`] when the ring cannot be allocated or the visual tracker has no backend.
+pub fn stages<F, T>(front: F, mut track: T, setup: StageSetup) -> Result<StagePair, AnalyseError>
+where
+    F: FrontCard,
+    T: TrackCard<Memory = F::Memory>,
+{
+    let StageSetup {
+        config,
+        request,
+        container,
+        halt,
+        bounds,
+    } = setup;
+    let progress = Arc::new(Progress::default());
+    let shown = frame_geometry(
+        (0, 0, container.width, container.height),
+        container,
+        request.rotation_deg,
+    )
+    .shown;
+    let (ring, releaser) =
+        Ring::new(front.memory(), BASE_SLOTS, shown, Arc::clone(&progress)).map_err(fault)?;
+    let (tx, rx) = crossbeam_channel::bounded(BASE_SLOTS + 1);
+    let visual = config
+        .dcf
+        .clone()
+        .map(|params| track.backend(params).map(Dcf::new))
+        .transpose()?;
+    let decode = DecodeHalf {
+        front,
+        config: Arc::clone(&config),
+        want_faces: request.want_faces,
+        visual: visual.is_some(),
+        container,
+        rotation: request.rotation_deg,
+        schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
+        ring,
+        tickets: tx,
+        progress: Arc::clone(&progress),
+        halt: halt.clone(),
+        stall: bounds.stall,
+        frame_no: 0,
+        pending_errors: 0,
+        last_error: None,
+        latched: None,
+    };
+    let track = TrackHalf {
+        card: track,
+        tracker: SortTracker::new(config.tracker.clone()),
+        config,
+        visual,
+        tickets: rx,
+        releaser,
+        progress,
+        halt,
+        answer_bound: bounds.answers,
+        next_seq: 0,
+    };
+    Ok(StagePair {
+        decode: Box::new(decode),
+        track: Box::new(track),
+    })
+}
+
+impl<F: FrontCard> DecodeHalf<F> {
+    /// One shown frame, inside the display callback: its slot, its calls, its still, its ticket.
+    fn ticket(&mut self, frame: &DecodedFrame) -> Result<(), StageError> {
+        if frame.pts_us < 0 {
+            return Ok(()); // before the presentation start: decoded to feed the reorder buffer
+        }
+        self.halt.check()?;
+        let t_s = frame.pts_us as f64 / 1e6;
+        let d = frame.display;
+        let geometry = frame_geometry(
+            (d.left, d.top, d.right, d.bottom),
+            self.container,
+            self.rotation,
+        );
+        let ran = Ran {
+            objects: self
+                .frame_no
+                .is_multiple_of(u64::from(self.config.interval) + 1),
+            faces: self.want_faces
+                && self
+                    .frame_no
+                    .is_multiple_of(u64::from(self.config.faces_interval) + 1),
+        };
+        let seq = self.frame_no;
+        self.frame_no += 1;
+        let shown = Shown {
+            seq,
+            t_s,
+            geometry,
+            ran,
+            decode_errors: std::mem::take(&mut self.pending_errors),
+        };
+        let mut slot = if ran.any() || self.visual {
+            Some(self.slot(frame, &geometry)?)
+        } else {
+            None
+        };
+        let answers = match (&slot, ran.any()) {
+            (Some(from), true) => Some(self.submit(from, geometry.shown, ran)?),
+            _ => None,
+        };
+        let (still, jpeg) = match slot.as_mut() {
+            Some(from) => self.still(from, t_s, ran.any()),
+            None => (StillOutcome::None, Vec::new()),
+        };
+        if !self.visual
+            && let Some(from) = slot.take()
+        {
+            // the resamples and the still read it on streams the next convert orders after
+            from.release();
+        }
+        self.send(Flow::Frame(Ticket {
+            shown,
+            slot,
+            answers,
+            still,
+            jpeg,
+        }))
     }
 
-    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify):
-    /// encoded from the frame's slot, and the schedule told the outcome at once.
-    fn still(
-        &mut self,
-        slot: &mut Lease<P::Memory>,
-        t_s: f64,
-        run: bool,
-    ) -> (StillOutcome, Vec<u8>) {
-        if !self.schedule.due(t_s, run) {
-            return (StillOutcome::None, Vec::new());
-        }
-        let settled = stills::settle(self.pixels.encode_still(slot));
-        slot.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
-        match settled.0 {
-            StillOutcome::Encoded => self.schedule.taken(t_s),
-            StillOutcome::Skipped | StillOutcome::None => self.schedule.skipped(t_s),
-        }
-        settled
-    }
-
-    /// A slot of the ring holding the shown frame of `frame`.
-    fn shown(
+    /// A slot holding the shown frame of `frame`.
+    fn slot(
         &mut self,
         frame: &DecodedFrame,
         geometry: &Geometry,
-    ) -> Result<Lease<P::Memory>, AnalyseError> {
-        let ring = if let Some((ring, _)) = &self.ring {
-            ring
-        } else {
-            let made = Ring::new(
-                self.pixels.memory(),
-                BASE_SLOTS,
-                geometry.shown,
-                Arc::new(Progress::default()),
-            )
-            .map_err(fault)?;
-            &self.ring.insert(made).0
-        };
-        let mut writing = ring
-            .take(geometry.shown, BUSY_BOUND, &self.halt)
-            .map_err(fault)?;
-        self.pixels.convert(frame, geometry, writing.buf_mut())?;
+    ) -> Result<Lease<F::Memory>, StageError> {
+        let mut writing = self
+            .ring
+            .take(geometry.shown, self.stall, &self.halt)
+            .map_err(|e| match e {
+                RingError::Halted | RingError::Closed => StageError::Halted,
+                RingError::Busy(what) => StageError::Busy(what),
+                RingError::Stalled(_) => StageError::Fault("the track stage stalled".into()),
+                RingError::Device(why) => StageError::Fault(format!("the card: {why}")),
+            })?;
+        self.front
+            .convert(frame, geometry, writing.buf_mut())
+            .map_err(|e| StageError::Fault(e.0))?;
         Ok(writing.shown())
     }
 
-    /// The detector calls of a frame of `shown` size, submitted together: the object detector's
-    /// letterbox, then the face detector's passes.
+    /// The detector calls of a frame, submitted together: the object detector's letterbox, then
+    /// the face detector's passes.
     fn submit(
         &mut self,
-        from: &Lease<P::Memory>,
+        from: &Lease<F::Memory>,
         shown: FrameSize,
         ran: Ran,
-    ) -> Result<Answers, AnalyseError> {
+    ) -> Result<Answers, StageError> {
         let objects = ran
             .objects
             .then(|| object_canvas(&self.config.objects, shown))
-            .transpose()?;
+            .transpose()
+            .map_err(|e| StageError::Fault(e.0))?;
         let spec = &self.config.faces.spec;
         let face_calls = ran
             .faces
             .then(|| faces::detector_calls(spec, shown.width, shown.height))
             .transpose()
-            .map_err(AnalyseError)?;
+            .map_err(StageError::Fault)?;
         let mut calls = Vec::new();
         if let Some(canvas) = &objects {
             calls.push(DeviceCall {
@@ -325,22 +439,190 @@ impl<P: Pixels> VideoAnalyser<P> {
                 outputs: &faces::scrfd::OUTPUT_NAMES,
             });
         }
-        let mut answers = self.pixels.submit(from, &calls)?.into_iter();
+        let mut answers = self
+            .front
+            .submit(from, &calls)
+            .map_err(|e| StageError::Fault(e.0))?
+            .into_iter();
         let mut next = || {
             answers
                 .next()
-                .ok_or_else(|| AnalyseError("the card gave fewer answers than calls".into()))
+                .ok_or_else(|| StageError::Fault("the card gave fewer answers than calls".into()))
         };
         let objects = objects.map(|canvas| Ok((next()?, canvas))).transpose()?;
         let faces = face_calls
             .map(|calls| {
                 let answers = calls.iter().map(|_| next()).collect::<Result<_, _>>()?;
-                Ok::<_, AnalyseError>((answers, calls))
+                Ok::<_, StageError>((answers, calls))
             })
             .transpose()?;
         Ok(Answers { objects, faces })
     }
 
+    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify):
+    /// encoded from the frame's slot, and the schedule told the outcome at once.
+    fn still(
+        &mut self,
+        slot: &mut Lease<F::Memory>,
+        t_s: f64,
+        run: bool,
+    ) -> (StillOutcome, Vec<u8>) {
+        if !self.schedule.due(t_s, run) {
+            return (StillOutcome::None, Vec::new());
+        }
+        let settled = stills::settle(self.front.encode_still(slot));
+        slot.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
+        match settled.0 {
+            StillOutcome::Encoded => self.schedule.taken(t_s),
+            StillOutcome::Skipped | StillOutcome::None => self.schedule.skipped(t_s),
+        }
+        settled
+    }
+
+    /// Hands `flow` to the track side: waits while the channel is full, polling the halt, until
+    /// the track side has not finished a ticket for the stall bound.
+    fn send(&self, flow: Flow<F::Memory>) -> Result<(), StageError> {
+        let mut flow = flow;
+        let mut watched = (self.progress.get(), Instant::now());
+        loop {
+            match self.tickets.send_timeout(flow, POLL) {
+                Ok(()) => return Ok(()),
+                Err(SendTimeoutError::Disconnected(_)) => return Err(StageError::Halted),
+                Err(SendTimeoutError::Timeout(back)) => flow = back,
+            }
+            self.halt.check()?;
+            let now = self.progress.get();
+            if now != watched.0 {
+                watched = (now, Instant::now());
+            } else if watched.1.elapsed() >= self.stall {
+                return Err(StageError::Fault("the track stage stalled".into()));
+            }
+        }
+    }
+}
+
+impl<F: FrontCard> FrameSink for DecodeHalf<F> {
+    fn decode_errors(&mut self, count: u32) {
+        self.pending_errors += count;
+    }
+
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+        if let Some(why) = &self.latched {
+            return Err(VideoError::Sink(why.clone()));
+        }
+        self.ticket(frame).map_err(|e| {
+            if let Some(cause) = cause_of(&e) {
+                self.halt.stop(cause);
+            }
+            let why = e.to_string();
+            self.latched = Some(why.clone());
+            VideoError::Sink(why)
+        })
+    }
+}
+
+impl<F: FrontCard> DecodeStage for DecodeHalf<F> {
+    fn lose(&mut self, error: VideoError) {
+        self.pending_errors += 1;
+        self.last_error = Some(error);
+    }
+
+    fn frames_shown(&self) -> u64 {
+        self.frame_no
+    }
+
+    fn end(&mut self) -> Result<(), StageError> {
+        let end = EndOfStream {
+            trailing_errors: std::mem::take(&mut self.pending_errors),
+            last_error: self.last_error.take(),
+        };
+        self.send(Flow::End(end))
+    }
+
+    fn closer(&self) -> RingCloser {
+        self.ring.closer()
+    }
+}
+
+impl<T: TrackCard> TrackHalf<T> {
+    /// The next message of the decode side, polling the halt.
+    fn receive(&self) -> Result<Flow<T::Memory>, StageError> {
+        loop {
+            match self.tickets.recv_timeout(POLL) {
+                Ok(flow) => return Ok(flow),
+                Err(RecvTimeoutError::Timeout) => self.halt.check()?,
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.halt.check()?;
+                    return Err(StageError::Fault(
+                        "the decode stage ended without the end of the stream".into(),
+                    ));
+                }
+            }
+        }
+    }
+
+    /// One frame's ticket to its boxes: the answers settled, the tracker stepped, the slot back.
+    fn track(&mut self, ticket: Ticket<T::Memory>) -> Result<Next, StageError> {
+        let Ticket {
+            shown,
+            mut slot,
+            answers,
+            still,
+            jpeg,
+        } = ticket;
+        if shown.seq != self.next_seq {
+            return Err(StageError::Fault(format!(
+                "frame {} came where frame {} was due",
+                shown.seq, self.next_seq
+            )));
+        }
+        self.next_seq += 1;
+        let size = shown.geometry.shown;
+        let found = match answers {
+            Some(answers) => {
+                let answered = answers.wait_all(self.answer_bound, &self.halt)?;
+                self.settle(&answered, size)
+                    .map_err(|e| StageError::Fault(e.0))?
+            }
+            None => Vec::new(),
+        };
+        let result = self
+            .step(slot.as_mut(), &found, shown.ran)
+            .map_err(|e| StageError::Fault(e.0))?;
+        if let Some(slot) = slot {
+            slot.release();
+        }
+        self.progress.bump();
+        let obs = self.observation(&found, result, size, shown.ran.any());
+        Ok(Next::Frame {
+            obs: FrameObs {
+                t_s: shown.t_s,
+                size,
+                inferred: obs.inferred,
+                objects: obs.objects,
+                terminated: obs.terminated,
+                decode_errors: shown.decode_errors,
+            },
+            still,
+            jpeg,
+        })
+    }
+}
+
+impl<T: TrackCard> TrackStage for TrackHalf<T> {
+    fn next(&mut self) -> Result<Next, StageError> {
+        match self.receive()? {
+            Flow::Frame(ticket) => self.track(ticket),
+            Flow::End(end) => Ok(Next::End(end)),
+        }
+    }
+
+    fn closer(&self) -> RingCloser {
+        self.releaser.closer()
+    }
+}
+
+impl<T: TrackCard> TrackHalf<T> {
     /// The detections of a frame's answers, in frame pixels: the objects, then the faces.
     fn settle(
         &self,
@@ -388,7 +670,7 @@ impl<P: Pixels> VideoAnalyser<P> {
     /// else on the boxes alone. `found` is empty on a frame no detector ran on.
     fn step(
         &mut self,
-        from: Option<&mut Lease<P::Memory>>,
+        from: Option<&mut Lease<T::Memory>>,
         found: &[Detection],
         ran: Ran,
     ) -> Result<FrameResult, AnalyseError> {
@@ -411,7 +693,7 @@ impl<P: Pixels> VideoAnalyser<P> {
         let from =
             from.ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
         let tracker = &mut self.tracker;
-        let result = self.pixels.step_with(from, |frame| {
+        let result = self.card.step_with(from, |frame| {
             let mut view = dcf.frame(frame);
             if detected {
                 tracker.step_with_classes(found, ran_class, &mut view)
@@ -419,7 +701,7 @@ impl<P: Pixels> VideoAnalyser<P> {
                 tracker.step_predict_only_with(&mut view)
             }
         });
-        from.add_reader(self.pixels.release_of_step());
+        from.add_reader(self.card.release_of_step());
         result.map_err(fault)
     }
 
@@ -541,54 +823,6 @@ fn clamp_box(b: BBox, shown: FrameSize) -> BBox {
     let right = (b.left + b.width).clamp(0.0, w);
     let bottom = (b.top + b.height).clamp(0.0, h);
     BBox::new(left, top, right - left, bottom - top)
-}
-
-impl<P: Pixels> Analyser for VideoAnalyser<P> {
-    fn observe(
-        &mut self,
-        frame: &DecodedFrame,
-        geometry: &Geometry,
-        t_s: f64,
-    ) -> Result<Seen, AnalyseError> {
-        let shown = geometry.shown;
-        let ran = Ran {
-            objects: self
-                .frame_no
-                .is_multiple_of(u64::from(self.config.interval) + 1),
-            faces: self.want_faces
-                && self
-                    .frame_no
-                    .is_multiple_of(u64::from(self.config.faces_interval) + 1),
-        };
-        let run = ran.objects || ran.faces;
-        self.frame_no += 1;
-        if !run && self.visual.is_none() {
-            let result = self.tracker.step_predict_only();
-            return Ok(Seen::without_still(self.observation(
-                &[],
-                result,
-                shown,
-                false,
-            )));
-        }
-        let mut slot = self.shown(frame, geometry)?;
-        let answers = run.then(|| self.submit(&slot, shown, ran)).transpose()?;
-        let (still, jpeg) = self.still(&mut slot, t_s, run);
-        let found = match answers {
-            Some(answers) => {
-                let answered = answers.wait_all(CALL_TIMEOUT + BUSY_BOUND).map_err(fault)?;
-                self.settle(&answered, shown)?
-            }
-            None => Vec::new(),
-        };
-        let result = self.step(Some(&mut slot), &found, ran)?;
-        slot.release();
-        Ok(Seen {
-            obs: self.observation(&found, result, shown, run),
-            still,
-            jpeg,
-        })
-    }
 }
 
 #[cfg(test)]

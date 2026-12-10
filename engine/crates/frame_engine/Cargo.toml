@@ -26,6 +26,8 @@ bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
 crc32fast = { workspace = true }
+# The ticket channel between a video's two stages (`video/analyser.rs`): bounded, with timed send and receive.
+crossbeam-channel = { workspace = true }
 # The face detector and recogniser families (`models/faces.rs`).
 faces_rs = { path = "../faces_rs" }
 # The frame kernels' cubins, compiled offline by NVRTC (`cargo xtask kernels frame-cubins`).

@@ -13,8 +13,9 @@
 //! - [`stills`]: the still encoder seam and its size rule;
 //! - [`device`]: the files and decoders of the real service (the MP4 and Matroska demuxers, NVDEC);
 //! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run;
-//! - [`analyser`] and [`analysers`]: the analysis of one video (shown frame, detectors, tracker) over
-//!   the card seam [`analyser::Pixels`], and the factory the service takes;
+//! - [`analyser`] and [`analysers`]: the analysis of one video as two stages, the decode side (shown
+//!   frame, detector calls, still) over [`analyser::FrontCard`] and the track side (answers,
+//!   tracker, observations) over [`analyser::TrackCard`], and the factory the service takes;
 //! - [`ring`]: the ring of a video's shown frames, each slot reused only after its readers' fences;
 //! - [`stage`]: the model calls of a frame as the video submits them, together, each owning its
 //!   input slot;
@@ -43,4 +44,6 @@ pub mod settings;
 pub mod slots;
 pub mod stage;
 pub mod stills;
+#[cfg(test)]
+pub mod test_support;
 pub mod wiring;

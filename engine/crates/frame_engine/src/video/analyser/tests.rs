@@ -1,44 +1,18 @@
 use std::sync::Mutex;
 
-use bytes::Bytes;
-use gpu_track::dcf::{CpuBackend, RgbFrame};
+use gpu_frame::OutputTensor;
+use gpu_track::dcf::RgbFrame;
 use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 
 use super::*;
 use crate::kernels::Filter;
 use crate::video::proto::AnalyseRequest;
-use crate::video::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory};
-use crate::video::sampling::StillOutcome;
-use crate::video::sampling::frame_geometry;
+use crate::video::ring::Lease;
 use crate::video::stage::Answer;
-use gpu_frame::OutputTensor;
+use crate::video::test_support::{HostBuf, HostSlots, HostTrack, tensor, yolo};
 
 const W: u32 = 640;
 const H: u32 = 480;
-
-fn tensor(name: &str, shape: &[i64], values: &[f32]) -> OutputTensor {
-    OutputTensor {
-        name: name.to_owned(),
-        datatype: "FP32".to_owned(),
-        shape: shape.to_vec(),
-        data: Bytes::from(
-            values
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        ),
-    }
-}
-
-/// The detector's `output0`: rows are `[x1, y1, x2, y2, score, class]` in letterboxed pixels
-/// (a 640x480 frame sits at rows 80 to 560 of the 640 square), zero padded to 300.
-fn yolo(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
-    let mut values = vec![0.0; 300 * 6];
-    for (i, r) in rows.iter().enumerate() {
-        values[i * 6..(i + 1) * 6].copy_from_slice(r);
-    }
-    vec![tensor("output0", &[1, 300, 6], &values)]
-}
 
 /// The nine SCRFD tensors with one face: stride 8 anchor 2450 is the grid cell (25, 15), centre
 /// (200, 120), and distances of 2 strides give the box (184, 104, 216, 136).
@@ -90,6 +64,8 @@ struct Log {
     rois: Vec<[i64; 4]>,
     filters: Vec<Filter>,
     encodes: u32,
+    /// The objects left the scene: the detector answers nothing.
+    gone: bool,
 }
 
 struct Stub {
@@ -103,73 +79,82 @@ struct Stub {
     step: i64,
 }
 
-/// Slots on the host: a shown frame is an RGB frame, and a host reader needs no fence.
-pub struct HostSlots;
+/// What the track side gave for one frame.
+#[derive(Debug)]
+pub struct Seen {
+    /// The frame's boxes.
+    pub obs: FrameObs,
+    /// What the still step did.
+    pub still: StillOutcome,
+}
 
-/// The fence of a host reader: complete when it exists.
-pub struct Done;
+/// One video's two stages driven a frame at a time on the test's thread: the decode side tickets
+/// the frame, then the track side takes it (one frame per decode call fits the ticket channel).
+pub struct Driver {
+    decode: Box<dyn DecodeStage>,
+    track: Box<dyn TrackStage>,
+}
 
-impl Fence for Done {
-    fn is_complete(&self) -> bool {
-        true
+impl Driver {
+    /// The stages of `front` with the host track side, for a 640 x 480 video and `request`.
+    pub fn new<F: FrontCard<Memory = HostSlots>>(
+        front: F,
+        config: Arc<AnalyserConfig>,
+        request: &AnalyseRequest,
+    ) -> Result<Self, AnalyseError> {
+        let pair = stages(
+            front,
+            HostTrack,
+            StageSetup {
+                config,
+                request: request.clone(),
+                container: FrameSize {
+                    width: W,
+                    height: H,
+                },
+                halt: Halt::new(Box::new(|| None)),
+                bounds: crate::video::stage::Bounds::for_idle(std::time::Duration::from_secs(5)),
+            },
+        )?;
+        Ok(Self {
+            decode: pair.decode,
+            track: pair.track,
+        })
+    }
+
+    /// The boxes and the still of `frame`.
+    pub fn observe(&mut self, frame: &DecodedFrame) -> Result<Seen, AnalyseError> {
+        self.decode.frame(frame).map_err(|e| match e {
+            gpu_video::VideoError::Sink(why) => AnalyseError(why),
+            other => AnalyseError(other.to_string()),
+        })?;
+        match self.track.next().map_err(|e| AnalyseError(e.to_string()))? {
+            Next::Frame { obs, still, .. } => Ok(Seen { obs, still }),
+            Next::End(_) => Err(AnalyseError("the stream ended".into())),
+        }
     }
 }
 
-impl SlotMemory for HostSlots {
-    type Buf = Option<RgbFrame>;
-    type Fence = Done;
-
-    fn alloc(&self, _size: FrameSize) -> Result<Option<RgbFrame>, RingError> {
-        Ok(None)
-    }
-
-    fn slot_bytes(&self, size: FrameSize) -> usize {
-        crate::video::ring::rgb_bytes(size)
-    }
-
-    fn order_writer_after(&self, _fences: &[Done]) -> Result<(), RingError> {
-        Ok(())
-    }
-}
-
-/// The frame a host slot holds.
-pub fn held(slot: &Lease<HostSlots>) -> &RgbFrame {
-    slot.buf().as_ref().expect("a converted slot")
-}
-
-impl Pixels for Stub {
+impl FrontCard for Stub {
     type Memory = HostSlots;
-    type Backend = CpuBackend;
 
     fn memory(&self) -> Arc<HostSlots> {
-        Arc::new(HostSlots)
-    }
-
-    fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
-        Ok(CpuBackend::new(params))
+        Arc::new(HostSlots::default())
     }
 
     fn convert(
         &mut self,
         frame: &DecodedFrame,
         _: &Geometry,
-        into: &mut Option<RgbFrame>,
+        into: &mut HostBuf,
     ) -> Result<(), AnalyseError> {
         if self.fail_load {
             return Err(AnalyseError("the card is gone".into()));
         }
         self.log.lock().expect("log").loads += 1;
         self.step = frame.pts_us / 100_000;
-        *into = Some(blank());
+        into.frame = Some(blank());
         Ok(())
-    }
-
-    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
-        step(held(slot))
-    }
-
-    fn release_of_step(&self) -> Release<Done> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
     }
 
     fn submit(
@@ -187,7 +172,7 @@ impl Pixels for Stub {
                 log.rois.extend(call.resamples.iter().map(|r| r.roi));
                 log.filters.extend(call.resamples.iter().map(|r| r.filter));
                 Answer::given(Ok(if call.model == "yolo" {
-                    yolo(&self.objects)
+                    yolo(if log.gone { &[] } else { &self.objects })
                 } else {
                     scrfd(self.face_score)
                 }))
@@ -254,7 +239,7 @@ fn analyser(
     face_score: f32,
     interval: u32,
     want_faces: bool,
-) -> (VideoAnalyser<Stub>, Arc<Mutex<Log>>) {
+) -> (Driver, Arc<Mutex<Log>>) {
     let log = Arc::new(Mutex::new(Log::default()));
     let stub = Stub {
         log: Arc::clone(&log),
@@ -265,7 +250,7 @@ fn analyser(
         step: 0,
     };
     (
-        VideoAnalyser::new(stub, config(interval), &faces(want_faces)).expect("an analyser"),
+        Driver::new(stub, config(interval), &faces(want_faces)).expect("an analyser"),
         log,
     )
 }
@@ -290,27 +275,15 @@ fn frame() -> DecodedFrame {
     }
 }
 
-fn geometry(rotation: i32) -> Geometry {
-    frame_geometry(
-        (0, 0, W, H),
-        FrameSize {
-            width: W,
-            height: H,
-        },
-        rotation,
-    )
-}
-
 /// A person at frame pixels (100, 100) to (200, 200).
 const PERSON: [f32; 6] = [100.0, 180.0, 200.0, 280.0, 0.9, 0.0];
 
 #[test]
 fn a_detection_becomes_a_tracked_box_in_frame_pixels() {
     let (mut a, _) = analyser(vec![PERSON], 0.0, 0, false);
-    let g = geometry(0);
     let mut seen = None;
     for _ in 0..4 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         assert!(o.inferred);
         if let Some(b) = o.objects.iter().find(|b| b.target_id.is_some()) {
             seen = Some(*b);
@@ -335,8 +308,7 @@ fn a_detection_becomes_a_tracked_box_in_frame_pixels() {
 #[test]
 fn a_detection_no_target_took_is_a_box_with_no_track_on_a_detector_frame_only() {
     let (mut a, _) = analyser(vec![PERSON], 0.0, 1, false);
-    let g = geometry(0);
-    let first = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+    let first = a.observe(&frame()).expect("observes").obs;
     assert!(first.inferred);
     assert_eq!(first.objects.len(), 1, "the detection shows at once");
     let b = first.objects[0];
@@ -346,7 +318,7 @@ fn a_detection_no_target_took_is_a_box_with_no_track_on_a_detector_frame_only() 
         "{b:?}"
     );
     assert!((b.confidence - 0.9).abs() < 1e-6);
-    let skipped = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+    let skipped = a.observe(&frame()).expect("observes").obs;
     assert!(!skipped.inferred);
     assert!(
         skipped.objects.is_empty(),
@@ -357,10 +329,9 @@ fn a_detection_no_target_took_is_a_box_with_no_track_on_a_detector_frame_only() 
 #[test]
 fn a_confirmed_target_sits_on_the_box_of_its_detection_not_the_filters() {
     let (mut a, _) = analyser(vec![PERSON], 0.0, 0, false);
-    let g = geometry(0);
     let mut tracked = None;
     for _ in 0..5 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         assert_eq!(o.objects.len(), 1, "one detection, one box: {o:?}");
         tracked = Some(o.objects[0])
             .filter(|b| b.target_id.is_some())
@@ -376,10 +347,9 @@ fn a_confirmed_target_sits_on_the_box_of_its_detection_not_the_filters() {
 #[test]
 fn the_same_object_keeps_its_target_id_from_frame_to_frame() {
     let (mut a, _) = analyser(vec![PERSON], 0.0, 0, false);
-    let g = geometry(0);
     let ids: Vec<Option<u64>> = (0..6)
         .filter_map(|_| {
-            a.observe(&frame(), &g, 0.0)
+            a.observe(&frame())
                 .expect("observes")
                 .obs
                 .objects
@@ -395,9 +365,8 @@ fn the_same_object_keeps_its_target_id_from_frame_to_frame() {
 #[test]
 fn the_detectors_run_on_every_other_frame_and_the_tracker_carries_the_rest() {
     let (mut a, log) = analyser(vec![PERSON], 0.0, 1, false);
-    let g = geometry(0);
     let inferred: Vec<bool> = (0..6)
-        .map(|_| a.observe(&frame(), &g, 0.0).expect("observes").obs.inferred)
+        .map(|_| a.observe(&frame()).expect("observes").obs.inferred)
         .collect();
     assert_eq!(inferred, [true, false, true, false, true, false]);
     let log = log.lock().expect("log");
@@ -411,7 +380,7 @@ fn the_detectors_run_on_every_other_frame_and_the_tracker_carries_the_rest() {
 #[test]
 fn the_object_detector_gets_the_letterbox_the_photo_path_uses() {
     let (mut a, log) = analyser(vec![], 0.0, 0, false);
-    a.observe(&frame(), &geometry(0), 0.0).expect("observes");
+    a.observe(&frame()).expect("observes");
     let log = log.lock().expect("log");
     assert_eq!(log.models, ["yolo"]);
     assert_eq!(log.inputs, [[1, 3, 640, 640]]);
@@ -422,7 +391,7 @@ fn the_object_detector_gets_the_letterbox_the_photo_path_uses() {
 fn both_detectors_see_the_frame_resampled_as_they_were_trained() {
     // Ultralytics' LetterBox and SCRFD's training resize are OpenCV INTER_LINEAR, no antialias
     let (mut a, log) = analyser(vec![PERSON], 0.9, 0, true);
-    a.observe(&frame(), &geometry(0), 0.0).expect("observes");
+    a.observe(&frame()).expect("observes");
     let log = log.lock().expect("log");
     assert_eq!(log.models, ["yolo", "scrfd"]);
     assert_eq!(log.filters, [Filter::Bilinear, Filter::Bilinear]);
@@ -434,10 +403,7 @@ fn a_detection_under_the_threshold_or_of_an_unknown_class_is_dropped() {
     let unknown = [10.0, 100.0, 60.0, 160.0, 0.9, 7.0];
     let (mut a, _) = analyser(vec![weak, unknown], 0.0, 0, false);
     for _ in 0..4 {
-        let o = a
-            .observe(&frame(), &geometry(0), 0.0)
-            .expect("observes")
-            .obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         assert!(o.objects.is_empty(), "{o:?}");
     }
 }
@@ -445,16 +411,13 @@ fn a_detection_under_the_threshold_or_of_an_unknown_class_is_dropped() {
 #[test]
 fn faces_are_detected_only_when_asked_and_tracked_as_their_own_class() {
     let (mut off, log) = analyser(vec![], 0.9, 0, false);
-    off.observe(&frame(), &geometry(0), 0.0).expect("observes");
+    off.observe(&frame()).expect("observes");
     assert_eq!(log.lock().expect("log").models, ["yolo"]);
 
     let (mut on, log) = analyser(vec![], 0.9, 0, true);
     let mut face = None;
     for _ in 0..4 {
-        let o = on
-            .observe(&frame(), &geometry(0), 0.0)
-            .expect("observes")
-            .obs;
+        let o = on.observe(&frame()).expect("observes").obs;
         face = face.or_else(|| o.objects.iter().find(|b| b.target_id.is_some()).copied());
     }
     let f = face.expect("the face is tracked");
@@ -474,31 +437,22 @@ fn faces_are_detected_only_when_asked_and_tracked_as_their_own_class() {
 fn a_face_under_the_score_floor_is_not_tracked() {
     let (mut a, _) = analyser(vec![], 0.4, 0, true);
     for _ in 0..4 {
-        let o = a
-            .observe(&frame(), &geometry(0), 0.0)
-            .expect("observes")
-            .obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         assert!(o.objects.is_empty());
     }
 }
 
 #[test]
 fn a_target_that_stops_being_seen_is_ended_by_the_tracker() {
-    let (mut a, _) = analyser(vec![PERSON], 0.0, 0, false);
-    let g = geometry(0);
+    let (mut a, log) = analyser(vec![PERSON], 0.0, 0, false);
     for _ in 0..4 {
-        a.observe(&frame(), &g, 0.0).expect("observes");
+        a.observe(&frame()).expect("observes");
     }
     // the person leaves: the stub now answers nothing
-    a.pixels.objects.clear();
+    log.lock().expect("log").gone = true;
     let mut ended = Vec::new();
     for _ in 0..80 {
-        ended.extend(
-            a.observe(&frame(), &g, 0.0)
-                .expect("observes")
-                .obs
-                .terminated,
-        );
+        ended.extend(a.observe(&frame()).expect("observes").obs.terminated);
     }
     assert_eq!(ended, [1]);
 }
@@ -514,17 +468,28 @@ fn a_fault_of_the_card_comes_back_as_an_analysis_error() {
         fail_stills: Vec::new(),
         step: 0,
     };
-    let mut a = VideoAnalyser::new(stub, config(0), &faces(false)).expect("an analyser");
-    let err = a
-        .observe(&frame(), &geometry(0), 0.0)
-        .expect_err("the load fails");
+    let mut a = Driver::new(stub, config(0), &faces(false)).expect("an analyser");
+    let err = a.observe(&frame()).expect_err("the load fails");
     assert_eq!(err.0, "the card is gone");
 }
 
 #[test]
 fn a_rotated_video_is_detected_in_its_shown_size() {
-    let (mut a, log) = analyser(vec![], 0.0, 0, false);
-    a.observe(&frame(), &geometry(90), 0.0).expect("observes");
+    let log = Arc::new(Mutex::new(Log::default()));
+    let stub = Stub {
+        log: Arc::clone(&log),
+        objects: vec![],
+        face_score: 0.0,
+        fail_load: false,
+        fail_stills: Vec::new(),
+        step: 0,
+    };
+    let turned = AnalyseRequest {
+        rotation_deg: 90,
+        ..faces(false)
+    };
+    let mut a = Driver::new(stub, config(0), &turned).expect("an analyser");
+    a.observe(&frame()).expect("observes");
     // the detector sees the shown frame, 480 wide and 640 high, not the coded one
     assert_eq!(log.lock().expect("log").rois, [[0, 0, 480, 640]]);
 }
@@ -588,7 +553,7 @@ fn scene(left: u32) -> RgbFrame {
 struct Moving {
     step: i64,
     last_seen: i64,
-    loads: u32,
+    loads: Arc<std::sync::atomic::AtomicU32>,
 }
 
 const STOP: u32 = 120;
@@ -618,37 +583,24 @@ impl Moving {
     }
 }
 
-impl Pixels for Moving {
+impl FrontCard for Moving {
     type Memory = HostSlots;
-    type Backend = CpuBackend;
 
     fn memory(&self) -> Arc<HostSlots> {
-        Arc::new(HostSlots)
-    }
-
-    fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
-        Ok(CpuBackend::new(params))
+        Arc::new(HostSlots::default())
     }
 
     fn convert(
         &mut self,
         frame: &DecodedFrame,
         _: &Geometry,
-        into: &mut Option<RgbFrame>,
+        into: &mut HostBuf,
     ) -> Result<(), AnalyseError> {
         // the test numbers its frames in `pts_us`
         self.step = frame.pts_us;
-        self.loads += 1;
-        *into = Some(scene(self.left()));
+        self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        into.frame = Some(scene(self.left()));
         Ok(())
-    }
-
-    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
-        step(held(slot))
-    }
-
-    fn release_of_step(&self) -> Release<Done> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
     }
 
     fn submit(
@@ -667,26 +619,37 @@ impl Pixels for Moving {
     }
 }
 
-fn moving(config: Arc<AnalyserConfig>, last_seen: i64) -> VideoAnalyser<Moving> {
+fn moving(config: Arc<AnalyserConfig>, last_seen: i64) -> Driver {
+    moving_counted(config, last_seen).0
+}
+
+/// As [`moving`], with the count of frames converted.
+fn moving_counted(
+    config: Arc<AnalyserConfig>,
+    last_seen: i64,
+) -> (Driver, Arc<std::sync::atomic::AtomicU32>) {
+    let loads = Arc::default();
     let pixels = Moving {
         step: -1,
         last_seen,
-        loads: 0,
+        loads: Arc::clone(&loads),
     };
-    VideoAnalyser::new(pixels, config, &faces(false)).expect("an analyser")
+    (
+        Driver::new(pixels, config, &faces(false)).expect("an analyser"),
+        loads,
+    )
 }
 
 /// The left edge of the reported target on each of `frames` frames (`None` when it is not
 /// reported).
-fn lefts(a: &mut VideoAnalyser<Moving>, frames: usize) -> Vec<Option<f32>> {
-    let g = geometry(0);
+fn lefts(a: &mut Driver, frames: usize) -> Vec<Option<f32>> {
     (0..frames)
         .map(|i| {
             let numbered = DecodedFrame {
                 pts_us: i as i64,
                 ..frame()
             };
-            let o = a.observe(&numbered, &g, 0.0).expect("observes").obs;
+            let o = a.observe(&numbered).expect("observes").obs;
             o.objects
                 .iter()
                 .find(|b| b.target_id.is_some())
@@ -697,16 +660,15 @@ fn lefts(a: &mut VideoAnalyser<Moving>, frames: usize) -> Vec<Option<f32>> {
 
 #[test]
 fn with_the_visual_tracker_every_frame_is_converted_and_the_detector_still_runs_every_other() {
-    let mut a = moving(visual_config(1), 100);
-    let g = geometry(0);
+    let (mut a, loads) = moving_counted(visual_config(1), 100);
     for _ in 0..6 {
-        a.observe(&frame(), &g, 0.0).expect("observes");
+        a.observe(&frame()).expect("observes");
     }
-    assert_eq!(a.pixels.loads, 6);
+    assert_eq!(loads.load(std::sync::atomic::Ordering::SeqCst), 6);
 
     let (mut plain, log) = analyser(vec![PERSON], 0.0, 1, false);
     for _ in 0..6 {
-        plain.observe(&frame(), &g, 0.0).expect("observes");
+        plain.observe(&frame()).expect("observes");
     }
     // without it, only the three frames the detector ran on
     assert_eq!(log.lock().expect("log").loads, 3);
@@ -749,11 +711,10 @@ fn faces_every_frame_with_objects_every_other_frame_runs_each_detector_on_its_ow
         fail_stills: Vec::new(),
         step: 0,
     };
-    let mut a = VideoAnalyser::new(stub, config_with(1, 0), &faces(true)).expect("an analyser");
-    let g = geometry(0);
+    let mut a = Driver::new(stub, config_with(1, 0), &faces(true)).expect("an analyser");
     let mut inferred = Vec::new();
     for _ in 0..6 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         inferred.push(o.inferred);
     }
     let models = log.lock().expect("log").models.clone();
@@ -779,11 +740,10 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
     };
     let mut cfg = (*config_with(1, 0)).clone();
     cfg.tracker.targets.max_shadow_tracking_age = 2;
-    let mut a = VideoAnalyser::new(stub, Arc::new(cfg), &faces(true)).expect("an analyser");
-    let g = geometry(0);
+    let mut a = Driver::new(stub, Arc::new(cfg), &faces(true)).expect("an analyser");
     let mut person_frames = 0;
     for _ in 0..40 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
+        let o = a.observe(&frame()).expect("observes").obs;
         person_frames += usize::from(
             o.objects
                 .iter()
@@ -795,7 +755,7 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
 }
 
 /// A stub whose still encode fails on the frames whose number is in `fail_stills`.
-fn still_analyser(fail_stills: &[i64], every_s: f64, max_stills: u32) -> VideoAnalyser<Stub> {
+fn still_analyser(fail_stills: &[i64], every_s: f64, max_stills: u32) -> Driver {
     let stub = Stub {
         log: Arc::new(Mutex::new(Log::default())),
         objects: vec![PERSON],
@@ -809,21 +769,18 @@ fn still_analyser(fail_stills: &[i64], every_s: f64, max_stills: u32) -> VideoAn
         max_stills,
         ..AnalyseRequest::default()
     };
-    VideoAnalyser::new(stub, config(0), &request).expect("an analyser")
+    Driver::new(stub, config(0), &request).expect("an analyser")
 }
 
 /// The still outcome of each of `frames` frames 0.1 s apart.
-fn outcomes(a: &mut VideoAnalyser<Stub>, frames: i64) -> Vec<StillOutcome> {
-    let g = geometry(0);
+fn outcomes(a: &mut Driver, frames: i64) -> Vec<StillOutcome> {
     (0..frames)
         .map(|n| {
             let numbered = DecodedFrame {
                 pts_us: n * 100_000,
                 ..frame()
             };
-            a.observe(&numbered, &g, n as f64 * 0.1)
-                .expect("observes")
-                .still
+            a.observe(&numbered).expect("observes").still
         })
         .collect()
 }
@@ -846,3 +803,71 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
 }
 
 mod golden;
+
+/// A card whose convert fails from the second frame on; it counts every convert.
+struct FailsFromSecond {
+    converts: Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl FrontCard for FailsFromSecond {
+    type Memory = HostSlots;
+
+    fn memory(&self) -> Arc<HostSlots> {
+        Arc::new(HostSlots::default())
+    }
+
+    fn convert(
+        &mut self,
+        _: &DecodedFrame,
+        _: &Geometry,
+        into: &mut HostBuf,
+    ) -> Result<(), AnalyseError> {
+        let n = self
+            .converts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        if n >= 2 {
+            return Err(AnalyseError("the card is gone".into()));
+        }
+        into.frame = Some(blank());
+        Ok(())
+    }
+
+    fn submit(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
+        Ok(calls.iter().map(|_| Answer::given(Ok(yolo(&[])))).collect())
+    }
+
+    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+        Ok(vec![0xFF, 0xD8])
+    }
+}
+
+/// Plan 06b test 12: NVDEC may call display again after the sink's error in the same call; the
+/// sink answers its first error and takes no slot, converts nothing, calls no model.
+#[test]
+fn after_its_first_error_the_sink_answers_it_again_and_touches_nothing() {
+    let converts = Arc::default();
+    let mut a = Driver::new(
+        FailsFromSecond {
+            converts: Arc::clone(&converts),
+        },
+        config(0),
+        &faces(false),
+    )
+    .expect("an analyser");
+    a.observe(&frame()).expect("the first frame");
+    let first = a.decode.frame(&frame()).expect_err("the card fails");
+    for _ in 0..3 {
+        let again = a.decode.frame(&frame()).expect_err("the latched error");
+        assert_eq!(again.to_string(), first.to_string());
+    }
+    assert_eq!(
+        converts.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "nothing converted after the error"
+    );
+}

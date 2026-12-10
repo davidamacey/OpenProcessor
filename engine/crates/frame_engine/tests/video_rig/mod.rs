@@ -12,6 +12,7 @@
 )]
 
 pub mod detections;
+pub mod drive;
 pub mod shown;
 
 use std::path::{Path, PathBuf};

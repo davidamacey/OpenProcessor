@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use frame_engine::video::analyser::Pixels;
+use frame_engine::video::analyser::FrontCard;
 use frame_engine::video::card::{GpuPixels, GpuSlots};
 use frame_engine::video::ring::{HostContract, Lease, Release, Releaser, Ring};
 use frame_engine::video::sampling::Geometry;

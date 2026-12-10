@@ -531,7 +531,8 @@ impl<M: SlotMemory> Ring<M> {
     /// A handle that closes the ring from anywhere (the stage guards).
     #[must_use]
     pub fn closer(&self) -> RingCloser {
-        RingCloser(Arc::clone(&self.shared) as Arc<dyn Close>)
+        let shared = Arc::clone(&self.shared);
+        RingCloser::new(move || shared.close())
     }
 }
 
@@ -561,24 +562,25 @@ fn stats<M: SlotMemory>(shared: &Shared<M>) -> RingStats {
     out
 }
 
-trait Close: Send + Sync {
-    fn close_ring(&self);
-}
+/// Closes a ring whatever its memory (the stage guards close it however a stage ends).
+#[derive(Clone)]
+pub struct RingCloser(Arc<dyn Fn() + Send + Sync>);
 
-impl<M: SlotMemory> Close for Shared<M> {
-    fn close_ring(&self) {
-        self.close();
+impl RingCloser {
+    /// A closer that runs `close`.
+    pub fn new(close: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(close))
+    }
+
+    /// Closes the ring.
+    pub fn close(&self) {
+        (self.0)();
     }
 }
 
-/// Closes a ring whatever its memory.
-#[derive(Clone)]
-pub struct RingCloser(Arc<dyn Close>);
-
-impl RingCloser {
-    /// Closes the ring.
-    pub fn close(&self) {
-        self.0.close_ring();
+impl std::fmt::Debug for RingCloser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RingCloser").finish_non_exhaustive()
     }
 }
 
@@ -597,7 +599,8 @@ impl<M: SlotMemory> Releaser<M> {
     /// A handle that closes the ring from anywhere.
     #[must_use]
     pub fn closer(&self) -> RingCloser {
-        RingCloser(Arc::clone(&self.shared) as Arc<dyn Close>)
+        let shared = Arc::clone(&self.shared);
+        RingCloser::new(move || shared.close())
     }
 }
 

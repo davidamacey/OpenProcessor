@@ -1,22 +1,23 @@
-//! The real [`Pixels`]: the card side of one video's analysis, over the resources of the photo
-//! engine (its context, frame pool, input region, resample kernels, nvJPEG and model calls), so a
-//! video frame meets the same resident models a photo does.
+//! The real card sides of one video's analysis: [`GpuPixels`] (the decode side, a [`FrontCard`])
+//! and [`GpuTrack`] (the track side, a [`TrackCard`]), over the resources of the photo engine (its
+//! context, frame pool, input region, resample kernels, nvJPEG and model calls), so a video frame
+//! meets the same resident models a photo does.
 //!
 //! One [`GpuPixels`] per video, on a stream of its own (the prep stream), on the blocking thread
 //! that runs the video:
 //!
-//! 1. [`Pixels::convert`]: the decoded planes become the shown RGB frame in a slot of the video's
+//! 1. [`FrontCard::convert`]: the decoded planes become the shown RGB frame in a slot of the video's
 //!    ring ([`GpuSlots`], frame-pool memory freed in order on the prep stream), on the card after
 //!    the decoder's post-processing (its `ready_event`); the stream is waited for, because the
 //!    decoder unmaps the surface when the call returns;
-//! 2. [`Pixels::submit`]: every call of the frame takes its input slot from the region, which is
+//! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, which is
 //!    filled and written by the photo path's resample kernels; one event after the writes hands
 //!    the inputs to the models (each model's stream waits for it on the card), and the calls go
 //!    out together, each owning its slot ([`OwnedCall`]);
-//! 3. [`Pixels::encode_still`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
+//! 3. [`FrontCard::encode_still`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
 //!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
 //!    the card keeps at most two, not one per video;
-//! 4. [`Pixels::step_with`]: the visual tracker's view of a held slot.
+//! 4. [`TrackCard::step_with`]: the visual tracker's view of a held slot.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -31,7 +32,7 @@ use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
 use gpu_video::session::DecodedFrame;
 use tokio::runtime::Handle;
 
-use super::analyser::{DeviceCall, Pixels};
+use super::analyser::{DeviceCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
 use super::kernel::VideoKernels;
 use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
@@ -352,23 +353,11 @@ impl<C: VideoCalls> GpuPixels<C> {
     }
 }
 
-impl<C: VideoCalls> Pixels for GpuPixels<C> {
+impl<C: VideoCalls> FrontCard for GpuPixels<C> {
     type Memory = GpuSlots;
-    type Backend = GpuBackend;
 
     fn memory(&self) -> Arc<GpuSlots> {
         Arc::clone(&self.slots)
-    }
-
-    fn backend(&mut self, params: DcfParams) -> Result<GpuBackend, AnalyseError> {
-        let Some(kernels) = &self.card.visual else {
-            return Err(AnalyseError(
-                "the configuration selects the visual tracker and the card has no kernels for it"
-                    .into(),
-            ));
-        };
-        self.card.parts.ctx.bind().map_err(fault)?;
-        GpuBackend::new(kernels, params).map_err(fault)
     }
 
     fn convert(
@@ -425,25 +414,6 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
             || AnalyseError(format!("no still encoder came free within {SLOT_WAIT:?}")),
         )
     }
-
-    fn step_with<R>(&self, slot: &Lease<GpuSlots>, step: impl FnOnce(&FrameView) -> R) -> R {
-        let frame = slot.buf();
-        // SAFETY: the view is `width * height * 3` bytes of the lease's pool buffer; the lease keeps
-        // the slot allocated and unwritten (the ring hands it to no writer) for the whole step,
-        // which is the only use of the view.
-        let view = unsafe {
-            FrameView::from_device(
-                frame.device_addr(),
-                frame.width as usize,
-                frame.height as usize,
-            )
-        };
-        step(&view)
-    }
-
-    fn release_of_step(&self) -> Release<Event> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
-    }
 }
 
 impl<C: VideoCalls> GpuPixels<C> {
@@ -496,14 +466,69 @@ impl<C: VideoCalls> GpuPixels<C> {
     }
 }
 
-/// Makes a [`GpuPixels`] per request.
+/// One video's card side on the track side: the visual tracker's backend and its view of a held
+/// slot.
+pub struct GpuTrack<C: VideoCalls> {
+    card: Arc<Card<C>>,
+}
+
+impl<C: VideoCalls> TrackCard for GpuTrack<C> {
+    type Memory = GpuSlots;
+    type Backend = GpuBackend;
+
+    fn backend(&mut self, params: DcfParams) -> Result<GpuBackend, AnalyseError> {
+        let Some(kernels) = &self.card.visual else {
+            return Err(AnalyseError(
+                "the configuration selects the visual tracker and the card has no kernels for it"
+                    .into(),
+            ));
+        };
+        self.card.parts.ctx.bind().map_err(fault)?;
+        GpuBackend::new(kernels, params).map_err(fault)
+    }
+
+    fn step_with<R>(&self, slot: &Lease<GpuSlots>, step: impl FnOnce(&FrameView) -> R) -> R {
+        let frame = slot.buf();
+        // SAFETY: the view is `width * height * 3` bytes of the lease's pool buffer; the lease keeps
+        // the slot allocated and unwritten (the ring hands it to no writer) for the whole step,
+        // which is the only use of the view.
+        let view = unsafe {
+            FrameView::from_device(
+                frame.device_addr(),
+                frame.width as usize,
+                frame.height as usize,
+            )
+        };
+        step(&view)
+    }
+
+    fn release_of_step(&self) -> Release<Event> {
+        Release::HostComplete(HostContract::TrackerStepReturned)
+    }
+}
+
+/// Makes a [`GpuPixels`] and a [`GpuTrack`] per request.
 pub struct GpuPixelsFactory<C: VideoCalls>(pub Arc<Card<C>>);
 
 impl<C: VideoCalls> PixelsFactory for GpuPixelsFactory<C> {
-    type Pixels = GpuPixels<C>;
+    type Front = GpuPixels<C>;
+    type Track = GpuTrack<C>;
 
-    fn open(&self, rotation_deg: i32) -> Result<Self::Pixels, AnalyseError> {
-        GpuPixels::open(&self.0, rotation_deg)
+    fn open(&self, rotation_deg: i32) -> Result<(GpuPixels<C>, GpuTrack<C>), AnalyseError> {
+        Ok((
+            GpuPixels::open(&self.0, rotation_deg)?,
+            GpuTrack::new(&self.0),
+        ))
+    }
+}
+
+impl<C: VideoCalls> GpuTrack<C> {
+    /// The track side of a video on `card`.
+    #[must_use]
+    pub fn new(card: &Arc<Card<C>>) -> Self {
+        Self {
+            card: Arc::clone(card),
+        }
     }
 }
 

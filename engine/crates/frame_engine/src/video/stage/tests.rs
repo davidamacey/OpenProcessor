@@ -139,3 +139,18 @@ fn an_answer_comes_back_once_and_a_lost_task_is_unavailable_not_a_hang() {
         Err(CallError::Deadline)
     );
 }
+
+#[test]
+fn a_fault_the_stop_caused_never_hides_the_stop() {
+    // plan 06b section 5: a model the drain shuts down fails its call, and the track side may
+    // record that fault before anyone records the stop
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stopped);
+    let halt = Halt::new(Box::new(move || {
+        flag.load(Ordering::SeqCst).then_some(StopCause::Stopped)
+    }));
+    stopped.store(true, Ordering::SeqCst);
+    assert!(halt.stop(StopCause::Fault("yolo is shutting down".into())));
+    assert_eq!(halt.cause(), Some(StopCause::Stopped));
+    assert!(!halt.stop(StopCause::Cancelled), "the first cause stays");
+}

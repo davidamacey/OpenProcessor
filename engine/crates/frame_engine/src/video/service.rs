@@ -12,11 +12,11 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpu_video::demux::{PacketSource, StreamInfo};
-use gpu_video::session::{DecodedFrame, Decoder, FrameSink};
+use gpu_video::session::Decoder;
 use gpu_video::{Refusal as VideoRefusal, VideoError};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -29,10 +29,12 @@ use super::proto::{
     AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, ModelStatus, Priority,
     Refusal, RefusalCode, StatusRequest, analyse_event,
 };
-use super::sampling::{
-    Event, FrameObs, FrameSize, Geometry, ObjectObs, StillOutcome, WindowBuilder, frame_geometry,
-};
+use super::sampling::{Event, FrameSize, ObjectObs, WindowBuilder};
 use super::slots::{Admission, AdmissionRequest, Admit, CancelWhere, SlotGuard};
+use super::stage::{
+    Bounds, DecodeStage, EndOfStream, Halt, Next, POLL, StageError, StageGuard, StagePair,
+    StopCause, TrackStage, cause_of,
+};
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -50,48 +52,6 @@ pub struct Observation {
 #[error("{0}")]
 pub struct AnalyseError(pub String);
 
-/// What an analyser made of one frame and its still.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Seen {
-    /// The frame's boxes.
-    pub obs: Observation,
-    /// What the still step did: the analyser decides the still of each frame (the request's
-    /// schedule) and encodes it from the frame's own slot.
-    pub still: StillOutcome,
-    /// The still's JPEG when it was encoded.
-    pub jpeg: Vec<u8>,
-}
-
-impl Seen {
-    /// A frame with no still.
-    #[must_use]
-    pub fn without_still(obs: Observation) -> Self {
-        Self {
-            obs,
-            still: StillOutcome::None,
-            jpeg: Vec::new(),
-        }
-    }
-}
-
-/// One video's analysis: turns a decoded frame upright, runs the detectors and the tracker on it,
-/// and takes its still when the request's schedule asks for one. Made per request by
-/// [`Analysers::create`].
-pub trait Analyser: Send {
-    /// Crops the frame to `geometry`, turns it, detects, takes its still when one is due, and
-    /// tracks.
-    ///
-    /// # Errors
-    ///
-    /// [`AnalyseError`] for a fault of the card or the models.
-    fn observe(
-        &mut self,
-        frame: &DecodedFrame,
-        geometry: &Geometry,
-        t_s: f64,
-    ) -> Result<Seen, AnalyseError>;
-}
-
 /// Opens a file as packets.
 pub trait Sources: Send + Sync {
     /// # Errors
@@ -108,12 +68,22 @@ pub trait Decoders: Send + Sync {
     fn create(&self, info: &StreamInfo) -> Result<Box<dyn Decoder>, VideoError>;
 }
 
-/// Makes an analyser for a request.
+/// What a run hands the analysis when it starts.
+pub struct RunContext {
+    /// The run's stop, shared by its two stages.
+    pub halt: Halt,
+    /// How long the stages wait.
+    pub bounds: Bounds,
+    /// The container's frame size.
+    pub container: FrameSize,
+}
+
+/// Makes the two stages of a request's analysis.
 pub trait Analysers: Send + Sync {
     /// # Errors
     ///
     /// [`AnalyseError`] when the models or the card cannot serve the request.
-    fn create(&self, request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError>;
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError>;
     /// The object detector's class names in index order.
     fn labels(&self) -> &[String];
     /// The tracker's `maxShadowTrackingAge`, which the track expiry must exceed.
@@ -262,34 +232,15 @@ pub fn refusal_of(error: &VideoError, request_has_video: bool) -> Option<Refusal
     Some(refusal(code, error.to_string()))
 }
 
-/// How a run ended other than by finishing.
-#[derive(Debug)]
-enum Stop {
-    /// `Cancel` reached it.
-    Cancelled,
-    /// The client went away.
-    ClientGone,
-    /// An event waited for the client longer than `idle`.
-    Idle,
-    /// The engine is draining and the window just sent was the last it ran.
-    Draining { resume_s: f64 },
-    /// The drain's grace ran out.
-    Stopped,
-    /// The video cannot be analysed.
-    Refused(Refusal),
-    /// A fault of the engine or the card.
-    Fault(String),
-}
-
-impl Stop {
-    fn from_video(error: &VideoError, has_video: bool) -> Self {
-        refusal_of(error, has_video).map_or_else(|| Self::Fault(error.to_string()), Self::Refused)
-    }
+/// The cause of a video the demuxer or decoder could not take: its refusal, or a fault.
+fn from_video(error: &VideoError, has_video: bool) -> StopCause {
+    refusal_of(error, has_video)
+        .map_or_else(|| StopCause::Fault(error.to_string()), StopCause::Refused)
 }
 
 type Item = Result<AnalyseEvent, Status>;
 
-/// Hands events to the response stream from the run's blocking thread.
+/// Hands events to the response stream from the run's track thread.
 struct Outbox {
     tx: mpsc::Sender<Item>,
     handle: Handle,
@@ -297,294 +248,332 @@ struct Outbox {
 }
 
 impl Outbox {
-    fn send(&self, item: Item) -> Result<(), Stop> {
-        let sent = self
-            .handle
-            .block_on(async { tokio::time::timeout(self.idle, self.tx.send(item)).await });
-        match sent {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(_closed)) => Err(Stop::ClientGone),
-            Err(_elapsed) => Err(Stop::Idle),
-        }
-    }
-
-    fn event(&self, event: analyse_event::Event) -> Result<(), Stop> {
-        self.send(Ok(AnalyseEvent { event: Some(event) }))
-    }
-}
-
-/// A run that must end now: cancelled, or the drain's grace has run out.
-fn stopped(shared: &Shared, guard: &SlotGuard) -> Option<Stop> {
-    if guard.cancelled() {
-        Some(Stop::Cancelled)
-    } else if shared.force_stop.load(Ordering::Acquire) {
-        Some(Stop::Stopped)
-    } else {
-        None
-    }
-}
-
-/// The frames of one video: what the decoder hands over becomes boxes, stills and windows.
-struct Run<'a> {
-    analyser: Box<dyn Analyser>,
-    builder: WindowBuilder,
-    outbox: &'a Outbox,
-    guard: &'a SlotGuard,
-    shared: &'a Shared,
-    container: FrameSize,
-    rotation: i32,
-    stop: Option<Stop>,
-    /// Pictures the decoder or the demuxer lost since the last frame: carried by the next one.
-    pending_errors: u32,
-    /// The error behind the latest of them, which refuses the video if no frame ever decodes.
-    last_error: Option<VideoError>,
-}
-
-impl Run<'_> {
-    fn step(&mut self, frame: &DecodedFrame) -> Result<(), Stop> {
-        if let Some(stop) = stopped(self.shared, self.guard) {
-            return Err(stop);
-        }
-        if frame.pts_us < 0 {
-            return Ok(()); // before the presentation start: decoded to feed the reorder buffer, not shown
-        }
-        let t_s = frame.pts_us as f64 / 1e6;
-        let d = frame.display;
-        let geometry = frame_geometry(
-            (d.left, d.top, d.right, d.bottom),
-            self.container,
-            self.rotation,
-        );
-        let Seen { obs, still, jpeg } = self
-            .analyser
-            .observe(frame, &geometry, t_s)
-            .map_err(|e| Stop::Fault(e.to_string()))?;
-        let obs = FrameObs {
-            t_s,
-            size: geometry.shown,
-            inferred: obs.inferred,
-            objects: obs.objects,
-            terminated: obs.terminated,
-            decode_errors: std::mem::take(&mut self.pending_errors),
-        };
-        for event in self.builder.add_frame(&obs, still, jpeg) {
-            self.send(event)?;
-        }
-        Ok(())
-    }
-
-    fn send(&self, event: Event) -> Result<(), Stop> {
-        match event {
-            Event::Still(s) => self.outbox.event(analyse_event::Event::Still(s)),
-            Event::WindowEnd(w) => {
-                let (done, end_s) = (w.done, w.end_s);
-                self.outbox.event(analyse_event::Event::WindowEnd(w))?;
-                if !done && self.shared.draining.load(Ordering::Acquire) {
-                    return Err(Stop::Draining { resume_s: end_s });
+    /// Hands `item` to the client, waiting at most `idle` for room; the wait looks at `halt` every
+    /// [`POLL`], so a cancel is seen while a client reads slowly (`mpsc::Sender::reserve`: the
+    /// permit then sends without waiting).
+    fn send(&self, item: Item, halt: &Halt) -> Result<(), StopCause> {
+        let deadline = std::time::Instant::now() + self.idle;
+        loop {
+            if let Some(cause) = halt.cause() {
+                return Err(cause);
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(StopCause::Idle);
+            }
+            let reserved = self
+                .handle
+                .block_on(async { tokio::time::timeout(left.min(POLL), self.tx.reserve()).await });
+            match reserved {
+                Ok(Ok(permit)) => {
+                    permit.send(item);
+                    return Ok(());
                 }
-                Ok(())
+                Ok(Err(_closed)) => return Err(StopCause::ClientGone),
+                Err(_elapsed) => {}
             }
         }
     }
-}
 
-impl Run<'_> {
-    /// A damaged picture or sample: counted, and the video goes on.
-    fn lose(&mut self, error: VideoError) {
-        self.pending_errors += 1;
-        self.last_error = Some(error);
+    /// The run's last word, after both stages stopped: bounded by `idle` alone.
+    fn last(&self, item: Item) {
+        let _ = self
+            .handle
+            .block_on(async { tokio::time::timeout(self.idle, self.tx.send(item)).await });
+    }
+
+    fn event(&self, event: analyse_event::Event, halt: &Halt) -> Result<(), StopCause> {
+        self.send(Ok(AnalyseEvent { event: Some(event) }), halt)
     }
 }
 
-impl FrameSink for Run<'_> {
-    fn decode_errors(&mut self, count: u32) {
-        self.pending_errors += count;
-    }
-
-    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
-        if let Err(stop) = self.step(frame) {
-            self.stop.get_or_insert(stop);
+/// The external causes of a run: the cancel, the drain's force stop, a client that went away.
+fn external(shared: &Arc<Shared>, guard: &Arc<SlotGuard>, outbox: &Outbox) -> Halt {
+    let (shared, guard, tx) = (Arc::clone(shared), Arc::clone(guard), outbox.tx.clone());
+    Halt::new(Box::new(move || {
+        if guard.cancelled() {
+            Some(StopCause::Cancelled)
+        } else if shared.force_stop.load(Ordering::Acquire) {
+            Some(StopCause::Stopped)
+        } else if tx.is_closed() {
+            Some(StopCause::ClientGone)
+        } else {
+            None
         }
-        match self.stop {
-            None => Ok(()),
-            Some(_) => Err(VideoError::Sink("the run stopped".into())),
-        }
-    }
+    }))
 }
 
-/// Runs one video to its end; `Ok` when its last window or its refusal was sent.
-fn analyse(
-    shared: &Shared,
-    request: &AnalyseRequest,
-    guard: &SlotGuard,
+/// The track side's loop: each frame's events to the client, then the last window (or the refusal
+/// of a video that gave no frame).
+fn track_loop(
+    track: &mut dyn TrackStage,
+    mut builder: WindowBuilder,
     outbox: &Outbox,
-) -> Result<(), Stop> {
+    shared: &Shared,
+    has_video: bool,
+    halt: &Halt,
+) -> Result<(), StopCause> {
+    let stage = |e: StageError| {
+        cause_of(&e)
+            .or_else(|| halt.cause())
+            .unwrap_or_else(|| StopCause::Fault(e.to_string()))
+    };
+    loop {
+        match track.next().map_err(stage)? {
+            Next::Frame { obs, still, jpeg } => {
+                for event in builder.add_frame(&obs, still, jpeg) {
+                    send(event, outbox, shared, halt)?;
+                }
+            }
+            Next::End(end) => return finish(&mut builder, end, outbox, shared, has_video, halt),
+        }
+    }
+}
+
+fn send(event: Event, outbox: &Outbox, shared: &Shared, halt: &Halt) -> Result<(), StopCause> {
+    match event {
+        Event::Still(s) => outbox.event(analyse_event::Event::Still(s), halt),
+        Event::WindowEnd(w) => {
+            let (done, end_s) = (w.done, w.end_s);
+            outbox.event(analyse_event::Event::WindowEnd(w), halt)?;
+            if !done && shared.draining.load(Ordering::Acquire) {
+                return Err(StopCause::Draining { resume_s: end_s });
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The end of a run that decoded to its end: the last window, or the refusal of a video that
+/// never gave a frame.
+fn finish(
+    builder: &mut WindowBuilder,
+    end: EndOfStream,
+    outbox: &Outbox,
+    shared: &Shared,
+    has_video: bool,
+    halt: &Halt,
+) -> Result<(), StopCause> {
+    if builder.frames_seen() == 0 {
+        if let Some(e) = end.last_error {
+            return Err(from_video(&e, has_video));
+        }
+        let why = refusal(
+            if has_video {
+                RefusalCode::VideoCodec
+            } else {
+                RefusalCode::VideoUnreadable
+            },
+            "the file gave no video frame",
+        );
+        return Err(StopCause::Refused(why));
+    }
+    match builder.finish() {
+        Some(mut last) => {
+            // errors after the last frame have no frame to ride on
+            if let Event::WindowEnd(w) = &mut last
+                && let Some(counters) = w.counters.as_mut()
+            {
+                counters.decode_errors += u64::from(end.trailing_errors);
+            }
+            send(last, outbox, shared, halt)
+        }
+        None => Ok(()),
+    }
+}
+
+/// The decode side's loop (the C++ engine's): every packet to the decoder, whose display callbacks
+/// ticket the shown frames, then the flush and the end. A damaged stream is analysed as far as it
+/// decodes: a failed picture or a sample that cannot be read is counted, and only a video that
+/// never gave a frame is refused (by the track side, at the end). A cause in `halt` wins over the
+/// error the decoder returned.
+fn decode_loop(
+    decode: &mut dyn DecodeStage,
+    source: &mut dyn PacketSource,
+    decoder: &mut dyn Decoder,
+    has_video: bool,
+    halt: &Halt,
+) -> Result<(), StopCause> {
+    let ended = |error: &VideoError| halt.cause().unwrap_or_else(|| from_video(error, has_video));
+    loop {
+        if let Some(cause) = halt.cause() {
+            return Err(cause);
+        }
+        let packet = match source.next_packet() {
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
+            // a malformed sample (the demuxer has moved past it): lost, and the next one is read
+            Err(e @ VideoError::Bitstream(_)) => {
+                decode.lose(e);
+                continue;
+            }
+            // a sample the file does not hold is the end of the file, as when a recording was cut
+            // off; an I/O error or a damaged container is not (the video is not finished)
+            Err(e @ VideoError::SampleTable(_)) if decode.frames_shown() > 0 => {
+                decode.lose(e);
+                break;
+            }
+            Err(e) => return Err(from_video(&e, has_video)),
+        };
+        match decoder.decode(&packet, decode) {
+            Ok(()) => {}
+            Err(e @ VideoError::Bitstream(_)) if halt.cause().is_none() => decode.lose(e),
+            Err(e) => return Err(ended(&e)),
+        }
+    }
+    if let Err(e) = decoder.flush(decode) {
+        if halt.cause().is_some() || !matches!(e, VideoError::Bitstream(_)) {
+            return Err(ended(&e));
+        }
+        decode.lose(e);
+    }
+    decode.end().map_err(|e| {
+        cause_of(&e)
+            .or_else(|| halt.cause())
+            .unwrap_or_else(|| StopCause::Fault(e.to_string()))
+    })
+}
+
+/// Runs one video to its end on two threads, the decode side (this one) and the track side
+/// (a scoped thread joined before this returns); `Ok` when its last window or its refusal was sent.
+fn analyse(
+    shared: &Arc<Shared>,
+    request: &AnalyseRequest,
+    guard: &Arc<SlotGuard>,
+    outbox: &Outbox,
+) -> Result<(), StopCause> {
     let has_video = request_has_video(request);
     let mut source = shared
         .deps
         .sources
         .open(Path::new(&request.path))
-        .map_err(|e| Stop::from_video(&e, has_video))?;
+        .map_err(|e| from_video(&e, has_video))?;
     let info = source.info().clone();
     let mut decoder = shared
         .deps
         .decoders
         .create(&info)
-        .map_err(|e| Stop::from_video(&e, has_video))?;
-    let analyser = shared
+        .map_err(|e| from_video(&e, has_video))?;
+    let halt = external(shared, guard, outbox);
+    let StagePair { decode, track } = shared
         .deps
         .analysers
-        .create(request)
-        .map_err(|e| Stop::Fault(e.to_string()))?;
+        .create(
+            request,
+            RunContext {
+                halt: halt.clone(),
+                bounds: Bounds::for_idle(shared.config.idle),
+                container: FrameSize {
+                    width: info.width,
+                    height: info.height,
+                },
+            },
+        )
+        .map_err(|e| StopCause::Fault(e.to_string()))?;
     let mut builder = WindowBuilder::new(
         request,
         shared.deps.analysers.labels().to_vec(),
         shared.deps.analysers.max_shadow_tracking_age(),
     )
-    .map_err(|e| Stop::Fault(e.to_string()))?;
+    .map_err(|e| StopCause::Fault(e.to_string()))?;
     builder.set_decoder(decoder.name());
     if request.start_s > 0.0 {
         source.seek(request.start_s);
     }
-    let mut run = Run {
-        analyser,
-        builder,
-        outbox,
-        guard,
-        shared,
-        container: FrameSize {
-            width: info.width,
-            height: info.height,
-        },
-        rotation: request.rotation_deg,
-        stop: None,
-        pending_errors: 0,
-        last_error: None,
-    };
-    run.pump(source.as_mut(), decoder.as_mut(), has_video)?;
-    run.finish(has_video)
+    std::thread::scope(|scope| {
+        let tracking = std::thread::Builder::new()
+            .name(format!("video-trk-{}", next_run()))
+            .spawn_scoped(scope, || {
+                let mut track = track;
+                // declared after the stage: dropped first, so the ring closes before the
+                // receiver goes
+                let _guard = StageGuard::new("track", &halt, track.closer());
+                if let Err(cause) =
+                    track_loop(&mut *track, builder, outbox, shared, has_video, &halt)
+                {
+                    halt.stop(cause);
+                }
+            });
+        let tracking = match tracking {
+            Ok(t) => t,
+            Err(e) => {
+                halt.stop(StopCause::Fault(format!("the track thread: {e}")));
+                return;
+            }
+        };
+        {
+            let mut decode = decode;
+            let _guard = StageGuard::new("decode", &halt, decode.closer());
+            if let Err(cause) = decode_loop(
+                &mut *decode,
+                source.as_mut(),
+                decoder.as_mut(),
+                has_video,
+                &halt,
+            ) {
+                halt.stop(cause);
+            }
+        }
+        if let Err(payload) = tracking.join() {
+            // the track guard recorded the fault; the payload goes to the log
+            tracing::error!(
+                video = %request.video_ref,
+                "the track stage panicked: {}",
+                gpu_video::panic_message(&*payload)
+            );
+        }
+    });
+    halt.cause().map_or(Ok(()), Err)
 }
 
-impl Run<'_> {
-    /// Feeds every packet to the decoder, then flushes it. A damaged stream is analysed as far as
-    /// it decodes, as the C++ engine did: a failed picture or a sample that cannot be read is
-    /// counted, and only a video that never gave a frame is refused (see [`Run::finish`]).
-    fn pump(
-        &mut self,
-        source: &mut dyn PacketSource,
-        decoder: &mut dyn Decoder,
-        has_video: bool,
-    ) -> Result<(), Stop> {
-        let ended = |run: &mut Self, error: &VideoError| {
-            run.stop
-                .take()
-                .unwrap_or_else(|| Stop::from_video(error, has_video))
-        };
-        loop {
-            if let Some(stop) = stopped(self.shared, self.guard) {
-                return Err(stop);
-            }
-            if self.outbox.tx.is_closed() {
-                return Err(Stop::ClientGone);
-            }
-            let packet = match source.next_packet() {
-                Ok(Some(packet)) => packet,
-                Ok(None) => break,
-                // a malformed sample (the demuxer has moved past it): lost, and the next one is read
-                Err(e @ VideoError::Bitstream(_)) => {
-                    self.lose(e);
-                    continue;
-                }
-                // a sample the file does not hold is the end of the file, as when a recording was cut
-                // off; an I/O error or a damaged container is not (the video is not finished)
-                Err(e @ VideoError::SampleTable(_)) if self.builder.frames_seen() > 0 => {
-                    self.lose(e);
-                    break;
-                }
-                Err(e) => return Err(Stop::from_video(&e, has_video)),
-            };
-            match decoder.decode(&packet, self) {
-                Ok(()) => {}
-                Err(e @ VideoError::Bitstream(_)) if self.stop.is_none() => self.lose(e),
-                Err(e) => return Err(ended(self, &e)),
-            }
-        }
-        if let Err(e) = decoder.flush(self) {
-            if self.stop.is_some() || !matches!(e, VideoError::Bitstream(_)) {
-                return Err(ended(self, &e));
-            }
-            self.lose(e);
-        }
-        Ok(())
-    }
-
-    /// The end of a run that decoded to its end: the last window, or the refusal of a video that
-    /// never gave a frame.
-    fn finish(&mut self, has_video: bool) -> Result<(), Stop> {
-        if self.builder.frames_seen() == 0 {
-            if let Some(e) = self.last_error.take() {
-                return Err(Stop::from_video(&e, has_video));
-            }
-            let why = refusal(
-                if has_video {
-                    RefusalCode::VideoCodec
-                } else {
-                    RefusalCode::VideoUnreadable
-                },
-                "the file gave no video frame",
-            );
-            return Err(Stop::Refused(why));
-        }
-        match self.builder.finish() {
-            Some(mut last) => {
-                // errors after the last frame have no frame to ride on
-                if let Event::WindowEnd(w) = &mut last
-                    && let Some(counters) = w.counters.as_mut()
-                {
-                    counters.decode_errors += u64::from(std::mem::take(&mut self.pending_errors));
-                }
-                self.send(last)
-            }
-            None => Ok(()),
-        }
-    }
+/// Numbers the runs of the process, for the track threads' names.
+fn next_run() -> u64 {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
+    RUNS.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Runs a video and answers however it ends. A panic anywhere in the run (the analysis, the
 /// tracker, a model) is a fault of the engine: it ends the stream with `INTERNAL`, never with a
 /// clean end of stream and no status.
-fn run_video(shared: &Shared, request: &AnalyseRequest, guard: &SlotGuard, outbox: &Outbox) {
+fn run_video(
+    shared: &Arc<Shared>,
+    request: &AnalyseRequest,
+    guard: &Arc<SlotGuard>,
+    outbox: &Outbox,
+) {
     let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         analyse(shared, request, guard, outbox)
     }))
     .unwrap_or_else(|payload| {
-        Err(Stop::Fault(format!(
+        Err(StopCause::Fault(format!(
             "the video run panicked: {}",
             gpu_video::panic_message(&*payload)
         )))
     });
     let last = match ended {
-        Ok(()) | Err(Stop::ClientGone) => return,
-        Err(Stop::Refused(r)) => Ok(AnalyseEvent {
+        Ok(()) | Err(StopCause::ClientGone) => return,
+        Err(StopCause::Refused(r)) => Ok(AnalyseEvent {
             event: Some(analyse_event::Event::Refusal(r)),
         }),
-        Err(Stop::Cancelled) => Err(Status::cancelled("cancelled by Cancel")),
-        Err(Stop::Idle) => Err(Status::deadline_exceeded(
+        Err(StopCause::Cancelled) => Err(Status::cancelled("cancelled by Cancel")),
+        Err(StopCause::Idle) => Err(Status::deadline_exceeded(
             "no progress to the client; the slot was released",
         )),
-        Err(Stop::Draining { resume_s }) => Err(Status::unavailable(format!(
+        Err(StopCause::Draining { resume_s }) => Err(Status::unavailable(format!(
             "the engine is draining; resume at {resume_s} s"
         ))),
-        Err(Stop::Stopped) => Err(Status::unavailable(
+        Err(StopCause::Stopped) => Err(Status::unavailable(
             "the engine stopped before the window ended",
         )),
-        Err(Stop::Fault(why)) => {
+        // no resume time: the job counts it and retries within its own bound
+        Err(StopCause::Busy(what)) => Err(Status::unavailable(format!("the card is busy: {what}"))),
+        Err(StopCause::Fault(why)) => {
             tracing::error!(video = %request.video_ref, "the video run failed: {why}");
             Err(Status::internal(why))
         }
     };
     // The client may be gone; the run is over either way.
-    let _ = outbox.send(last);
+    outbox.last(last);
 }
 
 impl VideoService {
@@ -742,6 +731,7 @@ impl VideoEngine for VideoService {
             idle: shared.config.idle,
         };
         let shared = Arc::clone(shared);
+        let guard = Arc::new(guard);
         // A blocking thread: decode and analysis wait on the card. The guard moves in, so the slot
         // is given back when the run ends however it ends.
         tokio::task::spawn_blocking(move || {

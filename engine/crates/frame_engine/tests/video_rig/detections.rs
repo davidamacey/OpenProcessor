@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use frame_engine::branches::{detect, faces};
 use frame_engine::kernels::Filter;
-use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, Pixels, object_canvas};
+use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, FrontCard, object_canvas};
 use frame_engine::video::card::{GpuPixels, GpuSlots};
 use frame_engine::video::ring::Lease;
 use frame_engine::video::sampling::FrameSize;
