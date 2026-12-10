@@ -247,6 +247,8 @@ def test_the_fixture_workspace_follows_the_crate_table() -> None:
         ('op_jobs', 'op_storage', 'build'),
         ('frame_engine', 'op_db', None),
         ('op_jobs', 'frame_engine', None),
+        ('libraw_sys', 'op_local_file', None),
+        ('libraw_sys', 'op_config', 'build'),
     ],
 )
 def test_a_crate_dependency_outside_the_table_fails(
