@@ -14,6 +14,7 @@
 //! step names its input and output views and its spatial size; the sizes are checked by
 //! [`Program::validate`] before anything runs.
 
+pub mod anchor;
 pub mod clip;
 pub mod cuda;
 pub mod faces;

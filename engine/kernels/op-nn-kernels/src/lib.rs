@@ -23,6 +23,8 @@
 
 pub mod common;
 
+#[cfg(feature = "anchor")]
+pub mod anchor;
 #[cfg(feature = "attn")]
 pub mod attn;
 #[cfg(feature = "clip")]

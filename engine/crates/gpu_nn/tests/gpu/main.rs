@@ -8,6 +8,9 @@
 //! touch a shared device; without it every test returns at once.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture`
 
+mod anchor;
+#[path = "../anchor_case/mod.rs"]
+mod anchor_case;
 mod attn;
 mod clip;
 #[expect(

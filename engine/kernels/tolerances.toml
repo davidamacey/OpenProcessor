@@ -286,6 +286,17 @@ class = "exact"
 [kernels.yolo_boxes_f32]
 class = "exact"
 
+# The anchor decode of the original YOLOv5 head: a few FP32 products and one sum per coordinate, in input
+# pixels up to 800 (one FP32 ulp is 6.1e-5 there). Emulated against the f64 oracle on three seeds of two images of
+# 84 pixels and three anchors: relative L2 at most 5.4e-8, max_abs 6.1e-5 (one ulp at the largest coordinate);
+# the class scores (objectness times a class probability, one rounded product) are equal. The limits are twice
+# that. Device (RTX A6000, lane v8-yolo-legacy): bit-identical to the emulation on all three seeds, so the same figures.
+[kernels.anchor_decode_f32]
+class = "fp32_reduction"
+max_rel_l2 = 1.1e-7
+max_abs = 1.3e-4
+reason = "one FP32 ulp is 6.1e-5 at 800 pixels; emulated relative L2 5.4e-8, max_abs 6.1e-5, twice that here; device (A6000): bit-identical to the emulation"
+
 [kernels.yolo_nms_f32]
 class = "exact"
 

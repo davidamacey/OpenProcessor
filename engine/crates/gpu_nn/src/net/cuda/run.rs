@@ -18,7 +18,7 @@ use super::lower::{
     AttnOp, ConvOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp, launches,
 };
 use super::run_heads::{
-    avg_pool, box_decode, decode, distribution, nms, obb_decode, obb_nms, softmax,
+    anchor_decode, avg_pool, box_decode, decode, distribution, nms, obb_decode, obb_nms, softmax,
 };
 use super::run16::{self, Fp16Kernels};
 use super::segpose;
@@ -26,6 +26,7 @@ use super::transformer::{self, Transformer};
 use super::views::{Table, f16_weights, f32_weights, i32_ids};
 use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
+use crate::kernels::anchor::Anchor;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
 use crate::kernels::linear::Linear;
 use crate::kernels::norm::Norm;
@@ -84,6 +85,9 @@ pub enum CudaRunError {
     /// The program has oriented-box steps and the runner was not given the `obb` area.
     #[error("the program has oriented-box steps; load the runner with `Runner::with_obb`")]
     ObbNotLoaded,
+    /// The program has the anchor decode and the runner was not given the `anchor` area.
+    #[error("the program has the anchor decode; load the runner with `Runner::with_anchor`")]
+    AnchorNotLoaded,
     /// The program has CLIP-family steps and the runner was not given their launchers.
     #[error("the program has CLIP-family steps; load the runner with `Runner::with_clip`")]
     ClipNotLoaded,
@@ -126,6 +130,7 @@ pub struct Runner {
     transformer: Option<Transformer>,
     linear: Option<Linear>,
     obb: Option<Obb>,
+    anchor: Option<Anchor>,
     clip: Option<ClipKernels>,
     convmma: Option<Fp16Kernels>,
 }
@@ -172,6 +177,7 @@ impl Runner {
             transformer: None,
             linear: None,
             obb: None,
+            anchor: None,
             clip: None,
             convmma: None,
         })
@@ -222,6 +228,28 @@ impl Runner {
     pub fn with_obb(mut self) -> Result<Self, CudaRunError> {
         Self::check_obb_built()?;
         self.obb = Some(Obb::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    /// [`Self::check_built`] for the area [`Self::with_anchor`] adds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the `anchor` area embeds no variant.
+    pub fn check_anchor_built() -> Result<(), CudaRunError> {
+        check_areas(&[NnKernels::Anchor])
+    }
+
+    /// Adds the `anchor` area (the anchor decode of the original `YOLOv5` head), so a program with that step
+    /// can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it; cudakit's error when it
+    /// is not built for this device.
+    pub fn with_anchor(mut self) -> Result<Self, CudaRunError> {
+        Self::check_anchor_built()?;
+        self.anchor = Some(Anchor::load(&self.runtime)?);
         Ok(self)
     }
 
@@ -288,6 +316,10 @@ impl Runner {
 
     pub(super) fn yolo_task(&self) -> &YoloTask {
         &self.yolo_task
+    }
+
+    pub(super) fn anchor(&self) -> Result<&Anchor, CudaRunError> {
+        self.anchor.as_ref().ok_or(CudaRunError::AnchorNotLoaded)
     }
 
     pub(super) fn obb(&self) -> Result<&Obb, CudaRunError> {
@@ -445,6 +477,9 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_obb) {
             runner.obb()?;
         }
+        if plan.ops.iter().any(Op::needs_anchor) {
+            runner.anchor()?;
+        }
         if plan.ops.iter().any(Op::needs_clip) {
             runner.clip()?;
         }
@@ -584,6 +619,7 @@ impl Bound {
                 Op::ObbDecode(d) => obb_decode(runner, table, d)?,
                 Op::ObbNms(n) => obb_nms(runner, table, n)?,
                 Op::BoxDecode(d) => box_decode(runner, table, d)?,
+                Op::Anchor(a) => anchor_decode(runner, table, a, &views)?,
                 Op::Nms(n) => nms(runner, table, n)?,
                 Op::ConvT2(t) => segpose::run_convt2(runner, table, t, &views)?,
                 Op::RowsExtra(r) => segpose::run_rows_extra(runner, table, r)?,

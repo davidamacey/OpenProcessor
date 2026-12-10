@@ -4,7 +4,7 @@
 //! constants the launch shapes share with the device crate agree.
 
 use gpu_nn::kernels::{
-    attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, yolo,
+    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, yolo,
 };
 use gpu_nn::reference::emulate;
 
@@ -29,6 +29,7 @@ const AVGPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/avgp
 const CONVT: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/convt.rs");
 const ROWS_EXTRA: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/rows_extra.rs");
 const NMS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/nms.rs");
+const ANCHOR: &str = include_str!("../../../kernels/op-nn-kernels/src/anchor.rs");
 const KPTS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/kpts.rs");
 const MASKS: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/masks.rs");
 const YOLO_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/mod.rs");
@@ -56,7 +57,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 39] = [
+const SOURCES: [&str; 40] = [
     TRACK_FEATURES,
     TRACK_FFT,
     TRACK_FILTER,
@@ -87,6 +88,7 @@ const SOURCES: [&str; 39] = [
     KPTS,
     MASKS,
     NMS,
+    ANCHOR,
     CLIP_PIXELS,
     CLIP_TOKENS,
     OBB_DECODE,
@@ -275,6 +277,11 @@ fn the_yolo_launchers_follow_the_device_signatures() {
 #[test]
 fn the_track_launchers_follow_the_device_signatures() {
     check(track::ENTRIES, &[plain(track::ABI)]);
+}
+
+#[test]
+fn the_anchor_launchers_follow_the_device_signatures() {
+    check(anchor::ENTRIES, &[plain(anchor::ABI)]);
 }
 
 #[test]
