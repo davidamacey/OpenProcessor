@@ -117,3 +117,13 @@ def test_the_overlay_names_the_front_alone() -> None:
     document = yaml.safe_load((REPO_ROOT / OVERLAY[1]).read_text())
     assert list(document['services']) == ['api']
     assert set(document['services']['api']) == {'volumes'}
+
+
+def test_on_the_home_layout_the_combined_api_opens_only_the_named_target() -> None:
+    """The combined `api` also reads the folder read-only at /data/source for its Python members; the
+    overlay opens the front's target and leaves the Python one read-only."""
+    home = ('docker-compose.yml', 'docker-compose.home.yml', 'docker-compose.quarantine.yml')
+    merged = render({'OP_QUARANTINE_SOURCE_HOST': HOST}, *home, profiles=())
+    writable = {(s, t) for s, m in _source_mounts(merged).items() for t, rw in m.items() if rw}
+    assert writable == {('api', ROOT_TARGET)}
+    assert _source_mounts(merged)['api'][PY_ROOT] is False

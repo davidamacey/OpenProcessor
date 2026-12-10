@@ -9,8 +9,7 @@
 #
 # Long syntax with create_host_path: false: a missing folder is an error, never an empty folder made as root.
 # propagation: rslave: a share mounted on the host after this container started becomes visible in it.
-# Service volumes merge by container path. The home layout's merged `worker` has its own file
-# (docker-compose.home-backup-nas.yml).
+# Service volumes merge by container path. `backup-worker` is its own container on the home layout too.
 # https://docs.docker.com/reference/compose-file/services/#volumes
 # https://docs.docker.com/engine/storage/bind-mounts/#configure-bind-propagation
 

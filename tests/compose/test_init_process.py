@@ -12,19 +12,46 @@ below states why for each entry; any service not listed must set `init: true`.
 
 from __future__ import annotations
 
-from typing import Any
+import shutil
 
-from compose._helpers import REPO_ROOT, _load_yaml
+import pytest
+
+from compose._helpers import render
 
 
-def _services() -> dict[str, dict[str, Any]]:
-    """Base file plus every shipped overlay; `init` counts when any file sets it."""
-    merged: dict[str, dict[str, Any]] = {}
-    for path in sorted(REPO_ROOT.glob('docker-compose*.yml')):
-        for name, service in (_load_yaml(path).get('services') or {}).items():
-            entry = merged.setdefault(name, {})
-            entry['init'] = entry.get('init') is True or (service or {}).get('init') is True
-    return merged
+pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
+
+BASE = 'docker-compose.yml'
+# Every file list a service can run under. The merged result decides, not a file's own `init` (a later
+# file wins in Compose: https://docs.docker.com/reference/compose-file/merge/): the home overlay sets
+# `init: false` on the combined `api`, whose PID 1 is s6-overlay.
+FILE_LISTS = (
+    (BASE,),
+    (BASE, 'docker-compose.home.yml'),
+    (BASE, 'docker-compose.dev.yml'),
+    (BASE, 'docker-compose.dev.yml', 'docker-compose.home.yml', 'docker-compose.home-dev.yml'),
+    (BASE, 'docker-compose.gpu-arbiter.yml'),
+    (BASE, 'docker-compose.gpu-clustering.yml'),
+    (BASE, 'docker-compose.pgbouncer.yml'),
+    (BASE, 'docker-compose.docs.yml'),
+)
+# Overlays that need a setting to render at all.
+RENDER_ENV = {
+    'OP_DATA_DIR': '/srv/op-data',
+    'OP_BACKUP_NAS_DIR': '/srv/nas',
+    'OP_SOURCE_ROOT_HOST': '/srv/photos',
+}
+
+
+def _services() -> dict[str, list[tuple[tuple[str, ...], bool, list[str] | None]]]:
+    """``{service: [(file list, init set, entrypoint)]}`` as Compose renders it, every profile on."""
+    found: dict[str, list[tuple[tuple[str, ...], bool, list[str] | None]]] = {}
+    for files in FILE_LISTS:
+        for name, service in render(RENDER_ENV, *files, profiles=None).items():
+            found.setdefault(name, []).append(
+                (files, service.get('init') is True, service.get('entrypoint'))
+            )
+    return found
 
 
 EXEMPT = {
@@ -46,9 +73,19 @@ EXEMPT = {
 }
 
 
+# A service whose entrypoint is s6-overlay's /init has s6 as PID 1: it reaps, supervises and forwards
+# signals itself, and Docker's init above it would take that place.
+S6_ENTRYPOINT = ['/init']
+HOME_LISTS = {files for files in FILE_LISTS if 'docker-compose.home.yml' in files}
+
+
 def test_every_forking_service_runs_under_an_init() -> None:
     missing = [
-        name for name, service in _services().items() if name not in EXEMPT and not service['init']
+        f'{name} in {files}'
+        for name, runs in _services().items()
+        if name not in EXEMPT
+        for files, has_init, entrypoint in runs
+        if not has_init and entrypoint != S6_ENTRYPOINT
     ]
     assert not missing, f'services without init: true: {missing}'
 
@@ -58,5 +95,23 @@ def test_exempt_entries_name_real_services() -> None:
 
 
 def test_exempt_services_do_not_also_set_init() -> None:
-    doubled = [name for name in EXEMPT if _services()[name].get('init')]
+    doubled = [name for name in EXEMPT if any(has_init for _f, has_init, _e in _services()[name])]
     assert not doubled, f'one init is enough, drop the exemption or the flag: {doubled}'
+
+
+def test_only_the_combined_api_of_the_home_layout_runs_s6_and_it_has_no_docker_init() -> None:
+    """s6-overlay is PID 1 of the combined `api`; ``init: true`` would put tini above it."""
+    under_s6 = {
+        (name, files): has_init
+        for name, runs in _services().items()
+        for files, has_init, entrypoint in runs
+        if entrypoint == S6_ENTRYPOINT
+    }
+    assert set(under_s6) == {('api', files) for files in HOME_LISTS}
+    assert not any(under_s6.values())
+
+
+def test_the_scale_layout_keeps_the_docker_init_on_the_front() -> None:
+    api = {files: has_init for files, has_init, _e in _services()['api']}
+    assert api[(BASE,)] is True
+    assert api[(BASE, 'docker-compose.home.yml')] is False

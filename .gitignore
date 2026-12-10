@@ -167,12 +167,12 @@ docker-compose.*.yml
 !docker-compose.quarantine.yml
 # Opt-in data-directory overlay shipped with the repo (OP_DATA_DIR).
 !docker-compose.data-dir.yml
-# Opt-in NAS backup place overlays shipped with the repo (OP_BACKUP_NAS_DIR; the second is the home layout's).
+# Opt-in NAS backup place overlay shipped with the repo (OP_BACKUP_NAS_DIR).
 !docker-compose.backup-nas.yml
-!docker-compose.home-backup-nas.yml
-# Opt-in home-layout overlay shipped with the repo (OP_FOOTPRINT tiny or small), and its data-dir pair.
+# Opt-in home-layout overlay shipped with the repo (OP_LAYOUT=home), and its checkout (build and
+# source mounts) pair.
 !docker-compose.home.yml
-!docker-compose.home-data-dir.yml
+!docker-compose.home-dev.yml
 # Installer plan §1: build:/source-mount overlay shipped with the repo
 # (not generated) -- restores the checkout hot-reload workflow that the
 # now deploy-safe docker-compose.yml no longer carries by default.
