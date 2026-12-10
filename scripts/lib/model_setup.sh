@@ -92,7 +92,7 @@ permanent_hint() {
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
         permanent:assets_unavailable)
-            echo "no asset set to install the weights from; set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of one (scripts/release/publish_onnx_assets.py builds it)"
+            echo "no asset set to install the weights from; set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of one"
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
@@ -184,7 +184,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_groups.sh"
 _ms_export() { dc run --rm --no-deps -T -w /app ${_MS_ENV[@]+"${_MS_ENV[@]}"} model-export "$@"; }
 
 # _ms_onnx_source_env: the OP_ONNX_ASSET_SOURCE=... the export container must be given, or nothing. The order
-# of export/onnx_assets.py: a value the user set (this shell, else .env, which compose's env_file hands over
+# of the export script: a value the user set (this shell, else .env, which compose's env_file hands over
 # on its own), then the release bundle's onnx_assets/ folder as the container sees it (/app/onnx_assets), then
 # nothing: the install falls back to the release URL.
 _ms_onnx_source_env() {

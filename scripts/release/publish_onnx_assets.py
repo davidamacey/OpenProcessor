@@ -20,7 +20,7 @@ receives a flat set of files (a GitHub release has no folders):
     SHA256SUMS             ``sha256sum -c`` format, every file but itself
 
 Nothing is uploaded: this tool has no network code. The owner decides when a release carries the set
-(``docs/design/deployment_profiles_plan.md``, lane 12). ``export/onnx_assets.py`` reads a set back from a
+(``docs/design/deployment_profiles_plan.md``, lane 12). the install reads a set back from a
 local folder, a ``file://`` URL or the release URL, and the export scripts pin each file by SHA-256.
 Standard library plus the converter's manifest model (``export/weights``).
 """

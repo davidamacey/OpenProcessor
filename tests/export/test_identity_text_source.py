@@ -1,4 +1,4 @@
-"""The identity text reader's source (``export/identity_text_source.py``): the config check and the pinned download."""
+"""The identity text reader's source (``export/identity_text_source.py``): the pins and the config check (the download is ``source_fetch.py``)."""
 
 from __future__ import annotations
 
@@ -46,25 +46,3 @@ def test_a_missing_key_is_refused() -> None:
     del config['pad_char']
     with pytest.raises(ValueError, match='pad_char'):
         exp.check_config(config)
-
-
-def test_the_download_refuses_a_file_that_is_not_the_pinned_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class Fake:
-        def __enter__(self) -> Fake:
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            return None
-
-        def raise_for_status(self) -> None:
-            return None
-
-        def iter_content(self, _size: int) -> list[bytes]:
-            return [b'not the model']
-
-    monkeypatch.setattr(exp.requests, 'get', lambda *_a, **_k: Fake())
-    with pytest.raises(ValueError, match='pinned'):
-        exp.download(tmp_path)
-    assert list(tmp_path.iterdir()) == [], 'a refused file is not kept'

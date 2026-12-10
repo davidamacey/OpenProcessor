@@ -1,0 +1,20 @@
+# Lane v8-default-weights: the install converts the publisher's checkpoint on the machine; the release-asset fetch and its tests are deleted.
+tests/export/test_identity_text_source.py::test_the_download_refuses_a_file_that_is_not_the_pinned_one	python: tests/export/test_source_fetch.py::test_a_file_that_is_not_the_pinned_one_is_refused_and_not_kept
+tests/export/test_install_weights.py::test_a_loadable_pair_is_kept	python: tests/export/test_install_weights.py::test_a_second_run_downloads_and_converts_nothing
+tests/export/test_install_weights.py::test_a_model_json_that_did_not_pass_verification_is_refused	python: tests/export/test_install_weights.py::test_a_pair_that_did_not_pass_verification_is_not_placed
+tests/export/test_install_weights.py::test_a_model_the_set_does_not_carry_is_unavailable_not_a_fault	python: tests/export/test_install_weights.py::test_without_a_supplied_detector_the_model_is_unavailable_with_a_clear_message
+tests/export/test_install_weights.py::test_a_model_with_no_published_pair_at_all_is_unavailable	python: tests/export/test_install_weights.py::test_without_a_supplied_detector_the_model_is_unavailable_with_a_clear_message
+tests/export/test_install_weights.py::test_a_pair_is_installed_under_the_repository_model_name	python: tests/export/test_install_weights.py::test_a_model_is_downloaded_converted_and_placed_under_its_name
+tests/export/test_install_weights.py::test_every_model_the_installer_groups_name_has_an_asset_or_is_known_unpublished	python: tests/export/test_install_weights.py::test_every_model_the_installer_groups_name_has_a_recipe
+tests/export/test_install_weights.py::test_two_models_may_share_one_asset	python: tests/export/test_install_weights.py::test_models_that_share_a_conversion_convert_once_and_each_keeps_its_own_name
+tests/export/test_install_weights.py::test_weights_that_differ_from_the_manifest_are_not_kept	python: tests/export/test_install_weights.py::test_a_download_that_is_not_the_pinned_file_fails_that_model_and_keeps_nothing
+tests/export/test_onnx_assets.py::test_a_download_failure_names_the_local_folder_option	gone: the release asset fetch is deleted: no weights are republished, every model is the publisher's file converted on the machine
+tests/export/test_onnx_assets.py::test_a_file_already_at_the_pinned_digest_is_kept_without_a_source	python: tests/export/test_source_fetch.py::test_a_file_with_the_pinned_digest_is_not_fetched_again
+tests/export/test_onnx_assets.py::test_a_file_that_is_not_the_pinned_digest_is_refused_and_not_kept	python: tests/export/test_source_fetch.py::test_a_file_that_is_not_the_pinned_one_is_refused_and_not_kept
+tests/export/test_onnx_assets.py::test_a_file_url_source_is_the_same_as_a_folder	gone: the release asset fetch is deleted: no weights are republished, every model is the publisher's file converted on the machine
+tests/export/test_onnx_assets.py::test_a_folder_source_is_copied_and_checked	gone: the release asset fetch is deleted: no weights are republished, every model is the publisher's file converted on the machine
+tests/export/test_onnx_assets.py::test_a_missing_asset_is_refused_by_name	python: tests/export/test_source_fetch.py::test_every_failure_is_named_when_no_url_works
+tests/export/test_onnx_assets.py::test_an_https_source_is_downloaded_with_a_timeout	python: tests/export/test_source_fetch.py::test_the_pinned_file_is_downloaded_and_kept
+tests/export/test_onnx_assets.py::test_only_a_folder_file_or_https_source_is_allowed	python: tests/export/test_source_fetch.py::test_a_plain_http_url_is_refused_without_a_request
+tests/export/test_onnx_assets.py::test_the_default_source_is_the_release_of_this_version	gone: the release asset fetch is deleted: no weights are republished, every model is the publisher's file converted on the machine
+tests/export/test_onnx_assets.py::test_the_environment_names_the_source_when_no_argument_does	gone: the release asset fetch is deleted: no weights are republished, every model is the publisher's file converted on the machine

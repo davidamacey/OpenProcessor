@@ -1,0 +1,194 @@
+"""What an install converts, and from whom: every default model of the repository, from the publisher's file.
+
+OpenProcessor republishes no weights. A recipe names the repository models it serves, the publisher's
+files (each pinned by SHA-256, ``source_fetch.py``) and the converter that turns them into the verified
+pair (``weights/<family>.py``, ``python -m weights.<family> convert``). The first source of a recipe is the
+checkpoint whose SHA-256 the converter writes into ``model.json``; an install skips a model whose pair
+records that digest (``install_weights.py``).
+
+Models that share one conversion share a recipe: the pair is converted once and each repository model gets
+the same weights under its own name (the frame and crop encoders of PE-Core hold one checkpoint at two
+buckets; the uint8 face models read the weights of the FP32 ones).
+
+One model has no public source: the plate detector (``identity_text_detector``) is the project's own and is
+not published. Its recipe reads a detector the user supplies, ``<source dir>/identity_text_detector/
+identity_text_detector.pt`` (or ``.onnx``), a single-class Ultralytics detector; without one the model is
+not installed and plate finding stays off (``system_capabilities.identity_text_status_of``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import download_face_models
+import download_paddleocr
+import download_pe_weights
+import identity_text_source
+import scrfd_constants
+from hub_pins import HubFilePin
+from source_fetch import SourceFile
+
+
+SUPPLIED_DETECTOR = 'identity_text_detector'
+SUPPLIED_DETECTOR_FILES = ('identity_text_detector.pt', 'identity_text_detector.onnx')
+
+_ULTRALYTICS_ASSETS = 'https://github.com/ultralytics/assets/releases/download'
+YOLO11S = SourceFile(
+    'yolo11s.pt',
+    (f'{_ULTRALYTICS_ASSETS}/v8.3.0/yolo11s.pt',),
+    '85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5',
+    19_313_732,
+)
+YOLO26S = SourceFile(
+    'yolo26s.pt',
+    (f'{_ULTRALYTICS_ASSETS}/v8.4.0/yolo26s.pt',),
+    '646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b',
+    20_422_725,
+)
+SCRFD = SourceFile.from_pins(scrfd_constants.ONNX_FILENAME, *scrfd_constants.DOWNLOAD_PINS)
+ARCFACE = SourceFile.from_pins(
+    'arcface_w600k_r50.onnx', download_face_models.MODELS['arcface_w600k_r50']['pins'][0]
+)
+PPOCR_DET = SourceFile.from_pins(
+    'ppocrv6_det_medium.onnx', *download_paddleocr.MODELS['ppocrv6_det_medium']['pins']
+)
+PPOCR_REC = SourceFile.from_pins(
+    'ppocrv6_rec_medium.onnx', *download_paddleocr.MODELS['ppocrv6_rec_medium']['pins']
+)
+PPOCR_REC_DICTIONARY = SourceFile.from_pins(
+    download_paddleocr.REC_CONFIG_FILENAME,
+    *download_paddleocr.MODELS['ppocrv6_rec_medium_config']['pins'],
+)
+PE_CORE = SourceFile.from_pins('PE-Core-L14-336.pt', download_pe_weights.PINS['PE-Core-L14-336'])
+# Apple's own checkpoint (``apple/MobileCLIP2-S2``, licence apple-amlr), the file ml-mobileclip's
+# ``mobileclip`` package reads. NOT the OpenCLIP repackaging of the same weights (``timm/MobileCLIP2-S2-OpenCLIP``).
+MOBILECLIP2_S2 = SourceFile.from_pins(
+    'mobileclip2_s2.pt',
+    HubFilePin(
+        repo_id='apple/MobileCLIP2-S2',
+        filename='mobileclip2_s2.pt',
+        revision='72424e7025436db18f15c3eff6ee8c7c15ad4481',
+        sha256='37c2d839a856491f2fcc82c40dc28672dbd0907235b4cd4c38dfff6457f0c09f',
+        size_bytes=398_071_149,
+    ),
+)
+LINE_READER = SourceFile(
+    identity_text_source.ONNX_FILE,
+    (f'{identity_text_source.SOURCE_BASE}/{identity_text_source.ONNX_FILE}',),
+    identity_text_source.SOURCE_FILES[identity_text_source.ONNX_FILE],
+)
+LINE_READER_CONFIG = SourceFile(
+    identity_text_source.CONFIG_FILE,
+    (f'{identity_text_source.SOURCE_BASE}/{identity_text_source.CONFIG_FILE}',),
+    identity_text_source.SOURCE_FILES[identity_text_source.CONFIG_FILE],
+)
+
+#: ``(source paths by name, out folder, model name) -> converter arguments`` after ``python -m``.
+Command = Callable[[dict[str, Path], Path, str], list[str]]
+
+
+@dataclass(frozen=True)
+class Recipe:
+    """One conversion and the repository models it serves.
+
+    Attributes:
+        models: Repository names; the first is what the converter names the pair, the others get a copy.
+        sources: The publisher's files; the first is the checkpoint recorded in ``model.json``. Empty for a
+            model whose file the user supplies (``supplied``).
+        command: Builds the converter's arguments from where the sources are, the output folder and a name.
+        supplied: Candidate file names under ``<source dir>/<model>/`` for a model with no public source.
+    """
+
+    models: tuple[str, ...]
+    sources: tuple[SourceFile, ...]
+    command: Command
+    supplied: tuple[str, ...] = ()
+
+
+def _convert(family: str, *lead: str, extras: tuple[str, ...] = ()) -> Command:
+    """``weights.<family> convert <lead> <primary source> --out OUT --name NAME --source-url URL ...``."""
+
+    def build(paths: dict[str, Path], out: Path, name: str) -> list[str]:
+        source = next(iter(paths.values()))
+        args = [
+            'weights.' + family,
+            'convert',
+            *lead,
+            str(source),
+            '--out',
+            str(out),
+            '--name',
+            name,
+        ]
+        return [*args, *extras]
+
+    return build
+
+
+def _with_url(command: Command, url: str | None) -> Command:
+    """``command`` with the primary source's publisher URL recorded in ``model.json``."""
+    if url is None:
+        return command
+
+    def build(paths: dict[str, Path], out: Path, name: str) -> list[str]:
+        return [*command(paths, out, name), '--source-url', url]
+
+    return build
+
+
+def _rec_command(paths: dict[str, Path], out: Path, name: str) -> list[str]:
+    base = _with_url(_convert('ppocr', 'rec'), PPOCR_REC.urls[0])(paths, out, name)
+    return [*base, '--dictionary', str(paths[PPOCR_REC_DICTIONARY.name])]
+
+
+def _line_reader_command(paths: dict[str, Path], out: Path, name: str) -> list[str]:
+    base = _with_url(_convert('identity_text'), LINE_READER.urls[0])(paths, out, name)
+    return [*base, '--config', str(paths[LINE_READER_CONFIG.name])]
+
+
+def _recipes() -> tuple[Recipe, ...]:
+    def yolo(source: SourceFile) -> Command:
+        return _with_url(_convert('yolo'), source.urls[0])
+
+    def onnx(family: str, source: SourceFile, *lead: str) -> Command:
+        return _with_url(_convert(family, *lead), source.urls[0])
+
+    return (
+        Recipe(('yolov11_small_trt_end2end',), (YOLO11S,), yolo(YOLO11S)),
+        Recipe(('yolo26_small_trt',), (YOLO26S,), yolo(YOLO26S)),
+        Recipe(('scrfd_10g_bnkps_uint8', 'scrfd_10g_bnkps'), (SCRFD,), onnx('scrfd', SCRFD)),
+        Recipe(
+            ('arcface_w600k_r50_uint8', 'arcface_w600k_r50'), (ARCFACE,), onnx('arcface', ARCFACE)
+        ),
+        Recipe(('paddleocr_det_trt_uint8',), (PPOCR_DET,), onnx('ppocr', PPOCR_DET, 'det')),
+        Recipe(('paddleocr_rec_trt_uint8',), (PPOCR_REC, PPOCR_REC_DICTIONARY), _rec_command),
+        Recipe(('pe_image_encoder', 'pe_crop_encoder'), (PE_CORE,), onnx('pe', PE_CORE)),
+        Recipe(('pe_text_encoder',), (PE_CORE,), onnx('pe_text', PE_CORE)),
+        Recipe(
+            ('mobileclip2_s2_image_encoder',),
+            (MOBILECLIP2_S2,),
+            onnx('mobileclip', MOBILECLIP2_S2, 'image'),
+        ),
+        Recipe(
+            ('mobileclip2_s2_text_encoder',),
+            (MOBILECLIP2_S2,),
+            onnx('mobileclip', MOBILECLIP2_S2, 'text'),
+        ),
+        Recipe(('identity_text_reader',), (LINE_READER, LINE_READER_CONFIG), _line_reader_command),
+        Recipe(
+            (SUPPLIED_DETECTOR,),
+            (),
+            _convert('yolo', extras=('--source-url', 'supplied-by-the-user')),
+            supplied=SUPPLIED_DETECTOR_FILES,
+        ),
+    )
+
+
+RECIPES: tuple[Recipe, ...] = _recipes()
+
+
+def recipe_of(model: str) -> Recipe | None:
+    """The recipe that serves repository model ``model``; ``None`` for a name no recipe knows."""
+    return next((r for r in RECIPES if model in r.models), None)
