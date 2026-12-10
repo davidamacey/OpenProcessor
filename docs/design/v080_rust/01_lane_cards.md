@@ -513,8 +513,18 @@ retried without new evidence.
   card, 64 photos: FP32 546 of 546 rows, box 3.1e-4 px, score 2.4e-6, batch equals alone; FP16 recorded; the anchor kernel built by the
   coordinator in the pinned image (the lane's own `docker` calls were refused by the permission check), device equal to the emulation bit for
   bit. **Owed:** the check of the owner's own model (the lane was refused access to its folder; the converter and engine take any original
-  YOLOv5m, so the run is one command); P6 models (four levels: the head, the kernel and the lowering take up to four, there is no P6
-  template, family name or fixture); a Focus or SPP checkpoint on the card (the tiny `tiny_detect_v5_focus` fixture passes on the host)
+  YOLOv5m, so the run is one command). **P6 and Focus/SPP (lane v8-yolo-p6):** the P6 forms, a fourth level at stride 64 and usually a
+  1280 px input, convert and run: families `yolov8-p6` (`C2` blocks in its neck: `Module::C2`), `yolov5u-p6` (`yolov5s6u.pt`) and
+  `yolov5-p6` (the original `yolov5s6.pt`, 1280 px by default when the checkpoint records no size), with built-in templates, the box decode
+  of `yolo_boxes_f32` over up to four levels (the `yolo` area rebuilt by the coordinator; the anchor decode already took four), tiny fixtures
+  `tiny_detect8_p6`, `tiny_detect5u_p6`, `tiny_detect_v5_p6` and `tests/p6_detect.rs`; the other heads stay at three levels. The v5.0
+  release of the original repository (`Focus` stem, `SPP`, repeats 3/9/9) is the family `yolov5-v5` (its template, the restricted load
+  admitting the NumPy array its trainer saves; the later yamls' template refuses it). Real public weights, 8 COCO val2017 photos, FP32,
+  batch of 8 (`scripts/native_parity/real_compare.py`): `yolov5s6u.pt` (Ultralytics assets v8.4.0) on GPU 0 and `yolov5s6.pt`
+  (`ultralytics/yolov5` v7.0) on GPU 0, `yolov5s.pt` of v5.0 (Focus and SPP) on GPU 2, all with the converter's check passed (worst relative
+  error 6.9e-6, 9.3e-6, 3.5e-6): rows missing 0, extra 0, min IoU 0.999988, 0.999997, 0.99999, box 4.3e-4, 3.7e-4, 1.8e-4 px, score
+  2.1e-6, 1.9e-6, 1.7e-6, first image alone bit-identical to the batch. No published `yolov8-p6` weight: the fixture stands for it. Owed:
+  the device leg of `yolo_boxes_f32` over four levels in `tests/gpu/` (the model rows above run it), the FP16 rows of these models.
 
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
