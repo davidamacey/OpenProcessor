@@ -330,7 +330,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "tests/export/test_weights_converter.py" = ["E402"]
 "tests/test_docs_screenshot_public_data_guard.py" = ["E402"]
 "tests/test_docs_screenshot_seed.py" = ["E402"]
-"tests/test_download_paddleocr_flow.py" = ["E402"]
 "tests/test_hub_downloads_pinned.py" = ["E402"]
 "tests/test_hub_pins.py" = ["E402"]
 "tests/test_ocr_uint8_configs.py" = ["E402"]

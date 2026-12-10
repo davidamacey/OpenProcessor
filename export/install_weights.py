@@ -37,6 +37,7 @@ from weights import common
 
 VERSION_DIR = '1'
 DEFAULT_SOURCE_DIR = Path('/app/pytorch_models')
+DEFAULT_MODELS_DIR = Path('/app/models')
 EXPORT_DIR = Path(__file__).resolve().parent
 APP_DIR = EXPORT_DIR.parent
 CONVERT_TIMEOUT_S = 3 * 3600
@@ -252,6 +253,18 @@ def install_recipe(
     return result
 
 
+def _fetch_once(fetch: Fetcher) -> Fetcher:
+    """``fetch`` that answers a file a second recipe shares (the PE checkpoint) from the first answer."""
+    answers: dict[str, Path] = {}
+
+    def once(source: source_fetch.SourceFile, folder: Path) -> Path:
+        if source.name not in answers:
+            answers[source.name] = fetch(source, folder)
+        return answers[source.name]
+
+    return once
+
+
 def install(
     models: Sequence[str],
     models_dir: Path,
@@ -269,6 +282,7 @@ def install(
     unknown = [m for m in models if model_sources.recipe_of(m) is None]
     failures += [f'{m}: no recipe converts a model of this name' for m in unknown]
     done: set[int] = set()
+    fetch = _fetch_once(fetch or source_fetch.fetch)
     for model in models:
         recipe = model_sources.recipe_of(model)
         if recipe is None or id(recipe) in done:
@@ -293,8 +307,8 @@ def install(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
-    parser.add_argument('models', nargs='+', help='repository model names')
-    parser.add_argument('--models-dir', type=Path, required=True)
+    parser.add_argument('models', nargs='*', help='repository model names')
+    parser.add_argument('--models-dir', type=Path, default=DEFAULT_MODELS_DIR)
     parser.add_argument(
         '--source-dir',
         type=Path,
@@ -306,11 +320,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         action='store_true',
         help="only download and check the publishers' files (the video export reads them itself)",
     )
-    args = parser.parse_args(argv)
-    results, failures, unavailable = install(
-        args.models, args.models_dir, args.source_dir, sources_only=args.sources_only
+    parser.add_argument(
+        '--all',
+        action='store_true',
+        help='every model that has a public source (with --sources-only)',
     )
-    for model in args.models:
+    args = parser.parse_args(argv)
+    if args.all:
+        models = [m for r in model_sources.RECIPES if r.sources for m in r.models]
+    else:
+        models = args.models
+    if not models:
+        parser.error('name a model or use --all')
+    results, failures, unavailable = install(
+        models, args.models_dir, args.source_dir, sources_only=args.sources_only
+    )
+    for model in models:
         if model in results:
             print(f'{model}: {results[model]}')
     for message in unavailable:

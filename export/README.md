@@ -14,9 +14,12 @@ The scripts here do two jobs.
   architecture the source defines, then a NumPy forward built only from the safetensors against the source
   framework (PyTorch for a `.pt`, ONNX Runtime for an ONNX) on two public photos, at 1e-4 relative. A pair that
   does not pass is refused and leaves nothing behind (`weights/common.py`, `require_loadable`).
-- **Install** the weights the release publishes (`install_weights.py`, which `./openprocessor models install`
-  runs): it fetches each model's pair from the asset set, checks both SHA-256 values and the manifest's
-  verification, and places the pair only when it is whole.
+- **Install** every default model (`install_weights.py`, which `./openprocessor models install` runs): nothing is
+  republished, so it downloads the publisher's own file (`model_sources.py` pins each by SHA-256;
+  `source_fetch.py` resumes a stopped transfer and never keeps a wrong file), converts it with the family's
+  converter on this machine, and places the pair only when it passes the converter's own check and records the
+  pinned source. A second run changes nothing. The plate detector is the one model with no public source: you
+  supply it (`pytorch_models/identity_text_detector/identity_text_detector.pt` or `.onnx`).
 
 ## Where these scripts run
 
@@ -40,9 +43,9 @@ with `PYTHONPATH=/app`.
 | `weights/identity_text.py` | The identity text line reader (its published source: `identity_text_source.py`) |
 | `weights/common.py` | The manifest schema (`contracts/json/model_manifest_v1.json`), the checks, `require_loadable` |
 | `weights/public_photos/` | The two public photos of the numerical checks, with their licence notice |
-| `install_weights.py`, `onnx_assets.py` | Install the published pairs, with the asset set's source order and checks |
+| `install_weights.py`, `model_sources.py`, `source_fetch.py` | Install every default model: the pinned publisher files, their download, and the conversion |
 | `export_worker.py`, `export_tasks.py`, `promote_tasks.py` | The Celery handlers of the `gpu_export` queue: upload, export and promote |
-| `download_*.py`, `hub_pins.py` | Fetch the pinned source weights, each checked against a SHA-256 |
+| `hub_pins.py` | A Hugging Face file pinned to a commit and a SHA-256 |
 | `preflight.py`, `sync_model_seed.py` | The image's self-check and the sync of the committed model-repository seed |
 | `video_models.py`, `video_quantize.py`, `fused_onnx.py`, `scrfd_end2end.py` | The DeepStream video tier's FP32 and INT8 ONNX (see below) |
 | `clip_loaders.py` | The reference CLIP text towers as PyTorch modules, for the research scripts only |
@@ -79,14 +82,13 @@ docker compose -p openprocessor run --rm --no-deps -T model-export bash -c \
 ```
 
 Every converter has the same two commands, `convert` and `verify`; their module docstrings give the arguments.
-`make download-models` fetches the base weights into `pytorch_models/`; `make pe-download` fetches and verifies
-the pinned PE-Core checkpoint.
+`make download-models` downloads the publishers' pinned files into `pytorch_models/` without converting them.
 
 ### PE-Core encoders
 
 `weights/pe.py` converts the image tower; the frame encoder is built at 336 and the crop encoder (the same
 weights) at the size `PE_CROP_SIZE` names, 224 by default or 336. `weights/pe_text.py` converts the text tower.
-The installer's `pe` group fetches the three published pairs.
+The installer's `pe` group converts the three pairs from the pinned checkpoint.
 
 ### Video engine detectors
 

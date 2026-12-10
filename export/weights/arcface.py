@@ -6,7 +6,7 @@
 
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
-The source is the published ONNX graph (``export/download_face_models.py`` pins it): convolution batch norms are
+The source is the published ONNX graph (``export/model_sources.py`` pins it): convolution batch norms are
 folded in the file already, each block keeps its own batch norm ahead of the first convolution. The converter
 walks the graph in the order of the architecture (``face_onnx``): a node of another kind or a wire that leads
 elsewhere is refused. The file keeps the layers' own values with these exact folds:
@@ -361,9 +361,9 @@ def verify(
 
 
 def _default_url() -> str:
-    import download_face_models
+    import model_sources
 
-    return str(download_face_models.MODELS['arcface_w600k_r50']['pins'][0].url)
+    return model_sources.ARCFACE.urls[0]
 
 
 def _parser() -> argparse.ArgumentParser:

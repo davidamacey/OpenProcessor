@@ -34,7 +34,6 @@ export PROJECT_DIR
 # Source library functions
 source "${SCRIPT_DIR}/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/gpu.sh"
-source "${SCRIPT_DIR}/lib/download.sh"
 source "${SCRIPT_DIR}/lib/api_ready.sh"
 source "${SCRIPT_DIR}/lib/model_setup.sh"
 source "${SCRIPT_DIR}/lib/config.sh"

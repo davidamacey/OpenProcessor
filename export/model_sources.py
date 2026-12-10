@@ -22,8 +22,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-import download_face_models
-import download_paddleocr
 import download_pe_weights
 import identity_text_source
 import scrfd_constants
@@ -47,19 +45,51 @@ YOLO26S = SourceFile(
     '646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b',
     20_422_725,
 )
-SCRFD = SourceFile.from_pins(scrfd_constants.ONNX_FILENAME, *scrfd_constants.DOWNLOAD_PINS)
+SCRFD = scrfd_constants.SOURCE
 ARCFACE = SourceFile.from_pins(
-    'arcface_w600k_r50.onnx', download_face_models.MODELS['arcface_w600k_r50']['pins'][0]
+    'arcface_w600k_r50.onnx',
+    HubFilePin(
+        repo_id='facefusion/models-3.0.0',
+        filename='arcface_w600k_r50.onnx',
+        revision='728b9659bd9691bf32cbf7f61af478d94b7ba81e',
+        sha256='f1f79dc3b0b79a69f94799af1fffebff09fbd78fd96a275fd8f0cbbea23270d1',
+        size_bytes=174_388_474,
+    ),
 )
+# PP-OCRv6 medium: PaddlePaddle's own ONNX repos on the Hub (Apache-2.0), exported by PaddleOCR itself.
+_PPOCR_DET_REPO = 'PaddlePaddle/PP-OCRv6_medium_det_onnx'
+_PPOCR_REC_REPO = 'PaddlePaddle/PP-OCRv6_medium_rec_onnx'
+_PPOCR_REC_REVISION = '50c7eacafc52fa7bcf4194e8cd08e46f8558504b'
 PPOCR_DET = SourceFile.from_pins(
-    'ppocrv6_det_medium.onnx', *download_paddleocr.MODELS['ppocrv6_det_medium']['pins']
+    'ppocrv6_det_medium.onnx',
+    HubFilePin(
+        _PPOCR_DET_REPO,
+        'inference.onnx',
+        '61323801669c338b7891481ec7bac61ce31b576a',
+        'eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1',
+        62_032_837,
+    ),
 )
 PPOCR_REC = SourceFile.from_pins(
-    'ppocrv6_rec_medium.onnx', *download_paddleocr.MODELS['ppocrv6_rec_medium']['pins']
+    'ppocrv6_rec_medium.onnx',
+    HubFilePin(
+        _PPOCR_REC_REPO,
+        'inference.onnx',
+        _PPOCR_REC_REVISION,
+        '9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba',
+        76_554_979,
+    ),
 )
+# The recogniser's own character dictionary; the converter refuses a recogniser whose characters differ.
 PPOCR_REC_DICTIONARY = SourceFile.from_pins(
-    download_paddleocr.REC_CONFIG_FILENAME,
-    *download_paddleocr.MODELS['ppocrv6_rec_medium_config']['pins'],
+    'ppocrv6_rec_medium.inference.yml',
+    HubFilePin(
+        _PPOCR_REC_REPO,
+        'inference.yml',
+        _PPOCR_REC_REVISION,
+        '991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129',
+        150_580,
+    ),
 )
 PE_CORE = SourceFile.from_pins('PE-Core-L14-336.pt', download_pe_weights.PINS['PE-Core-L14-336'])
 # Apple's own checkpoint (``apple/MobileCLIP2-S2``, licence apple-amlr), the file ml-mobileclip's

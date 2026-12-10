@@ -441,3 +441,28 @@ def test_sources_only_downloads_the_publishers_files_and_converts_nothing(
     assert fakes.converted == []
     assert 'tiny: fetched' in capsys.readouterr().out
     assert not (tmp_path / 'm').exists()
+
+
+def test_sources_only_with_all_fetches_every_public_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    def fetch(source, folder: Path) -> Path:
+        fetched.append(source.name)
+        return folder / source.name
+
+    monkeypatch.setattr(sf, 'fetch', fetch)
+    code = iw.main(['--all', '--sources-only', '--source-dir', str(tmp_path)])
+    assert code == 0
+    public = {s.name for r in ms.RECIPES for s in r.sources}
+    assert set(fetched) == public
+    assert len(fetched) == len(set(fetched)), 'a file two recipes share is fetched once'
+    assert 'mobileclip2_s2.pt' in fetched
+    assert 'identity_text_detector.pt' not in fetched
+
+
+def test_a_model_list_or_all_is_required(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        iw.main(['--models-dir', 'x'])
+    assert 'name a model or use --all' in capsys.readouterr().err

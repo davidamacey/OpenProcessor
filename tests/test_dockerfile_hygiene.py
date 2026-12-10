@@ -453,7 +453,7 @@ def _scripts_modules_imported(roots: list[str]) -> set[str]:
     return needed
 
 
-_SHELL_LIBS = {'scripts/lib/config.sh', 'scripts/lib/download.sh'}
+_SHELL_LIBS = {'scripts/lib/config.sh'}
 # `./openprocessor backup restore --offline` runs it in backup-worker (this image) with `python -m`.
 _OFFLINE_RESTORE = {'scripts/backup/restore.py'}
 _COCO_SAMPLE = {

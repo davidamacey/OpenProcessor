@@ -574,9 +574,9 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace; not MobileCLIP, export-mobileclip fetches its own)
-	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
-	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
+download-models: ## Download every default model's pinned publisher file into pytorch_models/ (no conversion; `models install` converts)
+	@echo "Downloading the publishers' files into pytorch_models/ (inside the model-export image)..."
+	$(EXPORT_RUN) python /app/export/install_weights.py --sources-only --all
 
 # The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
 # the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
@@ -608,11 +608,6 @@ pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_
 # Face Detection & Recognition
 # ==================================================================================
 
-.PHONY: download-face-models
-download-face-models: ## Download ArcFace face recognition models
-	@echo "Downloading face recognition models..."
-	$(EXPORT_RUN) python /app/export/download_face_models.py
-
 .PHONY: download-face-test-data
 download-face-test-data: ## Download LFW and WIDER Face test datasets
 	@echo "Downloading face test datasets..."
@@ -643,11 +638,6 @@ test-models: ## Verify all models are loaded
 # ==================================================================================
 # OCR (PP-OCRv6)
 # ==================================================================================
-
-.PHONY: download-paddleocr
-download-paddleocr: ## Download PP-OCRv6 ONNX models and dictionaries
-	@echo "Downloading PP-OCRv6 models..."
-	$(EXPORT_RUN) python /app/export/download_paddleocr.py
 
 # ==================================================================================
 # Monitoring and Metrics
@@ -909,8 +899,7 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
-        download-face-models download-face-test-data download-test-images \
-        download-paddleocr \
+        download-face-test-data download-test-images \
         open-grafana open-prometheus gpu gpu-watch \
         check-all \
         clean clean-all clean-logs clean-bench \
