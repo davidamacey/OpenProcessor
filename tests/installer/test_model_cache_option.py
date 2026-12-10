@@ -198,13 +198,14 @@ def test_a_roomy_cache_or_one_on_the_install_filesystem_passes_the_disk_check(
 
 def test_the_mobileclip_weights_download_names_a_commit_not_a_branch() -> None:
     """MobileCLIP2-S2 must work in a library-only install: its weights land in pytorch_models (the
-    cache folder's share) and are fetched from one pinned commit of the Hub repo."""
-    done = run_bash(
-        f'source "{REPO_ROOT}/scripts/lib/download.sh"; printf %s "${{MODEL_SOURCES[mobileclip_s2.pt]}}"'
-    )
-    assert done.returncode == 0, done.stderr
+    cache folder's share) and are fetched from Apple's repo at one pinned commit, the file the
+    ``mobileclip`` package reads (not the OpenCLIP repackaging)."""
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(REPO_ROOT / 'export'))
+    source = importlib.import_module('model_sources').MOBILECLIP2_S2
     assert re.fullmatch(
-        r'https://huggingface\.co/timm/MobileCLIP2-S2-OpenCLIP/resolve/[0-9a-f]{40}/'
-        r'open_clip_pytorch_model\.bin',
-        done.stdout,
-    ), done.stdout
+        r'https://huggingface\.co/apple/MobileCLIP2-S2/resolve/[0-9a-f]{40}/mobileclip2_s2\.pt',
+        source.urls[0],
+    ), source.urls

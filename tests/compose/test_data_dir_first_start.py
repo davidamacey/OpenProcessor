@@ -8,7 +8,7 @@ rule). `<OP_DATA_DIR>/postgres/18/docker/...` is made by `initdb` when the postg
 runs, so no other service may bind a path below the Postgres folder: on the first `up` it does not
 exist yet, and `initdb` refuses a data directory that is not empty, so the installer cannot make it
 either. A named volume's `subpath` is checked when the container STARTS (after postgres is healthy),
-which is why the base file and the home overlay may keep theirs.
+which is why the base file may keep its own.
 
 These tests parse the overlay files; no Docker runs.
 """
@@ -23,10 +23,7 @@ import yaml
 from compose._helpers import REPO_ROOT
 
 
-OVERLAYS = (
-    'docker-compose.data-dir.yml',
-    'docker-compose.home-data-dir.yml',
-)
+OVERLAYS = ('docker-compose.data-dir.yml',)
 POSTGRES_FOLDER = '${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres'
 
 

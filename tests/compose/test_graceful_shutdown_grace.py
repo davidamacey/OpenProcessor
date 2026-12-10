@@ -67,3 +67,52 @@ def test_every_service_that_drains_on_sigterm_may_take_longer_to_stop_than_it_dr
         if drain and (grace or DEFAULT_GRACE_S) <= drain
     }
     assert not short, short
+
+
+# --- the combined `api` of the home layout ------------------------------------------------------
+
+# The members of the combined container with the image's `timeout-kill` (seconds, 0 for a oneshot) and
+# the members each depends on (plan section 3.1). Lane L1 puts them in docker/app/s6-rc.d and replaces
+# this constant with a read of those files. s6-rc stops a member after everything that depends on it,
+# so the stop of a member ends at its own `timeout-kill` plus the latest end of its dependents.
+MEMBER_STOP: dict[str, tuple[int, tuple[str, ...]]] = {
+    'settings-check': (0, ()),
+    'front': (35, ('settings-check',)),
+    'api-py': (35, ('settings-check',)),
+    'worker': (210, ('front', 'api-py')),
+    'worker-fast': (60, ('front', 'api-py')),
+    'beat': (10, ('settings-check',)),
+    'curation-detection': (60, ('front', 'api-py')),
+    'curation-vlm': (60, ('front', 'api-py')),
+}
+S6_FINISH_ALLOWANCE_S = 5
+
+
+def longest_stop_chain_s() -> int:
+    """Seconds the stop of the slowest chain of members takes, by the members' ``timeout-kill``."""
+    ends: dict[str, int] = {}
+
+    def end(member: str) -> int:
+        if member not in ends:
+            kill = MEMBER_STOP[member][0]
+            dependents = [m for m, (_, deps) in MEMBER_STOP.items() if member in deps]
+            ends[member] = kill + max((end(d) for d in dependents), default=0)
+        return ends[member]
+
+    return max(end(member) for member in MEMBER_STOP)
+
+
+def test_the_longest_stop_chain_is_the_bulk_worker_then_the_front_and_uvicorn() -> None:
+    assert longest_stop_chain_s() == 245
+
+
+def test_the_uvicorn_member_may_drain_as_long_as_it_is_told_to() -> None:
+    drain, _ = _drain_and_grace()['api-py']
+    assert MEMBER_STOP['api-py'][0] > drain
+
+
+def test_the_combined_api_may_stop_longer_than_its_slowest_chain() -> None:
+    api = _load_yaml(REPO_ROOT / 'docker-compose.home.yml')['services']['api']
+    assert _seconds(api['stop_grace_period']) >= longest_stop_chain_s() + S6_FINISH_ALLOWANCE_S
+    kill_grace = int(api['environment']['S6_KILL_GRACETIME']) // 1000
+    assert _seconds(api['stop_grace_period']) >= longest_stop_chain_s() + kill_grace

@@ -22,7 +22,6 @@ scripts/lib/cli_gpu.sh
 scripts/lib/cli_network.sh
 scripts/lib/cli_transcribe.sh
 scripts/lib/cli_quarantine.sh
-scripts/lib/download.sh
 scripts/lib/model_groups.sh
 scripts/lib/model_setup.sh
 scripts/lib/vlm_catalog.sh
@@ -41,10 +40,8 @@ examples/vlm/catalog.tsv
 monitoring/**	optional
 docker-compose.data-dir.yml	optional
 docker-compose.home.yml	optional
-docker-compose.home-data-dir.yml	optional
 docker-compose.quarantine.yml	optional
 docker-compose.backup-nas.yml	optional
-docker-compose.home-backup-nas.yml	optional
 scripts/lib/data_dir.sh
 scripts/lib/backup_nas.sh
 scripts/lib/compose_files.sh
@@ -52,4 +49,3 @@ scripts/lib/source_roots.sh
 docker/video-engine/Dockerfile
 docker/video-engine/entrypoint.sh
 engine/video_engine/**
-onnx_assets/**	optional

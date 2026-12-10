@@ -194,10 +194,6 @@ FRAME_ENGINE_METRICS_PORT="$(env_port FRAME_ENGINE_METRICS_PORT 4613)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Source optional libraries only when needed
-load_download_lib() {
-    source "${SCRIPT_DIR}/lib/download.sh"
-}
-
 load_config_lib() {
     source "${SCRIPT_DIR}/lib/config.sh"
 }

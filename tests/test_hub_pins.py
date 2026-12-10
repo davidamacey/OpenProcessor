@@ -73,21 +73,3 @@ class TestVerify:
         data = bytes(range(256)) * 300
         f.write_bytes(data)
         assert hub_pins.sha256_file(f, chunk_size=1000) == hashlib.sha256(data).hexdigest()
-
-
-class TestMatchesAny:
-    def test_a_file_equal_to_one_of_the_pins_matches(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.onnx'
-        f.write_bytes(b'weights')
-        other = hub_pins.HubFilePin('org/other', 'w.onnx', 'abc', '0' * 64)
-        assert hub_pins.matches_any(f, [other, _pin_for_file(f)])
-
-    def test_a_file_equal_to_none_of_the_pins_does_not_match(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.onnx'
-        f.write_bytes(b'weights')
-        assert not hub_pins.matches_any(f, [hub_pins.HubFilePin('o/r', 'w.onnx', 'abc', '0' * 64)])
-
-    def test_a_pin_without_a_checksum_never_matches(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.onnx'
-        f.write_bytes(b'weights')
-        assert not hub_pins.matches_any(f, [hub_pins.HubFilePin('o/r', 'w.onnx', 'abc', None)])

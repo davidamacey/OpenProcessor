@@ -1,6 +1,7 @@
 """Constants of the SCRFD source: input size, the pixel normalisation, download sources and output names."""
 
 from hub_pins import HubFilePin
+from source_fetch import SourceFile
 
 
 #: The reference's ``(x - 127.5) / 128`` on the uint8 input the engine sends (InsightFace ``SCRFD`` input_mean / input_std).
@@ -32,6 +33,9 @@ DOWNLOAD_PINS = [
         size_bytes=_SCRFD_BYTES,
     ),
 ]
+
+#: The file the pins name, for ``source_fetch.fetch`` (the mirrors are tried in order).
+SOURCE = SourceFile.from_pins(ONNX_FILENAME, *DOWNLOAD_PINS)
 
 # FPN configuration for SCRFD-10G
 FPN_STRIDES = [8, 16, 32]

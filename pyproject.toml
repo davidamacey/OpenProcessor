@@ -145,6 +145,11 @@ ml = [
 pe = [
     "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66",
 ]
+# Apple's MobileCLIP package (MIT), installed the same way: its requirements pull benchmark and dataset
+# libraries, and the export image already holds timm and open-clip-torch.
+mobileclip = [
+    "mobileclip @ git+https://github.com/apple/ml-mobileclip.git@48faa0fea4b08d74188b3841771aca6ff2c92852",
+]
 dev = [
     "pre-commit==4.7.0",
     "ruff==0.17.6",
@@ -297,7 +302,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/docs/capture_hero_frames.py" = ["E402"]
 "scripts/examples/wheel_example_live.py" = ["E402"]
 "scripts/library/*.py" = ["E402"]
-"scripts/release/publish_onnx_assets.py" = ["E402"]
 "scripts/release/publish_points_asset.py" = ["E402"]
 "scripts/curation/backfill_scores.py" = ["E402"]
 "scripts/curation/bulk_ingest.py" = ["E402"]
@@ -326,7 +330,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "tests/export/test_weights_converter.py" = ["E402"]
 "tests/test_docs_screenshot_public_data_guard.py" = ["E402"]
 "tests/test_docs_screenshot_seed.py" = ["E402"]
-"tests/test_download_paddleocr_flow.py" = ["E402"]
 "tests/test_hub_downloads_pinned.py" = ["E402"]
 "tests/test_hub_pins.py" = ["E402"]
 "tests/test_ocr_uint8_configs.py" = ["E402"]

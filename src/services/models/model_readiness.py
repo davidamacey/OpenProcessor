@@ -179,13 +179,15 @@ def _is_loadable(entry: dict[str, str]) -> bool:
 
 
 def installed_models(repository_index: list[dict[str, Any]]) -> frozenset[str]:
-    """The models Triton lists that serve or can be loaded: READY, loading or unloading, or
-    ``UNAVAILABLE`` for the reason it gives an unloaded model. A model it does not list, or lists
-    with a load error (an engine that was never built), is not installed."""
+    """The models the engine lists that serve or can be loaded: READY, loading or unloading, or
+    ``UNAVAILABLE`` for the reason it gives an unloaded model, and with a version on disk. A model it
+    does not list, lists with a load error, or lists with no version (a folder that holds only its
+    config: the weights were never installed) is not installed."""
     return frozenset(
         str(e.get('name', ''))
         for e in repository_index
         if e.get('name')
+        and e.get('version')
         and _is_loadable({'state': str(e.get('state') or ''), 'reason': str(e.get('reason') or '')})
     )
 

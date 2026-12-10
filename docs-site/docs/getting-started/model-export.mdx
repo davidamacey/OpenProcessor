@@ -43,8 +43,8 @@ in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face
 
 | Group | Command | What it installs |
 |---|---|---|
-| Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx` and `arcface_w600k_r50.onnx` into `pytorch_models/`; MobileCLIP's weights are not part of it (see the CLIP row) |
-| `yolo` | `./openprocessor models install --only yolo` | The verified weights pair of the YOLO11 small detector (fused `[300, 6]` output, boxes in letterboxed input pixels), its `labels.txt` and `config.pbtxt` |
+| Source files | `make download-models` or `./openprocessor download` | Downloads the publishers' pinned files (checked against their SHA-256) into `pytorch_models/` without converting them; `models install` downloads and converts, so you need this only to fetch ahead |
+| `yolo` | `./openprocessor models install --only yolo` | The verified weights pairs of the YOLO11 small and YOLO26 small detectors (fused `[300, 6]` output, boxes in letterboxed input pixels), its `labels.txt` and `config.pbtxt` |
 | `faces` | `./openprocessor models install --only faces` | The verified SCRFD-10G and ArcFace pairs |
 | `mobileclip` | `./openprocessor models install --only mobileclip` | MobileCLIP's image and text encoders (Apple's research license, see `ATTRIBUTION.md`). A core install installs them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE. Until their weights pair is published the group reports `unavailable` (exit code 3) |
 | `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recognizer pairs |
@@ -86,9 +86,9 @@ frame engine's default `OP_MODEL_PRELOAD` list in `docker-compose.yml`.
 ./openprocessor models install --only pe
 ```
 
-The `pe` group installs the verified weights pairs of the three encoders. The maintainers produce those
-pairs with the converters `weights.pe` and `weights.pe_text` when a release publishes them; `make pe-download`
-downloads and SHA-256 verifies the pinned checkpoint into the HuggingFace cache (the repo is not gated).
+The `pe` group installs the verified weights pairs of the three encoders. It downloads Meta's pinned PE-Core
+checkpoint (the repo is not gated) and converts it on your machine with `weights.pe` and `weights.pe_text`;
+`make pe-download` also puts the checkpoint into the HuggingFace cache.
 
 `make pe-text-status` (`GET /health/pe_text`) shows whether the engine's
 `pe_text_encoder` is ready. The `OP_PE_TEXT_*` variables are retired.

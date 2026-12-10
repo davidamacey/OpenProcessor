@@ -92,7 +92,7 @@ discovery.relabel "workers" {
   }
   rule {
     source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-    regex         = "jobs-worker|worker|worker-fast|interactive-worker|periodic-worker|backup-worker|jobs-beat|open-vocab-worker|cluster-worker|library-worker|library-scan-worker|media-remux-worker|media-transcode-worker|media-analyse-worker|library-render|gpu-arbiter-worker|curation-detection-worker|curation-vlm-worker|curation-auto-label-worker|curation-assist-loop-worker|curation-probe-worker|curation-trainer|curation-evaluator|model-export-worker|segmenter|postgres|valkey"
+    regex         = "jobs-worker|interactive-worker|periodic-worker|backup-worker|jobs-beat|open-vocab-worker|cluster-worker|library-worker|library-scan-worker|media-remux-worker|media-transcode-worker|media-analyse-worker|library-render|gpu-arbiter-worker|curation-detection-worker|curation-vlm-worker|curation-auto-label-worker|curation-assist-loop-worker|curation-probe-worker|curation-trainer|curation-evaluator|model-export-worker|segmenter|postgres|valkey"
     action        = "keep"
   }
   rule {
@@ -123,6 +123,23 @@ loki.source.docker "engine" {
 loki.source.docker "fastapi" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.fastapi.output
+  forward_to = [loki.process.member.receiver]
+}
+
+// The home layout's combined `api` container runs the front, uvicorn, the workers and the beat, which
+// share one log stream. Each member's run script exports OP_LOG_SOURCE and its JSON lines carry it as
+// the field `log_source`; this stage lifts it into a `member` label. A line without the field (the
+// scale layout's `api` and `api-py`) gets no `member` label.
+// https://grafana.com/docs/alloy/latest/reference/components/loki/loki.process/
+loki.process "member" {
+  stage.json {
+    expressions = { member = "log_source" }
+  }
+
+  stage.labels {
+    values = { member = "" }
+  }
+
   forward_to = [loki.write.default.receiver]
 }
 

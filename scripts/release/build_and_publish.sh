@@ -99,6 +99,7 @@ ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
 SCAN_SEVERITY="CRITICAL" # the gate
+NO_SCAN=false            # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
 REPORT_DIR=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
@@ -106,7 +107,7 @@ usage() {
     cat >&2 << 'EOF'
 Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
-                             [--scan-severity LIST] [--report-dir DIR] [--os-refresh VALUE]
+                             [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
@@ -119,6 +120,7 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
   --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL; --push needs CRITICAL)
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
+  --no-scan           skip the Trivy gate and reports (only with --dry-run: a push always scans)
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
 
 A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
@@ -159,6 +161,9 @@ while (($# > 0)); do
         --scan-severity)
             SCAN_SEVERITY="$2"; shift 2
             ;;
+        --no-scan)
+            NO_SCAN=true; shift
+            ;;
         --report-dir)
             REPORT_DIR="$2"; shift 2
             ;;
@@ -185,6 +190,11 @@ OS_REFRESH="${OS_REFRESH:-$(date -u +%Y-%m-%d)}"
 # --scan-severity may widen the gate for a push, never drop CRITICAL from it.
 if [[ "$MODE" == push && ",${SCAN_SEVERITY}," != *",CRITICAL,"* ]]; then
     err "--push needs CRITICAL in --scan-severity (got '$SCAN_SEVERITY')"
+    exit "$EXIT_MISUSE"
+fi
+
+if [[ "$NO_SCAN" == true && "$MODE" != dry-run ]]; then
+    err "--no-scan is valid only with --dry-run: a push always scans"
     exit "$EXIT_MISUSE"
 fi
 
@@ -394,6 +404,10 @@ smoke_cropwright() {
 
 scan_image() {
     local svc="$1" tag="$2"
+    if [[ "$NO_SCAN" == true ]]; then
+        warn "Trivy scan skipped for $svc ($tag): --no-scan (dry-run only)"
+        return 0
+    fi
     if [[ "$HAVE_TRIVY" != true ]]; then
         warn "skipping Trivy scan for $svc ($tag): trivy not installed"
         return 0
@@ -428,7 +442,7 @@ scan_image() {
 # report_image SVC TAG: CRITICAL+HIGH JSON report (fixed and unfixed) for the record; never gates.
 report_image() {
     local svc="$1" tag="$2" image_name
-    [[ -n "$REPORT_DIR" && "$HAVE_TRIVY" == true ]] || return 0
+    [[ -n "$REPORT_DIR" && "$HAVE_TRIVY" == true && "$NO_SCAN" != true ]] || return 0
     IFS='|' read -r _ _ image_name _ <<< "${IMAGE_SPECS[$svc]}"
     mkdir -p "$REPORT_DIR"
     local ignorefile
@@ -552,7 +566,7 @@ $FAILED && {
 }
 
 if [[ "$MODE" == "dry-run" ]]; then
-    ok "dry-run complete: built + scanned ${#SERVICES[@]} image(s), nothing pushed"
+    ok "dry-run complete: built ${#SERVICES[@]} image(s)$([[ "$NO_SCAN" == true ]] || echo " + scanned"), nothing pushed"
     exit 0
 fi
 

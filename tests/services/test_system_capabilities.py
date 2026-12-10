@@ -188,6 +188,15 @@ def test_plate_reading_is_off_without_the_detector_and_the_words_name_the_instal
     assert f'--only {TEXT_DETECTOR_MODEL}' in row.words
 
 
+def test_the_missing_detector_words_say_it_is_not_published_and_where_to_put_yours() -> None:
+    """The plate detector is the project's own and unpublished: an install has it only when the user
+    supplied one, so the words name the file to supply and not a download."""
+    status = identity_text_status_of(_all_models() - {TEXT_DETECTOR_MODEL})
+    assert not status.available
+    assert 'not published' in status.words
+    assert f'pytorch_models/{TEXT_DETECTOR_MODEL}/{TEXT_DETECTOR_MODEL}.pt' in status.words
+
+
 def test_plate_reading_is_off_without_pp_ocr() -> None:
     models = get_settings().models
     row = _row(_facts(built_models=_all_models() - {models.OCR_REC_MODEL}), 'identity_text')

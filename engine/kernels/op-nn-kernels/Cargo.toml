@@ -51,6 +51,9 @@ anchor = []
 # convolution on `mma.m16n8k16`, the two attention forms and the value transpose. sm_80 and newer: the
 # sm_75 variant traps and the host never loads it.
 convmma = []
+# Video prep (plan 06 K4): a decoded NV12 or P016 frame to RGB, and the model-input canvases from it. No libdevice
+# call and no tensor core, so every tier runs it.
+vprep = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

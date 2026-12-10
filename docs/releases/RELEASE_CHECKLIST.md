@@ -142,11 +142,11 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
    against them and checks that a tampered tarball and installer are refused.
 3. Re-render the cloud-init files if `VERSION` changed after the bump commit:
    `$PY scripts/release/render_cloud_init.py` (the `cloud-init-render` hook checks it).
-4. Stage the ONNX asset set of the default models (`scripts/release/publish_onnx_assets.py --source-dir
-   ... --out artifacts_local/onnx_assets/0.7.0`, then `--verify`); `build_deploy_bundle.sh` reads it from
-   there (`ONNX_ASSETS_DIR` overrides) and verifies it with the checkout's `.venv/bin/python` (`PYTHON` overrides; the
-   verifier needs numpy, pydantic and safetensors) and warns when it is missing. The points-of-interest file is a
-   separate release set (`scripts/release/publish_points_asset.py`).
+4. The release carries no model weights: an install converts each default model from its publisher's file. Before
+   the release, re-check that every pin in `export/model_sources.py` (and the pin tables it reads) still
+   resolves, and run `python export/install_weights.py` for the whole default set on a clean model folder in the
+   export image: every model `installed`, a second run all `kept`, no network on the second run. The
+   points-of-interest file is a separate release set (`scripts/release/publish_points_asset.py`).
 5. Build, audit, Trivy-scan and dry-run the images, nothing pushed, from a clean tree at the release
    commit: `scripts/release/build_and_publish.sh --dry-run` (also `make release-dry-run`). It builds all
    eleven images from an archive of the committed revision, audits each one

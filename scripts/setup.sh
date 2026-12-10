@@ -34,7 +34,6 @@ export PROJECT_DIR
 # Source library functions
 source "${SCRIPT_DIR}/lib/colors.sh"
 source "${SCRIPT_DIR}/lib/gpu.sh"
-source "${SCRIPT_DIR}/lib/download.sh"
 source "${SCRIPT_DIR}/lib/api_ready.sh"
 source "${SCRIPT_DIR}/lib/model_setup.sh"
 source "${SCRIPT_DIR}/lib/config.sh"
@@ -255,7 +254,7 @@ install_models_step() {
     print_section "Model weights"
 
     # The groups run in the export image and write models/<name>/1/ (verified safetensors and model.json);
-    # the engine loads them when it starts. A group the asset set has no weights for is skipped, not fatal.
+    # the engine loads them when it starts. A group whose model is not published and was not supplied is skipped, not fatal.
     local rc=0
     OP_DIR="$PROJECT_DIR"
     export OP_DIR
@@ -265,7 +264,7 @@ install_models_step() {
         log_info "Setup will continue with the models that installed. Retry: ./openprocessor models install"
     fi
     if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
-        log_warn "The asset set has no verified weights yet for: ${MODEL_SETUP_UNAVAILABLE_GROUPS} (set OP_ONNX_ASSET_SOURCE in .env)"
+        log_warn "No model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS} (the plate detector goes at pytorch_models/identity_text_detector/identity_text_detector.pt)"
     fi
 }
 
