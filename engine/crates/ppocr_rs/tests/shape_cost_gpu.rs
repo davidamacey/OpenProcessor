@@ -14,7 +14,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cudakit::cudarc::driver::DevicePtr;
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     VramProbe, WeightStore,
@@ -154,6 +156,34 @@ fn detector(card: &Card, dir: &Path) {
     card.used("after det shapes");
 }
 
+/// The served read's steady time: `input` already on the card, each step's best class taken there
+/// (`best_classes_from_device`), only indices and scores copied back.
+fn served_ms(
+    card: &Card,
+    rec: &mut DeviceSession,
+    (shape, batch): (Shape, usize),
+    input: &[u8],
+) -> f64 {
+    let stream = card.runtime.gpu().context().default_stream();
+    let on_card = stream.clone_htod(input).expect("the input on the card");
+    stream.synchronize().expect("the copy");
+    let (addr, _guard) = on_card.device_ptr(&stream);
+    let part = DeviceSource {
+        addr,
+        bytes: input.len(),
+        ready: None,
+        consumed: None,
+    };
+    rec.best_classes_from_device(shape, batch, std::slice::from_ref(&part))
+        .expect("served");
+    let t = Instant::now();
+    for _ in 0..3 {
+        rec.best_classes_from_device(shape, batch, std::slice::from_ref(&part))
+            .expect("served");
+    }
+    ms(t.elapsed()) / 3.0
+}
+
 fn recogniser(card: &Card, dir: &Path) {
     let rm = Manifest::read(dir).expect("rec model.json");
     let rspec = RecSpec::from_manifest(&rm).expect("rec spec");
@@ -198,12 +228,14 @@ fn recogniser(card: &Card, dir: &Path) {
             rec.run(shape, rec_batch, &input).expect("steady");
         }
         let steady = ms(t.elapsed()) / 3.0;
+        let served = served_ms(card, &mut rec, (shape, rec_batch), &input);
         let t = Instant::now();
         rec.run(shape, 1, &input[..3 * 48 * w]).expect("b1");
         let b1 = ms(t.elapsed());
         eprintln!(
             "rec w{w}: lower {lower_ms:.0} ms, plan x{rec_batch} {plan_ms:.0} ms, first call \
-             (b{rec_batch}) {first:.0} ms, steady b{rec_batch} {steady:.1} ms, b1 {b1:.1} ms"
+             (b{rec_batch}) {first:.0} ms, steady b{rec_batch} {steady:.1} ms (full read), \
+             served b{rec_batch} {served:.1} ms (on-card best classes), b1 {b1:.1} ms"
         );
     }
     card.used("after rec widths");
