@@ -276,6 +276,7 @@ impl<C: VideoCalls> GpuPixels<C> {
         })
     }
 
+    /// Queues the fill of the call's input and its resamples from `frame` on the stream.
     fn write_input(
         &mut self,
         frame: &Rgb,
@@ -291,16 +292,11 @@ impl<C: VideoCalls> GpuPixels<C> {
                     .weights(&mut self.weights, &card.parts.frames, &self.stream, r)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // the memset and the resamples are queued on the stream: if one launch fails or panics, the
-        // earlier ones still write the slot, which goes back to the region as the caller unwinds
-        let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
         self.stream.memset(slice, 0, slice.byte_len(), call.fill)?;
         for (r, set) in call.resamples.iter().zip(&sets) {
             card.prep
                 .resample(&card.parts.frames, &self.stream, frame, slice, r, set)?;
         }
-        self.stream.synchronize()?;
-        wait.disarm();
         Ok(())
     }
 }
@@ -361,10 +357,7 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
         let Some(frame) = self.frame.take() else {
             return Err(AnalyseError("no frame is loaded".into()));
         };
-        let answers = calls
-            .iter()
-            .map(|call| self.submit_one(&card, &frame, call))
-            .collect();
+        let answers = self.submit_all(&card, &frame, calls);
         self.frame = Some(frame);
         answers
     }
@@ -397,34 +390,52 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
 }
 
 impl<C: VideoCalls> GpuPixels<C> {
-    /// One call: its input slot written from `frame`, then submitted owning the slot.
-    fn submit_one(
+    /// Every call's input slot written from `frame` on the stream, one event recorded after the
+    /// writes, and each call submitted owning its slot: the models' streams wait for the event on
+    /// the card (`cuStreamWaitEvent`, CUDA Programming Guide 2.5.7) and the host waits for nothing.
+    fn submit_all(
         &mut self,
         card: &Card<C>,
         frame: &Rgb,
-        call: &DeviceCall<'_>,
-    ) -> Result<Answer, AnalyseError> {
-        let slot = card
-            .parts
-            .region
-            .slice_blocking(call.input.bytes(), SLOT_WAIT)
-            .map_err(fault)?;
-        self.write_input(frame, call, &slot).map_err(fault)?;
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
+        let slots = calls
+            .iter()
+            .map(|call| {
+                card.parts
+                    .region
+                    .slice_blocking(call.input.bytes(), SLOT_WAIT)
+                    .map_err(fault)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        // declared after the slots, so dropped before them: a failed launch leaves the earlier
+        // ones writing the slots, which go back to the region only once the stream is waited for
+        let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
+        for (call, slot) in calls.iter().zip(&slots) {
+            self.write_input(frame, call, slot).map_err(fault)?;
+        }
         let ready = Arc::new(self.stream.record().map_err(fault)?);
-        Ok(Arc::clone(&card.parts.calls).submit(
-            OwnedCall {
-                model: call.model.to_owned(),
-                input: call.input.clone(),
-                slot,
-                outputs: call.outputs,
-                turn: CallTurn {
-                    owner: Some(self.owner),
-                    delay: Some(VIDEO_CALL_DELAY),
-                },
-                ready,
-            },
-            &card.runtime,
-        ))
+        wait.disarm();
+        Ok(calls
+            .iter()
+            .zip(slots)
+            .map(|(call, slot)| {
+                Arc::clone(&card.parts.calls).submit(
+                    OwnedCall {
+                        model: call.model.to_owned(),
+                        input: call.input.clone(),
+                        slot,
+                        outputs: call.outputs,
+                        turn: CallTurn {
+                            owner: Some(self.owner),
+                            delay: Some(VIDEO_CALL_DELAY),
+                        },
+                        ready: Arc::clone(&ready),
+                    },
+                    &card.runtime,
+                )
+            })
+            .collect())
     }
 }
 
