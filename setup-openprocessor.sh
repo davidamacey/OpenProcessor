@@ -44,6 +44,9 @@
 #   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
 #                                    (default auto on a fresh install: the largest the RAM and the free VRAM
 #                                    of the engine's card hold; a re-run keeps the installed one)
+#   OP_LAYOUT / --layout             auto|home|scale: how the app's processes are packaged. home is one combined
+#                                    api container (8 containers in all), scale one container per queue; auto,
+#                                    the default on a fresh install, is home; a re-run keeps the installed one
 #   OP_VLM_URL / --vlm-remote, OP_VLM_MODEL / --vlm-model,
 #   OP_VLM_KEY_FILE / --vlm-key-file remote OpenAI-compatible VLM
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
@@ -2049,42 +2052,112 @@ __op_define() {
         OP_FOOTPRINT="$FOOTPRINT"
     }
 
-    # write_footprint_env: OP_FOOTPRINT, and the footprint's values with env_set_default, so a value the user
-    # edited stays and one the installer wrote for the footprint before is replaced. Back on standard, only
-    # what a home footprint set is reset (to the compose defaults of the `standard` column); the PostgreSQL
-    # memory and API_WORKERS are sized from the host by host_sizing_defaults, which runs next.
+    # resolve_layout EXISTING: LAYOUT. The order is the flag (or OP_LAYOUT), else the installed
+    # one, else the shape an install made before layouts existed keeps (the footprint's: tiny and small are home,
+    # standard is scale; the person is told how to move), else `home` on a fresh install whatever its footprint
+    # (decision D1 of docs/design/v080_rust/07_deployment_layouts_plan.md). Runs after resolve_footprint: `scale`
+    # needs the standard footprint (a usage error when --layout asks for it; a layout that only came from OP_LAYOUT
+    # or the installed one gives way to `home`, so `footprint set tiny` on a scale install works), and the PgBouncer
+    # overlay (it names api-py and jobs-beat, which home does not run) is refused on home.
+    resolve_layout() {
+        local existing="$1" installed requested
+        installed="$(read_env_var "$ENV_FILE" OP_LAYOUT || true)"
+        if [[ -n "$installed" ]] && ! layout_valid "$installed"; then
+            die "OP_LAYOUT=${installed} in ${ENV_FILE} is not home or scale" "$EXIT_USAGE"
+        fi
+        requested="$LAYOUT_FLAG"
+        [[ "$requested" != auto ]] || requested=""
+        if [[ -n "$requested" ]]; then
+            LAYOUT="$requested"
+        elif [[ -n "$installed" ]]; then
+            LAYOUT="$installed"
+            log_info "keeping the installed layout: ${LAYOUT} (pass --layout to change it)"
+        elif ((existing)); then
+            LAYOUT="$(layout_for_footprint "$FOOTPRINT")"
+            log_info "this install keeps its ${LAYOUT} layout"
+            if [[ "$LAYOUT" == scale ]]; then
+                log_info "./openprocessor layout set home would run the app in one container (8 containers in all instead of one per queue)"
+            fi
+        else
+            LAYOUT=home
+        fi
+        if ! layout_pair_valid "$LAYOUT" "$FOOTPRINT"; then
+            [[ "$LAYOUT_FLAG_EXPLICIT" != 1 ]] \
+                || die "--layout scale needs the standard footprint and this install is ${FOOTPRINT}: use --layout home, or --footprint standard" "$EXIT_USAGE"
+            log_info "the ${FOOTPRINT} footprint runs the home layout, not ${LAYOUT}"
+            LAYOUT=home
+        fi
+        if [[ "$LAYOUT" == home ]] && _pgbouncer_requested; then
+            die "the PgBouncer overlay names api-py and jobs-beat, services the home layout does not run (its app is one container that talks to PostgreSQL directly, and the beat's lock needs the direct host): use --layout scale, or drop the overlay" "$EXIT_USAGE"
+        fi
+        # The compose file list and the sizing read the layout like the footprint: the shell value wins over .env.
+        OP_LAYOUT="$LAYOUT"
+    }
+
+    # _pgbouncer_requested: the PgBouncer overlay is in use (docker-compose.pgbouncer.yml in COMPOSE_FILE, or
+    # OP_DB_POOLER=pgbouncer in the shell or .env).
+    _pgbouncer_requested() {
+        [[ "${OP_DB_POOLER:-$(read_env_var "$ENV_FILE" OP_DB_POOLER || true)}" == pgbouncer ]] && return 0
+        [[ "${COMPOSE_FILE:-$(read_env_var "$ENV_FILE" COMPOSE_FILE || true)}" == *docker-compose.pgbouncer.yml* ]]
+    }
+
+    # write_footprint_env: OP_FOOTPRINT and OP_LAYOUT, and the footprint's values with env_set_default, so a value
+    # the user edited stays and one the installer wrote for the footprint before is replaced. The OP_HOME_* cells are
+    # written on the home layout only (their `standard` cells size a home install on a large host); on scale they are
+    # reset to empty. Back on standard, what a smaller footprint set is reset to the compose defaults of the
+    # `standard` column; the PostgreSQL memory and API_WORKERS are sized from the host by host_sizing_defaults,
+    # which runs next.
     write_footprint_env() {
         local line key cell
         env_set OP_FOOTPRINT "$FOOTPRINT"
+        env_set OP_LAYOUT "$LAYOUT"
         if [[ "$FOOTPRINT" == standard ]]; then
             for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
                 [[ -n "$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)" ]] || continue
+                [[ "$LAYOUT" == scale || "$key" != OP_HOME_* ]] || continue # the home cells are written below
                 cell="$(footprint_value standard "$key" 2> /dev/null || true)"
+                [[ "$key" != OP_HOME_* ]] || cell=""
                 env_set_default "$key" "$cell"
             done
-            return 0
         fi
         while IFS= read -r line; do
             key="${line%%=*}"
             [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
-        done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))")
+        done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
+        if [[ "$LAYOUT" == home ]]; then
+            # Compose renders one device id for the combined container (a list takes one variable), so the app side
+            # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
+            cell="$(read_env_var "$ENV_FILE" API_GPU_ID || true)"
+            if [[ -n "$cell" ]]; then
+                env_set_default MEDIA_GPU_ID "$cell"
+                log_info "layout home: the app side shares one card, so MEDIA_GPU_ID follows API_GPU_ID (${cell}); ./openprocessor layout set scale keeps both keys"
+            fi
+        fi
     }
 
-    # footprint_plan_line PLAN: the "  FOOT ..." line of the printed plan; nothing when the plan has no footprint.
+    # footprint_plan_line PLAN: the "  FOOT ..." line of the printed plan and the "  LAYOUT ..." line under it;
+    # nothing when the plan has no footprint.
     footprint_plan_line() {
         local plan="$1" name workers
         name="$(plan_get "$plan" FOOTPRINT)"
         [[ -n "$name" ]] || return 0
-        workers="$(footprint_api_workers "$name" || echo '?')"
-        case "$name" in
-            standard) printf '  FOOT standard: one container per queue, API up to %s workers\n' "$workers" ;;
-            *)
-                printf '  FOOT %s: home layout (worker %s + fast %s), API %s workers, engine preload %s models, idle unload %s s\n' \
-                    "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
-                    "$workers" "$(footprint_preload "$name" "$(plan_get "$plan" footprint_free_gb)" | tr ',' '\n' | grep -c .)" \
-                    "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
-                ;;
-        esac
+        workers="$(footprint_api_workers "$name" "${LAYOUT:-}" || echo '?')"
+        if [[ "${LAYOUT:-}" == home ]]; then
+            printf '  FOOT %s: bulk worker %s + fast %s, API %s workers, engine preload %s, idle unload %s s\n' \
+                "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
+                "$workers" "$(footprint_preload_summary "$name" "$(plan_get "$plan" footprint_free_gb)")" \
+                "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
+        else
+            printf '  FOOT %s: API up to %s workers\n' "$name" "$workers"
+        fi
+        [[ -z "${LAYOUT:-}" ]] || printf '  %s\n' "$(layout_line "$LAYOUT")"
+    }
+
+    # footprint_preload_summary FOOTPRINT FREE_GB -> "N models", or "the default list" when the footprint leaves the list alone.
+    footprint_preload_summary() {
+        local n
+        n="$(footprint_preload "$1" "$2" | tr ',' '\n' | grep -c . || true)"
+        if ((n > 0)); then echo "${n} models"; else echo "the default list"; fi
     }
 
     # encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the
@@ -2742,6 +2815,7 @@ WORDS
             echo "  \"installed_at\": $(_json_str "${INSTALLED_AT:-}"),"
             echo "  \"updated_at\": $(_json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"),"
             echo "  \"footprint\": $(_json_str "${FOOTPRINT:-}"),"
+            echo "  \"layout\": $(_json_str "${LAYOUT:-}"),"
             echo "  \"tiers\": $(_json_str "${SELECTED_TIERS:-}"),"
             echo "  \"encoders\": $(_json_str "${ENCODER_SETS_INSTALLED:-$(state_get encoders || true)}"),"
             echo "  \"with_monitoring\": $(_json_str "${OP_WITH_MONITORING:-0}"),"
@@ -3219,6 +3293,15 @@ Usage: setup-openprocessor.sh [options]
                           (28 GiB, 8 GiB). auto, the default on a fresh install, picks the largest the host
                           holds; a re-run keeps the installed one. Below its floors the install exits 4
                           unless --force. Written as OP_FOOTPRINT
+  --layout auto|home|scale
+                          how the app's processes are packaged: home runs the front, the Python API, the
+                          workers and the scheduler in one container (8 containers in all, the right shape
+                          for one machine of any size), scale runs one container per queue so each kind of
+                          work scales on its own (needs the standard footprint; no PgBouncer overlay on
+                          home). auto, the default on a fresh install, is home; a re-run keeps the installed
+                          one, and an install made before layouts existed keeps its shape (tiny and small
+                          are home, standard is scale). Written as OP_LAYOUT; ./openprocessor layout set
+                          changes it later
   --encoder pe|mobileclip|both
                           the library's image encoder (OP_CORE_ENCODER): pe is PE-Core L/14-336 (Apache-2.0,
                           the default where it fits), mobileclip is MobileCLIP2-S2 (Apple research license,
@@ -3313,6 +3396,8 @@ EOF
         OP_ACCEPT_DEEPSTREAM_LICENCE="${OP_ACCEPT_DEEPSTREAM_LICENCE:-0}"
         GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
         FOOTPRINT_FLAG="${OP_FOOTPRINT:-}"
+        LAYOUT_FLAG="${OP_LAYOUT:-}"
+        LAYOUT_FLAG_EXPLICIT=0
         ENCODER_FLAG=""
         SERVE_FLAG=""
         STORAGE_FLAG=""
@@ -3404,6 +3489,12 @@ EOF
                 --footprint)
                     need_arg "$@"
                     FOOTPRINT_FLAG="$2"; shift 2
+                    ;;
+                --layout)
+                    need_arg "$@"
+                    LAYOUT_FLAG="$2"
+                    LAYOUT_FLAG_EXPLICIT=1
+                    shift 2
                     ;;
                 --encoder)
                     need_arg "$@"
@@ -3613,6 +3704,9 @@ EOF
         fi
         if [[ -n "$FOOTPRINT_FLAG" && ! "$FOOTPRINT_FLAG" =~ ^(auto|tiny|small|standard)$ ]]; then
             die "--footprint must be auto, tiny, small or standard" "$EXIT_USAGE"
+        fi
+        if [[ -n "$LAYOUT_FLAG" && ! "$LAYOUT_FLAG" =~ ^(auto|home|scale)$ ]]; then
+            die "--layout must be auto, home or scale" "$EXIT_USAGE"
         fi
         if [[ -n "$ENCODER_FLAG" && ! "$ENCODER_FLAG" =~ ^(pe|mobileclip|both)$ ]]; then
             die "--encoder must be pe, mobileclip or both" "$EXIT_USAGE"
@@ -4440,6 +4534,7 @@ EOF
             exit "$EXIT_GPU"
         fi
         resolve_footprint "$gpus" "$existing"
+        resolve_layout "$existing"
         if [[ -z "$OP_TIERS" ]] && ((! existing)); then
             OP_TIERS="$(footprint_value "$FOOTPRINT" OP_DEFAULT_TIERS)"
         fi

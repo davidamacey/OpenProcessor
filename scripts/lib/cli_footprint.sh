@@ -45,10 +45,7 @@ _footprint_show() {
         return 1
     }
     echo "footprint: ${name}"
-    case "$name" in
-        tiny | small) echo "  layout: home, the two merged workers of docker-compose.home.yml" ;;
-        *) echo "  layout: one container per queue" ;;
-    esac
+    echo "  layout: $(_layout_installed) (./openprocessor layout shows and changes it)"
     _footprint_off_line
     echo "  values in force (.env):"
     for key in API_WORKERS "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do

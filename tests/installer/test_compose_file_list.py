@@ -94,7 +94,12 @@ def _prepare(inst: Path, env_lines: list[str], present: tuple[str, ...]) -> None
         (inst / f'docker-compose.{name}.yml').unlink(missing_ok=True)
     for name in present:
         (inst / f'docker-compose.{name}.yml').write_text('services: {}\n')
-    with (inst / '.env').open('a') as fh:
+    # the installer wrote the layout of the install it made; a case sets its own, or none (the footprint's own)
+    env = inst / '.env'
+    env.write_text(
+        ''.join(ln + '\n' for ln in env.read_text().splitlines() if not ln.startswith('OP_LAYOUT='))
+    )
+    with env.open('a') as fh:
         fh.write('\n' + '\n'.join(env_lines) + '\n')
 
 

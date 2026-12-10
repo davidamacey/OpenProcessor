@@ -66,7 +66,7 @@ def test_footprint_show_names_the_layout_the_values_and_what_is_off(tmp_path: Pa
     assert done.returncode == 0, done.stderr
     out = done.stdout
     assert out.startswith('footprint: tiny')
-    assert 'home' in out
+    assert '  layout: home' in out
     assert 'OP_PG_SHARED_BUFFERS=256MB' in out
     assert 'OP_MODEL_ON_DEMAND=true' in out
     assert re.search(r'off: .*vlm', out)
@@ -76,7 +76,7 @@ def test_footprint_show_names_the_layout_the_values_and_what_is_off(tmp_path: Pa
 def test_footprint_is_the_default_subcommand(tmp_path: Path) -> None:
     done = _cli(tmp_path, 'OP_TIERS=core\n', 'cmd_footprint')
     assert done.stdout.startswith('footprint: standard')
-    assert 'one container per queue' in done.stdout
+    assert '  layout: scale' in done.stdout
 
 
 def test_a_footprint_the_env_does_not_know_is_an_error(tmp_path: Path) -> None:

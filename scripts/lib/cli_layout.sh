@@ -115,7 +115,7 @@ _layout_set() {
         log_info "this install already runs the ${name} layout"
         return 0
     fi
-    if dc_py_exec "$PROJECT_DIR" python -m scripts.db.vlm_pause lock-check; then
+    if _vlm_in_api lock-check; then
         log_error "a training, probe or bake-off run holds the GPUs (see GET /pause); change the layout after it finishes"
         return 1
     fi
