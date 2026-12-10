@@ -1,7 +1,8 @@
 # v0.8.0 plan 09: the TensorRT executor inside the Rust frame engine
 
 Status: **plan only; nothing here is built.** Written 10 Dec 2026 on `int/v080` at `1c26b2a5ca` from the owner's decision
-of 10 Dec 2026. A fresh implementation agent executes it from this file plus the files it names. Paths are under
+of 10 Dec 2026, revised the same day with the owner's answers to section 14 (full runtime baked into our image, TensorRT
+the install default, `auto` preferring TensorRT on every card). A fresh implementation agent executes it from this file plus the files it names. Paths are under
 `engine/crates/` unless they start at the repository root or with `docs/`, `export/`, `scripts/`, `docker/`, `tests/`.
 Marks: **[E]** measured or read (source given), **[P]** this plan's design or arithmetic, **[U]** unknown until a lane
 or a window measures it. Codes are local to this file: lanes T1 to T10, windows WT1 and WT2.
@@ -59,12 +60,12 @@ Each lane re-reads the pages for its versions and cites them in its commits (01_
 | Runtime objects | TensorRT 11.5 C++ API, `NvInferRuntime.h` at tag `v11.5` of `github.com/NVIDIA/TensorRT` (commit `7fe18f085276e1e1dd1f872c5b6568143b31b57d`, Apache-2.0 headers) | `createInferRuntime_INTERNAL`, `IRuntime::deserializeCudaEngine`, `ICudaEngine::createExecutionContext(ExecutionContextAllocationStrategy::kUSER_MANAGED)`, `getDeviceMemorySizeV2`, `getDeviceMemorySizeForProfileV2`, `getNbIOTensors`, `getIOTensorName`, `getTensorIOMode`, `getTensorDataType`, `getProfileShape`, `IExecutionContext::setOptimizationProfileAsync`, `setInputShape`, `setTensorAddress` ("at least 256-byte alignment"), `setDeviceMemoryV2`, `enqueueV3(cudaStream_t)`, `IRuntime::setGpuAllocator`, `setErrorRecorder`, `ICudaEngine::getEngineStat` | a C ABI shim (section 3.6), because TensorRT exports no C ABI |
 | Migration to 11.x | "Migrating from TensorRT 10.x to 11.x" and "C++ Migration Patterns for TensorRT 11.x" | weak typing removed (no `kFP16`/`kINT8` builder flags), `setDeviceMemoryV2(void*, int64_t)` replaces `setDeviceMemory`, `createExecutionContextWithoutDeviceMemory` removed | none |
 | CUDA graphs | "Optimizing TensorRT Performance", section "CUDA Graphs" (11.5) | `enqueueV3` is capturable when the network needs no mid-pipeline CPU work (no loops, conditionals, data-dependent shapes); call `enqueueV3` once after a shape change before capturing; a graph is bound to its context's state and to the device-memory, input and output addresses; one execution context per captured graph, sharing memory through `setDeviceMemoryV2`; no default-stream or synchronous calls during capture | none: our capture already runs every size eagerly first (`gpu_nn/src/net/cuda/graph.rs`) |
-| Engine compatibility | "Engine Compatibility" (11.x): `BuilderFlag::kVERSION_COMPATIBLE`, `kEXCLUDE_LEAN_RUNTIME`, `IRuntime::loadRuntime`, `setEngineHostCodeAllowed`; hardware compatibility levels | version-compatible (VC) engines run on the lean runtime; "version-compatible engines can be slower ... the lean runtime contains fewer operator implementations" (8.6 release notes: most networks within 10 %, one case 22 %) | none; measured in WT2 |
+| Engine compatibility | "Engine Compatibility" (11.x): `BuilderFlag::kVERSION_COMPATIBLE`, `kEXCLUDE_LEAN_RUNTIME`, `IRuntime::loadRuntime`, `setEngineHostCodeAllowed`; hardware compatibility levels | not used now: engines are version-locked and run on the full runtime. Version-compatible engines on the lean runtime are a later option (section 7.5): "version-compatible engines can be slower ... the lean runtime contains fewer operator implementations" (8.6 release notes: most networks within 10 %, one case 22 %) | none |
 | Known issues | TensorRT 11.4.1 release notes (creating a context of a VC engine may segfault while resolving a matmul); 11.4.0 (capturing an engine with data-dependent shapes may fail with CUDA error 900); 11.1.0 (`compute-sanitizer` memcheck may report errors inside TensorRT) | each is a named test in section 9 | none |
 | Mixed precision | NVIDIA Model Optimizer "AutoCast (ONNX)" guide: `convert_to_mixed_precision(..., low_precision_type="fp16", keep_io_types=True)`; a node stays FP32 when its inputs or outputs exceed `data_max` (default 512) on the calibration data, or an initializer exceeds `init_max` (65504); `nodes_to_exclude`, `op_types_to_exclude` | the FP16 engine is a strongly typed graph whose overflow-prone nodes stay FP32, decided at build time on public calibration photos | none |
 | TF32 | TensorRT C++ API `BuilderFlag::kTF32` ("Allow (but not require) computations on tensors of type kFLOAT to use TF32 ... Enabled by default"); clearing it, or `NVIDIA_TF32_OVERRIDE=0`, disables it | product FP32 engines keep TF32; the rung-3 parity engines are built with it cleared | none |
 | Rust crates surveyed (10 Dec 2026) | `baracuda-tensorrt` 0.1.0-alpha.263 (C++ vtable shim plus `libloading`; licence and TensorRT versions not stated); `kornia-tensorrt` (Apache-2.0, C shim plus bindgen, targets TensorRT 10.3 on Jetson, 11 commits, no release); `tensorrt-infer` 0.1.0 (one release, TensorRT up to 10.x); `trtx` (TensorRT-RTX only, "EXPERIMENTAL - NOT FOR PRODUCTION"); `tensorrt-rs` (TensorRT 5 to 7, abandoned); `ort` with its `tensorrt` feature (ONNX Runtime's execution provider: its own sessions, streams and memory, not our buffers) | the shape of the kornia and baracuda shims: a C header over the C++ classes, `createInferRuntime_INTERNAL` resolved at run time | none of them is maintained for TensorRT 11 with user-managed memory, our allocator and graph capture, so a thin shim of our own is justified (section 3.6) |
-| Licence | the TensorRT Software License Agreement bundled in the 11.5.0.63 wheels (sha256 `64bd290f0251405f783ba1d2e155c500542be69795e51147a1d9f11a57bda8cc`, identical in the full and lean wheels), its Supplement §12.1; the BL-1 record (private) | section 7.2 | none |
+| Licence | the TensorRT Software License Agreement bundled in the 11.5.0.63 wheels (sha256 `64bd290f0251405f783ba1d2e155c500542be69795e51147a1d9f11a57bda8cc`, identical in the full and lean wheels), its Supplement §12.1; the BL-1 record (private) | section 7.1 | none |
 
 ## 3. The executor interface
 
@@ -78,8 +79,9 @@ Everything above it is shared and is not duplicated: the `gpu_sched` batcher, th
 
 - **New `frame_engine/src/models/executor.rs`**: `enum Executor { Rust, TensorRt }`; `enum ExecutorChoice { Auto, Rust,
   TensorRt }` read from the settings (section 8); `fn resolve(family, model, choice, verdict, engine_status) ->
-  Resolution { executor, reason }`; the verdict table `const VERDICTS: [(Family, Executor); 6]`, every entry `Rust` until
-  a measured gate (section 9.4) flips it, with the row it rests on in a comment; `struct ExecutorSessions { rust:
+  Resolution { executor, reason }`; the verdict table `const VERDICTS: [(Family, Executor); 6]`, every entry `TensorRt` (owner,
+  10 Dec: TensorRT is expected to be at least as fast on every card) until a measured row on the A6000 (section 9.4) sets
+  a family to `Rust`, with the row it rests on in a comment; `struct ExecutorSessions { rust:
   CudaSessions, trt: Option<TrtSessions>, choices }` implementing `Sessions<CudaDevice>` by calling the resolved
   executor's method. The registry and the branches never learn which executor ran.
 - **New `frame_engine/src/models/trt/`**: `TrtSessions` (the TensorRT side of `Sessions`), one file per run kind:
@@ -207,8 +209,8 @@ opened at run time.**
   headers include) are copied unchanged from tag `v11.5` (commit `7fe18f085276e1e1dd1f872c5b6568143b31b57d`) into
   `gpu_trt/include/`, a header line naming the tag added as for Triton's protos; Apache-2.0, recorded in `ATTRIBUTION.md`.
   So the shim builds everywhere, CI included, with no TensorRT install and no link to `libnvinfer`.
-- At start, `gpu_trt::Library::open(dir)` loads `libnvinfer_lean.so.11` or `libnvinfer.so.11` (which one: section 4.2,
-  `runtime`) with `libloading` (workspace pin `=0.9.1`), resolves `createInferRuntime_INTERNAL`, `getInferLibVersion` and
+- At start, `gpu_trt::Library::open(dir)` loads `libnvinfer.so.11` (the full runtime, baked into the image, section 7.1)
+  with `libloading` (workspace pin `=0.9.1`), resolves `createInferRuntime_INTERNAL`, `getInferLibVersion` and
   `getInferLibBuildVersion`, and refuses a library whose major and minor differ from the vendored header's (11.5), naming
   both. The shim receives the resolved `createInferRuntime_INTERNAL` pointer; it never links TensorRT.
 - `gpu_trt` depends on `gpu_runtime` (the lease types and `ModelId`), `libloading`, `thiserror`, `tracing`; not on
@@ -240,8 +242,7 @@ opened at run time.**
    weights; `engine.json` records the checkpoint's sha256 (equal to `model.json`'s source sha256) and the cut ONNX's.
 5. **Build** in the export image with the TensorRT Python API (as v0.7.0): AutoCast FP16 (or FP32), a strongly typed
    network, the profiles of section 3.3, `kTF32` kept (cleared only by `--strict-fp32` for the parity tier),
-   `kVERSION_COMPATIBLE | kEXCLUDE_LEAN_RUNTIME` when the runtime is lean, a persistent timing cache per card and TensorRT
-   version, an atomic write of `engine.plan` and `engine.json` together.
+   version-locked engines (no `kVERSION_COMPATIBLE`), a persistent timing cache per card and TensorRT version, an atomic write of `engine.plan` and `engine.json` together.
 
 Weight-stripped engines refitted at load from our safetensors (`kSTRIP_PLAN`, `IRefitter`) were considered and not
 adopted: they need a name map from ONNX initializers to our tensors and a second loader in the engine, while step 4 already
@@ -252,8 +253,7 @@ proves identity.
 ```text
 models/<name>/<version>/model.safetensors, model.json        (unchanged)
 models/<name>/<version>/trt/<key>/engine.plan, engine.json   (new; <key> = first 16 hex of the key digest)
-${OP_MODEL_CACHE_DIR}/tensorrt/11.5.0.63/{lib,python,wheels}  (the fetched TensorRT wheels, section 7.1)
-${OP_MODEL_CACHE_DIR}/tensorrt/timing/<cc>_<trt>.cache        (timing caches)
+${OP_MODEL_CACHE_DIR}/tensorrt_timing/<cc>_<trt>.cache       (timing caches of the builder)
 ```
 
 `engine.json` (schema 1; the Python writer and the Rust reader share one golden file,
@@ -264,7 +264,7 @@ ${OP_MODEL_CACHE_DIR}/tensorrt/timing/<cc>_<trt>.cache        (timing caches)
 |---|---|
 | `model`, `version`, `family` | repository name and version, family name of `Family` |
 | `source_sha256`, `onnx_sha256`, `model_json_sha256`, `safetensors_sha256` | the identity of step 4 |
-| `trt.version`, `trt.runtime`, `trt.version_compatible` | `"11.5.0.63"`, `"lean"` or `"full"`, bool |
+| `trt.version` | `"11.5.0.63"` (the builder's library version, build number included) |
 | `card.compute_capability`, `card.name` | `"8.6"`, `"NVIDIA RTX A6000"` (from NVML on the build card) |
 | `build.precision`, `build.tf32`, `build.autocast`, `build.optimization_level`, `build.calibration_sha256`, `build.tool` | `fp16` or `fp32`; bool; `data_max`, `init_max`, excluded nodes and the reason; level; sha256 of the calibration list; the git sha of `export/trt/` |
 | `io.inputs`, `io.outputs`, `cut` | names, dtypes, shapes with `-1`; the cut map |
@@ -278,13 +278,14 @@ The key digest is sha256 over the canonical JSON of `source_sha256`, `onnx_sha25
 
 - **What is built.** The engine binary says which engines its settings need: a new subcommand `op-frame-engine engines
   needed --model-dir /models` prints JSON lines (model, version, family, precision, shapes, max batch) for every model of
-  the preload list (and, with `--all`, of the repository) whose family resolves to `tensorrt` or to `auto` with a
-  `tensorrt` verdict; `op-frame-engine engines check` prints each engine's status (current, missing, stale with the field)
+  the preload list (and, with `--all`, of the repository) whose family resolves to `tensorrt`, or to `auto` with a
+  `tensorrt` verdict (every family by default, section 8); `op-frame-engine engines check` prints each engine's status (current, missing, stale with the field)
   and exits 0 only when every needed engine is current. One source of truth: the build never re-derives the verdicts,
   shapes or batch sizes.
-- **Where.** A new compose service `engine-build` (profile `setup`, the export image, the GPU `${FRAME_ENGINE_GPU_ID}`, so
-  the engine is built on the frame engine's card; mounts `./models` read-write and the TensorRT cache folder), run by a new
-  model-setup step after the weights steps: `_ms_build_engines` runs `python /app/export/trt/build_engines.py
+- **Where.** A new compose service `engine-build` (profile `setup`, the export image, which carries the TensorRT builder again as
+  in v0.7.0; the GPU `${FRAME_ENGINE_GPU_ID}`, so the engine is built on the frame engine's card; mounts `./models`
+  read-write and `${OP_MODEL_CACHE_DIR}/tensorrt_timing`), run by a new model-setup step after the weights steps, by
+  default on every install (owner, 10 Dec): `_ms_build_engines` runs `python /app/export/trt/build_engines.py
   --needed <the engine's JSON>`. A failed build fails that step, as a failed conversion does; under `auto` the engine
   then serves that family with `rust` and says so (section 4.4).
 - **CLI.** `./openprocessor models engines [--rebuild]` runs the same two steps; `models repair` runs `engines check` and
@@ -301,9 +302,10 @@ The key digest is sha256 over the canonical JSON of `source_sha256`, `onnx_sha25
 
 1. `engine.json` exists and parses at schema 1; `engine.plan` matches `plan_sha256`.
 2. `model_json_sha256`, `safetensors_sha256` and `source_sha256` equal the loaded model's `model.json`.
-3. The opened library's version equals `trt.version` exactly (build number included), and its kind equals `trt.runtime`
-   (a lean library and a non-VC plan, or the reverse, is refused). VC forward compatibility is never relied on.
-4. The card's compute capability and NVML name equal `card`.
+3. The opened library's version equals `trt.version` exactly (build number included). TensorRT's version forward
+   compatibility is never relied on.
+4. The card's compute capability and NVML name equal `card`. A card type with no measured row still gets TensorRT when its
+   engine builds and passes these checks (owner, 10 Dec); its rows are measured when such a card is available.
 5. `build.precision` is the precision the settings ask for.
 6. The profiles cover every shape and every batch size `1..=max_batch` the session will serve.
 7. After deserialization: the IO tensors equal `io` and `cut`, every IO tensor has a linear format, and
@@ -314,21 +316,21 @@ What a failed check does depends on the choice:
 | Choice for the family | Engine current | Engine missing or stale |
 |---|---|---|
 | `tensorrt` | TensorRT | the load is **refused** with the reason (`ModelStatus` and `/health` carry it); the start fails if the model is preloaded |
-| `auto`, verdict `tensorrt` | TensorRT | `rust`, with the reason in the log once per load, in `ModelStatus`, and in `op_frame_engine_model_executor{model, executor, reason}` (a gauge of 1 per loaded model; reasons `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`) |
+| `auto`, verdict `tensorrt` (the default for every family) | TensorRT | `rust`, with the reason in the log once per load, in `ModelStatus`, and in `op_frame_engine_model_executor{model, executor, reason}` (a gauge of 1 per loaded model; reasons `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`) |
 | `auto`, verdict `rust` | `rust` | `rust` |
 | `rust` | `rust` | `rust` |
 
 A stale engine never runs. Under `auto` the `rust` executor answers instead: it is a gated executor that passes the same
-bars against the same reference, not a guess; the reason is loud. Owner question 4 asks whether `auto` should refuse
-instead.
+bars against the same reference, not a guess; the reason is loud (owner, 10 Dec: fall back loudly under `auto`, refuse
+under an explicit `tensorrt`).
 
 ### 4.5 GPU change and TensorRT upgrade
 
 A card of another model or compute capability changes the key: `engines check` reports `stale: card`, the engine refuses
 or falls back as above, and `models repair` (or the next `update`) builds new engines; old key folders are removed by
-`build_engines.py --prune` after the new ones are current. A TensorRT version bump is a pin change in
-`docker/tensorrt/tensorrt-pins.txt` and the engine image together (the vendored headers, the shim and the expected
-version move in one commit), which makes every engine stale by design.
+`build_engines.py --prune` after the new ones are current. A TensorRT version bump is one commit that moves the pin in
+`docker/frame-engine/cuda-pins.txt`, the pin in `requirements-export.txt` and the vendored headers of `gpu_trt` together
+(`tests/test_tensorrt_pins.py` holds the three equal); it makes every engine stale by design.
 
 ## 5. Families, in order
 
@@ -362,59 +364,77 @@ GStreamer and no `nvinfer`.
 
 ## 7. Image, licence and CVE scan
 
-### 7.1 Recommendation: fetch the TensorRT runtime at install; ship no TensorRT bytes in our images
+### 7.1 Decision (owner, 10 Dec 2026): bake the full runtime into the frame-engine image
 
-- **Frame-engine image:** gains only the shim (compiled into `op-frame-engine`, under 1 MB [P]) and the vendored headers'
-  notice. No TensorRT library is copied into it. Budget row `frame_engine` in `scripts/release/image_budgets.tsv` moves by
-  the measured build only (coordinator).
-- **At install** a new step fetches NVIDIA's own wheels from NVIDIA's package index, pinned by version and sha256 in
-  `docker/tensorrt/tensorrt-pins.txt` (`pip download --no-deps --only-binary=:all: --require-hashes`), unpacks them with
-  `zipfile` into `${OP_MODEL_CACHE_DIR}/tensorrt/11.5.0.63/` (`lib/` for the runtime, `python/` for the builder's
-  bindings), shows the TensorRT licence and records its acceptance in `.install/state.json` (the SAM 3 licence pattern of
-  00_plan question 9). Compose mounts `lib/` read-only into the frame engine at `/opt/tensorrt/lib` and both folders into
-  `engine-build`.
-- **Runtime kind:** **lean** (`libnvinfer_lean.so.11`, 110,139,832 bytes with the VC plugin) if WT2 shows VC engines on
-  the lean runtime within the TensorRT-against-TensorRT spread of the full runtime on plan photos/s (section 9.4), else
-  **full** (`libnvinfer.so.11`, 825,086,672 bytes; no plugin library either way). The builder needs the full library and
-  the card's builder resource at build time only; they stay in the cache folder, never in an image.
-- **Why fetch rather than bake** [E, from the bundled SLA]: Supplement §12.1 grants distribution of "the libnvinfer and
-  libnvinfer_plugin libraries" in binary form as a component of our product, and requires that our customers'
-  distributions be "on terms at least as restrictive"; it does not name the lean runtime or the builder resources, and SLA
-  restriction (xii) forbids use that makes the software subject to an open-source licence. Fetching NVIDIA's wheel on the
-  user's machine distributes nothing of NVIDIA's from our images, keeps them small, and leaves the AGPL label true for
-  everything we ship. The BL-1 record (private) found no benchmarking clause in the TensorRT SLA; its open gaps concern
-  publishing stack-B figures, not this design.
-- **If the owner prefers baking** (question 1): the lean runtime in the image adds 110,139,832 bytes to the
-  `frame_engine` row (full: 825,086,672); the image is labelled as the owner decided for the Triton image (10 Dec):
-  `org.opencontainers.image.licenses` covers our files with AGPL-3.0-or-later and names the NVIDIA components as under
-  NVIDIA's terms, the SLA text ships at `/usr/share/doc/tensorrt/LICENSE.txt`, and the AGPL section 7 permission text for
-  NVIDIA's libraries (00_plan P5.4) names TensorRT.
+- **What ships.** `libnvinfer.so.11` (825,086,672 bytes) and `libnvinfer_plugin.so.11` (47,121,840 bytes) of TensorRT
+  11.5.0.63, the two libraries Supplement §12.1 of the TensorRT SLA allows to be redistributed, copied from NVIDIA's
+  `tensorrt-cu13-libs` wheel in the image's `wheels` stage beside the CUDA libraries, into `/opt/nvidia/lib`. The plugin
+  library is loaded by no engine of section 5 (the cut needs no plugin); it ships per the owner's answer so a later family
+  that needs one does not change the image. Nothing else of TensorRT ships in the frame-engine image: no builder resources,
+  no ONNX parser, no lean runtime.
+- **Size.** The `frame_engine` row of `scripts/release/image_budgets.tsv` grows by about 872 MB plus the shim (under 1 MB
+  [P]); the coordinator sets the value from a measured build (only the coordinator edits a value).
+- **Labels and notices**, as the owner decided for the Triton image (AGPL for our files, NVIDIA components under NVIDIA's
+  terms): `org.opencontainers.image.licenses="AGPL-3.0-or-later AND LicenseRef-NVIDIA-TensorRT-SLA"`; the SLA text from the
+  wheel at `/usr/share/doc/tensorrt/LICENSE.txt`; a short `/usr/share/doc/openprocessor/LICENSING.txt` naming which paths
+  are NVIDIA's (`/opt/nvidia/lib/*`) and that the AGPL does not apply to them; the AGPL section 7 permission text for
+  NVIDIA's libraries (00_plan P5.4) names TensorRT. If the Triton image's relabel lands first with other wording, T5 uses
+  that wording, so the two images say the same thing.
+- **The export image** carries the TensorRT builder again, as in v0.7.0: `tensorrt-cu13==11.5.0.63` in
+  `requirements-export.txt`, installed in the root `Dockerfile`'s export stage with `--extra-index-url
+  https://pypi.nvidia.com` (the v0.7.0 recipe, `git show v0.7.0:Dockerfile`). The `export` budget row grows by the
+  measured bytes (coordinator).
+- **Open owner item before any public release** (nothing is published until it is settled; the owner wants to learn more
+  about the licensing first):
+  1. Supplement §12.1 requires that our customers' distributions be "on terms at least as restrictive as those applicable
+     for your use" of TensorRT within our application. How that reads next to the AGPL of our own files, and what end-user
+     terms the published images must carry, is open.
+  2. §12.1 names only `libnvinfer` and `libnvinfer_plugin`. The export image's builder resources
+     (`libnvinfer_builder_resource_*`) and `libnvonnxparser` (open source, Apache-2.0 upstream) are not named; the export
+     image shipped them in v0.7.0 too.
+  3. SLA restriction (xii) forbids use that makes TensorRT subject to an open-source licence; the AGPL section 7
+     permission must keep TensorRT outside the AGPL's terms.
+  The BL-1 record (private) found no benchmarking clause in the TensorRT SLA; its open gaps concern publishing stack-B
+  figures, not this item.
 
 ### 7.2 Dockerfiles
 
-- `docker/frame-engine/Dockerfile`: the build stage already installs `g++` (for libjpeg-turbo), which `cc` uses for the
-  shim; no new stage; the runtime stage stays `debian:trixie-slim` pinned by digest, non-root user `engine`, and adds
-  nothing (libstdc++ is already present for libheif). `ENV OP_FRAME_ENGINE_TRT_LIB_DIR=/opt/tensorrt/lib` is the default
-  the code also holds.
-- The export image's Dockerfile target `export` is unchanged; `engine-build` puts the cache's `python/` on `PYTHONPATH`
-  and its `lib/` on `LD_LIBRARY_PATH` through compose `environment`.
+- `docker/frame-engine/Dockerfile`: the `wheels` stage adds the TensorRT libs wheel to its pinned list
+  (`docker/frame-engine/cuda-pins.txt`, version and sha256; NVIDIA's index as an extra index) and copies the two libraries
+  and the licence file; the build stage already installs `g++` (for libjpeg-turbo), which `cc` uses for the shim; the
+  runtime stage stays `debian:trixie-slim` pinned by digest, non-root user `engine`, libstdc++ already present (libheif
+  needs it). `OP_FRAME_ENGINE_TRT_LIB_DIR` defaults to `/opt/nvidia/lib`, already on `LD_LIBRARY_PATH`.
+- Root `Dockerfile`, export stage: the `tensorrt-cu13` pin as above; nothing else changes there.
+- One TensorRT version everywhere: an offline test (`tests/test_tensorrt_pins.py`, lane T5) reads
+  `docker/frame-engine/cuda-pins.txt`, `requirements-export.txt` and `engine/crates/gpu_trt/include/NvInferVersion.h` and
+  fails unless all three name 11.5.0.63.
 
 ### 7.3 CVE scan scope
 
-Trivy reads Debian packages and `Cargo.lock` only. Following the frame-engine Dockerfile's existing rule, the TensorRT
-wheels are listed in a new CycloneDX file `docker/tensorrt/tensorrt.cdx.json` (purl `pkg:pypi/...@11.5.0.63` per wheel,
-sha256) and scanned beside the image with `trivy sbom --severity HIGH,CRITICAL --exit-code 1`; the release checklist
-(`docs/releases/RELEASE_CHECKLIST.md`) adds that line and a manual check of NVIDIA's product security bulletins for
-TensorRT 11.5, since NVIDIA advisories may not reach the purl databases. One scan after all coding, changed images only
-(owner, 6 Dec).
+Trivy reads Debian packages and `Cargo.lock` only. Following the frame-engine Dockerfile's existing rule, the two TensorRT
+libraries are added to `docker/frame-engine/vendored-c-libraries.cdx.json` (purl of the wheel at 11.5.0.63, sha256 of
+each library) and scanned beside the image with `trivy sbom --severity HIGH,CRITICAL --exit-code 1`; the release
+checklist (`docs/releases/RELEASE_CHECKLIST.md`) adds a manual check of NVIDIA's product security bulletins for TensorRT
+11.5, since NVIDIA advisories may not reach the purl databases. The export image is scanned as before. One scan after all
+coding, changed images only (owner, 6 Dec).
 
 ### 7.4 Bars B1 and B2, restated [P]
 
-- **B1:** the frame-engine image stays at most 750 MB with the TensorRT executor built in (no TensorRT bytes in it under
-  the recommendation).
-- **B2:** an install with `--executor rust` keeps B2 as written (no engine build). The default install fetches the
-  TensorRT wheels once (about 46 MB compressed for lean; the builder set is larger [U]) and builds the needed engines once
-  per card model and TensorRT version, within the time and disk bars of section 4.3.
+- **B1:** the frame-engine image is at most the measured build with the TensorRT runtime, target at most 1.75 GB, still
+  below a quarter of the Triton image (7.06 GB). The 750 MB bar of 00_plan holds for a build without the runtime only as a
+  record; lane T10 rewrites B1.
+- **B2:** the default install (owner, 10 Dec: TensorRT is the default) pulls the export image with the builder and builds
+  the needed engines once per card model and TensorRT version, within the time and disk bars of section 4.3. An install
+  with `--executor rust` builds no engine and keeps B2 as written for the build step (the export image is still pulled for
+  the weight conversion, as today).
+
+### 7.5 Later, if the licensing allows: the lean runtime
+
+The lean runtime (`libnvinfer_lean.so.11` plus its VC plugin, 110,139,832 bytes, section 1) with version-compatible
+engines (`kVERSION_COMPATIBLE | kEXCLUDE_LEAN_RUNTIME`) would cut about 715 MB from the image. It is not named in
+§12.1, VC engines can be slower, and 11.4.1 lists a crash at context creation of a VC engine. It is a measured option
+for later: a WT2-style row against the full runtime on plan photos/s, adopted only within the TensorRT-against-TensorRT
+spread and only after the licensing item of 7.1 allows it. Nothing in this plan builds for it.
 
 ## 8. Settings
 
@@ -425,11 +445,13 @@ native settings; a malformed value refuses the start, as every setting does.
 |---|---|---|---|
 | `OP_FRAME_ENGINE_EXECUTOR` | `auto`, `rust`, `tensorrt` | `auto` | the executor of every family unless overridden |
 | `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` | comma list of `family=value`, family one of `yolo`, `faces`, `pe`, `clip`, `ocr`, `plate` (the `Family` names), value as above | unset | per-family overrides; an unknown family, a repeated family or a bad value refuses the start |
-| `OP_FRAME_ENGINE_TRT_LIB_DIR` | absolute path | `/opt/tensorrt/lib` | where the TensorRT runtime library is opened; needed by host-run tests and the wave rigs |
+| `OP_FRAME_ENGINE_TRT_LIB_DIR` | absolute path | `/opt/nvidia/lib` | where `libnvinfer.so.11` is opened; set only by host-run tests and the wave rigs |
 
-`auto`: a family runs on `tensorrt` when its verdict (`VERDICTS` in `models/executor.rs`) is `tensorrt` and a current
-engine exists, else on `rust` (section 4.4). The installer flag `--executor auto|rust|tensorrt` writes
-`OP_FRAME_ENGINE_EXECUTOR` to `.env`; `rust` also skips the TensorRT fetch and the engine build. The `env.template` block
+`auto` (owner, 10 Dec): a family runs on `tensorrt` on every card where a current engine exists, unless its measured
+A6000 verdict (`VERDICTS` in `models/executor.rs`, `TensorRt` for every family until a row says otherwise) is `rust`;
+with no current engine it runs on `rust`, loudly (section 4.4). New card types are measured when one is available, and a
+family's verdict may then become per compute capability. The installer flag `--executor auto|rust|tensorrt` (default
+`auto`) writes `OP_FRAME_ENGINE_EXECUTOR` to `.env`; `rust` also skips the engine build. The `env.template` block
 of the frame engine gains the three lines with this text; the docs-site model page explains the choice.
 
 ## 9. Tests
@@ -445,8 +467,9 @@ of the frame engine gains the three lines with this text; the docs-site model pa
 | `engine.json` round trip and every refusal of section 4.4 (one case per field, both values in the text), shared golden file Python to Rust | T2 (writer), T3b (reader) | a reader that accepts any file |
 | executor resolution: every row of the section 4.4 table, settings parsing (golden `settings_cases.json`) | T3b | `resolve` returning `Rust` |
 | `TrtSessions` over the fake: a stale engine under `tensorrt` refuses the load; under `auto` serves `rust` with the reason and the gauge; the FP16 non-finite flag reruns only the flagged image on the FP32 engine and counts it | T3b | stubs |
-| `export/trt`: the key, atomic placement, `--prune` keeps current keys, the cut on a tiny ONNX made with `onnx.helper`, the `uint8` prefix against NumPy, the identity proof refusing a mismatched ONNX, the pins refusing a wrong hash | T2 | stubs |
+| `export/trt`: the key, atomic placement, `--prune` keeps current keys, the cut on a tiny ONNX made with `onnx.helper`, the `uint8` prefix against NumPy, the identity proof refusing a mismatched ONNX | T2 | stubs |
 | installer: the new steps in dry-run order, `--executor rust` skips them, `engines check` failure fails `models repair` | T4 | the old step list |
+| TensorRT pins: the frame-engine pin, the export pin and the vendored header version agree | T5 | a planted mismatch |
 | layering: `gpu_trt` row real, `libloading` allowed for `gpu_trt` only among `gpu_*` crates that need it, family crates still refused | T1 | a planted wrong edge |
 
 ### 9.2 The coordinator's waves (GPU, untimed; GPU 2, under the shared host lock)
@@ -455,8 +478,7 @@ Each lane lists these as "pending wave run".
 
 - **T1 device legs:** build a tiny public conv ONNX (`gpu_trt/tests/fixtures/tiny.onnx`) on the card; deserialize, enqueue
   on a cudakit stream, capture `enqueueV3` in a graph and replay, outputs equal to ONNX Runtime; two contexts on one profile
-  sharing scratch; lean runtime with a VC engine and full runtime with a non-VC engine; the 11.4.1 VC context issue tried
-  on a matmul network.
+  sharing scratch; the image's `libnvinfer.so.11` opened from `/opt/nvidia/lib` by the built engine image.
 - **Parity per family** (bars of 00_plan §7 as waves 1 and 1b applied them, 02_sources §E, "G1" and "G1b"): rung 3 with the
   strict FP32 engine (TF32 cleared) against the frozen ONNX Runtime golden at the cut and after the tail; rung 4 of the
   FP16 and FP32 (TF32) engines against the `rust` executor and against v0.7.0 (stack B) on the same photos; run-to-run bit
@@ -474,8 +496,7 @@ Each lane lists these as "pending wave run".
 
 - **WT2 (about 5 holds, after T3b and T8 merge):** L3 model rows at batch 1, 8, 16, 32, 64 per detector and the faces:
   `rust` and `tensorrt` through `op-frame-engine bench-model` (lane T8; graph replay timed by events, the DW1 method) and
-  the same engine through `trt_arm.py`, so in-process TensorRT is shown to add nothing to TensorRT alone; lean (VC) against
-  full; L1 plan F photos/s with each executor (the same image, only the setting differs) and stack B; VRAM per family
+  the same engine through `trt_arm.py`, so in-process TensorRT is shown to add nothing to TensorRT alone; L1 plan F photos/s with each executor (the same image, only the setting differs) and stack B; VRAM per family
   (weights, scratch, contexts) against B4.
 - **BW and VG (plan 05 §6.4 job 10):** every family's speed rule with both executors; plans F, C and full photos/s; video
   frames/s and video hours per wall hour at 1, 6 and 16 slots, with `rust` and `tensorrt` arms; the truth rows on both
@@ -483,10 +504,11 @@ Each lane lists these as "pending wave run".
 
 ### 9.4 Verdicts
 
-A family's verdict flips to `tensorrt` (lane T10 edits `VERDICTS`, citing the rows) when **both** its GPU ms per batch at
-the preferred size and its plan's photos/s (video: hours per wall hour) beat `rust` by more than the larger same-arm
-spread, with every accuracy bar passed. A kernel-lane win (section 10) flips it back the same way. Lean replaces full when
-its paired ratio interval against full includes no loss larger than the TensorRT-against-TensorRT spread.
+Every family starts at `tensorrt` (owner, 10 Dec). A family's verdict becomes `rust` (lane T10, or the lane that wins,
+edits `VERDICTS`, citing the rows) when its TensorRT engine fails an accuracy bar of 9.2, or when `rust` beats `tensorrt`
+on **both** its GPU ms per batch at the preferred size and its plan's photos/s (video: hours per wall hour) by more than
+the larger same-arm spread on the A6000. A kernel-lane win (section 10) is such a row. The verdict returns to `tensorrt`
+the same way. Rows on another card type, when one is available, may give that compute capability its own verdict.
 
 ## 10. Kernel work that continues (plan 05 L-g scope, widened)
 
@@ -529,23 +551,21 @@ Model and effort per card; "after" lists merges that must land first. No two car
   `cc` pin); `engine/Cargo.lock`; `engine/deny.toml` only if `cc`'s licence needs it; `scripts/codegen/check_layering.py`
   (`gpu_trt` out of `PLANNED_CRATES` into a real row); `tests/codegen/test_check_layering.py`; `ATTRIBUTION.md` (the
   vendored headers).
-- **API:** `Library::open(dir, RuntimeKind)`, `Runtime::new(&Library, Allocator, Logger)`, `Engine::deserialize`,
+- **API:** `Library::open(dir)` (opens `libnvinfer.so.11`), `Runtime::new(&Library, Allocator, Logger)`, `Engine::deserialize`,
   `Engine::{io_tensors, profiles, device_memory_for_profile, total_weights}`, `Context::new_user_managed`,
   `Context::{set_profile, set_input_shape, set_tensor_address, set_device_memory, enqueue}`, trait `TrtApi` over all of
   it, `fake::FakeTrt`.
 - **Done when:** section 9.1 rows of T1 green; clippy, `cargo doc`, `cargo deny`, layering hooks green; device legs of 9.2
   listed pending.
 
-### T2 `v8-trt-build`: ONNX cut, engine build, `engine.json`, TensorRT fetch (Sonnet, high; Opus review of the key and the refusals). After: none.
+### T2 `v8-trt-build`: ONNX cut, engine build, `engine.json` (Sonnet, high; Opus review of the key and the refusals). After: none.
 - **Files:** new `export/trt/{__init__,onnx_cut,uint8_input,build_engines,engine_key,calibration}.py`, new
-  `export/install_tensorrt.py`, new `docker/tensorrt/tensorrt-pins.txt`, new
   `scripts/codegen/frame_engine_trt_goldens.py` and its output `engine/crates/frame_engine/tests/golden/trt_engine_cases.json`,
-  `requirements-export.txt` (the ModelOpt comment only), new `tests/export/{test_trt_engine_key,test_build_engines,
-  test_onnx_cut,test_install_tensorrt}.py`. YOLO sources only here (`export/trt/sources/yolo.py`); reads
+  new `tests/export/{test_trt_engine_key,test_build_engines,test_onnx_cut}.py`. The TensorRT Python API is imported
+  lazily, so the offline tests run in the main `.venv` with a fake builder (TensorRT is not installed there). YOLO sources only here (`export/trt/sources/yolo.py`); reads
   `export/weights/yolo_spec.py` and `yolo_numpy.py` without editing them.
 - **Library:** ONNX `onnx.utils.extract_model`; ModelOpt AutoCast guide (0.48.0); TensorRT 11.5 Python API (`Builder`,
-  `IBuilderConfig`, `OnnxParser`, timing cache, `BuilderFlag.VERSION_COMPATIBLE`, `EXCLUDE_LEAN_RUNTIME`, `TF32`); pip
-  "Secure installs" (`--require-hashes`).
+  `IBuilderConfig`, `OnnxParser`, timing cache, `BuilderFlag.TF32`).
 - **Done when:** 9.1 rows of T2 green; ruff and mypy on touched files; the build of a real engine listed pending wave run.
 
 ### T3a `v8-trt-trunk`: tail lowering and the trunk session (Sonnet, high; Opus review before merge). After: v8-yolo-p6.
@@ -569,21 +589,26 @@ Model and effort per card; "after" lists merges that must land first. No two car
   three lines), `docs-site/docs/getting-started/model-export.mdx`.
 - **Done when:** 9.1 rows of T3b green; YOLO rungs 3 and 4 and the COCO rows listed pending wave run.
 
-### T4 `v8-trt-install`: fetch, build step, compose, CLI (Sonnet, medium). After: T2, T3b.
-- **Files:** `scripts/lib/model_groups.sh`, `scripts/lib/model_setup.sh` (steps `tensorrt_fetch`, `engines_build`),
+### T4 `v8-trt-install`: build step, compose, CLI (Sonnet, medium). After: T2, T3b, T5.
+- **Files:** `scripts/lib/model_groups.sh`, `scripts/lib/model_setup.sh` (step `engines_build`, on by default),
   `scripts/lib/env_generator.sh`, `setup-openprocessor.sh` (`--executor`), `openprocessor` and the `scripts/lib/cli_*.sh`
-  file that holds `models` (found with `rg`), `docker-compose.yml` (service `engine-build`; the frame engine's
-  `/opt/tensorrt/lib` mount), `docker-compose.dev.yml` if it repeats either, `INSTALLATION.md` (the executor and licence
-  step), and the matching tests under `tests/` (found with `rg model_setup`).
+  file that holds `models` (found with `rg`), `docker-compose.yml` (service `engine-build`, section 4.3),
+  `docker-compose.dev.yml` if it repeats the export image's build, `INSTALLATION.md` (the executor, the engine build and
+  the NVIDIA licence note of section 7.1), and the matching tests under `tests/` (found with `rg model_setup`).
 - **Done when:** dry-run order test, `--executor rust` skip test, compose config test green; a real install on the card is
   the wave's.
 
-### T5 `v8-trt-image`: image, SBOM, release checklist (Sonnet, medium). After: T1, T4.
-- **Files:** `docker/frame-engine/Dockerfile` (comment block, `ENV OP_FRAME_ENGINE_TRT_LIB_DIR`),
-  `docker/frame-engine/vendored-c-libraries.cdx.json` (the shim's headers), new `docker/tensorrt/tensorrt.cdx.json`,
-  `docs/releases/RELEASE_CHECKLIST.md`. The budget value in `scripts/release/image_budgets.tsv` is the coordinator's, from a
-  measured build.
-- **Done when:** hadolint and the image-key tests green; the build, footprint and Trivy rows are the wave's.
+### T5 `v8-trt-image`: TensorRT in the frame-engine and export images (Sonnet, medium). After: T1.
+- **Files:** `docker/frame-engine/Dockerfile` (the `wheels` stage copies `libnvinfer.so.11`, `libnvinfer_plugin.so.11`
+  and the licence file; the labels and `/usr/share/doc/openprocessor/LICENSING.txt` of section 7.1; the comment block),
+  `docker/frame-engine/cuda-pins.txt` (the TensorRT libs wheel, version and sha256), the root `Dockerfile` (export stage:
+  NVIDIA's extra index for the TensorRT pin), `requirements-export.txt` (`tensorrt-cu13==11.5.0.63`; the ModelOpt comment
+  now names the FP16 engine build), `docker/frame-engine/vendored-c-libraries.cdx.json` (the shim's headers and the two
+  TensorRT libraries), new `tests/test_tensorrt_pins.py` (section 7.2), `docs/releases/RELEASE_CHECKLIST.md` (the TensorRT
+  security-bulletin check). The budget values in `scripts/release/image_budgets.tsv` are the coordinator's, from measured
+  builds.
+- **Done when:** the pins test (red first against a planted mismatch), hadolint and the image-key tests green; the image
+  builds, footprint and Trivy rows are the coordinator's.
 
 ### T6 `v8-trt-faces` (Sonnet, high). After: T3b.
 - **Files:** new `export/trt/sources/faces.py`; new `faces_rs/src/scrfd/tail.rs` and its line in
@@ -614,51 +639,57 @@ Model and effort per card; "after" lists merges that must land first. No two car
 - **Done when:** `.venv/bin/python scripts/docs/check_docs_vs_code.py` green.
 
 **Order.** T1, T2 now (disjoint from every running lane). T3a when v8-yolo-p6 merges. T3b when T1, T2, T3a and L-p have
-merged. Then T4, T6, T7, T8 in parallel (disjoint), T5 after T4, T9 after D1. Wave WT1 after T3b (YOLO), again after T6
+merged. T5 when T1 has merged (it runs beside T2 and T3a, so the wave's images carry TensorRT by the time T3b merges).
+Then T4 (after T5), T6, T7, T8 in parallel (disjoint), T9 after D1. Wave WT1 after T3b (YOLO), again after T6
 and T7. WT2 after T8. T10 last. L-g continues on its own start conditions (plan 05 §6.2).
 
 ## 12. Coordinator jobs, in order
 
 | # | When | What |
 |---|---|---|
-| 1 | now | ask the owner section 14's questions; brief T1 and T2 |
-| 2 | v8-yolo-p6 merged | brief T3a |
-| 3 | T1, T2, T3a, L-p merged | brief T3b; fetch the pinned TensorRT wheels into the main checkout's `artifacts_local/` for the wave rigs |
+| 1 | now | owner answers recorded (section 14); brief T1 and T2 |
+| 2 | v8-yolo-p6 merged; T1 merged | brief T3a; brief T5 |
+| 3 | T1, T2, T3a, L-p merged | brief T3b; build the frame-engine and export images with TensorRT (T5) under local-only tags for the wave rigs |
 | 4 | T3b merged | wave WT1 (YOLO): T1 device legs, YOLO rungs 3 and 4, COCO mAP, refusal on the card, sanitizer; brief T4, T6, T7, T8 |
 | 5 | T6, T7 merged | wave WT1 again for faces, encoders, OCR, plate |
 | 6 | T8 merged | window WT2 (section 9.3) |
-| 7 | WT2 done | verdicts; lean or full; brief T10; card L-g from WT2's per-kernel table |
+| 7 | WT2 done | verdicts (a family set to `rust` only on a row); brief T10; card L-g from WT2's per-kernel table |
 | 8 | D1, T9 merged | the video gate's two native arms in VG; P7.5 when it passes |
 
 ## 13. Risks
 
 | Risk | Likelihood | Response |
 |---|---|---|
-| A VC engine on the lean runtime crashes at context creation (11.4.1 known issue) or is slower | medium | the T1 leg on a matmul network; WT2 lean-against-full row; full runtime is the fallback, owner question 2 |
+| The frame-engine image grows by about 872 MB | certain | accepted by the owner (10 Dec); B1 restated (section 7.4); the lean runtime is the later option of section 7.5 |
+| A card type with no measured row runs a family slower on TensorRT than on `rust` | low | owner expects TensorRT at least as fast on newer cards; rows are taken when such a card is available, and a verdict per compute capability follows |
 | TensorRT activation memory at large batches breaks B4 (2.4 GB reported at batch 64 for YOLO26 s FP16) | high | max batch and profiles per family from the WT2 VRAM rows; the governor refuses a load that does not fit |
 | PE image and crop engines hold their weights twice | certain | measured in WT2; a two-profile single engine is tried if the VRAM bar fails |
 | Many contexts per model slow the start (B5) | medium | measured in WT1; bucketed batch sizes (plan 05 D2) only on a B5 failure |
 | Capture of `enqueueV3` fails for a family (data-dependent shapes) | low (the cut removes NMS and top-k) | the T1 leg; such a family stays `rust` |
 | FP16 overflow inside the trunk escapes the output guard | low | AutoCast keeps large nodes FP32; COCO and family accuracy bars; fallback counter delta 0 |
 | Stored vectors differ slightly between executors | certain, small | both executors pass min cosine 0.999 against the same reference; the executor is visible in `ModelStatus` |
-| Redistribution terms of NVIDIA's libraries | medium | fetch at install (section 7.1), owner question 1 |
+| Redistribution terms of NVIDIA's libraries (end-user terms "at least as restrictive"; builder resources not named in §12.1) | medium | open owner item of section 7.1; nothing is published until it is settled |
 | A TensorRT upgrade changes behaviour | medium | exact pin; every engine stale on a bump; the wave reruns the family rows |
 | Sanitizer noise from TensorRT (11.1.0 known issue) | certain | recorded against the issue; our kernels must stay clean |
 
-## 14. Owner questions (recommendation first; the plan proceeds on it unless marked blocking)
+## 14. Owner answers (10 Dec 2026) and the open item
 
-1. **Where the TensorRT runtime comes from.** *Recommended:* fetched at install from NVIDIA's package index (pinned,
-   licence shown and recorded), never baked into our images: no NVIDIA bytes redistributed, frame-engine image unchanged in
-   size. Alternative: bake the lean runtime (+110 MB) or the full one (+825 MB) into the frame-engine image, labelled as for
-   the Triton image. **Blocking for T4 and T5** (T1 to T3b proceed).
-2. **Lean or full runtime.** *Recommended:* lean with version-compatible engines if WT2 shows it within the TensorRT
-   spread of full, else full.
-3. **Default install builds engines.** *Recommended:* yes, for the families whose verdict is `tensorrt`; `--executor rust`
-   gives the light install with no fetch and no build. Bar B2 is restated as in section 7.4.
-4. **`auto` with a missing or stale engine.** *Recommended:* serve that family with `rust`, loudly (log, `ModelStatus`,
-   gauge), and rebuild through `models repair`; explicit `tensorrt` refuses. Alternative: `auto` refuses too.
-5. **Verdicts measured on the A6000 (sm_86) apply to every card** until another card class is measured. *Recommended:*
-   yes.
+1. **Where the TensorRT runtime comes from:** baked into the frame-engine image for now, for simplicity: the full runtime
+   (`libnvinfer`, `libnvinfer_plugin`, the files Supplement §12.1 allows to be redistributed), labelled as the Triton image
+   (AGPL for our files, NVIDIA components under NVIDIA's terms). No install-time fetch. Section 7.1.
+2. **Lean or full:** moot while the full runtime is baked; the lean runtime stays a measured option for later, if the
+   licensing allows (section 7.5).
+3. **Default install:** TensorRT, engines built at install; `--executor rust` stays an option (section 4.3, 7.4).
+4. **`auto` with a missing or stale engine:** falls back to `rust` loudly (log, `ModelStatus`, the executor gauge); an
+   explicit `tensorrt` refuses (section 4.4).
+5. **Other cards:** `auto` prefers TensorRT for every family on every card where a valid engine builds; `rust` only when
+   no valid engine exists or the measured A6000 verdict says `rust` wins for that family; new card types are measured when
+   available (sections 8, 9.4).
+
+**Open owner item before any public release:** the licensing questions of section 7.1 (end-user terms "at least as
+restrictive" next to the AGPL; the export image's builder resources and ONNX parser, which §12.1 does not name; the AGPL
+section 7 permission keeping TensorRT outside the AGPL). The owner reads up on them first; nothing with TensorRT inside is
+published until he decides.
 
 ## 15. Sources (read 10 Dec 2026)
 
@@ -675,6 +706,6 @@ and T7. WT2 after T8. T10 last. L-g continues on its own start conditions (plan 
   PR 27086 (`data_max` and the detect head), https://github.com/ultralytics/ultralytics/pull/27086.
 - Rust crates: https://docs.rs/baracuda-tensorrt/latest/baracuda_tensorrt/, https://github.com/kornia/tensorrt-rs,
   https://lib.rs/crates/tensorrt-infer, https://docs.rs/trtx, https://github.com/mstallmo/tensorrt-rs.
-- PyPI JSON of `tensorrt-lean-cu13-libs` 11.5.0.63, https://pypi.org/pypi/tensorrt-lean-cu13-libs/11.5.0.63/json, and the
-  wheel's bundled `LICENSE.txt` (TensorRT SLA with Supplement §12).
+- PyPI JSON of `tensorrt-lean-cu13-libs` 11.5.0.63, https://pypi.org/pypi/tensorrt-lean-cu13-libs/11.5.0.63/json (the
+  lean sizes of section 1), and the TensorRT wheels' bundled `LICENSE.txt` (TensorRT SLA with Supplement §12).
 - In the repository: plan 05 §2, §4, §5 and §6; plan 06a §1 and §2; 00_plan §4 to §10; `git show v0.7.0:export/`.
