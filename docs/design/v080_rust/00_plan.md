@@ -10,6 +10,7 @@ repository root; find code by symbol, line numbers drift.
 | `00_plan.md` (this) | goal and bars, what stays Python, crate map, per-model decisions, media paths, parity method, packaging, phases and gates, the quiet GPU windows, risks, owner questions |
 | [01_lane_cards.md](01_lane_cards.md) | one short card per lane, phase by phase, for a Sonnet lane |
 | [02_sources.md](02_sources.md) | sources, measured numbers and evidence behind each decision, the outside-option survey, the results record the lanes fill |
+| [05_video_and_detector_speed_plan.md](05_video_and_detector_speed_plan.md) | video and detector speed, the video gate's rows, the three-stack benchmark that replaces the `Routed` comparison, the lanes after phase 5 |
 
 Marks: **[E]** measured or read, source in `02_sources.md`; **[P]** this plan's design or arithmetic, not
 measured; **[U]** unknown until a lane or window measures it. "§" in a citation is a section of the cited
@@ -207,8 +208,9 @@ only as the measured arm of each family gate, and leaves with Triton at the swit
 
 ### 5.3 The rules
 
-- **Speed rule** (per family, same hold, ABAB, both arms in the same engine through the `Routed`
-  filling): GPU time per batch at 1, 8 and the largest preferred size, and the photos/s of the plan the
+- **Speed rule** (per family, same hold, ABAB; the TensorRT arm is the same plans timed alone and the
+  published v0.7.0 stack, [plan 05](05_video_and_detector_speed_plan.md) §5, since lane v8-rust-teardown
+  deleted `Routed`): GPU time per batch at 1, 8 and the largest preferred size, and the photos/s of the plan the
   family belongs to (F for the detector and frame encoder, C for the crop encoder, full for the rest).
   TensorRT is "measurably faster" only when **both** beat native by more than the TensorRT-against-
   TensorRT spread. The verdict is the plan's photos/s: a family slower per batch but inside the spread on
@@ -243,9 +245,9 @@ photo bytes (gRPC Bytes, or a store key read in place)
 
 Rules: **no branch code changes** (the in-process filling takes the same `InferCall` and returns the same
 `OutputTensor`s; only slice hand-out changes); the slice-release rule is kept (a slice returns only after
-its writer's stream was waited for and the call ended); during gating the filling is `Routed`: the families in
-`OP_FRAME_ENGINE_NATIVE_FAMILIES` go `InProcess`, the rest to today's `ModelServer`; `Routed` and the
-Triton filling are deleted at the switch.
+its writer's stream was waited for and the call ended). During gating the filling was `Routed` (the families in
+`OP_FRAME_ENGINE_NATIVE_FAMILIES` went `InProcess`, the rest to the `ModelServer`); lane v8-rust-teardown
+deleted `Routed` and the Triton filling, and the TensorRT comparison is now plan 05 §5.
 
 ### 6.2 Batcher (Triton's semantics, the subset used; `config.pbtxt` stays the serving config)
 
@@ -372,7 +374,7 @@ cuBLAS reproducibility holds only for the same architecture, library version and
 | 1 around the model | decode, orientation, colour, letterbox, model input tensors, NMS, anchor decode, DB, Clipper, CTC, alignment, L2 norm, arg-max, YOLO top-k decode | Python functions via `scripts/codegen/frame_engine_*_goldens.py` and plan 17 capture tools | **bit-identical** (true today; kept) |
 | 2 per kernel | every new kernel, several shapes incl. odd sizes | FP32/f64 host reference in Rust plus host emulation of the kernel as written | per-kernel row in `engine/kernels/tolerances.toml` (classes of §4.1, 2x the largest of device agreement, emulation and reference error); `exact` kernels to the bit; planted defects fail by at least 2x |
 | 3 per model FP32 | our FP32 forward (TF32 off, fixed cuBLASLt algorithm) | frozen golden: ONNX Runtime CPU FP32 (`intra_op_num_threads=1`, `ORT_DISABLE_ALL`) on the exact ONNX each TensorRT plan is built from (uint8-prefixed), with extra outputs at module cut points; PyTorch FP32 checks the export where a checkpoint exists | per family below; plus **our FP32 outputs bit-identical between two runs and between batch 1 and 8 (BI-1)** |
-| 4 product FP16 | our FP16 runtime through the engine on real photos | v0.7.0 Triton through `Routed`, same photos, same hold; floor = Triton against Triton | `precision` profile of `scripts/bench/parity_gates.json` (P-box, P-item, P-pe-p01, P-pe-median, P-pew-*, P-clip, P-face, P-ocr) plus the family bars of §9.3 and ground truth |
+| 4 product FP16 | our FP16 runtime through the engine on real photos | the published v0.7.0 stack (plan 05 §5, stack B), same photos, same hold; floor = Triton against Triton | `precision` profile of `scripts/bench/parity_gates.json` (P-box, P-item, P-pe-p01, P-pe-median, P-pew-*, P-clip, P-face, P-ocr) plus the family bars of §9.3 and ground truth |
 
 Rung 3 starting tolerances: detection head boxes max abs 1e-3 input px, scores 1e-4, decoded rows identical
 keep set and class at IoU 0.999; SCRFD scores 1e-4, boxes 1e-3 px; ArcFace, PE, MobileCLIP, text towers
@@ -446,7 +448,7 @@ per lane; no pkill, no `pgrep -f`, bounded waits only.
 
 ### 9.3 Gate bars
 
-Family gate (both arms in one engine; ground truth beside agreement so a runtime cannot "agree" with a
+Family gate (both arms in one hold, plan 05 §5; ground truth beside agreement so a runtime cannot "agree" with a
 wrong answer):
 
 | Family | Ground truth | Agreement with v0.7.0 |
@@ -464,12 +466,13 @@ Engine gate (decides the switch): RT1 to RT7 as bars B6, B7, B3/B11, B8, B5, B9,
 as phase 6's adoption rule. Adoption = every family decided, plus RT1, RT2, RT3(a), RT5, RT6, RT7; on a
 fail Triton stays, the row goes to one lane, the next wave reruns it.
 
-Video gate (decides DeepStream's deletion): tracker on replayed detections IDF1 at least 0.95 against
-DeepStream's tracks, ID switches not above; against the judged truth of run RV6
-(`docs/research/video_trackers.md`) purity, coverage and tracks per appearance not worse than NvDCF's
-(paired bootstrap) whatever question 15 decides; detection F1 at least 0.97 on sampled frames against
-`nvinfer`; video hours per wall hour and VRAM per slot not worse (DeepStream comparisons stay private by
-its licence; native numbers alone are published).
+Video gate (decides DeepStream's deletion; rows and tools in [plan 05](05_video_and_detector_speed_plan.md)
+§3.4, owner decisions of 9 Dec): against the judged truth of run RV6 (`docs/research/video_trackers.md`)
+purity, coverage and tracks per appearance not worse than NvDCF's (paired bootstrap) whatever question 15
+decides (G-track); detection on truth not worse, COCO through the video prep path and judged-face recall
+(G-detect, replacing the 0.97 agreement with `nvinfer`); video hours per wall hour (G-speed) and the
+video-only process VRAM at 1 and 16 slots (G-vram) not worse. IDF1 against DeepStream's own tracks was
+dropped. DeepStream comparisons stay private by its licence; native numbers alone are published.
 
 ## 10. The quiet GPU windows: what is measured
 
@@ -501,8 +504,8 @@ reference does not change after that; about six holds):
 | S-G1 | sam3rs Gate 1 | arms A, B, B32, B+, C, D, D32 (01_lane_cards S0); sm_86 parity first | whether phase S continues |
 
 **WG, the measured gates** (once, after batch 4's code is complete and wave 4 is correct; about nine
-holds): per family, GPU ms per batch at 1, 8, max and plan photos/s, native against TensorRT through
-`Routed`, ABAB, COCO and set P slices; VRAM per family; RT1 to RT8 (RT3(b) on a card held to 3.2 GiB free
+holds): per family, GPU ms per batch at 1, 8, max and plan photos/s, native against the same TensorRT
+plans timed alone and against stack B (plan 05 §5), ABAB, COCO and set P slices; VRAM per family; RT1 to RT8 (RT3(b) on a card held to 3.2 GiB free
 and on GPU 1 with the all-clear; RT6 kill and sticky-fault rows); sam3rs Gate 2 arm F; the max-batch and
 preferred sizes re-chosen from these rows; video rows if phase 7's code is complete, else one short extra
 hold before phase 7's switch.
