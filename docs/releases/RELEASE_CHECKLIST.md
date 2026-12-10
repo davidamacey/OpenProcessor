@@ -102,6 +102,24 @@ retired once deleted, so use a fresh `--project` per run; the JSON report has pe
 and evidence. Attach `acceptance.json` to the go/no-go record. Screenshot review stays manual: open the
 full-page desktop and 430 px captures and look at them.
 
+### One acceptance run per layout
+
+0.8.0 ships two layouts, so the single run above becomes one run per layout, each on its own isolated install and
+compose project, from the same locally built images (installed with `--image-tag`; build once, scan once at the
+end). Pass `--layout home|scale` to `acceptance_run.sh`, which hands it to the installer phases and adds the
+`layout` phase (the container set, killing one member, a repeating crash backing off, a retired setting stopping
+the container with its log naming the variable, a graceful stop).
+
+| Run | Install | What it proves |
+|---|---|---|
+| home | fresh, `--layout home --footprint small` (also `tiny` on the constrained host, `standard` once for the throughput note) | every feature works with the front, API, workers and beat in one container; 8 containers |
+| scale | fresh, `--layout scale --footprint standard` | the split layout on the same images |
+| upgrade, `tiny` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `home`, the old `worker`, `worker-fast`, `api-py`, `jobs-beat` and stream workers are removed, no second address for `api-py`, data kept |
+| upgrade, `standard` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `scale`, no orphan, data kept |
+| switch | the home install, `layout set scale`, then `layout set home` | both directions with no data step and no leftover container |
+
+Record each report with the go/no-go record.
+
 ## CI parity: every gate, run locally before the release PR
 
 CI runs on pull requests to `main` and on pushes to `main` only, so run each gate here first. Take the
