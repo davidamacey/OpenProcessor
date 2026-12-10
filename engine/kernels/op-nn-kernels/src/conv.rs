@@ -29,7 +29,7 @@
 use cuda_device::{DisjointSlice, device, kernel, thread};
 
 use crate::common::{
-    dw_entry, epilogue, first_u8_entry, inside, maxblur_entry, prelu_entry, split, tap,
+    coordinate, dw_entry, epilogue, first_u8_entry, maxblur_entry, prelu_entry, split,
 };
 
 /// No activation.
@@ -137,10 +137,12 @@ pub fn conv_nhwc_f32(
     while ky < k {
         let mut kx = 0;
         while kx < k {
-            let (iy, ix) = (tap(y, ky, stride, pad), tap(x, kx, stride, pad));
-            if inside(iy, h) && inside(ix, width) {
-                let s =
-                    n * src_img as usize + (iy as usize * width + ix as usize) * src_pix as usize;
+            let at = (
+                coordinate(y, ky, stride, (pad, h)),
+                coordinate(x, kx, stride, (pad, width)),
+            );
+            if let (Some(iy), Some(ix)) = at {
+                let s = n * src_img as usize + (iy * width + ix) * src_pix as usize;
                 let wt = base + (ky * k + kx) * wc;
                 let mut c = 0;
                 while c < c_in {

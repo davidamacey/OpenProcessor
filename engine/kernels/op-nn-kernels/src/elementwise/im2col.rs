@@ -11,7 +11,7 @@
 
 use cuda_device::{DisjointSlice, device, kernel, thread};
 
-use crate::common::Act;
+use crate::common::{Act, coordinate};
 
 /// One thread per element of `dst`; `oh` and `ow` are the output size the launcher computed.
 #[expect(
@@ -47,10 +47,22 @@ fn run<A: Act>(
         let (ky, kx) = (tap / kw, tap % kw);
         let (x_out, rest) = (row % ow, row / ow);
         let (y_out, n) = (rest % oh, rest / oh);
-        let y = (y_out * stride_h as usize + ky * dilation_h as usize) as i64 - pad_h as i64;
-        let x = (x_out * stride_w as usize + kx * dilation_w as usize) as i64 - pad_w as i64;
-        *slot = if y >= 0 && (y as usize) < h && x >= 0 && (x as usize) < w {
-            src[((n * h + y as usize) * w + x as usize) * c + channel]
+        let at = (
+            coordinate(
+                y_out,
+                ky * dilation_h as usize,
+                stride_h as usize,
+                (pad_h as usize, h),
+            ),
+            coordinate(
+                x_out,
+                kx * dilation_w as usize,
+                stride_w as usize,
+                (pad_w as usize, w),
+            ),
+        );
+        *slot = if let (Some(y), Some(x)) = at {
+            src[((n * h + y) * w + x) * c + channel]
         } else {
             A::store(0.0)
         };
