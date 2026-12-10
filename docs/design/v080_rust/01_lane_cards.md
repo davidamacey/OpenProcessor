@@ -1260,6 +1260,9 @@ due time of its items, so a zero-delay call leaves at once with every queued ite
 `gpu_frame::InferCall` gains `turn: CallTurn { owner, delay }`, the seam the video card calls through; the card gives each
 video its own key (a counter per card, never the photos' default key) and a delay of `VIDEO_CALL_DELAY` (zero until the
 wave measures 0 to 1 ms). New series: `op_frame_engine_model_batch_rows` and `..._queue_wait_seconds` (histograms by model).
+`NativeFamilies` now wraps every family's builder in `Metered`, so the real path feeds `inference_count`, `exec_count`,
+`queue_seconds`, `compute_seconds`, `load_seconds` and the two histograms (before, only stubs did); the test goes through the
+wired path of every family.
 `ClassQueue` gives a lower class a turn after 16 consecutive higher-class pops (`DEFAULT_TURN_AFTER`, set per batcher with
 `BatcherCore::with_turn_after`), so the background class cannot starve; interactive still waits for at most one lower batch.
 Stub tests prove photos and videos both keep their turns while the other floods the model.

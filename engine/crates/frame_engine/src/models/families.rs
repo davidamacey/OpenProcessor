@@ -11,14 +11,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpu_runtime::{
-    DeviceBackend, EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry,
-    RegistryError,
+    DeviceBackend, EvictingGovernor, LoadContext, LoadError, Model, ModelBuilder, ModelId,
+    ModelRegistry, RegistryError,
 };
 use ppocr_rs::buckets::Shape;
 
 use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
 use super::faces::FacesBuilder;
 use super::identity_text::IdentityTextBuilder;
+use super::job::{InferJob, ShapeKey};
+use super::metrics::{Metered, ModelMetrics};
 use super::ocr::OcrBuilder;
 use super::pe::{self, PeBuilder};
 use super::rows::{
@@ -163,20 +165,24 @@ pub struct NativeFamilies<D: DeviceBackend> {
     sessions: Arc<dyn Sessions<D>>,
     governor: Arc<EvictingGovernor>,
     ocr_shapes: Vec<Shape>,
+    metrics: ModelMetrics,
 }
 
 impl<D: DeviceBackend> NativeFamilies<D> {
     /// Every family over `sessions`; the OCR networks are lowered at `ocr_shapes` (the
-    /// detector's shapes are `Shape::Det`, the recogniser's `Shape::Rec`).
+    /// detector's shapes are `Shape::Det`, the recogniser's `Shape::Rec`). Every model they load
+    /// records its batches, rows and waits in `metrics`.
     pub fn new(
         sessions: Arc<dyn Sessions<D>>,
         governor: Arc<EvictingGovernor>,
         ocr_shapes: Vec<Shape>,
+        metrics: ModelMetrics,
     ) -> Self {
         Self {
             sessions,
             governor,
             ocr_shapes,
+            metrics,
         }
     }
 }
@@ -207,6 +213,7 @@ struct Job<'a, D: DeviceBackend> {
     sessions: Arc<dyn Sessions<D>>,
     governor: Arc<EvictingGovernor>,
     registry: &'a ModelRegistry<D>,
+    metrics: ModelMetrics,
 }
 
 impl<D: DeviceBackend> Job<'_, D> {
@@ -218,14 +225,16 @@ impl<D: DeviceBackend> Job<'_, D> {
         }
     }
 
-    /// Load `builder` into the registry, or say why it could not be built.
-    fn finish<B: ModelBuilder<D>, E: std::fmt::Display>(
-        self,
-        builder: Result<B, E>,
-    ) -> Result<(), FamilyError> {
+    /// Load `builder` into the registry, metered, or say why it could not be built.
+    fn finish<B, E: std::fmt::Display>(self, builder: Result<B, E>) -> Result<(), FamilyError>
+    where
+        B: ModelBuilder<D>,
+        B::Model: Model<D, Job = InferJob, Key = ShapeKey>,
+    {
         let builder = builder.map_err(|e| refused(self.name, e))?;
+        let metered = Metered::new(builder, self.name, self.metrics.clone());
         self.registry
-            .load(&ModelId::new(self.name), builder, self.batcher)
+            .load(&ModelId::new(self.name), metered, self.batcher)
             .map_err(FamilyError::Registry)
     }
 
@@ -425,6 +434,7 @@ where
             sessions: Arc::clone(&self.sessions),
             governor: Arc::clone(&self.governor),
             registry,
+            metrics: self.metrics.clone(),
         };
         match family {
             Family::Yolo => job.yolo(),
