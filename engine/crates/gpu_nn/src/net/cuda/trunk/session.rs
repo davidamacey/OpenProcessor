@@ -140,7 +140,7 @@ impl Pass<'_> {
         &self,
         trunk: &mut dyn Trunk,
         bound: &mut Bound,
-        guard: Option<&mut Guard>,
+        (guard, capturing): (Option<&mut Guard>, bool),
     ) -> Result<(), TrunkSessionError> {
         let stream = self.runner.stream();
         let mut guard = guard;
@@ -151,8 +151,11 @@ impl Pass<'_> {
         }
         let raw = raw_stream(stream)?;
         if let Err(error) = trunk.enqueue(self.key, raw) {
-            // The slot-release rule: nothing queued on the stream may outlive the failed call.
-            let _ = stream.synchronize();
+            // The slot-release rule: nothing queued on the stream may outlive the failed call. Not
+            // inside a capture, where nothing runs and a synchronise would only break it.
+            if !capturing {
+                let _ = stream.synchronize();
+            }
             return Err(error.into());
         }
         if let Some(g) = guard {
@@ -160,7 +163,11 @@ impl Pass<'_> {
             let mut flags = g.flags.slice_mut(..batch);
             for &(at, per_image) in &self.outputs {
                 let view = self.arena.f32_view(at, batch * per_image).ok_or_else(|| {
-                    TrunkSessionError::Operands("an output outside the arena".to_owned())
+                    TrunkSessionError::Operands(format!(
+                        "{} floats at byte {at} are outside the arena of {} bytes",
+                        batch * per_image,
+                        self.arena.bytes()
+                    ))
                 })?;
                 self.runner
                     .norm()
@@ -205,6 +212,9 @@ impl TrunkSession {
         let arena = runner.alloc_arena(layout.arena_bytes())?;
         let input = runner.alloc_input(layout.input_bytes())?;
         let empty = runner.alloc_input(1)?;
+        // Declared after the allocations, so it runs before they are freed: any error from here
+        // (a refused binding, a failed capture) leaves nothing queued on the stream.
+        let _settle = Settle(&stream);
         bind_contexts(
             &layout,
             trunk.as_mut(),
@@ -244,7 +254,7 @@ impl TrunkSession {
                 };
                 // The eager pass the engine's documentation asks for before a capture; it also
                 // loads the kernels.
-                pass.queue(trunk.as_mut(), &mut bound, guard.as_mut())?;
+                pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), false))?;
                 stream.synchronize().map_err(CudaRunError::from)?;
                 // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured
                 // addresses for every replay, (2) no other thread uses the stream during the
@@ -260,7 +270,7 @@ impl TrunkSession {
                         .runtime()
                         .gpu()
                         .capture_nonempty::<TrunkSessionError>(|| {
-                            pass.queue(trunk.as_mut(), &mut bound, guard.as_mut())
+                            pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), true))
                         })
                 }?;
                 Ok::<_, TrunkSessionError>((graph, bound))
@@ -268,7 +278,8 @@ impl TrunkSession {
             graphs.push(captured);
         }
         drop(views);
-        let readback = Readback::new(&stream, reads, sink)?;
+        let flag_bytes = if guard.is_some() { 4 * max_batch } else { 0 };
+        let readback = Readback::new(&stream, reads + flag_bytes, sink)?;
         let input_per_image = shapes.iter().map(|s| s.input_bytes).collect();
         Ok(Self {
             graphs,
@@ -322,6 +333,16 @@ impl TrunkSession {
     /// [`TrunkSessionError::Operands`] for an input of the wrong size; the driver's error for a
     /// failed copy, replay or read.
     pub fn run(&mut self, key: ContextKey, input: &[u8]) -> Result<TrunkRead, TrunkSessionError> {
+        let outcome = self.run_unsettled(key, input);
+        self.settle_on_error(&outcome);
+        outcome
+    }
+
+    fn run_unsettled(
+        &mut self,
+        key: ContextKey,
+        input: &[u8],
+    ) -> Result<TrunkRead, TrunkSessionError> {
         let expected = self.input_bytes(key)?;
         if input.len() != expected {
             return Err(TrunkSessionError::Operands(format!(
@@ -331,6 +352,16 @@ impl TrunkSession {
         }
         self.runner.upload_input(input, &mut self.input)?;
         self.replay(key)
+    }
+
+    /// After an error the call does not return before the session's stream is idle: a copy or a
+    /// replay queued before the failure may still be in flight, and the caller reuses the slot of
+    /// its input once the call has ended (the slot-release rule of `run_from_device_at`).
+    fn settle_on_error<T>(&self, outcome: &Result<T, TrunkSessionError>) {
+        if outcome.is_err() {
+            // A failed wait leaves nothing more to do than return the first error.
+            let _ = self.runner.stream().synchronize();
+        }
     }
 
     /// [`Self::run`] with the images copied from `parts` on the card, as
@@ -344,39 +375,50 @@ impl TrunkSession {
         key: ContextKey,
         parts: &[DeviceSource],
     ) -> Result<TrunkRead, TrunkSessionError> {
+        let outcome = self.run_from_device_unsettled(key, parts);
+        self.settle_on_error(&outcome);
+        outcome
+    }
+
+    fn run_from_device_unsettled(
+        &mut self,
+        key: ContextKey,
+        parts: &[DeviceSource],
+    ) -> Result<TrunkRead, TrunkSessionError> {
         expect_total(parts, self.input_bytes(key)?)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
         self.replay(key)
     }
 
     fn replay(&mut self, key: ContextKey) -> Result<TrunkRead, TrunkSessionError> {
-        let per_shape = self
-            .graphs
-            .get(key.shape)
-            .ok_or_else(|| TrunkSessionError::Operands(format!("no shape {}", key.shape)))?;
+        let per_shape = self.graphs.get(key.shape).ok_or_else(|| {
+            TrunkSessionError::Operands(format!(
+                "no shape {} in a session of {}",
+                key.shape,
+                self.graphs.len()
+            ))
+        })?;
         let (graph, bound) = per_shape.get(key.batch)?;
         graph.launch()?;
-        let read = bound.read(&self.runner, &mut self.readback)?;
-        let flagged = match &self.guard {
-            Some(g) => {
-                let words = self
-                    .runner
-                    .stream()
-                    .clone_dtoh(&g.flags.slice(..key.batch))
-                    .map_err(CudaRunError::from)?;
-                words
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, w)| **w != 0)
-                    .map(|(i, _)| i)
-                    .collect()
-            }
-            None => Vec::new(),
+        // The guard's flags come down with the rows in one pinned copy and one wait.
+        let read = match &self.guard {
+            Some(g) => bound.read_flagged(&self.runner, &mut self.readback, &g.flags)?,
+            None => bound.read(&self.runner, &mut self.readback)?,
         };
         Ok(TrunkRead {
             rows: read.rows,
-            flagged,
+            flagged: read.flagged,
         })
+    }
+}
+
+/// Waits for the stream when it goes out of scope: the load's error paths leave nothing in flight.
+struct Settle<'a>(&'a cudakit::cudarc::driver::CudaStream);
+
+impl Drop for Settle<'_> {
+    fn drop(&mut self) {
+        // A failure here leaves nothing to do.
+        let _ = self.0.synchronize();
     }
 }
 

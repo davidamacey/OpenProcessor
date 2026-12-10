@@ -510,7 +510,7 @@ impl Norm {
         if batch == 0 || per_image == 0 {
             return Err(unsupported(
                 context,
-                "a non-empty batch of non-empty images",
+                format!("a batch of {batch} images of {per_image} values needs both above zero"),
             ));
         }
         if batch > MAX_GRID_Y {

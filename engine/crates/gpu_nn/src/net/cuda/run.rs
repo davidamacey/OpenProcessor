@@ -717,6 +717,30 @@ impl Bound {
             .collect())
     }
 
+    /// [`Self::read`] with the overflow words of a buffer the caller owns (the trunk session's
+    /// non-finite flags, zeroed and set on this stream) in the same pinned download: one wait, the
+    /// rows and the flagged images together.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a plan that has casts and so flags of its own, or a
+    /// `readback` smaller than the flags and the output together; [`CudaRunError::Driver`] when the
+    /// copy or the pass failed.
+    pub(super) fn read_flagged(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        flags: &CudaSlice<u32>,
+    ) -> Result<Read, CudaRunError> {
+        if self.flag.is_some() {
+            return Err(CudaRunError::Operands(
+                "a plan with casts has flags of its own".to_owned(),
+            ));
+        }
+        let region = self.output_region()?;
+        readback.download(&runner.stream, Some(flags), &region)
+    }
+
     fn output_region(&self) -> Result<CudaView<'_, u8>, CudaRunError> {
         let out = self.plan.output;
         let first = usize::try_from(out.byte).map_err(|_| {
