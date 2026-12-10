@@ -19,6 +19,7 @@ use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_sha
 use frame_engine::metrics::Metrics;
 use frame_engine::models::device::CudaSessions;
 use frame_engine::repository::ModelRepository;
+use frame_engine::video::analyser::AnalyserConfig;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::settings::VideoSettings;
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
@@ -153,4 +154,36 @@ pub fn settings_with(clips_root: &Path, slots: Option<u32>) -> VideoSettings {
         _ => None,
     })
     .expect("settings")
+}
+
+/// `OP_GATE_ARM`, comma separated `key=value` settings applied over the product's, for one arm of a
+/// face-recall run (plan 05 section 3.5): `early` and `probation` (`earlyTerminationAge`,
+/// `probationAge`), `age_skipped` (0 or 1), `face_interval` (frames the face detector skips), `min_conf`, `new_iou`, `shadow` (`minTrackerConfidence`,
+/// `minIouDiff4NewTarget`, `maxShadowTrackingAge`), `face_score` (the face
+/// detector's threshold).
+pub fn apply_arm(config: &mut AnalyserConfig) {
+    let Ok(arm) = std::env::var("OP_GATE_ARM") else {
+        return;
+    };
+    for setting in arm.split(',').filter(|s| !s.is_empty()) {
+        let (key, value) = setting.split_once('=').expect("key=value");
+        match key {
+            "early" => config.tracker.targets.early_termination_age = value.parse().expect("u32"),
+            "probation" => config.tracker.targets.probation_age = value.parse().expect("u32"),
+            "age_skipped" => config.tracker.targets.age_skipped_frames = value == "1",
+            "min_conf" => {
+                config.tracker.targets.min_tracker_confidence = value.parse().expect("f32")
+            }
+            "new_iou" => {
+                config.tracker.targets.min_iou_diff_for_new_target = value.parse().expect("f32");
+            }
+            "shadow" => {
+                config.tracker.targets.max_shadow_tracking_age = value.parse().expect("u32")
+            }
+            "face_interval" => config.faces_interval = value.parse().expect("u32"),
+            "face_score" => config.faces.spec.score_min = value.parse().expect("f64"),
+            other => panic!("OP_GATE_ARM: unknown key {other}"),
+        }
+    }
+    println!("arm settings: {arm}");
 }

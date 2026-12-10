@@ -102,6 +102,7 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
         },
         labels: objects.labels,
         interval: DETECTOR_INTERVAL,
+        faces_interval: DETECTOR_INTERVAL,
         tracker,
         dcf,
     })

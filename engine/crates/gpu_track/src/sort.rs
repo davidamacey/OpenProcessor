@@ -82,6 +82,8 @@ pub struct SortTracker {
     config: TrackerConfig,
     targets: Vec<Target>,
     matched_detection: Vec<Option<usize>>,
+    /// Per target, whether its class had a detector run on the frame being stepped.
+    in_play: Vec<bool>,
     next_id: u64,
 }
 
@@ -93,6 +95,7 @@ impl SortTracker {
             config,
             targets: Vec::new(),
             matched_detection: Vec::new(),
+            in_play: Vec::new(),
             next_id: 1,
         }
     }
@@ -112,6 +115,20 @@ impl SortTracker {
         }
     }
 
+    /// As [`Self::step`] on a frame only some detectors ran on: `ran` says, per class, whether a
+    /// detector of that class ran. A target of a class none ran on is handled as on a skipped
+    /// frame (nothing is associated, nothing ages).
+    pub fn step_classes(
+        &mut self,
+        detections: &[Detection],
+        ran: impl Fn(i32) -> bool,
+    ) -> FrameResult {
+        match self.step_with_classes(detections, ran, &mut NoVisual) {
+            Ok(result) => result,
+            Err(never) => match never {},
+        }
+    }
+
     /// One frame the detector ran on, with `visual` localizing every target before association and
     /// learning from the boxes the frame settles on.
     ///
@@ -123,10 +140,24 @@ impl SortTracker {
         detections: &[Detection],
         visual: &mut V,
     ) -> Result<FrameResult, V::Error> {
+        self.step_with_classes(detections, |_| true, visual)
+    }
+
+    /// As [`Self::step_with`] on a frame only some detectors ran on, see [`Self::step_classes`].
+    ///
+    /// # Errors
+    /// As [`Self::step_with`].
+    pub fn step_with_classes<V: Visual>(
+        &mut self,
+        detections: &[Detection],
+        ran: impl Fn(i32) -> bool,
+        visual: &mut V,
+    ) -> Result<FrameResult, V::Error> {
         for t in &mut self.targets {
             t.kalman.predict();
         }
         let locs = self.localize(visual)?;
+        self.in_play = self.targets.iter().map(|t| ran(t.class_id)).collect();
         self.matched_detection = self.associate(detections, &locs);
         let est = &self.config.estimator;
         let (var_det, var_trk) = (
@@ -134,17 +165,23 @@ impl SortTracker {
             est.measurement_noise_tracker,
         );
         let min_conf = self.config.targets.min_tracker_confidence;
-        for ((t, matched), loc) in self
+        for (((t, matched), loc), &play) in self
             .targets
             .iter_mut()
             .zip(&self.matched_detection)
             .zip(&locs)
+            .zip(&self.in_play)
         {
             let confident = loc.as_ref().filter(|l| l.confidence >= min_conf);
             if let Some(l) = confident {
                 t.kalman.update(shifted(&t.kalman.bbox(), l), var_trk);
             }
             t.tracker_confidence = loc.as_ref().map(|l| l.confidence);
+            if !play {
+                t.lifecycle.step_skipped(t.tracker_confidence);
+                t.learn = confident.is_some();
+                continue;
+            }
             if let Some(d) = matched.and_then(|i| detections.get(i)) {
                 t.kalman.update(d.bbox, var_det);
                 t.confidence = d.confidence;
@@ -241,7 +278,9 @@ impl SortTracker {
         let tentative_below = self.config.association.tentative_detector_confidence;
         let eligible = |d: &Detection| d.confidence >= floor;
         let confirmed = |d: &Detection| eligible(d) && d.confidence >= tentative_below;
-        let all_targets: Vec<usize> = (0..self.targets.len()).collect();
+        let all_targets: Vec<usize> = (0..self.targets.len())
+            .filter(|&i| self.in_play[i])
+            .collect();
         let full = self.config.score_rule();
         match self.config.association.matcher {
             MatcherType::Greedy => {
@@ -309,7 +348,7 @@ impl SortTracker {
 
     fn targets_in(&self, pred: impl Fn(TargetState) -> bool) -> Vec<usize> {
         (0..self.targets.len())
-            .filter(|&i| pred(self.targets[i].lifecycle.state()))
+            .filter(|&i| self.in_play[i] && pred(self.targets[i].lifecycle.state()))
             .collect()
     }
 

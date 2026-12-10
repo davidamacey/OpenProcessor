@@ -64,7 +64,7 @@ use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use video_rig::{clips, load_models, models_dir, rig, settings_with};
+use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
 
 type Cuda = frame_engine::models::InProcess<gpu_runtime::CudaDevice>;
 
@@ -135,7 +135,8 @@ fn setup(slots_setting: Option<u32>) -> Setup {
         .build()
         .expect("runtime");
     load_models(&rt, &rig, &video);
-    let config = analyser_config(&video, &models).expect("detector facts");
+    let mut config = analyser_config(&video, &models).expect("detector facts");
+    apply_arm(&mut config);
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
     let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));
     let card = Arc::new(

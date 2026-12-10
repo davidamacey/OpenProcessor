@@ -127,8 +127,11 @@ pub struct AnalyserConfig {
     pub faces: FaceModel,
     /// The object detector's class names in index order.
     pub labels: Vec<String>,
-    /// Frames the detectors skip between two runs.
+    /// Frames the object detector skips between two runs.
     pub interval: u32,
+    /// Frames the face detector skips between two runs (the faces' own interval, plan 05 section
+    /// 3.5); equal to `interval` runs both detectors on the same frames.
+    pub faces_interval: u32,
     /// The tracker's settings.
     pub tracker: TrackerConfig,
     /// The correlation-filter tracker's tables when `tracker` selects it (`visualTrackerType`): the
@@ -142,6 +145,13 @@ impl AnalyserConfig {
     fn face_class(&self) -> i32 {
         i32::try_from(self.labels.len()).unwrap_or(i32::MAX)
     }
+}
+
+/// Which detectors ran on a frame.
+#[derive(Debug, Clone, Copy)]
+struct Ran {
+    objects: bool,
+    faces: bool,
 }
 
 /// One video's analysis over a card.
@@ -238,10 +248,19 @@ impl<P: Pixels> VideoAnalyser<P> {
     /// One tracker step on the resident frame: with the visual tracker when the configuration has
     /// one (it localizes every target on this frame and learns from the boxes the step settles on),
     /// else on the boxes alone. `found` is empty on a frame no detector ran on.
-    fn step(&mut self, found: &[Detection], detected: bool) -> Result<FrameResult, AnalyseError> {
+    fn step(&mut self, found: &[Detection], ran: Ran) -> Result<FrameResult, AnalyseError> {
+        let face_class = self.config.face_class();
+        let detected = ran.objects || ran.faces;
+        let ran_class = |class: i32| {
+            if class == face_class {
+                ran.faces
+            } else {
+                ran.objects
+            }
+        };
         let Some(dcf) = self.visual.as_mut() else {
             return Ok(if detected {
-                self.tracker.step(found)
+                self.tracker.step_classes(found, ran_class)
             } else {
                 self.tracker.step_predict_only()
             });
@@ -252,7 +271,7 @@ impl<P: Pixels> VideoAnalyser<P> {
             .ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
         let mut view = dcf.frame(frame);
         if detected {
-            self.tracker.step_with(found, &mut view)
+            self.tracker.step_with_classes(found, ran_class, &mut view)
         } else {
             self.tracker.step_predict_only_with(&mut view)
         }
@@ -387,9 +406,16 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         _t_s: f64,
     ) -> Result<Observation, AnalyseError> {
         let shown = geometry.shown;
-        let run = self
-            .frame_no
-            .is_multiple_of(u64::from(self.config.interval) + 1);
+        let ran = Ran {
+            objects: self
+                .frame_no
+                .is_multiple_of(u64::from(self.config.interval) + 1),
+            faces: self.want_faces
+                && self
+                    .frame_no
+                    .is_multiple_of(u64::from(self.config.faces_interval) + 1),
+        };
+        let run = ran.objects || ran.faces;
         self.frame_no += 1;
         self.resident = false;
         if !run && self.visual.is_none() {
@@ -399,13 +425,13 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         self.pixels.load(frame, geometry)?;
         self.resident = true;
         let mut found = Vec::new();
-        if run {
+        if ran.objects {
             found = self.detect_objects(shown)?;
-            if self.want_faces {
-                found.extend(self.detect_faces(shown)?);
-            }
         }
-        let result = self.step(&found, run)?;
+        if ran.faces {
+            found.extend(self.detect_faces(shown)?);
+        }
+        let result = self.step(&found, ran)?;
         Ok(self.observation(&found, result, shown, run))
     }
 

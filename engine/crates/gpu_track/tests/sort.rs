@@ -234,3 +234,41 @@ fn the_same_input_gives_the_same_output() {
     };
     assert_eq!(run(), run());
 }
+
+/// A face (class 1) standing still.
+fn face(frame: u32) -> Detection {
+    det(400.0 + frame as f32, 300.0, 1, 0.9)
+}
+
+#[test]
+fn a_frame_only_some_detectors_ran_on_leaves_the_other_classes_alone() {
+    let mut t = tracker();
+    for f in 0..4 {
+        t.step(&[walker(f), face(f)]);
+    }
+    // Ten frames on which only the face detector ran: the walker (class 0) is on a skipped frame
+    // each time, so it neither ages toward its end (maxShadowTrackingAge is 3) nor loses its id.
+    for f in 4..14 {
+        let r = t.step_classes(&[face(f)], |class| class == 1);
+        assert_eq!(ids(&r), vec![1, 2], "frame {f}");
+        let walker_report = r.reports.iter().find(|x| x.class_id == 0).expect("walker");
+        assert_eq!(walker_report.detection, None);
+        let face_report = r.reports.iter().find(|x| x.class_id == 1).expect("face");
+        assert_eq!(face_report.detection, Some(0));
+    }
+    // The walker is found again by the next frame both ran on.
+    let r = t.step(&[walker(14), face(14)]);
+    assert_eq!(ids(&r), vec![1, 2]);
+    assert_eq!(r.reports[0].detection, Some(0));
+}
+
+#[test]
+fn a_frame_every_detector_ran_on_is_an_ordinary_step() {
+    let mut a = tracker();
+    let mut b = tracker();
+    for f in 0..8 {
+        let x = a.step(&[walker(f), face(f)]);
+        let y = b.step_classes(&[walker(f), face(f)], |_| true);
+        assert_eq!(x, y);
+    }
+}
