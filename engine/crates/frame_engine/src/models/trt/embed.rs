@@ -27,7 +27,7 @@ use super::engine_json::EngineRecord;
 use super::trunk::{RoleMaps, TrunkTails};
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
-use crate::models::rows::RowsRun;
+use crate::models::rows::{BestRows, RowsRun};
 use crate::repository::ServingConfig;
 
 /// The floor of the norm, the one the `rust` executor's programs carry (`vit_rs` graphs).
@@ -269,6 +269,7 @@ pub fn rows_lease(
 pub struct TrtRows {
     run: Box<dyn TrunkRun>,
     hw: Vec<(usize, usize)>,
+    channels: usize,
 }
 
 impl TrtRows {
@@ -277,17 +278,12 @@ impl TrtRows {
         Self {
             run,
             hw: tails.hw.clone(),
+            channels: tails.channels(),
         }
     }
-}
 
-impl RowsRun for TrtRows {
-    fn rows(
-        &mut self,
-        trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
+    /// The index of the session of the input `trailing` (`[3, h, w]`).
+    fn shape_of(&self, trailing: &[i64]) -> Result<usize, Fault> {
         let hw = match trailing {
             [3, h, w] => (
                 usize::try_from(*h).unwrap_or(0),
@@ -299,12 +295,23 @@ impl RowsRun for TrtRows {
                 )));
             }
         };
-        let shape = self.hw.iter().position(|s| *s == hw).ok_or_else(|| {
+        self.hw.iter().position(|s| *s == hw).ok_or_else(|| {
             Fault::Failed(format!(
                 "no session at the input shape {hw:?}; this model was built for {:?}",
                 self.hw
             ))
-        })?;
+        })
+    }
+}
+
+impl RowsRun for TrtRows {
+    fn rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Vec<f32>, Fault> {
+        let shape = self.shape_of(trailing)?;
         let read = self.run.run(shape, batch, parts)?;
         if !read.flagged.is_empty() {
             return Err(Fault::Failed(format!(
@@ -313,6 +320,20 @@ impl RowsRun for TrtRows {
             )));
         }
         Ok(read.rows)
+    }
+
+    /// The best class of every row of the engine's output, taken on the card by the session's
+    /// arg-max over the tail's rows of [`RowsTails::channels`] values: the OCR recogniser's read.
+    fn best_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<BestRows>, Fault> {
+        let shape = self.shape_of(trailing)?;
+        self.run
+            .run_best(shape, batch, parts, self.channels)
+            .map(Some)
     }
 }
 
