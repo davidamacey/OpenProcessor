@@ -1,0 +1,2 @@
+# Lane v8-l2-home (plan 07 lane L2): the home layout is one combined api container; its tests are rewritten against it.
+tests/compose/test_store_volume.py::test_the_engine_starts_after_python_has_populated_the_state_volume	python: tests/compose/test_store_volume.py::test_the_engine_waits_for_volumes_init_and_not_for_the_python_api
