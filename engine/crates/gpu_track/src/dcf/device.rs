@@ -94,6 +94,19 @@ struct State {
     weights: CudaSlice<f32>,
 }
 
+/// The per-call buffers, allocated once for `max_targets` targets and reused by every call, so a
+/// call allocates and frees nothing on the card (with cudarc's event tracking, which is on, every
+/// allocation creates two events and every free destroys them). Each call writes the front of a
+/// buffer and the kernels read exactly that front, as a view of the batch's size.
+struct Pool {
+    boxes: CudaSlice<f32>,
+    slots: CudaSlice<u32>,
+    rates: CudaSlice<f32>,
+    spectra: CudaSlice<f32>,
+    response: CudaSlice<f32>,
+    peak: CudaSlice<f32>,
+}
+
 /// The filters of one video on the card.
 pub struct GpuBackend {
     shared: Arc<DcfKernels>,
@@ -101,6 +114,7 @@ pub struct GpuBackend {
     stream: Arc<CudaStream>,
     tables: Tables,
     state: State,
+    pool: Pool,
     slot_of: BTreeMap<u64, usize>,
     free: Vec<usize>,
 }
@@ -134,6 +148,19 @@ impl GpuBackend {
                 .alloc_zeros::<f32>(params.max_targets * params.channels())
                 .map_err(fault)?,
         };
+        let (targets, n) = (params.max_targets, params.n);
+        let pool = Pool {
+            boxes: stream.alloc_zeros::<f32>(4 * targets).map_err(fault)?,
+            slots: stream.alloc_zeros::<u32>(targets).map_err(fault)?,
+            rates: stream.alloc_zeros::<f32>(2 * targets).map_err(fault)?,
+            spectra: stream
+                .alloc_zeros::<f32>(2 * targets * row)
+                .map_err(fault)?,
+            response: stream
+                .alloc_zeros::<f32>(2 * targets * n * n)
+                .map_err(fault)?,
+            peak: stream.alloc_zeros::<f32>(4 * targets).map_err(fault)?,
+        };
         Ok(Self {
             shared: Arc::clone(shared),
             free: (0..params.max_targets).rev().collect(),
@@ -141,6 +168,7 @@ impl GpuBackend {
             stream,
             tables,
             state,
+            pool,
             slot_of: BTreeMap::new(),
         })
     }
@@ -151,15 +179,6 @@ impl GpuBackend {
         self.slot_of.len()
     }
 
-    fn shape(&self, targets: usize) -> FeatureShape {
-        FeatureShape {
-            targets,
-            n: self.params.n,
-            use_cn: self.params.use_cn,
-            use_hog: self.params.use_hog,
-        }
-    }
-
     fn batch(&self, targets: usize) -> Batch {
         Batch {
             targets,
@@ -168,22 +187,29 @@ impl GpuBackend {
         }
     }
 
-    /// The windowed, transformed features of `regions` on the frame (`[target][channel][n * n]`
-    /// complex).
-    fn spectra(
-        &self,
-        frame: &FrameView,
-        regions: &[[f32; 4]],
-    ) -> Result<CudaSlice<f32>, DeviceError> {
+    /// Room for a batch of `targets` in the pool.
+    fn check_batch(&self, targets: usize) -> Result<(), DeviceError> {
+        if targets > self.params.max_targets {
+            return Err(fault(DcfError::Capacity {
+                capacity: self.params.max_targets,
+            }));
+        }
+        Ok(())
+    }
+
+    /// The windowed, transformed features of `regions` on the frame, left in the pool's spectra
+    /// buffer (`[target][channel][n * n]` complex).
+    fn spectra(&mut self, frame: &FrameView, regions: &[[f32; 4]]) -> Result<(), DeviceError> {
+        self.check_batch(regions.len())?;
         let p = &self.params;
         let boxes: Vec<f32> = regions.iter().flatten().copied().collect();
-        let d_boxes = self.stream.clone_htod(&boxes).map_err(fault)?;
-        let mut x = self
-            .stream
-            .alloc_zeros::<f32>(2 * regions.len() * p.channels() * p.n * p.n)
+        self.stream
+            .memcpy_htod(&boxes, &mut self.pool.boxes.slice_mut(..boxes.len()))
             .map_err(fault)?;
+        let len = 2 * regions.len() * p.channels() * p.n * p.n;
         let lent = Lent::of(&self.stream, frame);
         let view = lent.view().ok_or_else(|| fault("the frame view is gone"))?;
+        let mut x = self.pool.spectra.slice_mut(..len);
         self.shared
             .track
             .features(
@@ -195,24 +221,28 @@ impl GpuBackend {
                     pitch: 3 * frame.width,
                 },
                 (
-                    &d_boxes.as_view(),
+                    &self.pool.boxes.slice(..boxes.len()),
                     (&self.tables.consts.as_view(), &self.tables.window.as_view()),
                 ),
-                &self.shape(regions.len()),
-                &mut x.as_view_mut(),
+                &FeatureShape {
+                    targets: regions.len(),
+                    n: p.n,
+                    use_cn: p.use_cn,
+                    use_hog: p.use_hog,
+                },
+                &mut x,
             )
             .map_err(fault)?;
         self.shared
             .track
             .fft2(
                 &self.stream,
-                &mut x.as_view_mut(),
+                &mut x,
                 &self.tables.twiddles.as_view(),
                 (regions.len() * p.channels(), p.n),
                 false,
             )
-            .map_err(fault)?;
-        Ok(x)
+            .map_err(fault)
     }
 }
 
@@ -280,17 +310,18 @@ impl VisualBackend for GpuBackend {
         let regions: Vec<[f32; 4]> = live.iter().map(|&(i, _)| requests[i].region).collect();
         let slots: Vec<u32> = live.iter().map(|&(_, s)| slot_word(s)).collect();
         let n = self.params.n;
-        let x = self.spectra(frame, &regions)?;
-        let d_slots = self.stream.clone_htod(&slots).map_err(fault)?;
-        let mut resp = self
-            .stream
-            .alloc_zeros::<f32>(2 * live.len() * n * n)
+        self.spectra(frame, &regions)?;
+        let targets = live.len();
+        self.stream
+            .memcpy_htod(&slots, &mut self.pool.slots.slice_mut(..targets))
             .map_err(fault)?;
-        let mut peak = self
-            .stream
-            .alloc_zeros::<f32>(4 * live.len())
-            .map_err(fault)?;
+        let batch = self.batch(targets);
         {
+            let x = self
+                .pool
+                .spectra
+                .slice(..2 * targets * batch.channels * n * n);
+            let mut resp = self.pool.response.slice_mut(..2 * targets * n * n);
             let (a, b, l, w) = (
                 self.state.a.as_view(),
                 self.state.b.as_view(),
@@ -301,8 +332,8 @@ impl VisualBackend for GpuBackend {
             track
                 .respond(
                     &self.stream,
-                    self.batch(live.len()),
-                    (&x.as_view(), &d_slots.as_view()),
+                    batch,
+                    (&x, &self.pool.slots.slice(..targets)),
                     (
                         StateRef {
                             a: &a,
@@ -311,30 +342,36 @@ impl VisualBackend for GpuBackend {
                         },
                         &w,
                     ),
-                    &mut resp.as_view_mut(),
+                    &mut resp,
                 )
                 .map_err(fault)?;
             track
                 .fft2(
                     &self.stream,
-                    &mut resp.as_view_mut(),
+                    &mut resp,
                     &self.tables.twiddles.as_view(),
-                    (live.len(), n),
+                    (targets, n),
                     true,
                 )
                 .map_err(fault)?;
             track
                 .peak(
                     &self.stream,
-                    (live.len(), n),
+                    (targets, n),
                     &resp.as_view(),
-                    &mut peak.as_view_mut(),
+                    &mut self.pool.peak.slice_mut(..4 * targets),
                 )
                 .map_err(fault)?;
         }
         // the copies wait for the stream, so the frame is read for the last time before they return
-        let found = self.stream.clone_dtoh(&peak).map_err(fault)?;
-        let response = self.stream.clone_dtoh(&resp).map_err(fault)?;
+        let found = self
+            .stream
+            .clone_dtoh(&self.pool.peak.slice(..4 * targets))
+            .map_err(fault)?;
+        let response = self
+            .stream
+            .clone_dtoh(&self.pool.response.slice(..2 * targets * n * n))
+            .map_err(fault)?;
         for (k, &(i, _)) in live.iter().enumerate() {
             out[i] = Some(Raw {
                 displacement: (found[4 * k], found[4 * k + 1]),
@@ -376,17 +413,30 @@ impl VisualBackend for GpuBackend {
                 }
             })
             .collect();
-        let x = self.spectra(frame, &regions)?;
-        let d_slots = self.stream.clone_htod(&slots).map_err(fault)?;
-        let d_rates = self.stream.clone_htod(&rates).map_err(fault)?;
-        let shape = self.batch(batch.len());
+        self.spectra(frame, &regions)?;
+        let targets = batch.len();
+        self.stream
+            .memcpy_htod(&slots, &mut self.pool.slots.slice_mut(..targets))
+            .map_err(fault)?;
+        self.stream
+            .memcpy_htod(&rates, &mut self.pool.rates.slice_mut(..2 * targets))
+            .map_err(fault)?;
+        let shape = self.batch(targets);
+        let x = self
+            .pool
+            .spectra
+            .slice(..2 * targets * shape.channels * shape.n * shape.n);
+        let (d_slots, d_rates) = (
+            self.pool.slots.slice(..targets),
+            self.pool.rates.slice(..2 * targets),
+        );
         let track = &self.shared.track;
         track
             .train(
                 &self.stream,
                 shape,
-                (&x.as_view(), &self.tables.desired.as_view()),
-                (&d_slots.as_view(), &d_rates.as_view()),
+                (&x, &self.tables.desired.as_view()),
+                (&d_slots, &d_rates),
                 StateMut {
                     a: &mut self.state.a.as_view_mut(),
                     b: &mut self.state.b.as_view_mut(),
@@ -405,14 +455,14 @@ impl VisualBackend for GpuBackend {
                 &self.stream,
                 shape,
                 (
-                    &x.as_view(),
+                    &x,
                     StateRef {
                         a: &a,
                         b: &b,
                         lambda: &l,
                     },
                 ),
-                (&d_slots.as_view(), &d_rates.as_view()),
+                (&d_slots, &d_rates),
                 &mut self.state.weights.as_view_mut(),
             )
             .map_err(fault)?;
