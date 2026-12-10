@@ -97,7 +97,8 @@ shared memory) is not stored in the manifests: read it with
 read and write strided views of NHWC buffers. `norm_topk_select` takes `k` up to 512 for the detector's 300
 rows; `norm_rows_above_f32` copies the rows of every image whose key column is at or above a floor (up to a cap per image, the true count beside them; plan 06 K3: the face detector's 16,800 anchors become the few that score), one global atomic add per warp; `norm_finite_flag_f32` sets one flag per image of a buffer that holds a NaN or an infinity (the guard of a TensorRT FP16 trunk's outputs, plan 09 section 3.4). `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
-warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
+warp per query row, four rows per warp and eight warps per block sharing key and value tiles staged in shared memory,
+each row keeping the one-row-per-warp arithmetic bit for bit; heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's
 `groups = c_in`), the conv epilogue has a ReLU (`conv::ACT_RELU`), and `attn_sdpa_*` a `causal` flag (query `i` sees keys `0..=i`).
 For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESIDUAL` (`max(sum + bias + residual, 0)`, a
