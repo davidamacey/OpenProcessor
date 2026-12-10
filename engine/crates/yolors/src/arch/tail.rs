@@ -89,6 +89,10 @@ enum Role {
 }
 
 /// The role and name of every kind of step. Exhaustive, so a new kind is decided here.
+///
+/// `L2Norm` is classed as network compute here because no YOLO program has one. The embedders'
+/// tails differ (plan 09 section 3.2): their final `L2Norm` is a tail step, and the families that
+/// cut them (`vit_rs`, `faces_rs`) must class it so in their own cut, not reuse this table.
 fn role(step: &Step) -> (Role, &'static str) {
     use Role::{AfterHead, Head, Network};
     match step {
