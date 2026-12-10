@@ -24,6 +24,22 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Added
 
+- Two deployment layouts, chosen with `--layout auto|home|scale` (`OP_LAYOUT`). **home**, the default on a fresh
+  install, runs the front, the Python API, two Celery workers and the beat (and, with the curation tier, the two
+  stream workers) as members of one `api` container under s6-overlay: 8 containers always on, for one machine of any
+  size. **scale** is one container per queue (19 with the default tiers) and needs the `standard` footprint. An
+  install from 0.7.0 keeps its shape on upgrade (`tiny` and `small` are home, `standard` is scale). Both run the same
+  images and database.
+- `./openprocessor layout [show]` and `layout set home|scale [--wait] [--timeout SECONDS]` change the layout with no
+  data step; the installer stops the containers the new layout does not run before it starts the new set.
+  `./openprocessor reload MEMBER` restarts one process of the combined container (code edits only).
+- In the combined container a retired setting stops the container with a nonzero exit code and a log line that names
+  the variable; a member that keeps crashing waits 5 s to 60 s between starts; the container's health is the front
+  and the Python API, and `./openprocessor status` lists every member. Logs carry a `member` field and Prometheus has
+  a `home-members` job. `backup-worker` stays its own container on home, so the database owner and superuser
+  passwords and the backup secrets are not mounted in the combined one.
+- Acceptance: `scripts/release/acceptance_run.sh --layout home|scale` and `--upgrade-from vX.Y.Z`, with `layout` and
+  `upgrade_layout` phases; the release checklist runs the acceptance once per layout.
 - Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,
   segment, pose, oriented boxes, classify), SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
   PP-OCRv6 and the plate reader. Nothing is compiled for your card at install.
@@ -43,6 +59,11 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Changed
 
+- The home layout is no longer a footprint overlay of merged `worker` and `worker-fast` containers beside `api-py`
+  and `jobs-beat`: those are members of `api`. `docker-compose.home-data-dir.yml` and
+  `docker-compose.home-backup-nas.yml` are gone (the base data-dir and backup-NAS overlays now serve both layouts);
+  `OP_HOME_CURATION_QUEUES`, `OP_STOP_GRACE_HOME` and the per-service `OP_HOME_*_MEM_LIMIT` keys are replaced by
+  `OP_HOME_APP_MEM_LIMIT`, one limit for the combined container. The PgBouncer overlay is refused on home.
 - The frame engine is the only model server. `/health` and `/ready` keep their `triton` entry, which now reports the frame engine.
 - `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`) instead of building
   engines; `models status` reads `models/` and works while the engine is down. The `model-export` and `model-export-worker`
