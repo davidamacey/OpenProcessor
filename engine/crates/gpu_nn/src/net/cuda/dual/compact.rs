@@ -6,6 +6,7 @@
 use super::{Outcome, PrecisionError, PrecisionSessions};
 use crate::net::cuda::{CompactRead, DeviceSource, ImageRows, RowsReadSpec};
 use crate::net::fp16::Precision;
+use crate::shape::SuppressParams;
 
 /// What a compact read of a batch came to.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,7 @@ impl PrecisionSessions {
         input: &[u8],
     ) -> Result<CompactOutcome, PrecisionError> {
         self.check(precision, batch)?;
+        let suppression = self.write_suppression(batch)?;
         if self.runs_fp32_eagerly(precision) {
             let expected = self.captured.input_bytes(batch)?;
             if input.len() != expected {
@@ -54,11 +56,11 @@ impl PrecisionSessions {
                 )));
             }
             self.captured.stage(input)?;
-            let outcome = self.all_in_fp32(batch)?;
+            let outcome = self.all_in_fp32(batch, suppression.as_deref())?;
             return self.whole(batch, outcome);
         }
         let read = self.captured.run_compact(batch, input)?;
-        self.settle_compact(batch, read)
+        self.settle_compact(batch, read, suppression.as_deref())
     }
 
     /// [`Self::run_compact_at`] with the `batch` images read from `parts` on the card, as
@@ -89,13 +91,14 @@ impl PrecisionSessions {
         parts: &[DeviceSource],
     ) -> Result<CompactOutcome, PrecisionError> {
         self.check(precision, batch)?;
+        let suppression = self.write_suppression(batch)?;
         if self.runs_fp32_eagerly(precision) {
             self.captured.stage_from_device(batch, parts)?;
-            let outcome = self.all_in_fp32(batch)?;
+            let outcome = self.all_in_fp32(batch, suppression.as_deref())?;
             return self.whole(batch, outcome);
         }
         let read = self.captured.run_compact_from_device(batch, parts)?;
-        self.settle_compact(batch, read)
+        self.settle_compact(batch, read, suppression.as_deref())
     }
 
     /// A full read as the compact one's answer: every image whole.
@@ -118,6 +121,7 @@ impl PrecisionSessions {
         &mut self,
         batch: usize,
         read: CompactRead,
+        suppression: Option<&[SuppressParams]>,
     ) -> Result<CompactOutcome, PrecisionError> {
         let CompactRead { images, flagged } = read;
         if flagged.is_empty() {
@@ -135,7 +139,11 @@ impl PrecisionSessions {
         // The rerun writes the flagged images' rows into a batch-sized buffer: a rare path.
         let mut rows = vec![0.0; per_image * batch];
         let (runner, source, readback) = self.captured.rerun_parts();
-        rerun.fill((runner, source, readback), &flagged, &mut rows)?;
+        rerun.fill(
+            (runner, source, readback),
+            (&flagged, suppression),
+            &mut rows,
+        )?;
         let images = images
             .into_iter()
             .enumerate()

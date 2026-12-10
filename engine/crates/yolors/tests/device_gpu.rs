@@ -17,6 +17,7 @@ use common::{
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
+use gpu_nn::shape::{Suppress, SuppressParams};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -490,4 +491,67 @@ fn a_shape_set_in_one_arena_gives_each_shape_the_host_rows_and_batch_invariant_b
             );
         }
     }
+}
+
+/// The YOLO11 detector (the axis-aligned NMS) with a different floor, overlap threshold, class rule and
+/// row limit on each of two replays of one captured graph: each replay answers what the host session
+/// answers for those settings, a replay given none is back on the model's own, and nothing is captured
+/// again (the settings are a buffer the replay reads, not a launch argument).
+#[test]
+fn two_replays_with_different_suppression_settings_give_the_two_host_answers() {
+    let Some(card) = card() else { return };
+    let name = "tiny_detect11";
+    let (manifest, spec) = task_model(name);
+    let image = bytes(common::task_golden(name).get("small/input"));
+    let lowered = lower(&spec, (64, 64)).expect("lowers");
+    let plan = weights::load(&task_dir(name), &manifest, &lowered.weights).expect("weights");
+    let (host, _) = HostSession::new(&spec, (64, 64), plan).expect("a host session");
+    let mut device = DeviceSession::new(
+        &card.runtime,
+        (&card.store, &ModelId::new(name)),
+        ModelFiles {
+            folder: &task_dir(name),
+            manifest: &manifest,
+            spec: &spec,
+        },
+        ((64, 64), 2),
+    )
+    .expect("a device session");
+    let own = device.suppression_defaults().expect("the model's recipe");
+    let captured = gpu_nn::net::cuda::graphs_captured();
+    let loose = SuppressParams {
+        rule: Suppress {
+            iou: 0.95,
+            agnostic: false,
+            ..own.rule
+        },
+        ..own
+    };
+    let tight = SuppressParams {
+        rule: Suppress {
+            iou: 0.2,
+            conf: 0.3,
+            ..own.rule
+        },
+        max_det: 2,
+    };
+    for settings in [[loose, tight], [tight, loose], [own, own]] {
+        device.set_suppression(settings.to_vec()).expect("settings");
+        let got = rows(&device.run(2, &image).expect("device run"));
+        let want = rows(&host.run_suppressed(2, &image, &settings).expect("host run"));
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert_same_rows(&format!("{settings:?} image {i}"), g, w);
+        }
+    }
+    // Nothing given: the model's own, not what the replay before left in the buffer.
+    let got = rows(&device.run(2, &image).expect("device run"));
+    let want = rows(&host.run(2, &image).expect("host run"));
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_same_rows(&format!("defaults image {i}"), g, w);
+    }
+    assert_eq!(
+        gpu_nn::net::cuda::graphs_captured(),
+        captured,
+        "changing the settings captured no graph"
+    );
 }

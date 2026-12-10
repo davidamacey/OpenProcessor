@@ -15,6 +15,7 @@ use gpu_nn::net::cuda::{Attempt, at_precision};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{self, HostError};
 use gpu_nn::net::session::{SessionError, arena_for_batch, run_host};
+use gpu_nn::shape::SuppressParams;
 
 use crate::arch::{Lowered, Spec, lower};
 use crate::plan;
@@ -105,6 +106,32 @@ impl HostSession {
     /// [`RunError`] for an empty batch or an input of the wrong size.
     pub fn run(&self, batch: usize, input: &[u8]) -> Result<Vec<Answer>, RunError> {
         let rows = run_host(&self.program, &self.weights, batch, input)?;
+        Ok(Answer::split(&self.shape, &rows, batch))
+    }
+
+    /// [`Self::run`] with the suppression settings of each image given (`suppression[i]` for image `i`)
+    /// in place of the model's own: the host reference of what a device session does when
+    /// [`DeviceSession::set_suppression`] preceded its run.
+    ///
+    /// # Errors
+    ///
+    /// [`RunError`] for an empty batch, an input of the wrong size, a model with no suppression, a
+    /// number of rows other than `batch` or a row with a value out of bounds.
+    pub fn run_suppressed(
+        &self,
+        batch: usize,
+        input: &[u8],
+        suppression: &[SuppressParams],
+    ) -> Result<Vec<Answer>, RunError> {
+        let arena = arena_for_batch(&self.program, batch)?;
+        let rows = host::run_suppressed(
+            &self.program,
+            &self.weights,
+            &arena,
+            batch,
+            input,
+            (&[], suppression),
+        )?;
         Ok(Answer::split(&self.shape, &rows, batch))
     }
 

@@ -111,9 +111,8 @@ pub const ABI: &[(&str, &str)] = &[
     ),
     (
         "yolo_nms_f32",
-        "boxes: &[f32], best: &[f32], class: &[u32], work: DisjointSlice<f32>, \
-         sel: DisjointSlice<u32>, batch: u32, anchors: u32, k: u32, conf: f32, iou: f32, \
-         multiplier: f32, size: f32, agnostic: u32",
+        "boxes: &[f32], best: &[f32], class: &[u32], params: &[f32], work: DisjointSlice<f32>, \
+         sel: DisjointSlice<u32>, batch: u32, anchors: u32, k: u32, multiplier: f32, size: f32",
     ),
     (
         "yolo_rows_nms_f32",

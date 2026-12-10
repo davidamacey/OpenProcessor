@@ -54,6 +54,7 @@ mod run;
 mod run16;
 mod run_heads;
 mod segpose;
+mod suppression;
 mod transformer;
 mod trunk;
 #[expect(
@@ -83,6 +84,7 @@ pub use run::{
     ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner, expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
+pub use suppression::SuppressionSlot;
 pub use trunk::{
     Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
     TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,

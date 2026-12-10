@@ -11,7 +11,7 @@ use cudakit::{Error, check_len};
 use crate::kernels::conv::scalars_of;
 use crate::kernels::launch::{elements, unsupported};
 use crate::kernels::{NnKernels, NnRuntime};
-use crate::shape::{AnchorLevels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, SuppressParams};
 
 /// Threads per block of the suppression: `yolo::NMS_THREADS` of the device crate.
 pub const NMS_THREADS: u32 = 256;
@@ -109,17 +109,26 @@ impl YoloNms {
     }
 
     /// The greedy suppression of every image: `boxes` is `[batch][anchors][4]`, `best` and `class`
-    /// `[batch][anchors]` (`norm_argmax_f32`'s outputs), `work` `[batch][anchors]` scratch and `sel`
-    /// `[batch][k]` pairs of `(anchor, score bits)`, best first, zero pairs for a missing rank.
+    /// `[batch][anchors]` (`norm_argmax_f32`'s outputs), `params` the `[batch][4]` words of
+    /// [`SuppressParams::words`] (the floor, threshold, class rule and row limit of each image, read by
+    /// the kernel when it runs, so a captured graph replays them as last written), `work`
+    /// `[batch][anchors]` scratch and `sel` `[batch][k]` pairs of `(anchor, score bits)`, best first,
+    /// zero pairs for a missing rank.
     ///
     /// # Errors
     ///
-    /// As [`Self::boxes`].
+    /// As [`Self::boxes`]; also [`Error::BufferLength`] for a `params` that is not four words per
+    /// image.
     pub fn suppress(
         &self,
         stream: &CudaStream,
-        (boxes, best, class): (&CudaView<'_, f32>, &CudaView<'_, f32>, &CudaView<'_, u32>),
-        (dims, rule, scaling): (NmsDims, Suppress, Scaling),
+        (boxes, best, class, params): (
+            &CudaView<'_, f32>,
+            &CudaView<'_, f32>,
+            &CudaView<'_, u32>,
+            &CudaView<'_, f32>,
+        ),
+        (dims, scaling): (NmsDims, Scaling),
         (work, sel): (&mut CudaViewMut<'_, f32>, &mut CudaViewMut<'_, u32>),
     ) -> Result<(), Error> {
         let context = "yolo_nms";
@@ -132,10 +141,10 @@ impl YoloNms {
         check_len(context, batch * anchors * 4, boxes.len())?;
         check_len(context, batch * anchors, best.len())?;
         check_len(context, batch * anchors, class.len())?;
+        check_len(context, batch * SuppressParams::WORDS, params.len())?;
         check_len(context, batch * anchors, work.len())?;
         check_len(context, 2 * batch * k, sel.len())?;
         let words = scalars_of(context, &[batch, anchors, k])?;
-        let agnostic = u32::from(rule.agnostic);
         let grid = LaunchConfig {
             grid_dim: (words[0], 1, 1),
             block_dim: (NMS_THREADS, 1, 1),
@@ -145,6 +154,7 @@ impl YoloNms {
             boxes.len() as u64,
             best.len() as u64,
             class.len() as u64,
+            params.len() as u64,
             work.len() as u64,
             sel.len() as u64,
         ];
@@ -156,24 +166,21 @@ impl YoloNms {
             .arg(&lens[1])
             .arg(class)
             .arg(&lens[2])
-            .arg(&mut *work)
+            .arg(params)
             .arg(&lens[3])
+            .arg(&mut *work)
+            .arg(&lens[4])
             .arg(&mut *sel)
-            .arg(&lens[4]);
+            .arg(&lens[5]);
         for word in &words {
             launch.arg(word);
         }
-        launch
-            .arg(&rule.conf)
-            .arg(&rule.iou)
-            .arg(&scaling.multiplier)
-            .arg(&scaling.size)
-            .arg(&agnostic);
-        // SAFETY: the kernel is `yolo_nms_f32` of `ABI`: five slices (pointer, `u64` length), `batch`,
-        // `anchors` and `k` (`u32`), `conf`, `iou`, `multiplier` and `size` (`f32`) and `agnostic`
-        // (`u32`), as pushed; the buffers are the sizes checked above and a class index only shifts a
-        // box; one block of `NMS_THREADS` (a multiple of 32) per image, each writing only its image's
-        // `work` and `sel`.
+        launch.arg(&scaling.multiplier).arg(&scaling.size);
+        // SAFETY: the kernel is `yolo_nms_f32` of `ABI`: six slices (pointer, `u64` length), `batch`,
+        // `anchors` and `k` (`u32`), `multiplier` and `size` (`f32`), as pushed; the buffers are the
+        // sizes checked above and a class index only shifts a box; one block of `NMS_THREADS` (a
+        // multiple of 32) per image, each writing only its image's `work` and `sel` and reading its
+        // four `params` words.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

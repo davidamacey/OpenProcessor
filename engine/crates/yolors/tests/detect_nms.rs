@@ -18,7 +18,7 @@ mod common;
 use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model, tiny};
 use gpu_nn::net::cuda::launches;
 use gpu_nn::net::fp16::Precision;
-use gpu_nn::shape::Suppress;
+use gpu_nn::shape::{Suppress, SuppressParams};
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::reference::{Tensor, Weights, forward};
@@ -217,5 +217,105 @@ fn the_yolo11_detector_lowers_through_the_nms_and_the_yolo26_one_through_the_dec
             .iter()
             .any(|e| e.contains("nms") || e.contains("boxes") || *e == "yolo_dfl_f32"),
         "{entries:?}"
+    );
+}
+
+fn rows_of(answers: &[Answer]) -> Vec<Vec<[f32; 6]>> {
+    answers
+        .iter()
+        .map(|a| {
+            let Answer::Detections(found) = a else {
+                panic!("a detector's answer");
+            };
+            found
+                .rows
+                .iter()
+                .map(|d| {
+                    [
+                        d.bbox[0],
+                        d.bbox[1],
+                        d.bbox[2],
+                        d.bbox[3],
+                        d.score,
+                        d.class as f32,
+                    ]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_settings_a_call_gives_replace_the_models_for_that_image_only() {
+    let (session, input) = session();
+    let own = session.program().suppression().expect("the model's recipe");
+    assert_eq!(
+        (own.rule.conf, own.rule.iou, own.rule.agnostic, own.max_det),
+        (0.25, 0.7, true, 84),
+        "the model's own settings are the export's recipe and every row it has room for (its 84 anchors)"
+    );
+    let base = rows_of(&session.run(2, &input).expect("own settings"));
+    let same = rows_of(
+        &session
+            .run_suppressed(2, &input, &[own, own])
+            .expect("the same settings given"),
+    );
+    assert_eq!(
+        same, base,
+        "the settings it was exported with change nothing"
+    );
+    // A floor above every score keeps nothing of the image that asks for it, and only that one.
+    let high = SuppressParams {
+        rule: Suppress {
+            conf: 0.99,
+            ..own.rule
+        },
+        ..own
+    };
+    let some = rows_of(
+        &session
+            .run_suppressed(2, &input, &[own, high])
+            .expect("a run"),
+    );
+    assert_eq!(some[0], base[0]);
+    assert!(some[1].is_empty(), "{:?}", some[1]);
+    // One row, at most, for the image that asks for one.
+    let one = SuppressParams { max_det: 1, ..own };
+    let limited = rows_of(
+        &session
+            .run_suppressed(2, &input, &[one, own])
+            .expect("a run"),
+    );
+    assert_eq!(limited[0].len(), base[0].len().min(1));
+    assert_eq!(limited[0].first(), base[0].first());
+    assert_eq!(limited[1], base[1]);
+    // Out of bounds values and a wrong count are refused, not clamped.
+    for bad in [
+        vec![own],
+        vec![own, SuppressParams { max_det: 0, ..own }],
+        vec![
+            own,
+            SuppressParams {
+                rule: Suppress {
+                    iou: 1.5,
+                    ..own.rule
+                },
+                ..own
+            },
+        ],
+    ] {
+        assert!(session.run_suppressed(2, &input, &bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_head_without_suppression_has_no_settings_to_give() {
+    let (manifest, spec) = tiny();
+    let lowered = lower(&spec, (64, 64)).expect("lowers");
+    assert_eq!(
+        lowered.program.suppression(),
+        None,
+        "the one-to-one head of {} keeps its top rows with no suppression",
+        manifest.architecture
     );
 }

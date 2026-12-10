@@ -15,7 +15,7 @@ mod common;
 use common::{cmp32, measuring, passes, tolerance, values, wide32};
 use gpu_nn::reference::nms::{boxes, overlap, rows, select};
 use gpu_nn::reference::yolo::Ranked;
-use gpu_nn::shape::{AnchorLevels, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, Scaling, Suppress, SuppressParams};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
 
 fn caught(kernel: &str, defect: &str, agreement: &Agreement) {
@@ -107,11 +107,22 @@ fn flat(ranked: &[Ranked]) -> Vec<f32> {
         .collect()
 }
 
+/// Every image suppressed by `rule`, keeping up to `k` rows.
+fn every_image(rule: &Suppress, k: usize) -> Vec<SuppressParams> {
+    vec![
+        SuppressParams {
+            rule: *rule,
+            max_det: k as u32,
+        };
+        BATCH
+    ]
+}
+
 fn run32(c: &Crowd, k: usize, rule: &Suppress) -> Vec<Ranked> {
     select(
         (&c.boxes, &c.best, &c.class),
         (BATCH, ANCHORS, k),
-        rule,
+        &every_image(rule, k),
         scaling(),
     )
 }
@@ -120,7 +131,7 @@ fn run64(c: &Crowd, k: usize, rule: &Suppress) -> Vec<Ranked> {
     select(
         (&wide32(&c.boxes), &wide32(&c.best), &c.class),
         (BATCH, ANCHORS, k),
-        rule,
+        &every_image(rule, k),
         scaling(),
     )
 }
@@ -289,7 +300,10 @@ fn kept(boxes: &[[f32; 4]], best: &[f32], rule: &Suppress, k: usize) -> Vec<(u32
     select(
         (&flat_boxes, best, &vec![0; best.len()]),
         (1, best.len(), k),
-        rule,
+        &[SuppressParams {
+            rule: *rule,
+            max_det: k as u32,
+        }],
         Scaling::of(1, (1, 1)),
     )
     .remove(0)
@@ -379,7 +393,10 @@ fn only_the_first_k_survivors_are_kept_and_the_class_offset_separates_classes() 
         select(
             (&flat_boxes[..], &[0.6, 0.5][..], &[0, 1][..]),
             (1, 2, 2),
-            rule,
+            &[SuppressParams {
+                rule: *rule,
+                max_det: 2,
+            }],
             Scaling::of(2, (10, 10)),
         )
         .remove(0)
@@ -401,4 +418,65 @@ fn the_scaling_is_the_nms_models_multiplier_and_longer_side() {
     assert_eq!(s.multiplier, (1.0f64 / 80.0) as f32);
     // No class, as `max(len(names), 1)`.
     assert_eq!(Scaling::of(0, (64, 64)).multiplier, 1.0);
+}
+
+#[test]
+fn per_image_settings_as_written_keep_what_the_oracle_keeps_and_a_limit_ignored_is_caught() {
+    let c = crowd(631);
+    let mixed = [
+        SuppressParams {
+            rule: Suppress {
+                agnostic: false,
+                ..RULE
+            },
+            max_det: 40,
+        },
+        SuppressParams {
+            rule: Suppress { iou: 0.4, ..RULE },
+            max_det: 7,
+        },
+    ];
+    let k = 40;
+    let got = select(
+        (&c.boxes, &c.best, &c.class),
+        (BATCH, ANCHORS, k),
+        &mixed,
+        scaling(),
+    );
+    let want = select(
+        (&wide32(&c.boxes), &wide32(&c.best), &c.class),
+        (BATCH, ANCHORS, k),
+        &mixed,
+        scaling(),
+    );
+    assert_eq!(got, want, "the keep sets");
+    passes(
+        "yolo_nms_f32",
+        "a different rule and limit per image",
+        &cmp32(&flat(&got), &flat(&want)),
+    );
+    let kept = |n: usize| got[n].iter().filter(|(_, s)| *s > 0.0).count();
+    assert_eq!(kept(1), 7, "the second image stops at its max_det");
+    assert!(kept(0) > 7, "the first keeps more: {}", kept(0));
+    // The limit read as the answer's row count (the kernel ignoring `max_det`).
+    let unlimited = [
+        mixed[0],
+        SuppressParams {
+            max_det: k as u32,
+            ..mixed[1]
+        },
+    ];
+    caught(
+        "yolo_nms_f32",
+        "max_det ignored",
+        &cmp32(
+            &flat(&select(
+                (&c.boxes, &c.best, &c.class),
+                (BATCH, ANCHORS, k),
+                &unlimited,
+                scaling(),
+            )),
+            &flat(&want),
+        ),
+    );
 }

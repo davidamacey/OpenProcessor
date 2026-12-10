@@ -1,6 +1,8 @@
 //! The launches of the heads' island ops (decode, pooling, softmax, DFL, oriented-box and
 //! axis-aligned suppression): split from `run` by concern, same rules.
 
+use std::sync::PoisonError;
+
 use super::anchor::AnchorOp;
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::DecodeOp;
@@ -12,6 +14,7 @@ use crate::kernels::conv::Operand as ConvOperand;
 use crate::kernels::obb;
 use crate::kernels::yolo::{self, DecodeInputs, Target};
 use crate::net::RowForm;
+use crate::shape::SuppressParams;
 
 /// The decode, in the order the host runner computes it.
 pub(super) fn decode(runner: &Runner, table: &mut Table, d: &DecodeOp) -> Result<(), CudaRunError> {
@@ -265,10 +268,15 @@ pub(super) fn nms(runner: &Runner, table: &mut Table, n: &NmsOp) -> Result<(), C
         let class = table.u32_read[n.best_index.read].view();
         let mut work = table.f32_write[n.work].view_mut();
         let mut sel = table.u32_write[n.sel.write].view_mut();
+        let guard = runner
+            .suppression
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let params = guard.slice(0..dims.batch * SuppressParams::WORDS);
         runner.yolo_nms.suppress(
             stream,
-            (&boxes, &best, &class),
-            (dims, n.rule, n.scaling),
+            (&boxes, &best, &class, &params),
+            (dims, n.scaling),
             (&mut work, &mut sel),
         )?;
     }

@@ -14,6 +14,7 @@ use gpu_runtime::{CudaDevice, ResidentTensor};
 use super::{CudaRunError, PrecisionError};
 use crate::net::cuda::run::{Bound, DeviceInput, Readback, Runner};
 use crate::net::cuda::views::{Alias, alias_buffers};
+use crate::shape::SuppressParams;
 
 type Resident = Vec<Arc<ResidentTensor<CudaDevice>>>;
 
@@ -55,17 +56,32 @@ impl Rerun {
     }
 
     /// Runs `images` (positions in the batch `source` holds) in FP32 and writes each one's rows
-    /// into `rows` (`[batch][rows][c]`) in place of its FP16 ones.
+    /// into `rows` (`[batch][rows][c]`) in place of its FP16 ones. `suppression` is the batch's
+    /// settings by image (none for a model with no suppression): a chunk runs as a batch of its own,
+    /// so each pass writes the settings of the images it holds, in the order it holds them.
     pub(super) fn fill(
         &mut self,
         (runner, source, readback): (&Runner, &DeviceInput, &mut Readback),
-        images: &[usize],
+        (images, suppression): (&[usize], Option<&[SuppressParams]>),
         rows: &mut [f32],
     ) -> Result<(), CudaRunError> {
         let views: Vec<&CudaSlice<u8>> = self.aliases.iter().map(Alias::slice).collect();
         let step = self.bounds.len();
         for chunk in images.chunks(step) {
             runner.gather_images(source, (chunk, self.per_image), &mut self.input)?;
+            if let Some(all) = suppression {
+                let chosen = chunk
+                    .iter()
+                    .map(|image| {
+                        all.get(*image).copied().ok_or_else(|| {
+                            CudaRunError::Operands(format!(
+                                "image {image} has no suppression settings"
+                            ))
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                runner.set_suppression(&chosen)?;
+            }
             let bound = &mut self.bounds[chunk.len() - 1];
             bound.run(runner, &self.input, &views)?;
             let read = bound.read(runner, readback)?;
