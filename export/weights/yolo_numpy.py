@@ -171,6 +171,7 @@ class YoloNumpy:
             'Bottleneck': self._bottleneck,
             'C3k': self._c3k,
             'C3': self._c3k,
+            'C2': self._c2,
             'C2f': self._c3k2,
             'C3k2': self._c3k2,
             'SPPF': self._sppf,
@@ -263,6 +264,12 @@ class YoloNumpy:
         m = self._child(desc, 'm', path, self._child(desc, 'cv1', path, x))
         return self._child(
             desc, 'cv3', path, np.concatenate([m, self._child(desc, 'cv2', path, x)], 1)
+        )
+
+    def _c2(self, desc: Spec, path: str, x: np.ndarray) -> Any:
+        a, b = np.split(self._child(desc, 'cv1', path, x), 2, axis=1)
+        return self._child(
+            desc, 'cv2', path, np.concatenate([self._child(desc, 'm', path, a), b], axis=1)
         )
 
     def _c3k2(self, desc: Spec, path: str, x: np.ndarray) -> Any:

@@ -26,7 +26,7 @@ for _dir in (ROOT / 'export', ROOT):
         sys.path.insert(0, str(_dir))
 
 from weights import common, reference, yolo, yolo_numpy, yolov5_pt
-from yolov5_tiny import SIZE, save, synthetic
+from yolov5_tiny import ANCHORS_P6, SIZE, save, synthetic
 
 from src.domain.model_families import is_original_yolov5
 
@@ -90,6 +90,26 @@ def test_the_anchors_are_stored_in_input_pixels(checkpoint: Path) -> None:
     # half-precision storage of the stride-unit anchors rounds 373 / 32; the pixel values stay within it
     np.testing.assert_allclose(anchors[0, 0], [10, 13], rtol=2e-3)
     np.testing.assert_allclose(anchors[2, 2], [373, 326], rtol=2e-3)
+
+
+@pytest.mark.parametrize('focus_spp', [False, True], ids=['plain', 'focus_spp'])
+def test_a_p6_checkpoint_has_four_levels_and_anchors_of_each(
+    focus_spp: bool, tmp_path: Path
+) -> None:
+    """``yolov5s6.pt`` of the repository: a fourth level at stride 64 (``models/hub/yolov5s6.yaml``)."""
+    _, ckpt = synthetic(p6=True, focus=focus_spp, spp=focus_spp)
+    path = save(ckpt, tmp_path / 'yolov5n6.pt')
+    done = _convert(path, tmp_path / 'out')
+    assert done.verification.passed
+    head = done.spec['layers'][-1]
+    assert head['type'] == 'DetectV5'
+    assert head['attrs']['nl'] == 4
+    assert head['attrs']['strides'] == [8, 16, 32, 64]
+    assert len(head['from']) == 4
+    anchors = yolo.load_pt(path, URL).tensors[f'model.{head["index"]}.anchors']
+    assert anchors.shape == (4, 3, 2)
+    np.testing.assert_allclose(anchors[3, 2], ANCHORS_P6[3][2], rtol=2e-3)
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
 
 
 @pytest.mark.parametrize(

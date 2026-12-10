@@ -29,6 +29,12 @@ ANCHORS = (  # pixels, P3 to P5: yolov5 v7.0 models/yolov5s.yaml
     ((30, 61), (62, 45), (59, 119)),
     ((116, 90), (156, 198), (373, 326)),
 )
+ANCHORS_P6 = (  # pixels, P3 to P6: yolov5 v7.0 models/hub/yolov5s6.yaml
+    ((19, 27), (44, 40), (38, 94)),
+    ((96, 68), (86, 152), (180, 137)),
+    ((140, 301), (303, 264), (238, 542)),
+    ((436, 615), (739, 380), (925, 792)),
+)
 _NAMES = {
     Conv: 'Conv',
     Bottleneck: 'Bottleneck',
@@ -75,35 +81,40 @@ def _randomise(module: nn.Module, gen: torch.Generator) -> None:
 
 
 def synthetic(
-    *, focus: bool = False, spp: bool = False, seed: int = 1, nc: int = NC
+    *, focus: bool = False, spp: bool = False, p6: bool = False, seed: int = 1, nc: int = NC
 ) -> tuple[Any, dict[str, Any]]:
     """``(model, checkpoint)``: an ``n``-scale model of the YOLOv5 yaml (``focus``: the v5.0 stem, ``spp``: the v5.0
-    pyramid pooling) in the repository's pickle layout."""
+    pyramid pooling, ``p6``: the four-level ``yolov5-p6.yaml`` graph) in the repository's pickle layout."""
     subs = _register()
     gen = torch.Generator().manual_seed(seed)
     torch.manual_seed(seed)
-    base: Any = DetectionModel('yolov5nu.yaml', ch=3, nc=nc, verbose=False)
+    base: Any = DetectionModel(
+        'yolov5n-p6.yaml' if p6 else 'yolov5nu.yaml', ch=3, nc=nc, verbose=False
+    )
+    taps: list[int] = list(base.model[-1].f)
     layers: list[Any] = list(base.model[:-1])
     if (
         focus
     ):  # Focus(3, 16, 3): space to depth then a 3 x 3 convolution, in place of the 6 x 6 stem
         layers[0] = Focus(3, layers[0].conv.out_channels, 3)
     if spp:
-        old = layers[9]
-        layers[9] = SPP(old.cv1.conv.in_channels, old.cv2.conv.out_channels, (5, 9, 13))
+        sppf = 11 if p6 else 9
+        old = layers[sppf]
+        layers[sppf] = SPP(old.cv1.conv.in_channels, old.cv2.conv.out_channels, (5, 9, 13))
     for i, m in enumerate(layers):
         for sub in m.modules():
             if type(sub) in _NAMES:
                 sub.__class__ = subs[type(sub)]
         m.i, m.f, m.type = i, base.model[i].f, type(m).__name__
-    chans = [layers[j].cv3.conv.out_channels for j in (17, 20, 23)]
+    chans = [layers[j].cv3.conv.out_channels for j in taps]
     detect: Any = subs[nn.Module]()
-    detect.nc, detect.no, detect.nl, detect.na = nc, nc + 5, 3, 3
+    detect.nc, detect.no, detect.nl, detect.na = nc, nc + 5, len(taps), 3
     detect.m = nn.ModuleList(nn.Conv2d(c, detect.no * detect.na, 1) for c in chans)
-    stride = torch.tensor([8.0, 16.0, 32.0])
+    stride = torch.tensor([8.0, 16.0, 32.0, 64.0][: len(taps)])
     detect.stride = stride
-    detect.register_buffer('anchors', torch.tensor(ANCHORS).float() / stride.view(-1, 1, 1))
-    detect.inplace, detect.i, detect.f, detect.type = True, 24, [17, 20, 23], 'models.yolo.Detect'
+    anchors = ANCHORS_P6 if p6 else ANCHORS
+    detect.register_buffer('anchors', torch.tensor(anchors).float() / stride.view(-1, 1, 1))
+    detect.inplace, detect.i, detect.f, detect.type = True, len(layers), taps, 'models.yolo.Detect'
     model: Any = subs[nn.Sequential]()
     model.model = nn.Sequential(*layers, detect)
     for m in model.model:
@@ -115,7 +126,10 @@ def synthetic(
         conv.weight.data *= 5.0
     model.yaml = {'nc': nc, 'ch': 3, 'depth_multiple': 0.33, 'width_multiple': 0.25}
     model.names = [f'class_{i}' for i in range(nc)]
-    model.stride, model.save = stride, [6, 4, 10, 14, 17, 20]
+    model.stride, model.save = (
+        stride,
+        [6, 4, 10, 14, 17, 20],
+    )  # unused: the converter runs the layers by `f`
     model = model.train(False).half()
     return model, {
         'epoch': -1,

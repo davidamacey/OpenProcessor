@@ -31,6 +31,7 @@ import numpy as np
 import torch
 from torch import nn
 from ultralytics.nn.modules.block import (
+    C2,
     C2PSA,
     C3,
     SPPF,
@@ -68,7 +69,10 @@ from weights.common import ConversionError, fold_batch_norm
 
 Tensors = dict[str, np.ndarray]
 Desc = dict[str, Any]
-_FAMILY = re.compile(r'^(yolo(?:v)?\d+)[a-z]*(?:u)?(?:-(?:cls|obb|seg|pose))?\.ya?ml$')
+# `(yolov5s6u).yaml` and `yolov8s-p6.yaml` are the P6 forms: a fourth level at stride 64 (group `p6`)
+_FAMILY = re.compile(
+    r'^(yolo(?:v)?\d+)[a-z]*(?P<p6>-p6|6)?(?:u)?(?:-(?:cls|obb|seg|pose))?\.ya?ml$'
+)
 
 
 def _pair(value: Any) -> list[int]:
@@ -215,6 +219,7 @@ _READERS: dict[type, Callable[..., Any]] = {
     Bottleneck: _with(lambda m: {'add': bool(m.add)}, 'cv1', 'cv2'),
     C3k: _with(lambda _m: {}, 'cv1', 'cv2', 'cv3', 'm'),
     C3: _with(lambda _m: {}, 'cv1', 'cv2', 'cv3', 'm'),
+    C2: _with(lambda m: {'c': int(m.c), 'n': len(m.m)}, 'cv1', 'cv2', 'm'),
     C2f: _with(lambda m: {'c': int(m.c), 'n': len(m.m)}, 'cv1', 'cv2', 'm'),
     C3k2: _with(lambda m: {'c': int(m.c), 'n': len(m.m)}, 'cv1', 'cv2', 'm'),
     SPPF: _with(
@@ -423,6 +428,9 @@ def _plain(value: Any) -> Any:
 
 # Ultralytics' own names of the older families: its `yolov5` yaml is the anchor-free "u" form.
 _FAMILY_NAMES = {'yolov5': 'yolov5u'}
+# The families Ultralytics ships a P6 yaml of (`cfg/models/v5/yolov5-p6.yaml`, `cfg/models/v8/yolov8-p6.yaml`);
+# the seg and pose P6 yamls and every other family's are refused: their heads read three levels here.
+P6_FAMILIES = ('yolov5u', 'yolov8')
 # `(depth_multiple, width_multiple)` of the scales of a family whose checkpoint keeps no `scale` (a model
 # trained before the yaml named one): the scale a checkpoint states by its multiples. Constants of the yamls
 # `cfg/models/v8/yolov8.yaml` and `cfg/models/v5/yolov5.yaml` of Ultralytics 8.4.220.
@@ -430,10 +438,13 @@ _MULTIPLES: dict[str, dict[tuple[float, float], str]] = {
     'yolov8': {(0.33, 0.25): 'n', (0.33, 0.5): 's', (0.67, 0.75): 'm', (1.0, 1.0): 'l', (1.0, 1.25): 'x'},
     'yolov5u': {(0.33, 0.25): 'n', (0.33, 0.5): 's', (0.67, 0.75): 'm', (1.0, 1.0): 'l', (1.33, 1.25): 'x'},
 }  # fmt: skip
+# the P6 yamls keep the scales of their family
+_MULTIPLES.update({f'{name}-p6': scales for name, scales in list(_MULTIPLES.items())})
 
 
 def family_of(model: Any) -> str:
-    """``yolo26`` from a ``yolo26s.yaml`` file name; a model with no recognisable one is refused.
+    """``yolo26`` from a ``yolo26s.yaml`` file name, ``yolov8-p6`` from ``yolov8s-p6.yaml``; a model with no
+    recognisable one is refused.
 
     The file name may be a path (a checkpoint keeps the path of the yaml it was trained from).
     """
@@ -443,7 +454,14 @@ def family_of(model: Any) -> str:
         raise ConversionError(
             f'cannot name the family from yaml_file {model.yaml.get("yaml_file")!r}'
         )
-    return _FAMILY_NAMES.get(match.group(1), match.group(1))
+    base = _FAMILY_NAMES.get(match.group(1), match.group(1))
+    if not match.group('p6'):
+        return base
+    if base not in P6_FAMILIES:
+        raise ConversionError(
+            f'cannot name the family from yaml_file {model.yaml.get("yaml_file")!r}'
+        )
+    return f'{base}-p6'
 
 
 def scale_of(model: Any, family: str) -> str:
