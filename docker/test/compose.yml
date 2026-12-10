@@ -117,6 +117,8 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: api
+      additional_contexts:
+        contracts_json: ../../contracts/json
     user: root
     # The secrets are fixed throwaway values for this disposable stack, never a deployment's.
     entrypoint:
@@ -199,6 +201,8 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: api
+      additional_contexts:
+        contracts_json: ../../contracts/json
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     restart: "no"
     command: python -m scripts.db.migrate upgrade
@@ -333,6 +337,8 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
+      additional_contexts:
+        contracts_json: ../../contracts/json
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     # NOTE: no `env_file: ./.env` — the harness is hermetic on purpose.
     volumes:

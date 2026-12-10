@@ -51,6 +51,10 @@ services:
       context: .
       dockerfile: Dockerfile
       target: api
+      # The api target builds the Rust front (stage op-server-build), which embeds the contract files the
+      # root .dockerignore keeps out of the main context.
+      additional_contexts:
+        contracts_json: ./contracts/json
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
         CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
