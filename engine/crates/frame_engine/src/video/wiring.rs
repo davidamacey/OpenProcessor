@@ -39,8 +39,8 @@ use crate::wire::plan::FaceSpec;
 /// The tracker's settings: the file the C++ engine ran with, read in place (one copy).
 const TRACKER_CONFIG: &str =
     include_str!("../../../../video_engine/configs/tracker_nvdcf_perf.yml");
-/// The faces the engine keeps per frame.
-const MAX_FACES: u32 = 100;
+/// The faces the engine keeps per frame: `topk` of `faces_primary.txt`, the C++ engine's cap.
+const MAX_FACES: u32 = 300;
 /// `IoU` above which two face boxes are one (`faces.nms` of the photo plan).
 const FACE_NMS: f64 = 0.4;
 /// The card's identity as `Status` reports it.
@@ -303,4 +303,21 @@ pub async fn spawn(
     let task = start(video, listener, res)?;
     tracing::info!("video service listening on {port} ({slots} slots)");
     Ok(Some(task))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MAX_FACES;
+
+    /// The face cap is the C++ engine's `topk` (`faces_primary.txt`), read from the file the engine ran with.
+    #[test]
+    fn the_face_cap_is_the_cpp_engines_topk() {
+        let config = include_str!("../../../../video_engine/configs/faces_primary.txt");
+        let topk: u32 = config
+            .lines()
+            .find_map(|l| l.strip_prefix("topk="))
+            .and_then(|v| v.trim().parse().ok())
+            .expect("faces_primary.txt sets topk");
+        assert_eq!(MAX_FACES, topk);
+    }
 }
