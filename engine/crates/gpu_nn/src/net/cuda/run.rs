@@ -13,7 +13,7 @@ pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DevicePtr, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
@@ -407,6 +407,15 @@ impl DeviceArena {
     pub fn bytes(&self) -> usize {
         self.buffer.len()
     }
+
+    /// The device address of the arena's first byte, for an engine that writes into it
+    /// (the trunk session's `TensorRT` outputs). It is valid for as long as any clone of the arena
+    /// lives: the allocation is never resized or moved. The address is for reading and writing
+    /// from the arena's own stream; no Rust reference to the bytes is made from it.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
 }
 
 /// A device buffer holding one batch of `uint8` input.
@@ -414,6 +423,15 @@ impl DeviceArena {
 pub struct DeviceInput {
     buffer: CudaSlice<u8>,
     len: usize,
+}
+
+impl DeviceInput {
+    /// The device address of the buffer's first byte (the input of a `TensorRT` context), valid for
+    /// as long as the input lives.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
 }
 
 /// A program lowered for one batch size on one arena, with a device slice per span, ready to run.
