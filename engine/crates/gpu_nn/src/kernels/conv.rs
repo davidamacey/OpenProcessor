@@ -5,7 +5,8 @@
 //! A convolution reads and writes *views* of NHWC buffers ([`Layout`]): the caller slices the
 //! device buffer at the view's first channel and row, and the launcher checks that every element
 //! the shape touches is inside the slice, because the kernels index unchecked. One thread per
-//! output element, except the first layer of a 3 x 3 kernel (a lane per channel, see
+//! output element, except the dense convolution (tiles of [`DENSE_PIXELS`] by [`DENSE_CHANNELS`]
+//! outputs per block) and the first layer of a 3 x 3 kernel (a lane per channel, see
 //! [`FIRST_STRIP`]); an empty batch launches nothing.
 
 use cudakit::cudarc::driver::{
@@ -115,6 +116,33 @@ pub(super) fn check_holds(context: &'static str, need: usize, have: usize) -> Re
     Ok(())
 }
 
+/// Threads per block of the dense convolution (`conv::DENSE_THREADS` of the device crate;
+/// `tests/kernel_abi.rs` keeps the two equal).
+pub const DENSE_THREADS: u32 = 128;
+/// Output pixels (over the whole batch) one block of the dense convolution covers (`conv::DENSE_PIXELS`).
+pub const DENSE_PIXELS: usize = 64;
+/// Output channels one block of the dense convolution covers (`conv::DENSE_CHANNELS`).
+pub const DENSE_CHANNELS: usize = 32;
+
+/// The launch shape of a dense convolution: a tile of [`DENSE_PIXELS`] output pixels by
+/// [`DENSE_CHANNELS`] output channels per block, the pixel tiles on the x axis and the channel tiles
+/// on the y axis.
+fn dense_grid(
+    context: &'static str,
+    pixels: usize,
+    channels: usize,
+) -> Result<LaunchConfig, Error> {
+    Ok(LaunchConfig {
+        grid_dim: (
+            u32_of(context, pixels.div_ceil(DENSE_PIXELS).max(1))?,
+            u32_of(context, channels.div_ceil(DENSE_CHANNELS).max(1))?,
+            1,
+        ),
+        block_dim: (DENSE_THREADS, 1, 1),
+        shared_mem_bytes: 0,
+    })
+}
+
 /// Threads per block of the first layer's 3 x 3 path: four warps (`first::STRIP_THREADS` of the
 /// device crate; `tests/kernel_abi.rs` keeps the two equal).
 pub const FIRST_STRIP_THREADS: u32 = 128;
@@ -149,6 +177,21 @@ fn first_u8_grid(
     })
 }
 
+/// Refuses a padded input past the `i32` coordinates of the first-layer and dense kernels
+/// (`first::coordinate` says why they are 32-bit).
+fn check_reach(context: &'static str, shape: &ConvShape) -> Result<(), Error> {
+    let reach = i32::MAX as usize;
+    if shape.h.saturating_add(2 * shape.pad) > reach
+        || shape.w.saturating_add(2 * shape.pad) > reach
+    {
+        return Err(unsupported(
+            context,
+            "the padded input is wider than the kernel's 32-bit coordinates",
+        ));
+    }
+    Ok(())
+}
+
 /// Checks a first-layer launch (`conv_first_u8_f32`, `convmma_first_u8_f16`): 3 planes, and the
 /// source, weights, bias and destination lengths (in that order) against the shape; the output size.
 pub(super) fn check_first_u8(
@@ -164,16 +207,7 @@ pub(super) fn check_first_u8(
             "the first layer reads 3 planes with wc >= 3",
         ));
     }
-    // The kernel does its coordinate arithmetic in `i32` (`first::coordinate` says why).
-    let reach = i32::MAX as usize;
-    if shape.h.saturating_add(2 * shape.pad) > reach
-        || shape.w.saturating_add(2 * shape.pad) > reach
-    {
-        return Err(unsupported(
-            context,
-            "the padded input is wider than the kernel's 32-bit coordinates",
-        ));
-    }
+    check_reach(context, shape)?;
     check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
     check_holds(context, shape.c_out * shape.k * shape.k * wc, weight)?;
     check_holds(context, shape.c_out, bias)?;
@@ -299,6 +333,7 @@ impl Conv {
                 "the weight channel stride is below c_in",
             ));
         }
+        check_reach(context, s)?;
         let views = checked_views(
             context,
             args,
@@ -313,7 +348,7 @@ impl Conv {
             context,
             &[&head[..], &views.tail(args, dst_layout)].concat(),
         )?;
-        let grid = elements(context, s.batch * oh * ow * s.c_out)?;
+        let grid = dense_grid(context, s.batch * oh * ow, s.c_out)?;
         launch_epilogue(&self.dense, stream, (args, views.res), (dst, grid), &words)
     }
 
@@ -668,8 +703,8 @@ fn launch_epilogue(
     // SAFETY: the kernels are `conv_nhwc_f32` and `conv_dw_f32` of `ABI`: five slices, each a
     // pointer then a `u64` length (pushed above), then the `u32` scalars in the order of their
     // signature, which the callers build. The callers' checks make every source, weight, bias,
-    // residual and destination element a thread computes lie inside its slice; one thread per
-    // output element, each writing only its own.
+    // residual and destination element a thread computes lie inside its slice; each output
+    // element is written by one thread only.
     unsafe { launch.launch(grid) }?;
     Ok(())
 }
