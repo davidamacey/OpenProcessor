@@ -13,16 +13,23 @@ use std::cmp::Ordering;
 
 use super::real::Real;
 use super::yolo::Ranked;
-use crate::shape::{Levels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, Suppress};
 
 /// `[x1, y1, x2, y2]` of every anchor from its four side distances (`yolo_boxes_f32`): `dist` is
 /// `[batch][anchors][4]` (left, top, right, bottom), anchors level by level in `y * width + x` order,
 /// anchor points at cell centres.
-pub fn boxes<R: Real>(dist: &[R], (batch, anchors): (usize, usize), levels: &Levels) -> Vec<R> {
+pub fn boxes<R: Real>(
+    dist: &[R],
+    (batch, anchors): (usize, usize),
+    levels: &AnchorLevels,
+) -> Vec<R> {
     let mut out = Vec::with_capacity(batch * anchors * 4);
     for n in 0..batch {
         for a in 0..anchors {
-            let level = (0..3).rev().find(|l| a >= levels.offsets[*l]).unwrap_or(0);
+            let level = (1..levels.count)
+                .rev()
+                .find(|l| a >= levels.offsets[*l])
+                .unwrap_or(0);
             let local = a - levels.offsets[level];
             let (x, y) = (local % levels.widths[level], local / levels.widths[level]);
             let (ax, ay) = (R::from_f32(x as f32 + 0.5), R::from_f32(y as f32 + 0.5));

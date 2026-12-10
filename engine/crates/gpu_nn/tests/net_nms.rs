@@ -8,7 +8,7 @@ use gpu_nn::net::nms::{BoxDecode, Nms, NmsBuffers};
 use gpu_nn::net::{BufferDesc, BufferId, Program, ProgramError, ProgramInput, Step, View};
 use gpu_nn::reference::nms::{boxes, rows, select};
 use gpu_nn::reference::select::topk;
-use gpu_nn::shape::{Levels, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, Scaling, Suppress};
 
 const BATCH: usize = 2;
 const ANCHORS: usize = 84;
@@ -16,11 +16,12 @@ const NC: usize = 3;
 const E: usize = 4;
 const INPUT: (usize, usize) = (64, 64);
 
-fn levels() -> Levels {
-    Levels {
-        widths: [8, 4, 2],
-        offsets: [0, 64, 80],
-        strides: [8.0, 16.0, 32.0],
+fn levels() -> AnchorLevels {
+    AnchorLevels {
+        count: 3,
+        widths: [8, 4, 2, 0],
+        offsets: [0, 64, 80, 0],
+        strides: [8.0, 16.0, 32.0, 0.0],
     }
 }
 
@@ -240,6 +241,68 @@ fn the_nms_steps_equal_the_composition_of_their_references() {
                 .collect();
             assert!(scores.windows(2).all(|w| w[0] >= w[1]));
         }
+    }
+}
+
+/// A box decode over a 128 x 128 input with a P6 level (stride 64): 340 anchors in four levels.
+fn p6_decode() -> (Program, AnchorLevels) {
+    let levels = AnchorLevels {
+        count: 4,
+        widths: [16, 8, 4, 2],
+        offsets: [0, 256, 320, 336],
+        strides: [8.0, 16.0, 32.0, 64.0],
+    };
+    let program = Program {
+        buffers: buffers(&[(340, 4), (340, 4)]),
+        weights: vec![],
+        steps: vec![Step::BoxDecode(BoxDecode {
+            dist: BufferId(0),
+            out: BufferId(1),
+            anchors: 340,
+            levels,
+        })],
+        input: ProgramInput::Planes { hw: (0, 0) },
+        output: BufferId(1),
+    };
+    (program, levels)
+}
+
+#[test]
+fn the_box_decode_step_runs_a_p6_level_and_refuses_levels_that_do_not_fit() {
+    let (program, levels) = p6_decode();
+    assert_eq!(program.validate(), Ok(()));
+    let dist = values(BATCH * 340 * 4, 721, 0.2, 6.0);
+    let feeds = [Feed {
+        buffer: BufferId(0),
+        data: &dist,
+    }];
+    let got = run_with(
+        &program,
+        &[],
+        &arena_of(&program, BATCH),
+        BATCH,
+        &[],
+        &feeds,
+    )
+    .expect("a run");
+    assert_eq!(got, boxes(&dist, (BATCH, 340), &levels));
+    // The fourth level's cells are at stride 64: anchor 339 is cell (1, 1) of the last map.
+    let at = 339 * 4;
+    assert_eq!(got[at], (1.5 - dist[at]) * 64.0);
+    for bad in [
+        |l: &mut AnchorLevels| l.offsets[3] = 340,
+        |l: &mut AnchorLevels| l.count = 5,
+        |l: &mut AnchorLevels| l.count = 0,
+    ] {
+        let (mut p, _) = p6_decode();
+        let Step::BoxDecode(d) = &mut p.steps[0] else {
+            panic!("a decode");
+        };
+        bad(&mut d.levels);
+        assert!(matches!(
+            p.validate(),
+            Err(ProgramError::Geometry { step: 0, .. })
+        ));
     }
 }
 

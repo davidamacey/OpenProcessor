@@ -5,15 +5,15 @@
 use super::lower::{Places, Pools, Rw};
 use crate::kernels::yolo::NmsDims;
 use crate::net::nms::{BoxDecode, Nms};
-use crate::shape::{Levels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, Suppress};
 
 /// The box decode of every anchor: `yolo_boxes_f32`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoxDecodeOp {
     /// Images and anchors.
     pub dims: (usize, usize),
-    /// The three levels.
-    pub levels: Levels,
+    /// The three or four levels.
+    pub levels: AnchorLevels,
     /// The side distances (`f32` read pool).
     pub dist: usize,
     /// The boxes (`f32` write pool).

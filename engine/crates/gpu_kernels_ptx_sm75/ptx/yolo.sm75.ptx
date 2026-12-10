@@ -565,186 +565,224 @@ $L__BB1_18:                             // %bb28
 	.param .u32 yolo_boxes_f32_param_8,
 	.param .u32 yolo_boxes_f32_param_9,
 	.param .u32 yolo_boxes_f32_param_10,
-	.param .f32 yolo_boxes_f32_param_11,
-	.param .f32 yolo_boxes_f32_param_12,
-	.param .f32 yolo_boxes_f32_param_13
+	.param .u32 yolo_boxes_f32_param_11,
+	.param .u32 yolo_boxes_f32_param_12,
+	.param .u32 yolo_boxes_f32_param_13,
+	.param .f32 yolo_boxes_f32_param_14,
+	.param .f32 yolo_boxes_f32_param_15,
+	.param .f32 yolo_boxes_f32_param_16,
+	.param .f32 yolo_boxes_f32_param_17
 )                                       // @yolo_boxes_f32
 {
-	.local .align 8 .b8 	__local_depot2[64];
+	.local .align 8 .b8 	__local_depot2[80];
 	.reg .b64 	%SP;
 	.reg .b64 	%SPL;
-	.reg .pred 	%p<16>;
-	.reg .b32 	%r<51>;
-	.reg .b64 	%rd<54>;
+	.reg .pred 	%p<18>;
+	.reg .b32 	%r<59>;
+	.reg .b64 	%rd<70>;
 
 // %bb.0:                               // %entry
 	mov.b64 	%SPL, __local_depot2;
-	ld.param.b32 	%r10, [yolo_boxes_f32_param_5];
-	ld.param.b64 	%rd22, [yolo_boxes_f32_param_0];
-	cvta.to.global.u64 	%rd1, %rd22;
-	ld.param.b64 	%rd23, [yolo_boxes_f32_param_2];
-	cvta.to.global.u64 	%rd2, %rd23;
-	add.u64 	%rd25, %SPL, 0;
-	ld.param.b32 	%r19, [yolo_boxes_f32_param_4];
-	add.u64 	%rd27, %SPL, 24;
-	add.u64 	%rd29, %SPL, 48;
-	mov.u32 	%r20, %ctaid.x;
-	mov.u32 	%r21, %ntid.x;
-	mov.u32 	%r22, %tid.x;
-	mul.wide.u32 	%rd30, %r20, %r21;
-	cvt.u64.u32 	%rd31, %r22;
-	add.s64 	%rd32, %rd30, %rd31;
-	mov.u32 	%r23, %ntid.y;
-	mov.u32 	%r24, %nctaid.y;
-	mov.u32 	%r25, %ntid.z;
-	mov.u32 	%r26, %nctaid.z;
-	setp.eq.b32 	%p1, %r25, 1;
-	setp.eq.b32 	%p2, %r26, 1;
-	setp.eq.b32 	%p3, %r23, 1;
-	setp.eq.b32 	%p4, %r24, 1;
-	selp.b64 	%rd33, %rd32, -1, %p2;
-	selp.b64 	%rd34, %rd33, -1, %p1;
-	selp.b64 	%rd35, %rd34, -1, %p4;
-	selp.b64 	%rd3, %rd35, -1, %p3;
-	mul.wide.u32 	%rd36, %r10, %r19;
-	setp.ge.u64 	%p5, %rd3, %rd36;
-	@%p5 bra 	$L__BB2_15;
+	ld.param.b32 	%r13, [yolo_boxes_f32_param_5];
+	ld.param.b64 	%rd30, [yolo_boxes_f32_param_0];
+	cvta.to.global.u64 	%rd1, %rd30;
+	ld.param.b64 	%rd31, [yolo_boxes_f32_param_2];
+	cvta.to.global.u64 	%rd2, %rd31;
+	add.u64 	%rd33, %SPL, 0;
+	ld.param.b32 	%r26, [yolo_boxes_f32_param_4];
+	add.u64 	%rd35, %SPL, 32;
+	add.u64 	%rd37, %SPL, 64;
+	mov.u32 	%r27, %ctaid.x;
+	mov.u32 	%r28, %ntid.x;
+	mov.u32 	%r29, %tid.x;
+	mul.wide.u32 	%rd38, %r27, %r28;
+	cvt.u64.u32 	%rd39, %r29;
+	add.s64 	%rd40, %rd38, %rd39;
+	mov.u32 	%r30, %ntid.y;
+	mov.u32 	%r31, %nctaid.y;
+	mov.u32 	%r32, %ntid.z;
+	mov.u32 	%r33, %nctaid.z;
+	setp.eq.b32 	%p1, %r32, 1;
+	setp.eq.b32 	%p2, %r33, 1;
+	setp.eq.b32 	%p3, %r30, 1;
+	setp.eq.b32 	%p4, %r31, 1;
+	selp.b64 	%rd41, %rd40, -1, %p2;
+	selp.b64 	%rd42, %rd41, -1, %p1;
+	selp.b64 	%rd43, %rd42, -1, %p4;
+	selp.b64 	%rd3, %rd43, -1, %p3;
+	mul.wide.u32 	%rd44, %r13, %r26;
+	setp.ge.u64 	%p5, %rd3, %rd44;
+	@%p5 bra 	$L__BB2_20;
 	bra.uni 	$L__BB2_1;
 $L__BB2_1:                              // %bb2
-	setp.eq.b32 	%p6, %r10, 0;
-	@%p6 bra 	$L__BB2_16;
+	setp.eq.b32 	%p6, %r13, 0;
+	@%p6 bra 	$L__BB2_21;
 	bra.uni 	$L__BB2_2;
 $L__BB2_2:                              // %bb3
-	ld.param.b32 	%r18, [yolo_boxes_f32_param_13];
-	ld.param.b32 	%r17, [yolo_boxes_f32_param_12];
-	ld.param.b32 	%r16, [yolo_boxes_f32_param_11];
-	ld.param.b32 	%r15, [yolo_boxes_f32_param_10];
-	ld.param.b32 	%r14, [yolo_boxes_f32_param_9];
-	ld.param.b32 	%r13, [yolo_boxes_f32_param_8];
-	ld.param.b32 	%r12, [yolo_boxes_f32_param_7];
-	ld.param.b32 	%r11, [yolo_boxes_f32_param_6];
-	cvt.u32.u64 	%r1, %rd25;
-	cvt.u32.u64 	%r2, %rd27;
-	cvt.u32.u64 	%r3, %rd29;
-	cvt.u64.u32 	%rd4, %r10;
-	cvt.u64.u32 	%rd5, %r14;
-	cvt.u64.u32 	%rd6, %r15;
-	cvt.u64.u32 	%rd7, %r11;
-	cvt.u64.u32 	%rd8, %r12;
-	cvt.u64.u32 	%rd9, %r13;
-	and.b64 	%rd37, %rd3, -4294967296;
-	setp.ne.b64 	%p7, %rd37, 0;
+	ld.param.b32 	%r25, [yolo_boxes_f32_param_17];
+	ld.param.b32 	%r24, [yolo_boxes_f32_param_16];
+	ld.param.b32 	%r23, [yolo_boxes_f32_param_15];
+	ld.param.b32 	%r22, [yolo_boxes_f32_param_14];
+	ld.param.b32 	%r21, [yolo_boxes_f32_param_13];
+	ld.param.b32 	%r20, [yolo_boxes_f32_param_12];
+	ld.param.b32 	%r19, [yolo_boxes_f32_param_11];
+	ld.param.b32 	%r18, [yolo_boxes_f32_param_10];
+	ld.param.b32 	%r17, [yolo_boxes_f32_param_9];
+	ld.param.b32 	%r16, [yolo_boxes_f32_param_8];
+	ld.param.b32 	%r15, [yolo_boxes_f32_param_7];
+	ld.param.b32 	%r14, [yolo_boxes_f32_param_6];
+	cvt.u32.u64 	%r1, %rd33;
+	cvt.u32.u64 	%r2, %rd35;
+	cvt.u32.u64 	%r3, %rd37;
+	cvt.u64.u32 	%rd4, %r13;
+	cvt.u64.u32 	%rd5, %r19;
+	cvt.u64.u32 	%rd6, %r20;
+	cvt.u64.u32 	%rd7, %r21;
+	cvt.u64.u32 	%rd8, %r15;
+	cvt.u64.u32 	%rd9, %r16;
+	cvt.u64.u32 	%rd10, %r17;
+	cvt.u64.u32 	%rd11, %r18;
+	and.b64 	%rd45, %rd3, -4294967296;
+	setp.ne.b64 	%p7, %rd45, 0;
 	@%p7 bra 	$L__BB2_4;
 	bra.uni 	$L__BB2_3;
 $L__BB2_3:
-	cvt.u32.u64 	%r27, %rd4;
-	cvt.u32.u64 	%r28, %rd3;
-	rem.u32 	%r29, %r28, %r27;
-	cvt.u64.u32 	%rd52, %r29;
+	cvt.u32.u64 	%r34, %rd4;
+	cvt.u32.u64 	%r35, %rd3;
+	rem.u32 	%r36, %r35, %r34;
+	cvt.u64.u32 	%rd65, %r36;
 	bra.uni 	$L__BB2_5;
 $L__BB2_4:
-	rem.u64 	%rd52, %rd3, %rd4;
+	rem.u64 	%rd65, %rd3, %rd4;
 $L__BB2_5:
-	st.local.b64 	[%r1], %rd7;
-	st.local.b64 	[%r1+8], %rd8;
-	st.local.b64 	[%r1+16], %rd9;
+	st.local.b64 	[%r1], %rd8;
+	st.local.b64 	[%r1+8], %rd9;
+	st.local.b64 	[%r1+16], %rd10;
+	st.local.b64 	[%r1+24], %rd11;
 	st.local.b64 	[%r2], 0;
 	st.local.b64 	[%r2+8], %rd5;
 	st.local.b64 	[%r2+16], %rd6;
-	st.local.b32 	[%r3], %r16;
-	st.local.b32 	[%r3+4], %r17;
-	st.local.b32 	[%r3+8], %r18;
-	setp.lt.u64 	%p8, %rd52, %rd6;
-	setp.ge.u64 	%p9, %rd52, %rd5;
-	selp.b64 	%rd38, 1, 0, %p9;
-	selp.b64 	%rd39, %rd38, 2, %p8;
-	cvt.u32.u64 	%r4, %rd39;
-	shl.b32 	%r32, %r4, 3;
-	add.s32 	%r33, %r1, %r32;
-	ld.local.b64 	%rd13, [%r33];
-	setp.ne.b64 	%p10, %rd13, 0;
-	@%p10 bra 	$L__BB2_7;
+	st.local.b64 	[%r2+24], %rd7;
+	st.local.b32 	[%r3], %r22;
+	st.local.b32 	[%r3+4], %r23;
+	st.local.b32 	[%r3+8], %r24;
+	st.local.b32 	[%r3+12], %r25;
+	setp.lt.u32 	%p8, %r14, 2;
+	mov.b64 	%rd68, 0;
+	@%p8 bra 	$L__BB2_8;
 	bra.uni 	$L__BB2_6;
-$L__BB2_6:                              // %bb16.i
-	trap; exit;
-$L__BB2_7:                              // %op_nn_kernels__common__cell.exit
-	ld.param.b64 	%rd21, [yolo_boxes_f32_param_1];
-	add.s32 	%r35, %r2, %r32;
-	ld.local.b64 	%rd40, [%r35];
-	sub.s64 	%rd41, %rd52, %rd40;
-	or.b64 	%rd42, %rd41, %rd13;
-	and.b64 	%rd43, %rd42, -4294967296;
-	setp.ne.b64 	%p11, %rd43, 0;
-	@%p11 bra 	$L__BB2_9;
+$L__BB2_6:                              // %bb4.i.preheader
+	add.s32 	%r58, %r2, 8;
+	cvt.u64.u32 	%rd49, %r14;
+	add.s64 	%rd50, %rd49, -2;
+	min.u64 	%rd15, %rd50, 2;
+	mov.b64 	%rd68, 0;
+	mov.b64 	%rd66, -1;
+$L__BB2_7:                              // %bb4.i
+                                        // =>This Inner Loop Header: Depth=1
+	add.s64 	%rd51, %rd66, 2;
+	ld.local.b64 	%rd52, [%r58];
+	setp.lt.u64 	%p9, %rd65, %rd52;
+	selp.b64 	%rd68, %rd68, %rd51, %p9;
+	add.s32 	%r58, %r58, 8;
+	add.s64 	%rd66, %rd66, 1;
+	setp.ne.b64 	%p10, %rd15, %rd66;
+	@%p10 bra 	$L__BB2_7;
 	bra.uni 	$L__BB2_8;
-$L__BB2_8:
-	cvt.u32.u64 	%r36, %rd13;
-	cvt.u32.u64 	%r37, %rd41;
-	div.u32 	%r38, %r37, %r36;
-	cvt.u64.u32 	%rd53, %r38;
-	bra.uni 	$L__BB2_10;
-$L__BB2_9:
-	div.u64 	%rd53, %rd41, %rd13;
-$L__BB2_10:
-	shl.b64 	%rd19, %rd3, 2;
-	setp.ge.u64 	%p12, %rd19, %rd21;
-	@%p12 bra 	$L__BB2_17;
-	bra.uni 	$L__BB2_11;
-$L__BB2_11:                             // %bb4
-	shl.b64 	%rd46, %rd19, 2;
-	add.s64 	%rd20, %rd1, %rd46;
-	ld.global.nc.b32 	%r41, [%rd20];
-	or.b64 	%rd47, %rd19, 1;
-	setp.ge.u64 	%p13, %rd47, %rd21;
-	@%p13 bra 	$L__BB2_18;
+$L__BB2_8:                              // %bb10.i
+	setp.gt.u64 	%p11, %rd68, 3;
+	@%p11 bra 	$L__BB2_10;
+	bra.uni 	$L__BB2_9;
+$L__BB2_9:                              // %bb11.i
+	cvt.u32.u64 	%r7, %rd68;
+	shl.b32 	%r39, %r7, 3;
+	add.s32 	%r40, %r1, %r39;
+	ld.local.b64 	%rd21, [%r40];
+	setp.eq.b64 	%p12, %rd21, 0;
+	@%p12 bra 	$L__BB2_11;
 	bra.uni 	$L__BB2_12;
-$L__BB2_12:                             // %bb5
-	ld.global.nc.b32 	%r43, [%rd20+4];
-	or.b64 	%rd48, %rd19, 2;
-	setp.ge.u64 	%p14, %rd48, %rd21;
-	@%p14 bra 	$L__BB2_19;
+$L__BB2_10:                             // %bb18.i
+	trap; exit;
+$L__BB2_11:                             // %bb21.i
+	trap; exit;
+$L__BB2_12:                             // %op_nn_kernels__yolo__nms__level_cell.exit
+	ld.param.b64 	%rd29, [yolo_boxes_f32_param_1];
+	add.s32 	%r42, %r2, %r39;
+	ld.local.b64 	%rd53, [%r42];
+	sub.s64 	%rd54, %rd65, %rd53;
+	or.b64 	%rd55, %rd54, %rd21;
+	and.b64 	%rd56, %rd55, -4294967296;
+	setp.ne.b64 	%p13, %rd56, 0;
+	@%p13 bra 	$L__BB2_14;
 	bra.uni 	$L__BB2_13;
-$L__BB2_13:                             // %bb6
-	or.b64 	%rd49, %rd19, 3;
-	setp.ge.u64 	%p15, %rd49, %rd21;
-	@%p15 bra 	$L__BB2_20;
-	bra.uni 	$L__BB2_14;
-$L__BB2_14:                             // %bb7
-	shl.b32 	%r30, %r4, 2;
-	add.s32 	%r31, %r3, %r30;
-	ld.local.b32 	%r5, [%r31];
-	mul.lo.s64 	%rd44, %rd53, %rd13;
-	sub.s64 	%rd45, %rd41, %rd44;
-	cvt.rn.f32.u64 	%r39, %rd45;
-	add.f32 	%r6, %r39, 0f3F000000;
-	cvt.rn.f32.u64 	%r40, %rd53;
-	add.f32 	%r7, %r40, 0f3F000000;
-	sub.f32 	%r42, %r6, %r41;
-	mul.f32 	%r8, %r5, %r42;
-	sub.f32 	%r44, %r7, %r43;
-	mul.f32 	%r9, %r5, %r44;
-	ld.global.nc.b32 	%r45, [%rd20+8];
-	add.f32 	%r46, %r6, %r45;
-	mul.f32 	%r47, %r5, %r46;
-	ld.global.nc.b32 	%r48, [%rd20+12];
-	add.f32 	%r49, %r7, %r48;
-	mul.f32 	%r50, %r5, %r49;
-	add.s64 	%rd51, %rd2, %rd46;
-	st.global.b32 	[%rd51], %r8;
-	st.global.b32 	[%rd51+4], %r9;
-	st.global.b32 	[%rd51+8], %r47;
-	st.global.b32 	[%rd51+12], %r50;
-$L__BB2_15:                             // %bb12
+$L__BB2_13:
+	cvt.u32.u64 	%r43, %rd21;
+	cvt.u32.u64 	%r44, %rd54;
+	div.u32 	%r45, %r44, %r43;
+	cvt.u64.u32 	%rd69, %r45;
+	bra.uni 	$L__BB2_15;
+$L__BB2_14:
+	div.u64 	%rd69, %rd54, %rd21;
+$L__BB2_15:
+	shl.b64 	%rd27, %rd3, 2;
+	setp.ge.u64 	%p14, %rd27, %rd29;
+	@%p14 bra 	$L__BB2_22;
+	bra.uni 	$L__BB2_16;
+$L__BB2_16:                             // %bb4
+	shl.b64 	%rd59, %rd27, 2;
+	add.s64 	%rd28, %rd1, %rd59;
+	ld.global.nc.b32 	%r48, [%rd28];
+	or.b64 	%rd60, %rd27, 1;
+	setp.ge.u64 	%p15, %rd60, %rd29;
+	@%p15 bra 	$L__BB2_23;
+	bra.uni 	$L__BB2_17;
+$L__BB2_17:                             // %bb5
+	ld.global.nc.b32 	%r50, [%rd28+4];
+	or.b64 	%rd61, %rd27, 2;
+	setp.ge.u64 	%p16, %rd61, %rd29;
+	@%p16 bra 	$L__BB2_24;
+	bra.uni 	$L__BB2_18;
+$L__BB2_18:                             // %bb6
+	or.b64 	%rd62, %rd27, 3;
+	setp.ge.u64 	%p17, %rd62, %rd29;
+	@%p17 bra 	$L__BB2_25;
+	bra.uni 	$L__BB2_19;
+$L__BB2_19:                             // %bb7
+	shl.b32 	%r37, %r7, 2;
+	add.s32 	%r38, %r3, %r37;
+	ld.local.b32 	%r8, [%r38];
+	mul.lo.s64 	%rd57, %rd69, %rd21;
+	sub.s64 	%rd58, %rd54, %rd57;
+	cvt.rn.f32.u64 	%r46, %rd58;
+	add.f32 	%r9, %r46, 0f3F000000;
+	cvt.rn.f32.u64 	%r47, %rd69;
+	add.f32 	%r10, %r47, 0f3F000000;
+	sub.f32 	%r49, %r9, %r48;
+	mul.f32 	%r11, %r8, %r49;
+	sub.f32 	%r51, %r10, %r50;
+	mul.f32 	%r12, %r8, %r51;
+	ld.global.nc.b32 	%r52, [%rd28+8];
+	add.f32 	%r53, %r9, %r52;
+	mul.f32 	%r54, %r8, %r53;
+	ld.global.nc.b32 	%r55, [%rd28+12];
+	add.f32 	%r56, %r10, %r55;
+	mul.f32 	%r57, %r8, %r56;
+	add.s64 	%rd64, %rd2, %rd59;
+	st.global.b32 	[%rd64], %r11;
+	st.global.b32 	[%rd64+4], %r12;
+	st.global.b32 	[%rd64+8], %r54;
+	st.global.b32 	[%rd64+12], %r57;
+$L__BB2_20:                             // %bb12
 	ret;
-$L__BB2_16:                             // %bb13
+$L__BB2_21:                             // %bb13
 	trap; exit;
-$L__BB2_17:                             // %bb14
+$L__BB2_22:                             // %bb14
 	trap; exit;
-$L__BB2_18:                             // %bb15
+$L__BB2_23:                             // %bb15
 	trap; exit;
-$L__BB2_19:                             // %bb16
+$L__BB2_24:                             // %bb16
 	trap; exit;
-$L__BB2_20:                             // %bb17
+$L__BB2_25:                             // %bb17
 	trap; exit;
                                         // -- End function
 }

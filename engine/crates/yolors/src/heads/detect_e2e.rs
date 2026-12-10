@@ -29,7 +29,7 @@ pub fn lower(
     values: &[Map],
     (index, layer): (usize, &Layer),
 ) -> Result<Lowered, SpecError> {
-    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from, 3))?;
     if spec.reg_max != 1 {
         return Err(SpecError::NotBuilt(
             "a detection head with a DFL (reg_max > 1)".to_owned(),

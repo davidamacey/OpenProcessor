@@ -15,7 +15,7 @@ mod common;
 use common::{cmp32, measuring, passes, tolerance, values, wide32};
 use gpu_nn::reference::nms::{boxes, overlap, rows, select};
 use gpu_nn::reference::yolo::Ranked;
-use gpu_nn::shape::{Levels, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, Scaling, Suppress};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
 
 fn caught(kernel: &str, defect: &str, agreement: &Agreement) {
@@ -34,11 +34,24 @@ const BATCH: usize = 2;
 const NC: usize = 3;
 const INPUT: (usize, usize) = (64, 64);
 
-fn levels() -> Levels {
-    Levels {
-        widths: [8, 4, 2],
-        offsets: [0, 64, 80],
-        strides: [8.0, 16.0, 32.0],
+fn levels() -> AnchorLevels {
+    AnchorLevels {
+        count: 3,
+        widths: [8, 4, 2, 0],
+        offsets: [0, 64, 80, 0],
+        strides: [8.0, 16.0, 32.0, 0.0],
+    }
+}
+
+/// A 128 x 128 input with a P6 level: maps of 16, 8, 4 and 2 cells a side, 340 anchors.
+const P6_ANCHORS: usize = 340;
+
+fn levels_p6() -> AnchorLevels {
+    AnchorLevels {
+        count: 4,
+        widths: [16, 8, 4, 2],
+        offsets: [0, 256, 320, 336],
+        strides: [8.0, 16.0, 32.0, 64.0],
     }
 }
 
@@ -121,8 +134,8 @@ fn the_box_decode_as_written_passes_and_one_stride_for_every_level_is_caught() {
         .collect();
     let got = boxes(&dist, (BATCH, ANCHORS), &levels());
     passes("yolo_boxes_f32", "2 x 84 anchors", &cmp32(&got, &want));
-    let flat_strides = Levels {
-        strides: [8.0, 8.0, 8.0],
+    let flat_strides = AnchorLevels {
+        strides: [8.0, 8.0, 8.0, 0.0],
         ..levels()
     };
     caught(
@@ -141,6 +154,48 @@ fn the_box_decode_as_written_passes_and_one_stride_for_every_level_is_caught() {
             (0.5 + 3.0) * 8.0,
             (0.5 + 4.0) * 8.0
         ]
+    );
+}
+
+#[test]
+fn the_box_decode_reads_a_fourth_level_at_stride_64_and_a_decode_of_three_is_caught() {
+    let dist = values(BATCH * P6_ANCHORS * 4, 603, 0.2, 6.0);
+    let want: Vec<f32> = boxes(&wide32(&dist), (BATCH, P6_ANCHORS), &levels_p6())
+        .iter()
+        .map(|v| *v as f32)
+        .collect();
+    let got = boxes(&dist, (BATCH, P6_ANCHORS), &levels_p6());
+    passes(
+        "yolo_boxes_f32",
+        "2 x 340 anchors, four levels",
+        &cmp32(&got, &want),
+    );
+    // The P6 level read as more of P5 (the three-level decode the kernel had): its 4 anchors land on the
+    // wrong cells and stride, which the judge catches.
+    let three = AnchorLevels {
+        count: 3,
+        ..levels_p6()
+    };
+    caught(
+        "yolo_boxes_f32",
+        "the P6 level read as P5",
+        &cmp32(&boxes(&dist, (BATCH, P6_ANCHORS), &three), &want),
+    );
+    // Anchor 336 is the first P6 cell (0.5, 0.5), 339 the last (1.5, 1.5), at stride 64.
+    let d: Vec<f32> = (0..P6_ANCHORS * 4).map(|i| (i % 4) as f32).collect();
+    let rows = boxes(&d, (1, P6_ANCHORS), &levels_p6());
+    assert_eq!(
+        rows[336 * 4..336 * 4 + 4],
+        [0.5 * 64.0, -0.5 * 64.0, 2.5 * 64.0, 3.5 * 64.0]
+    );
+    assert_eq!(
+        rows[339 * 4..339 * 4 + 4],
+        [1.5 * 64.0, 0.5 * 64.0, 3.5 * 64.0, 4.5 * 64.0]
+    );
+    // Anchor 335 is still the last P5 cell (3, 3), at stride 32.
+    assert_eq!(
+        rows[335 * 4..335 * 4 + 4],
+        [3.5 * 32.0, 2.5 * 32.0, 5.5 * 32.0, 6.5 * 32.0]
     );
 }
 

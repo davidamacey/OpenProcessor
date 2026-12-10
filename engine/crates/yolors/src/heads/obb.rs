@@ -43,7 +43,7 @@ pub fn lower(
             "an oriented-box lowering of another head".to_owned(),
         ));
     };
-    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from, 3))?;
     let (nc, anchors) = (trunk.nc, trunk.anchors);
     let raw = lw.buffer(anchors, trunk.bins);
     let cls = lw.buffer(anchors, nc);
