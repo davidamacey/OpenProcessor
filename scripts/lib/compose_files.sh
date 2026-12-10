@@ -39,6 +39,23 @@ compose_inactive_encoder_models() {
     esac
 }
 
+# The default models whose weights the project does not publish: the user supplies them, and an install
+# that did not has the model's config in its repository but no weights. The engine refuses to start with a
+# preloaded model it cannot load, so such a model is left out of the preload list (its feature then reports
+# itself unavailable, src/services/system_capabilities.py). Every other default model is published, and its
+# weights missing must stop the engine loudly.
+COMPOSE_USER_SUPPLIED_MODELS=(identity_text_detector)
+
+# compose_unsupplied_models DIR: the user-supplied models whose folder in DIR/models has a config and no
+# version folder with weights, as a space separated list.
+compose_unsupplied_models() {
+    local dir="$1" model
+    for model in "${COMPOSE_USER_SUPPLIED_MODELS[@]}"; do
+        [[ -f "$dir/models/$model/config.pbtxt" && ! -s "$dir/models/$model/1/model.safetensors" ]] && printf '%s ' "$model"
+    done
+    return 0
+}
+
 # compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
 # shell sets one: docker-compose.yml's default list without the models the install never calls. Those are the
 # face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
@@ -57,6 +74,7 @@ compose_model_preload() {
         *) ;;
     esac
     left_out+=" $(compose_inactive_encoder_models "$dir")"
+    left_out+=" $(compose_unsupplied_models "$dir")"
     list="$(sed -n -E 's/^ *- OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
     [[ -n "$list" ]] || return 0
     left_out+=" "

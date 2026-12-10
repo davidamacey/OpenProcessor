@@ -6,7 +6,7 @@
     cd export && python -m weights.ppocr verify rec DIR ppocrv6_rec_medium.onnx --dictionary ...
 
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``). The
-sources are the ONNX files ``download_paddleocr.py`` fetches (PaddlePaddle's own ONNX repos, pinned by commit
+sources are the ONNX files ``model_sources.py`` pins (PaddlePaddle's own ONNX repos, pinned by commit
 and SHA-256). The graph is walked by dataflow (``ppocr_graph``, ``ppocr_parse``): any node the architecture
 does not account for, any attribute that differs, any constant that is not the exporter's is a refusal. Exact
 re-layouts are listed in ``ppocr_parse``'s docstring; the ``spec`` of the manifest holds what the engine builds

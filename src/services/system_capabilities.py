@@ -258,8 +258,10 @@ def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
         return IdentityTextStatus(
             False,
             'model_not_built',
-            f'Plate reading needs the plate detector ({TEXT_DETECTOR_MODEL}), which this server does '
-            f'not have built. Install it with: ./openprocessor models install --only {TEXT_DETECTOR_MODEL}',
+            f'Plate reading needs the plate detector ({TEXT_DETECTOR_MODEL}), which is not published and '
+            'which this server does not have. Put a one-class detector (a .pt or an ONNX export) at '
+            f'pytorch_models/{TEXT_DETECTOR_MODEL}/{TEXT_DETECTOR_MODEL}.pt in the model cache, then run: '
+            f'./openprocessor models install --only {TEXT_DETECTOR_MODEL}',
             reader,
         )
     missing = [m for m in (models.OCR_DET_MODEL, models.OCR_REC_MODEL) if m not in built]

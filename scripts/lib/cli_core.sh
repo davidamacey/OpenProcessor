@@ -98,7 +98,7 @@ cmd_models_install() {
         || log_info "no .install/state.json (a checkout, not an installed directory): every model group is installed"
     if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
         if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
-            log_warn "the asset set has no verified weights yet for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; set OP_ONNX_ASSET_SOURCE in .env (a folder, a file:// URL or an https:// URL), then run ./openprocessor models install --only <group>"
+            log_warn "no model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; the plate detector goes at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt, then run ./openprocessor models install --only <group>"
         fi
         log_success "model groups done"
     else
@@ -350,28 +350,25 @@ cmd_identity_text() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_identity_text "${flags[@]}"
 }
 
+# cmd_download [all|essential|ocr|<model>]: download the publishers' pinned source files into
+# pytorch_models/ (export/install_weights.py --sources-only, in the export image), without converting them.
+# `models install` downloads and converts; this is for fetching the files ahead, or for the video export.
 cmd_download() {
-    local target="${1:-all}"
-
-    load_download_lib
-
+    local target="${1:-all}" models
     case "$target" in
-        all)
-            download_all_models
-            ;;
-        essential)
-            download_essential_models
-            ;;
-        ocr | paddleocr)
-            download_paddleocr_models
-            ;;
-        status)
-            check_downloaded_models
-            ;;
-        *)
-            download_model "$target"
-            ;;
+        all) models="--all" ;;
+        essential) models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50" ;;
+        ocr | paddleocr) models="paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
+        *) models="$target" ;;
     esac
+    log_step "Downloading the publishers' files (${target})..."
+    # shellcheck disable=SC2086  # a list of model names, or --all
+    if dc run --rm --no-deps -T model-export python /app/export/install_weights.py --sources-only $models; then
+        log_success "Downloaded into pytorch_models/"
+        return 0
+    fi
+    log_error "download failed; the message above names the file"
+    return 1
 }
 
 # =============================================================================
@@ -493,8 +490,8 @@ Model Commands:
   models install [--only GROUP] [--yes]
                       Fetch and verify the model weights, then restart the frame engine
   models repair       Same as install: re-runs failed or missing groups
-  download <model>    Download model
-                      Options: all, essential, ocr, status, <model-name>
+  download <model>    Download the publishers' pinned files without converting them
+                      Options: all, essential, ocr, <model-name>
 
 Configuration:
   profile [name]      Show/switch GPU profile

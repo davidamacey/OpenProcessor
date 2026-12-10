@@ -21,11 +21,10 @@ EXPORT_DIR = ROOT / 'export'
 if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
-import download_face_models
-import download_paddleocr
+import model_sources
 import scrfd_constants
 import scrfd_onnx
-from hub_pins import HubFilePin
+import source_fetch
 
 
 COMMIT = re.compile(r'[0-9a-f]{40}')
@@ -56,11 +55,10 @@ def _call_name(node: ast.Call) -> str:
 def test_the_scan_covers_the_download_paths() -> None:
     names = {p.name for p in SCANNED}
     assert {
-        'download_face_models.py',
+        'model_sources.py',
         'scrfd_constants.py',
-        'download_paddleocr.py',
+        'source_fetch.py',
         'download_pe_weights.py',
-        'download.sh',
     } <= names
 
 
@@ -90,130 +88,91 @@ def test_every_hub_call_names_a_revision() -> None:
     assert unpinned == []
 
 
-def _pins() -> list[tuple[str, HubFilePin]]:
-    rows = [
-        (f'face:{key}', pin)
-        for key, cfg in download_face_models.MODELS.items()
-        for pin in cfg['pins']
-    ]
-    rows += [
-        (f'ocr:{key}', pin) for key, cfg in download_paddleocr.MODELS.items() for pin in cfg['pins']
-    ]
-    rows += [('scrfd_constants', pin) for pin in scrfd_constants.DOWNLOAD_PINS]
-    return rows
+def _sources() -> list[source_fetch.SourceFile]:
+    return [source for recipe in model_sources.RECIPES for source in recipe.sources]
 
 
-@pytest.mark.parametrize(
-    ('label', 'pin'), _pins(), ids=lambda v: v if isinstance(v, str) else v.url
-)
-def test_every_pin_names_a_commit_and_a_checksum(label: str, pin: HubFilePin) -> None:
-    assert pin.revision is not None
-    assert COMMIT.fullmatch(pin.revision), label
-    assert pin.sha256 is not None
-    assert SHA256.fullmatch(pin.sha256), label
-    assert pin.size_bytes is not None
-    assert 'resolve/main' not in pin.url
+@pytest.mark.parametrize('source', _sources(), ids=lambda v: v.name)
+def test_every_source_names_a_commit_or_a_release_tag_and_a_checksum(
+    source: source_fetch.SourceFile,
+) -> None:
+    assert SHA256.fullmatch(source.sha256), source.name
+    for url in source.urls:
+        assert url.startswith('https://'), url
+        assert 'resolve/main' not in url, url
+        hub = re.fullmatch(r'https://huggingface\.co/[^/]+/[^/]+/resolve/([^/]+)/.+', url)
+        if hub:
+            assert COMMIT.fullmatch(hub.group(1)), url
+        else:
+            assert re.fullmatch(
+                r'https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/[^/]+', url
+            ), url
 
 
-def test_the_face_script_downloads_the_scrfd_pins_of_the_exporter() -> None:
-    assert download_face_models.MODELS['scrfd_10g_bnkps']['pins'] == scrfd_constants.DOWNLOAD_PINS
+def test_the_mirrors_of_one_file_name_the_same_bytes() -> None:
+    # SourceFile.from_pins refuses pins with different digests; the exporter's own pins are the same list.
+    assert {pin.sha256 for pin in scrfd_constants.DOWNLOAD_PINS} == {model_sources.SCRFD.sha256}
+    assert model_sources.SCRFD.urls == tuple(pin.url for pin in scrfd_constants.DOWNLOAD_PINS)
 
 
-def test_the_mirrors_of_one_model_name_the_same_file() -> None:
-    # A mirror with other bytes is another model: only the arcface fallback differs, on purpose.
-    models = {
-        **{k: v for k, v in download_face_models.MODELS.items() if k != 'arcface_w600k_r50'},
-        **download_paddleocr.MODELS,
-    }
-    for cfg in models.values():
-        assert len({pin.sha256 for pin in cfg['pins']}) == 1
+def test_the_pe_checkpoint_is_the_pin_of_the_hub_download() -> None:
+    import download_pe_weights
 
-
-def test_both_arcface_downloaders_fetch_the_same_first_file() -> None:
-    text = (ROOT / 'scripts' / 'lib' / 'download.sh').read_text(encoding='utf-8')
-    first = download_face_models.MODELS['arcface_w600k_r50']['pins'][0]
-    assert f'["arcface_w600k_r50.onnx"]="{first.sha256}"' in text
-    assert _shell_vars(text)['FACEFUSION_REVISION'] == first.revision
+    pin = download_pe_weights.PINS['PE-Core-L14-336']
+    assert model_sources.PE_CORE.sha256 == pin.sha256
+    assert model_sources.PE_CORE.urls == (pin.url,)
 
 
 class TestScrfdExporterDownload:
-    """``scrfd_onnx.download_onnx`` fetches the pinned commit and refuses a file that is not the pin."""
+    """``scrfd_onnx.download_onnx`` is ``source_fetch.fetch`` of the pinned SCRFD file."""
 
     PAYLOAD = b'scrfd bytes'
 
-    def _pin(self, data: bytes, repo: str) -> HubFilePin:
-        return HubFilePin(repo, 'm.onnx', 'abc123', hashlib.sha256(data).hexdigest(), len(data))
-
     @pytest.fixture
-    def fetched(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-        import urllib.request
-
+    def served(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        pinned = source_fetch.SourceFile(
+            'scrfd.onnx',
+            ('https://a.test/m.onnx', 'https://b.test/m.onnx'),
+            hashlib.sha256(self.PAYLOAD).hexdigest(),
+        )
+        monkeypatch.setattr(scrfd_onnx, 'PINNED', pinned)
         urls: list[str] = []
 
-        def fake_urlretrieve(url: str, path: Path) -> None:
+        def stream(url: str, start: int) -> tuple[int, list[bytes]]:
             urls.append(url)
-            Path(path).write_bytes(self.PAYLOAD)
+            body = b'other bytes' if url.startswith('https://a.') else self.PAYLOAD
+            return 200, iter([body])  # type: ignore[return-value]
 
-        monkeypatch.setattr(urllib.request, 'urlretrieve', fake_urlretrieve)
+        monkeypatch.setattr(source_fetch, '_stream', stream)
         return urls
 
-    def test_a_refused_source_is_dropped_and_the_next_pin_used(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fetched: list[str]
+    def test_a_refused_source_is_dropped_and_the_next_mirror_used(
+        self, tmp_path: Path, served: list[str]
     ) -> None:
-        pins = [self._pin(b'other bytes', 'org/first'), self._pin(self.PAYLOAD, 'org/second')]
-        monkeypatch.setattr(scrfd_onnx, 'DOWNLOAD_PINS', pins)
         target = tmp_path / 'scrfd.onnx'
         assert scrfd_onnx.download_onnx(target) is True
-        assert fetched == [p.url for p in pins]
-        assert fetched[0] == 'https://huggingface.co/org/first/resolve/abc123/m.onnx'
+        assert served == ['https://a.test/m.onnx', 'https://b.test/m.onnx']
         assert target.read_bytes() == self.PAYLOAD
 
     def test_every_source_refused_leaves_no_file(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fetched: list[str]
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, served: list[str]
     ) -> None:
-        monkeypatch.setattr(scrfd_onnx, 'DOWNLOAD_PINS', [self._pin(b'other bytes', 'org/first')])
+        monkeypatch.setattr(
+            scrfd_onnx,
+            'PINNED',
+            source_fetch.SourceFile('scrfd.onnx', ('https://a.test/m.onnx',), '1' * 64),
+        )
         target = tmp_path / 'scrfd.onnx'
         assert scrfd_onnx.download_onnx(target) is False
         assert not target.exists()
 
     def test_an_existing_file_is_reused_only_when_it_is_the_pin(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fetched: list[str]
+        self, tmp_path: Path, served: list[str]
     ) -> None:
-        monkeypatch.setattr(scrfd_onnx, 'DOWNLOAD_PINS', [self._pin(self.PAYLOAD, 'org/first')])
         target = tmp_path / 'scrfd.onnx'
         target.write_bytes(self.PAYLOAD)
         assert scrfd_onnx.download_onnx(target) is True
-        assert fetched == []
+        assert served == []
         target.write_bytes(b'a 17 MB file of unknown origin')
         assert scrfd_onnx.download_onnx(target) is True
-        assert len(fetched) == 1
-
-
-def _shell_vars(text: str) -> dict[str, str]:
-    return dict(re.findall(r'^([A-Z0-9_]+)="([^"$]*)"$', text, flags=re.MULTILINE))
-
-
-def test_the_shell_downloader_pins_every_hub_url_and_checks_it() -> None:
-    text = (ROOT / 'scripts' / 'lib' / 'download.sh').read_text(encoding='utf-8')
-    variables = _shell_vars(text)
-    urls = re.findall(r'https://huggingface\.co/[^"\s]+', text)
-    assert urls
-    for url in urls:
-        match = re.fullmatch(r'https://huggingface\.co/[^/]+/[^/]+/resolve/([^/]+)/.+', url)
-        assert match, url
-        revision = match.group(1)
-        if revision.startswith('${'):
-            revision = variables[revision.strip('${}')]
-        assert COMMIT.fullmatch(revision), url
-
-    checksums = dict(re.findall(r'\["([^"]+)"\]="([0-9a-f]{64})"', text))
-    for file in ('scrfd_10g_bnkps.onnx', 'arcface_w600k_r50.onnx'):
-        assert file in checksums, f'{file} has no sha256 in download.sh'
-
-
-def test_the_shell_and_python_scrfd_pins_agree() -> None:
-    text = (ROOT / 'scripts' / 'lib' / 'download.sh').read_text(encoding='utf-8')
-    variables = _shell_vars(text)
-    primary = scrfd_constants.DOWNLOAD_PINS[0]
-    assert variables['SCRFD_REVISION'] == primary.revision
-    assert f'["scrfd_10g_bnkps.onnx"]="{primary.sha256}"' in text
+        assert len(served) == 2

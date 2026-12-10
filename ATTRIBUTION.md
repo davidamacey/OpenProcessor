@@ -26,12 +26,12 @@ MobileCLIP2-S2 generates the image and text embeddings of the library side (the 
 - **Repository:** https://github.com/apple/ml-mobileclip
 - **Paper:** "MobileCLIP: Fast Image-Text Models through Multi-Modal Reinforced Training"
 - **Model:** MobileCLIP2-S2 (35.7M parameters, 77.2% ImageNet accuracy)
-- **Code license:** Apple Sample Code License (`ml-mobileclip` repository)
+- **Code license:** MIT (`LICENSE` of the `ml-mobileclip` repository, Copyright 2024 Apple Inc.); the `mobileclip` package is installed in the export image from that repository at a pinned commit (`pip install` from git, as its README says), only to read the checkpoint
 
 ### Model-weight license note (separate from the code license)
 
 The pretrained **weights** used by this project come from
-`apple/MobileCLIP2-S2` on the HuggingFace Hub, published under the
+`apple/MobileCLIP2-S2` on the HuggingFace Hub (`mobileclip2_s2.pt`, pinned by commit and SHA-256), downloaded from Apple and converted on your machine (this project republishes no weights), published under the
 **Apple ML Research (`apple-amlr`) model license** — a research-only
 term distinct from both the Apache-licensed code and the code-level
 Apple Sample Code License above. **Not redistributable** for commercial
@@ -43,14 +43,12 @@ deployment.
 
 ### Usage in This Project
 
-- Image encoder exported to TensorRT for GPU-accelerated embedding generation
-- Text encoder exported to TensorRT for text query embedding
-- Reference implementation cloned to `reference_repos/ml-mobileclip/` during setup
+- Image and text towers converted on the install machine to verified safetensors weights the frame engine serves (`export/weights/mobileclip.py`)
 - 512-dimensional L2-normalized embeddings for similarity search
 
 ### Integration
 
-The MobileCLIP models are exported to TensorRT via the export scripts. The repository applies patches to OpenCLIP for MobileCLIP2 support.
+The MobileCLIP models are converted by the export scripts from Apple's own checkpoint; no OpenCLIP patch is involved.
 
 ---
 
@@ -110,14 +108,14 @@ models exported to ONNX/TensorRT.
 - **Model source used by this project:** the official ONNX exports published by
   the PaddlePaddle organisation on Hugging Face (Apache-2.0),
   `PaddlePaddle/PP-OCRv6_medium_det_onnx` and `PaddlePaddle/PP-OCRv6_medium_rec_onnx`,
-  downloaded via `export/download_paddleocr.py`. The recognition dictionary
+  pinned by commit and SHA-256 in `export/model_sources.py` and downloaded at install by `export/source_fetch.py`. The recognition dictionary
   (`models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt`, 18708 characters) is the
   `character_dict` of that repo's `inference.yml`; the recognition export refuses to build when the two differ.
 
 ### Usage in This Project
 
 - `export/weights/ppocr.py`: converts the detection/recognition ONNX models to the engine's verified weight pair
-- `export/download_paddleocr.py`: fetches the ONNX source models
+- `export/model_sources.py`, `export/source_fetch.py`: pin and download the ONNX source models
 - No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by the frame engine
 - The frame engine's `ocr` branch re-implements, in `engine/crates/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
 
@@ -769,8 +767,8 @@ beside them).
   listed CC BY 2.0 and kept only when their own `License` column says so (section "Open Images V7" above). No
   other dataset was used.
 - **License of the weights:** AGPL-3.0, with the attribution file of the training images released beside them
-  (`scripts/release/publish_onnx_assets.py` writes the set: the ONNX, the licence text, the model card and
-  `ATTRIBUTION.csv`). Anyone wanting closed use of the weights needs Ultralytics' Enterprise licence. This file
+  if the weights are ever published. They are not published today: an install has the detector only when its
+  user supplies one. Anyone wanting closed use of the weights needs Ultralytics' Enterprise licence. This file
   asserts nothing more about whether trained weights are an adaptation of their training images; the law
   differs by country.
 - **Intended use:** reading plates in your own photos. Not for surveillance and not for finding the owner of a
@@ -778,7 +776,7 @@ beside them).
 
 ### Usage in This Project
 
-- `export/install_weights.py` fetches the released weight pair (pinned by SHA-256); install group `identity_text_detector`, in the default install.
+- `export/install_weights.py` converts a detector the user supplies (it is not published); install group `identity_text_detector`, in the default install and unavailable without one.
 
 ---
 
@@ -1055,7 +1053,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |
 | PP-OCRv6 det/rec (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
-| Plate detector (`identity_text_detector`, default install group `identity_text_detector`) | Trained by this project on Open Images V7 (images CC BY 2.0, annotations CC BY 4.0); base `yolo26n.pt` | AGPL-3.0, with the training images' `ATTRIBUTION.csv` and a model card released beside the weights | Yes, under AGPL, as a release asset (the ONNX) |
+| Plate detector (`identity_text_detector`, default install group `identity_text_detector`) | Trained by this project on Open Images V7 (images CC BY 2.0, annotations CC BY 4.0); base `yolo26n.pt` | AGPL-3.0, with the training images' `ATTRIBUTION.csv` and a model card released beside the weights if they are published | Not published; the user supplies it |
 | Text reader for marked objects (`identity_text_reader`, default install group `identity_text`) | `cct-s-v2-global-model` of fast-plate-ocr 1.1.0 (https://github.com/ankandrew/fast-plate-ocr); weights from the release `arg-plates` of https://github.com/ankandrew/cnn-ocr-lp | Code MIT; the weights' licence and training data are not stated by the publisher (the release page credits a contributed dataset without terms) | Built by the default install from the publisher's weights, which the owner accepts as published (5 Dec 2026); their licence and training data remain unstated by the publisher. The cloud images carry it too |
 | SAM 3 (segmenter) | `facebook/sam3` at a pinned revision (HF, gated; an unchanged ungated mirror exists); fetched by the installer against pinned SHA-256 values | SAM License | Yes, with the SAM License attached, but gated |
 | VLM (labeling assist, BYO -- see `OP_VLM_URL`/`OP_VLM_MODEL`) | Whatever OpenAI-compatible model you configure | Depends on your chosen model/quant | Verify the model card you deploy |

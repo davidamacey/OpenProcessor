@@ -142,6 +142,10 @@
       "was": "removed: the per-cluster AHC refine is gone; the assist loop splits a node itself"
     },
     {
+      "name": "OP_ONNX_ASSET_SOURCE",
+      "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
+    },
+    {
       "name": "OP_OPEN_VOCAB_STALE_S",
       "was": "removed: one exclusive open_vocab_drain job takes every pending image"
     },
