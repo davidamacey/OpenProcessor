@@ -210,6 +210,7 @@ _WITHOUT_HEALTHCHECK = {
     'service_completed_successfully',
     's3-local-setup': 's3local profile one-shot (bucket, user, rules, probes); nothing waits on it',
     'model-export': 'one-shot toolchain container run with `run --rm`; never started by `up`',
+    'engine-build': 'one-shot engine builder run with `run --rm`; never started by `up`',
     'curation-trainer': 'training profile job runner started on demand; nothing waits on it',
     'dcgm-exporter': 'monitoring profile exporter; nothing waits on it',
     'valkey-exporter': 'monitoring profile exporter; nothing waits on it',
