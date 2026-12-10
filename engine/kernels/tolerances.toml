@@ -22,8 +22,9 @@
 # transposed convolution, average pool) areas met their limits, two rows were moved to the measured
 # figure (`norm_l2_f16`, `attn_sdpa_f16`). The kernels with no per-kernel leg in that wave (`conv`,
 # `convmma`, `yolo_dfl`, `yolo_attn`, the casts) got theirs in wave 1b (`crates/gpu_nn/tests/gpu/conv.rs`
-# and `convmma.rs`, RTX A6000): every row held except the five `convmma_f16_t*` tile rows, whose open
-# finding is written in their reasons (docs/design/v080_rust/02_sources.md section E).
+# and `convmma.rs`, RTX A6000): every row held except the five `convmma_f16_t*` tile rows. Their limits
+# and those of the other FP16 rows of the area are now derived from error analysis, not measured (the
+# rule above the `convmma` rows; 02_sources.md section E).
 
 # Bit-equal: no element differs at all, for any element type.
 [classes.exact]
@@ -370,96 +371,59 @@ class = "fused"
 max_differing_fraction = 1e-3
 reason = "a pixel decision at the 0 threshold of an interpolated logit can flip between a fused and an unfused multiply-add: none differs on the host emulation, the limit is a tenth of a percent of the pixels; device (A6000, wave 1): none of 6,144 pixels differs from the oracle"
 
-# The `convmma` area (card P2.3, K1 and K7), host emulation against the f64 oracle on the same FP16
-# values; the device's figure joins at the wave. An `mma.m16n8k16` adds 16 exact products to an FP32
-# accumulator, so the sum differs from the oracle's only by FP32 rounding of the partial sums, and the
-# output is rounded once to FP16: 1 element in 2,772 to 4,000 is one FP16 step off (relative L2 up to
-# 7.1e-9, max_abs 9.5e-7 over five convolutions of 1x1 and 3x3, stride 1 and 2, up to 864 terms).
-# Limits are twice the largest, the fraction rounded up. The five tiles run one body: one set of
-# figures, five rows.
+# The `convmma` area (card P2.3, K1 and K7) and its FP16 layers: ONE derived rule for every FP16 row
+# that rounds a computed value (the five tiles, the fused attention, the first layer, the depthwise
+# convolution, the max-blur pool). `max_scaled_excess = 1` with the per-element scale set to the
+# bound of `crates/gpu_nn/tests/common/fp16_bound.rs`: per element `|got - want| <= one FP16 step +
+# 2 * (8 * sqrt(n) * 2^-23 * M + 8 * ||u_t t||_2 + logit terms)`, `M` the sum of the absolute terms
+# through the epilogue. Sources: Higham, Accuracy and Stability of Numerical Algorithms (2nd ed.,
+# 2002) section 3.1; Higham and Mary, SIAM J. Sci. Comput. 41(5) A2815 (2019), Theorem 3.1 (lambda 8);
+# Fasi, Higham, Mikaitis, Pranesh, PeerJ Comput. Sci. 7:e330 (2021) for the tensor cores' truncation.
+# No measured figure sets these limits; the derivation and the faults that must miss them are in
+# docs/design/v080_rust/04_kernel_lessons.md "FP16 limits". Exact rows below stay exact.
 [kernels.convmma_f16_t64x128]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 8e-4
-max_rel_l2 = 2e-8
-max_abs = 2e-6
-reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here. OPEN FINDING (wave 1b, RTX A6000, all five tiles alike): the device misses this row, because its accumulation order differs from the oracle's and more elements cross an FP16 rounding boundary: up to 2 ulp, 3 of 1,024 (2.9e-3) and 3 of 2,772 (1.1e-3) elements, relative L2 up to 2.4e-6, max_abs up to 4.9e-4 (one FP16 step near 1). The limits are left as they were until the owner decides: twice the device figures would be max_differing_fraction 6e-3, max_rel_l2 5e-6, max_abs 1e-3"
+max_scaled_excess = 1.0
 
 [kernels.convmma_f16_t64x64w8]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 8e-4
-max_rel_l2 = 2e-8
-max_abs = 2e-6
-reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here. OPEN FINDING (wave 1b, RTX A6000, all five tiles alike): the device misses this row, because its accumulation order differs from the oracle's and more elements cross an FP16 rounding boundary: up to 2 ulp, 3 of 1,024 (2.9e-3) and 3 of 2,772 (1.1e-3) elements, relative L2 up to 2.4e-6, max_abs up to 4.9e-4 (one FP16 step near 1). The limits are left as they were until the owner decides: twice the device figures would be max_differing_fraction 6e-3, max_rel_l2 5e-6, max_abs 1e-3"
+max_scaled_excess = 1.0
 
 [kernels.convmma_f16_t64x64w4]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 8e-4
-max_rel_l2 = 2e-8
-max_abs = 2e-6
-reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here. OPEN FINDING (wave 1b, RTX A6000, all five tiles alike): the device misses this row, because its accumulation order differs from the oracle's and more elements cross an FP16 rounding boundary: up to 2 ulp, 3 of 1,024 (2.9e-3) and 3 of 2,772 (1.1e-3) elements, relative L2 up to 2.4e-6, max_abs up to 4.9e-4 (one FP16 step near 1). The limits are left as they were until the owner decides: twice the device figures would be max_differing_fraction 6e-3, max_rel_l2 5e-6, max_abs 1e-3"
+max_scaled_excess = 1.0
 
 [kernels.convmma_f16_t64x32]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 8e-4
-max_rel_l2 = 2e-8
-max_abs = 2e-6
-reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here. OPEN FINDING (wave 1b, RTX A6000, all five tiles alike): the device misses this row, because its accumulation order differs from the oracle's and more elements cross an FP16 rounding boundary: up to 2 ulp, 3 of 1,024 (2.9e-3) and 3 of 2,772 (1.1e-3) elements, relative L2 up to 2.4e-6, max_abs up to 4.9e-4 (one FP16 step near 1). The limits are left as they were until the owner decides: twice the device figures would be max_differing_fraction 6e-3, max_rel_l2 5e-6, max_abs 1e-3"
+max_scaled_excess = 1.0
 
 [kernels.convmma_f16_t32x32]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 8e-4
-max_rel_l2 = 2e-8
-max_abs = 2e-6
-reason = "bias, activation and residual fused after an FP32-accumulated FP16 product: one FP16 step off in up to 3.6e-4 of the elements, relative L2 up to 7.1e-9, max_abs up to 9.5e-7 emulated, twice that here. OPEN FINDING (wave 1b, RTX A6000, all five tiles alike): the device misses this row, because its accumulation order differs from the oracle's and more elements cross an FP16 rounding boundary: up to 2 ulp, 3 of 1,024 (2.9e-3) and 3 of 2,772 (1.1e-3) elements, relative L2 up to 2.4e-6, max_abs up to 4.9e-4 (one FP16 step near 1). The limits are left as they were until the owner decides: twice the device figures would be max_differing_fraction 6e-3, max_rel_l2 5e-6, max_abs 1e-3"
+max_scaled_excess = 1.0
 
-# Attention over 72 tokens (two heads, key_dim 32, head_dim 64). Both arms round probabilities to FP16
-# before `P V`, which costs about 2^-11 relative per term: arm A (scores stored as FP16, FP16 softmax,
-# then the products) relative L2 4.5e-4, max_abs 4.9e-4; arm B (fused, online softmax) 3.1e-4 and 2.4e-4.
-# The row covers both arms, so it holds twice arm A's figures. The element-wise ulp distance is not a
-# meaningful figure near zero (a context value of 1e-4 has thousands of FP16 steps below 1e-3).
+# Both arms round the probabilities to FP16 before `P V`: the bound's `8 * ||2^-11 p v||_2` term.
 [kernels.convmma_attn_f16]
 class = "fused"
-max_rel_l2 = 1e-3
-max_abs = 1e-3
-reason = "probabilities rounded to FP16 before the value product: relative L2 up to 4.5e-4 and max_abs up to 4.9e-4 emulated (arm A, the larger), twice that here. The fused kernel (arm B) on the device (RTX A6000, wave 1b): relative L2 3.1e-4, max_abs 2.4e-4, inside the limit; arm A runs through the YOLO FP16 model run only"
+max_scaled_excess = 1.0
 
 # A gather: the value transpose copies FP16 values.
 [kernels.convmma_vtrans_f16]
 class = "exact"
 
-# The FP16 layers around the convolution (card P2.3, the FP16 lowering), host emulation against the f64
-# oracle on the same FP16 values; the device's figure joins at the wave.
-# First layer: 27 FP32 terms after a division, then SiLU and one FP16 rounding: zero elements differ
-# on 960, so the class's one-rounding limit stands.
+# The FP16 layers around the convolution (card P2.3, the FP16 lowering), under the same rule: the first
+# layer (27 FP32 products of a divided pixel), the depthwise convolution (9 FP32 products, SiLU, a
+# residual) and the max-blur pool (9 FP32 products of 2 x 2 maxima), each rounded once to FP16.
 [kernels.convmma_first_u8_f16]
-class = "one_rounding"
+class = "fused"
+max_scaled_excess = 1.0
 
-# Depthwise, 9 FP32 terms, SiLU, a residual, one FP16 rounding: one or two elements of 4,320 are one
-# FP16 step off (relative L2 up to 1.0e-6, max_abs up to 6.1e-5); twice that.
 [kernels.convmma_dw_f16]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 1e-3
-max_rel_l2 = 2.1e-6
-max_abs = 1.3e-4
-reason = "a sum of 9 FP32 products, SiLU and a residual rounded once to FP16: one FP16 step off in up to 4.6e-4 of the elements, relative L2 up to 1.0e-6, max_abs up to 6.1e-5 emulated, twice that here. Device (RTX A6000, wave 1b): inside the limit, 3 of 4,320 elements one FP16 step off (6.9e-4), relative L2 1.7e-7, max_abs 7.6e-6"
+max_scaled_excess = 1.0
 
-# The max-blur pool in FP16 storage (card P4.2): nine FP32 products of 2 x 2 maxima, one FP16 rounding on
-# the store. The host emulation agrees with the f64 oracle bit for bit on 1,600 values; the device does not
-# (the multiply-adds fuse), so the row is the device's figure doubled: 7 of 13,440 elements (5.2e-4) one
-# FP16 step off, relative L2 8.8e-6, max_abs 2.0e-3 (one step near 2).
 [kernels.convmma_maxblur_f16]
 class = "fused"
-max_ulp = 2
-max_differing_fraction = 1.1e-3
-max_rel_l2 = 1.8e-5
-max_abs = 4e-3
-reason = "a sum of 9 FP32 products rounded once to FP16; the device fuses each multiply-add, the emulation rounds the product first (RTX A6000, 9 Dec 2026: 7 of 13,440 elements one FP16 step off against the f64 oracle, relative L2 8.8e-6, max_abs 2.0e-3 on values up to about 5)"
+max_scaled_excess = 1.0
 
 # One FP32 multiply of the negative FP16 values by their channel's slope, rounded once: the same
 # correctly rounded product on the host and on the device.

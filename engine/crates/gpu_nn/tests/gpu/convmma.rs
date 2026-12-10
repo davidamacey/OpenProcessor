@@ -3,13 +3,18 @@
 //! convolution, and the two casts with the overflow flag, each against the f64 oracle on the same FP16
 //! values under the kernel's row of `engine/kernels/tolerances.toml` (the device's figure, which with
 //! the host emulation's and the oracle's against the framework sets the limit, plan section 7 rung 2),
-//! and against the host emulation (printed). The cases are those of the host tests
+//! and against the host emulation (printed). The FP16 rows are judged under the derived bound of
+//! `tests/common/fp16_bound.rs` (no measured figure sets it); on integer data (the CUTLASS testbed's
+//! method) every tile must match the oracle bit for bit. The cases are those of the host tests
 //! `numerics_convmma.rs`. A card below compute capability 8.0 skips with a note.
 //!
 //! `CUDAKIT_REQUIRE_GPU=1 OP_NUMERICS_MEASURE=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture convmma::`
 //! prints every figure and judges nothing.
 
 use cudakit::Error;
+use std::sync::Arc;
+
+use cudakit::cudarc::driver::CudaStream;
 use gpu_nn::kernels::convmma::{ConvArgs, ConvMma, Geometry, Operand, Tile};
 use gpu_nn::kernels::convmma_layers::{DwArgs, Layers};
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv as conv_oracle, conv_first_u8, dwconv};
@@ -20,6 +25,9 @@ use half::f16;
 
 use crate::common::{cmp16, halves, passes, round16, values, wide, wide32};
 use crate::device::open;
+use crate::fp16_bound::{
+    attn_bound, cmp16_bounded, conv_bound, dw_bound, first_u8_bound, maxblur_bound,
+};
 
 const TILES: [(Tile, &str); 5] = [
     (Tile::T64x128, "convmma_f16_t64x128"),
@@ -37,6 +45,7 @@ fn from_bits(v: &[u16]) -> Vec<f16> {
     v.iter().map(|x| f16::from_bits(*x)).collect()
 }
 
+#[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
     shape: ConvShape,
@@ -126,7 +135,7 @@ fn cases() -> Vec<Case> {
 
 /// Input (a view of a wider buffer whose other channels hold 1000, so a kernel that reads them
 /// fails), weights, bias and residual of a case.
-fn data(case: &Case, seed: u32) -> (Vec<f16>, Vec<f16>, Vec<f32>, Vec<f16>) {
+fn data(case: &Case, seed: u32) -> Operands {
     let s = &case.shape;
     let wc = s.c_in.next_multiple_of(8);
     let (oh, ow) = s.out_size().expect("a valid case");
@@ -144,6 +153,123 @@ fn data(case: &Case, seed: u32) -> (Vec<f16>, Vec<f16>, Vec<f32>, Vec<f16>) {
     )
 }
 
+/// Integer operands in [-16, 16] (the CUTLASS testbeds' `bits = 0` fill, compared with
+/// `TensorEquals`): every partial sum is an integer below 2^24, exact in FP32 in any order and under
+/// truncation, so the output is the exact sum rounded once to FP16, ties included above 2,048.
+fn integer_data(case: &Case, seed: u32) -> Operands {
+    let (src, weight, bias, res) = data(case, seed);
+    let int = |len: usize, seed: u32| -> Vec<f16> {
+        values(len, seed, -16.0, 17.0)
+            .into_iter()
+            .map(|v| f16::from_f32(v.floor()))
+            .collect()
+    };
+    let mut src_int = int(src.len(), seed + 7);
+    for (i, v) in src_int.iter_mut().enumerate() {
+        if i % case.src_pix >= case.shape.c_in {
+            *v = f16::from_f32(1000.0);
+        }
+    }
+    let bias_int = values(bias.len(), seed + 9, -16.0, 17.0)
+        .into_iter()
+        .map(f32::floor)
+        .collect();
+    (
+        src_int,
+        int(weight.len(), seed + 8),
+        bias_int,
+        int(res.len(), seed + 10),
+    )
+}
+
+/// The operands of one case: FP16 input, weights, FP32 bias and FP16 residual.
+type Operands = (Vec<f16>, Vec<f16>, Vec<f32>, Vec<f16>);
+
+fn src_layout(case: &Case) -> Layout {
+    Layout {
+        pix: case.src_pix,
+        img: case.shape.h * case.shape.w * case.src_pix,
+    }
+}
+
+fn out_layout(case: &Case) -> Layout {
+    let (oh, ow) = case.shape.out_size().expect("a valid case");
+    Layout::dense(oh, ow, case.shape.c_out)
+}
+
+/// The f64 oracle of a case rounded once to FP16, and its derived bound.
+fn conv_want(case: &Case, (src, weight, bias, res): &Operands) -> (Vec<f16>, Vec<f64>) {
+    let s = &case.shape;
+    let (src64, w64, bias64, res64) = (wide(src), wide(weight), wide32(bias), wide(res));
+    let op = ConvOperands {
+        src: &src64,
+        src_layout: src_layout(case),
+        weight: &w64,
+        wc: s.c_in.next_multiple_of(8),
+        bias: &bias64,
+        act: case.act,
+        residual: case.residual.then_some(Residual {
+            data: &res64,
+            layout: out_layout(case),
+        }),
+    };
+    (
+        round16(conv_oracle::<f64>(s, &op).into_iter()),
+        conv_bound(s, &op),
+    )
+}
+
+/// Every tile's output for one case on the device.
+fn tile_outputs(
+    kernel: &ConvMma,
+    stream: &Arc<CudaStream>,
+    case: &Case,
+    (src, weight, bias, res): &Operands,
+) -> Result<Vec<(&'static str, Vec<f16>)>, Error> {
+    let s = &case.shape;
+    let wc = s.c_in.next_multiple_of(8);
+    let (d_src, d_w, d_b, d_res) = (
+        stream.clone_htod(&bits(src))?,
+        stream.clone_htod(&bits(weight))?,
+        stream.clone_htod(bias)?,
+        stream.clone_htod(&bits(res))?,
+    );
+    let mut outputs = Vec::new();
+    for (tile, row) in TILES {
+        let mut out = stream.alloc_zeros::<u16>(s.output_len().expect("a valid case"))?;
+        kernel.conv(
+            stream,
+            tile,
+            &ConvArgs {
+                geometry: Geometry {
+                    shape: *s,
+                    wc,
+                    w_stride: s.k * s.k * wc,
+                    src_z: 0,
+                    w_z: 0,
+                    dst_z: 0,
+                    groups: 1,
+                },
+                src: Operand {
+                    data: &d_src.as_view(),
+                    layout: src_layout(case),
+                },
+                weight: &d_w.as_view(),
+                bias: &d_b.as_view(),
+                act: case.act,
+                alpha: 1.0,
+                residual: case.residual.then_some(Operand {
+                    data: &d_res.as_view(),
+                    layout: out_layout(case),
+                }),
+            },
+            (&mut out.as_view_mut(), out_layout(case)),
+        )?;
+        outputs.push((row, from_bits(&stream.clone_dtoh(&out)?)));
+    }
+    Ok(outputs)
+}
+
 #[test]
 fn every_tile_of_the_tensor_core_conv_matches_the_oracle_on_the_device() -> Result<(), Error> {
     let Some(runtime) = open()? else {
@@ -153,92 +279,64 @@ fn every_tile_of_the_tensor_core_conv_matches_the_oracle_on_the_device() -> Resu
         eprintln!("skipping: the convmma kernels need compute capability 8.0");
         return Ok(());
     };
-    let stream = runtime.stream();
     for (n, case) in cases().iter().enumerate() {
-        let (s, seed) = (&case.shape, 11 + 10 * n as u32);
-        let wc = s.c_in.next_multiple_of(8);
-        let (oh, ow) = s.out_size().expect("a valid case");
-        let (src, weight, bias, res) = data(case, seed);
-        let src_layout = Layout {
-            pix: case.src_pix,
-            img: s.h * s.w * case.src_pix,
-        };
-        let out_layout = Layout::dense(oh, ow, s.c_out);
-        let residual = case.residual.then_some(Residual {
-            data: res.as_slice(),
-            layout: out_layout,
-        });
-        let res64 = wide(&res);
-        let want = round16(
-            conv_oracle::<f64>(
-                s,
-                &ConvOperands {
-                    src: &wide(&src),
-                    src_layout,
-                    weight: &wide(&weight),
-                    wc,
-                    bias: &wide32(&bias),
-                    act: case.act,
-                    residual: case.residual.then_some(Residual {
-                        data: &res64,
-                        layout: out_layout,
-                    }),
-                },
-            )
-            .into_iter(),
+        let operands = data(case, 11 + 10 * n as u32);
+        let (want, bound) = conv_want(case, &operands);
+        eprintln!(
+            "convmma_f16_t* [{}] derived bound per element: {:.2e} to {:.2e}",
+            case.name,
+            bound.iter().copied().fold(f64::INFINITY, f64::min),
+            bound.iter().copied().fold(0.0, f64::max)
         );
+        let (src, weight, bias, res) = &operands;
         let emulated = convmma::conv(
-            s,
-            wc,
-            (&src, src_layout),
-            &weight,
-            &bias,
+            &case.shape,
+            case.shape.c_in.next_multiple_of(8),
+            (src, src_layout(case)),
+            weight,
+            bias,
             case.act,
-            residual,
+            case.residual.then_some(Residual {
+                data: res.as_slice(),
+                layout: out_layout(case),
+            }),
         );
-        let (d_src, d_w, d_b, d_res) = (
-            stream.clone_htod(&bits(&src))?,
-            stream.clone_htod(&bits(&weight))?,
-            stream.clone_htod(&bias)?,
-            stream.clone_htod(&bits(&res))?,
-        );
-        for (tile, row) in TILES {
-            let mut out = stream.alloc_zeros::<u16>(s.batch * oh * ow * s.c_out)?;
-            kernel.conv(
-                stream,
-                tile,
-                &ConvArgs {
-                    geometry: Geometry {
-                        shape: *s,
-                        wc,
-                        w_stride: s.k * s.k * wc,
-                        src_z: 0,
-                        w_z: 0,
-                        dst_z: 0,
-                        groups: 1,
-                    },
-                    src: Operand {
-                        data: &d_src.as_view(),
-                        layout: src_layout,
-                    },
-                    weight: &d_w.as_view(),
-                    bias: &d_b.as_view(),
-                    act: case.act,
-                    alpha: 1.0,
-                    residual: case.residual.then_some(Operand {
-                        data: &d_res.as_view(),
-                        layout: out_layout,
-                    }),
-                },
-                (&mut out.as_view_mut(), out_layout),
-            )?;
-            let got = from_bits(&stream.clone_dtoh(&out)?);
-            passes(row, case.name, &cmp16(&got, &want));
+        for (row, got) in tile_outputs(&kernel, runtime.stream(), case, &operands)? {
+            passes(row, case.name, &cmp16_bounded(&got, &want, &bound));
             eprintln!(
                 "{row} [{}] device against emulation: {:?}",
                 case.name,
                 cmp16(&got, &emulated)
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn on_integer_data_every_tile_matches_the_oracle_bit_for_bit_on_the_device() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let Ok(kernel) = ConvMma::load(&runtime) else {
+        eprintln!("skipping: the convmma kernels need compute capability 8.0");
+        return Ok(());
+    };
+    for (n, case) in cases().iter().enumerate() {
+        let case = Case {
+            act: Activation::None,
+            ..*case
+        };
+        let operands = integer_data(&case, 300 + n as u32);
+        let (want, _) = conv_want(&case, &operands);
+        for (row, got) in tile_outputs(&kernel, runtime.stream(), &case, &operands)? {
+            assert_eq!(
+                bits(&got),
+                bits(&want),
+                "{row} [{}]: integer sums are exact",
+                case.name
+            );
+            eprintln!("{row} [{}] integer data: bit-exact", case.name);
         }
     }
     Ok(())
@@ -286,7 +384,12 @@ fn the_fused_attention_matches_the_oracle_on_the_device() -> Result<(), Error> {
     );
     let oracle = attn_oracle::<f64>(&shape, &wide(&qkv), layout);
     let want = round16(oracle.ctx.iter().copied());
-    passes("convmma_attn_f16", "arm B, fused", &cmp16(&got, &want));
+    let bound = attn_bound(&shape, &wide(&qkv), layout);
+    passes(
+        "convmma_attn_f16",
+        "arm B, fused",
+        &cmp16_bounded(&got, &want, &bound),
+    );
     assert_eq!(
         bits(&got_v),
         bits(&round16(oracle.v.iter().copied())),
@@ -347,7 +450,18 @@ fn the_fp16_first_layer_matches_the_oracle_on_the_device() -> Result<(), Error> 
             )
             .into_iter(),
         );
-        passes("convmma_first_u8_f16", name, &cmp16(&got, &want));
+        let bound = first_u8_bound(
+            &s,
+            &src,
+            (&wide(&weight), wc),
+            &wide32(&bias),
+            (Activation::Silu, centred),
+        );
+        passes(
+            "convmma_first_u8_f16",
+            name,
+            &cmp16_bounded(&got, &want, &bound),
+        );
         eprintln!(
             "convmma_first_u8_f16 [{name}] device against emulation: {:?}",
             cmp16(
@@ -401,26 +515,22 @@ fn the_fp16_depthwise_conv_matches_the_oracle_on_the_device() -> Result<(), Erro
             (&mut out.as_view_mut(), res_layout),
         )?;
         let got = from_bits(&stream.clone_dtoh(&out)?);
-        let (src64, res64) = (wide(&src), wide(&res));
-        let want = round16(
-            dwconv::<f64>(
-                &s,
-                &ConvOperands {
-                    src: &src64,
-                    src_layout,
-                    weight: &wide32(&weight),
-                    wc: c_out,
-                    bias: &wide32(&bias),
-                    act: Activation::Silu,
-                    residual: residual.then_some(Residual {
-                        data: &res64,
-                        layout: res_layout,
-                    }),
-                },
-            )
-            .into_iter(),
-        );
-        passes("convmma_dw_f16", name, &cmp16(&got, &want));
+        let (src64, res64, w64, bias64) = (wide(&src), wide(&res), wide32(&weight), wide32(&bias));
+        let op = ConvOperands {
+            src: &src64,
+            src_layout,
+            weight: &w64,
+            wc: c_out,
+            bias: &bias64,
+            act: Activation::Silu,
+            residual: residual.then_some(Residual {
+                data: &res64,
+                layout: res_layout,
+            }),
+        };
+        let want = round16(dwconv::<f64>(&s, &op).into_iter());
+        let bound = dw_bound(&s, &op);
+        passes("convmma_dw_f16", name, &cmp16_bounded(&got, &want, &bound));
         let emulated = convmma::dw(
             &s,
             (&src, src_layout),
@@ -549,7 +659,12 @@ fn the_fp16_max_blur_matches_the_oracle_on_the_device() -> Result<(), Error> {
         let got = from_bits(&stream.clone_dtoh(&out)?);
         let want =
             round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
-        passes("convmma_maxblur_f16", name, &cmp16(&got, &want));
+        let bound = maxblur_bound(&m, &wide(&src), layout, &wide32(&weight));
+        passes(
+            "convmma_maxblur_f16",
+            name,
+            &cmp16_bounded(&got, &want, &bound),
+        );
         eprintln!(
             "convmma_maxblur_f16 [{name}] device against emulation: {:?}",
             cmp16(&got, &convmma::max_blur(&m, &src, layout, &weight))

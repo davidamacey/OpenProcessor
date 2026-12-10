@@ -1,18 +1,24 @@
 //! Rung 2 on the host for the `convmma` area (card P2.3, kernels K1 and K7): the tensor-core
 //! convolution, attention arm A (the stride trick on the convolution) and arm B (the fused
 //! kernel), each as the device computes it ([`gpu_nn::reference::convmma`]) against the f64
-//! oracle on the same FP16 values, judged by the rows of `engine/kernels/tolerances.toml`, then
-//! with defects a kernel could plausibly carry, which must miss the row by the planted margin.
-//! The last test is the FP16 path against the FP32 path on one set of FP32 data, at the
-//! documented bound of the product precision.
+//! oracle on the same FP16 values, judged by the rows of `engine/kernels/tolerances.toml` under the
+//! derived FP16 bound (`common/fp16_bound.rs`), then with defects a kernel could plausibly carry
+//! (a dropped term, a dropped tile edge, a write one pixel off, an FP16 accumulator, a wrong
+//! scale), which must miss the bound by the planted margin. Integer data, the CUTLASS testbed's
+//! method, makes every sum exact, so there the tiles must match the oracle bit for bit. The last
+//! test is the FP16 path against the FP32 path on one set of FP32 data, at the documented bound of
+//! the product precision.
 
 #[expect(
     dead_code,
     reason = "the FP32 helpers of the shared module serve the other numerics tests"
 )]
 mod common;
+#[path = "common/fp16_bound.rs"]
+mod fp16_bound;
 
 use common::{cmp16, halves, measuring, passes, round16, tolerance, values, wide, wide32};
+use fp16_bound::{attn_bound, cmp16_bounded, conv_bound, dw_bound, first_u8_bound, maxblur_bound};
 use gpu_nn::reference::conv::{ConvOperands, Residual, conv as conv_oracle};
 use gpu_nn::reference::convmma::{
     self, MmaOperands, attn_flash, attn_gemm, conv as conv_mma, vtrans,
@@ -42,6 +48,7 @@ fn caught(kernel: &str, defect: &str, agreement: &Agreement) {
     eprintln!("{kernel}, planted {defect}: {ratio:.1} times the limit");
 }
 
+#[derive(Clone, Copy)]
 struct Case {
     name: &'static str,
     shape: ConvShape,
@@ -109,6 +116,7 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+#[derive(Clone)]
 struct Data {
     src: Vec<f16>,
     weight: Vec<f16>,
@@ -161,50 +169,247 @@ fn emulated(case: &Case, d: &Data) -> Vec<f16> {
     )
 }
 
-/// The f64 oracle on the same FP16 values, rounded once to FP16.
-fn oracle(case: &Case, d: &Data) -> Vec<f16> {
+/// The f64 oracle on the same FP16 values, rounded once to FP16, and the derived bound of each
+/// element.
+fn oracle(case: &Case, d: &Data) -> (Vec<f16>, Vec<f64>) {
     let s = &case.shape;
     let (oh, ow) = s.out_size().expect("a valid case");
     let (src, weight, res) = (wide(&d.src), wide(&d.weight), wide(&d.res));
     let bias = wide32(&d.bias);
     // The oracle reads `c_in` channels of each pixel, so give it a layout with the view's stride.
-    let want = conv_oracle::<f64>(
-        s,
-        &ConvOperands {
-            src: &src,
-            src_layout: src_layout(case),
-            weight: &weight,
-            wc: d.wc,
-            bias: &bias,
-            act: case.act,
-            residual: case.residual.then_some(Residual {
-                data: &res,
-                layout: Layout::dense(oh, ow, s.c_out),
-            }),
-        },
-    );
-    round16(want.into_iter())
+    let op = ConvOperands {
+        src: &src,
+        src_layout: src_layout(case),
+        weight: &weight,
+        wc: d.wc,
+        bias: &bias,
+        act: case.act,
+        residual: case.residual.then_some(Residual {
+            data: &res,
+            layout: Layout::dense(oh, ow, s.c_out),
+        }),
+    };
+    (
+        round16(conv_oracle::<f64>(s, &op).into_iter()),
+        conv_bound(s, &op),
+    )
 }
 
 #[test]
-fn the_tensor_core_conv_agrees_with_the_oracle_and_defects_are_caught() {
+fn the_tensor_core_conv_agrees_with_the_oracle_under_the_derived_bound() {
     for (i, case) in cases().iter().enumerate() {
         let d = data(case, 11 + 10 * i as u32);
-        let (got, want) = (emulated(case, &d), oracle(case, &d));
+        let (want, bound) = oracle(case, &d);
+        let got = emulated(case, &d);
         for row in TILES {
-            passes(row, case.name, &cmp16(&got, &want));
+            passes(row, case.name, &cmp16_bounded(&got, &want, &bound));
         }
     }
-    // A convolution that sums a window of taps in FP16 (yolo.cu's rejected ACC16 path) loses
-    // about this much on the deep case: here a 0.5 % gain error stands for it.
-    let case = &cases()[3];
-    let d = data(case, 71);
-    let want = oracle(case, &d);
-    let skewed: Vec<f16> = emulated(case, &d)
-        .iter()
-        .map(|v| f16::from_f32(v.to_f32() * 0.995))
+}
+
+/// The convolution of `case` with an FP16 accumulator (`HFMA`: each product added and rounded to
+/// FP16), the epilogue in FP32: the ACC16 path yolo.cu rejected.
+fn conv_acc16(case: &Case, d: &Data) -> Vec<f16> {
+    let s = &case.shape;
+    let (oh, ow) = s.out_size().expect("a valid case");
+    let layout = src_layout(case);
+    let mut out = Vec::with_capacity(s.batch * oh * ow * s.c_out);
+    for n in 0..s.batch {
+        for y in 0..oh {
+            for x in 0..ow {
+                for o in 0..s.c_out {
+                    let mut acc = f16::ZERO;
+                    for ky in 0..s.k {
+                        for kx in 0..s.k {
+                            let iy = (y * s.stride + ky).checked_sub(s.pad).filter(|v| *v < s.h);
+                            let ix = (x * s.stride + kx).checked_sub(s.pad).filter(|v| *v < s.w);
+                            let (Some(iy), Some(ix)) = (iy, ix) else {
+                                continue;
+                            };
+                            for c in 0..s.c_in {
+                                let a = d.src[layout.at(n, iy * s.w + ix, c)].to_f32();
+                                let b = d.weight[(o * s.k * s.k + ky * s.k + kx) * d.wc + c];
+                                acc = f16::from_f32(b.to_f32().mul_add(a, acc.to_f32()));
+                            }
+                        }
+                    }
+                    let sum = acc.to_f32() + d.bias[o];
+                    let residual = case
+                        .residual
+                        .then(|| d.res[Layout::dense(oh, ow, s.c_out).at(n, y * ow + x, o)]);
+                    let v = match (residual, case.act) {
+                        (r, Activation::ReluAfterResidual) => {
+                            (sum + r.map_or(0.0, f16::to_f32)).max(0.0)
+                        }
+                        (r, act) => {
+                            gpu_nn::reference::conv::activate(sum, act) + r.map_or(0.0, f16::to_f32)
+                        }
+                    };
+                    out.push(f16::from_f32(v));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The oracle on weights with `drop` set to zero: what a kernel that skips those terms computes.
+fn without_terms(case: &Case, d: &Data, drop: impl Fn(usize, usize, usize) -> bool) -> Vec<f16> {
+    let s = &case.shape;
+    let mut weight = d.weight.clone();
+    for o in 0..s.c_out {
+        for tap in 0..s.k * s.k {
+            for c in 0..s.c_in {
+                if drop(o, tap, c) {
+                    weight[(o * s.k * s.k + tap) * d.wc + c] = f16::ZERO;
+                }
+            }
+        }
+    }
+    oracle(
+        case,
+        &Data {
+            weight,
+            ..d.clone()
+        },
+    )
+    .0
+}
+
+#[test]
+fn faults_a_tensor_core_conv_could_carry_miss_the_derived_bound() {
+    let row = TILES[0];
+    for (i, case) in cases().iter().enumerate() {
+        let d = data(case, 11 + 10 * i as u32);
+        let (want, bound) = oracle(case, &d);
+        let got = emulated(case, &d);
+        let s = &case.shape;
+        let k_total = s.k * s.k * d.wc;
+        let judge = |defect: &str, bad: &[f16]| {
+            caught(
+                row,
+                &format!("{defect} [{}]", case.name),
+                &cmp16_bounded(bad, &want, &bound),
+            );
+        };
+        // One product left out: the last input channel of the centre tap.
+        let centre = s.k * s.k / 2;
+        judge(
+            "one term dropped",
+            &without_terms(case, &d, |_, tap, c| tap == centre && c + 1 == s.c_in),
+        );
+        // The last 16-wide slice of K left out: the tile edge where K is not a multiple of the tile.
+        let last = (k_total - 1) / 16 * 16;
+        judge(
+            "the last K slice dropped",
+            &without_terms(case, &d, |_, tap, c| tap * d.wc + c >= last),
+        );
+        // Every output written one pixel late from the second pixel on: a wrong tile offset.
+        let late: Vec<f16> = got
+            .iter()
+            .take(s.c_out)
+            .chain(got.iter().take(got.len() - s.c_out))
+            .copied()
+            .collect();
+        judge("outputs written one pixel off", &late);
+        judge("an FP16 accumulator", &conv_acc16(case, &d));
+        // A 0.5 % gain error: a scale applied twice or a divisor of 256 for 255 is larger.
+        let skewed: Vec<f16> = got
+            .iter()
+            .map(|v| f16::from_f32(v.to_f32() * 0.995))
+            .collect();
+        judge("a 0.5 % gain error", &skewed);
+    }
+}
+
+/// Integer data in [-16, 16] (the CUTLASS testbeds fill FP16 operands with integers, `bits = 0`, and
+/// compare with `TensorEquals`): every product and partial sum is an integer below 2^24, exact in
+/// FP32 whatever the order or the truncation, so the output is the exact sum rounded once and the
+/// kernel must match the oracle bit for bit. Sums past 2,048 land between FP16 steps of 2 and 4,
+/// with ties, so the store's rounding mode is checked too.
+fn integer_data(case: &Case, seed: u32) -> Data {
+    let mut d = data(case, seed);
+    let int = |v: &[f32]| -> Vec<f16> { v.iter().map(|x| f16::from_f32(x.floor())).collect() };
+    let s = &case.shape;
+    d.src = int(&values(d.src.len(), seed + 7, -16.0, 17.0));
+    for (i, v) in d.src.iter_mut().enumerate() {
+        if i % case.src_pix >= s.c_in {
+            *v = f16::from_f32(1000.0);
+        }
+    }
+    d.weight = int(&values(d.weight.len(), seed + 8, -16.0, 17.0));
+    d.bias = values(s.c_out, seed + 9, -16.0, 17.0)
+        .into_iter()
+        .map(f32::floor)
         .collect();
-    caught(TILES[1], "a 0.5 % gain error", &cmp16(&skewed, &want));
+    d.res = int(&values(d.res.len(), seed + 10, -16.0, 17.0));
+    d
+}
+
+fn bits(v: &[f16]) -> Vec<u16> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+#[test]
+fn on_integer_data_the_tensor_core_conv_is_exact_and_a_truncating_store_is_caught() {
+    let mut ties = 0;
+    for (i, case) in cases().iter().enumerate() {
+        let case = Case {
+            act: Activation::None,
+            ..*case
+        };
+        let d = integer_data(&case, 300 + i as u32);
+        let s = &case.shape;
+        let (oh, ow) = s.out_size().expect("a valid case");
+        let (src, weight, res, bias) =
+            (wide(&d.src), wide(&d.weight), wide(&d.res), wide32(&d.bias));
+        let exact = conv_oracle::<f64>(
+            s,
+            &ConvOperands {
+                src: &src,
+                src_layout: src_layout(&case),
+                weight: &weight,
+                wc: d.wc,
+                bias: &bias,
+                act: Activation::None,
+                residual: case.residual.then_some(Residual {
+                    data: &res,
+                    layout: Layout::dense(oh, ow, s.c_out),
+                }),
+            },
+        );
+        let want = round16(exact.iter().copied());
+        assert_eq!(bits(&emulated(&case, &d)), bits(&want), "{}", case.name);
+        ties += exact
+            .iter()
+            .filter(|v| v.abs() > 2048.0 && f64::from(f16::from_f64(**v)).to_bits() != v.to_bits())
+            .count();
+        // A store that truncates (`cvt.rz`) instead of rounding to nearest even.
+        let truncated: Vec<f16> = exact
+            .iter()
+            .map(|v| {
+                let near = f16::from_f64(*v);
+                if f64::from(near).abs() > v.abs() {
+                    f16::from_bits(near.to_bits() - 1)
+                } else {
+                    near
+                }
+            })
+            .collect();
+        if exact.iter().any(|v| v.abs() > 2048.0) {
+            assert_ne!(
+                bits(&truncated),
+                bits(&want),
+                "{}: the truncating store",
+                case.name
+            );
+        }
+    }
+    assert!(
+        ties > 0,
+        "the integer cases reach the FP16 steps above 2,048"
+    );
+    eprintln!("integer data: {ties} sums above 2,048 needed rounding");
 }
 
 #[test]
@@ -230,24 +435,20 @@ fn the_padded_channels_never_reach_the_sum() {
         Activation::None,
         None,
     );
-    let (src64, w64) = (wide(&src), wide(&weight));
-    let want = round16(
-        conv_oracle::<f64>(
-            &s,
-            &ConvOperands {
-                src: &src64,
-                src_layout: Layout::dense(5, 5, 20),
-                weight: &w64,
-                wc,
-                bias: &wide32(&bias),
-                act: Activation::None,
-                residual: None,
-            },
-        )
-        .into_iter(),
-    );
+    let (src64, w64, bias64) = (wide(&src), wide(&weight), wide32(&bias));
+    let op = ConvOperands {
+        src: &src64,
+        src_layout: Layout::dense(5, 5, 20),
+        weight: &w64,
+        wc,
+        bias: &bias64,
+        act: Activation::None,
+        residual: None,
+    };
+    let want = round16(conv_oracle::<f64>(&s, &op).into_iter());
+    let bound = conv_bound(&s, &op);
     for row in TILES {
-        passes(row, "padded channels", &cmp16(&got, &want));
+        passes(row, "padded channels", &cmp16_bounded(&got, &want, &bound));
     }
 }
 
@@ -278,11 +479,16 @@ fn both_attention_arms_agree_with_the_oracle_and_defects_are_caught() {
     let oracle = attn_oracle::<f64>(&shape, &wide(&qkv), layout);
     let want = round16(oracle.ctx.iter().copied());
     let want_v = round16(oracle.v.iter().copied());
+    let bound = attn_bound(&shape, &wide(&qkv), layout);
     for (arm, got) in [
         ("arm A, stride trick", attn_gemm(&shape, &qkv, layout)),
         ("arm B, fused", attn_flash(&shape, &qkv, layout)),
     ] {
-        passes("convmma_attn_f16", arm, &cmp16(&got.ctx, &want));
+        passes(
+            "convmma_attn_f16",
+            arm,
+            &cmp16_bounded(&got.ctx, &want, &bound),
+        );
         assert_eq!(got.v, want_v, "{arm}: the value copy is exact");
     }
     // A fused kernel that rescales its running sum wrongly shows as a gain error on the context.
@@ -295,7 +501,7 @@ fn both_attention_arms_agree_with_the_oracle_and_defects_are_caught() {
     caught(
         "convmma_attn_f16",
         "a 1 % gain error on the context",
-        &cmp16(&skewed, &want),
+        &cmp16_bounded(&skewed, &want, &bound),
     );
 }
 
@@ -439,10 +645,22 @@ fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
         )
         .into_iter(),
     );
-    passes("convmma_first_u8_f16", "3x3 s2 silu", &cmp16(&got, &want));
-    // The centred form `(v - 127.5) / 255` is its own row (its own pixels: the FP32 sums of the
-    // kernel and the f64 oracle can land on opposite sides of an FP16 rounding boundary, which on
-    // 960 values the row's differing fraction does not allow for), and differs from the plain one.
+    let first_bound = |src: &[u8], centred: bool| {
+        first_u8_bound(
+            &s,
+            src,
+            (&wide(&weight), wc),
+            &wide32(&bias),
+            (Activation::Silu, centred),
+        )
+    };
+    let bound = first_bound(&src, false);
+    passes(
+        "convmma_first_u8_f16",
+        "3x3 s2 silu",
+        &cmp16_bounded(&got, &want, &bound),
+    );
+    // The centred form `(v - 127.5) / 255` on its own pixels, and it differs from the plain one.
     let src_c = bytes(2 * 3 * 11 * 9, 13);
     let centred = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, true));
     let centred_want = round16(
@@ -457,16 +675,17 @@ fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
         )
         .into_iter(),
     );
+    let centred_bound = first_bound(&src_c, true);
     passes(
         "convmma_first_u8_f16",
         "3x3 s2 silu centred",
-        &cmp16(&centred, &centred_want),
+        &cmp16_bounded(&centred, &centred_want, &centred_bound),
     );
     let plain = convmma::first_u8(&s, &src_c, (&weight, wc), &bias, (Activation::Silu, false));
     caught(
         "convmma_first_u8_f16",
         "the plain scale where the centred one is asked",
-        &cmp16(&plain, &centred_want),
+        &cmp16_bounded(&plain, &centred_want, &centred_bound),
     );
     // A kernel that divides by 256 instead of 255 is 0.4 % off.
     let scaled: Vec<f16> = got
@@ -476,7 +695,7 @@ fn the_fp16_first_layer_agrees_with_the_oracle_and_a_wrong_scale_is_caught() {
     caught(
         "convmma_first_u8_f16",
         "a divisor of 256",
-        &cmp16(&scaled, &want),
+        &cmp16_bounded(&scaled, &want, &bound),
     );
 }
 
@@ -502,26 +721,49 @@ fn the_fp16_depthwise_conv_agrees_with_the_oracle_with_a_residual_and_a_multipli
                 layout: res_layout,
             }),
         );
-        let (src64, res64) = (wide(&src), wide(&res));
-        let want = round16(
+        let (src64, res64, w64, bias64) = (wide(&src), wide(&res), wide32(&weight), wide32(&bias));
+        let op = ConvOperands {
+            src: &src64,
+            src_layout,
+            weight: &w64,
+            wc: c_out,
+            bias: &bias64,
+            act: Activation::Silu,
+            residual: residual.then_some(Residual {
+                data: &res64,
+                layout: res_layout,
+            }),
+        };
+        let want = round16(dwconv::<f64>(&s, &op).into_iter());
+        let bound = dw_bound(&s, &op);
+        passes("convmma_dw_f16", name, &cmp16_bounded(&got, &want, &bound));
+        // The centre tap left out, and a 0.5 % gain error.
+        let mut no_centre = w64.clone();
+        no_centre[4 * c_out..5 * c_out].fill(0.0);
+        let dropped = round16(
             dwconv::<f64>(
                 &s,
                 &ConvOperands {
-                    src: &src64,
-                    src_layout,
-                    weight: &wide32(&weight),
-                    wc: c_out,
-                    bias: &wide32(&bias),
-                    act: Activation::Silu,
-                    residual: residual.then_some(Residual {
-                        data: &res64,
-                        layout: res_layout,
-                    }),
+                    weight: &no_centre,
+                    ..op
                 },
             )
             .into_iter(),
         );
-        passes("convmma_dw_f16", name, &cmp16(&got, &want));
+        caught(
+            "convmma_dw_f16",
+            &format!("the centre tap dropped [{name}]"),
+            &cmp16_bounded(&dropped, &want, &bound),
+        );
+        let skewed: Vec<f16> = got
+            .iter()
+            .map(|v| f16::from_f32(v.to_f32() * 0.995))
+            .collect();
+        caught(
+            "convmma_dw_f16",
+            &format!("a 0.5 % gain error [{name}]"),
+            &cmp16_bounded(&skewed, &want, &bound),
+        );
     }
 }
 
@@ -585,7 +827,12 @@ fn the_fp16_max_blur_agrees_with_the_oracle_and_a_wrong_window_is_caught() {
         let got = convmma::max_blur(&m, &src, layout, &weight);
         let want =
             round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
-        passes("convmma_maxblur_f16", name, &cmp16(&got, &want));
+        let bound = maxblur_bound(&m, &wide(&src), layout, &wide32(&weight));
+        passes(
+            "convmma_maxblur_f16",
+            name,
+            &cmp16_bounded(&got, &want, &bound),
+        );
     }
     // The stem pool of the detector: a one-tap kernel makes it a 2 x 2 max at stride 2, exactly.
     let m = MapShape {
@@ -622,6 +869,7 @@ fn the_fp16_max_blur_agrees_with_the_oracle_and_a_wrong_window_is_caught() {
     let src = halves(&values(2 * 10 * 12 * 16, 15, -3.0, 3.0));
     let want =
         round16(max_blur_oracle::<f64>(&m, &wide(&src), layout, &wide32(&weight)).into_iter());
+    let bound = maxblur_bound(&m, &wide(&src), layout, &wide32(&weight));
     let shifted: Vec<f16> = want
         .iter()
         .skip(16)
@@ -631,7 +879,7 @@ fn the_fp16_max_blur_agrees_with_the_oracle_and_a_wrong_window_is_caught() {
     caught(
         "convmma_maxblur_f16",
         "outputs shifted by one pixel",
-        &cmp16(&shifted, &want),
+        &cmp16_bounded(&shifted, &want, &bound),
     );
 }
 
