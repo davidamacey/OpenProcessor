@@ -45,7 +45,8 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
 #: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr, pe and the two
-#: plate groups, ``identity_text_detector`` and ``identity_text``). A test keeps the two lists equal. The plate
+#: plate groups, ``identity_text_detector`` and ``identity_text``). A test keeps the two lists equal, less the models a frame-engine
+#: service loads itself (``model_setup_service_loaded_models``: the video detector, which the service loads once, at its start). The plate
 #: detector is a region detector too: a model that an active region profile names is not unloaded
 #: (``run_pass(protected=...)``).
 BASE_MODELS: frozenset[str] = frozenset(

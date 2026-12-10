@@ -19,25 +19,33 @@ model group table); ``check`` refuses unless every stack's ONNX hashes equal the
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
+from src.config.settings import TritonModelConfig
+from src.utils.http_download import sha256_file
+
+
+#: The v0.7.0 ONNX assets of the two face models carry the settings' default model names.
+SCRFD = TritonModelConfig.FACE_DETECT_MODEL
+ARCFACE = TritonModelConfig.ARCFACE_MODEL
+
 
 #: ONNX asset name -> where the stacks' export steps read it (``scripts/lib/model_groups.sh``, group ``engines``).
 ONNX_PATHS: dict[str, str] = {
     'yolov11_small_end2end': 'models/yolov11_small_end2end/1/model.onnx',
-    'scrfd_10g_bnkps': 'pytorch_models/scrfd_10g_bnkps.onnx',
-    'arcface_w600k_r50': 'pytorch_models/arcface_w600k_r50.onnx',
+    SCRFD: f'pytorch_models/{SCRFD}.onnx',
+    ARCFACE: f'pytorch_models/{ARCFACE}.onnx',
 }
 #: Plan (Triton model) -> the ONNX asset it is built from, and the precision the group table builds it in.
 PLAN_SOURCES: dict[str, tuple[str, str]] = {
     'yolov11_small_trt_end2end': ('yolov11_small_end2end', 'fp16'),
-    'scrfd_10g_bnkps_uint8': ('scrfd_10g_bnkps', 'fp16'),
-    'arcface_w600k_r50_uint8': ('arcface_w600k_r50', 'fp16'),
+    FRAME_ENGINE_FACE_DETECTOR: (SCRFD, 'fp16'),
+    FRAME_ENGINE_FACE_RECOGNISER: (ARCFACE, 'fp16'),
 }
 MANIFEST = 'models_manifest.json'
 #: Where stack C's export container finds the pinned ONNX (its compose mounts ``./pytorch_models`` at /app/pytorch_models).
@@ -46,8 +54,8 @@ C_ONNX_DIR = 'pytorch_models/bench_onnx'
 #: ``export/weights/`` takes an ONNX source: ``yolo`` an Ultralytics export, ``scrfd`` and ``arcface`` the InsightFace graphs.
 C_CONVERSIONS: tuple[tuple[str, str, str], ...] = (
     ('yolo', 'yolov11_small_trt_end2end', 'yolov11_small_end2end'),
-    ('scrfd', 'scrfd_10g_bnkps_uint8', 'scrfd_10g_bnkps'),
-    ('arcface', 'arcface_w600k_r50_uint8', 'arcface_w600k_r50'),
+    ('scrfd', FRAME_ENGINE_FACE_DETECTOR, SCRFD),
+    ('arcface', FRAME_ENGINE_FACE_RECOGNISER, ARCFACE),
 )
 C_STAGE = 'models/.bench-convert'
 RELEASE_URL = 'https://github.com/davidamacey/OpenProcessor/releases/download/v0.7.0'
@@ -55,14 +63,6 @@ RELEASE_URL = 'https://github.com/davidamacey/OpenProcessor/releases/download/v0
 
 class ModelsError(RuntimeError):
     """The model set is not the pinned one, or a stack's build is missing: nothing runs."""
-
-
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def verify_set(onnx_dir: Path) -> dict[str, str]:
@@ -73,7 +73,7 @@ def verify_set(onnx_dir: Path) -> dict[str, str]:
     for name in ONNX_PATHS:
         if name not in pinned:
             raise ModelsError(f'{onnx_dir}: the set has no asset {name}')
-        got = sha256_of(onnx_dir / f'{name}.onnx')
+        got = sha256_file(onnx_dir / f'{name}.onnx')
         if got != pinned[name]:
             raise ModelsError(f'{name}.onnx: {got} differs from the manifest {pinned[name]}')
         out[name] = got
@@ -138,7 +138,7 @@ def _plan_entry(models_dir: Path, plan: str) -> dict[str, Any]:
     if not path.is_file():
         raise ModelsError(f'{path}: no plan: the stack has not built {plan}')
     return {
-        'sha256': sha256_of(path),
+        'sha256': sha256_file(path),
         'bytes': path.stat().st_size,
         'precision': PLAN_SOURCES[plan][1],
     }
@@ -147,7 +147,9 @@ def _plan_entry(models_dir: Path, plan: str) -> dict[str, Any]:
 def record(stack: str, worktree: Path, trt_version: str, pinned: dict[str, str]) -> dict[str, Any]:
     """The manifest of a stack: hashes of what is in its tree. A and B have plans, C has ``model.json`` files."""
     onnx = {
-        n: sha256_of(worktree / rel) for n, rel in ONNX_PATHS.items() if (worktree / rel).is_file()
+        n: sha256_file(worktree / rel)
+        for n, rel in ONNX_PATHS.items()
+        if (worktree / rel).is_file()
     }
     doc: dict[str, Any] = {
         'stack': stack,

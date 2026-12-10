@@ -99,7 +99,6 @@ def _ingest_args(tmp_path: Path, **kw: Any) -> Namespace:
         'manifest': tmp_path / 'm.json',
         'prefix': 'b3a',
         'path_map': ['/data/x=/bench-data/x'],
-        'api_key_file': None,
     }
     return Namespace(**{**base, **kw})
 
@@ -112,14 +111,7 @@ def test_the_ingest_command_is_one_fresh_unwarmed_repetition(tmp_path: Path) -> 
     assert cmd[cmd.index('--stages') + 1] == 'ingest'
     assert cmd[cmd.index('--path-map') + 1] == '/data/x=/bench-data/x'
     assert cmd[-2:] == ['--clients', '4']
-    assert '--api-key-file' not in cmd
-
-
-def test_the_ingest_command_names_the_key_file_only_when_given(tmp_path: Path) -> None:
-    cmd = ingest.baseline_command(
-        _ingest_args(tmp_path, api_key_file=tmp_path / 'k'), tmp_path / 'o', []
-    )
-    assert cmd[cmd.index('--api-key-file') + 1] == str(tmp_path / 'k')
+    assert '--api-key' not in cmd
 
 
 def _report(tmp_path: Path, **ingest_kw: Any) -> Path:
@@ -174,6 +166,7 @@ def test_the_ingest_wrapper_runs_in_the_worktree_and_deletes_the_project(
     fake = _script(
         tmp_path,
         'py',
+        '[ "$OP_API_KEY" = sekret ] || exit 3\n'
         'while [ $# -gt 0 ]; do [ "$1" = --out ] && out="$2"; shift; done\n'
         f'pwd > "$out.cwd"\necho \'{json.dumps(report)}\' > "$out.json"\n',
     )
@@ -185,13 +178,11 @@ def test_the_ingest_wrapper_runs_in_the_worktree_and_deletes_the_project(
         )
         return httpx.Response(204)
 
-    key = tmp_path / 'key'
-    key.write_text('sekret\n')
     wt = tmp_path / 'wt'
     wt.mkdir()
     code = ingest.main(
         ['--worktree', str(wt), '--python', str(fake), '--api-url', 'http://127.0.0.1:1', '--manifest',
-         str(tmp_path / 'm.json'), '--prefix', 'b3a', '--api-key-file', str(key)],
+         str(tmp_path / 'm.json'), '--prefix', 'b3a', '--api-key', 'sekret'],
         transport=httpx.MockTransport(handler),
     )  # fmt: skip
     assert code == 0

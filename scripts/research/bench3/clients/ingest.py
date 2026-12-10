@@ -9,7 +9,7 @@ finding 10). ``raw`` carries the report's ingest block and the project slug.
 
     python -m scripts.research.bench3.clients.ingest --worktree <bench-x> --python <venv python> \\
         --api-url http://127.0.0.1:4803 --manifest list.json --path-map HOST=/bench-data/set \\
-        --prefix b3a [--api-key-file KEY] -- <extra run_baseline.py arguments>
+        --prefix b3a [--api-key KEY | $OP_API_KEY] -- <extra run_baseline.py arguments>
 
 A project that could not be deleted is an error (the stack's volumes grow pass by pass, and an unequal database is
 unequal work). Time until a search returns an ingested item is not measured here: the search route differs by tag.
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -26,6 +27,7 @@ from typing import Any
 
 import httpx
 
+from scripts.lib import api_auth
 from scripts.research.bench3.clients import common
 
 
@@ -55,8 +57,6 @@ def baseline_command(args: argparse.Namespace, out: Path, extra: list[str]) -> l
     ]
     for mapping in args.path_map:
         cmd += ['--path-map', mapping]
-    if args.api_key_file:
-        cmd += ['--api-key-file', str(args.api_key_file)]
     return [*cmd, *extra]
 
 
@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     ap.add_argument('--manifest', type=Path, required=True)
     ap.add_argument('--prefix', required=True)
     ap.add_argument('--path-map', action='append', default=[], metavar='HOST=CONTAINER')
-    ap.add_argument('--api-key-file', type=Path, default=None)
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--timeout-s', type=float, default=1800.0)
     ap.add_argument('rest', nargs=argparse.REMAINDER)
     args = ap.parse_args(argv)
@@ -97,9 +97,8 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         print(f'ingest client: --prefix is at most {MAX_PREFIX} characters', file=sys.stderr)
         return 2
     extra = args.rest[1:] if args.rest[:1] == ['--'] else args.rest
-    headers = {}
-    if args.api_key_file:
-        headers['Authorization'] = f'Bearer {args.api_key_file.read_text().strip()}'
+    headers = api_auth.headers_for(args.api_url, args)
+    child_env = {**os.environ, api_auth.ENV_KEY: api_auth.api_key(args).reveal()}
     with (
         tempfile.TemporaryDirectory(prefix='bench3-ingest-') as tmp,
         httpx.Client(
@@ -110,7 +109,10 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         slug = None
         try:
             done = common.run(
-                baseline_command(args, out, extra), args.timeout_s, cwd=str(args.worktree)
+                baseline_command(args, out, extra),
+                args.timeout_s,
+                cwd=str(args.worktree),
+                env=child_env,
             )
             if done.code != 0:
                 raise common.ClientError(f'run_baseline exited {done.code}: {done.stderr[-500:]}')

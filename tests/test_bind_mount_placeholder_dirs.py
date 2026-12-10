@@ -25,6 +25,7 @@ touches that directory, so it can never be blocked by its ownership.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -75,8 +76,10 @@ def test_up_targets_depend_on_ensure_host_bind_mount_dirs() -> None:
     """`up` and `up-monitoring` must create the bind-mount source
     dirs (as the host user) BEFORE compose runs and could auto-create
     them root-owned instead."""
-    assert 'up: ensure-host-bind-mount-dirs' in MAKEFILE
-    assert 'up-monitoring: ensure-host-bind-mount-dirs' in MAKEFILE
+    for target in ('up', 'up-monitoring'):
+        line = re.search(rf'^{target}:([^#\n]*)', MAKEFILE, re.M)
+        assert line, target
+        assert 'ensure-host-bind-mount-dirs' in line.group(1).split(), target
 
 
 def test_ensure_host_bind_mount_dirs_creates_test_images(tmp_path: Path) -> None:
