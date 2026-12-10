@@ -160,48 +160,13 @@ impl<D: DeviceBackend> Inner<D> {
         }
     }
 
-    fn read_config(dir: &Path, name: &str) -> Result<ServingConfig, RepositoryError> {
-        let path = dir.join("config.pbtxt");
-        let invalid = |why: String| RepositoryError::Invalid(format!("{name}: {why}"));
-        let meta = fs::metadata(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-        if meta.len() > MAX_CONFIG_BYTES {
-            return Err(invalid(format!(
-                "config.pbtxt is {} bytes; at most {MAX_CONFIG_BYTES}",
-                meta.len()
-            )));
-        }
-        let text =
-            fs::read_to_string(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
-        let parsed = config::parse(&text).map_err(|e| invalid(e.to_string()))?;
-        if parsed.name() != name {
-            return Err(invalid(format!(
-                "config.pbtxt names the model {:?}, not its directory's name",
-                parsed.name()
-            )));
-        }
-        Ok(parsed)
-    }
-
-    /// The version directories of a model, ascending (numeric names only).
-    fn versions(dir: &Path) -> Vec<u64> {
-        let mut found: Vec<u64> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .filter_map(|e| e.file_name().to_str()?.parse().ok())
-            .collect();
-        found.sort_unstable();
-        found
-    }
-
     fn load_blocking(&self, name: &str) -> Result<(), RepositoryError> {
         let dir = self.model_dir(name)?;
-        let parsed = Self::read_config(&dir, name)?;
+        let parsed = read_config(&dir, name)?;
         let batcher = parsed
             .batcher()
             .map_err(|e| RepositoryError::Invalid(format!("{name}: {e}")))?;
-        let version = Self::versions(&dir).last().copied().ok_or_else(|| {
+        let version = versions(&dir).last().copied().ok_or_else(|| {
             RepositoryError::Invalid(format!("{name}: no version directory beside config.pbtxt"))
         })?;
         let version_dir = dir.join(version.to_string());
@@ -294,7 +259,7 @@ impl<D: DeviceBackend> Inner<D> {
             if ready_only && state != "READY" {
                 continue;
             }
-            let versions = Self::versions(&self.dir.join(&name));
+            let versions = versions(&self.dir.join(&name));
             let served = versions.last().copied();
             if versions.is_empty() {
                 rows.push(IndexEntry {
@@ -325,6 +290,43 @@ impl<D: DeviceBackend> Inner<D> {
         }
         Ok(rows)
     }
+}
+
+/// The `config.pbtxt` of the model folder `dir`, refused unless it names `name` (a load and the
+/// engine list of `op-frame-engine engines` read it the same way).
+pub(crate) fn read_config(dir: &Path, name: &str) -> Result<ServingConfig, RepositoryError> {
+    let path = dir.join("config.pbtxt");
+    let invalid = |why: String| RepositoryError::Invalid(format!("{name}: {why}"));
+    let meta = fs::metadata(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+    if meta.len() > MAX_CONFIG_BYTES {
+        return Err(invalid(format!(
+            "config.pbtxt is {} bytes; at most {MAX_CONFIG_BYTES}",
+            meta.len()
+        )));
+    }
+    let text =
+        fs::read_to_string(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+    let parsed = config::parse(&text).map_err(|e| invalid(e.to_string()))?;
+    if parsed.name() != name {
+        return Err(invalid(format!(
+            "config.pbtxt names the model {:?}, not its directory's name",
+            parsed.name()
+        )));
+    }
+    Ok(parsed)
+}
+
+/// The version directories of a model, ascending (numeric names only).
+pub(crate) fn versions(dir: &Path) -> Vec<u64> {
+    let mut found: Vec<u64> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 /// Triton's index states for a model's standing. In explicit model control a model never asked
@@ -396,16 +398,12 @@ where
         let (this, name, version) = (Arc::clone(&self.0), name.to_owned(), version.to_owned());
         blocking(move || {
             let dir = this.model_dir(&name)?;
-            if !version.is_empty()
-                && !Inner::<D>::versions(&dir)
-                    .iter()
-                    .any(|v| v.to_string() == version)
-            {
+            if !version.is_empty() && !versions(&dir).iter().any(|v| v.to_string() == version) {
                 return Err(RepositoryError::NotFound(format!(
                     "{name}: no version {version:?}"
                 )));
             }
-            Ok(Inner::<D>::read_config(&dir, &name)?.proto().clone())
+            Ok(read_config(&dir, &name)?.proto().clone())
         })
         .await
     }
@@ -426,7 +424,7 @@ where
             Ok(names
                 .iter()
                 .map(|n| {
-                    let version = Inner::<D>::versions(&this.dir.join(n))
+                    let version = versions(&this.dir.join(n))
                         .last()
                         .map_or_else(String::new, ToString::to_string);
                     statistics::of(&this.metrics, n, &version)
@@ -452,7 +450,7 @@ where
             let Ok(dir) = this.model_dir(&name) else {
                 return Ok(None);
             };
-            let table = Inner::<D>::read_config(&dir, &name)?
+            let table = read_config(&dir, &name)?
                 .tensor_model()
                 .map_err(|e| RepositoryError::Invalid(format!("{name}: {e}")))?;
             Ok(Some(Arc::new(table)))

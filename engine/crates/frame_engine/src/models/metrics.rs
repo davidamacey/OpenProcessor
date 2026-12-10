@@ -3,7 +3,9 @@
 //! counted and timed whatever the family, and [`ModelEvents`] counts loads and unloads from the
 //! registry's own events. The card gauges are set by [`super::InProcess::sample`].
 
+use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use gpu_runtime::{
@@ -34,6 +36,25 @@ impl ByModel {
             model: model.to_owned(),
         }
     }
+}
+
+/// Label set of the executor gauge: the model, the executor that runs it and why (plan 09
+/// section 4.4).
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByExecutor {
+    /// The model's repository name.
+    pub model: String,
+    /// `rust` or `tensorrt`.
+    pub executor: String,
+    /// `chosen`, `verdict_rust`, `engine_missing` or `engine_stale`.
+    pub reason: String,
+}
+
+/// The executor of each model: chosen while it loads, shown once it is loaded.
+#[derive(Debug, Default)]
+struct Executors {
+    loading: HashMap<String, ByExecutor>,
+    shown: HashMap<String, ByExecutor>,
 }
 
 /// Upper bounds of the rows-per-batch histogram: the batch sizes the models are built for.
@@ -84,6 +105,10 @@ pub struct ModelMetrics {
     pub fp16_reruns: Family<ByModel, Counter>,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
     pub weight_store_bytes: Gauge,
+    /// 1 for each loaded model, labelled with its executor and why
+    /// (`op_frame_engine_model_executor`).
+    pub executor: Family<ByExecutor, Gauge>,
+    executors: Arc<Mutex<Executors>>,
 }
 
 impl Default for ModelMetrics {
@@ -102,11 +127,42 @@ impl Default for ModelMetrics {
             fp16_fallbacks: Family::default(),
             fp16_reruns: Family::default(),
             weight_store_bytes: Gauge::default(),
+            executor: Family::default(),
+            executors: Arc::default(),
         }
     }
 }
 
 impl ModelMetrics {
+    /// `model` is loading on `executor` for `reason`: the gauge shows it once the load is done.
+    pub fn executor_chosen(&self, model: &str, executor: &str, reason: &str) {
+        let labels = ByExecutor {
+            model: model.to_owned(),
+            executor: executor.to_owned(),
+            reason: reason.to_owned(),
+        };
+        self.executors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .loading
+            .insert(model.to_owned(), labels);
+    }
+
+    /// `model` was made ready (`loaded`) or unloaded: its executor's series is shown or removed.
+    fn executor_loaded(&self, model: &str, loaded: bool) {
+        let mut executors = self
+            .executors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(old) = executors.shown.remove(model) {
+            self.executor.remove(&old);
+        }
+        if let Some(labels) = executors.loading.remove(model).filter(|_| loaded) {
+            self.executor.get_or_create(&labels).set(1);
+            executors.shown.insert(model.to_owned(), labels);
+        }
+    }
+
     /// Register every series with `registry`; the exposition adds `_total` to counters.
     pub(crate) fn register(&self, registry: &mut Registry) {
         let counters = [
@@ -180,6 +236,11 @@ impl ModelMetrics {
             self.device_bytes.clone(),
         );
         registry.register(
+            "op_frame_engine_model_executor",
+            "1 for each loaded in-process model, by model, the executor that runs it (rust or tensorrt) and why",
+            self.executor.clone(),
+        );
+        registry.register(
             "op_frame_engine_weight_store_bytes",
             "Bytes of weights resident on the card, a tensor shared by models counted once",
             self.weight_store_bytes.clone(),
@@ -202,6 +263,7 @@ impl RuntimeEvents for ModelEvents {
             &self.0.unloads
         };
         family.get_or_create(&ByModel::of(model.as_str())).inc();
+        self.0.executor_loaded(model.as_str(), loaded);
     }
 }
 

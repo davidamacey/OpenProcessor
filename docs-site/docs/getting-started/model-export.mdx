@@ -54,6 +54,37 @@ engine loads its preload list at start. `make models-list` shows what exists and
 
 A model install is a download and a hash check, so the whole set takes minutes; time it on your link.
 
+## TensorRT engines
+
+The frame engine runs each family's networks on one of two executors, chosen by
+`OP_FRAME_ENGINE_EXECUTOR` (`auto`, `rust` or `tensorrt`) and per family by
+`OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`yolo=rust,faces=auto`). The `rust` executor is the engine's own
+kernels. The `tensorrt` executor runs a TensorRT engine for the network and the same decode and
+suppression kernels after it, inside the frame engine's process. This build serves the detectors
+(`yolo`) on TensorRT; the other families run on `rust`.
+
+An engine is built for one model version, one card model and one TensorRT version, and lives beside the
+weights in `models/<name>/<version>/trt/<key>/` (`engine.plan` and `engine.json`). The engine checks
+every engine before it runs it and never runs a stale one:
+
+| Setting for the family | Engine current | Engine missing or stale |
+|---|---|---|
+| `tensorrt` | TensorRT | the load is refused with the cause |
+| `auto` (default) | TensorRT | `rust`, with the cause in the log and in `op_frame_engine_model_executor` |
+| `rust` | `rust` | `rust` |
+
+A new card model or a TensorRT update makes the engines stale until they are built again. Two
+commands of the engine binary say what is needed and what is current:
+
+```bash
+op-frame-engine engines needed --model-dir /models   # one JSON request line per engine
+op-frame-engine engines check --model-dir /models    # status of each; exit 0 when all are current
+```
+
+`engines needed` lists the start list (`OP_FRAME_ENGINE_PRELOAD`), or every model with `--all`; an
+FP16 detector needs its FP32 engine too, which reruns an image whose FP16 output overflowed. The
+build reads those lines (`python export/trt/build_engines.py --needed <file>` in the export image).
+
 ## YOLO26 alongside YOLO11
 
 Both families end in the same fused `[300, 6]` tensor, so the engine serves them the same way; only the

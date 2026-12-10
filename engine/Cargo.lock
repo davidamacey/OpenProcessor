@@ -1472,6 +1472,7 @@ dependencies = [
  "gpu_runtime",
  "gpu_sched",
  "gpu_track",
+ "gpu_trt",
  "gpu_video",
  "http",
  "http-body-util",
