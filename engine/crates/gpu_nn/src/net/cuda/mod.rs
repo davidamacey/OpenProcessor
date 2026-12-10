@@ -64,8 +64,8 @@ mod views;
 pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{
-    Attempt, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions, SessionShape,
-    at_precision, session_arena_bytes, shared_arena_bytes,
+    Attempt, CompactOutcome, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions,
+    SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
 pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, graphs_captured};
@@ -78,7 +78,7 @@ pub use lower::{
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{
-    Bound, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Read,
-    Readback, ReadyEvent, Runner, expect_total,
+    Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource,
+    ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner, expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};

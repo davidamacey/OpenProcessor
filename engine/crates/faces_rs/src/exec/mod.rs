@@ -7,7 +7,7 @@
 
 mod device;
 
-pub use device::{DeviceError, DeviceSession};
+pub use device::{CompactRows, DeviceError, DeviceSession};
 
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Attempt, at_precision};

@@ -122,6 +122,9 @@ class ModelManifest(_Strict):
     class_names: list[str]
     num_classes: int = Field(ge=0)
     spec: dict[str, Any] = Field(default_factory=dict)
+    # The lowest score a compact read of a detector's output may drop. A reader that finds no
+    # floor reads every anchor: the field is an offer, never a requirement.
+    decode_score_floor: float | None = Field(default=None, gt=0, le=1)
     file: FileEntry
     tensors: dict[str, TensorEntry] = Field(min_length=1)
     source: SourceEntry
@@ -156,6 +159,7 @@ class ModelSpec:
     task: str | None = (
         None  # what the model does (detect, segment, pose, classify, obb), where that applies
     )
+    decode_score_floor: float | None = None  # a detector's compact-read floor, where it has one
 
 
 def _canonical(value: Mapping[str, Any]) -> str:
@@ -228,6 +232,7 @@ def write_model(
         class_names=list(spec.class_names),
         num_classes=spec.num_classes,
         spec=dict(spec.spec),
+        decode_score_floor=spec.decode_score_floor,
         file=FileEntry(name=MODEL_FILE, sha256=sha256_file(path), bytes=path.stat().st_size),
         tensors={
             n: TensorEntry(shape=list(a.shape), precision=spec.precision, sha256=tensor_sha256(a))
@@ -276,6 +281,7 @@ def structure_problems(folder: Path, spec: ModelSpec) -> list[str]:
         ('input_shape', list(spec.input_shape), manifest.input_shape),
         ('class_names', list(spec.class_names), manifest.class_names),
         ('num_classes', spec.num_classes, manifest.num_classes),
+        ('decode_score_floor', spec.decode_score_floor, manifest.decode_score_floor),
     ):
         if want != got:
             problems.append(f'{name}: manifest {got!r}, expected {want!r}')

@@ -122,6 +122,31 @@ def test_scrfd_converts_and_verifies(scrfd_src: scrfd.Loaded, tmp_path: Path) ->
     assert len(done.verification.outputs) == 18
 
 
+def test_scrfd_manifest_offers_the_compact_read_floor(
+    scrfd_src: scrfd.Loaded, tmp_path: Path
+) -> None:
+    done = _scrfd_run(scrfd_src, tmp_path)
+    assert done.decode_score_floor == scrfd.DECODE_SCORE_FLOOR
+    assert 0 < scrfd.DECODE_SCORE_FLOOR <= 0.5  # at or under the photo and video thresholds
+    assert json.loads((tmp_path / common.MANIFEST_FILE).read_text())['decode_score_floor'] == (
+        scrfd.DECODE_SCORE_FLOOR
+    )
+
+
+def test_the_recogniser_offers_no_floor(arcface_src: arcface.Loaded, tmp_path: Path) -> None:
+    assert _arcface_run(arcface_src, tmp_path).decode_score_floor is None
+
+
+def test_a_floor_the_architecture_does_not_define_fails_the_structure_check(
+    scrfd_src: scrfd.Loaded, tmp_path: Path
+) -> None:
+    _scrfd_run(scrfd_src, tmp_path)
+    manifest = common.load_manifest(tmp_path)
+    common.store_manifest(tmp_path, manifest.model_copy(update={'decode_score_floor': 0.9}))
+    problems = common.structure_problems(tmp_path, scrfd.model_spec(scrfd_src, 'tiny-scrfd', 1))
+    assert any('decode_score_floor' in p for p in problems)
+
+
 def test_both_forms_of_the_graph_give_the_same_file(tmp_path: Path) -> None:
     folders = []
     for batched in (True, False):

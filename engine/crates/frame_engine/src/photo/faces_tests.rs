@@ -2,6 +2,8 @@
 //! cap, a photo with no face, and each model failing.
 
 use super::*;
+use crate::branches::faces::cells;
+use crate::branches::faces::scrfd::OUTPUT_NAMES;
 use crate::photo::clock;
 
 /// Faces in a 64 input, one recogniser batch of 2; `extra` is spliced into the `faces` object.
@@ -89,6 +91,83 @@ async fn a_face_is_found_aligned_and_embedded_with_every_face_tensor() {
         );
     }
     assert_released(&b).await;
+}
+
+/// The output names the detector calls asked for.
+fn detector_asked(b: &Bed) -> Vec<Vec<&'static str>> {
+    b.fake
+        .requested
+        .lock()
+        .expect("requested")
+        .iter()
+        .filter(|(model, _)| model == "scrfd")
+        .map(|(_, outputs)| outputs.clone())
+        .collect()
+}
+
+/// A bed whose detector offers `floor` and fires `fires`, and its photo's answer.
+async fn answered_at(floor: Option<f32>) -> (Bed, PhotoAnswer) {
+    let b = bed();
+    b.fake.set(|s| {
+        s.face_fires = vec![fire(3, 3, 0.9), fire(5, 1, 0.55)];
+        s.detector_floor = floor;
+    });
+    let answer = b
+        .flow
+        .process(photo(&faces_plan("")))
+        .await
+        .expect("answer");
+    (b, answer)
+}
+
+#[tokio::test]
+async fn a_detector_that_offers_a_floor_under_the_threshold_is_asked_for_cells_and_the_faces_are_the_same()
+ {
+    let (full, want) = answered_at(None).await;
+    let (compact, got) = answered_at(Some(0.3)).await;
+    assert_eq!(
+        detector_asked(&full),
+        [OUTPUT_NAMES.to_vec()],
+        "no floor: the grid"
+    );
+    assert_eq!(
+        detector_asked(&compact),
+        [cells::NAMES.to_vec()],
+        "a floor: the cells"
+    );
+    for name in [
+        "face_boxes",
+        "face_scores",
+        "face_landmarks",
+        "face_overflow",
+    ] {
+        assert!(output(&got, name).is_some(), "{name}");
+        assert_eq!(output(&got, name), output(&want, name), "{name}");
+    }
+    assert_eq!(
+        shape(output(&got, "face_scores").expect("scores")),
+        vec![2],
+        "both faces are found"
+    );
+    assert_released(&compact).await;
+}
+
+#[tokio::test]
+async fn a_detector_whose_floor_is_above_the_threshold_is_read_in_full() {
+    // the plan's threshold is 0.5: a floor of 0.6 would drop the face at 0.55
+    let (b, answer) = answered_at(Some(0.6)).await;
+    assert_eq!(detector_asked(&b), [OUTPUT_NAMES.to_vec()]);
+    assert_eq!(
+        shape(output(&answer, "face_scores").expect("scores")),
+        vec![2],
+        "the face at 0.55 is found"
+    );
+}
+
+#[tokio::test]
+async fn a_device_without_a_floor_reads_the_grid_whatever_the_threshold() {
+    let (b, _) = answered_at(None).await;
+    assert_eq!(detector_asked(&b), [OUTPUT_NAMES.to_vec()]);
 }
 
 #[tokio::test]

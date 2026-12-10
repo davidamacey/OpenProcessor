@@ -14,6 +14,7 @@
 //! allocated, and a binary without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling
 //! back to the host path.
 
+mod compact;
 mod plan;
 mod rerun;
 
@@ -23,6 +24,7 @@ use std::sync::Arc;
 
 use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, WeightStore};
 
+pub use self::compact::CompactOutcome;
 use self::rerun::Rerun;
 use super::{
     Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Readback, Runner, TileChoice,

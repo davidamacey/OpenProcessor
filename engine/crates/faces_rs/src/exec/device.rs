@@ -13,6 +13,9 @@
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
 
 mod from_device;
+mod rows;
+
+pub use rows::CompactRows;
 
 use std::sync::Arc;
 
@@ -47,6 +50,7 @@ pub struct DeviceSession {
     program: Program,
     precision: Precision,
     per_image: usize,
+    compact: Option<CompactRows>,
 }
 
 impl std::fmt::Debug for DeviceSession {
@@ -179,6 +183,7 @@ impl DeviceSession {
             program: lowered.program,
             precision,
             per_image,
+            compact: None,
         })
     }
 

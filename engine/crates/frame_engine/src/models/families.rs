@@ -19,6 +19,7 @@ use ppocr_rs::buckets::Shape;
 
 use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
 use super::faces::{self, FacesBuilder};
+use super::floors::DetectorFloors;
 use super::identity_text::IdentityTextBuilder;
 use super::job::{InferJob, ShapeKey};
 use super::metrics::{Metered, ModelMetrics};
@@ -178,6 +179,7 @@ pub struct NativeFamilies<D: DeviceBackend> {
     ocr_shapes: Vec<Shape>,
     rect_shapes: bool,
     metrics: ModelMetrics,
+    floors: Arc<DetectorFloors>,
 }
 
 impl<D: DeviceBackend> NativeFamilies<D> {
@@ -196,7 +198,16 @@ impl<D: DeviceBackend> NativeFamilies<D> {
             ocr_shapes,
             rect_shapes: false,
             metrics,
+            floors: Arc::default(),
         }
+    }
+
+    /// Record the floor of every detector these families load in `floors` (the table the engine's
+    /// [`super::InProcess`] answers callers from), for as long as the detector stays loaded.
+    #[must_use]
+    pub fn with_floors(mut self, floors: Arc<DetectorFloors>) -> Self {
+        self.floors = floors;
+        self
     }
 
     /// Serve every box detector and the face detector at the fixed shape set of video
@@ -248,6 +259,7 @@ struct Job<'a, D: DeviceBackend> {
     registry: &'a ModelRegistry<D>,
     metrics: ModelMetrics,
     rect_shapes: bool,
+    floors: Arc<DetectorFloors>,
 }
 
 impl<D: DeviceBackend> Job<'_, D> {
@@ -390,11 +402,13 @@ impl<D: DeviceBackend> Job<'_, D> {
         let make: Open<D> = if detector {
             let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(&manifest)
                 .map_err(|e| refused(self.name, e))?;
+            let floors = Arc::clone(&self.floors);
             open(move |ctx| {
-                Ok(Box::new(ScrfdForward::new(
-                    sessions.faces(ctx, &at, &m, &set)?,
-                    spec.clone(),
-                )))
+                let offer = floors.offer(ctx.id.as_str(), m.decode_score_floor);
+                Ok(Box::new(
+                    ScrfdForward::new(sessions.faces(ctx, &at, &m, &set)?, spec.clone())
+                        .offering(offer),
+                ))
             })
         } else {
             open(move |ctx| {
@@ -488,6 +502,7 @@ where
             registry,
             metrics: self.metrics.clone(),
             rect_shapes: self.rect_shapes,
+            floors: Arc::clone(&self.floors),
         };
         match family {
             Family::Yolo => job.yolo(),
