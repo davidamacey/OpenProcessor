@@ -75,10 +75,13 @@ def test_stack_a_gets_the_onnx_files_where_its_export_reads_them(tmp_path: Path)
     assert (wt / 'models' / 'yolov11_small_end2end' / '1' / 'model.onnx').is_file()
 
 
-def test_stack_b_gets_the_set_where_its_compose_mounts_it(tmp_path: Path) -> None:
-    wt = tmp_path / 'b'
+@pytest.mark.parametrize('stack', ['b', 'c'])
+def test_stacks_b_and_c_get_the_set_where_their_compose_mounts_it(
+    tmp_path: Path, stack: str
+) -> None:
+    wt = tmp_path / stack
     wt.mkdir()
-    models.seed(_set(tmp_path), wt, 'b')
+    models.seed(_set(tmp_path), wt, stack)
     assert (wt / 'onnx_assets' / 'manifest.json').is_file()
     assert (wt / 'onnx_assets' / 'arcface_w600k_r50.onnx').is_file()
 

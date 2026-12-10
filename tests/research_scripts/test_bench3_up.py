@@ -224,10 +224,12 @@ def test_models_seed_the_pinned_set_and_run_the_stacks_own_install(stack: str) -
     assert 'record --stack ' + stack in out
 
 
-def test_stack_c_only_records_its_models() -> None:
+def test_stack_c_converts_the_same_set_through_its_own_install_and_has_no_tensorrt() -> None:
     out = _run('--dry-run', 'models', 'c').stdout
-    assert 'models install' not in out
-    assert 'record --stack c' in out
+    assert 'seed --stack c' in out
+    assert out.count('models install --only') == 2
+    assert '--trt-version none' in out
+    assert 'docker run' not in out
 
 
 def test_up_refuses_without_a_models_manifest() -> None:

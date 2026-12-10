@@ -352,7 +352,8 @@ manifest_of() { printf '%s/.claude/tmp/models_manifest.json' "$(worktree_of "$1"
 # models STACK: the same weights in every stack (plan 05 section 5.2). The pinned ONNX set is checked against its
 # own manifest.json, placed where the stack's export step reads it (B reads ./onnx_assets of its install folder, A's tag
 # has no such variable, so the files go where its export looks), the stack's OWN model install builds the plans, and the
-# manifest records what was really built from. C converts through its own tools; its model.json hashes are recorded.
+# manifest records what was really built from. C converts the same set to safetensors through its own install (the
+# model.json of each model records the source SHA-256, which must be the pinned ONNX).
 cmd_models() {
     local stack=$1 wt onnx trt group cenv
     wt=$(worktree_of "$stack")
@@ -360,18 +361,19 @@ cmd_models() {
     onnx=$(onnx_dir)
     models_py verify --onnx-dir "$onnx"
     case "$stack" in
-        a | b)
+        a | b | c)
             models_py seed --stack "$stack" --onnx-dir "$onnx" --worktree "$wt"
             for group in yolo faces; do
                 run timeout --kill-after=30s "$BUILD_TIMEOUT_S" "${cenv[@]}" "$wt/openprocessor" models install --only "$group"
             done
-            if ((DRY_RUN)); then
+            if [[ "$stack" == c ]]; then
+                trt=none # C converts to safetensors; no TensorRT
+            elif ((DRY_RUN)); then
                 trt=DRY-RUN
             else
                 trt=$(docker run --rm "opbench-$stack/export:$(stack_tag "$stack")" python -c 'import tensorrt; print(tensorrt.__version__)')
             fi
             ;;
-        c) trt=none ;;
     esac
     models_py record --stack "$stack" --worktree "$wt" --onnx-dir "$onnx" --trt-version "$trt" --out "$(manifest_of "$stack")"
 }

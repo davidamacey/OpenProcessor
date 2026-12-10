@@ -69,11 +69,11 @@ def verify_set(onnx_dir: Path) -> dict[str, str]:
 def seed(onnx_dir: Path, worktree: Path, stack: str) -> None:
     """Place the pinned ONNX files where the stack's export step reads them (a file already there is replaced).
 
-    Stack B's compose mounts ``./onnx_assets`` of its folder at ``/app/onnx_assets`` and its model install reads the
-    set from there; stack A's tag reads the ONNX files from the tree paths of :data:`ONNX_PATHS`.
+    Stacks B and C mount ``./onnx_assets`` of their folder at ``/app/onnx_assets`` and their model install reads the
+    set from there (C converts it to safetensors); stack A's tag reads the ONNX files from the tree paths of :data:`ONNX_PATHS`.
     """
     verify_set(onnx_dir)
-    if stack == 'b':
+    if stack in ('b', 'c'):
         dest = worktree / 'onnx_assets'
         dest.mkdir(parents=True, exist_ok=True)
         for name in ('manifest.json', 'SHA256SUMS', *(f'{n}.onnx' for n in ONNX_PATHS)):
@@ -162,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser('seed')
     s.add_argument('--onnx-dir', type=Path, required=True)
     s.add_argument('--worktree', type=Path, required=True)
-    s.add_argument('--stack', choices=['a', 'b'], required=True)
+    s.add_argument('--stack', choices=['a', 'b', 'c'], required=True)
     r = sub.add_parser('record')
     r.add_argument('--stack', choices=['a', 'b', 'c'], required=True)
     r.add_argument('--worktree', type=Path, required=True)
