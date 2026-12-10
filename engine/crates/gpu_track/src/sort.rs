@@ -31,6 +31,11 @@
 //!   prediction of a target in shadow tracking runs on at its last velocity and leaves the object,
 //!   which reappears where it was. A target recovered so has its filter started again at the
 //!   detection, as the drifted state is not a prediction of it.
+//!
+//! The recovery stage takes only targets the detector missed for at most `recovery.max_age`
+//! detector frames (`ByteTrack`'s lost-track buffer, Zhang et al., ECCV 2022: 30 frames): later,
+//! another person at the same place is likelier than the target, and the first stage's visual
+//! floor is left to decide.
 
 use crate::BBox;
 use crate::assoc::{Candidate, ScoreRule, greedy_match, iou, match_boxes_visual, size_similarity};
@@ -394,10 +399,11 @@ impl SortTracker {
         matched: &mut [Option<usize>],
         restart: &mut [bool],
     ) {
+        let max_age = self.config.targets.recovery.max_age;
         let rows: Vec<usize> = self
             .targets_in(|s| matches!(s, TargetState::Active | TargetState::Inactive))
             .into_iter()
-            .filter(|&i| matched[i].is_none())
+            .filter(|&i| matched[i].is_none() && self.targets[i].lifecycle.shadow_age() <= max_age)
             .collect();
         let check = self.config.base.check_class_match;
         let mut candidates = Vec::new();

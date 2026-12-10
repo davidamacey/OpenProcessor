@@ -132,14 +132,32 @@ pub struct TargetManagement {
 }
 
 /// The tracker's recovery stage (`sort`): what may give a confirmed detection the cascade left over
-/// to a validated target before it may start a new one. Not file keys; both off by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// to a validated target before it may start a new one. Not file keys; both rules off by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Recovery {
     /// A target it overlaps at `minMatchingScore4TentativeIou`, on overlap alone.
     pub by_overlap: bool,
     /// A target the detector missed, where the target was last seen: overlap at
     /// `minMatchingScore4Iou` with the size-similarity floor.
     pub where_last_seen: bool,
+    /// The most detector frames a target may have gone without a detection and still be
+    /// recovered; one missed for longer is left to the cascade's visual floor, as another object
+    /// at the same place is then likelier than the target.
+    pub max_age: u32,
+}
+
+/// [`Recovery::max_age`] by default: 15 detector frames, `ByteTrack`'s lost-track buffer of 30 frames
+/// at detector interval 1.
+pub const RECOVERY_MAX_AGE: u32 = 15;
+
+impl Default for Recovery {
+    fn default() -> Self {
+        Self {
+            by_overlap: false,
+            where_last_seen: false,
+            max_age: RECOVERY_MAX_AGE,
+        }
+    }
 }
 
 /// `visualTrackerType`.

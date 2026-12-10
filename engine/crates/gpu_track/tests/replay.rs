@@ -13,7 +13,7 @@ use std::convert::Infallible;
 use std::path::Path;
 
 use gpu_track::BBox;
-use gpu_track::config::TrackerConfig;
+use gpu_track::config::{RECOVERY_MAX_AGE, TrackerConfig};
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
@@ -448,12 +448,11 @@ const DUPLICATE_CASES: [&str; 5] = [
 ];
 
 /// Rebirth cases: the face went unseen, its target's prediction ran off, and the face came back
-/// where it was last seen as a new target.
-const REBIRTH_CASES: [&str; 4] = [
+/// where it was last seen as a new target, within the recovery's age bound.
+const REBIRTH_CASES: [&str; 3] = [
     "split_rebirth_1.jsonl",
     "split_rebirth_2.jsonl",
     "split_rebirth_3.jsonl",
-    "split_rebirth_4.jsonl",
 ];
 
 #[test]
@@ -513,4 +512,22 @@ fn the_recovery_rules_leave_the_crossing_and_interval_scenes_unchanged() {
             "{name}, visual tracker"
         );
     }
+}
+
+#[test]
+fn recovery_leaves_a_target_missed_longer_than_its_bound_to_the_cascade() {
+    // A face leaves at a cut; about 30 detector frames later another judged face is where it was
+    // last seen. Recovered at any age, the two people are one track.
+    let records = fixture("recovery_other_person.jsonl");
+    let rules = |max_age| {
+        with(|c| {
+            c.targets.recovery.by_overlap = true;
+            c.targets.recovery.where_last_seen = true;
+            c.targets.recovery.max_age = max_age;
+        })
+    };
+    let unbounded = replay_doubting(&records, &rules(u32::MAX));
+    assert_eq!(unbounded.merges(), 1, "{:?}", unbounded.refs_of);
+    let bounded = replay_doubting(&records, &rules(RECOVERY_MAX_AGE));
+    assert_eq!(bounded.merges(), 0, "{:?}", bounded.refs_of);
 }
