@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
@@ -52,11 +51,11 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         CudaDevice::open_on(&selected, runtime.gpu().context().clone())
             .map_err(|e| format!("card 0: {e}"))?,
     );
-    let precision = if s.native.yolo_fp16 {
-        Precision::Fp16
-    } else {
-        Precision::Fp32
-    };
+    let capability = runtime.gpu().compute_capability();
+    let precision = s
+        .native
+        .yolo_precision
+        .resolve((capability.major, capability.minor), "the YOLO detectors");
     let sessions = Arc::new(
         CudaSessions::new(runtime, precision, metrics.models.clone())
             .with_faces_precision(s.native.faces_precision),

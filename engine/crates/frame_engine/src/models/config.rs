@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use gpu_nn::net::fp16::Precision;
+
 use crate::pyfmt::repr_str;
 use crate::settings::{Env, SettingsError, refuse};
 
@@ -19,11 +21,17 @@ const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
 
-/// The precision the face networks (the SCRFD detector and the ArcFace recogniser) run at.
+/// The default of `OP_FRAME_ENGINE_YOLO_PRECISION`. `Auto` runs FP16 where the card has the
+/// tensor-core convolution; the plan's fallback for a family that fails its COCO bars is `Fp32`
+/// here, one line.
+pub(crate) const YOLO_DEFAULT: PrecisionChoice = PrecisionChoice::Auto;
+
+/// The precision a family of networks (the YOLO detectors, the SCRFD and ArcFace face networks)
+/// is asked to run at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FacesPrecision {
+pub enum PrecisionChoice {
     /// FP16 on a card of compute capability 8.0 or newer (the tensor-core convolution needs it) and
-    /// FP32 on an older one: the default.
+    /// FP32 on an older one.
     #[default]
     Auto,
     /// FP32 everywhere.
@@ -32,16 +40,37 @@ pub enum FacesPrecision {
     Fp16,
 }
 
+impl PrecisionChoice {
+    /// The precision this choice means on a card of `capability` (major, minor). `auto` below 8.0
+    /// is FP32 and says so, naming `what`; a named precision is not moved by the card.
+    pub fn resolve(self, capability: (u32, u32), what: &str) -> Precision {
+        match self {
+            Self::Fp32 => Precision::Fp32,
+            Self::Fp16 => Precision::Fp16,
+            Self::Auto if capability.0 >= 8 => Precision::Fp16,
+            Self::Auto => {
+                tracing::info!(
+                    "{what} stay FP32: compute capability {}.{} is below 8.0, which the FP16 tensor-core convolution needs",
+                    capability.0,
+                    capability.1
+                );
+                Precision::Fp32
+            }
+        }
+    }
+}
+
 /// What an unset variable means and what a set one may be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeSettings {
-    /// `OP_FRAME_ENGINE_YOLO_PRECISION`: `fp32` (the default) or `fp16`; an FP16 batch that
-    /// overflows is rerun in FP32 and counted.
-    pub yolo_fp16: bool,
+    /// `OP_FRAME_ENGINE_YOLO_PRECISION`: `auto` (the default: FP16 on compute capability 8.0 and
+    /// newer, FP32 below), `fp32` or `fp16`; an FP16 batch that overflows is rerun in FP32 and
+    /// counted.
+    pub yolo_precision: PrecisionChoice,
     /// `OP_FRAME_ENGINE_FACES_PRECISION`: `auto` (the default: FP16 on compute capability 8.0 and
     /// newer, FP32 below), `fp32` or `fp16`; an FP16 batch that overflows is rerun in FP32 and
     /// counted.
-    pub faces_precision: FacesPrecision,
+    pub faces_precision: PrecisionChoice,
     /// `OP_FRAME_ENGINE_MODEL_DIR`: the repository the in-process models load
     /// `<name>/<version>/model.safetensors` and `model.json` from. Absolute.
     pub model_dir: Option<PathBuf>,
@@ -57,8 +86,8 @@ pub struct NativeSettings {
 impl Default for NativeSettings {
     fn default() -> Self {
         Self {
-            yolo_fp16: false,
-            faces_precision: FacesPrecision::Auto,
+            yolo_precision: YOLO_DEFAULT,
+            faces_precision: PrecisionChoice::Auto,
             model_dir: None,
             vram_reserve_mib: 1024,
             preload: Vec::new(),
@@ -85,8 +114,8 @@ impl NativeSettings {
             ));
         }
         Ok(Self {
-            yolo_fp16: read_precision(env)?,
-            faces_precision: read_faces_precision(env)?,
+            yolo_precision: read_precision(env, YOLO_PRECISION, YOLO_DEFAULT)?,
+            faces_precision: read_precision(env, FACES_PRECISION, PrecisionChoice::Auto)?,
             preload,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
@@ -125,24 +154,18 @@ fn read_preload(env: &Env<'_>) -> Result<Vec<String>, SettingsError> {
     Ok(names)
 }
 
-fn read_precision(env: &Env<'_>) -> Result<bool, SettingsError> {
-    match env.raw(YOLO_PRECISION).as_deref().map(str::trim) {
-        None | Some("fp32") => Ok(false),
-        Some("fp16") => Ok(true),
+fn read_precision(
+    env: &Env<'_>,
+    name: &str,
+    default: PrecisionChoice,
+) -> Result<PrecisionChoice, SettingsError> {
+    match env.raw(name).as_deref().map(str::trim) {
+        None => Ok(default),
+        Some("auto") => Ok(PrecisionChoice::Auto),
+        Some("fp32") => Ok(PrecisionChoice::Fp32),
+        Some("fp16") => Ok(PrecisionChoice::Fp16),
         Some(other) => refuse(format!(
-            "{YOLO_PRECISION}={}: `fp32` or `fp16`",
-            repr_str(other)
-        )),
-    }
-}
-
-fn read_faces_precision(env: &Env<'_>) -> Result<FacesPrecision, SettingsError> {
-    match env.raw(FACES_PRECISION).as_deref().map(str::trim) {
-        None | Some("auto") => Ok(FacesPrecision::Auto),
-        Some("fp32") => Ok(FacesPrecision::Fp32),
-        Some("fp16") => Ok(FacesPrecision::Fp16),
-        Some(other) => refuse(format!(
-            "{FACES_PRECISION}={}: `auto`, `fp32` or `fp16`",
+            "{name}={}: `auto`, `fp32` or `fp16`",
             repr_str(other)
         )),
     }
@@ -181,19 +204,19 @@ mod tests {
     fn unset_means_the_defaults() {
         let s = read(&[]).expect("defaults");
         assert_eq!(s, NativeSettings::default());
-        assert_eq!((s.yolo_fp16, s.vram_reserve_mib), (false, 1024));
+        assert_eq!((s.yolo_precision, s.vram_reserve_mib), (YOLO_DEFAULT, 1024));
     }
 
     #[test]
     fn the_faces_precision_is_auto_until_it_is_named_and_a_bad_one_is_refused() {
         assert_eq!(
             read(&[]).expect("reads").faces_precision,
-            FacesPrecision::Auto
+            PrecisionChoice::Auto
         );
         for (text, want) in [
-            ("auto", FacesPrecision::Auto),
-            ("fp32", FacesPrecision::Fp32),
-            (" fp16 ", FacesPrecision::Fp16),
+            ("auto", PrecisionChoice::Auto),
+            ("fp32", PrecisionChoice::Fp32),
+            (" fp16 ", PrecisionChoice::Fp16),
         ] {
             let s = read(&[(FACES_PRECISION, text)]).expect("reads");
             assert_eq!(s.faces_precision, want, "{text}");
@@ -202,7 +225,9 @@ mod tests {
         assert!(why.contains(FACES_PRECISION), "{why}");
         // The YOLO setting does not move it.
         let s = read(&[(YOLO_PRECISION, "fp16")]).expect("reads");
-        assert_eq!(s.faces_precision, FacesPrecision::Auto);
+        assert_eq!(s.faces_precision, PrecisionChoice::Auto);
+        let s = read(&[(FACES_PRECISION, "fp32")]).expect("reads");
+        assert_eq!(s.yolo_precision, YOLO_DEFAULT);
     }
 
     #[test]
@@ -234,11 +259,30 @@ mod tests {
     }
 
     #[test]
-    fn the_yolo_precision_is_fp32_or_fp16() {
-        assert!(!read(&[(YOLO_PRECISION, "fp32")]).expect("reads").yolo_fp16);
-        assert!(read(&[(YOLO_PRECISION, "fp16")]).expect("reads").yolo_fp16);
+    fn the_yolo_precision_is_auto_fp32_or_fp16_and_a_bad_one_is_refused_with_its_choices() {
+        assert_eq!(YOLO_DEFAULT, PrecisionChoice::Auto);
+        for (text, want) in [
+            ("auto", PrecisionChoice::Auto),
+            ("fp32", PrecisionChoice::Fp32),
+            (" fp16 ", PrecisionChoice::Fp16),
+        ] {
+            let s = read(&[(YOLO_PRECISION, text)]).expect("reads");
+            assert_eq!(s.yolo_precision, want, "{text}");
+        }
         let why = read(&[(YOLO_PRECISION, "int8")]).expect_err("refused");
         assert!(why.contains(YOLO_PRECISION), "{why}");
+        assert!(why.contains("`auto`, `fp32` or `fp16`"), "{why}");
+    }
+
+    #[test]
+    fn auto_is_fp32_on_compute_capability_7_5_and_fp16_on_8_6() {
+        assert_eq!(PrecisionChoice::Auto.resolve((7, 5), "x"), Precision::Fp32);
+        assert_eq!(PrecisionChoice::Auto.resolve((8, 0), "x"), Precision::Fp16);
+        assert_eq!(PrecisionChoice::Auto.resolve((8, 6), "x"), Precision::Fp16);
+        assert_eq!(PrecisionChoice::Auto.resolve((12, 0), "x"), Precision::Fp16);
+        // A named precision is never moved by the card; an FP16 below 8.0 is refused at load.
+        assert_eq!(PrecisionChoice::Fp32.resolve((8, 6), "x"), Precision::Fp32);
+        assert_eq!(PrecisionChoice::Fp16.resolve((7, 5), "x"), Precision::Fp16);
     }
 
     #[test]

@@ -319,16 +319,21 @@ pub async fn spawn(
         .await
         .map_err(|e| format!("the video service cannot listen on port {port}: {e}"))?;
     let gpu = Arc::clone(pipeline.gpu());
+    let (major, minor) = gpu
+        .context()
+        .compute_capability()
+        .map_err(|e| format!("the card's compute capability: {e}"))?;
+    let capability = (major.unsigned_abs(), minor.unsigned_abs());
     let res = Resources {
         parts: gpu.video_parts(),
         calls: gpu,
         repository,
         model_dir: model_dir.clone(),
-        precision: if settings.native.yolo_fp16 {
-            "fp16"
-        } else {
-            "fp32"
-        },
+        precision: settings
+            .native
+            .yolo_precision
+            .resolve(capability, "the video detectors")
+            .name(),
     };
     let slots = video.slots;
     let task = start(video, listener, res)?;

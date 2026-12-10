@@ -15,7 +15,7 @@ use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
-use super::config::FacesPrecision;
+use super::config::PrecisionChoice;
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
@@ -42,7 +42,7 @@ const COMPACT_CELL_CAP: usize = 256;
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
-    faces: FacesPrecision,
+    faces: PrecisionChoice,
     tiles: TuneTable,
     metrics: ModelMetrics,
     /// Every runtime handed to a session; one whose session has gone is the next session's.
@@ -56,7 +56,7 @@ impl CudaSessions {
         Self {
             runtime,
             precision,
-            faces: FacesPrecision::default(),
+            faces: PrecisionChoice::default(),
             tiles: TuneTable::new(),
             metrics,
             session_runtimes: Mutex::new(Vec::new()),
@@ -90,7 +90,7 @@ impl CudaSessions {
 
     /// The face networks run at `faces` (`auto` until named).
     #[must_use]
-    pub fn with_faces_precision(mut self, faces: FacesPrecision) -> Self {
+    pub fn with_faces_precision(mut self, faces: PrecisionChoice) -> Self {
         self.faces = faces;
         self
     }
@@ -243,23 +243,9 @@ impl Sessions<CudaDevice> for CudaSessions {
     /// tensor-core convolution exists, unless FP32 was named. An older card keeps FP32 under `auto`
     /// and says so; naming FP16 there is refused when the session loads.
     fn faces_precision(&self) -> Precision {
-        match self.faces {
-            FacesPrecision::Fp32 => Precision::Fp32,
-            FacesPrecision::Fp16 => Precision::Fp16,
-            FacesPrecision::Auto => {
-                let capability = self.runtime.gpu().compute_capability();
-                if capability.major >= 8 {
-                    Precision::Fp16
-                } else {
-                    tracing::info!(
-                        "face networks stay FP32: compute capability {}.{} is below 8.0, which the FP16 tensor-core convolution needs",
-                        capability.major,
-                        capability.minor
-                    );
-                    Precision::Fp32
-                }
-            }
-        }
+        let capability = self.runtime.gpu().compute_capability();
+        self.faces
+            .resolve((capability.major, capability.minor), "the face networks")
     }
 
     fn yolo(
