@@ -6,7 +6,7 @@
 //! yolors tune  <model-dir> [--table <file>]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
-//! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50]
+//! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50] [--inputs pin.f32]
 //! ```
 //!
 //! `info` prints the architecture, the tensor check and the memory plan at a precision (`fp16` also
@@ -27,7 +27,7 @@ use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
 use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
-use yolors::exec::bench::{Request, parse_batches, run as run_bench};
+use yolors::exec::bench::{BenchError, Request, parse_batches, run as run_bench};
 use yolors::manifest::Manifest;
 use yolors::plan;
 use yolors::reference::{Weights, forward};
@@ -88,7 +88,8 @@ enum Command {
     /// `replay_median_ms`, `replay_p10_ms`, `replay_p90_ms` and `replay_ms_per_image` (CUDA events
     /// around the graph launch only, input already on the card); `run_median_ms`, `run_p10_ms`,
     /// `run_p90_ms` and `run_ms_per_image` (the full run: upload, replay, overflow flag, read-back,
-    /// FP32 rerun; host clock); `fp16_reruns` (images rerun in FP32 over the timed full runs).
+    /// FP32 rerun; host clock); `fp16_reruns` (images rerun in FP32 over the timed full runs); `input` (`pseudo-random`, or the
+    /// `--inputs` file with its row count).
     /// Times are milliseconds per batch, the median and percentiles of `--samples` runs after
     /// `--warmup` discarded ones. Needs a binary built with the `kernels` feature.
     Bench {
@@ -109,6 +110,13 @@ enum Command {
         /// The card, as numbered with `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
         #[arg(long, default_value_t = 0)]
         device: u32,
+        /// Real input: a file written by `scripts/research/detector_speed/input_pin.py` (shape
+        /// `[rows, 3, h, w]` of the model's input, float32 bytes over 255). Each batch takes the
+        /// first `batch` rows, repeating the file when it holds fewer; the row's `input` field
+        /// names the file and its row count. Absent, the pixels are fixed pseudo-random ones
+        /// (`input` is `pseudo-random`). A file that does not fit the model is a usage error (2).
+        #[arg(long)]
+        inputs: Option<PathBuf>,
     },
     /// The tile of every dense convolution layer of a model: the heuristic's, or a measured table's.
     Tune {
@@ -427,6 +435,7 @@ fn main() -> ExitCode {
             warmup,
             samples,
             device,
+            inputs,
         } => bench(&Request {
             model,
             batches: &batches.0,
@@ -434,13 +443,20 @@ fn main() -> ExitCode {
             warmup: *warmup,
             samples: *samples,
             device: *device,
+            inputs: inputs.as_deref(),
         }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("yolors: {e}");
-            ExitCode::FAILURE
+            if e.downcast_ref::<BenchError>()
+                .is_some_and(BenchError::is_usage)
+            {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }

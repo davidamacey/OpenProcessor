@@ -17,7 +17,9 @@ use gpu_runtime::{
     WeightStore,
 };
 
-use super::{CUDAKIT_VERSION, Evidence, Row, StatsError, sample, summarize};
+use super::{
+    CUDAKIT_VERSION, Evidence, PSEUDO_RANDOM, Pin, PinError, Row, StatsError, sample, summarize,
+};
 use crate::SpecError;
 use crate::arch::Spec;
 use crate::exec::{DeviceError, DeviceSession, ModelFiles};
@@ -38,6 +40,8 @@ pub struct Request<'a> {
     pub samples: usize,
     /// The card's ordinal (`CUDA_DEVICE_ORDER=PCI_BUS_ID` numbering).
     pub device: u32,
+    /// A pin of real preprocessed photos to feed; `None` feeds fixed pseudo-random pixels.
+    pub inputs: Option<&'a Path>,
 }
 
 /// Why a bench could not run.
@@ -53,12 +57,23 @@ pub enum BenchError {
     /// The card or its runtime could not be opened.
     #[error("{0}")]
     Card(String),
+    /// The `--inputs` file was refused.
+    #[error(transparent)]
+    Input(#[from] PinError),
     /// A figure was unusable.
     #[error(transparent)]
     Stats(#[from] StatsError),
     /// Zero timed runs.
     #[error("--samples must be at least 1")]
     NoSamples,
+}
+
+impl BenchError {
+    /// Whether the fault is in what the caller passed (a usage error), not in the model or card.
+    #[must_use]
+    pub fn is_usage(&self) -> bool {
+        matches!(self, Self::Input(_))
+    }
 }
 
 fn card_error(what: &str, e: impl std::fmt::Display) -> BenchError {
@@ -89,6 +104,7 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
     let manifest = Manifest::read(request.model)?;
     let spec = Spec::from_manifest(&manifest)?;
     let hw = manifest.input_hw()?;
+    let pin = request.inputs.map(|path| Pin::read(path, hw)).transpose()?;
     let max_batch = request.batches.iter().copied().max().unwrap_or(1);
 
     let selected = DeviceSelection::new(request.device)
@@ -152,7 +168,10 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
     };
 
     for &batch in request.batches {
-        let input = pixels(batch * 3 * hw.0 * hw.1);
+        let (input, label) = match &pin {
+            Some(pin) => (pin.batch(batch), pin.label(batch)),
+            None => (pixels(batch * 3 * hw.0 * hw.1), PSEUDO_RANDOM.to_owned()),
+        };
         session.stage(batch, &input)?;
         let replay = sample(request.warmup, request.samples, || {
             session.time_replay(batch)
@@ -172,6 +191,7 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
         emit(&Row::new(
             &evidence,
             batch,
+            label,
             summarize(&replay)?,
             summarize(&full)?,
             reruns,
