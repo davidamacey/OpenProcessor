@@ -52,7 +52,7 @@ measured noise floor, with the reason recorded, never after seeing speed):
 | B9 | faults | separate processes | sticky error: exit 1, ready again within **30 s**; 50 kills at 32 in flight, no lost job | RT6 |
 | B10 | accuracy | v0.7.0 outputs | family bars of §9.3; stored vectors min cosine **0.999** or the family does not switch | family gate |
 | B11 | `tiny` home card | staged ingest; all-resident "not expected to fit" | all-resident plan on a card held to 3.2 GiB free: measured and reported; the staged default changes only on a pass | RT3(b) |
-| B12 | video | DeepStream image 17.3 GB, 1,540 MiB idle at 16 slots | DeepStream deleted; video hours per wall hour and VRAM per slot not worse | V gate |
+| B12 | video | DeepStream image 17.3 GB (its other figures are private by its licence) | DeepStream deleted; video hours per wall hour and VRAM per slot not worse | V gate |
 | B13 | segmenter | PyTorch image 8.39 GB | sam3rs service image (about 1.2 GB [U]) under its two gates | S gates |
 
 ## 2. What stays Python, what goes native

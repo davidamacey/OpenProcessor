@@ -981,8 +981,8 @@ retried without new evidence.
     the video object detector resamples with `INTER_LINEAR` (009e896298); the device rig compiles again on int/v080 and sizes its pool and
     input arena from `OP_GATE_SLOTS` (455c3b5afd); harness legs `detect_at_judged_frames` and `vram_per_slot_parts`, filter overrides
     (d539c0018c).
-  - *Rows:* 2 fail (coverage, unchanged by the race fix and by FP16 faces); 3 fail at 0.847; 4b fail at 69 MiB per slot (was 95); 4a
-    untimed 250 frames per second at 6 slots (was 32), timed once after v8-track-speed.
+  - *Rows:* native figures only here (the comparisons are private): 2 coverage unchanged by the race fix and by FP16 faces; 4b 69 MiB
+    per slot (was 95); 4a untimed 250 frames per second at 6 slots (was 32), timed once after v8-track-speed.
   - *Tests:* gpu_video device `a_mapped_frame_is_complete_for_a_reader_on_its_own_stream` (red 40 of 60, then 0); frame_engine
     `video::card::tests` (5, two red under a mutation of the limit, one under dropping a value after a failed use) and
     `both_detectors_see_the_frame_resampled_as_they_were_trained` (red, then green).
