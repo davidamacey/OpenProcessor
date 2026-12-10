@@ -6,7 +6,7 @@ mod common;
 
 use common::tiny;
 use gpu_nn::net::Step;
-use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
+use gpu_nn::net::tune::{TuneTable, choose, layer_keys, layer_keys_of};
 use yolors::arch::lower;
 
 #[test]
@@ -43,5 +43,45 @@ fn a_measured_choice_overrides_only_its_own_shape() {
     assert_eq!(table.tile(first), other);
     for key in rest {
         assert_eq!(table.tile(key), choose(key));
+    }
+}
+
+/// A model served at the rect shapes: the rectangles have layer rows of their own (a layer's key holds
+/// its output height and width), a tune of the square leaves every one of them unmeasured, and the
+/// heuristic gives each a tile meanwhile.
+#[test]
+fn the_rect_shapes_have_their_own_layer_rows_which_a_square_tune_does_not_cover() {
+    let (_, spec) = tiny();
+    let shapes = [(64, 64), (64, 96), (96, 64)];
+    let programs: Vec<_> = shapes
+        .iter()
+        .map(|&hw| lower(&spec, hw).expect("the model lowers").program)
+        .collect();
+    let square = layer_keys(&programs[0]);
+    let all = layer_keys_of(&programs);
+    assert!(
+        all.len() > square.len(),
+        "{} rows for three shapes, {} for the square",
+        all.len(),
+        square.len()
+    );
+    assert!(square.is_subset(&all));
+    for (hw, program) in shapes.iter().zip(&programs).skip(1) {
+        let own = layer_keys(program);
+        assert!(
+            own.iter().any(|k| !square.contains(k)),
+            "{hw:?} has layers of shapes the square lacks"
+        );
+    }
+    let mut table = TuneTable::new();
+    for key in &square {
+        table.record(*key, choose(key));
+    }
+    let left = table.unmeasured(&all);
+    assert_eq!(left.len(), all.len() - square.len());
+    assert!(left.iter().all(|k| !square.contains(k)));
+    assert!(table.unmeasured(&square).is_empty());
+    for key in &all {
+        assert_eq!(table.tile(key), choose(key), "the heuristic covers {key:?}");
     }
 }

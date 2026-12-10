@@ -85,6 +85,14 @@ pub fn layer_keys(program: &Program) -> BTreeSet<ConvKey> {
         .collect()
 }
 
+/// The distinct dense-convolution layer shapes of every program of a model served at several input
+/// shapes, sorted: what a tune walks so the rectangles have rows of their own. A layer of the square
+/// and of a rectangle share a row only when their output sides are the same.
+#[must_use]
+pub fn layer_keys_of<'a>(programs: impl IntoIterator<Item = &'a Program>) -> BTreeSet<ConvKey> {
+    programs.into_iter().flat_map(layer_keys).collect()
+}
+
 /// The tile the heuristic picks for `key`: yolo.cu's rule on the per-image output size.
 #[must_use]
 pub fn choose(key: &ConvKey) -> Tile {
@@ -161,6 +169,20 @@ impl TuneTable {
             .get(key)
             .and_then(|m| Tile::from_entry(&m.tile))
             .unwrap_or_else(|| choose(key))
+    }
+
+    /// The keys of `keys` this table holds no measured choice for: the layers that still run on the
+    /// heuristic, in key order (what a tune of a new input shape has left to measure).
+    #[must_use]
+    pub fn unmeasured<'a>(&self, keys: impl IntoIterator<Item = &'a ConvKey>) -> Vec<ConvKey> {
+        let mut missing: Vec<ConvKey> = keys
+            .into_iter()
+            .filter(|k| !self.chosen.contains_key(k))
+            .copied()
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        missing
     }
 
     /// Measured entries held.
