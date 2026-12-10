@@ -35,7 +35,7 @@ from trt.onnx_cut import CutError, CutTensor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 FAMILY = 'yolo'
 DETECT_HEADS = frozenset({'Detect'})
@@ -51,13 +51,18 @@ class IdentityError(CutError):
 
 @dataclass(frozen=True)
 class Prepared:
-    """A detector ready for the build: the float-input cut graph and the tensors it ends in."""
+    """A network ready for the build: the float-input cut graph and the tensors it ends in. ``mean`` and ``std``
+    (units of 255) are the scaling the engine's ``uint8`` prefix applies (none: ``v / 255``); ``calibrate`` makes
+    the AutoCast calibration data in the graph's own input domain (none: the family's ``calibration_input``)."""
 
     onnx_path: Path
     input_name: str
     cut: tuple[CutTensor, ...]
     onnx_sha256: str
     size: int
+    mean: tuple[float, float, float] | None = None
+    std: tuple[float, float, float] | None = None
+    calibrate: Callable[[Sequence[np.ndarray], int], np.ndarray] | None = None
 
 
 def export_onnx(checkpoint: Path, work: Path, size: int) -> Path:

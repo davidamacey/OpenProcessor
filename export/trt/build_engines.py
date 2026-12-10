@@ -77,7 +77,7 @@ from trt import engine_key as ek, uint8_input
 from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
 from trt.calibration import CalibrationError, calibration_files, calibration_sha256, load_bgr
 from trt.onnx_cut import CutError
-from trt.sources import yolo as yolo_source
+from trt.sources import faces as faces_source, yolo as yolo_source
 
 
 if TYPE_CHECKING:
@@ -105,8 +105,12 @@ AUTOCAST_DATA_MAX = (
 )
 AUTOCAST_INIT_MAX = 65504
 PRECISIONS = ('fp16', 'fp32')
-#: A family's module: ``prepare(folder, checkpoint, work)`` and ``calibration_input(photos, size)``.
-SOURCES: dict[str, ModuleType] = {yolo_source.FAMILY: yolo_source}
+#: A family's module: ``prepare(folder, checkpoint, work)`` and ``calibration_input(photos, size)`` (or the
+#: ``calibrate`` of what ``prepare`` returns, for a family of several networks).
+SOURCES: dict[str, ModuleType] = {
+    yolo_source.FAMILY: yolo_source,
+    faces_source.FAMILY: faces_source,
+}
 
 
 @dataclass(frozen=True)
@@ -396,9 +400,12 @@ def build_one(
             files = calibration_files(ctx.calibration_dir)
             calibration = want.calibration_sha256
             typed = scratch / 'cut.fp16.onnx'
-            data = source.calibration_input(load_bgr(files), prepared.size)
+            calibrate = prepared.calibrate or source.calibration_input
+            data = calibrate(load_bgr(files), prepared.size)
             backend.bake_fp16(prepared.onnx_path, typed, {prepared.input_name: data}, ctx.autocast)
-        engine_onnx = uint8_input.add_prefix(typed, scratch / 'engine.onnx')
+        engine_onnx = uint8_input.add_prefix(
+            typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std
+        )
         timing = ctx.cache_dir / TIMING_DIR / f'{want.compute_capability}_{want.trt_version}.cache'
         built = backend.build(
             engine_onnx,
