@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{Model, PrecisionError, PrecisionSessions};
+use gpu_nn::net::cuda::{DeviceArena, Model, PrecisionError, PrecisionSessions};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
@@ -122,15 +122,70 @@ impl DeviceSession {
         runtime: &Arc<NnRuntime>,
         weights: (&WeightStore<CudaDevice>, &ModelId),
         model: ModelFiles<'_>,
+        size: ((usize, usize), usize),
+        precision: (Precision, &TuneTable),
+    ) -> Result<Self, DeviceError> {
+        Self::open(runtime, weights, model, size, precision, None)
+    }
+
+    /// [`Self::with_precision`] for one shape of a model served at several, in `arena`: the one
+    /// arena of the whole shape set ([`Self::shared_arena`]). The sessions of the set share the
+    /// runtime's stream and run one at a time; the weights are uploaded once.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_precision`]; [`DeviceError::Session`] for an arena smaller than this
+    /// shape's plan.
+    pub fn in_arena(
+        runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_>,
+        size: ((usize, usize), usize),
+        precision: (Precision, &TuneTable),
+        arena: &DeviceArena,
+    ) -> Result<Self, DeviceError> {
+        Self::open(runtime, weights, model, size, precision, Some(arena))
+    }
+
+    /// The arena of a model served at each of `shapes` (`(height, width)`), with sessions of up to
+    /// `max_batch` images at `precision`: sized for the largest plan of any shape.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Spec`] for a shape the architecture does not lower at;
+    /// [`DeviceError::Session`] for a plan that overflows or no shape.
+    pub fn shared_arena(
+        runtime: &Arc<NnRuntime>,
+        spec: &Spec,
+        shapes: &[(usize, usize)],
+        (max_batch, precision): (usize, Precision),
+    ) -> Result<DeviceArena, DeviceError> {
+        let lowered = shapes
+            .iter()
+            .map(|&hw| lower(spec, hw))
+            .collect::<Result<Vec<_>, _>>()?;
+        let programs: Vec<&Program> = lowered.iter().map(|l| &l.program).collect();
+        Ok(PrecisionSessions::shared_arena(
+            runtime,
+            &programs,
+            (max_batch, precision == Precision::Fp16),
+        )?)
+    }
+
+    fn open(
+        runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_>,
         (input_hw, max_batch): ((usize, usize), usize),
         (precision, tiles): (Precision, &TuneTable),
+        arena: Option<&DeviceArena>,
     ) -> Result<Self, DeviceError> {
         if max_batch == 0 {
             return Err(PrecisionError::Batch("a session serves at least one image".into()).into());
         }
         let lowered = lower(model.spec, input_hw)?;
         let host = weights::load(model.folder, model.manifest, &lowered.weights)?;
-        let sessions = PrecisionSessions::load(
+        let sessions = PrecisionSessions::load_in(
             runtime,
             weights,
             Model {
@@ -139,6 +194,7 @@ impl DeviceSession {
                 weights: host,
             },
             (max_batch, precision == Precision::Fp16, &Tiles(tiles)),
+            arena,
         )?;
         Ok(Self {
             sessions,

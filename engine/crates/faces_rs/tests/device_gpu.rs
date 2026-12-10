@@ -168,3 +168,54 @@ fn the_fp16_detector_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
 fn the_fp16_recogniser_on_the_card_is_the_host_fp16_run_and_batch_invariant() {
     fp16_on_the_card("tiny_arcface", (32, 32), false);
 }
+
+/// The detector at the three fixed shapes of the rect set in one arena: each shape's output is the
+/// host session's at that shape, and an image alone is an image in a batch.
+#[test]
+fn a_detector_shape_set_in_one_arena_gives_each_shape_the_host_output_and_batch_invariant_bits() {
+    let Some(card) = card() else { return };
+    let dir = fixture("tiny_scrfd");
+    let manifest = Manifest::read(&dir).expect("manifest");
+    let spec = ScrfdSpec::from_manifest(&manifest).expect("spec");
+    let ckpt: Checkpoint = weights::read(&dir, &manifest, &spec.tensors()).expect("weights");
+    let shapes = [(64, 64), (64, 96), (96, 64)];
+    let lowered: Vec<_> = shapes
+        .iter()
+        .map(|&hw| scrfd::lower(&spec, hw).expect("lowers"))
+        .collect();
+    let tuned = TuneTable::new();
+    let arena = DeviceSession::shared_arena(
+        &card.runtime,
+        &lowered.iter().collect::<Vec<_>>(),
+        (3, Precision::Fp32),
+    )
+    .expect("the set's arena");
+    for hw in [2, 0, 1].map(|k| shapes[k]) {
+        let batch = 3;
+        let input: Vec<u8> = (0..batch * 3 * hw.0 * hw.1)
+            .map(|i| u8::try_from((i * 29 + hw.0 + 5 * hw.1 + i / 613) % 251).expect("a byte"))
+            .collect();
+        let host = HostSession::new(scrfd::lower(&spec, hw).expect("lowers"), &ckpt)
+            .expect("a host session");
+        let want = host.run(batch, &input).expect("host run");
+        let mut device = DeviceSession::in_arena(
+            &card.runtime,
+            (&card.store, &ModelId::new("tiny_scrfd_set")),
+            (scrfd::lower(&spec, hw).expect("lowers"), &ckpt),
+            batch,
+            (Precision::Fp32, &tuned),
+            &arena,
+        )
+        .expect("a shape's session");
+        assert_eq!(device.arena_bytes(), arena.bytes(), "{hw:?}: the one arena");
+        let got = device.run(batch, &input).expect("device run");
+        assert_same(&format!("{hw:?} batch"), &got, &want);
+        let (per, rows) = (input.len() / batch, want.len() / batch);
+        let alone = device.run(1, &input[..per]).expect("a single run");
+        assert_eq!(
+            alone,
+            got[..rows],
+            "{hw:?}: an image alone is the same bits"
+        );
+    }
+}
