@@ -13,12 +13,13 @@
 //!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
 //!    the card keeps at most two, not one per video.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
-    Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena,
-    InputSlot, InputTensor, ModelCalls, OutputTensor, Stream,
+    CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall,
+    InputArena, InputSlot, InputTensor, ModelCalls, OutputTensor, Stream,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -41,6 +42,11 @@ use gpu_frame::Kernels;
 const SLOT_WAIT: Duration = Duration::from_secs(30);
 /// The bound of one model call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a video's call waits in a model's queue for company. A video's frames are serial, so a
+/// call waiting for a preferred batch holds its own video back and gains only what other videos
+/// have queued by then, which a zero-delay call takes along anyway. Zero until a measured delay
+/// (0 to 1 ms, the wave's queue-time and rows-per-batch series) says otherwise.
+const VIDEO_CALL_DELAY: Duration = Duration::ZERO;
 
 /// What the engine lends the video service: the photo engine's card resources.
 pub struct CardParts {
@@ -194,6 +200,8 @@ pub struct Card<M: ModelCalls> {
     calls: Arc<M>,
     runtime: Handle,
     visual: Option<Arc<DcfKernels>>,
+    /// Videos opened so far: each gets its own round-robin key in the models' queues.
+    opened: AtomicU64,
 }
 
 impl<M: ModelCalls + 'static> Card<M> {
@@ -221,7 +229,15 @@ impl<M: ModelCalls + 'static> Card<M> {
             calls,
             runtime,
             visual,
+            opened: AtomicU64::new(0),
         })
+    }
+
+    /// The round-robin key of the next video. It is never the default key photos share, and no
+    /// two videos of one card share one, so videos and photos each take turns in a model's queue.
+    fn next_owner(&self) -> [u8; 16] {
+        let n = self.opened.fetch_add(1, Ordering::Relaxed) + 1;
+        u128::from(n).to_le_bytes()
     }
 }
 
@@ -235,6 +251,7 @@ pub struct GpuPixels<M: ModelCalls> {
     stream: Arc<Stream>,
     card: Arc<Card<M>>,
     rotation_deg: i32,
+    owner: [u8; 16],
 }
 
 fn fault(e: impl std::fmt::Display) -> AnalyseError {
@@ -258,6 +275,7 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
             stream,
             card: Arc::clone(card),
             rotation_deg,
+            owner: card.next_owner(),
         })
     }
 
@@ -401,6 +419,10 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
                 inputs: &inputs,
                 outputs: call.outputs,
                 deadline: Instant::now() + CALL_TIMEOUT,
+                turn: CallTurn {
+                    owner: Some(self.owner),
+                    delay: Some(VIDEO_CALL_DELAY),
+                },
             }))
             .map_err(fault)
     }

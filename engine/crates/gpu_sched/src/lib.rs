@@ -22,8 +22,8 @@ pub use admission::{
     PermitHold, RejectReason, Rejection,
 };
 pub use batcher::{
-    Batch, BatchItem, BatcherConfig, BatcherConfigError, BatcherCore, Busy, Poll, Polled,
-    Submission,
+    Batch, BatchItem, BatcherConfig, BatcherConfigError, BatcherCore, Busy, Poll, Polled, Refused,
+    Submission, TooManyRows,
 };
 pub use class::{Class, FairnessKey, WorkUnits};
 pub use clock::{Clock, ManualClock, SystemClock};
