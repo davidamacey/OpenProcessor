@@ -152,14 +152,43 @@ impl Bound {
         readback: &mut Readback,
         rows: &mut RowsRead,
     ) -> Result<CompactRead, CudaRunError> {
+        self.read_compact_with(runner, readback, rows, self.flag.as_ref())
+    }
+
+    /// [`Self::read_compact`] with the overflow words of a buffer the caller owns (the trunk
+    /// session's non-finite flags, zeroed and set on this stream) in the same pinned download: one
+    /// wait, the kept rows and the flagged images together.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_compact`]; also [`CudaRunError::Operands`] for a plan that has casts and so
+    /// flags of its own.
+    pub(in crate::net::cuda) fn read_compact_flagged(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        rows: &mut RowsRead,
+        flags: &CudaSlice<u32>,
+    ) -> Result<CompactRead, CudaRunError> {
+        if self.flag.is_some() {
+            return Err(CudaRunError::Operands(
+                "a plan with casts has flags of its own".to_owned(),
+            ));
+        }
+        self.read_compact_with(runner, readback, rows, Some(flags))
+    }
+
+    fn read_compact_with(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        rows: &mut RowsRead,
+        flags: Option<&CudaSlice<u32>>,
+    ) -> Result<CompactRead, CudaRunError> {
         let batch = self.plan.batch;
         let spec = &rows.spec;
         let per_image = self.plan.output.len / batch.max(1);
-        if batch == 0
-            || batch > rows.max_batch
-            || per_image == 0
-            || !per_image.is_multiple_of(spec.width)
-        {
+        if batch == 0 || batch > rows.max_batch || !self.compact_fits(rows) {
             return Err(CudaRunError::Operands(format!(
                 "an output of {per_image} floats per image of {batch} for rows of {}",
                 spec.width
@@ -208,7 +237,7 @@ impl Bound {
                 rows.out.slice(first..first + list)
             })
             .collect();
-        let got = readback.download_kept(runner.stream(), self.flag.as_ref(), &counts, &lists)?;
+        let got = readback.download_kept(runner.stream(), flags, &counts, &lists)?;
         let mut images = Vec::with_capacity(batch);
         for image in 0..batch {
             if got.flagged.contains(&image) {
@@ -254,6 +283,13 @@ impl Bound {
         })? + image * per_image * 4;
         let region = self.arena.buffer.slice(first..first + per_image * 4);
         Ok(readback.download(runner.stream(), None, &region)?.rows)
+    }
+
+    /// Whether the output is whole rows of `rows`' width, which a compact read needs.
+    #[must_use]
+    pub fn compact_fits(&self, rows: &RowsRead) -> bool {
+        let per_image = self.plan.output.len / self.plan.batch.max(1);
+        per_image != 0 && per_image.is_multiple_of(rows.spec.width)
     }
 
     /// The bytes [`Self::read_compact`] copies for `rows`.

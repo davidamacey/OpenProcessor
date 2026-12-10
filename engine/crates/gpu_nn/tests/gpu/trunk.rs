@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result, sys};
 use gpu_nn::net::cuda::{
-    Bindings, ContextKey, ShapeProfile, ShapeSpec, Trunk, TrunkError, TrunkLoad, TrunkOutput,
-    TrunkSession, TrunkWeights,
+    Bindings, ContextKey, DeviceSource, ImageRows, RowsReadSpec, ShapeProfile, ShapeSpec, Trunk,
+    TrunkError, TrunkLoad, TrunkOutput, TrunkSession, TrunkWeights,
 };
 use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::host::{self, Feed};
@@ -173,6 +173,18 @@ fn session(
     Ok(Some(session))
 }
 
+/// [`session`] able to answer a compact read of `spec`.
+fn session_reading(
+    poison: Option<(usize, f32)>,
+    guard: bool,
+    spec: RowsReadSpec,
+) -> Result<Option<TrunkSession>, cudakit::Error> {
+    Ok(session(poison, guard)?.map(|mut session| {
+        session.with_rows_read(spec).expect("the compact read");
+        session
+    }))
+}
+
 fn host_answer(batch: usize, a: &[f32], b: &[f32]) -> Vec<f32> {
     let tail = tail();
     let plan = arena(&tail, batch).expect("a plan");
@@ -266,5 +278,161 @@ fn a_batch_the_session_was_not_built_for_is_refused_and_the_session_still_runs()
     session
         .run(key, &bytes(&a[..PER_IMAGE]))
         .expect("a session that refused a call runs the next");
+    Ok(())
+}
+
+/// The rows of the host answer whose first column is at or above `floor`, by index.
+fn kept_by_host(answer: &[f32], floor: f32) -> Vec<(u32, Vec<f32>)> {
+    answer
+        .as_chunks::<C>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row[0] >= floor)
+        .map(|(i, row)| (i as u32, row.to_vec()))
+        .collect()
+}
+
+fn kept_rows(image: Option<&ImageRows>) -> Vec<(u32, Vec<f32>)> {
+    let Some(ImageRows::Kept(kept)) = image else {
+        panic!("a kept image, got {image:?}");
+    };
+    let mut rows: Vec<(u32, Vec<f32>)> = kept
+        .ids
+        .iter()
+        .copied()
+        .zip(
+            kept.values
+                .as_chunks::<C>()
+                .0
+                .iter()
+                .map(|row| row.to_vec()),
+        )
+        .collect();
+    rows.sort_by_key(|(i, _)| *i);
+    rows
+}
+
+/// The device range of `a`'s images, as the frame engine's slices are: written, and idle.
+fn on_card(session: &TrunkSession, a: &[f32]) -> (CudaSlice<u8>, Vec<DeviceSource>) {
+    let stream = session.stream();
+    let bytes = bytes(a);
+    let slice = stream.clone_htod(&bytes).expect("an input on the card");
+    let addr = {
+        let (addr, _guard) = slice.device_ptr(stream);
+        addr
+    };
+    let parts = vec![DeviceSource::new(addr, bytes.len())];
+    (slice, parts)
+}
+
+#[test]
+fn a_compact_read_gathers_the_rows_at_or_above_the_floor_and_a_crowd_is_read_whole()
+-> Result<(), cudakit::Error> {
+    let floor = 0.125;
+    let spec = |cap| RowsReadSpec {
+        width: C,
+        keys: vec![0],
+        floor,
+        cap,
+    };
+    for (cap, whole) in [(ROWS, false), (1, true)] {
+        let Some(mut session) = session_reading(None, true, spec(cap))? else {
+            return Ok(());
+        };
+        for batch in 1..=MAX_BATCH {
+            let a = map_a(batch);
+            let (_input, parts) = on_card(&session, &a[..batch * PER_IMAGE]);
+            let read = session
+                .run_compact_from_device(ContextKey { shape: 0, batch }, &parts)
+                .expect("a compact replay");
+            assert!(read.flagged.is_empty());
+            let want = host_answer(batch, &a, &map_b(None));
+            assert_eq!(read.images.len(), batch);
+            for (image, rows) in read.images.iter().zip(want.as_chunks::<PER_IMAGE>().0) {
+                let expected = kept_by_host(rows, floor);
+                if whole && expected.len() > cap {
+                    let Some(ImageRows::Whole(all)) = image.as_ref() else {
+                        panic!("{} rows above a cap of {cap} read whole", expected.len());
+                    };
+                    for (g, w) in all.iter().zip(rows) {
+                        assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+                    }
+                    continue;
+                }
+                let got = kept_rows(image.as_ref());
+                assert_eq!(got.len(), expected.len(), "batch {batch}");
+                for ((gi, gv), (wi, wv)) in got.iter().zip(&expected) {
+                    assert_eq!(gi, wi);
+                    for (g, w) in gv.iter().zip(wv) {
+                        assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_compact_read_leaves_a_flagged_image_unanswered_and_names_it() -> Result<(), cudakit::Error> {
+    let spec = RowsReadSpec {
+        width: C,
+        keys: vec![0],
+        floor: 0.125,
+        cap: ROWS,
+    };
+    let Some(mut session) = session_reading(Some((1, f32::NAN)), true, spec)? else {
+        return Ok(());
+    };
+    let a = map_a(0);
+    let (_input, parts) = on_card(&session, &a);
+    let read = session
+        .run_compact_from_device(
+            ContextKey {
+                shape: 0,
+                batch: MAX_BATCH,
+            },
+            &parts,
+        )
+        .expect("a compact replay");
+    assert_eq!(read.flagged, [1]);
+    assert!(read.images[1].is_none(), "a flagged image has no rows");
+    assert!(read.images[0].is_some() && read.images[2].is_some());
+    Ok(())
+}
+
+#[test]
+fn a_compact_read_asked_of_a_session_built_without_one_is_refused() -> Result<(), cudakit::Error> {
+    let Some(mut session) = session(None, true)? else {
+        return Ok(());
+    };
+    let a = map_a(0);
+    let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
+    let key = ContextKey { shape: 0, batch: 1 };
+    assert!(session.run_compact_from_device(key, &parts).is_err());
+    // the refusal queued nothing: the next full read runs
+    let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
+    session
+        .run_from_device(key, &parts)
+        .expect("the next call runs");
+    Ok(())
+}
+
+#[test]
+fn a_row_width_the_tails_output_is_not_whole_rows_of_is_refused_at_load()
+-> Result<(), cudakit::Error> {
+    // 128 floats per image: a width of 7 does not divide it
+    let Some(mut session) = session(None, true)? else {
+        return Ok(());
+    };
+    let spec = RowsReadSpec {
+        width: 7,
+        keys: vec![0],
+        floor: 0.0,
+        cap: 4,
+    };
+    assert!(session.with_rows_read(spec).is_err());
+    assert!(!session.has_rows_read());
     Ok(())
 }

@@ -16,8 +16,11 @@ use std::sync::Arc;
 use gpu_runtime::EvictingGovernor;
 
 use super::families::Family;
-use super::trt::detect::DetectorTails;
+use super::trt::detect::{DetectorTails, detector_lease};
 use super::trt::engine_dir::{CurrentEngine, Expected};
+use super::trt::engine_json::EngineRecord;
+use super::trt::faces::{FaceTails, face_lease};
+use super::trt::trunk::{RoleMaps, TrunkTails};
 use super::wired::SessionPlan;
 
 mod sessions;
@@ -283,12 +286,64 @@ impl Placement {
     }
 }
 
-/// A detector placed on TensorRT: its current engine, its tails and its lease.
+/// The tails of a model placed on TensorRT, by family.
+#[derive(Debug, Clone)]
+pub enum PlacedTails {
+    /// A box detector's.
+    Detector(Arc<DetectorTails>),
+    /// SCRFD's or ArcFace's.
+    Faces(Arc<FaceTails>),
+}
+
+impl TrunkTails for PlacedTails {
+    fn hw(&self) -> &[(usize, usize)] {
+        match self {
+            Self::Detector(t) => t.hw(),
+            Self::Faces(t) => t.hw(),
+        }
+    }
+
+    fn roles(&self) -> &[RoleMaps] {
+        match self {
+            Self::Detector(t) => t.roles(),
+            Self::Faces(t) => t.roles(),
+        }
+    }
+
+    fn programs(&self) -> &[gpu_nn::net::Program] {
+        match self {
+            Self::Detector(t) => t.programs(),
+            Self::Faces(t) => t.programs(),
+        }
+    }
+}
+
+impl PlacedTails {
+    /// The device bytes of a session of `record`'s engine at batches up to `max_batch`, once the
+    /// record is shown to be this family's.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal.
+    pub fn lease(
+        &self,
+        record: &EngineRecord,
+        max_batch: usize,
+        guard: bool,
+    ) -> Result<u64, String> {
+        match self {
+            Self::Detector(t) => detector_lease(record, t, max_batch, guard),
+            Self::Faces(t) => face_lease(record, t, max_batch, guard),
+        }
+    }
+}
+
+/// A model placed on TensorRT: its current engine, its tails and its lease.
 pub struct TrtPlacement {
     /// The engine that runs.
     pub engine: CurrentEngine,
     /// The tails of the shapes it serves.
-    pub tails: Arc<DetectorTails>,
+    pub tails: PlacedTails,
     /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
     /// For an FP16 engine, what the FP32 engine its flagged images rerun on must be.
