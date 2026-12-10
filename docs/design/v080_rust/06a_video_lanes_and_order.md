@@ -239,6 +239,16 @@ v8-video-robust has not coded `session.rs` yet, the coordinator adds this to its
      stages, with the live target count and rows as payload; the rig's metrics dump to `OP_GATE_METRICS_OUT`;
      `vram_per_slot_parts` and a `vram_base_parts` leg; the COCO leg through the video prep path and
      `video_prep_coco.py`.
+- **Accepted deviations (coordinator, 10 Dec, after the 06b review and fix pass).** The design note
+  [06b](06b_video_stages_design.md) is the authority where it differs from the steps above:
+  - step 4: the tracker's use of a slot is released when its step returns (`HostCompleteStep`, 06b section 3.3),
+    not by a last-use event; E1 replaces that with an event fence without touching the ring;
+  - step 5: the shown frame is handed over inside the display callback (bounded, `halt`-polled wait for a slot;
+    convert, submit, still and ticket there; no spill slots), because only `T_dec` takes the decoder mutex and a
+    panic in a callback is a fault (06b section 3.2, rule 2);
+  - steps 6 and 8: a busy card answers `UNAVAILABLE` "the card is busy" with no resume time and bounded retries; a
+    video that can never fit is refused at admission as a fault (06b finding 7);
+  - step 9: no NVTX ranges in D1 (cudarc's `nvtx` needs `libnvToolsExt`, removed in CUDA 12.9; 06b section 8).
 - **Tests, red first.** On the stub: observations and events of a scripted clip equal the present path's, byte for
   byte, at windows 1, 2 and 4, asserting that no FP16 overflow occurred (or run in FP32); the decode stage never
   holds more than its window; a slot is not converted into while its events are pending (stub events); a cancel
