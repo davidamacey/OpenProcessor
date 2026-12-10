@@ -1234,6 +1234,9 @@ __op_define() {
                 case "$key" in
                     engine)
                         tri=${pos[$val]}
+                        # The profile follows the card the engine now runs on, not the one the automatic
+                        # placement chose (the single-card rule above keeps its own cap).
+                        ((k == 1)) || profile=$(_profile_for_free_gb "${free[tri]}")
                         pe_extra=()
                         for v in "${listed[@]}"; do
                             ((v == lowest)) || pe_extra+=("${pos[$v]}")
@@ -1251,12 +1254,13 @@ __op_define() {
             single=0
             if ((tri == vlm && vlm == seg)); then single=1; fi
         fi
-        if ((home)); then
-            # The footprint caps the profile: a bigger card does not raise it (plan section 4).
+        if [[ -n "$foot" ]]; then
+            # The footprint caps the profile: a bigger card does not raise it, a smaller card lowers it (plan
+            # section 4). A footprint with no cap (standard) prints nothing and leaves the card's pick.
             local fp_gb=$((free_mib[tri] / 1024)) fp_profile
             ((fp_gb < 8 && free_mib[tri] >= floor_mib)) && [[ "$foot" == small ]] && fp_gb=8
             if fp_profile="$(footprint_gpu_profile "$foot" "$fp_gb")"; then
-                profile="$fp_profile"
+                [[ -z "$fp_profile" ]] || profile="$fp_profile"
             elif [[ "$force" == 1 ]]; then
                 profile=minimal
                 warns+=("the ${foot} footprint has no profile for a card with ${fp_gb} GB free; --force uses GPU_PROFILE=minimal")
@@ -1269,6 +1273,9 @@ __op_define() {
             fi
         fi
         [[ -n "$profile_ovr" ]] && profile="$profile_ovr"
+        if [[ -z "$profile" ]]; then
+            _plan_refuse "$n" "no GPU profile was chosen for this card (internal error)"; return 1
+        fi
 
         # Frame encoder 1536 MiB plus the crop encoder (768 MiB at 224, 1024 at 336): this gate works
         # in whole GB, and `gpu plan` checks the exact figure in MiB.
