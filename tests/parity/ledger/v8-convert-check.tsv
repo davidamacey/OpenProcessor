@@ -1,0 +1,1 @@
+tests/export/test_yolo_converter.py::test_rows_that_are_all_tied_are_still_refused	gone: tied rows are no longer refused, the raw head outputs carry the check; renamed test_rows_that_are_all_tied_are_not_compared_one_by_one_and_not_refused (lane v8-convert-check)
