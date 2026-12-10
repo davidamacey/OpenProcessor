@@ -361,18 +361,22 @@ box and score as the detection bars at score 0.25, with the `yolo26s` segment he
 | `conv_dw_f32` | with and without a multiplier: relative L2 up to 7.5e-8, max abs 4.8e-7 | holds (class) |
 | `yolo_dfl_f32` | relative L2 7.8e-8, max abs 1.9e-6 | holds |
 | `yolo_attn_f32` | relative L2 1.3e-7, max abs 1.5e-7, value copy exact | holds (class) |
-| `convmma_f16_t*` (five tiles, five cases) | at most 2 ulp; up to 3 of 1,024 elements differ (2.9e-3); relative L2 up to 2.4e-6; max abs up to 4.9e-4 | **misses** (8e-4, 2e-8, 2e-6) |
-| `convmma_attn_f16` (arm B, fused) | relative L2 3.1e-4, max abs 2.4e-4 | holds |
-| `convmma_first_u8_f16` | plain and centred: 0 of 960 differ | holds (class) |
-| `convmma_dw_f16` | plain exact; multiplier 3 of 4,320 one step off, relative L2 1.7e-7 | holds |
+| `convmma_f16_t*` (five tiles, eight cases) | at most 2 ulp; up to 5 of 8,000 elements differ; relative L2 up to 4.7e-5; at most 6.3e-4 of the derived bound used; integer data bit-exact on 40 of 40 | holds (derived FP16 bound, task #166) |
+| `convmma_attn_f16` (arm B, fused) | relative L2 3.1e-4, max abs 2.4e-4; 0.073 of the derived bound | holds (derived bound) |
+| `convmma_first_u8_f16` | plain and centred: 0 of 960 differ | holds (derived bound) |
+| `convmma_dw_f16` | plain exact; multiplier 3 of 4,320 one step off, relative L2 1.7e-7 | holds (derived bound) |
 | FP16 casts and overflow flag | exact one way, rounded once the other; flag set for 70,000, an infinity and a NaN, clear otherwise | exact |
 
-The tile rows miss because their limits came from the host emulation, whose accumulation order made fewer elements cross an FP16
-rounding boundary than the tensor cores' do: at most 2 ulp, and one element in 340 flips, in line with the FP32 accumulation
-noise of an 864-term sum (about 2e-6 relative) over an FP16 step of 4.9e-4. Nothing is wrong with the kernel. The limits are
-left as they were, with the finding in each row's reason, because widening a limit is the owner's decision; twice the device
-figures would be `max_differing_fraction` 6e-3, `max_rel_l2` 5e-6, `max_abs` 1e-3 (the planted defects of the host test, a 0.5 % gain
-error and a missing scale, stay far outside them). The device test of the tiles is red against the present rows until then.
+The tile rows used to miss because their limits came from the host emulation. Its accumulation order made fewer
+elements cross an FP16 rounding boundary than the tensor cores' order does. Nothing was wrong with the kernel. Task #166
+(lane v8-fp16-tol, 9 Dec) replaced the measured limits of every FP16 row of the area with one bound derived from error
+analysis. Per element the error may be one FP16 step plus `2·(8·√n·2^-23·Σ|terms|)`, plus Hoeffding and logit terms
+for the attention. The sources are Higham (2002) §3.1, Higham and Mary (2019) Theorem 3.1, and Fasi et al. (2021) on
+tensor-core truncation. The helper is `crates/gpu_nn/tests/common/fp16_bound.rs`. A CUTLASS-style integer case must
+match bit for bit. On the host, a dropped term, a dropped K slice, an off-by-one write, an FP16 accumulator and a gain
+error each miss the bound by 13.6x to 10^5x. The derivation, the sources and every figure are in
+[04_kernel_lessons.md](04_kernel_lessons.md#fp16-limits-lane-v8-fp16-tol-task-166-9-dec). The device rerun (GPU 0,
+same card) passed all eight convmma legs.
 Arm A of the attention runs through the YOLO FP16 model run only.
 
 **Stage E, sam3rs (wave 1b).** `sam3.pt` of `facebook/sam3` (3,450,062,241 bytes, sha256 `9999e234...cf8c9e`) was already in the
