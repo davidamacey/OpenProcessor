@@ -970,6 +970,27 @@ retried without new evidence.
     gate's rows; compose, the image and the installer's video service (the gated `OP_VIDEO_ENGINE_PORT` call in `main.rs` is the
     one place P7.5 replaces); a release-build timing of the pipeline.
 
+- **Result addendum: Video perf (lane v8-video-perf, 9 Dec, GPU 2, release builds; branch `lane/v8-video-perf`):** figures and the
+  per-row table in 02_sources section E, "Video perf"; DeepStream comparisons in `artifacts_local/native_runtime/video_gate/RESULTS.md`.
+  - *Profile:* nsys with CUDA, OS runtime and graph-node traces at 1 and 6 slots. The analysers did not serialize on a lock, a host
+    wait or one stream: the card was busy, 90 percent of it in SCRFD's eager scalar FP32 convolutions (moved to lane v8-faces-fp16, merged).
+    With FP16 faces the card is 89 percent busy, 43 percent of it the `track` kernels (lane v8-track-speed). Calls already batch across
+    slots through the model's dynamic batcher, so no new batcher was written.
+  - *Fixes:* `gpu_video` maps each picture on the decoder's own stream and finishes it before the sink reads (948241ec11; the race made
+    the gate's FP16 detection drop); one NVDEC output surface (0a6ed39b48); still encoders shared, at most two (482aefb09e, 5123929286);
+    the video object detector resamples with `INTER_LINEAR` (009e896298); the device rig compiles again on int/v080 and sizes its pool and
+    input arena from `OP_GATE_SLOTS` (455c3b5afd); harness legs `detect_at_judged_frames` and `vram_per_slot_parts`, filter overrides
+    (d539c0018c).
+  - *Rows:* 2 fail (coverage, unchanged by the race fix and by FP16 faces); 3 fail at 0.847; 4b fail at 69 MiB per slot (was 95); 4a
+    untimed 250 frames per second at 6 slots (was 32), timed once after v8-track-speed.
+  - *Tests:* gpu_video device `a_mapped_frame_is_complete_for_a_reader_on_its_own_stream` (red 40 of 60, then 0); frame_engine
+    `video::card::tests` (5, two red under a mutation of the limit, one under dropping a value after a failed use) and
+    `both_detectors_see_the_frame_resampled_as_they_were_trained` (red, then green).
+  - *For the coordinator:* the photo path's detector canvas (`branches::detect::canvas`) is antialiased, not the resize the detector was
+    trained with; antialias and `INTER_LINEAR` tie on COCO val, so it was left as it is.
+  - *Owed:* row 4a timed in one quiet window after v8-track-speed (`.claude/tmp/v8-video-perf/ab.sh`, kept until then); the device legs on
+    the wave's merged tree; row 1 is unchanged (the bar compares against another tracker's own output).
+
 ### P7.3 `gpu_track` core and NvSORT-equivalent
 - **Files:** `engine/crates/gpu_track/src/{kalman,assoc,lifecycle,config,sort}.rs`; config keys read from
   `tracker_nvdcf_perf.yml` (`maxShadowTrackingAge`, `minTrackerConfidence`, `probationAge`, ...); the

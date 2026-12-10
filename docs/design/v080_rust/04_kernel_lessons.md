@@ -124,6 +124,21 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
   `reference_yolo_hand_values.rs` and on the device (`conv::the_dense_conv_adds_in_blocks_on_the_device`) fail on
   the old order and pass on the new one.
 
+## What the video perf lane taught (lane v8-video-perf, 9 Dec)
+
+- **A library call that takes a stream runs on the legacy default stream when given null, and the engine's streams do not
+  wait for it.** `cuvidMapVideoFrame` post-processes the picture (block-linear to pitch) on `CUVIDPROCPARAMS::output_stream`.
+  With null, a reader on a `CU_STREAM_NON_BLOCKING` stream read the surface before it was written, on 40 of 60 frames
+  under load. Give every such call a stream of its own and finish it (or hand an event on) before the consumer reads,
+  as the Video Codec SDK's `NvDecoder` does. Look for the same null-stream default in nvJPEG, NPP and cuBLAS calls.
+- **Two runs that should agree tell you about races.** The fault showed only as two runs of the same FP32 model on the
+  same frames disagreeing on 21 percent of the frames, the stale answer being exactly the one of two frames earlier.
+  Diff two identical runs before blaming precision.
+- **Profile with graph nodes traced.** `nsys --cuda-graph-trace=node` shows the kernels inside captured graphs; without
+  it a graphed model looks free and the eager one carries all the time.
+- **Count what a per-slot object allocates on first use.** An nvJPEG encoder state takes its buffers at its first
+  encode (27 MiB at 1080p), not at creation; measure per process (`nvidia-smi --query-compute-apps`) after each part.
+
 ## Shipping
 
 - **Ship exact cubins for every target beside the PTX.** PTX-only cost a 1.9 s cold JIT against 5 ms warm
