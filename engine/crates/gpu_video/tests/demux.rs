@@ -20,13 +20,28 @@ struct S {
     key: bool,
 }
 
+/// A sound track beside the video.
+#[derive(Clone, Copy)]
+struct Audio {
+    dwell_ms: u64,
+}
+
 struct Build {
+    /// Replaces `stsz` with the identical-size form claiming this many samples.
+    stsz_count: Option<u32>,
     codec: VideoCodec,
     timescale: u32,
     samples: Vec<S>,
     /// Samples per chunk (the last run repeats).
     per_chunk: u32,
     edit_media_time: Option<u64>,
+    /// A leading empty edit of this many milliseconds (the movie timescale is 1000), then the media
+    /// from `edit_media_time` (0 when that is unset).
+    dwell_ms: Option<u64>,
+    /// A sound track listed beside the video: the milliseconds its first sample is delayed by an
+    /// empty edit, and its first composition time (an `stts` of 1024 ticks at 48 kHz, no samples
+    /// in the file: only its place on the timeline is read).
+    audio: Option<Audio>,
     handler: &'static [u8; 4],
     fragmented: bool,
     wide_offsets: bool,
@@ -35,11 +50,14 @@ struct Build {
 impl Build {
     fn new(samples: Vec<S>) -> Self {
         Self {
+            stsz_count: None,
             codec: VideoCodec::H264,
             timescale: 1000,
             samples,
             per_chunk: 2,
             edit_media_time: None,
+            dwell_ms: None,
+            audio: None,
             handler: b"vide",
             fragmented: false,
             wide_offsets: false,
@@ -93,6 +111,64 @@ fn runs<T: PartialEq + Copy>(values: impl Iterator<Item = T>) -> Vec<(u32, T)> {
     out
 }
 
+fn edit_list(dwell_ms: Option<u64>, media_time: Option<u64>) -> Option<Edts> {
+    let mut entries = Vec::new();
+    if let Some(ms) = dwell_ms {
+        entries.push(ElstEntry {
+            segment_duration: ms,
+            media_time: None,
+            ..ElstEntry::default()
+        });
+    }
+    if media_time.is_some() || dwell_ms.is_some() {
+        entries.push(ElstEntry {
+            segment_duration: 1000,
+            media_time: Some(media_time.unwrap_or(0)),
+            ..ElstEntry::default()
+        });
+    }
+    (!entries.is_empty()).then_some(Edts {
+        elst: Some(Elst { entries }),
+    })
+}
+
+/// A sound track with one `stts` run and no samples in the file.
+fn sound_track(audio: Audio) -> Trak {
+    let stbl = Stbl {
+        stts: Stts {
+            entries: vec![SttsEntry {
+                sample_count: 4,
+                sample_delta: 1024,
+            }],
+        },
+        ..Stbl::default()
+    };
+    Trak {
+        tkhd: Tkhd {
+            track_id: 2,
+            enabled: true,
+            in_movie: true,
+            ..Tkhd::default()
+        },
+        edts: edit_list((audio.dwell_ms > 0).then_some(audio.dwell_ms), None),
+        mdia: Mdia {
+            mdhd: Mdhd {
+                timescale: 48_000,
+                ..Mdhd::default()
+            },
+            hdlr: Hdlr {
+                handler: FourCC::new(b"soun"),
+                name: "s".into(),
+            },
+            minf: Minf {
+                stbl,
+                ..Minf::default()
+            },
+        },
+        ..Trak::default()
+    }
+}
+
 fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
     let n = b.samples.len() as u32;
     let stbl = Stbl {
@@ -134,7 +210,10 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
             }],
         },
         stsz: Stsz {
-            samples: StszSamples::Different { sizes },
+            samples: match b.stsz_count {
+                Some(count) => StszSamples::Identical { count, size: 8 },
+                None => StszSamples::Different { sizes },
+            },
         },
         stco: (!b.wide_offsets).then(|| Stco {
             entries: chunk_offsets.iter().map(|o| *o as u32).collect(),
@@ -144,15 +223,7 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
         }),
         ..Stbl::default()
     };
-    let edts = b.edit_media_time.map(|t| Edts {
-        elst: Some(Elst {
-            entries: vec![ElstEntry {
-                segment_duration: 1000,
-                media_time: Some(t),
-                ..ElstEntry::default()
-            }],
-        }),
-    });
+    let edts = edit_list(b.dwell_ms, b.edit_media_time);
     Moov {
         mvhd: Mvhd {
             timescale: 1000,
@@ -160,7 +231,7 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
             ..Mvhd::default()
         },
         mvex: b.fragmented.then(Mvex::default),
-        trak: vec![Trak {
+        trak: [Trak {
             tkhd: Tkhd {
                 track_id: 1,
                 enabled: true,
@@ -185,7 +256,10 @@ fn moov(b: &Build, chunk_offsets: Vec<u64>, sizes: Vec<u32>) -> Moov {
                 },
             },
             ..Trak::default()
-        }],
+        }]
+        .into_iter()
+        .chain(b.audio.map(sound_track))
+        .collect(),
         ..Moov::default()
     }
 }
@@ -495,6 +569,26 @@ fn a_sample_past_the_end_of_the_file_fails_when_reached_not_at_open() {
 }
 
 #[test]
+fn a_sample_that_fails_is_passed_over_and_the_next_one_is_read() {
+    let mut full = file_bytes(&Build::new(key_every(1, 3)));
+    let mdat = full
+        .windows(4)
+        .position(|w| w == b"mdat")
+        .expect("the fixture is valid")
+        + 4;
+    full[mdat + 3] = 200; // the first sample's NAL length now runs past its sample
+    let dir = TempDir::new().expect("the fixture is valid");
+    let path = write(&dir, "v.mp4", &full);
+    let mut d = Mp4Demuxer::open(&path).expect("the fixture is valid");
+    assert!(d.next_packet().is_err());
+    let next = d.next_packet().expect("reads").expect("the second sample");
+    assert_eq!(next.data.last(), Some(&0xAB));
+    assert_eq!(next.pts_us, 40_000);
+    assert!(d.next_packet().expect("reads").is_some());
+    assert!(d.next_packet().expect("reads").is_none());
+}
+
+#[test]
 fn a_corrupt_nal_length_is_a_corrupt_bitstream() {
     let mut full = file_bytes(&Build::new(key_every(1, 2)));
     let mdat = full
@@ -508,4 +602,131 @@ fn a_corrupt_nal_length_is_a_corrupt_bitstream() {
     let mut d = Mp4Demuxer::open(&path).expect("the fixture is valid");
     let err = d.next_packet().expect_err("the file is refused");
     assert_eq!(err.refusal(), Some(Refusal::Corrupt), "{err}");
+}
+
+#[test]
+fn an_stsz_that_claims_billions_of_samples_is_refused_before_anything_is_allocated() {
+    // 0xFFFF_FFF0 samples of 8 bytes would be a 32 GiB vector: the abort of the engine process
+    // that the photos share. The count is checked against MAX_SAMPLES before the table is built.
+    let mut b = Build::new(key_every(1, 4));
+    b.stsz_count = Some(0xFFFF_FFF0);
+    let (refusal, text) = refusal_of(&file_bytes(&b));
+    assert_eq!(refusal, Refusal::Unreadable, "{text}");
+    assert!(text.contains("samples"), "{text}");
+}
+
+fn times(d: &mut Mp4Demuxer) -> Vec<i64> {
+    drain(d).iter().map(|p| p.pts_us).collect()
+}
+
+fn ipbb() -> Vec<S> {
+    // decode order I P B B shown I B B P; the B frames carry the smallest offset (40), the I frame
+    // the earliest composition time (80): min(ctts) is not the presentation start
+    [(80, true), (200, false), (40, false), (40, false)]
+        .into_iter()
+        .map(|(cts_offset, key)| S {
+            delta: 40,
+            cts_offset,
+            key,
+        })
+        .collect()
+}
+
+#[test]
+fn without_an_edit_list_the_start_is_the_earliest_composition_time_not_the_smallest_offset() {
+    let (_dir, mut d) = open(&Build::new(ipbb()));
+    // dts 0, 40, 80, 120 plus 80, 200, 40, 40: composition times 80, 240, 120, 160
+    assert_eq!(times(&mut d), [0, 160_000, 40_000, 80_000]);
+}
+
+#[test]
+fn a_leading_empty_edit_is_a_dwell_that_counts_when_a_sound_track_starts_sooner() {
+    let mut b = Build::new(key_every(1, 3));
+    b.dwell_ms = Some(500);
+    b.audio = Some(Audio { dwell_ms: 0 });
+    let (_dir, mut d) = open(&b);
+    assert_eq!(times(&mut d), [500_000, 540_000, 580_000]);
+}
+
+#[test]
+fn a_video_only_file_whose_edit_list_opens_with_a_dwell_still_starts_at_zero() {
+    let mut b = Build::new(key_every(1, 3));
+    b.dwell_ms = Some(500);
+    let (_dir, mut d) = open(&b);
+    assert_eq!(times(&mut d), [0, 40_000, 80_000]);
+}
+
+#[test]
+fn a_sound_track_that_starts_later_than_the_video_does_not_move_the_video() {
+    let mut b = Build::new(key_every(1, 3));
+    b.audio = Some(Audio { dwell_ms: 300 });
+    let (_dir, mut d) = open(&b);
+    assert_eq!(times(&mut d), [0, 40_000, 80_000]);
+}
+
+#[test]
+fn without_edit_lists_sound_from_zero_puts_the_video_at_its_own_composition_time() {
+    // the first frame is shown 80 ms in (offset 80), the sound track starts at 0
+    let mut b = Build::new(ipbb());
+    b.audio = Some(Audio { dwell_ms: 0 });
+    let (_dir, mut d) = open(&b);
+    assert_eq!(times(&mut d), [80_000, 240_000, 120_000, 160_000]);
+}
+
+#[test]
+fn a_seek_counts_from_the_same_start_as_the_packets() {
+    let mut b = Build::new(key_every(2, 6));
+    b.dwell_ms = Some(500);
+    b.audio = Some(Audio { dwell_ms: 0 });
+    let (_dir, mut d) = open(&b);
+    // key frames shown at 0.5, 0.58 and 0.66 s on the sound track's timeline
+    assert!((d.seek(0.6) - 0.58).abs() < 1e-9);
+    let first = d.next_packet().expect("reads").expect("a packet");
+    assert_eq!(first.pts_us, 580_000);
+}
+
+#[test]
+fn the_edit_lists_media_time_and_dwell_give_the_container_start() {
+    let mut b = Build::new(key_every(1, 3));
+    b.edit_media_time = Some(40);
+    b.dwell_ms = Some(500);
+    let (_dir, d) = open(&b);
+    // the media shown from 40 ms goes at 500 ms; its first sample (at 40) is the start
+    assert!(
+        (d.info().start_s - 0.5).abs() < 1e-9,
+        "{}",
+        d.info().start_s
+    );
+}
+
+fn fixture(name: &str) -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// What `ffprobe -show_entries format=start_time` and the first video frame's `pts_time` say of
+/// the three files (made by FFmpeg: `bf2_30fps` x264 with two B frames, `lead_video_only` and
+/// `lead_video_audio` with a video that starts 0.5 s in): the clock the demuxer must keep.
+#[test]
+fn the_clocks_of_real_files_are_ffprobes() {
+    let cases = [
+        ("bf2_30fps.mp4", 0.0, 0),
+        ("lead_video_only.mp4", 0.5, 0),
+        ("lead_video_audio.mp4", 0.0, 500_000),
+    ];
+    for (name, start_s, first_us) in cases {
+        let mut d = Mp4Demuxer::open(&fixture(name)).expect("opens");
+        assert!(
+            (d.info().start_s - start_s).abs() < 1e-6,
+            "{name} {}",
+            d.info().start_s
+        );
+        let first = drain(&mut d)
+            .iter()
+            .map(|p| p.pts_us)
+            .min()
+            .expect("packets");
+        assert_eq!(first, first_us, "{name}");
+    }
 }

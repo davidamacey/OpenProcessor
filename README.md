@@ -43,7 +43,7 @@ README is the overview, the install and a first result.
 
 **Inference API** (port 4603, `/v1` twin for the core routes)
 
-- Object detection (YOLO11 and YOLO26 side by side), batch up to 64 images.
+- Object detection (YOLO26 and YOLO11 side by side; your own YOLO26, YOLO11, YOLOv8, YOLOv5u or original YOLOv5 checkpoint, or an ONNX export, uploads through `POST /models/upload`), batch up to 64 images.
 - Face detection, ArcFace embeddings, 1:1 verify, search and 1:N identify.
 - Image and text embeddings of the core routes (PE-Core by default, MobileCLIP on request with `OP_CORE_ENCODER`), visual search over the vectors stored in PostgreSQL.
 - PP-OCRv6 text detection and recognition.

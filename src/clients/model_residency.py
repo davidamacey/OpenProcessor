@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 #: after it) of a readiness read, and of a model load.
 READY_TIMEOUT_S = 5.0
 LOAD_TIMEOUT_S = 120.0
+#: The longest a model that is LOADING (maybe waiting its turn behind other loads) is waited for.
+LOAD_WAIT_S = 1800.0
 #: How often the engine's index is read while a model another caller asked to load is LOADING.
 LOADING_POLL_S = 0.5
 
@@ -113,8 +115,8 @@ def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
 async def _ready_after_failed_load(control: EngineControl, model_name: str) -> bool:
     """Whether a load the engine refused left the model READY: another caller's load won, or is still
     LOADING (the registry refuses a second load of a model that is loading), which is waited for
-    until ``LOAD_TIMEOUT_S`` has passed in all."""
-    deadline = time.monotonic() + LOAD_TIMEOUT_S
+    until ``LOAD_WAIT_S`` has passed in all."""
+    deadline = time.monotonic() + LOAD_WAIT_S
     while True:
         if await control.is_ready(model_name):
             return True

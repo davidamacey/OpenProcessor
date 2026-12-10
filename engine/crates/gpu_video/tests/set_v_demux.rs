@@ -84,3 +84,35 @@ fn every_mp4_and_mov_of_set_v_demuxes_or_is_refused_for_a_known_reason() {
         println!("SPIKE demux {n:5}  {outcome}");
     }
 }
+
+/// The demuxer's clock of each clip named in the file `OP_VIDEO_CLOCK_LIST` (one path a line), as
+/// `CLOCK<TAB>path<TAB>start_s<TAB>first_pts_s` lines: the container's presentation start, and the
+/// time the earliest shown frame gets from it. `scripts/research/video/clock_parity.py` compares
+/// them with `ffprobe`'s. A clip the demuxer refuses prints no line.
+///
+/// ```text
+/// OP_VIDEO_CLOCK_LIST=clips.txt cargo test -p gpu_video --test set_v_demux clock_dump -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "needs a list of clips (OP_VIDEO_CLOCK_LIST)"]
+fn clock_dump() {
+    let list = std::env::var_os("OP_VIDEO_CLOCK_LIST")
+        .map(PathBuf::from)
+        .expect("set OP_VIDEO_CLOCK_LIST to a file with one clip path per line");
+    let text = std::fs::read_to_string(&list).expect("the list is readable");
+    for path in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Ok(mut source) = gpu_video::demux::open(Path::new(path)) else {
+            continue;
+        };
+        let start_s = source.info().start_s;
+        // the earliest shown frame is among the first packets in decode order (reordering depth)
+        let mut first_us = i64::MAX;
+        for _ in 0..64 {
+            match source.next_packet() {
+                Ok(Some(packet)) => first_us = first_us.min(packet.pts_us),
+                _ => break,
+            }
+        }
+        println!("CLOCK\t{path}\t{start_s:.6}\t{:.6}", first_us as f64 / 1e6);
+    }
+}

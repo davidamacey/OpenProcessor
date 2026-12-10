@@ -6,12 +6,13 @@
 )]
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use gpu_sched::{
     Batch, BatcherConfig, BatcherConfigError, BatcherCore, Class, Clock, FairnessKey, ManualClock,
-    Poll, Polled, Submission,
+    Poll, Polled, Refused, Submission,
 };
 use proptest::prelude::*;
 
@@ -39,8 +40,18 @@ fn item<K>(class: Class, who: u8, key: K, item: u32) -> Submission<u32, K> {
         class,
         fairness: owner(who),
         key,
+        rows: NonZeroU32::MIN,
+        delay: None,
         deadline: None,
         item,
+    }
+}
+
+/// The error a full class gives.
+fn expect_busy<T: std::fmt::Debug>(refused: Refused<T>) -> gpu_sched::Busy<T> {
+    match refused {
+        Refused::Busy(busy) => busy,
+        other @ Refused::TooManyRows(_) => panic!("expected Busy, got {other:?}"),
     }
 }
 
@@ -196,11 +207,11 @@ fn a_full_class_refuses_with_a_retry_hint() {
     let mut b = batcher(cfg(&[], 4, 2 * MS, 2));
     b.submit(item(Class::Ingest, 1, (), 0), t0).unwrap();
     b.submit(item(Class::Ingest, 1, (), 1), t0).unwrap();
-    let busy = b.submit(item(Class::Ingest, 1, (), 2), t0).unwrap_err();
+    let busy = expect_busy(b.submit(item(Class::Ingest, 1, (), 2), t0).unwrap_err());
     assert_eq!(busy.item, 2);
     assert_eq!(busy.retry_after, 2 * MS);
     b.record_exec(50 * MS);
-    let busy = b.submit(item(Class::Ingest, 1, (), 3), t0).unwrap_err();
+    let busy = expect_busy(b.submit(item(Class::Ingest, 1, (), 3), t0).unwrap_err());
     assert_eq!(busy.retry_after, 50 * MS);
     assert_eq!(b.len(), 2, "a refused item is not queued");
     // The bound is per class.
@@ -427,6 +438,8 @@ proptest! {
                         class: Class::ALL[usize::from(job % 3)],
                         fairness: owner(job),
                         key: job % 2,
+                        rows: NonZeroU32::MIN,
+                        delay: None,
                         deadline: with_deadline.then(|| clock.now() + 7 * MS),
                         item: id,
                     };
@@ -484,6 +497,8 @@ proptest! {
                 class: Class::Ingest,
                 fairness: owner(0),
                 key: (),
+                rows: NonZeroU32::MIN,
+                delay: None,
                 deadline: deadline_in.map(|d| clock.now() + MS * u32::from(d)),
                 item: u32::try_from(n).unwrap(),
             };

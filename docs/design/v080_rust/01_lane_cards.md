@@ -1081,6 +1081,37 @@ retried without new evidence.
   `ATTRIBUTION.md`, `OP_VIDEO_DETECTOR_PRECISION` if unused; keep `docs/research/video_engine.md` as a dated
   record; compose and installer; guard test.
 
+### L-v Video demux and decode robustness (plan 05 section 6.3; lane v8-video-robust)
+- **Result (lane v8-video-robust, CPU tiers):** e2e 1, 3, 6, 7, 8, 9, 13, 20, 25 and 26 of plan 05 section 6.5, one
+  commit per concern, each test seen failing on the old code (the compile-only reds are named in the commit).
+  - **Clock (e2e 1, 26).** A track sits where its edit list puts it (leading empty edits are a dwell, the first non-empty
+    edit's `media_time` the media shown first, no edit list the earliest `dts + ctts`), and the start is the earliest first
+    shown sample over the video and audio tracks, FFmpeg's `start_time`. `StreamInfo.start_s` reports it. Per the
+    coordinator the clock follows the container, not v0.7.0's DeepStream clock; a video-only clip still starts at 0.
+    Matroska: the earliest block timestamp of the video and audio tracks within one second of the earliest (the first
+    cluster's blocks; the crate does not expose cluster boundaries). `scripts/research/video/clock_parity.py` with the
+    ignored test `clock_dump`: 463 of 463 set V clips agree with ffprobe on start and first frame within 1 ms.
+    The three FFmpeg clips of v0.7.0's clock tests are fixtures of the crate.
+  - **Robustness.** `stsz` count bounded before the table is built (e2e 7; the old code aborted the process on a 16 GiB
+    allocation); a panic in a decoder callback is a Sink fault, a parser failure no callback explains stays a driver
+    fault, `run_video` runs under `catch_unwind` and ends with `INTERNAL` (e2e 3); a failed or concealed picture
+    (`cuvidGetDecodeStatus`) and a damaged or cut-off sample are counted in `decode_errors` and the video goes on, only a
+    video that never gave a frame is refused (e2e 8); the decoder key has the surface count and the interlacing (e2e 6);
+    an interlaced sequence is made with adaptive deinterlacing (e2e 9); Matroska header stripping is undone and every
+    other content encoding is refused by name (e2e 13); a Matroska seek goes through the Cues in doubling windows (e2e 20).
+  - **Owed, pending wave run (one card, `--features gpu-tests`):** `nvdec_device`: `frames_come_out_in_presentation_
+    order_one_for_every_sample` (e2e 25, B-pyramid H.264, two-B H.264, VFR with B frames, x265), `a_mid_stream_sequence_
+    change_of_the_same_size_decodes` (e2e 6), `an_interlaced_clip_decodes_to_one_deinterlaced_frame_each` (e2e 9; prints a
+    comb ratio, no threshold yet); the `DecodeStatus` size (192) and the `cuvidGetDecodeStatus` verdicts on a damaged
+    clip; `clock_parity.py` on the 91 RV6 clips (`OP_VIDEO_CLOCK_LIST`).
+  - **Not done / deviations.** (a) e2e 24's two allocations per packet stay (no behaviour change; the packet reads still
+    copy once into the Annex B buffer). (b) `cuvidReconfigureDecoder` is not used: a new decoder is made when the
+    surface count or interlacing changes. (c) The demuxer still maps a failed `read_exact_at` (EIO) to `SampleTable`, which
+    the service treats as a cut-off file after a first frame; telling EIO from a short file needs the path in the
+    demuxer. (d) A stream whose every picture reports `Error` ends with no frame and gets the no-frame refusal
+    (`video_codec` or `video_unreadable`), not `video_corrupt`: the status is counted, not raised as an error. (e) What
+    v0.7.0's `nvv4l2decoder` gave on the interlaced fixture was not checked.
+
 ## Phase 8: SAM 3 in the engine
 
 ### P8.1 (only under plan §6.9's start conditions)
@@ -1230,6 +1261,63 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+## Plan 06
+
+### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
+
+**Result.** The device backend of the visual tracker no longer lends the frame or the pool to the kernels as
+cudarc slices. `gpu_nn::kernels::track` has launchers that take `Span`/`SpanMut` (address and checked length,
+`*_at`); the view-taking launchers are thin wrappers over them (the `gpu_nn` device tests still use those).
+`GpuBackend` owns its buffers as `DevBuf` (address read once), uploads one pinned block per call (boxes, slots,
+rates, one copy) and reads one pinned block per localize (peaks and response maps, one copy); every launch and copy
+is on the backend's one stream. The context-wide `disable_event_tracking` is not used. Counted on GPU 2 with nsys
+(`a_steady_state_round_creates_no_event_and_blocks_twice`, per round of one learn and one localize): cuEventCreate
+4 to 0, cuEventDestroy 4 to 0, cuEventRecord 46 to 0, cuStreamWaitEvent 66 to 0, uploads 5 to 2, reads 2 to 1,
+cuStreamSynchronize 1 to 2 (the read now waits on the stream; the learn wait is the kept one), launches 9 to 9.
+The answers equal the old backend's bit for bit (`device_answers.txt`, recorded from the old code first). Four
+cuEventSynchronize calls per round remain: cudarc's `PinnedHostSlice` accessors wait on an event that is never
+recorded, so they return at once. **Owed:** lane E1 removes the learn sync and must then keep the pinned upload block
+from being refilled while a copy reads it (every call ends with a stream wait today and the code comment says so).
+
+### v8-vp-convref (A3, e2e item 27)
+
+Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.
+
+### v8-vp-sched (A1, plan 06 L1 with plan 05 L-a, and a turn for the lower classes)
+
+Result: the batcher counts rows. `gpu_sched::Submission` carries `rows` (the batch dimension of the call) and an
+optional `delay`; `preferred_batch_sizes`, `max_batch` and the out-of-memory shrink are in rows; a batch is filled in
+queue order with the items of its key that still fit; a call with more rows than `max_batch` is refused at submit
+(`Refused::TooManyRows`, `SubmitError::TooManyRows`, `CallError::Model` `InvalidArgument`). A group is due at the earliest
+due time of its items, so a zero-delay call leaves at once with every queued item of its key and releases no other key.
+`gpu_frame::InferCall` gains `turn: CallTurn { owner, delay }`, the seam the video card calls through; the card gives each
+video its own key (a counter per card, never the photos' default key) and a delay of `VIDEO_CALL_DELAY` (zero until the
+wave measures 0 to 1 ms). New series: `op_frame_engine_model_batch_rows` and `..._queue_wait_seconds` (histograms by model).
+`NativeFamilies` now wraps every family's builder in `Metered`, so the real path feeds `inference_count`, `exec_count`,
+`queue_seconds`, `compute_seconds`, `load_seconds` and the two histograms (before, only stubs did); the test goes through the
+wired path of every family.
+`ClassQueue` gives a lower class a turn after 16 consecutive higher-class pops (`DEFAULT_TURN_AFTER`, set per batcher with
+`BatcherCore::with_turn_after`), so the background class cannot starve; interactive still waits for at most one lower batch.
+Stub tests prove photos and videos both keep their turns while the other floods the model.
+**Not done, by decision:** `analysers.rs` is untouched (the key is a card counter, not a hash of `video_ref`, so
+`GpuPixels::open` keeps its signature for the device tests); the event hand-off is not on the `ModelCalls` trait
+(`gpu_frame` cannot name `Handoff`, and the video path has no writer event until the stage lane); the turn count is not an
+`OP_*` setting (`BatcherConfig` literals live in `repository/config.rs`).
+**Owed to the wave (GPU 2):** queue time and rows per batch at 1 and 6 videos from the two new series; a video call's
+mean wait under 0.5 ms at one video; service tests with the video rig.
+
+### v8-convert-check (a custom detector must verify)
+
+Result: the YOLO converter's self-check no longer needs a detection. `export/weights/yolo.py` compares the raw head
+outputs (`head.boxes`, `head.scores` and a task's extras, before any row selection) of the NumPy forward against the
+source framework on the check photos at the existing 1e-4, per image, as final outputs `<image>.raw.*` (the same
+tensors were already in the module errors; they now are the final-output check too). The final-row comparison stays
+for well-separated rows; tied rows are skipped, an image with nothing found still must find nothing. Red first: a
+synthetic detector with class biases at -30 (nothing fires on the photos) failed with "no well-separated leading
+rows"; it now converts and verifies (YOLO26, YOLO11), and a corrupted weight on it still fails above rtol. Covers
+`.pt` of every family incl. original YOLOv5 and seg/pose/obb. Limit: an ONNX export fuses the head and gives no raw
+tensor, so it keeps the old rule (rows must be comparable); the error says to convert the `.pt`.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.
@@ -1243,9 +1331,3 @@ Merge finished lanes `--no-ff`; one test wave per batch (plan §9.2); build and 
 (plan §10) with the peer sessions; record results in 02_sources §E; remove merged worktrees and lane cargo
 folders; at each phase exit an independent review of the test and CI pipeline for duplicate runs and
 rebuilds.
-
-## Plan 06
-
-### v8-vp-convref (A3, e2e item 27)
-
-Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.

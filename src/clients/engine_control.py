@@ -17,6 +17,8 @@ its own).
 
 from __future__ import annotations
 
+import asyncio
+import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -35,6 +37,11 @@ READY_TIMEOUT_S: Final = 5.0
 READ_TIMEOUT_S: Final = 10.0
 UNLOAD_TIMEOUT_S: Final = 60.0
 LOAD_TIMEOUT_S: Final = 120.0
+#: The longest a load may take end to end including its turn: the engine loads one model at a time, so a
+#: load queued behind slow ones outlives ``LOAD_TIMEOUT_S`` while its model already reads ``LOADING``.
+LOAD_WAIT_S: Final = 1800.0
+#: How often the index is read while a load that passed its call deadline is still ``LOADING``.
+LOAD_POLL_S: Final = 0.5
 #: One tensor call: the first inference of a loaded model builds its first-run state.
 INFER_TIMEOUT_S: Final = 120.0
 
@@ -142,12 +149,35 @@ class EngineControl:
             raise _fail('ready', name, exc) from exc
 
     async def load(self, name: str) -> None:
-        """Load the model and return when it serves; raises with the engine's reason when refused."""
+        """Load the model and return when it serves; raises with the engine's reason when refused.
+
+        The call blocks until the model serves (Triton's model-control contract). The engine marks a
+        model ``LOADING`` as soon as the load is accepted, before it gets its turn, so a call that passes
+        ``LOAD_TIMEOUT_S`` is not a failure while the index still lists the model ``LOADING``: it is
+        waited for, up to ``LOAD_WAIT_S`` in all. A model that stops loading without serving raises.
+        """
+        started = time.monotonic()
         try:
             async with _client(self._url) as client:
                 await client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
         except _failures() as exc:
-            raise _fail('load', name, exc) from exc
+            if 'DEADLINE_EXCEEDED' not in _fail('load', name, exc).status:
+                raise _fail('load', name, exc) from exc
+            await self._wait_loading(name, started + LOAD_WAIT_S, exc)
+
+    async def _wait_loading(self, name: str, deadline: float, cause: Exception) -> None:
+        while True:
+            rows = [row for row in await self.index() if row['name'] == name]
+            if any(row['state'] == 'READY' for row in rows):
+                return
+            if not any(row['state'] == 'LOADING' for row in rows):
+                reason = next((row['reason'] for row in rows if row['reason']), 'it is not loading')
+                raise EngineControlError(
+                    f'engine load {name}: stopped without serving: {reason}', cause, status='FAILED'
+                )
+            if time.monotonic() >= deadline:
+                raise _fail('load', name, cause)
+            await asyncio.sleep(LOAD_POLL_S)
 
     async def unload(self, name: str) -> None:
         """Unload the model, waiting for the calls that hold it; a model that is not loaded is accepted."""

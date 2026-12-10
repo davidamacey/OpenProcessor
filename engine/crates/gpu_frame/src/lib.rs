@@ -35,7 +35,7 @@ pub use frame_pool::{AllocError, DeviceBuf, FramePool};
 pub use input_arena::free_list::{GATE_POLL, Gate, Refused, SlabState, SliceError};
 pub use input_arena::{InputArena, InputSlot};
 pub use kernels::{ArchImages, Kernel, KernelArg, KernelError, Kernels, LaunchConfig, Module};
-pub use model_calls::{CallError, InferCall, InputTensor, ModelCalls, OutputTensor};
+pub use model_calls::{CallError, CallTurn, InferCall, InputTensor, ModelCalls, OutputTensor};
 pub use nvjpeg::{
     Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
 };

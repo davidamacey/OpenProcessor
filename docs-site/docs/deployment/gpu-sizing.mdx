@@ -117,7 +117,7 @@ A photo tagged with a wide-gamut color profile (Display P3, Adobe RGB) is conver
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
-**Measured on an RTX A6000 with the Triton model server of an earlier release, 36.5 GB were held with the default load list, not 17.4 GB**; set
+**Measured on an RTX A6000 with the Triton model server of 0.7.0 (0.8.0 serves every model inside the frame engine, so these figures are history, not the 0.8.0 plan), 36.5 GB were held with the default load list, not 17.4 GB**; set
 `OP_MODEL_PRELOAD` to the models ingest calls (and `OP_MODEL_ON_DEMAND=true`) to preload only those and free 27.7 GB
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
