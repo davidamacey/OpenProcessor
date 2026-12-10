@@ -8,6 +8,11 @@
 //! 0 to 1 scaled up to network pixels when no value passes 1.5, the confidence floor kept with
 //! `>=`, the letterbox undone, divided by the box's size, clamped to 0 to 1, and a collapsed box
 //! dropped.
+//!
+//! The region profile's `confidence_floor` is a floor of its own and stays `>=` on purpose: a score
+//! exactly at it is kept, as the Python region stage always did. It is not the detector's NMS floor,
+//! which is strictly above (`>`, the suppression kernel's rule and the plan's `suppression.conf`);
+//! the two apply one after the other and must not be merged into one comparison.
 
 use gpu_frame::OutputTensor;
 
