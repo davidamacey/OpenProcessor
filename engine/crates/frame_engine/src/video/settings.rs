@@ -2,8 +2,9 @@
 //!
 //! The service is opt-in: it listens only when `OP_VIDEO_ENGINE_PORT` is set. The slot counts keep
 //! the names the C++ engine's entrypoint read; the models default to the ones its configs named
-//! (YOLO26 small and SCRFD 10G). What the C++ engine fixed in its configs is fixed here as
-//! constants: the detectors' thresholds, the frame interval, the idle bound and the drain.
+//! (YOLO26 small and SCRFD 10G). The object detector's frame interval and the tracker are settings
+//! (plan 05 L-s); what else the C++ engine fixed in its configs is fixed here as constants: the
+//! detectors' thresholds, the idle bound and the drain.
 
 use std::time::Duration;
 
@@ -17,6 +18,9 @@ const FRESH_SLOTS: &str = "OP_VIDEO_ENGINE_FRESH_SLOTS";
 const MEDIA_ROOTS: &str = "OP_VIDEO_MEDIA_ROOTS";
 const OBJECT_MODEL: &str = "OP_VIDEO_OBJECT_MODEL";
 const FACE_MODEL: &str = "OP_VIDEO_FACE_MODEL";
+const OBJECT_INTERVAL: &str = "OP_VIDEO_OBJECT_INTERVAL";
+const TRACKER: &str = "OP_VIDEO_TRACKER";
+const FEATURE_LEVEL: &str = "OP_VIDEO_TRACKER_FEATURE_LEVEL";
 
 /// The read-only mounts the engine image carried.
 const DEFAULT_MEDIA_ROOTS: &str = "/data/store:/data/source:/var/lib/openprocessor";
@@ -24,14 +28,26 @@ const DEFAULT_MEDIA_ROOTS: &str = "/data/store:/data/source:/var/lib/openprocess
 pub const OBJECT_THRESHOLD: f32 = 0.25;
 /// `faces_primary.txt`'s `pre-cluster-threshold`.
 pub const FACE_THRESHOLD: f32 = 0.5;
-/// `objects.txt`'s `interval`: frames the detectors skip between two runs.
-pub const DETECTOR_INTERVAL: u32 = 1;
+/// `objects.txt`'s `interval`: frames the object detector skips between two runs, unless
+/// `OP_VIDEO_OBJECT_INTERVAL` says otherwise.
+const DEFAULT_OBJECT_INTERVAL: u32 = 1;
+/// The largest interval: at 30 frames a second, a detector run every fifth frame.
+const MAX_OBJECT_INTERVAL: i64 = 4;
 /// A call with no event taken by its client for this long is freed (`VE_IDLE_SECONDS`).
 pub const IDLE: Duration = Duration::from_secs(600);
 /// Grace for running videos on SIGTERM (`--drain-seconds`).
 pub const DRAIN: Duration = Duration::from_secs(30);
 /// Events a run may have in flight to its client.
 pub const EVENT_QUEUE: usize = 8;
+
+/// The multi-object tracker (`OP_VIDEO_TRACKER`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackerKind {
+    /// The `NvDCF`-equivalent: the tracker file's keys with its correlation-filter visual tracker.
+    Nvdcf,
+    /// The `NvSORT`-equivalent: the same keys with no visual tracker (`visualTrackerType: 0`).
+    Sort,
+}
 
 /// What the service is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +64,12 @@ pub struct VideoSettings {
     pub object_model: String,
     /// The face detector's model name.
     pub face_model: String,
+    /// Frames the object detector skips between two runs, 0 to 4.
+    pub object_interval: u32,
+    /// The tracker.
+    pub tracker: TrackerKind,
+    /// The visual tracker's `featureImgSizeLevel` (1 to 5); `None` keeps the tracker file's.
+    pub feature_level: Option<u32>,
 }
 
 impl VideoSettings {
@@ -73,6 +95,7 @@ impl VideoSettings {
             .raw(MEDIA_ROOTS)
             .unwrap_or_else(|| DEFAULT_MEDIA_ROOTS.to_owned());
         let media_roots = read_roots(&roots)?;
+        let (tracker, feature_level) = read_tracker(&env)?;
         Ok(Self {
             port,
             slots,
@@ -80,8 +103,40 @@ impl VideoSettings {
             media_roots,
             object_model: read_model(&env, OBJECT_MODEL, "yolo26_small_trt")?,
             face_model: read_model(&env, FACE_MODEL, "scrfd_10g_bnkps_uint8")?,
+            object_interval: env.int(
+                OBJECT_INTERVAL,
+                DEFAULT_OBJECT_INTERVAL,
+                0,
+                MAX_OBJECT_INTERVAL,
+            )?,
+            tracker,
+            feature_level,
         })
     }
+}
+
+fn read_tracker(env: &Env<'_>) -> Result<(TrackerKind, Option<u32>), SettingsError> {
+    let raw = env.raw(TRACKER);
+    let tracker = match raw.as_deref().map(str::to_lowercase).as_deref() {
+        None | Some("nvdcf") => TrackerKind::Nvdcf,
+        Some("sort") => TrackerKind::Sort,
+        Some(_) => {
+            return refuse(format!(
+                "{TRACKER}={}: expected nvdcf or sort",
+                repr_str(raw.as_deref().unwrap_or_default())
+            ));
+        }
+    };
+    let feature_level = match env.raw(FEATURE_LEVEL) {
+        None => None,
+        Some(_) => Some(env.int(FEATURE_LEVEL, 0u32, 1, 5)?),
+    };
+    if feature_level.is_some() && tracker == TrackerKind::Sort {
+        return refuse(format!(
+            "{FEATURE_LEVEL} sets the visual tracker's feature size, and {TRACKER}=sort has no visual tracker"
+        ));
+    }
+    Ok((tracker, feature_level))
 }
 
 fn read_roots(raw: &str) -> Result<Vec<String>, SettingsError> {

@@ -14,9 +14,31 @@
 //! detector missed stays active while the visual tracker is confident, going inactive (shadow
 //! mode) when it is not. The filters learn on the box the frame settled on, for targets matched to
 //! a detection or tracked with confidence.
+//!
+//! Two rules of this tracker's own, each a `TargetManagement` field and not a file key (the
+//! documentation names no such rule; the face-track splits of the video gate's dumps show the need,
+//! plan 05 section 3.5):
+//!
+//! - **Recovery by overlap** (`recovery.by_overlap`): after the cascade, a confirmed detection left
+//!   over goes to a validated (active or inactive) target it overlaps at
+//!   `minMatchingScore4TentativeIou`, on overlap alone, before it may start a new target. The
+//!   cascade's first stage refuses a pair whose visual similarity is under its floor however much
+//!   the boxes overlap; under `minIouDiff4NewTarget` the detection then started a second target
+//!   on the same object while the first went on, reported on its visual confidence alone.
+//! - **Recovery where last seen** (`recovery.where_last_seen`): the same stage also scores a
+//!   target the detector missed on the box it was last matched to, at `minMatchingScore4Iou` with the size
+//!   similarity floor, the observation-centric recovery of OC-SORT (Cao et al., CVPR 2023): the
+//!   prediction of a target in shadow tracking runs on at its last velocity and leaves the object,
+//!   which reappears where it was. A target recovered so has its filter started again at the
+//!   detection, as the drifted state is not a prediction of it.
+//!
+//! The recovery stage takes only targets the detector missed for at most `recovery.max_age`
+//! detector frames (`ByteTrack`'s lost-track buffer, Zhang et al., ECCV 2022: 30 frames): later,
+//! another person at the same place is likelier than the target, and the first stage's visual
+//! floor is left to decide.
 
 use crate::BBox;
-use crate::assoc::{ScoreRule, iou, match_boxes_visual};
+use crate::assoc::{Candidate, ScoreRule, greedy_match, iou, match_boxes_visual, size_similarity};
 use crate::config::{MatcherType, TrackerConfig};
 use crate::kalman::BboxKalman;
 use crate::lifecycle::{Lifecycle, Observation, TargetState};
@@ -72,8 +94,17 @@ struct Target {
     tracker_confidence: Option<f32>,
     /// Whether the visual tracker learns from the target's box after this frame.
     learn: bool,
+    /// The box of the last detection matched to it.
+    last_seen: BBox,
     kalman: BboxKalman,
     lifecycle: Lifecycle,
+}
+
+/// What association decided: per target, the detection it takes, and whether that pair came from
+/// where the target was last seen rather than from its prediction.
+struct Association {
+    matched: Vec<Option<usize>>,
+    restart: Vec<bool>,
 }
 
 /// The tracker of one stream.
@@ -158,19 +189,22 @@ impl SortTracker {
         }
         let locs = self.localize(visual)?;
         self.in_play = self.targets.iter().map(|t| ran(t.class_id)).collect();
-        self.matched_detection = self.associate(detections, &locs);
+        let Association { matched, restart } = self.associate(detections, &locs);
+        self.matched_detection = matched;
         let est = &self.config.estimator;
         let (var_det, var_trk) = (
             est.measurement_noise_detector,
             est.measurement_noise_tracker,
         );
+        let noise = self.config.noise_params();
         let min_conf = self.config.targets.min_tracker_confidence;
-        for (((t, matched), loc), &play) in self
+        for ((((t, matched), loc), &play), &restart) in self
             .targets
             .iter_mut()
             .zip(&self.matched_detection)
             .zip(&locs)
             .zip(&self.in_play)
+            .zip(&restart)
         {
             let confident = loc.as_ref().filter(|l| l.confidence >= min_conf);
             if let Some(l) = confident {
@@ -183,7 +217,12 @@ impl SortTracker {
                 continue;
             }
             if let Some(d) = matched.and_then(|i| detections.get(i)) {
-                t.kalman.update(d.bbox, var_det);
+                if restart {
+                    t.kalman = BboxKalman::initiate(d.bbox, noise, var_det);
+                } else {
+                    t.kalman.update(d.bbox, var_det);
+                }
+                t.last_seen = d.bbox;
                 t.confidence = d.confidence;
                 t.lifecycle.step(Observation::Matched, None);
             } else {
@@ -267,11 +306,7 @@ impl SortTracker {
         visual.learn(&learn)
     }
 
-    fn associate(
-        &self,
-        detections: &[Detection],
-        locs: &[Option<Localization>],
-    ) -> Vec<Option<usize>> {
+    fn associate(&self, detections: &[Detection], locs: &[Option<Localization>]) -> Association {
         let mut matched = vec![None; self.targets.len()];
         let mut det_used = vec![false; detections.len()];
         let floor = self.config.base.min_detector_confidence;
@@ -343,7 +378,81 @@ impl SortTracker {
                 );
             }
         }
-        matched
+        let mut restart = vec![false; self.targets.len()];
+        let rules = &self.config.targets;
+        if rules.recovery.by_overlap || rules.recovery.where_last_seen {
+            let left: Vec<usize> = (0..detections.len())
+                .filter(|&j| !det_used[j] && confirmed(&detections[j]))
+                .collect();
+            self.recover(detections, &left, &mut matched, &mut restart);
+        }
+        Association { matched, restart }
+    }
+
+    /// The recovery stage (module notes): validated targets without a detection against the
+    /// confirmed detections `cols` left over, scored by overlap with the prediction, or with the
+    /// last matched box for a target the detector missed, best overlap first.
+    fn recover(
+        &self,
+        detections: &[Detection],
+        cols: &[usize],
+        matched: &mut [Option<usize>],
+        restart: &mut [bool],
+    ) {
+        let max_age = self.config.targets.recovery.max_age;
+        let rows: Vec<usize> = self
+            .targets_in(|s| matches!(s, TargetState::Active | TargetState::Inactive))
+            .into_iter()
+            .filter(|&i| matched[i].is_none() && self.targets[i].lifecycle.shadow_age() <= max_age)
+            .collect();
+        let check = self.config.base.check_class_match;
+        let mut candidates = Vec::new();
+        let mut from_last_seen = Vec::new();
+        for (row, &i) in rows.iter().enumerate() {
+            let target = &self.targets[i];
+            for (col, &j) in cols.iter().enumerate() {
+                let d = &detections[j];
+                if check && target.class_id != d.class_id {
+                    continue;
+                }
+                if let Some((score, last_seen)) = self.recovery_score(target, &d.bbox) {
+                    candidates.push(Candidate { row, col, score });
+                    from_last_seen.push(((row, col), last_seen));
+                }
+            }
+        }
+        for (row, col) in greedy_match(candidates, rows.len(), cols.len()).pairs {
+            matched[rows[row]] = Some(cols[col]);
+            restart[rows[row]] = from_last_seen
+                .iter()
+                .any(|&(pair, last_seen)| pair == (row, col) && last_seen);
+        }
+    }
+
+    /// The recovery score of a pair: the better of the overlap with the prediction (at
+    /// `minMatchingScore4TentativeIou`) and, for a target the detector missed, the overlap with its
+    /// last matched box (at `minMatchingScore4Iou`, size similarity at its floor); with whether it
+    /// came from the last matched box.
+    fn recovery_score(&self, target: &Target, det: &BBox) -> Option<(f32, bool)> {
+        let rules = &self.config.targets.recovery;
+        let a = &self.config.association;
+        let predicted = rules
+            .by_overlap
+            .then(|| iou(&target.kalman.bbox(), det))
+            .filter(|&v| v > 0.0 && v >= a.min_tentative_iou);
+        let seen = (rules.where_last_seen && target.lifecycle.shadow_age() > 0)
+            .then(|| iou(&target.last_seen, det))
+            .filter(|&v| {
+                v > 0.0
+                    && v >= a.min_iou
+                    && size_similarity(&target.last_seen, det) >= a.min_size_similarity
+            });
+        match (predicted, seen) {
+            (Some(p), Some(s)) if s > p => Some((s, true)),
+            (Some(p), _) => Some((p, false)),
+            (None, Some(s)) => Some((s, true)),
+            (None, None) => None,
+        }
     }
 
     fn targets_in(&self, pred: impl Fn(TargetState) -> bool) -> Vec<usize> {
@@ -448,6 +557,7 @@ impl SortTracker {
             reported: false,
             tracker_confidence: None,
             learn: true,
+            last_seen: d.bbox,
             kalman: BboxKalman::initiate(d.bbox, noise, var),
             lifecycle,
         });

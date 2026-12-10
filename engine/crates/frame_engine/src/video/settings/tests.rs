@@ -92,3 +92,77 @@ fn model_names_follow_the_repository_rule() {
         assert!(err.to_string().contains(var), "{err}");
     }
 }
+
+#[test]
+fn the_interval_and_the_tracker_default_to_the_cpp_engines() {
+    let s = read(&[]).expect("defaults");
+    assert_eq!(s.object_interval, 1);
+    assert_eq!(s.tracker, TrackerKind::Nvdcf);
+    assert_eq!(s.feature_level, None);
+}
+
+#[test]
+fn the_interval_reads_zero_to_four_and_refuses_the_rest_by_name() {
+    for (text, value) in [("0", 0), ("2", 2), ("4", 4)] {
+        assert_eq!(
+            read(&[("OP_VIDEO_OBJECT_INTERVAL", text)])
+                .expect(text)
+                .object_interval,
+            value
+        );
+    }
+    for bad in ["5", "-1", "one", "1.5"] {
+        let err = read(&[("OP_VIDEO_OBJECT_INTERVAL", bad)]).expect_err(bad);
+        assert!(
+            err.to_string().contains("OP_VIDEO_OBJECT_INTERVAL"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn the_tracker_is_nvdcf_or_sort_and_anything_else_is_refused_by_name() {
+    assert_eq!(
+        read(&[("OP_VIDEO_TRACKER", "sort")]).expect("sort").tracker,
+        TrackerKind::Sort
+    );
+    assert_eq!(
+        read(&[("OP_VIDEO_TRACKER", "NvDCF")])
+            .expect("nvdcf")
+            .tracker,
+        TrackerKind::Nvdcf
+    );
+    for bad in ["deepsort", "iou", "1"] {
+        let err = read(&[("OP_VIDEO_TRACKER", bad)]).expect_err(bad);
+        assert!(err.to_string().contains("OP_VIDEO_TRACKER"), "{err}");
+    }
+}
+
+#[test]
+fn the_feature_level_reads_the_documented_range_and_needs_the_visual_tracker() {
+    for level in 1..=5u32 {
+        let text = level.to_string();
+        assert_eq!(
+            read(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", text.as_str())])
+                .expect("level")
+                .feature_level,
+            Some(level)
+        );
+    }
+    for bad in ["0", "6", "two"] {
+        let err = read(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", bad)]).expect_err(bad);
+        assert!(
+            err.to_string().contains("OP_VIDEO_TRACKER_FEATURE_LEVEL"),
+            "{err}"
+        );
+    }
+    let err = read(&[
+        ("OP_VIDEO_TRACKER", "sort"),
+        ("OP_VIDEO_TRACKER_FEATURE_LEVEL", "1"),
+    ])
+    .expect_err("a feature level without a visual tracker");
+    assert!(
+        err.to_string().contains("OP_VIDEO_TRACKER_FEATURE_LEVEL"),
+        "{err}"
+    );
+}

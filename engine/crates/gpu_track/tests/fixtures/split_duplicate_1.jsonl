@@ -1,0 +1,56 @@
+# A face-track split from the native video gate's dumps (plan 05 section 3.5), box and score sequences only, in the
+# --record-meta form: the face detector ran on every other frame (inferred), boxes are pixels of the shown frame.
+# id 1: the detections of the split face; 100 and up: detections other tracks took; null: untracked detections.
+# A second target started on the face while the first went on: the first stage refused the face's detection at a high overlap.
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[577.8,452.3,355.7,446.7],"conf":0.855},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[1023.9,0.0,263.9,276.4],"conf":0.838},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[45.8,0.0,224.3,272.1],"conf":0.661}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[559.2,463.3,350.3,444.3],"conf":0.83},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[979.5,0.0,265.3,293.9],"conf":0.787},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[32.5,0.0,236.2,296.4],"conf":0.6}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[541.3,465.8,339.2,440.9],"conf":0.823},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[943.2,0.0,265.9,306.9],"conf":0.777},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[17.2,0.0,244.6,304.8],"conf":0.594}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[501.2,479.8,337.3,432.5],"conf":0.812},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[903.0,4.6,256.2,323.6],"conf":0.791},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[0.0,0.0,235.5,314.7],"conf":0.589}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[473.3,495.1,328.8,420.1],"conf":0.846},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[852.6,33.8,263.2,309.5],"conf":0.738},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[0.0,0.0,203.0,302.7],"conf":0.592},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1486.8,347.9,66.0,84.5],"conf":0.583}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[432.4,503.5,334.6,411.7],"conf":0.824},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[813.2,49.3,253.8,305.7],"conf":0.772},{"id":101,"parent":null,"gie":1,"class":0,"ltwh":[0.0,0.0,171.3,324.2],"conf":0.605},{"id":null,"parent":null,"gie":1,"class":0,"ltwh":[1465.3,351.4,62.5,74.9],"conf":0.722}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[386.7,510.3,331.1,399.4],"conf":0.832},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[763.0,51.0,248.8,305.2],"conf":0.759},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1438.2,360.7,61.4,75.9],"conf":0.565}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[362.4,511.6,323.3,387.4],"conf":0.861},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[724.1,57.5,254.2,307.0],"conf":0.753},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1417.4,365.5,65.1,78.8],"conf":0.632}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[344.6,508.8,317.1,382.7],"conf":0.773},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[701.7,73.0,242.9,304.4],"conf":0.754},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1408.8,372.0,64.9,78.3],"conf":0.697}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[336.4,506.0,312.9,377.0],"conf":0.781},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[680.7,83.2,241.0,295.7],"conf":0.764},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1406.5,378.7,63.3,76.3],"conf":0.688}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[324.3,513.5,309.4,365.3],"conf":0.825},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[675.5,85.5,223.0,293.1],"conf":0.818},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1404.2,383.1,60.6,75.4],"conf":0.685}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[319.0,518.1,305.4,367.0],"conf":0.827},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[665.5,90.2,222.0,292.6],"conf":0.823},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1402.3,388.9,61.8,75.8],"conf":0.686}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[327.7,536.2,298.3,363.2],"conf":0.858},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[665.3,113.5,218.4,282.7],"conf":0.84},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1403.3,396.9,62.4,81.2],"conf":0.663}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[326.2,556.5,295.8,362.5],"conf":0.832},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[666.6,122.7,214.4,288.1],"conf":0.812},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1402.6,422.2,57.1,69.7],"conf":0.731},{"id":null,"parent":null,"gie":1,"class":0,"ltwh":[528.1,460.5,179.4,235.7],"conf":0.544}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[315.0,570.9,299.0,355.8],"conf":0.777},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[663.9,139.5,210.7,283.3],"conf":0.829},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1396.8,433.1,55.6,70.2],"conf":0.683},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[508.2,466.5,202.4,251.0],"conf":0.649}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[301.5,569.0,298.3,360.1],"conf":0.766},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[654.2,148.8,211.7,279.3],"conf":0.837},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1389.6,438.7,58.6,71.9],"conf":0.708}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[286.3,559.6,300.2,369.2],"conf":0.803},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[648.6,165.9,207.4,273.7],"conf":0.851},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1379.4,439.2,55.8,72.9],"conf":0.64},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[486.0,463.0,210.6,248.2],"conf":0.579}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[268.4,570.2,297.3,349.0],"conf":0.787},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[640.1,188.5,209.7,263.0],"conf":0.826},{"id":102,"parent":null,"gie":1,"class":0,"ltwh":[1369.1,440.6,58.4,76.7],"conf":0.552},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[477.9,463.8,208.2,247.5],"conf":0.605}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[225.7,547.1,307.7,361.3],"conf":0.875},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[629.9,188.3,208.9,275.0],"conf":0.827},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[469.9,479.0,186.5,241.6],"conf":0.592}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[189.2,545.2,297.5,354.2],"conf":0.852},{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[622.7,203.4,205.2,248.1],"conf":0.796}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[604.9,211.6,205.9,249.6],"conf":0.798},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1332.1,411.5,347.7,450.6],"conf":0.782},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[479.9,445.1,184.1,282.0],"conf":0.801},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[148.9,531.3,294.5,358.6],"conf":0.843}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[569.5,205.8,196.2,243.3],"conf":0.755},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1276.9,394.0,344.2,443.1],"conf":0.845},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[433.3,430.1,191.9,272.3],"conf":0.817},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[90.7,519.4,283.3,354.4],"conf":0.812}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[542.7,195.3,190.5,244.9],"conf":0.705},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1233.9,377.1,339.2,444.1],"conf":0.761},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[415.3,418.4,194.0,267.8],"conf":0.805},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[39.3,515.5,290.9,359.4],"conf":0.777}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[513.0,177.4,200.0,244.4],"conf":0.808},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1197.3,353.0,342.7,443.1],"conf":0.835},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[382.8,408.6,194.7,251.5],"conf":0.839},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[0.0,524.7,297.1,374.1],"conf":0.856}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[493.7,169.9,204.4,234.2],"conf":0.755},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1161.4,342.9,341.7,431.9],"conf":0.828},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[378.9,387.9,185.8,250.5],"conf":0.81},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[0.0,535.2,281.7,377.0],"conf":0.843}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}
+{"inferred":true,"objects":[{"id":100,"parent":null,"gie":1,"class":0,"ltwh":[472.9,142.8,206.8,232.8],"conf":0.783},{"id":104,"parent":null,"gie":1,"class":0,"ltwh":[1142.1,307.4,336.8,437.2],"conf":0.85},{"id":103,"parent":null,"gie":1,"class":0,"ltwh":[354.6,364.4,187.0,232.0],"conf":0.844},{"id":1,"parent":null,"gie":1,"class":0,"ltwh":[0.0,520.2,281.7,376.4],"conf":0.84}],"terminated":[]}
+{"inferred":false,"objects":[],"terminated":[]}

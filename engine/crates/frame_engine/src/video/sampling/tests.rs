@@ -506,8 +506,13 @@ const MAX_SHADOW_AGE: u32 = 51;
 
 /// Frames 0 and `gap` carry target 7; the detectors run on every `step`-th frame.
 fn track_numbers_over_a_gap(step: usize, gap: usize) -> Vec<u32> {
-    let mut b = WindowBuilder::new(&request(1.0e9, 0, false), labels(), MAX_SHADOW_AGE)
-        .expect("the default expiry exceeds the shadow age");
+    track_numbers_over_a_gap_with(step, gap, MAX_SHADOW_AGE)
+}
+
+/// As [`track_numbers_over_a_gap`] over a tracker whose shadow age is `shadow` counted frames.
+fn track_numbers_over_a_gap_with(step: usize, gap: usize, shadow: u32) -> Vec<u32> {
+    let mut b = WindowBuilder::new(&request(1.0e9, 0, false), labels(), shadow)
+        .expect("the expiry is set above the shadow age");
     let frames: Vec<(FrameObs, bool)> = (0..=gap)
         .map(|i| {
             let objects = if i == 0 || i == gap {
@@ -554,4 +559,17 @@ fn a_target_unseen_for_the_whole_shadow_age_of_detector_frames_stays_one_track_a
 fn a_target_unseen_for_more_than_the_expiry_in_detector_frames_is_ended_and_comes_back_new() {
     let gap = usize::try_from(TRACK_EXPIRY_FRAMES).expect("fits") * 3 + 6;
     assert_eq!(track_numbers_over_a_gap(3, gap), vec![1, 2]);
+}
+
+#[test]
+fn a_shadow_age_above_the_default_expiry_raises_the_expiry_and_keeps_one_track() {
+    // Faces on every frame and objects at interval 2: an object target's 51 frames of shadow
+    // tracking are counted in object-detector frames, 153 of the frames a detector ran on, more
+    // than the default expiry of 150; the net must not refuse the tracker or split the object.
+    let shadow = MAX_SHADOW_AGE * 3;
+    assert!(shadow > TRACK_EXPIRY_FRAMES);
+    assert_eq!(
+        track_numbers_over_a_gap_with(1, usize::try_from(shadow).expect("fits"), shadow),
+        vec![1]
+    );
 }
