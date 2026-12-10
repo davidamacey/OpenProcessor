@@ -593,9 +593,15 @@ def test_rows_that_are_all_tied_are_not_compared_one_by_one_and_not_refused() ->
 
 def _silenced(model: Any) -> Any:
     """A detector whose class scores never reach the detection floor on any photo."""
-    for name, p in model.model[-1].named_parameters():
-        if 'cv3' in name and name.endswith('.2.bias'):
-            p.data.fill_(-30.0)
+    biases = [
+        p
+        for name, p in model.model[-1].named_parameters()
+        if 'cv3' in name and name.endswith('.2.bias')
+    ]
+    for i, p in enumerate(
+        biases
+    ):  # distinct values: an ONNX export shares equal initialisers under one name
+        p.data.fill_(-30.0 - i)
     return model
 
 
@@ -624,6 +630,72 @@ def test_a_corrupted_weight_still_fails_on_a_model_that_detects_nothing(
     bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+@pytest.fixture(
+    scope='module',
+    params=[('yolo26n', False), ('yolo11n', True), ('yolo11n', False)],
+    ids=['end2end_topk', 'end2end_nms', 'raw_head'],
+)
+def silent_onnx(request: pytest.FixtureRequest, work: Path) -> Path:
+    stem, nms = request.param
+    pt = _save(_silenced(_synthetic(f'{stem}.yaml')), work / f'silent_{stem}_{nms}_x.pt')
+    return _export_onnx(pt, nms)
+
+
+def test_an_onnx_that_detects_nothing_on_the_check_photos_converts_and_verifies(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    """The ONNX of a custom detector (a vehicle or plate model) is checked on its pre-selection head tensor."""
+    src = yolo.load_onnx(silent_onnx, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert any('.raw.' in key for key in done.verification.outputs)
+
+
+def test_a_corrupted_weight_still_fails_on_an_onnx_that_detects_nothing(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_onnx(silent_onnx, URL)
+    name = 'model.0.conv.weight'
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_an_onnx_without_a_reachable_head_tensor_names_the_check_images_option(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    proto = onnx.load(str(silent_onnx))
+    if not any(n.op_type in ('TopK', 'NonMaxSuppression') for n in proto.graph.node):
+        pytest.skip('a raw head export serves the head itself: nothing to rewrite')
+    for node in proto.graph.node:  # a graph rewritten after export: the head's own sigmoid renamed
+        if node.op_type == 'Sigmoid' and node.name.endswith('model.23/Sigmoid'):
+            node.name += '_renamed'
+    path = tmp_path / 'renamed.onnx'
+    onnx.save(proto, str(path))
+    src = yolo.load_onnx(path, URL)
+    with pytest.raises(common.ConversionError, match='--check-images'):
+        _convert_and_verify(src, tmp_path / 'out')
+
+
+def test_check_images_replace_the_public_photos(tmp_path: Path) -> None:
+    import cv2
+    from weights import public_images
+
+    folder = tmp_path / 'mine'
+    folder.mkdir()
+    photo = public_images.load_bgr()['street']
+    cv2.imwrite(str(folder / 'b.jpg'), photo)
+    cv2.imwrite(str(folder / 'a.png'), photo)
+    (folder / 'notes.txt').write_text('not an image')
+    images = yolo.public_images(SIZE, folder)
+    assert list(images) == ['a.png', 'b.jpg']
+    assert images['a.png'].shape == (1, 3, SIZE, SIZE)
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    with pytest.raises(common.ConversionError, match=r'no \.jpg or \.png'):
+        yolo.public_images(SIZE, empty)
 
 
 def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
