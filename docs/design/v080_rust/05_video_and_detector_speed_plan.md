@@ -299,6 +299,17 @@ after the lifecycle fixes, as plan 06's arm R2 (06a F1). Round 3 of the judging 
 1,725). The lifecycle fixes are owned by v8-face-recall and L-s (06a C1); every truth row is reported on both clocks
 and both truths. The figures below are the state before that lane.
 
+**Status 10 Dec (lane v8-video-interval, 06a C1): the adoption rule below is met.** The video service now tracks with
+FR5 and the tracker's own recovery stage (`gpu_track::sort`: a detection the cascade left over goes to a validated
+target it overlaps, or that it overlaps where the target was last seen, within 15 detector frames), at no detector cost.
+Native, extended truth, 40 px, corrected clock: coverage 0.937, purity 0.985, tracks per appearance 1.246 (today's
+default before it: 0.856, 0.989, 1.322). Against the other arm: coverage better or not worse, purity better, tracks per
+appearance not worse, on both truths at 40 and 96 px. FR4 adds nothing over it. The splits came from the first stage's
+visual-similarity floor refusing a detection that overlaps a target well (a second target started on the same face)
+and from shadow predictions running off the face (rebirths). Open: purity is 0.005 below today's default (paired,
+significant); rebirths after cuts and re-entries elsewhere need appearance re-identification. Detail:
+[01_lane_cards.md](01_lane_cards.md) C1.
+
 Coverage at 40 px is 0.763; judged-face detection recall is 0.85 with every resize filter [E Video perf]. Every option
 below is measured **against the RV6 truth** (purity, coverage, tracks per appearance; paired bootstrap over the 91
 clips, both readings) and by its cost: SCRFD passes and GPU ms per detector frame. None is measured against

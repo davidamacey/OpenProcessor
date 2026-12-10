@@ -1322,6 +1322,66 @@ from the Python service instead (ask the owner).
 
 ## Plan 06
 
+### C1 v8-video-interval (plan 05 L-s; the interval, the tracker choice, the split causes)
+
+**Result** (GPU 2, release builds, untimed, base `int/v080` 291aba9666; native figures only, the other arm's figures stay in
+`artifacts_local/native_runtime/video_gate/RESULTS.md`, "lane v8-video-interval"):
+
+- *Settings.* `OP_VIDEO_OBJECT_INTERVAL` (0 to 4, default 1, replaces the constant `DETECTOR_INTERVAL`; the face detector
+  runs on the same frames), `OP_VIDEO_TRACKER` (`nvdcf` default, `sort`: the same keys with no visual tracker) and
+  `OP_VIDEO_TRACKER_FEATURE_LEVEL` (1 to 5, unset keeps the file's 2, refused with `sort`), in `env.template` and
+  `wiring::tracker_config` (`c7addd0931`). Our feature side is the nearest power of two to the documented 12 to 36, so
+  levels 1 and 2 are both 16 and 3 to 5 are 32: VS9's cost arm is level 2 against 3, not 1 against 2. Items 4, 10 and 12
+  were done by v8-face-recall; the interval reaches the window builder through the counted shadow age
+  (`EngineAnalysers::max_shadow_tracking_age`, `(51 + 1) * ceil((slow + 1) / (fast + 1))` when the detectors run at
+  different intervals), and `WindowBuilder::new` raises the expiry above it (`94c13ebad5`).
+- *Why the face tracks split.* In the face-recall dumps the cascade's first stage refuses a detection at IoU 0.65 to 0.72
+  with a target its visual tracker still holds, because the visual similarity is under
+  `minMatchingScore4VisualSimilarity` (0.5356); under `minIouDiff4NewTarget` (0.7418) the detection starts a second
+  target on the same face while the first goes on, reported on its visual confidence, and ends some frames later. That
+  is most of "the same face twice" and of the short rebirths. Longer rebirths come back where the face was last seen
+  while the shadow target's prediction ran on. The "jumps" are coasting duplicates and fast pans, not matching jumps.
+- *Fixes* (`gpu_track::sort`, `TargetManagement.recovery`, not file keys; `3a87ba5dce`, `eac8be7561`): a recovery stage
+  after the cascade gives a confirmed detection left over to a validated target it overlaps at
+  `minMatchingScore4TentativeIou` (by overlap), or, for a target the detector missed, that overlaps its last matched box at
+  `minMatchingScore4Iou` with the size floor (where last seen, OC-SORT's observation-centric recovery; the filter
+  restarts at the detection); only targets missed for at most 15 detector frames (ByteTrack's 30-frame lost-track
+  buffer): unbounded, a different person at the same place after a cut joined the old track and purity fell 0.011. A
+  jump bound (a match farther from the last box than a size per detector frame refused) was built and run (arm X5): the
+  same judged rows as without it, so it is not in the tree.
+- *Arms, 91 clips, 40 px, corrected clock (coverage / purity / tracks per appearance); round-2 truth, then extended
+  truth:*
+
+  | Arm | Settings over the product's of `int/v080` | Coverage r2 | Coverage ext | Purity ext | Tracks/app. ext | Tracks/app. ext 96 px | Against the other arm, all four rows |
+  |---|---|---|---|---|---|---|---|
+  | B0 | none (= C0, the lane binary with nothing on: the dump is byte-identical) | 0.859 | 0.856 | 0.989 | 1.322 | 1.301 | tracks per appearance worse |
+  | F5a | FR5 | 0.928 | 0.927 | 0.990 | 1.329 | 1.329 | tracks per appearance worse |
+  | F4a | FR4 | 0.930 | 0.927 | 0.988 | 1.301 | 1.304 | tracks per appearance worse |
+  | X1 | by overlap, unbounded | 0.866 | 0.863 | 0.986 | 1.273 | 1.255 | coverage (r2 40) and tracks per appearance (40 px) worse |
+  | X3 | both rules unbounded, FR5 | 0.939 | 0.936 | 0.980 | 1.240 | 1.233 | meets all three (purity not worse) |
+  | Y2 | both rules, bound 15 | 0.874 | 0.869 | 0.984 | 1.242 | 1.231 | coverage worse (r2 40) |
+  | **Y3** | **both rules, bound 15, FR5 (the new default)** | **0.939** | **0.937** | **0.985** | **1.246** | **1.251** | **meets all three: coverage better or not worse, purity better, tracks per appearance not worse** |
+  | Y4 | both rules, bound 15, FR4 (2x SCRFD) | 0.939 | 0.936 | 0.982 | 1.253 | 1.258 | meets all three; nothing over Y3 |
+
+  X2 (both rules unbounded) and X4 (with FR4) are in the private results; X5 equals X3 on every judged row.
+- *Adopted* (`wiring::tracker_config`, `2da2e3da2e`): Y3, the
+  cheapest arm that meets the other arm on coverage, purity and tracks per appearance (plan 05 section 3.5); it costs no
+  detector call (FR4 adds nothing). Against today's default (B0), paired: coverage +0.08, tracks per appearance -0.077,
+  purity -0.005 (significant, small): the coordinator's call whether section 3.5's "purity first" reads against the other
+  arm (met) or against today's default. Of the impure tracks (21 against 16), seven are continuously matched tracks whose
+  judged identity changes between two moments in every arm (truth labels); the rest are recoveries after 8 to 22 missed
+  detector frames, so a bound of 8 is the next arm if the owner wants purity back.
+- *Objects* (no object truth in this harness; the rules act on objects too): Y3 against B0, object tracks 15,579 to 14,135,
+  tracked boxes 1,035,153 to 982,514, boxes per track 66 to 70; the crossing and interval replays are unchanged by the
+  recovery stage (FR5 alone moves the interval scene's first report from frame 4 to 2).
+- *Tests.* Settings parsing and refusal, `tracker_config` (default, sort, level, the adopted rules), the counted shadow
+  age, the raised expiry; `gpu_track` replay with nine real split cases (box and score sequences only: five duplicates,
+  three rebirths, one other-person case), each red without its rule; crossing and interval replays identical with the
+  rules on; config tests (off in the file and by default, refused as file keys). Clippy, doc, fmt, hooks green.
+  **Pending wave run:** VS8 (`OP_GATE_ARM=interval=2` and `interval=4` over the new default) and VS9 (`tracker=sort`;
+  `level=3` as the cost arm), both truths and clocks; the bound-8 arm if wanted; object identity rows (no object truth
+  here). No timed row is owed: the default adds no detector call.
+
 ### C2 v8-vp-decode-delay (plan 06 L3 item 5)
 
 **Result.** `NvdecFactory::open_with_display_delay(ordinal, delay)` (`open` is delay 0): the parser's `max_display_delay`
