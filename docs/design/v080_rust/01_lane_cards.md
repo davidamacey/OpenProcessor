@@ -1652,6 +1652,15 @@ without my change (it reads `geometry.rs` for a line D2 rewrote), left for its o
 folders were removed.
 
 
+### top-k scratch (task 187)
+
+Result. Lane B1's one-block radix top-k (`norm_topk_select`) stages only the `k` selected keys of each row in `partial`, so the scratch is `rows * k` `u64`, not the old multi-block `rows * ceil(n / 2048) * k`.
+- `TopkSizes::partial` is now `rows * k`; `TOPK_CHUNK` is deleted. `TopkSizes::words_per_image(k)` (`2 * k`) is the one size a program buffer takes.
+- `yolors` `decode_step` (two top-ks) and the oriented head's suppression (one) use it. `faces_rs` and `ppocr_rs` have no `Decode` or `ObbNms` step (SCRFD uses `Nms`, which has no top-k keys), so they had nothing to size.
+- Red first: `a_wide_decode_needs_only_the_keys_the_kernel_stages` (gpu_nn `net_cuda_lower`) and `the_decode_scratch_holds_only_the_two_top_k_selections_at_a_real_input_size` (yolors `device_lowering`, 640 x 640) failed on the old sizing, pass now.
+- Bytes saved per session (from the sizes, not measured), YOLO26s at 80 classes, 8400 anchors, `k = 300`, batch 32: decode scratch 10,200 words per image (40,800 B) to 1,200 (4,800 B), so 1,305,600 B to 153,600 B, 1,152,000 B (1.10 MiB) saved. SCRFD at batch 64: 0 B, it has no top-k scratch.
+- Pending wave run: the `exact_kernels` top-k rows and one real-model decode on the GPU.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.

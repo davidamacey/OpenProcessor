@@ -215,6 +215,25 @@ fn every_op_launches_kernels_the_launcher_tables_list() {
 }
 
 #[test]
+fn a_wide_decode_needs_only_the_keys_the_kernel_stages() {
+    // Past one old 2048-score chunk: the one-block radix top-k stages `k` keys per row whatever `n`.
+    let (anchors, k, nc) = (8400, 300, 3);
+    let scratch = 2 * TopkSizes::words_per_image(k);
+    assert_eq!(scratch, 4 * k);
+    let (program, arena) = decode(nc, anchors, k, scratch);
+    let plan = launches(&program, &arena, BATCH).expect("the decode lowers");
+    let Op::Decode(d) = plan.ops[0] else {
+        panic!("a decode");
+    };
+    assert_eq!(span(&plan.pools.u64_write, d.partial_first).len, BATCH * k);
+    assert_eq!(span(&plan.pools.u64_write, d.partial_second).len, BATCH * k);
+    let (program, arena) = decode(nc, anchors, k, scratch - 1);
+    assert!(
+        matches!(launches(&program, &arena, BATCH), Err(LowerError::Plan(m)) if m.contains("scratch"))
+    );
+}
+
+#[test]
 fn the_decode_cuts_its_scratch_into_the_two_top_k_key_buffers() {
     let (anchors, k, nc) = (84, 84, 3);
     let chunks = TopkSizes::new(BATCH, anchors, k).expect("sizes");
