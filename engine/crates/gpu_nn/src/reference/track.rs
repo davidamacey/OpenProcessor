@@ -302,7 +302,7 @@ fn reverse_bits(i: usize, log2n: u32) -> usize {
 }
 
 /// One pass of the transform over every row (`axis` 0) or column (`axis` 1) of `items` images of
-/// `n x n` complex samples (`track_fft_lines_f32`).
+/// `n x n` complex samples (`track_fft2_f32` runs both passes in one block per image).
 ///
 /// # Panics
 ///

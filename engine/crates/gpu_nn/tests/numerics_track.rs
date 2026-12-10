@@ -139,7 +139,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
         }
         let oracle = round32(want.iter().copied());
         passes(
-            "track_fft_lines_f32",
+            "track_fft2_f32",
             &format!("3 images {n} x {n}, forward"),
             &cmp32(&got, &oracle),
         );
@@ -148,11 +148,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
             for axis in [0u32, 1] {
                 fft_lines(&mut wrong, &tw, (n, log2n), axis, true);
             }
-            caught(
-                "track_fft_lines_f32",
-                "inverse sign",
-                &cmp32(&wrong, &oracle),
-            );
+            caught("track_fft2_f32", "inverse sign", &cmp32(&wrong, &oracle));
             let unscaled: Vec<f32> = {
                 let mut inv = data.clone();
                 for axis in [0u32, 1] {
@@ -161,7 +157,7 @@ fn the_line_transform_is_judged_and_a_missing_scale_or_a_wrong_sign_is_caught() 
                 inv.iter().map(|v| v * (n * n) as f32).collect()
             };
             caught(
-                "track_fft_lines_f32",
+                "track_fft2_f32",
                 "inverse not scaled",
                 &cmp32(&unscaled, &data),
             );

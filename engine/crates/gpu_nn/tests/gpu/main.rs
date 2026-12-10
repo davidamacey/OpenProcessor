@@ -37,4 +37,5 @@ mod obb;
 mod scaled;
 mod segpose;
 mod track;
+mod track_fft;
 mod track_speed;

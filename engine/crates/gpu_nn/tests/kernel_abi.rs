@@ -288,6 +288,14 @@ fn the_track_launch_shapes_share_the_device_constants() {
         gpu_nn::reference::track::TRAIN_THREADS
     );
     assert_eq!(constant(TRACK_FILTER, "MAX_CHANNELS"), track::MAX_CHANNELS);
+    assert_eq!(
+        constant(TRACK_PEAK, "PEAK_THREADS"),
+        track::PEAK_THREADS as usize
+    );
+    assert_eq!(
+        constant(TRACK_FFT, "MAX_SIDE"),
+        *track::SIDES.last().expect("sides")
+    );
     // the train block is whole warps, and the weights block (one warp a channel) fits a block
     assert_eq!(track::TRAIN_THREADS % 32, 0);
     const { assert!(32 * track::MAX_CHANNELS <= 1024) };

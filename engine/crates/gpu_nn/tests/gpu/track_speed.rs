@@ -29,7 +29,7 @@ const SIZE: (usize, usize) = (1280, 720);
 type Shape = (usize, usize, bool, bool);
 
 /// The name the transform's row carries.
-const FFT_NAME: &str = "track_fft_lines_f32 (both passes)";
+const FFT_NAME: &str = "track_fft2_f32";
 
 const SHAPES: &[Shape] = &[
     (4, 16, true, false),
