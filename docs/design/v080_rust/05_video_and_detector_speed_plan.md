@@ -11,6 +11,15 @@ is now two things: the published v0.7.0 stack, and the same TensorRT plans timed
 §9.3 and §10 point here. Marks: **[E]** measured, **[P]** this plan's design or arithmetic, **[U]** unknown until
 measured.
 
+**Video speed: superseded by plan 06 where they overlap** (9 Dec, fix pass v8-plan06-fix).
+[06_video_gpu_pipeline_plan.md](06_video_gpu_pipeline_plan.md) is the video pipeline's design and
+[06a_video_lanes_and_order.md](06a_video_lanes_and_order.md) the one ordered list of the video speed lanes (waves A
+to F). Of this plan's video lanes, **L-v** (v8-video-robust), **L-b** (v8-bench3), **L-s** (06a's C1), **L-m's NVTX
+ranges** (carried by 06a's D1) and **L-h's slot reservation** remain; L-a is merged into 06a's A1; L-e1, L-e2, L-c,
+L-d and L-e3 are superseded or not built (06a section 3). The detector steps D0 to D9 and their lanes (L-f, L-p,
+L-g, L-h, L-i), the three-stack benchmark (section 5) and the gate rows (section 3.4) stay this plan's, with start
+conditions adjusted in section 6.2.
+
 **No DeepStream figure appears in this file or any tracked file** (licence, section 5.6): no timing, VRAM, accuracy
 or agreement figure of it, and no ranking or pass/fail result of a comparison with it. The private comparison is
 `artifacts_local/native_runtime/video_gate/RESULTS.md` in the main checkout. Where a bar compares with DeepStream,
@@ -176,6 +185,13 @@ per extra frame held.
 
 ### 3.2b Ordered steps
 
+**Superseded for execution by plan 06 (06a).** VS1 is partly done (plan 06's Profile B) and finished by 06a's W0;
+VS2a is replaced by a per-call delay (A1); VS2b is not built; VS3 is 06a's D1, its sub-steps kept as separate
+measured commits, with (c) the display delay as C2; VS4b is not built now (the 15 % bar below decides after E1);
+VS4c and VS4d are D1, A2 and E1; VS5 and VS5b become the planned fallback F3 and K4a; VS7 to VS9 and the gate stay
+here (VS8 and VS9 settings in L-s = C1); VS10 and VS11 are measured in W0 and after B2 and D1. The table stays as
+the record of the hypotheses; the adoption rule of plan 06 section 5.3 replaces the +3 % rule.
+
 Each step is measured, then adopted or dropped. **Adoption rule (phase 6 of 00_plan, applied to video)**, on the 12
 capture clips:
 
@@ -207,7 +223,8 @@ Every timing runs in a booked hold on GPU 0 (section 5.4); correctness rows run 
 | VS10 | **VRAM per slot** (section 3.3) | The slope is what the bar compares. The named parts explain only about half of today's 69 MiB. | `gate_vram.py` at 1, 6 and 16 slots on the real engine process, with the slope taken over 6 to 16 slots so the second still encoder (27 MiB, made between 1 and 6 slots) does not inflate it. L-m extends `vram_per_slot_parts` to every per-slot object: stream, resample weight cache (`WEIGHT_CACHE_BYTES`), input-slot leases, the stream-ordered pool's growth step, the visual tracker's scratch. | none |
 | VS11 | **Base VRAM** (section 3.3; measured in VW1, changed by L-h and L-e2) | The base is the engine's whole configuration: the frame pool, the input arena, every session's arena planned at its config's `max_batch_size` (YOLO 32, SCRFD 64: SCRFD's FP32 arena is 36 MB per image at batch 1 [E Faces FP16]), the graphs of every size, both weight copies, and the context. The rig's 3,937 MiB also carries rig-only settings. | L-m's base leg at one slot, part by part: context, cuBLASLt, weights (FP16 and FP32 copies), each arena, the graphs, frame pool, input arena, encoders. Then the real engine's video-only configuration (3.3) at 1 and 16 slots. | none |
 
-**Stream layout** (target of L-e1 and L-e2):
+**Stream layout** (superseded: plan 06 section 2.3 has a stream per model session, and `S_prep` and `S_trk` per
+video; kept as the record of this plan's first design):
 
 - Per slot: decode with NVDEC post-processing on its own stream; the frame handed on by an event; two shown frames.
 - Per card: one prep stream for the batch former; the model sessions' runner streams; one tracker stream.
@@ -243,8 +260,8 @@ engine's whole configuration on the rig. Two configurations matter:
 
 *Recommendation:* gate G-vram on the video-only configuration's **total at 1 slot and at 16 slots**, which covers base
 and slope together, as DeepStream's process is measured. Report the shared increment for the product. A slope-only bar
-would hide the base. The base work is lane L-h (arenas, weights, pool and arena sizes from the slots) plus L-e2 (the
-video sessions).
+would hide the base. The base work is lane L-h (weights, pool and arena sizes from the slots) plus 06a B2 (arenas
+planned for the session's precision, captures at load of the formable sizes only).
 
 ### 3.4 The video gate and the decision on DeepStream
 
@@ -273,6 +290,14 @@ The decision:
   option.
 
 ### 3.5 Raising face coverage on judged video frames
+
+**Status 9 Dec (lane v8-face-recall, FR0 and FR7 done):** the judged truth is re-timed to the container clock
+(`scripts/research/video/clock_correction.json`, commit `82984aab25`); on it the native face coverage at 40 px,
+aligned, is 0.858. Of 188 aligned misses, 181 are tracker lifecycle (class (ii): the detector found the face, no
+track reported it), so **FR5 is the lever**; FR1 (input scale) can recover only the detector-miss share and runs
+after the lifecycle fixes, as plan 06's arm R2 (06a F1). Round 3 of the judging added 91 real faces (extended truth
+1,725). The lifecycle fixes are owned by v8-face-recall and L-s (06a C1); every truth row is reported on both clocks
+and both truths. The figures below are the state before that lane.
 
 Coverage at 40 px is 0.763; judged-face detection recall is 0.85 with every resize filter [E Video perf]. Every option
 below is measured **against the RV6 truth** (purity, coverage, tracks per appearance; paired bootstrap over the 91
@@ -478,9 +503,9 @@ Every lane follows the rules of [01_lane_cards.md](01_lane_cards.md): docs first
 own worktree and `CARGO_TARGET_DIR`, the shared `.venv`, one commit per concern, hooks on. Rust tests run as
 `scripts/dev/native_cargo.sh cargo test -p <crate> --locked`, Python as `.venv/bin/python -m pytest <files> -v`
 (the main checkout's `.venv`). **No lane runs the GPU**: device legs are listed as "pending wave run". The one
-exception is 00_plan question 7: the kernel lanes L-d and L-g may run short kernel and model tiers (at most 10
-minutes, through `oplock.sh exclusive`, after the coordinator's cubin build). **Kernel builds are the coordinator's**
-(L-d, L-g, L-e3): a lane commits kernel source, host references and tests; the coordinator builds in the pinned image
+exception is 00_plan question 7: the kernel lane L-g may run short kernel and model tiers (at most 10
+minutes, through `oplock.sh exclusive`, after the coordinator's cubin build); plan 06's lanes take no exception
+(06a section 1). **Kernel builds are the coordinator's** (L-g, 06a B1 and E2): a lane commits kernel source, host references and tests; the coordinator builds in the pinned image
 (`docker/kernel-builder/run.sh build <area>` or `frame-cubins`, then `check --rebuild`) and commits the generated set
 on the lane branch in one commit. A tolerance row is added, never loosened. Timing happens only in the coordinator's
 windows.
@@ -495,6 +520,8 @@ and the `gpu_nn` FP16 tests are free. v8-video-perf merged at `9edc9bdad5`.
 | v8-gate2 | `frame_engine/src/models/wired.rs`, `frame_engine/tests/video_rig/mod.rs`, `frame_engine/Cargo.toml`, `gpu_runtime/src/registry.rs`, `gpu_runtime/tests/registry.rs`, `docker/frame-engine/*`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml`, `tests/test_native_workspace.py` |
 | v8-yolo-legacy | `yolors/**` (sources, templates, tests, fixtures); the anchor decode (`gpu_nn/src/kernels/yolo/anchor.rs`, `gpu_nn/src/net/{anchor.rs,cuda/anchor.rs,host/anchor.rs}`, `gpu_nn/src/reference/anchor.rs`, `engine/kernels/op-nn-kernels/src/yolo/anchor.rs`); `export/weights/{yolo,yolo_numpy,yolo_onnx,yolo_spec,yolov5_pt}.py`; `tests/export/{test_yolo_converter,test_yolov5_converter,yolov5_tiny}.py` |
 | v8-face-recall (the face-recall card below) | `scripts/research/video/{face_misses,face_sheets}.py`, `tests/research_scripts/test_face_misses.py`, `frame_engine/src/video/{settings,wiring,analyser}.rs` and their `tests.rs`, the `OP_VIDEO_*` lines of `env.template` |
+| v8-video-robust (L-v), v8-bench3 (L-b) | their rows in 6.2 |
+| plan 06 wave A: v8-vp-sched (A1, with L-a), v8-vp-trackio (A2), v8-vp-convref (A3), all started 9 Dec | their rows in [06a](06a_video_lanes_and_order.md) section 2 |
 
 ### 6.2 New lanes
 
@@ -503,27 +530,25 @@ Paths are under `engine/crates/` unless they start at the repository root. "Vide
 
 | Lane | Starts after | Files | Model, effort |
 |---|---|---|---|
-| **L-a** v8-sched-rows | now | `gpu_sched/src/{lib,batcher,queue}.rs`, `gpu_sched/tests/{batcher,queue}.rs`, new `gpu_sched/tests/rows.rs`; `gpu_runtime/src/{runner,unit}.rs`, `gpu_runtime/tests/{common/mod.rs,runner.rs}`; `gpu_frame/src/model_calls.rs`; `frame_engine/src/models/{in_process,job,metrics,tests}.rs`; `monitoring/README.md`, `docs-site/docs/operations/monitoring.mdx` | Sonnet high |
+| **L-a** v8-sched-rows (**merged into 06a A1, running as v8-vp-sched**) | now | `gpu_sched/src/{lib,batcher,queue}.rs`, `gpu_sched/tests/{batcher,queue}.rs`, new `gpu_sched/tests/rows.rs`; `gpu_runtime/src/{runner,unit}.rs`, `gpu_runtime/tests/{common/mod.rs,runner.rs}`; `gpu_frame/src/model_calls.rs`; `frame_engine/src/models/{in_process,job,metrics,tests}.rs`; `monitoring/README.md`, `docs-site/docs/operations/monitoring.mdx` | Sonnet high |
 | **L-b** v8-bench3 | now | `docker/bench/three_stacks/**`, `scripts/research/bench3/**`, `scripts/research/detector_speed/trt_arm.py`, `tests/research_scripts/test_bench3_*.py`, `tests/research_scripts/test_trt_arm.py` | Sonnet medium; Opus review of the protocol before merge |
 | **L-v** v8-video-robust | now (after this plan merges) | `gpu_video/src/{demux,matroska,fragments,annexb,session,ffi,error}.rs` and their test modules, `gpu_video/tests/{demux,matroska,fragments,set_v_demux,nvdec_device}.rs` and `gpu_video/tests/fixtures/**`; `frame_engine/src/video/service.rs`, `frame_engine/src/video/service/tests.rs`; new `scripts/research/video/clock_parity.py` and `tests/research_scripts/test_clock_parity.py` | Sonnet high |
-| **L-m** v8-video-probe | v8-face-recall and v8-gate2 merged | `frame_engine/src/video/{analyser,card}.rs` and `video/analyser/tests.rs`, `video/card/tests.rs`; `frame_engine/Cargo.toml` (feature `nvtx`); `frame_engine/tests/{video_rig/mod.rs,video_gate_device.rs,video_convert_device.rs}`; new `scripts/research/video/video_prep_coco.py` and `tests/research_scripts/test_video_prep_coco.py`; a `--crate-externals` row in `scripts/codegen/check_layering.py` only if a new external is needed | Sonnet high |
-| **L-s** v8-video-interval | v8-face-recall and L-v merged | `frame_engine/src/video/{settings,wiring,sampling}.rs` and `video/settings/tests.rs`, `video/sampling/tests.rs`; `gpu_track/src/{lifecycle,sort}.rs`, `gpu_track/tests/{lifecycle,sort,replay}.rs`; the `OP_VIDEO_*` lines of `env.template` | Sonnet high |
-| **L-e1** v8-video-pipeline | L-a, L-m, L-s, L-v merged; VW1 done; the design note `05a_video_pipeline_design.md` reviewed | the video tree; `gpu_video/src/{session,ffi}.rs`, `gpu_video/tests/nvdec_device.rs`; `frame_engine/tests/video_analyse_device.rs` | Sonnet high; Opus review before merge |
-| **L-c** v8-track-phases (only if VS1 shows the tracker over budget) | VW1 done, L-s merged | `gpu_track/src/{sort,visual}.rs`, `gpu_track/src/dcf/{backend,cpu,mod}.rs`, `gpu_track/tests/{replay,visual_seam,dcf,sort}.rs`, new `gpu_track/tests/batched.rs` | Sonnet high |
-| **L-d** v8-dcf-batch (only with L-c) | L-c merged; merges after L-e1 | `gpu_track/src/dcf/device.rs`, `gpu_track/tests/device.rs`; `engine/kernels/op-nn-kernels/src/track/**`; `gpu_nn/src/{kernels,reference}/track.rs`; `gpu_nn/tests/{numerics_track.rs,kernel_abi.rs,gpu/main.rs,gpu/track.rs,gpu/track_fft.rs,gpu/track_speed.rs}`; the `track` rows of `engine/kernels/tolerances.toml`. Generated by the coordinator: `engine/kernels/manifests/track.manifest`, `engine/kernels/manifest.toml`, `gpu_kernels_ptx_sm{75,80,120}/ptx/track.*` and the embeds | Sonnet high; Opus after two failures |
-| **L-e2** v8-video-batch (only on VS2a's evidence) | L-e1 and v8-gate2 merged; the design note covers it | the video tree; `gpu_runtime/src/registry.rs`, `gpu_runtime/tests/registry.rs`; `frame_engine/src/repository/{config,native}.rs`, `repository/{config_tests,tests}.rs`; `frame_engine/src/models/families.rs` | Sonnet high; Opus review before merge |
-| **L-e3** v8-video-nv12 (scope; carded after VS10) | L-e2 merged or not built, L-d merged or not built | the video tree; `frame_engine/kernels/video.cu`; `gpu_frame/src/nvjpeg.rs` and `gpu_frame/src/nvjpeg/**`; `gpu_track/src/{config.rs,dcf/params.rs}` if VS5 needs a scale. Generated by the coordinator: `engine/kernels/frame_cubins.toml`, `frame_engine_cubins/**` | Sonnet high |
-| **L-f** v8-yolo-bench | v8-yolo-legacy merged | `yolors/src/bin/yolors.rs`, `yolors/src/exec/**`, `gpu_nn/src/net/cuda/graph.rs` and `graph/**`, new `yolors/tests/bench_cli.rs` | Sonnet medium |
-| **L-p** v8-yolo-auto | D1 passed, and no open lane holds `video/wiring.rs` or `frame_engine/src/settings.rs` (the coordinator places it between L-e1's merge and L-e2's brief, or after the video lanes) | `frame_engine/src/models/config.rs`, `frame_engine/src/engine/gpu_native.rs`, `frame_engine/src/video/wiring.rs` (the one call site), `frame_engine/src/settings.rs` (its precision refusal test), `frame_engine/tests/golden/settings_cases.json` and its generator, `env.template`, `docs-site/docs/getting-started/model-export.mdx`, `export/README.md` | Sonnet medium |
-| **L-g** v8-yolo-speed (scope; carded after DW1) | DW1 done; v8-yolo-legacy and L-f merged; L-d merged or not built (shared test and tolerance files) | `engine/kernels/op-nn-kernels/src/convmma/**`, `gpu_nn/src/net/cuda/{lower16,run16}.rs`, `gpu_nn/src/net/tune.rs`, `yolors/src/plan/**`, `gpu_nn/tests/{numerics_convmma.rs,gpu/convmma.rs,kernel_abi.rs,gpu/main.rs}`, rows of `engine/kernels/tolerances.toml`; generated set by the coordinator | Sonnet high |
-| **L-h** v8-residency (scope; carded after DW1 and VS11) | DW1 and VW1 done; L-a, v8-gate2, L-p merged; L-e2 merged or not built | `gpu_runtime/src/{governor.rs,governor/**,registry.rs,weights.rs,weights/**}`, `frame_engine/src/models/{families,device}.rs`, `frame_engine/src/settings.rs` and `tests/golden/settings_cases.json`, `models/*/config.pbtxt`, `gpu_nn/src/net/cuda/dual.rs`, `yolors/src/exec/**`, `faces_rs/src/exec/**`, the docs-site model pages | Sonnet medium |
+| **L-m** v8-video-probe (**folded**: NVTX, metrics dump, VRAM and COCO legs into 06a D1; the `video.cu` test is 06a A3) | v8-face-recall and v8-gate2 merged | `frame_engine/src/video/{analyser,card}.rs` and `video/analyser/tests.rs`, `video/card/tests.rs`; `frame_engine/Cargo.toml` (feature `nvtx`); `frame_engine/tests/{video_rig/mod.rs,video_gate_device.rs,video_convert_device.rs}`; new `scripts/research/video/video_prep_coco.py` and `tests/research_scripts/test_video_prep_coco.py`; a `--crate-externals` row in `scripts/codegen/check_layering.py` only if a new external is needed | Sonnet high |
+| **L-s** v8-video-interval (= 06a **C1**; also owns `MAX_FACES` and the lifecycle fixes) | v8-face-recall and L-v merged | `frame_engine/src/video/{settings,wiring,sampling}.rs` and `video/settings/tests.rs`, `video/sampling/tests.rs`; `gpu_track/src/{lifecycle,sort}.rs`, `gpu_track/tests/{lifecycle,sort,replay}.rs`; the `OP_VIDEO_*` lines of `env.template` | Sonnet high |
+| **L-e1** v8-video-pipeline (**superseded by 06a D1**, with B2 and C2) | L-a, L-m, L-s, L-v merged; VW1 done; the design note `05a_video_pipeline_design.md` reviewed | the video tree; `gpu_video/src/{session,ffi}.rs`, `gpu_video/tests/nvdec_device.rs`; `frame_engine/tests/video_analyse_device.rs` | Sonnet high; Opus review before merge |
+| **L-c** v8-track-phases (**not built now**; plan 06 3.7) | VW1 done, L-s merged | `gpu_track/src/{sort,visual}.rs`, `gpu_track/src/dcf/{backend,cpu,mod}.rs`, `gpu_track/tests/{replay,visual_seam,dcf,sort}.rs`, new `gpu_track/tests/batched.rs` | Sonnet high |
+| **L-d** v8-dcf-batch (**not built now**; its read-back is K5 in 06a B1 and E1) | L-c merged; merges after L-e1 | `gpu_track/src/dcf/device.rs`, `gpu_track/tests/device.rs`; `engine/kernels/op-nn-kernels/src/track/**`; `gpu_nn/src/{kernels,reference}/track.rs`; `gpu_nn/tests/{numerics_track.rs,kernel_abi.rs,gpu/main.rs,gpu/track.rs,gpu/track_fft.rs,gpu/track_speed.rs}`; the `track` rows of `engine/kernels/tolerances.toml`. Generated by the coordinator: `engine/kernels/manifests/track.manifest`, `engine/kernels/manifest.toml`, `gpu_kernels_ptx_sm{75,80,120}/ptx/track.*` and the embeds | Sonnet high; Opus after two failures |
+| **L-e2** v8-video-batch (**not built**: per-call delay in A1, per-session streams in B2) | L-e1 and v8-gate2 merged; the design note covers it | the video tree; `gpu_runtime/src/registry.rs`, `gpu_runtime/tests/registry.rs`; `frame_engine/src/repository/{config,native}.rs`, `repository/{config_tests,tests}.rs`; `frame_engine/src/models/families.rs` | Sonnet high; Opus review before merge |
+| **L-e3** v8-video-nv12 (**superseded**: K4a in 06a B1 and E2, the NV12 ring as fallback F3) | L-e2 merged or not built, L-d merged or not built | the video tree; `frame_engine/kernels/video.cu`; `gpu_frame/src/nvjpeg.rs` and `gpu_frame/src/nvjpeg/**`; `gpu_track/src/{config.rs,dcf/params.rs}` if VS5 needs a scale. Generated by the coordinator: `engine/kernels/frame_cubins.toml`, `frame_engine_cubins/**` | Sonnet high |
+| **L-f** v8-yolo-bench | v8-yolo-legacy merged; merges **before** 06a B2 starts (shared `graph.rs`, `yolors/src/exec/**`) | `yolors/src/bin/yolors.rs`, `yolors/src/exec/**`, `gpu_nn/src/net/cuda/graph.rs` and `graph/**`, new `yolors/tests/bench_cli.rs` | Sonnet medium |
+| **L-p** v8-yolo-auto | D1 passed, and no open lane holds `video/wiring.rs`, `frame_engine/src/settings.rs` or `engine/gpu_native.rs` (06a B2, C1, F1 closed at that point) | `frame_engine/src/models/config.rs`, `frame_engine/src/engine/gpu_native.rs`, `frame_engine/src/video/wiring.rs` (the one call site), `frame_engine/src/settings.rs` (its precision refusal test), `frame_engine/tests/golden/settings_cases.json` and its generator, `env.template`, `docs-site/docs/getting-started/model-export.mdx`, `export/README.md` | Sonnet medium |
+| **L-g** v8-yolo-speed (scope; carded after DW1) | DW1 done; v8-yolo-legacy, L-f, 06a B1 and D2 merged (shared `kernel_abi.rs`, `tolerances.toml`, `manifest.toml`, `tune.rs`) | `engine/kernels/op-nn-kernels/src/convmma/**`, `gpu_nn/src/net/cuda/{lower16,run16}.rs`, `gpu_nn/src/net/tune.rs`, `yolors/src/plan/**`, `gpu_nn/tests/{numerics_convmma.rs,gpu/convmma.rs,kernel_abi.rs,gpu/main.rs}`, rows of `engine/kernels/tolerances.toml`; generated set by the coordinator | Sonnet high |
+| **L-h** v8-residency (scope; carded after DW1 and W0; its arena items are 06a B2's) | DW1 and W0 done; A1, v8-gate2, L-p and 06a B2 merged | `gpu_runtime/src/{governor.rs,governor/**,registry.rs,weights.rs,weights/**}`, `frame_engine/src/models/{families,device}.rs`, `frame_engine/src/settings.rs` and `tests/golden/settings_cases.json`, `models/*/config.pbtxt`, `gpu_nn/src/net/cuda/dual.rs`, `yolors/src/exec/**`, `faces_rs/src/exec/**`, the docs-site model pages | Sonnet medium |
 | **L-i** v8-multigpu (scope; only if D9 shows the need) | BW's D9 row | `src/config/frame_engine.py`, `src/clients/frame_engine.py`, `src/clients/model_router.py`, `src/app/lifespan.py`, their tests under `tests/` | Sonnet medium |
 
-**Order without cycles.** L-a, L-b and L-v start now; L-m and L-s after the running video lanes; VW1 after L-a and
-L-m; L-e1 after VW1 and the design note; L-c, L-d and L-e2 only on VW1's evidence and after L-e1 (L-d merges after
-it); L-e3 last on the video tree. The detector chain is v8-yolo-legacy, then L-f with L-b, then DW1, then L-p, L-g and
-L-h. No lane writes code a later lane rewrites: the design note fixes L-e1's seams for L-e2 before L-e1 starts, and
-VS2a's result is known before either is briefed.
+**Order.** The video lanes run in the order of [06a](06a_video_lanes_and_order.md) section 2 (waves A to F); this
+table keeps the superseded rows only as the record. The detector chain is v8-yolo-legacy, then L-f (before 06a B2)
+with L-b, then DW1, then L-p, L-g and L-h at the points their rows name. No lane writes code a later lane rewrites.
 
 ### 6.3 Cards
 
@@ -543,22 +568,8 @@ wrapper with `-p` of each crate it touches, plus `cargo fmt`, clippy `-D warning
     passes on the stub `Pixels`; faces every frame with objects at interval 1.
   - *Done when:* the tests pass; the wave's FR arms are listed as pending.
   - *Owed to the wave:* FR0 on the real dump, then the RV6 arms in section 3.5's order (coordinator, GPU 2).
-- **L-a, rows-aware batching and the caller's queueing.**
-  - *Change:* a submission carries its rows (reuse `models/job.rs` `rows()`); a batch's rows never exceed
-    `max_batch`. A job whose rows reach a preferred size dispatches at once (Triton counts the batch dimension). A job
-    with more rows than `max_batch` is refused at submit with a typed error. `BatchItem`/`Batch` carry the rows, so
-    the metrics count rows, not `batch.items.len()`. Add the histogram `op_frame_engine_model_batch_rows`, the
-    analogue of Triton's `batch_stats`. Through the `ModelCalls` seam (`gpu_frame/src/model_calls.rs`), a caller
-    passes its own queueing (class and fairness key) and an input hand-off (`infer_after`); a provided default keeps
-    every other implementation unchanged. `gpu_runtime/src/registry.rs` passes `Submission` through unchanged and is
-    not edited (v8-gate2's).
-  - *Tests, red first:* `gpu_sched/tests/rows.rs` (rows bound, immediate dispatch at a preferred size, refusal, FIFO
-    within a key); the existing batcher, runner and models tests updated for the new field; the series in
-    `models/metrics.rs`; a call through the seam with its own fairness key and hand-off.
-  - *Command:* the wrapper with `-p gpu_sched -p gpu_runtime -p gpu_frame -p frame_engine`.
-  - *Done when:* the tests pass and the histogram is exported with rows as the observed value.
-  - *Fallback:* none needed; a smaller change is not useful.
-  - *Docs:* Triton batcher and statistics extension; prometheus-client histogram.
+- **L-a** is merged into plan 06's lane A1 (running as v8-vp-sched); its card is [06a](06a_video_lanes_and_order.md)
+  section 5, A1.
 - **L-b, the three-stack bed.**
   - *Change:* compose overlays (project name, ports, GPU pin, local tags, model subset), plus an `up.sh` that refuses
     the default project name. `run_hold.py`: the A B C C B A order run twice, the load and clock checks, the voiding
@@ -600,21 +611,8 @@ wrapper with `-p` of each crate it touches, plus `cargo fmt`, clippy `-D warning
     `.venv/bin/python -m pytest tests/research_scripts/test_clock_parity.py -v`.
   - *Done when:* the host tests pass; the device legs and the clock parity on RV6 are listed for the wave.
   - *Fallback:* none for 1, 3, 7 and 8 (correctness); 9 and 13 may refuse by name instead if the documented path fails.
-- **L-m, the video probe** (e2e 27).
-  - *Change:* NVTX ranges behind a `frame_engine` feature `nvtx` (off by default) through cudarc's `nvtx` feature as
-    `cudakit::cudarc`: one range per analyser stage (convert, object call, face call, `localize`, `learn`, still),
-    the live target count (`SortTracker::live`) and the call's rows as payload. The rig writes the model metrics
-    (prometheus-client text encoding of `metrics.models`) to the file named by `OP_GATE_METRICS_OUT` at the end of
-    `serve_clips_through_the_service`. `vram_per_slot_parts` covers every per-slot object (VS10), and a new leg
-    `vram_base_parts` attributes the base at one slot (VS11). The device leg `coco_through_the_video_detector` writes
-    COCO detections through the video prep path; `video_prep_coco.py` scores them (G-detect). A device test of
-    `video.cu` against `to_rgb_host` on turns 1 to 3, P016 and an odd crop (e2e 27).
-  - *Tests, red first:* the feature builds and the ranges are no-ops without it; the metrics file holds the model
-    series; the scoring script on a tiny fixture of detections and truth. Device legs pending wave run.
-  - *Command:* the wrapper with `-p frame_engine`, with and without `--features nvtx`;
-    `.venv/bin/python -m pytest tests/research_scripts/test_video_prep_coco.py -v`.
-  - *Done when:* the host tests pass and VS1 can read every measure in its row.
-  - *Fallback:* without the NVTX binding, VS1 reads nsys's CUDA API and kernel summaries and the metrics dump only.
+- **L-m** is folded: its NVTX ranges, metrics dump, VRAM part legs and COCO leg are commits of 06a D1; its `video.cu`
+  device test is 06a A3.
 - **L-s, the interval, the tracker choice and the skipped-frame rules** (e2e 4, 10, 12).
   - *Change:* `OP_VIDEO_OBJECT_INTERVAL` (frames skipped between object runs, 0 to 4, default 1, replacing the constant
     `DETECTOR_INTERVAL`); `OP_VIDEO_TRACKER` (`nvdcf` default, or `sort`); `OP_VIDEO_TRACKER_FEATURE_LEVEL` (1 to 5,
@@ -629,60 +627,11 @@ wrapper with `-p` of each crate it touches, plus `cargo fmt`, clippy `-D warning
     difference listed.
   - *Command:* the wrapper with `-p gpu_track -p frame_engine`.
   - *Done when:* the tests pass; VS8 and VS9 arms are listed for the wave.
-- **Design note before L-e1** (Opus planning pass, written to `docs/design/v080_rust/05a_video_pipeline_design.md`,
-  reviewed by a second Opus reader against the code). It fixes, from VS1 and VS2a: the stage seams and module names
-  of the video tree, the decode-ahead form (display delay, then a thread if needed), the shown-frame ring and its
-  events, the batched input shape (`Pixels` today works on one resident frame, `analyser.rs`), the trait changes, and,
-  if VS2a shows a gain, the former's seam and the exact files in `gpu_runtime`, `repository` and `models` that L-e2
-  claims. L-e1 builds those seams; L-e2 plugs into them.
-- **L-e1, waits and stages** (VS3, VS4c; e2e 2, 5, 14 to 16, 23, 24).
-  - *Change, in this order, one commit each:* (a) objects and faces at once; (b) inputs handed over by event through
-    L-a's seam; (c) NVDEC display delay 2 to 4 with the extra surfaces; (d) one decoder-stream event in place of two
-    syncs; (e) a decode thread per slot only if VW1's rerun shows the decode still exposed; (f) the shown-frame ring
-    with events (the precondition of any overlap and of L-d's removal of `learn`'s final synchronize); (g) VS4c, no
-    conversion on a frame with no detector run and no live target. Also: video calls queue under their own class and a
-    fairness key per video (L-a's seam); a pool cap, a slice overload or a call overload is retried with a bounded
-    backoff, then answered `UNAVAILABLE` with `resume_s`, never `INTERNAL` (e2e 2); a failed still is logged and an
-    encoder is returned even when its user panics (e2e 23); the input slot pads only the bands (e2e 24).
-  - *Tests, red first:* bit-identical observations against the current per-video path on the stub `Pixels`; a stub
-    model that refuses with overload gives `UNAVAILABLE` after the bounded retries; two slots share calls round-robin;
-    the ring never hands a frame to the converter while the tracker's event is pending (stub events); cancel, drain
-    and the refusal codes (the existing service tests stay green); every queue bounded. Device legs pending wave run.
-  - *Command:* the wrapper with `-p frame_engine -p gpu_video`.
-  - *Done when:* the tests pass; each sub-step is a commit the coordinator can time alone in the next hold.
-  - *Fallback:* a sub-step that fails the adoption rule is reverted alone.
-- **L-c, tracker in phases** (only if VS1 shows the tracker over its budget). Split `SortTracker::step_with` into
-  four steps, without changing behaviour: `predict_and_requests` (per video); `localize` over many videos (the new
-  `BatchBackend` trait: `localize_batch(&[(VideoId, &Frame, &[Request])])`, `learn_batch(...)`);
-  `associate_and_updates` (per video); `learn` over many videos. `step_with` stays as the composition of the four, so
-  `video/analyser.rs` is not edited. `BatchBackend` has a provided default that loops per video, so `GpuBackend`
-  (`dcf/device.rs`) compiles unchanged until L-d. `CpuBackend` implements the trait.
-  - *Tests, red first:* `gpu_track/tests/batched.rs`: N videos batched give bit-identical results to each alone, on
-    the replay fixtures (`crossing.jsonl`, `interval.jsonl`).
-  - *Command:* the wrapper with `-p gpu_track`. *Done when:* bit identity holds. *Fallback:* per-video calls.
-- **L-d, batched visual tracker on the card** (only with L-c; VS4b, VS4d; e2e 17).
-  - *Change:* `GpuBackend` implements `BatchBackend` with one launch set over every target of every video; the T x D
-    similarities at the detection centres and the T peaks computed on the card and read back into pinned staging
-    asynchronously (not the complex maps). The final synchronize of `learn` is removed only once L-e1's ring has
-    merged (L-d merges after L-e1).
-  - *Tests, red first:* host emulation of each new kernel against the reference (rung 2, planted defect); device
-    batched equals device per video, bit for bit (device, pending wave run or a short kernel-tier hold); replay.
-  - *Command:* the wrapper with `-p gpu_nn -p gpu_track`; `scripts/dev/native_cargo.sh cargo xtask kernels check`.
-  - *Done when:* host tests pass, the coordinator's cubin commit passes `check --rebuild`, and the next hold shows the
-    DCF share at most 15 % at 16 slots. *Fallback:* (b) per video, keep (d).
-- **L-e2, the video sessions and the batch former** (VS2b, only on VS2a's evidence).
-  - *Change:* the detectors run as video sessions with VS2a's configuration (no preferred sizes, delay 0): the registry
-    loads the same repository model under a derived id, the weight store holds the weights once (identical tensor
-    hashes), and each video session's max batch comes from the settings (3.3). If VS2a shows a gain from larger
-    batches too: the per-card former (round-robin, at most one frame per slot, a bounded wait, a look-ahead of up to 4
-    frames for one slot), batched prep into one input slice of B rows handed off by event, one call per model, the
-    tracker through L-c's phases if they exist.
-  - *Tests, red first:* former fairness and its bounded wait; bit-identical observations against L-e1's path on the
-    stub `Pixels`; the registry's derived id shares weights (tensor hashes); every queue bounded.
-  - *Command:* the wrapper with `-p frame_engine -p gpu_runtime`. *Done when:* tests pass and the next hold shows
-    the mean rows near the active slots. *Fallback:* the video sessions without the former.
-- **L-e3, NV12 and the tracker frame** (VS5, VS5b; e2e 11, 19, 22). Scope only; carded after VS10 shows the shown
-  frame's share. A kernel change in `video.cu` is source only; the coordinator runs `frame-cubins`.
+  - *Added 9 Dec (06a C1):* the lifecycle fixes the face-recall attribution names (181 of 188 aligned misses:
+    probation, early termination, shadow targets not reported), unless v8-face-recall carries them before it merges;
+    truth rows on both clocks and both truths.
+- **L-e1, L-c, L-d, L-e2, L-e3** are superseded or not built (06a section 3). The design note
+  `05a_video_pipeline_design.md` is replaced by 06a D1's `06b_video_stages_design.md`.
 - **L-f, `yolors bench`.**
   - *Change:* the CLI command the docs promise, refused today: batches from a list, precision, JSON rows carrying the
     evidence fields. A timed replay accessor on the captured session (`gpu_nn/src/net/cuda/graph.rs`): CUDA events
@@ -706,29 +655,31 @@ wrapper with `-p` of each crate it touches, plus `cargo fmt`, clippy `-D warning
   rows; read [04_kernel_lessons.md](04_kernel_lessons.md) first. Kernel source only; the coordinator builds.
 - **L-h, residency and the base** (VS11, D2, D3, D7, D8). Scope only; carded after DW1 and VS11: instance counts and
   preferred sizes from D2, D3 and D7; per-family VRAM rows; max batch per model capped by budget; the pool and input
-  arena sized from the slots when the video service is on (e2e 2's reservation); FP16-planned arenas with the FP32
-  rerun in batch-1 passes (`PrecisionSessions` in `gpu_nn/src/net/cuda/dual.rs` and its users in `yolors` and
-  `faces_rs`); the lazy FP32 copy only on D8's evidence. *Test, red first:* the ledger's lease for a video session
-  equals its FP16 plan.
+  arena sized from the slots when the video service is on (e2e 2's reservation); the lazy FP32 copy only on D8's
+  evidence. The arenas planned for the session's precision and the per-image FP32 rerun are 06a B2's, which L-h
+  follows.
 - **L-i, several GPUs** (D9). Scope only; carded after BW's D9 row: several frame-engine addresses, the choice per
   call by least outstanding requests, reusing the router's choice as one shared helper, not a copy. API rules: no
   `asyncio.gather` fan-out in handlers.
 
 ### 6.4 Coordinator jobs, in order
 
+The video jobs follow [06a](06a_video_lanes_and_order.md) (waves A to F, W0, the wave runs of its section 6); this
+table keeps the detector, benchmark and gate jobs and names the points where they meet the video order.
+
 | # | When | What | Card |
 |---|---|---|---|
-| 0 | done (lane v8-plan05-fix) | DeepStream figures moved out of the tracked tree; 00_plan's pointers to this plan | |
-| 1 | this plan merged | brief L-a, L-b and L-v; ask the owner the section 9 questions | |
-| 1b | v8-face-recall merged | wave: FR0 attribution, then the RV6 arms of section 3.5 (about 10 minutes each, untimed) | 2 |
-| 2 | v8-face-recall and v8-gate2 merged | brief L-m; brief L-s once L-v has merged too | |
-| 3 | v8-yolo-legacy merged | brief L-f; convert and pin the seven D0 models (CPU, `export/weights/yolo.py`) | |
-| 4 | L-a and L-m merged | wave run (replay, the video device legs) on GPU 2, then **VW1** on GPU 0 in booked exclusive holds (VS1, VS2a, VS10, VS11; 2 to 3 holds) | 2, then 0 |
-| 5 | VW1 done | Opus design note `05a_video_pipeline_design.md`, its review, then brief L-e1 (L-s and L-v merged); decide L-c and L-d from VS1 and L-e2 from VS2a; brief L-c if built | |
+| 0 | done | DeepStream figures moved out of the tracked tree (v8-plan05-fix); L-b and L-v briefed; plan 06 written and fixed (v8-plan06-fix); 06a wave A briefed (A1 with L-a, A2, A3) | |
+| 1 | now | ask the owner the section 9 questions and plan 06's | |
+| 1b | v8-face-recall merged | wave: the RV6 arms of section 3.5 still open after FR0 (about 10 minutes each, untimed), on both clocks | 2 |
+| 2 | the next GPU window after v8-gate2 frees the cards | **06a W0** (replaces VW1: start time, quiet profile twice, one video, queue time, base parts) | 2, then 0 |
+| 3 | v8-yolo-legacy merged | brief L-f and 06a B1; convert and pin the seven D0 models (CPU, `export/weights/yolo.py`) | |
+| 4 | v8-face-recall and L-v merged | brief L-s (06a C1) and 06a C2 | |
+| 5 | L-f, v8-gate2 merged; W0's start attribution done | brief 06a B2 | |
 | 6 | L-f, L-b merged and the models pinned | **DW1** (D0; about 4 holds, GPU 0); D1 accuracy rows (COCO 5,000, untimed, in the wave) | 0 |
-| 7 | DW1 done | brief L-p if D1 passed (at the first point no lane holds its files), then L-h; brief L-g (after L-d, if built) | |
-| 8 | L-e1 merged | brief L-e2 if built; brief L-d (L-c merged) | |
-| 9 | the video lanes merged | wave: L-v's clock parity on the 91 RV6 clips; replay bit identity; RV6 91 clips in FP32 and FP16 at 16 slots (untimed); VS7 to VS9 rows; then L-e3's card from VS10 | 2 |
+| 7 | DW1 done | brief L-p if D1 passed (at the first point no lane holds its files, 6.2), then L-h after 06a B2; brief L-g after 06a B1 and D2 | |
+| 8 | 06a waves D to F | as 06a | |
+| 9 | the video lanes merged | wave: L-v's clock parity on the 91 RV6 clips; replay bit identity; RV6 91 clips in FP32 and FP16 at 16 slots (untimed); VS7 to VS9 rows | 2 |
 | 10 | all of the above merged | **BW and VG windows**: the three-stack rows (section 5), the video gate (section 3.4), D9; BL-1; the DeepStream decision; L-i only if D9 shows the need | 0 |
 
 Merges are `--no-ff` into `int/v080`, with the guards after every merge. Files are disjoint by construction (6.1,
@@ -741,42 +692,42 @@ From an end-to-end read of the video code at `063496e09f` (nothing built or run)
 | e2e | Kind | Finding (evidence) | Fix | Lane | Red-first test |
 |---|---|---|---|---|---|
 | 1 | bug, blocking | The presentation start is not v0.7.0's: MP4 without an edit list takes `min(ctts offset)` (`gpu_video/src/demux.rs`), empty edits are dropped (`find_map(e.media_time)`), and only the video track counts (`demux.rs`, `matroska.rs`); v0.7.0 takes the minimum over every primary stream (`stream_clock.cpp`). RV6 matches judged frames by time within about one frame (`trackers_eval.py`), so an offset costs coverage. | as v0.7.0 (L-v card) | L-v; FR0 measures the effect now | `gpu_video/tests/demux.rs` IPBB, empty edit, audio first; `clock_parity.py` |
-| 2 | bug | A busy engine ends a video with `INTERNAL` (`video/card.rs`: a pool cap or a 30 s slice wait is a fault; `CallError::Overload` too), and video calls share photo ingest's class and one fairness key (`models/in_process.rs` `Queueing::default()`) | own queueing per video; bounded retry, then `UNAVAILABLE` with `resume_s`; pool reserved for the slots | L-a (seam), L-e1 (mapping), L-h (reservation) | stub overload gives `UNAVAILABLE`; round-robin between two slots |
+| 2 | bug | A busy engine ends a video with `INTERNAL` (`video/card.rs`: a pool cap or a 30 s slice wait is a fault; `CallError::Overload` too), and video calls share photo ingest's class and one fairness key (`models/in_process.rs` `Queueing::default()`) | own queueing per video; bounded retry, then `UNAVAILABLE` with `resume_s`; pool reserved for the slots | 06a A1 (seam), 06a D1 (mapping), L-h (reservation) | stub overload gives `UNAVAILABLE`; round-robin between two slots |
 | 3 | bug | A panic in a decoder callback, or a driver fault in the parser, becomes `video_corrupt` (`gpu_video/src/ffi.rs` `guarded`, `session.rs`); a panic in `run_video` ends the stream with no status | catch and classify; `catch_unwind` around `run_video` | L-v | `service/tests.rs` panicking analyser gives `INTERNAL` |
 | 4 | bug | The track expiry check ignores the detector interval (`gpu_track/src/lifecycle.rs`; shadow age grows only on detector frames, `sort.rs`): at intervals 2 and 4 the safety net splits tracks | count in detector frames, or scale by the interval | L-s; prerequisite of VS8 | one track through a gap at intervals 2 and 4 |
-| 5 | bug, latent | The shown frame is overwritten each `load` (`video/card.rs`) while the DCF reads it on its own stream; safe only because `learn` ends with a synchronize (`gpu_track/src/dcf/device.rs`, kept by v8-track-speed) | the shown-frame ring with events | L-e1; precondition of L-d's removal and of VS4d | the ring never hands a busy frame to the converter (stub events) |
+| 5 | bug, latent | The shown frame is overwritten each `load` (`video/card.rs`) while the DCF reads it on its own stream; safe only because `learn` ends with a synchronize (`gpu_track/src/dcf/device.rs`, kept by v8-track-speed) | the shown-frame ring with per-slot events | 06a D1 (ring, slots released by events); precondition of E1's removal | the ring never hands a busy frame to the converter (stub events) |
 | 6 | bug | A new sequence of the same size with more decode surfaces keeps the old decoder (`gpu_video/src/session.rs`, key without the surface count) | key on the count, or `cuvidReconfigureDecoder` | L-v | mid-stream sequence change (device, wave) |
 | 7 | bug | A corrupt `stsz` count allocates before the bound check (`demux.rs`, `vec![size; count]`): a 16 GiB allocation aborts the engine | check the count first | L-v | `stsz` with a huge count is refused |
 | 8 | gap | One failed picture refuses the video; `decode_errors` is always 0 (`video/service.rs`); a truncated tail is refused; v0.7.0 counted warnings and went on | count and go on | L-v | a failed picture is counted, the video continues |
 | 9 | gap | Interlaced video is woven, `progressive_sequence` never read (`gpu_video/src/ffi.rs`, `session.rs`) | adaptive deinterlacing when interlaced | L-v | interlaced fixture (device, wave) |
 | 10 | gap | On a skipped frame a target below `minTrackerConfidence` stays Active and is reported at its prediction (`gpu_track/src/sort.rs` `step_predict_only_with`) | to shadow tracking without ageing | L-s | low-confidence target on a skipped frame reports no box |
-| 11 | gap | 4K is downscaled bilinearly without antialias, never measured (`video/analyser.rs` `OBJECT_FILTER`, `branches/faces/mod.rs`) | measure the 4K slice antialiased against bilinear | wave (FR1), L-e3 (VS5b rung) | rung-1 row on the 4K slice |
+| 11 | gap | 4K is downscaled bilinearly without antialias, never measured (`video/analyser.rs` `OBJECT_FILTER`, `branches/faces/mod.rs`) | measure the 4K slice antialiased against bilinear | 06a F1 (an arm) | rung-1 row on the 4K slice |
 | 12 | gap | The video face cap is 100 (`video/wiring.rs` `MAX_FACES`); v0.7.0's was 300 | 300 | L-s | the cap reads 300 |
 | 13 | gap | Matroska `ContentEncoding` (header stripping) is ignored (`gpu_video/src/matroska.rs`) | apply it; refuse others by name | L-v | header-stripped fixture |
-| 14 | perf | One slot waits the batcher's 5 ms twice per detector frame, about 46 % of its time (configs, `gpu_sched/src/batcher.rs`, serial calls in `analyser.rs`) | concurrent detectors; video sessions without the delay | L-e1 (VS3 a), VS2a, L-e2 | timed in the hold |
-| 15 | perf | About 10 host waits per detector frame; `infer_after` exists but is unused by video (`models/in_process.rs`) | hand-off by event; one decoder event | L-a seam, L-e1 (VS3 b, d) | syncs per frame in VS1's rerun |
-| 16 | perf | NVDEC never decodes ahead (`gpu_video/src/ffi.rs` `max_display_delay` 0) | display delay 2 to 4 with extra surfaces | L-e1 (VS3 c) | NVDEC `dec` and frames/s in the hold |
-| 17 | perf | The DCF reads back whole complex maps and uses the real half (`dcf/device.rs`) | read only T x D similarities and peaks | L-d (VS4 d) | host emulation; device equality |
+| 14 | perf | One slot waits the batcher's 5 ms twice per detector frame, about 46 % of its time (configs, `gpu_sched/src/batcher.rs`, serial calls in `analyser.rs`) | concurrent detectors; a measured per-call delay | 06a A1, D1 | timed in the hold |
+| 15 | perf | About 10 host waits per detector frame; `infer_after` exists but is unused by video (`models/in_process.rs`) | hand-off by event; one decoder event | 06a A1 (seam), A2, D1, E1 | syncs per frame in VS1's rerun |
+| 16 | perf | NVDEC never decodes ahead (`gpu_video/src/ffi.rs` `max_display_delay` 0) | display delay 2 to 4 with extra surfaces | 06a C2 (a measured option) | NVDEC `dec` and frames/s in the hold |
+| 17 | perf | The DCF reads back whole complex maps and uses the real half (`dcf/device.rs`) | one read of the used bytes (K5) | 06a B1 (K5), E1 | host emulation; device equality |
 | 18 | perf | Nine allocations and zero-fills per frame in the DCF | done by v8-track-speed (`a0f513a948`: nothing allocated per call) | none | VS1 confirms no allocation per frame |
-| 19 | perf | A turned video converts with uncoalesced reads (`frame_engine/kernels/video.cu`) | shared-memory tile or launch over source pixels | L-e3 (VS5b) | rung-1 against `to_rgb_host` |
+| 19 | perf | A turned video converts with uncoalesced reads (`frame_engine/kernels/video.cu`) | shared-memory tile or launch over source pixels | 06a B1 (K4a), E2 | rung-1 against `to_rgb_host` |
 | 20 | perf | A Matroska seek reads the file from the start (`matroska.rs` `key_before`) | key frame from the Cues | L-v | Cues seek fixture |
 | 21 | nit | Status reports the YOLO precision for faces; `registry_ok` is constant (`video/wiring.rs`) | correct both | P7.5 | status test in that lane |
-| 22 | nit | Chroma sited at the centre; the MP4 `colr` box ignored; no HDR transfer (`video.cu`, `session.rs`) | follow the stream's siting and `colr` | L-e3 (VS5b) | rung-1 rows |
-| 23 | nit | A failed still is not logged; a panic in `use_it` loses an encoder (`video/stills.rs`, `video/card.rs`) | log; a guard that returns the encoder | L-e1 | panicking user returns the encoder |
-| 24 | nit | Two allocations per packet (`demux.rs`); the whole input slot written before the resample (`video/card.rs`) | pad bands only; packets when L-v touches them | L-e1, L-v | none (no behaviour change) |
+| 22 | nit | Chroma sited at the centre; the MP4 `colr` box ignored; no HDR transfer (`video.cu`, `session.rs`) | follow the stream's siting and `colr` | later, an input change after 06a F3 | rung-1 rows |
+| 23 | nit | A failed still is not logged; a panic in `use_it` loses an encoder (`video/stills.rs`, `video/card.rs`) | log; a guard that returns the encoder | 06a D1 | panicking user returns the encoder |
+| 24 | nit | Two allocations per packet (`demux.rs`); the whole input slot written before the resample (`video/card.rs`) | pad bands only; packets when L-v touches them | 06a D1, L-v | none (no behaviour change) |
 | 25 | test | Decode order to display order on real B-frame clips is never asserted (`gpu_video/tests/nvdec_device.rs`) | assert strictly increasing pts and the count | L-v | that test (device, wave) |
 | 26 | test | The presentation start against v0.7.0's clock | fixtures and `clock_parity.py` | L-v | as e2e 1 |
-| 27 | test | `video.cu` has no device test against its host reference | device leg on turns 1 to 3, P016, odd crop | L-m | that leg (device, wave) |
+| 27 | test | `video.cu` has no device test against its host reference | device leg on turns 1 to 3, P016, odd crop | 06a A3 | that leg (device, wave) |
 | 28 | test | No test covers items 2 to 9 | each item's test above | per item | as listed |
 
 ## 7. Code standards and how they are checked
 
 | Standard | Applies to | Check |
 |---|---|---|
-| Rust (`~/.claude/rules/rust.md`, lane rule 8): fmt, clippy `-D warnings`, doc, `cargo test --locked`, `cargo deny`; no `unwrap`; `// SAFETY:` on every unsafe block; `#[expect]`; bounded queues and timeouts | the Rust lanes | the `^engine/` cargo hooks; review asks for a bound test for each new queue (L-e1, L-e2) |
-| Layering (00_plan §4.2): no new crate edge without a row | L-c, L-d, L-e1, L-e2, L-m | `check-crate-layering` hook |
-| Kernels: tolerance row and planted defect per kernel, blocked sums, byte-for-byte rebuild; FP16 kernels within the derived bound; the coordinator builds | L-d, L-g, L-e3 | `xtask kernels check --rebuild`; `tests/gpu` legs in the wave |
-| Python: ruff, mypy, pytest `-v` with the `.venv` binaries; `python -I` on data scripts | L-b, L-v, L-m, L-i | pre-commit on touched files |
+| Rust (`~/.claude/rules/rust.md`, lane rule 8): fmt, clippy `-D warnings`, doc, `cargo test --locked`, `cargo deny`; no `unwrap`; `// SAFETY:` on every unsafe block; `#[expect]`; bounded queues and timeouts | the Rust lanes | the `^engine/` cargo hooks; review asks for a bound test for each new queue (06a D1) |
+| Layering (00_plan §4.2): no new crate edge without a row | 06a B2, D1 | `check-crate-layering` hook |
+| Kernels: tolerance row and planted defect per kernel, blocked sums, byte-for-byte rebuild; FP16 kernels within the derived bound; the coordinator builds | L-g, 06a B1, E2 | `xtask kernels check --rebuild`; `tests/gpu` legs in the wave |
+| Python: ruff, mypy, pytest `-v` with the `.venv` binaries; `python -I` on data scripts | L-b, L-v, L-i, 06a D1 | pre-commit on touched files |
 | Shell: shellcheck; bounded waits; no `pgrep -f`, no `pkill` | L-b | the shellcheck hook; review |
 | Docker: `docker compose -p` always; local-only tags; no `:latest` | L-b, windows | `up.sh` refuses the default project; review |
 | API (`~/.claude/rules/api.md`): thin handlers, no fan-out for speed | L-i | review |
@@ -787,14 +738,14 @@ From an end-to-end read of the video code at `063496e09f` (nothing built or run)
 
 | Risk | Response |
 |---|---|
-| The stage pipeline and the former are concurrency changes to a 683-line service | the design note first, stub-tested stages, bounded queues, the existing service tests kept, an Opus review before merge |
-| Batching changes bits | BI-1 holds for every family [E]; bit-identity tests (L-c, L-d, L-e1, L-e2) |
-| Overlapping stages tear the shown frame | the ring with events (e2e 5) before any overlap; L-d merges after it |
+| The stage pipeline is a concurrency change to a 683-line service | plan 06 section 7 and 06a D1: the design note first, no stage work in NVDEC's callback, stub-tested stages, bounded queues, the existing service tests kept, an Opus review before merge |
+| Batching changes bits | BI-1 holds for every family [E]; the FP16 overflow rerun becomes per image (06a B2); bit-identity tests in A1, B2, D1 |
+| Overlapping stages tear the shown frame | the ring with per-slot events (e2e 5) before any overlap; 06a E1 removes `learn`'s sync only after D1 |
 | A clock offset biases the truth rows | L-v's start rule and the parity check before G-track and G-detect |
-| GPU 2 carries about 36 GB of other sessions' memory | timing on GPU 0 (VW1, DW1, BW, VG); video correctness on GPU 2 |
+| GPU 2 carries about 36 GB of other sessions' memory | timing on GPU 0 (W0, DW1, BW, VG); video correctness on GPU 2 |
 | Shared host makes timings noisy | holds, load ceiling, ABAB with three pairs, the spread rule, voiding |
 | Stack A's protocol or TensorRT version differs | compatibility check; versions recorded as part of the stack |
-| A second detector session for video costs arena VRAM | measured in G-vram; rows in D8 |
+| A second detector session for video costs arena VRAM | not built (plan 06: per-call delay instead); D8's rows stand for photos |
 | FP16 loses on small boxes | mAP_small and the IoU tail reported; the 99 % rule; a family that fails stays FP32 |
 | Publishing a figure the licence forbids | the scrub of 9 Dec, BL-1, the private split in `report.py`, the owner's approval |
 | The face option 3.5 picks costs more than the face budget | truth first; faces kernel work (D4's list on SCRFD) grows until the budget of 3.2 holds |

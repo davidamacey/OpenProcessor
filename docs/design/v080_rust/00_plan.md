@@ -11,6 +11,8 @@ repository root; find code by symbol, line numbers drift.
 | [01_lane_cards.md](01_lane_cards.md) | one short card per lane, phase by phase, for a Sonnet lane |
 | [02_sources.md](02_sources.md) | sources, measured numbers and evidence behind each decision, the outside-option survey, the results record the lanes fill |
 | [05_video_and_detector_speed_plan.md](05_video_and_detector_speed_plan.md) | video and detector speed, the video gate's rows, the three-stack benchmark that replaces the `Routed` comparison, the lanes after phase 5 |
+| [06_video_gpu_pipeline_plan.md](06_video_gpu_pipeline_plan.md) | the video GPU pipeline: per-session streams, the staged per-video pipeline, the detector and prep kernels; supersedes plan 05's video speed steps where they overlap |
+| [06a_video_lanes_and_order.md](06a_video_lanes_and_order.md) | the one ordered list of the video speed lanes (waves A to F), and which plan 05 lanes remain |
 
 Marks: **[E]** measured or read, source in `02_sources.md`; **[P]** this plan's design or arithmetic, not
 measured; **[U]** unknown until a lane or window measures it. "§" in a citation is a section of the cited
