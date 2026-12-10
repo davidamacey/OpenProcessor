@@ -1261,6 +1261,54 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+- **Result (lane v8-face-recall, plan 05 L-k; GPU 2, release builds, base `int/v080`; native figures only, the other arm's figures stay
+  in `artifacts_local/native_runtime/video_gate/RESULTS.md`):**
+  - *Scoring.* The judged moments and the other arm's dumps run two frame times ahead of the container clock (H.264 High with two
+    B-frame reorder frames; the judged frame labelled `t` is container frame `t` minus two frame times, checked pixel by pixel against
+    an ffmpeg decode). `scripts/research/video/clock_correction.json` (default 2 frames, per-clip override) and
+    `trackers_eval.ClockCorrection` re-time the truth; `video_gate judged`, `trackers_eval score` and `face_review` take
+    `--clock-correction`. Without it scoring is as registered. Every figure below is on the corrected clock unless marked "as
+    scored"; the merge of `int/v080` with the container-clock demuxer moved no frame time (dumps equal to the frame and time).
+  - *Attribution (FR0).* As scored, 279 of 1,652 judged faces of 40 px or more were missed; aligned, 188 are: 181 tracker lifecycle
+    (the detector found the face on the judged frame, no track reported it: 87 reported only later, 80 never within 12 frames,
+    9 with a gap, 5 ended early), 6 detector misses, 1 localization. The misses are spread over every face size and resolution, so
+    the input scale (FR1) and tiles (FR2) cannot help; the lever is the lifecycle. `face_review.py` writes the contact sheets and
+    `f7_added_crops.jsonl` (633 crops, judged in round 3: 91 real faces; extended truth 1,725 faces).
+  - *Fixes (review items).* 10: a target the visual tracker has lost is not reported on a skipped frame (`Lifecycle::step_skipped`,
+    `0cd9afbd4b`); 4: the safety net counts detector frames, so a held target is not split at interval 2 or more (`abf24f7b5d`);
+    12: the face cap is 300 (`45a715b821`). Each test red first. Reported rows do not move with them (arm B0 equals the bare tree).
+  - *Options, built and left off by default.* FR5 `age_skipped_frames` (`TargetManagement`, not a file key): a frame the detector
+    skipped counts toward a target's age, as `probationAge` is "length of probationary period in # of frames" (`58ffec9c33`). FR4
+    `AnalyserConfig.faces_interval` and `SortTracker::step_classes`: faces on frames the object detector skips (`31d6bfb544`); the
+    cost is a count, SCRFD calls per media second twice those of interval 1. The device gate test reads `OP_GATE_ARM`
+    (`early`, `probation`, `age_skipped`, `face_interval`, `face_score`, `min_conf`, `new_iou`, `shadow`).
+  - *Arms, 91 clips, 40 px, corrected clock, native (coverage / purity / tracks per appearance); round-2 truth, then extended truth
+    for coverage and tracks per appearance:*
+
+    | Arm | Settings over the product's | Coverage r2 | Coverage ext | Purity ext | Tracks/app. ext | Against the other arm, extended 40 px (T1) |
+    |---|---|---|---|---|---|---|
+    | B0 | none (as scored: 0.763 on round 2) | 0.859 | 0.856 | 0.989 | 1.322 | coverage not worse (point lower), tracks per appearance worse |
+    | F5a | `age_skipped=1` | 0.928 | 0.928 | 0.990 | 1.329 | coverage better, tracks per appearance worse |
+    | F5b | `early=2` | 0.868 | 0.866 | 0.989 | 1.325 | coverage not worse, tracks per appearance worse |
+    | F4 | `face_interval=0` (F5a adds nothing with it) | 0.930 | 0.928 | 0.988 | 1.301 | coverage better, tracks per appearance worse |
+    | G4 | F4, `shadow=102`, `new_iou=0.5` | 0.925 | 0.922 | 0.987 | 1.272 | coverage better, tracks per appearance worse |
+    | G6 | F4, `shadow=102`, `new_iou=0.3` | 0.916 | 0.914 | 0.985 | 1.260 | coverage better, tracks per appearance worse (not worse at 96 px, and on round 2 at both) |
+
+    Purity is not worse than the other arm's in any arm, on either truth, at 40 or 96 px. At 96 px on the extended truth G6's
+    coverage is not worse and its tracks per appearance (1.261) is not significantly worse (the interval touches zero); no arm passes
+    tracks per appearance at 40 px on the extended truth. `shadow` 153 gave nothing over 102 (G5); `min_conf=0.25` (G1) gave nothing over F4.
+  - *Where the rest is.* On appearances both arms cover, the native arm still averages 1.28 to 1.30 tracks against the other's
+    1.24: of 226 splits in an arm with faces every frame, 123 are a new target born after the old one ended and 103 overlap in
+    time (46 of them the same face reported twice). It is not a selection effect of covering more appearances.
+  - *Not adopted.* No arm meets the adoption rule on all three rows on the extended truth, and `shadow` and `new_iou` are global
+    keys (objects too), unmeasured for objects. The defaults are unchanged. Coverage at 40 px is closed by FR5 alone at no GPU cost
+    (0.928) or by FR4 (0.930, 2x SCRFD calls); tracks per appearance needs the duplicate and rebirth causes above (coordinator
+    decision, plan 05 section 3.5 round two).
+  - *Tests (CPU).* `test_face_misses`, `test_face_sheets`, `test_face_review` and four clock tests in `test_trackers_eval`; `gpu_track` lifecycle, visual seam
+    and sort tests (red first for items 4, 10, 12; the FR5 and FR4 tests written with the code); `frame_engine` video unit tests
+    (103); ruff, mypy, clippy, doc and the hooks green. **Pending wave run:** the device gate rows were run by this lane on GPU 2
+    untimed as briefed; the timed cost of FR4 (GPU ms per detector frame) is not measured.
+
 ## Plan 06
 
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
