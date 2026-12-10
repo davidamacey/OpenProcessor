@@ -1678,6 +1678,10 @@ Result. Lane B1's one-block radix top-k (`norm_topk_select`) stages only the `k`
   `Vec<usize>` clap argument panicked on a good list until `Batches` replaced it).
 - Owed to DW1: the timed rows (release build, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, the real models). The `tiny_*` fixtures other
   than `tiny_detect_v5*` do not open in the CLI (`Spec::from_manifest` does not know their scale `t`).
+- Real input (lane v8-bench-inputs): `yolors bench --inputs <pin>.f32` feeds the file `scripts/research/detector_speed/input_pin.py`
+  writes from COCO photos (the same pin as the `.npz` `trt_arm.py` reads); rows repeat when the file is short and every row
+  carries `input` (`pseudo-random` without the flag, else file and row count). A pin that does not fit the model is exit 2
+  before any card is opened. GPU 0 correctness run on `tiny_detect_v5` passed, no timing claim.
 
 ## Release
 
