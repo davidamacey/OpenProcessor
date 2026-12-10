@@ -638,9 +638,36 @@ Model and effort per card; "after" lists merges that must land first. No two car
   rows each verdict rests on.
 - **Done when:** `.venv/bin/python scripts/docs/check_docs_vs_code.py` green.
 
+### T11 `v8-nms-params`: suppression settings per model and per request, one GPU suppression (Sonnet, high; Opus review before merge). After: v8-yolo-perclass, T3b.
+- **Why (owner, 10 Dec):** the score floor, the overlap threshold and per-class versus class-agnostic suppression are a
+  user's choice, not constants. Today yolors reads them from `model.json`, but the frame engine's raw-output detectors
+  suppress on the host in `frame_engine/src/branches/raw_suppress.rs` with `IOU_THRESHOLD = 0.45` fixed, and `/detect`'s
+  `confidence` only filters after suppression (it can raise the floor, never lower it).
+- **Scope:**
+  1. One suppression. Raw-output detectors use the GPU suppression of `gpu_nn` (`net/cuda/nms.rs`), the same kernel that
+     runs after a TensorRT trunk and after a rust trunk. Delete the host copy in `raw_suppress.rs`. Its pinned cases
+     (`tests/golden/raw_suppression_cases.json`) become a GPU parity test and must still pass.
+  2. Per model: the score floor, the overlap threshold, per-class or agnostic, and the maximum detections are stored on
+     the model record next to today's confidence floor. Defaults come from the model file. They are served and edited
+     through the existing model routes, with bounds `0..=1` and a maximum detections no larger than the arena.
+  3. Per request: `/detect` and its `/v1` twin take `iou` and `agnostic` beside `confidence`, and every value may go
+     either side of the model's default. Thresholds reach the kernel without recapturing graphs: either a small device
+     buffer written on the stream before the replay, or `cudaGraphExecKernelNodeSetParams`. The lane cites the CUDA
+     Programming Guide's graph-update section and picks one.
+  4. Ingest (library and projects) uses the per-model settings; per-request values exist on the inference API only.
+  5. `make contracts` in the same commit as the wire change.
+- **Tests (red first):**
+  - a per-request `iou` changes the kept count on an overlapping fixture;
+  - per-class keeps two overlapping boxes of different classes and agnostic keeps one;
+  - two replays in a row with different thresholds give the two host-reference answers;
+  - the per-model setting persists;
+  - out-of-bounds values answer 422.
+- **Done when:** offline and native tests are green, the GPU leg passes on the lane's assigned card, and the contracts are
+  regenerated.
+
 **Order.** T1, T2 now (disjoint from every running lane). T3a when v8-yolo-p6 merges. T3b when T1, T2, T3a and L-p have
 merged. T5 when T1 has merged (it runs beside T2 and T3a, so the wave's images carry TensorRT by the time T3b merges).
-Then T4 (after T5), T6, T7, T8 in parallel (disjoint), T9 after D1. Wave WT1 after T3b (YOLO), again after T6
+Then T4 (after T5), T6, T7, T8 in parallel (disjoint), T9 after D1, T11 after T3b and v8-yolo-perclass. Wave WT1 after T3b (YOLO), again after T6
 and T7. WT2 after T8. T10 last. L-g continues on its own start conditions (plan 05 §6.2).
 
 ## 12. Coordinator jobs, in order
