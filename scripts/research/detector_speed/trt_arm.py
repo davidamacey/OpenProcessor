@@ -4,6 +4,13 @@ Times one built TensorRT plan through the TensorRT Python API the way the native
 the device, one captured CUDA graph, CUDA events around the replay only, the median of ``--iters`` replays after
 ``--warmup`` replays, at each batch.
 
+A plan with NMS inside (the ``end2end`` YOLO11, YOLOv8 and YOLOv5u plans) cannot be captured: the NVIDIA TensorRT
+developer guide (CUDA graphs section, TensorRT 11.5) says layers that need host synchronization or have data-dependent
+output shapes cannot be captured, and the capture fails with ``cudaErrorStreamCaptureInvalidated``. For such a plan the
+arm times ``execute_async_v3`` directly on the stream (events around the enqueue, same warm-up and iterations) and the
+row says so: ``method`` is ``enqueue_v3_no_graph`` and ``capture_error`` holds the capture error text. The two methods
+are never mixed silently; graph rows keep ``method`` ``cuda_graph_device_input`` and ``capture_error`` null.
+
 The input is real: ``--inputs`` names an ``.npz`` of preprocessed tensors (one array per input name, written by
 ``input_pin.py`` from COCO photos; the native arm is fed the same pin as ``yolors bench --inputs <pin>.f32``). A plan with NMS inside (the ``end2end`` detectors) does work that
 depends on how many candidates the pixels produce, so random noise is refused for it unless ``--allow-random-input``
@@ -32,6 +39,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -40,7 +48,29 @@ from typing import Any, Protocol
 
 DEFAULT_BATCHES = [1, 8, 16, 32, 64]
 METHOD = 'cuda_graph_device_input'
+METHOD_NO_GRAPH = 'enqueue_v3_no_graph'
 RESULT_UNIT = 'ms'
+
+
+@dataclass(frozen=True)
+class Timing:
+    """Per-iteration milliseconds, how they were taken, and why the graph was not used (None when it was)."""
+
+    times: list[float]
+    method: str = METHOD
+    capture_error: str | None = None
+
+
+def time_with_fallback(
+    graph: Callable[[], list[float]], direct: Callable[[], list[float]]
+) -> Timing:
+    """Time by graph replay; when the capture fails, time the plain enqueue and record the capture error."""
+    try:
+        return Timing(graph())
+    except (
+        RuntimeError
+    ) as exc:  # torch raises RuntimeError for a failed capture; other errors are real bugs
+        return Timing(direct(), METHOD_NO_GRAPH, f'{type(exc).__name__}: {exc}')
 
 
 class PrecisionError(SystemExit):
@@ -61,10 +91,8 @@ class Session(Protocol):
     trt_version: str
     facts: EngineFacts
 
-    def time_graph(
-        self, batch: int, iters: int, warmup: int, inputs: dict[str, Any] | None
-    ) -> list[float]:
-        """Milliseconds of ``iters`` graph replays at ``batch``, after ``warmup`` replays."""
+    def time(self, batch: int, iters: int, warmup: int, inputs: dict[str, Any] | None) -> Timing:
+        """Milliseconds of ``iters`` runs at ``batch`` after ``warmup`` runs: graph replays, else plain enqueues."""
         ...
 
 
@@ -206,7 +234,8 @@ def measure(
     )
     rows = []
     for batch in batches:
-        times = session.time_graph(batch, iters, warmup, inputs)
+        timing = session.time(batch, iters, warmup, inputs)
+        times = timing.times
         mid = median(times)
         rows.append(
             {
@@ -219,7 +248,8 @@ def measure(
                 'trt_version': session.trt_version,
                 'device': session.device,
                 'bus_id': facts.bus_id,
-                'method': METHOD,
+                'method': timing.method,
+                'capture_error': timing.capture_error,
                 'input_kind': 'real' if inputs is not None else 'random',
                 'inputs_sha256': inputs_sha256,
                 'batch': batch,
@@ -298,24 +328,41 @@ class _TorchSession:
             pattern = torch.arange(t.numel(), device=t.device) % 251
             t.copy_(pattern.reshape(t.shape).to(t.dtype))
 
-    def time_graph(
-        self, batch: int, iters: int, warmup: int, inputs: dict[str, Any] | None
-    ) -> list[float]:
-        torch = self.torch
+    def time(self, batch: int, iters: int, warmup: int, inputs: dict[str, Any] | None) -> Timing:
         held = self._tensors(batch, inputs)
-        stream = torch.cuda.Stream()
-        with torch.cuda.stream(stream):
+        stream = self.torch.cuda.Stream()
+        with self.torch.cuda.stream(stream):
             self.ctx.execute_async_v3(
                 stream.cuda_stream
-            )  # builds the kernels once, outside the capture
+            )  # builds the kernels once, outside any capture
         stream.synchronize()
+        timing = time_with_fallback(
+            lambda: self._time_graph(stream, iters, warmup),
+            lambda: self._time_enqueue(
+                self.torch.cuda.Stream(), iters, warmup
+            ),  # a fresh stream: the capture left the first one invalid
+        )
+        del held
+        return timing
+
+    def _time_graph(self, stream: Any, iters: int, warmup: int) -> list[float]:
+        torch = self.torch
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph, stream=stream):
             self.ctx.execute_async_v3(stream.cuda_stream)
+        return self._timed(stream, graph.replay, iters, warmup)
+
+    def _time_enqueue(self, stream: Any, iters: int, warmup: int) -> list[float]:
+        return self._timed(
+            stream, lambda: self.ctx.execute_async_v3(stream.cuda_stream), iters, warmup
+        )
+
+    def _timed(self, stream: Any, run: Callable[[], Any], iters: int, warmup: int) -> list[float]:
+        torch = self.torch
         times = []
         with torch.cuda.stream(stream):
             for _ in range(warmup):
-                graph.replay()
+                run()
             stream.synchronize()
             for _ in range(iters):
                 start, end = (
@@ -323,11 +370,10 @@ class _TorchSession:
                     torch.cuda.Event(enable_timing=True),
                 )
                 start.record()
-                graph.replay()
+                run()
                 end.record()
                 end.synchronize()
                 times.append(float(start.elapsed_time(end)))
-        del held
         return times
 
 

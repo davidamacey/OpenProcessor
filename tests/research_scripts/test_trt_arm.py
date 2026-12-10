@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import types
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -27,11 +28,11 @@ class FakeSession:
         )
         self.calls: list[tuple[int, int, int, bool]] = []
 
-    def time_graph(
+    def time(
         self, batch: int, iters: int, warmup: int, inputs: dict[str, Any] | None
-    ) -> list[float]:
+    ) -> trt_arm.Timing:
         self.calls.append((batch, iters, warmup, inputs is not None))
-        return [float(batch) * 2 + (i % 3) for i in range(iters)]
+        return trt_arm.Timing([float(batch) * 2 + (i % 3) for i in range(iters)])
 
 
 class FakeBackend:
@@ -69,7 +70,7 @@ def test_rows_have_the_schema_and_the_median_and_per_image_time(tmp_path: Path) 
     r = rows[1]
     assert set(r) == {
         'arm', 'model', 'precision', 'precision_check', 'plan', 'plan_sha256', 'trt_version', 'device', 'bus_id',
-        'method', 'input_kind', 'inputs_sha256', 'batch', 'iters', 'warmup', 'median_ms', 'min_ms', 'max_ms',
+        'method', 'capture_error', 'input_kind', 'inputs_sha256', 'batch', 'iters', 'warmup', 'median_ms', 'min_ms', 'max_ms',
         'ms_per_image',
     }  # fmt: skip
     assert r['plan_sha256'] == hashlib.sha256(b'plan-bytes').hexdigest()
@@ -77,6 +78,8 @@ def test_rows_have_the_schema_and_the_median_and_per_image_time(tmp_path: Path) 
     assert r['ms_per_image'] == pytest.approx(17.0 / 8)
     assert r['bus_id'] == '00000000:03:00.0'
     assert r['input_kind'] == 'random'
+    assert r['method'] == 'cuda_graph_device_input'
+    assert r['capture_error'] is None
     assert be.session.calls == [(1, 5, 3, False), (8, 5, 3, False)]
 
 
@@ -187,3 +190,84 @@ def test_missing_tensorrt_gives_a_clear_message(monkeypatch: pytest.MonkeyPatch)
 def test_zero_iterations_are_refused() -> None:
     with pytest.raises(SystemExit):
         trt_arm.parse_args(['--plan', 'x', '--model', 'm', '--precision', 'fp16', '--iters', '0'])
+
+
+def test_a_failed_capture_falls_back_to_the_plain_enqueue_and_says_so() -> None:
+    def graph() -> list[float]:
+        raise RuntimeError(
+            'cudaErrorStreamCaptureInvalidated: operation failed due to a previous error'
+        )
+
+    timing = trt_arm.time_with_fallback(graph, lambda: [1.5, 2.5])
+    assert timing.times == [1.5, 2.5]
+    assert timing.method == 'enqueue_v3_no_graph'
+    assert timing.capture_error is not None
+    assert 'cudaErrorStreamCaptureInvalidated' in timing.capture_error
+
+
+def test_a_good_capture_keeps_the_graph_method() -> None:
+    def direct() -> list[float]:
+        raise AssertionError('the enqueue path must not run when the graph works')
+
+    timing = trt_arm.time_with_fallback(lambda: [3.0], direct)
+    assert (timing.times, timing.method, timing.capture_error) == (
+        [3.0],
+        'cuda_graph_device_input',
+        None,
+    )
+
+
+class _Event:
+    log: list[str]
+
+    def __init__(self, enable_timing: bool = False) -> None:
+        self.t = 0.0
+
+    def record(self) -> None:
+        _Event.log.append('record')
+
+    def synchronize(self) -> None:
+        pass
+
+    def elapsed_time(self, other: _Event) -> float:
+        return 4.0
+
+
+class _Stream:
+    cuda_stream = 7
+
+    def synchronize(self) -> None:
+        pass
+
+
+class _Cuda:
+    Event = _Event
+    Stream = _Stream
+
+    class CUDAGraph:
+        pass
+
+    @staticmethod
+    def stream(_s: object) -> Any:
+        import contextlib
+
+        return contextlib.nullcontext()
+
+    @staticmethod
+    def graph(_g: object, **_kw: object) -> Any:
+        raise RuntimeError('cudaErrorStreamCaptureInvalidated')
+
+
+def test_the_real_session_times_the_enqueue_with_events_when_capture_fails() -> None:
+    enqueued: list[int] = []
+    session = object.__new__(trt_arm._TorchSession)
+    session.torch = types.SimpleNamespace(cuda=_Cuda)
+    session.ctx = type('Ctx', (), {'execute_async_v3': lambda _self, s: enqueued.append(s)})()
+    session._tensors = lambda batch, inputs: []  # type: ignore[method-assign]
+    _Event.log = []
+    timing = session.time(1, 4, 2, None)
+    assert timing.method == 'enqueue_v3_no_graph'
+    assert timing.times == [4.0] * 4  # from the events, not the host clock
+    assert 'cudaErrorStreamCaptureInvalidated' in (timing.capture_error or '')
+    assert len(enqueued) == 1 + 2 + 4  # first build, warm-up, timed
+    assert _Event.log == ['record'] * 8
