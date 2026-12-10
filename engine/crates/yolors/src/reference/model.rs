@@ -57,6 +57,10 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
             stride: *s,
             silu: true,
         }),
+        Module::C2 { n, shortcut, .. } => run(BlockKind::C2 {
+            n: *n,
+            shortcut: *shortcut,
+        }),
         Module::C2f { n, shortcut, .. } => run(BlockKind::C2f {
             n: *n,
             shortcut: *shortcut,

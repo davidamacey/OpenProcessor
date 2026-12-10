@@ -40,7 +40,7 @@ pub fn lower(
     };
     let [count, dims] = kpt;
     let nk = count * dims;
-    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from, 3))?;
     let (nc, anchors) = (trunk.nc, trunk.anchors);
     let boxes = lw.buffer(anchors, trunk.bins);
     let cls = lw.buffer(anchors, nc);

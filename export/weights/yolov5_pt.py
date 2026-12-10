@@ -26,6 +26,7 @@ Docs read: PyTorch 2.15 ``torch.load`` (``weights_only``), ``torch.serialization
 
 from __future__ import annotations
 
+import importlib
 import pickle  # nosec B403 - only the exception class; nothing is unpickled here
 from typing import TYPE_CHECKING, Any
 
@@ -47,6 +48,8 @@ Desc = dict[str, Any]
 Tensors = dict[str, np.ndarray]
 
 FAMILY = 'yolov5'
+FAMILY_V5 = 'yolov5-v5'  # `models/yolov5s.yaml` of v5.0: the `Focus` stem, `SPP`, repeats 3/9/9
+FAMILY_P6 = 'yolov5-p6'  # `yolov5s6.yaml`: a fourth level at stride 64 (four anchor sets)
 HEAD = 'DetectV5'
 _MODEL_NAMES = ('models.yolo.Model', 'models.yolo.DetectionModel')
 # the scales of the yaml's `depth_multiple` and `width_multiple` (yolov5 v7.0 models/yolov5{n,s,m,l,x}.yaml)
@@ -139,7 +142,17 @@ def _allowed() -> list[Any]:
         nn.ModuleList,
         nn.Identity,
     )
-    return [*((cls, name) for name, cls in named.items()), *torch_nn]
+    # The trainer of v5.0 saves `best_fitness` as a NumPy array: the pieces that rebuild one (a float64 array;
+    # the legacy `numpy.core` and the NumPy 2 `numpy._core` name of the rebuild function) and nothing else of NumPy.
+    rebuild = importlib.import_module('numpy._core.multiarray')._reconstruct
+    arrays = [
+        (np.ndarray, 'numpy.ndarray'),
+        (np.dtype, 'numpy.dtype'),
+        (type(np.dtype('f8')), 'numpy.dtypes.Float64DType'),
+        (rebuild, 'numpy.core.multiarray._reconstruct'),
+        (rebuild, 'numpy._core.multiarray._reconstruct'),
+    ]
+    return [*((cls, name) for name, cls in named.items()), *torch_nn, *arrays]
 
 
 def load_checkpoint(path: Path) -> tuple[Any, dict[str, Any]]:
@@ -163,9 +176,10 @@ def load_checkpoint(path: Path) -> tuple[Any, dict[str, Any]]:
     return model.float().train(False), opt
 
 
-def image_size(opt: dict[str, Any]) -> int:
-    """The square training size the options record (``imgsz`` is an int or a list), else 640."""
-    size = opt.get('imgsz', 640)
+def image_size(opt: dict[str, Any], levels: int = 3) -> int:
+    """The square training size the options record (``imgsz`` is an int or a list), else the repository's default
+    for the family: 640, or 1280 for a P6 model (four levels), which the README trains and tests at 1280."""
+    size = opt.get('imgsz', 1280 if levels == 4 else 640)
     size = size[0] if isinstance(size, (list, tuple)) else size
     return int(size)
 
@@ -276,8 +290,18 @@ def describe(model: Any, imgsz: int) -> tuple[Desc, Tensors]:
         else:
             desc = yolo_spec.describe_module(m, path, tensors)
         layers.append({'index': index, 'from': m.f, **desc})
+    levels = len(layers[-1]['from'])
+    if levels not in (3, 4):
+        raise ConversionError(
+            f'the head reads {levels} levels; the engine takes three or four (P6)'
+        )
+    focus = isinstance(model.model[0], Focus)
+    if focus and levels == 4:
+        raise ConversionError(
+            'a Focus stem over four levels is no graph of the repository (v5.0 has no P6 model)'
+        )
     spec: Desc = {
-        'family': FAMILY,
+        'family': FAMILY_P6 if levels == 4 else FAMILY_V5 if focus else FAMILY,
         'scale': scale_of(model),
         'input': {'size': [imgsz, imgsz], 'channels': int(model.yaml.get('ch', 3))},
         'postprocess': {

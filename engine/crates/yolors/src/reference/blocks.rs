@@ -31,6 +31,13 @@ pub enum BlockKind {
         /// The input is added to the output.
         add: bool,
     },
+    /// `C2` of `n` bottlenecks (hidden ratio 1).
+    C2 {
+        /// Inner blocks.
+        n: usize,
+        /// The bottlenecks add their input.
+        shortcut: bool,
+    },
     /// `C2f` of `n` bottlenecks (hidden ratio 1).
     C2f {
         /// Inner blocks.
@@ -162,6 +169,17 @@ fn inner(
     }
 }
 
+fn c2(w: &Weights, name: &str, x: &Tensor, (n, shortcut): (usize, bool)) -> Tensor {
+    let y = conv(w, &format!("{name}.cv1"), x, (1, true));
+    let c = y.dims().1 / 2;
+    let mut a = channels(&y, 0, c);
+    for i in 0..n {
+        a = bottleneck(w, &format!("{name}.m.{i}"), &a, shortcut);
+    }
+    let b = channels(&y, c, c);
+    conv(w, &format!("{name}.cv2"), &concat(&[&a, &b]), (1, true))
+}
+
 fn c2f(
     w: &Weights,
     name: &str,
@@ -213,6 +231,7 @@ impl Block {
         match self.kind {
             BlockKind::Conv { stride, silu } => conv(w, name, x, (stride, silu)),
             BlockKind::Bottleneck { add } => bottleneck(w, name, x, add),
+            BlockKind::C2 { n, shortcut } => c2(w, name, x, (n, shortcut)),
             BlockKind::C2f { n, shortcut } => c2f(w, name, x, (n, None, shortcut)),
             BlockKind::C3 { n, shortcut } => c3k(w, name, x, (n, shortcut)),
             BlockKind::C3k { n } => c3k(w, name, x, (n, true)),

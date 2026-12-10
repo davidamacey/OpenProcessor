@@ -4,7 +4,7 @@
 //! `[x1, y1, x2, y2, score, class, extras..]` (best first, zero padded to `k`) into the answer.
 
 use super::{BufferId, Program, ProgramError, View};
-use crate::shape::{Levels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, Suppress};
 
 /// `[x1, y1, x2, y2]` of every anchor from its four side distances (`yolo_boxes_f32`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,8 +15,8 @@ pub struct BoxDecode {
     pub out: BufferId,
     /// Anchors per image.
     pub anchors: usize,
-    /// The three levels.
-    pub levels: Levels,
+    /// The levels, three or four.
+    pub levels: AnchorLevels,
 }
 
 /// The buffers of [`Nms`] besides its inputs and its answer.
@@ -64,7 +64,8 @@ impl Program {
     pub(super) fn check_box_decode(&self, step: usize, d: &BoxDecode) -> Result<(), ProgramError> {
         self.check_shape(step, (d.dist, d.anchors, 4))?;
         self.check_shape(step, (d.out, d.anchors, 4))?;
-        if d.levels.offsets[2] >= d.anchors {
+        let l = &d.levels;
+        if l.count == 0 || l.count > l.widths.len() || l.offsets[l.count - 1] >= d.anchors {
             return Err(ProgramError::Geometry {
                 step,
                 reason: "the decode's levels do not fit its anchors",

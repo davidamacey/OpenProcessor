@@ -26,7 +26,7 @@ for _dir in (ROOT / 'export', ROOT):
         sys.path.insert(0, str(_dir))
 
 from weights import common, reference, yolo, yolo_numpy, yolov5_pt
-from yolov5_tiny import SIZE, save, synthetic
+from yolov5_tiny import ANCHORS_P6, SIZE, save, synthetic
 
 from src.domain.model_families import is_original_yolov5
 
@@ -49,10 +49,9 @@ def _convert(path: Path, folder: Path) -> common.ModelManifest:
     return yolo.verify(folder, src, 'tiny_v5', 1, _images())
 
 
-@pytest.fixture(scope='module', params=['plain', 'focus_spp'])
+@pytest.fixture(scope='module', params=['plain', 'v5'])
 def checkpoint(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    focus = request.param == 'focus_spp'
-    _, ckpt = synthetic(focus=focus, spp=focus)
+    _, ckpt = synthetic(v5=request.param == 'v5')
     return save(ckpt, tmp_path_factory.mktemp(request.param) / 'yolov5n.pt')
 
 
@@ -61,12 +60,18 @@ def test_an_original_checkpoint_is_recognised_and_converts_and_verifies(
 ) -> None:
     assert is_original_yolov5(checkpoint)
     done = _convert(checkpoint, tmp_path)
-    assert (done.architecture, done.scale, done.task) == ('yolov5', 'n', 'detect')
+    v5 = checkpoint.parent.name.startswith('v5')
+    # the v5.0 graph (Focus stem, SPP, repeats 3/9/9) is its own family: it is not the yaml of the later releases
+    assert (done.architecture, done.scale, done.task) == (
+        'yolov5-v5' if v5 else 'yolov5',
+        'n',
+        'detect',
+    )
     assert done.verification.passed
     assert done.class_names == ['class_0', 'class_1', 'class_2']
     assert done.spec['layers'][-1]['type'] == 'DetectV5'
     assert done.spec['layers'][0]['attrs']['k'] == [6, 6]  # the stem, or Focus written as it
-    assert done.spec['layers'][9]['type'] == 'SPPF'
+    assert done.spec['layers'][8 if v5 else 9]['type'] == 'SPPF'  # SPP is written as SPPF
     assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
     assert common.require_loadable(tmp_path) == done
 
@@ -92,6 +97,24 @@ def test_the_anchors_are_stored_in_input_pixels(checkpoint: Path) -> None:
     np.testing.assert_allclose(anchors[2, 2], [373, 326], rtol=2e-3)
 
 
+def test_a_p6_checkpoint_has_four_levels_and_anchors_of_each(tmp_path: Path) -> None:
+    """``yolov5s6.pt`` of the repository: a fourth level at stride 64 (``models/hub/yolov5s6.yaml``)."""
+    _, ckpt = synthetic(p6=True)
+    path = save(ckpt, tmp_path / 'yolov5n6.pt')
+    done = _convert(path, tmp_path / 'out')
+    assert done.verification.passed
+    assert done.architecture == 'yolov5-p6'
+    head = done.spec['layers'][-1]
+    assert head['type'] == 'DetectV5'
+    assert head['attrs']['nl'] == 4
+    assert head['attrs']['strides'] == [8, 16, 32, 64]
+    assert len(head['from']) == 4
+    anchors = yolo.load_pt(path, URL).tensors[f'model.{head["index"]}.anchors']
+    assert anchors.shape == (4, 3, 2)
+    np.testing.assert_allclose(anchors[3, 2], ANCHORS_P6[3][2], rtol=2e-3)
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+
+
 @pytest.mark.parametrize(
     'name', ['model.24.m.1.weight', 'model.24.anchors', 'model.2.cv3.conv.bias']
 )
@@ -112,6 +135,30 @@ def test_a_global_outside_the_list_is_refused_naming_it(tmp_path: Path) -> None:
     ckpt['extra'] = pathlib_global()
     path = save(ckpt, tmp_path / 'fork.pt')
     with pytest.raises(common.ConversionError, match='PosixPath'):
+        yolov5_pt.load_checkpoint(path)
+
+
+@pytest.mark.parametrize(('p6', 'size'), [(False, 640), (True, 1280)])
+def test_a_checkpoint_that_records_no_training_size_gets_the_size_of_its_family(
+    p6: bool, size: int, tmp_path: Path
+) -> None:
+    """The released ``yolov5s.pt`` and ``yolov5s6.pt`` keep no ``opt``: the 640 px of the repository's ``detect.py``
+    default, and 1280 px for a P6 model (the repository's README trains and tests the P6 models at 1280)."""
+    _, ckpt = synthetic(p6=p6)
+    del ckpt['opt']
+    src = yolo.load_pt(save(ckpt, tmp_path / 'released.pt'), URL)
+    assert src.imgsz == size
+    assert src.spec['input']['size'] == [size, size]
+
+
+def test_a_numpy_global_other_than_the_array_rebuild_is_refused(tmp_path: Path) -> None:
+    """The restricted load admits what rebuilds a float64 array (the v5.0 trainer's ``best_fitness``) and no other
+    NumPy global: a NumPy scalar pickles through ``numpy._core.multiarray.scalar``."""
+    model, ckpt = synthetic()
+    ckpt['model'] = model
+    ckpt['extra'] = np.float32(1.0)
+    path = save(ckpt, tmp_path / 'scalar.pt')
+    with pytest.raises(common.ConversionError, match='scalar'):
         yolov5_pt.load_checkpoint(path)
 
 

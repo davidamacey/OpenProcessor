@@ -1,0 +1,5277 @@
+{
+  "architecture": "yolov5u-p6",
+  "class_names": [
+    "class_0",
+    "class_1",
+    "class_2"
+  ],
+  "converter": {
+    "name": "yolo",
+    "tools": {
+      "numpy": "2.5.5",
+      "onnx": "1.21.0",
+      "onnxruntime": "1.30.0",
+      "safetensors": "0.8.0",
+      "torch": "2.15.0+cpu",
+      "ultralytics": "8.4.220"
+    },
+    "version": "1"
+  },
+  "decode_score_floor": null,
+  "file": {
+    "bytes": 1148448,
+    "name": "model.safetensors",
+    "sha256": "54a87a6e2d15a53c6de030ff03ce6b494e672ccad03d0a8c4f554b1dc53eda1b"
+  },
+  "input_shape": [
+    3,
+    64,
+    64
+  ],
+  "name": "tiny_detect5u_p6",
+  "num_classes": 3,
+  "scale": "t",
+  "schema_version": 1,
+  "source": {
+    "name": "synthetic fixture, random weights",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "url": "https://example.invalid/none"
+  },
+  "spec": {
+    "family": "yolov5u-p6",
+    "input": {
+      "channels": 3,
+      "size": [
+        64,
+        64
+      ]
+    },
+    "layers": [
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 3,
+          "c2": 8,
+          "g": 1,
+          "k": [
+            6,
+            6
+          ],
+          "p": [
+            2,
+            2
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 0,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 8,
+          "c2": 8,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 1,
+        "type": "Conv"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 2,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 8,
+          "c2": 8,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 3,
+        "type": "Conv"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "2": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 4,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 8,
+          "c2": 16,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 5,
+        "type": "Conv"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "2": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "3": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 6,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 16,
+          "c2": 24,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 7,
+        "type": "Conv"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 24,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 24,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 24,
+              "c2": 24,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 8,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 24,
+          "c2": 32,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 9,
+        "type": "Conv"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 32,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": true
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 10,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "add": false,
+          "k": 5,
+          "n": 3
+        },
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 64,
+              "c2": 32,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          }
+        },
+        "from": -1,
+        "index": 11,
+        "type": "SPPF"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 32,
+          "c2": 24,
+          "g": 1,
+          "k": [
+            1,
+            1
+          ],
+          "p": [
+            0,
+            0
+          ],
+          "s": [
+            1,
+            1
+          ]
+        },
+        "from": -1,
+        "index": 12,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "mode": "nearest",
+          "scale_factor": 2
+        },
+        "from": -1,
+        "index": 13,
+        "type": "Upsample"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          8
+        ],
+        "index": 14,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 48,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 48,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 24,
+              "c2": 24,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 15,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 24,
+          "c2": 16,
+          "g": 1,
+          "k": [
+            1,
+            1
+          ],
+          "p": [
+            0,
+            0
+          ],
+          "s": [
+            1,
+            1
+          ]
+        },
+        "from": -1,
+        "index": 16,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "mode": "nearest",
+          "scale_factor": 2
+        },
+        "from": -1,
+        "index": 17,
+        "type": "Upsample"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          6
+        ],
+        "index": 18,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 19,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 16,
+          "c2": 8,
+          "g": 1,
+          "k": [
+            1,
+            1
+          ],
+          "p": [
+            0,
+            0
+          ],
+          "s": [
+            1,
+            1
+          ]
+        },
+        "from": -1,
+        "index": 20,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "mode": "nearest",
+          "scale_factor": 2
+        },
+        "from": -1,
+        "index": 21,
+        "type": "Upsample"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          4
+        ],
+        "index": 22,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 4,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 8,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 4,
+                      "c2": 4,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 23,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 8,
+          "c2": 8,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 24,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          20
+        ],
+        "index": 25,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 8,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 16,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 26,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 16,
+          "c2": 16,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 27,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          16
+        ],
+        "index": 28,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 12,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 24,
+              "c2": 24,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 12,
+                      "c2": 12,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 29,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "act": "silu",
+          "c1": 24,
+          "c2": 24,
+          "g": 1,
+          "k": [
+            3,
+            3
+          ],
+          "p": [
+            1,
+            1
+          ],
+          "s": [
+            2,
+            2
+          ]
+        },
+        "from": -1,
+        "index": 30,
+        "type": "Conv"
+      },
+      {
+        "attrs": {
+          "d": 1
+        },
+        "from": [
+          -1,
+          12
+        ],
+        "index": 31,
+        "type": "Concat"
+      },
+      {
+        "attrs": {},
+        "children": {
+          "cv1": {
+            "attrs": {
+              "act": "silu",
+              "c1": 48,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv2": {
+            "attrs": {
+              "act": "silu",
+              "c1": 48,
+              "c2": 16,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "cv3": {
+            "attrs": {
+              "act": "silu",
+              "c1": 32,
+              "c2": 32,
+              "g": 1,
+              "k": [
+                1,
+                1
+              ],
+              "p": [
+                0,
+                0
+              ],
+              "s": [
+                1,
+                1
+              ]
+            },
+            "type": "Conv"
+          },
+          "m": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              },
+              "1": {
+                "attrs": {
+                  "add": false
+                },
+                "children": {
+                  "cv1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "cv2": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 16,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  }
+                },
+                "type": "Bottleneck"
+              }
+            },
+            "type": "Sequential"
+          }
+        },
+        "from": -1,
+        "index": 32,
+        "type": "C3"
+      },
+      {
+        "attrs": {
+          "box_branch": "cv2",
+          "cls_branch": "cv3",
+          "end2end": false,
+          "nc": 3,
+          "nl": 4,
+          "reg_max": 16,
+          "strides": [
+            8,
+            16,
+            32,
+            64
+          ]
+        },
+        "children": {
+          "cv2": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "1": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "2": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 24,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "3": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 32,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 64,
+                      "c2": 64,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              }
+            },
+            "type": "ModuleList"
+          },
+          "cv3": {
+            "attrs": {},
+            "children": {
+              "0": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 8,
+                      "c2": 3,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "1": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 16,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 8,
+                      "c2": 3,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "2": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 24,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 8,
+                      "c2": 3,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              },
+              "3": {
+                "attrs": {},
+                "children": {
+                  "0": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 32,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "1": {
+                    "attrs": {
+                      "act": "silu",
+                      "c1": 8,
+                      "c2": 8,
+                      "g": 1,
+                      "k": [
+                        3,
+                        3
+                      ],
+                      "p": [
+                        1,
+                        1
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv"
+                  },
+                  "2": {
+                    "attrs": {
+                      "c1": 8,
+                      "c2": 3,
+                      "g": 1,
+                      "k": [
+                        1,
+                        1
+                      ],
+                      "p": [
+                        0,
+                        0
+                      ],
+                      "s": [
+                        1,
+                        1
+                      ]
+                    },
+                    "type": "Conv2d"
+                  }
+                },
+                "type": "Sequential"
+              }
+            },
+            "type": "ModuleList"
+          }
+        },
+        "from": [
+          23,
+          26,
+          29,
+          32
+        ],
+        "index": 33,
+        "type": "Detect"
+      }
+    ],
+    "postprocess": {
+      "agnostic": true,
+      "conf": 0.25,
+      "iou": 0.7,
+      "kind": "nms",
+      "max_det": 300
+    },
+    "scale": "t"
+  },
+  "task": "detect",
+  "tensors": {
+    "model.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "45e84c6222031e2b22e5669b1c9db44f59701cce9bb450d4b470aa307c347c0a",
+      "shape": [
+        8
+      ]
+    },
+    "model.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "5143371896c46a687821a14a5cd6e402d901a8d801b896c4a8d9aeae7393972e",
+      "shape": [
+        8,
+        3,
+        6,
+        6
+      ]
+    },
+    "model.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "24fb50649d5e5ef479e0a0a87fc41608f780ab53eebba771dad02f177bc05ad5",
+      "shape": [
+        8
+      ]
+    },
+    "model.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "c11c80dc6aae46683beee6513b8796674778dcd3ef5743a476ae707c5e518fb1",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.10.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "d3892821f03d415a9748f5af75fc8e5cb16d3e2558c383158011176834dfff6e",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d1194c95d10dff56a30c61aa9600e9554fcf5b3022db4758158896e2f651892d",
+      "shape": [
+        16,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.10.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "7f02e95e82009a533f03a82358938a2a7c21db0e5df22f77b6d3213972f0fdfc",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "db6406fadeea395bd08fba48839c9bd682072b9773b6d5337a574f79802effa2",
+      "shape": [
+        16,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.10.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "65bac7f9c848871a8328b365b6a31eafa333ff4dd731ebdff1643168327969a4",
+      "shape": [
+        32
+      ]
+    },
+    "model.10.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "b391ee88873de41f5bdc7df6a4f35d45ea3e6432938f61b88842a062c7b779a3",
+      "shape": [
+        32,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.10.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "dc50d53b9cd16351a7d1ab4b20070a6a16fb52e77d10ce64ddb2100f7796d852",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "24df4fbbbbe3b3511dc3e88b7f7bfef1cf0168f8ad8784723ed2249069eec092",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.10.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "f4bef11610474cc8aaeca2f739255e9cb21b054181dc3bff6779beb07b5bc443",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7c05ff03127ccb3261ea5b6d7d857aab0eb65ecb21dfa7ab101923cd6a5cf540",
+      "shape": [
+        16,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.10.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "25e9e3ff49068a1eb01ea7030231176446dcc4ee6d8242db58056d3024c5ce90",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "c955f444a3bc303ce6b771d6f13dad84f58d23a32d9529ec62454899059e7169",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.10.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "cf52843af4bbd5d3ed357ce0c1524e4f33d42ee64fe76256b9a98399e2a44c9a",
+      "shape": [
+        16
+      ]
+    },
+    "model.10.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "981b9b72d3cbdb071576fd1c5e51c5102b62d82606513910c43c43e07801ec9a",
+      "shape": [
+        16,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.11.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ecb53587ad340100298211f9c2fd7e2dcf4110de2f5487f4cf3633d9910fe90a",
+      "shape": [
+        16
+      ]
+    },
+    "model.11.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "cf0a293e0cd4dcbd70f120ec19efe0293a5484d7d10709029f24002674328638",
+      "shape": [
+        16,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.11.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "decdd5e1af1616d23d6719d609bf7c64d5343330be0b33e84f86329b09efdfa4",
+      "shape": [
+        32
+      ]
+    },
+    "model.11.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "a98c8201361cd30e6d8710d4d1b61af78e29c18b6b005857d1ec61fb9312c55a",
+      "shape": [
+        32,
+        64,
+        1,
+        1
+      ]
+    },
+    "model.12.conv.bias": {
+      "precision": "fp32",
+      "sha256": "016037cb438ed6a5419fb7c3b4a4fbf21fbd7daa7c1e1f93de716f518b58e1e1",
+      "shape": [
+        24
+      ]
+    },
+    "model.12.conv.weight": {
+      "precision": "fp32",
+      "sha256": "175ae556a35f4ebb9cb8c4af0c3151c5740eef3680174b1571c0e4be28e51768",
+      "shape": [
+        24,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.15.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "1fff5ae73bddffefa5b85f615c3a41179a206841ef4b7ec1f36a8362ddab6f91",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "ff2071ffada664ee8c2b5090651a536a35f9f42c83c5352d74af155094407dc3",
+      "shape": [
+        12,
+        48,
+        1,
+        1
+      ]
+    },
+    "model.15.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "51b07172862cdf88643758fa2ff307673777501996b52615b1171df47407fbea",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7bf9d9e8988bb6043a12fcd0d6afec9042987ee8e96d96e658ce0f0413041b68",
+      "shape": [
+        12,
+        48,
+        1,
+        1
+      ]
+    },
+    "model.15.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ce4b229257c9904743395084f52c4a7fe876f9e6177ddea51839469a2053602b",
+      "shape": [
+        24
+      ]
+    },
+    "model.15.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "a66adcb6f17723ec04a3ee7ca7f217b0d712683336fa5c541d60d833def443bc",
+      "shape": [
+        24,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.15.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "be9abbbbc976d0675936cf97ba9f42c87f63a4ca6643b54c6efdfab78be737b5",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "40b6a24c560afca7d02e5ea5135aec5922102f010a92badec930a942c4dedbde",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.15.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "5b56f037df62afcd173e3528388c8a1b820cbb09fa69be50fb885c60e27d9b68",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "1782f5a49d9b87f3e280f465898b8fa99a7681b6ca17ac3821d477cdb699493c",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.15.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "94b7d3aca18def6e1dc9ac324c6c09bd29266f34f69b603d61d9fe9445ac0a5e",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "731776423a95cf9c32f728c20a980420b7a7c8b6d596c9fb5c9f3da5277325d8",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.15.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "976e59173aaf470beca802583b2def6fd91fe49f7c847efa19edffc83ec7cc7d",
+      "shape": [
+        12
+      ]
+    },
+    "model.15.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "83b76f2a34264418d0facaabc43dfe81cabcbdc70993e52addc967d14d08c8ba",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.16.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e195556f60b361bdd948cf5cb91d0b287d0b7c8076e349b4a566d62880231966",
+      "shape": [
+        16
+      ]
+    },
+    "model.16.conv.weight": {
+      "precision": "fp32",
+      "sha256": "37b01366ded96663e75430f3a417637cf5a5e98d2845bd54d8e8e1174b131f36",
+      "shape": [
+        16,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.19.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "c189c01a0358be2d1a873e600b43cfd541eb99c99880caa71181df95cdc0434b",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "bf02c8a42c65c24f907c1f96b4ee94be07cec929e6125b0c0046176f237f6369",
+      "shape": [
+        8,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.19.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "1f2f22844c850d8f79e4995a36418cbb19506fe09f9cb14563eb415facfc6be0",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7b093797b06929fc48b644c9eb4898dd204fc79cb4719d2fe4049dbbeaf96360",
+      "shape": [
+        8,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.19.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b7dab5c35ad911ae799b5657307f4ed5a66409a866d0c797c43cfb363ca1bfcd",
+      "shape": [
+        16
+      ]
+    },
+    "model.19.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e860d809e810ecd8a8c4318395c54e7131f4ed8d6a35fbc609fcd74596d098c4",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.19.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ffccedaec5aea1ed158bce79b807b0ca1beab0571fcf1af79a0868a44c44764a",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "36c9680217ab20f347ffa0f6eb0519048faac22a2f1376ea0c0c6fd3150779d3",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.19.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "4d66b02142acff4ff3871646763af0b8f307720faf000d02b96088fbbaadb70f",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "3235c2fa2f26435fb1134884c86c8e42de196b6cb6c556f7c9b70a6ec97092c7",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.19.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "be010d61622d2817d9d8d583c39071783b0759aa70554292a60f89a19d11ec6b",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "be79379571aa230f40442df35422994a73d807942a908787ee211c696c65b91f",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.19.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ff23148f6bd2169eb4172eb30f949b1e645e1f6a1bc54907830091414acf9481",
+      "shape": [
+        8
+      ]
+    },
+    "model.19.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "2e0d730a414d4513d61610ef15f9784c7f0f93f45ad636c6b36ab4cd66d89f4d",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.2.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "5bf8f4419a5a30558fedec91b857055c897b5fa284e815d0280a8dfc614a3294",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "da4cb8fe44ae712ed8c60d521a743255b9536753be4cfdf5d1d9954e862e33c5",
+      "shape": [
+        4,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.2.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "3db7bcb241a277ba2a2436f3f50fff99eb6adb8176a50c07532d01093f6d1f14",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "456d488d25745b9a6100885991e265f0337721c197fc1c231f8d95369968d67e",
+      "shape": [
+        4,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.2.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "37c51a01fb44780eb3a8cd274854125488792453e2331f639a941388707aab2f",
+      "shape": [
+        8
+      ]
+    },
+    "model.2.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "ab9731d7c0114185b7e417fa8e5c4a1c1fd4470b0a4c61af37c366d7808d7b7b",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.2.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b16f389f038cee7d0fb3a18e43d1e48cf78dd81d05c74327d37878adbc8c5d6c",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "5aa5ce96b4852d4fafe7389c8c74a97e1f14cbd98f5a29df435793fe668df2a2",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.2.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "072a93b66dd02e22d7f49292fae06fc7fbbd4135987c41cc24865d0f07689ac6",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7d3b53dcd7076c06fc1d44f6285e0374db00f875959dcbfda2c529797ae8ae60",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.2.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "66188af95a61b10c5d17a3e29db49c25dbd2850be68da49caba1c63a6791089a",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "19ea67defc31a39cd96ba931ccfe385bab3ba5e8ac225c06c1bf47a86fb6b7ea",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.2.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "25bdf98a896ee3090b12371e3fce61f6ae9748bcd7e539c84dc1cd69a256f518",
+      "shape": [
+        4
+      ]
+    },
+    "model.2.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "f52117f897f54221ba8d9dd8686fca6f2973e79d11a17c67250d931e1ab68153",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.20.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ce31246fcb8df2a2f1215fb966745c76b2eeee1b667612fe2861ff338c350267",
+      "shape": [
+        8
+      ]
+    },
+    "model.20.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e7c4be17e71e467e76f7ffad40f5833b03001a8a727470159af02a13599349de",
+      "shape": [
+        8,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.23.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "760673a8f995fce1ff32a326b82e141095c989e807ce3c2e7bc1fb8c9f7e93e1",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d341878ad185e5353b929e0ae3b319863c6ca5d8afe312862d2588ad91ff0537",
+      "shape": [
+        4,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.23.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "18190c3c4b2b0fb5dc0bde60020c4eda04eb081dcdb93108c8f5b95ef6a1c19e",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "aca743e427b53b7dfb68c5dcc9a643394035be90170c21ac5aa7f1c87df3a950",
+      "shape": [
+        4,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.23.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e4d41232ad942125e008290b05b6a666fad5df5511fb33682e28d20c0cf42026",
+      "shape": [
+        8
+      ]
+    },
+    "model.23.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "9004d61ed359b61f6347c7219e00028a8778a47b24961082ca6a3b38b88ef407",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.23.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b3786364eaf16d5925c63c24346a0f0254c34e0e01a25a8a311e665735710fb9",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "dad452a91b8b4b53f5fe69574d1af6d996b35fdf3e6b46778b9ee2813188b3cd",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.23.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "95ff5cd93812beeb5ae8fde205c55a1adc3439c966839c38654a8f9ea8c5fb30",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "b3716f3dbb7a8135b032ac2179cc25ef9f74223013422be5bc9460b6f4899598",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.23.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "bf049964eb09ce331c5de91245f1251ff8a8b300717a226dfe73740989061f6e",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e0556c23338dd54a8910c4d8e75fb65e64ae23c06c537c0cc6cb71a94f3071dc",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.23.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b97aec8de125dc65ce2a73bc5acc11e6787c615f52d3f8d402251e1ff614ae98",
+      "shape": [
+        4
+      ]
+    },
+    "model.23.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "28e8969c7d16785346e68494f9f2df535ad5857e91a462feb3e6a9e60848d065",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.24.conv.bias": {
+      "precision": "fp32",
+      "sha256": "7bdf49374b07b4f875ca88460e09e93948aca513a08c17f34de5d28094a64aae",
+      "shape": [
+        8
+      ]
+    },
+    "model.24.conv.weight": {
+      "precision": "fp32",
+      "sha256": "4b3a78bfc9b214d30561e1fa69cbd3f60244958c954f5ba546502a921a39b99b",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.26.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "3f1d179e6dd4cd1e2b70fcf7480937366e9ad936d5dde19b5e56e877db699250",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "14b81ee24e5dd6747cab0416b3a0e92fbcb20561588bfe6369bb4a6dbeef8d65",
+      "shape": [
+        8,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.26.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b040aa5fd6807c151f4674a61a6b408b365cfdd6772976d208946a5df47bc50e",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e93f758518b9a86791f43bbd3b70ee5ee16b76ac9652d31f885abd17b72aa296",
+      "shape": [
+        8,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.26.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "f87ac669632c36f8ccf4960273ba99fc72a897cceda98c976eb51c16b077b9db",
+      "shape": [
+        16
+      ]
+    },
+    "model.26.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "cebeb30f70d1630432da013cb6a2b52214d55ffd0d1133e61ec4f9d2c72d8ba7",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.26.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "c6a44b7e7291201043b8a084decbcb0f582adec3ab1d214164d53250e52061c5",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "bb23df8b2f90c0b82263f61059328f34cf303ec795d805531578cc838a86a4ee",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.26.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "a20eff2a9dcfacb2d03b7088ef79963eb79b05478adca0e9ddf8c856a6e32c3f",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "1f70f18abc8a71fd9cb4b858c8b33fd0d95591554a63e71bc7bb1d3c26fb60b2",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.26.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "913d2e2435299378b721973c098a1b07f1262873797c084741492060c513f500",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "6da8e8ddb7efe11e2cca94f6ea65fdc03fcbc41e4e428dd91431ef7aa81fe8ae",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.26.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "6ecfe0fb153284f59e5ed2007022d1639df050bf21faed6f8ac07f126c6d5426",
+      "shape": [
+        8
+      ]
+    },
+    "model.26.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "8a1ec3942daac5d490531c2d927ec1ee1e336a3bf11524764874a86aa5d4d2cf",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.27.conv.bias": {
+      "precision": "fp32",
+      "sha256": "35e68532a66792f5e037f9c1308fa20d709c17cafcda608655b0cde2292afcc1",
+      "shape": [
+        16
+      ]
+    },
+    "model.27.conv.weight": {
+      "precision": "fp32",
+      "sha256": "8d3f27dcb6989ab1ddb53269c0ef2b559f9d004576d6b423bf92ffa80c8c45ee",
+      "shape": [
+        16,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.29.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "0094baaa239d7e974ad2ffb218daaf21a411f40d9e80128b3a6690cf5b3750bd",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "967dbf0b22451d8b6efae7e60336716779a845267d3844206bb50a64ae863262",
+      "shape": [
+        12,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.29.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "af76794bd096e8adf71f87c884dc0e0ae76b90be49aaede4dd247596bc4656bd",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "aaf8f56df29b735733ba0d1eef37ae7b4fcfabf829be6b141ea78a694aafe0b2",
+      "shape": [
+        12,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.29.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "7a39f36e23577ed3a45d38ab9903d8bd832c155589f7d3ab2d50e49bf40f75ac",
+      "shape": [
+        24
+      ]
+    },
+    "model.29.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "f3073066aacc7c8d8243780aefa137b47c51d50f8a166eade9c99a5001a00e7e",
+      "shape": [
+        24,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.29.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b8ec5d4405d14d47f6f63a2876a1456cee4816b4c7df340cd1d543d07ef946d3",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "ab049421404414cb5cc7683be5ea115d746f95b102b73d2afeebf8749646d790",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.29.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "0dedc9e6b877c2aa9cba198eb3f6141bdbd9dec977f7d5f2ccd7016e9aafdf68",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "1b2d36e070fe4671b0a4403e3c1b5f050403ed0d8e145b3e156c9f739159d20a",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.29.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "5056fa0b487abb965f528bdf7471e820ee0d55399c96d6996f421dd1b95dd053",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "9accfbb8e278c8835f0cf54d1ac1d94344a3e60fae982bfbff07d814c41006d1",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.29.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e083e430632379790b7ded2b14f9ef255f88d68660b2bd78bd40337003045e5d",
+      "shape": [
+        12
+      ]
+    },
+    "model.29.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "36f675d2510e2f16b8336892620d5fdfca61001a93b809240cc6644428f75145",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "62f2e594cf24085afb815ab46eda9b054a757381cbd6f22e7ff5ff5179362ed3",
+      "shape": [
+        8
+      ]
+    },
+    "model.3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "cc666ea8c688521faad75892a3bc3b57f107dc4bfed75fcd53c17d7ddfd34803",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.30.conv.bias": {
+      "precision": "fp32",
+      "sha256": "a0df6db263564be6be7ac750d3231c0d75c7eb0287badb96ad07887f5a1ed365",
+      "shape": [
+        24
+      ]
+    },
+    "model.30.conv.weight": {
+      "precision": "fp32",
+      "sha256": "2e956cb6d6b1f9c0b6eb3ca77fb1f99eabf2562d2813a243b273026e26be4acb",
+      "shape": [
+        24,
+        24,
+        3,
+        3
+      ]
+    },
+    "model.32.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "c8e7f219f545eb1aa7ded7d17465b96c1dcaf77218c9f6858bda210824954170",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "6b2acdf194b36ce3b75e417da14913fdd4f6081845d555a9e4489e079b4e8979",
+      "shape": [
+        16,
+        48,
+        1,
+        1
+      ]
+    },
+    "model.32.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e2877785bc0592d3479f0f7e5318f144969440a56a404c89fa7c7038362a2122",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "703c2472e0b43095b634cd60cd2b00e93462f62c746dc615cbe105284538cfb0",
+      "shape": [
+        16,
+        48,
+        1,
+        1
+      ]
+    },
+    "model.32.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ab4f3bb63130a975054b7a96546c0f1bca845060910864aa8c1fc0c3c019d364",
+      "shape": [
+        32
+      ]
+    },
+    "model.32.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "902d93a9edabe733c2a7c9e60b33a1a7af7f0d59cac7de3de21b912327d11bf7",
+      "shape": [
+        32,
+        32,
+        1,
+        1
+      ]
+    },
+    "model.32.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "453131fc6350ddb33eadeea86331de0db56c633370fa6b06e77f3719bd13b5bb",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "59aada0580a1ced902f95b74ebfae4a62ddd4966fab6293b3d7fd47e64125649",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.32.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "1feb71936e3a014ecc3c3f0e92873cf5be588642a0b2daf79f2cf78d776a82ca",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e6911ccd8e46ea5409f09d99c2f0a90a298033f814cc86c53d38b48d850475fb",
+      "shape": [
+        16,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.32.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "2a8376c1926f9341992a8a862b0e057698f1265fac8fc16ca9d426e35c528836",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e4423c18a0293eeedf9b518f0962ef9d5b59a156b3d7d749c435659b8fb10caa",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.32.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "905fca8aab8abf02b6cc0c825249a065bdf9bcf1b52bad16f10da57f49c68217",
+      "shape": [
+        16
+      ]
+    },
+    "model.32.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "cdc389c7bf3d3a4e2f39c8f11bd260ec3dfad79ec4d8d8c55acdc19a9e9b34cf",
+      "shape": [
+        16,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.0.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "dc49f373142f9321dd551b9b865234094f3b863acd700c2287b79ddf13d3b4e5",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.0.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "e019c6a40f8cc87cbb7c6775034f82f3c75a02f4f72b9e362f1886aa7ab4da0e",
+      "shape": [
+        64,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.0.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b70007b7558495092be6325703bb029f400f33e95839ee8eff0360e9d88cb15f",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.0.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "f00dee9515e44ec9beb17fc83b63c7e4fea600ba888f314c8c79e4e1e05e1354",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.0.2.bias": {
+      "precision": "fp32",
+      "sha256": "ed476d0e347082708ceefe747fc955f067313c187689d60dde45f3b87558a84e",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.0.2.weight": {
+      "precision": "fp32",
+      "sha256": "4adecd35bac8e17465a23e4c2f17ccadb402bacc0ed5c1d05d3eeb50c45df2de",
+      "shape": [
+        64,
+        64,
+        1,
+        1
+      ]
+    },
+    "model.33.cv2.1.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "bc74e3ba6eba813a32ba5c0a277d949c8fd765d814680faa3d070febb2e293ea",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.1.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "68dc489e18d9ccb5083b22acce7146f6458063a8f21c6edcc95db1cf476d094d",
+      "shape": [
+        64,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.1.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "ac06130f9a36e30068872d5d05873c7a22874d228104050c787ecce81b5c0dc1",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.1.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "08c558348736cdce3cd1036661a1d809d70bcd5dc2dd2c4067b88569c0c11649",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.1.2.bias": {
+      "precision": "fp32",
+      "sha256": "ed476d0e347082708ceefe747fc955f067313c187689d60dde45f3b87558a84e",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.1.2.weight": {
+      "precision": "fp32",
+      "sha256": "518b17511f67cef97f5e1d9cb003b5b747f2239a0a5cc2c67fab6e4f74bc3252",
+      "shape": [
+        64,
+        64,
+        1,
+        1
+      ]
+    },
+    "model.33.cv2.2.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "d33c4d9c3add9ff0c8e6a1525dfd517d3521be002385a9e7e3b4a4e478991249",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.2.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "daf238ce702a956dc1b2a810b9d086f669986593e8bb794fbbbcc92c70ce2ef6",
+      "shape": [
+        64,
+        24,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.2.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "fd37341c936cc357ed50ac00ae8914f049046a7cf2d9e83908c0c1c05d5a1730",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.2.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "2a205502cb1a22af26056a8c3ffedc3347ace6b7921bbd3ed5dcf48fb9fd8730",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.2.2.bias": {
+      "precision": "fp32",
+      "sha256": "ed476d0e347082708ceefe747fc955f067313c187689d60dde45f3b87558a84e",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.2.2.weight": {
+      "precision": "fp32",
+      "sha256": "931f980afdaa900409e323e9898835ac0e0cb55136f20557daba4e2c500eccce",
+      "shape": [
+        64,
+        64,
+        1,
+        1
+      ]
+    },
+    "model.33.cv2.3.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "b5ba98034ca3ad29ecfc69623afca9c0407efc190d081d5f19486f5739e27e7e",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.3.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "ca6f98c0b809392aad63aa21cc93bbff09e4c88966a3c1bfd92a8547059195c5",
+      "shape": [
+        64,
+        32,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.3.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "02b8c9f31555be0e3b7b16649e61428109da07e20f5f22d17a42a1ea36452be0",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.3.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "a41793ca0774b4b0a12946ea46b1f1154ca71d015e1453c2c65591a5562ec073",
+      "shape": [
+        64,
+        64,
+        3,
+        3
+      ]
+    },
+    "model.33.cv2.3.2.bias": {
+      "precision": "fp32",
+      "sha256": "ed476d0e347082708ceefe747fc955f067313c187689d60dde45f3b87558a84e",
+      "shape": [
+        64
+      ]
+    },
+    "model.33.cv2.3.2.weight": {
+      "precision": "fp32",
+      "sha256": "cc1140a5c507919176bff3b2e02f5ac5d629a18e0be16bb96df6f8dda5b3e40b",
+      "shape": [
+        64,
+        64,
+        1,
+        1
+      ]
+    },
+    "model.33.cv3.0.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "8578cf7527b5398b88e965bb552c866cf3e7a4b7052854585880e789b8411eaf",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.0.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "6e09924fa5a8a42b9cbabdb90c4617874de33cef2538571d75383c6fa8df35be",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.0.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "44f64e1af1be0c14ea6b9a287bd683a42a1654aabc1d2c23bb48e71f0cad486e",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.0.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "a8318038d5605f347201fd53036cf7ddb034a3d0bd53672b77d9217fc9f038c4",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.0.2.bias": {
+      "precision": "fp32",
+      "sha256": "437b3253a1ee53ca47b5e832d616fd076b01acfd44fa0d4ae6f66f73554e94e1",
+      "shape": [
+        3
+      ]
+    },
+    "model.33.cv3.0.2.weight": {
+      "precision": "fp32",
+      "sha256": "c014db645641417896eb4f81aeb790d14f483c41dbdf2dd8349a334abdaa61d1",
+      "shape": [
+        3,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.33.cv3.1.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "904ef4ab58ba7ba8f9c4f14afeae0be7b04ddacbf788319a2b7cc11ef860d4af",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.1.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d621c785946cc4cb7916bd2a78cd8daf6564e6eabaac0795ad011fdb0b3b0340",
+      "shape": [
+        8,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.1.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "6997c5bea39bccd046abf27901d9365b8652393903b5158d5339df945a1a401c",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.1.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "613723eb1f787bea7e2b95e01a73dd7df14a08b0fc339d5a244153836744e819",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.1.2.bias": {
+      "precision": "fp32",
+      "sha256": "6c654a3db1f2e10eab1781fee7e9e522d4bd08e10badb049da1a91621d3fcda6",
+      "shape": [
+        3
+      ]
+    },
+    "model.33.cv3.1.2.weight": {
+      "precision": "fp32",
+      "sha256": "db06fa12f746b718c2138d23bbf7d180eb551e8505e4cf2711a87f83ad2c92c8",
+      "shape": [
+        3,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.33.cv3.2.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "831633fb38fafcadf47ce3e391ad0167330150f47e676c18275b518ef75dff94",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.2.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7cde1447911df27cac3cb3d3b4080ef7ee55b954f4bdc67bad521623b29dfb87",
+      "shape": [
+        8,
+        24,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.2.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "c57497fc98c9c481a6ff51d64e19362e1c3abfd360abd3cdb8fb69fecc0735e3",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.2.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "89b67fb6d466bd603e592b54611b81624200f43f7806122104ae5dd58d0889b3",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.2.2.bias": {
+      "precision": "fp32",
+      "sha256": "78ebcfc22d154650c1abeab5e4d4d30012fa7bacca40afaca503d04bb3a4ee66",
+      "shape": [
+        3
+      ]
+    },
+    "model.33.cv3.2.2.weight": {
+      "precision": "fp32",
+      "sha256": "6b2c8509d315af08e0765792d1433dbb9aae27ed4054618884ea6aaca0db80da",
+      "shape": [
+        3,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.33.cv3.3.0.conv.bias": {
+      "precision": "fp32",
+      "sha256": "7eafaba8e3025887c7f882b5c0cf215c6bb0516186deaffbca5a566556e27c72",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.3.0.conv.weight": {
+      "precision": "fp32",
+      "sha256": "56041f53c2bfba421d6ff5900d98fc128d795a4c54eea4639860efaf18cd2106",
+      "shape": [
+        8,
+        32,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.3.1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "bdc63c9864460f0f6b252a8d0a946ce345fa929fde7ea6f6805c6111fc8a9adc",
+      "shape": [
+        8
+      ]
+    },
+    "model.33.cv3.3.1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "0cf07c5e53bfa03e45c89bb3a97687375c0aa618c188700852e3773c0b50921e",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.33.cv3.3.2.bias": {
+      "precision": "fp32",
+      "sha256": "dddd4527ac0c83c773971033b97d4a805d94b89ccadc6612a878297dff2ef7e2",
+      "shape": [
+        3
+      ]
+    },
+    "model.33.cv3.3.2.weight": {
+      "precision": "fp32",
+      "sha256": "cbcd0b8740a428d861f60a929fb5752f489b8114157bbacbf48d1ef17cfe30d2",
+      "shape": [
+        3,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.4.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "a89e1f5570aef6a2eec3da23f3f88120db5620524dfc2cfcc13590e875a46294",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "ec4cf8ce9b2c2066490c1ed39d0dab7da8e1cb8001ab40d9b483c68e6ad8556d",
+      "shape": [
+        4,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.4.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e11ce98db792e94996dd79bc811d4c8934a4dc029d55a535ffbec0b252e91384",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "09d3c504c8a962fc7cce6a87121764cb2a9201bbbe2913f26467b826f219951f",
+      "shape": [
+        4,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.4.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "78ad9922c34c8f330457100023a0e5dd81260419aea4bdaed693b007af40a3a5",
+      "shape": [
+        8
+      ]
+    },
+    "model.4.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "22d4082c2cb601625871f1f594fb378a06191fa9d4f21d4a0a0b1dc10e56ef2a",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.4.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "394594b96d1bc875625557de27ec5a541a06a2612ffb5f6013cc05847c0980b9",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "35a95b68e583bc6abf03fe273f478ce497b10448b33350ed920db55c5be5e0ee",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.4.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "48f100f143b0dbd7ebc9ae5c4b8c77971609d01803debf8b8d984c4f435c832c",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "093b5d183a34f33497aabd47896e6622538ce9a95976078e7fbe83b54d010319",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.4.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "99cfbc5bf5d0f06090d288ebfc9fb90680870887cf7d1d6521bb7e56665dd816",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "9fb6b01187f6237eb45da15e1dfe396e4140f0ec0a3985a13fb8aeedfea22df5",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.4.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "e306bd151019d46e33e1f7eed442dbc66682d0961073bdf33e4526f58e2abbe2",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "158cd800630bd0d1e1a64ac27fd9881790a009d1f6d1ef0b725096f927a33984",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.4.m.2.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "5e31df20bcf19c378981c230e259624638b452e785b1e1149791e00747917b39",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.2.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "dc96523c7ede24445a5eb5fe28c1ebed451d9ec5b021b84ae331f644bbb9d389",
+      "shape": [
+        4,
+        4,
+        1,
+        1
+      ]
+    },
+    "model.4.m.2.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "1c28a40dd4dc998f188123a25d4f921f8a49c6de6ed3974ab0a3a415a5ff431b",
+      "shape": [
+        4
+      ]
+    },
+    "model.4.m.2.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "0c4820d4a80f62fb2f4e9668c2d7c5f1206eb9da754ab96947c19aed28e6ffa4",
+      "shape": [
+        4,
+        4,
+        3,
+        3
+      ]
+    },
+    "model.5.conv.bias": {
+      "precision": "fp32",
+      "sha256": "775f1dfa4199fa5db9bb6acb2b60e93e8b0b98722914e8f2b3a3b33d0cb4c986",
+      "shape": [
+        16
+      ]
+    },
+    "model.5.conv.weight": {
+      "precision": "fp32",
+      "sha256": "6bbd1939b8658421f28dc83f825c1b84d58aab77ec3a1c8d60ce56d9ab239d77",
+      "shape": [
+        16,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.6.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "192f9093f11bcf67ea3df1ed394991bf52ff7658687ab9fe13348d392e4c0e28",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "3fdaf3297283c09de29c9743428c722bfc4b37af0183aca92b1de65f54c1cdb9",
+      "shape": [
+        8,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.6.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "651a5c9d9afeaf4ba8ac89f8fd783bd9a94381f578042ba83b39dd00771cf668",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "de2e8894f03a5965f3f2df9d3ac15c75dd4fbf2050773fffe0818e37221ea2b3",
+      "shape": [
+        8,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.6.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "25aff7c147190d744a36dc7209859fba169bd3b4d90cdf710b0da404fa503449",
+      "shape": [
+        16
+      ]
+    },
+    "model.6.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7f6fa4f75e19b486d7dbb2c05644cf62b367ff4ca1199a1bf4f17dde21df57b0",
+      "shape": [
+        16,
+        16,
+        1,
+        1
+      ]
+    },
+    "model.6.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "afe1ab75d90099a51a0197821fe10d7b6ff7f0f60f31d8aa3a2166b58eff055e",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "540d7350ae3fc1cb661d9e910cdd8866a9a65c912662ef5a18674994c835501d",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.6.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "a288e2d7f4c1452b2b353dd60813d7ed6d9997f6210dacd340223a8ec4063402",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "b6a337c74d5e9a1d8ef7370d96ea3858b1a65f07007fee57ec9cfe2f62712635",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.6.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "4e72d49b69952b67ce2a75225690c0c3d7839082e5036e5bede628f212f22302",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "1b1e23964881c4371763bbb755cfde8778ebd63ce27f2af724b34a160786baf3",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.6.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "04dcf29628132790a7bbcdf6a2d086080aaa353378adc76cb341959787e4fa01",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d7c6d597fb1e95234b7abf61e35ba5c666a2e6b2c52e6bd9c1f8194b1b5a8803",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.6.m.2.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "90366ebee5e608be5eab1a8a64c863b7c1eea591de83e150ac371dbe0862d4ab",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.2.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7792ef7a9bce24d520baae23eb6415c9f3d0f6b8e6528584300eacfe98eb4d4a",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.6.m.2.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "eeed6d141ab77c20a638350a460681be94e764821474182e345d9d505bb22876",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.2.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d4f6dba4e25a748b579309d87ff909cfe3068dbb58d7ca9bab927d0279d9b944",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.6.m.3.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "03171718ed51af5bb3eb2d9517cf9e17a5af041a034b3c3fcff90598074723d0",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.3.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "959e42a672b74b365e6dd15d24169114b203ebdad0c9f1075cc94f561ca08af5",
+      "shape": [
+        8,
+        8,
+        1,
+        1
+      ]
+    },
+    "model.6.m.3.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "6ad4b3d3c60b4c608a263954f6782f8967a2c9787c64d905ed5a60a491cdd4f2",
+      "shape": [
+        8
+      ]
+    },
+    "model.6.m.3.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7d63c622001ae941866f2097282999a838ddc4879cae6ef6e4adbbcadb059c16",
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    "model.7.conv.bias": {
+      "precision": "fp32",
+      "sha256": "a1918399d96646e5e8c1ce81db7a2db0382c4cec68fa29847f4f3bf7217d01dc",
+      "shape": [
+        24
+      ]
+    },
+    "model.7.conv.weight": {
+      "precision": "fp32",
+      "sha256": "1201600741285514dfafd25f9971ae8508bdcbe5fa88c847dbdecc9a2288824b",
+      "shape": [
+        24,
+        16,
+        3,
+        3
+      ]
+    },
+    "model.8.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "6649ba8d2b4f8ff9ef2cd3d92b52d0b06165bc23ed9cf9f2343ac88ba8d25e2e",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "635c11d5c915f4c474322215291f829950dad3ba6757ed8be3a4c6db3796dfea",
+      "shape": [
+        12,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.8.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "996068b293580e2ebeeed4b9f894aaf449aa06bbae102dfe772269a3a6a2c458",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "5b8de4dc8c791b4829c396fa9942e1c0e525ccaddd18356ce44029e34409d1e3",
+      "shape": [
+        12,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.8.cv3.conv.bias": {
+      "precision": "fp32",
+      "sha256": "5664d1856fcfc0ce7b896fbba22335cc283bc2b1a5a724d0fa308e62ddb2f9a0",
+      "shape": [
+        24
+      ]
+    },
+    "model.8.cv3.conv.weight": {
+      "precision": "fp32",
+      "sha256": "bf213c80ea5f095896755abba121d3ff83a2bd3089accf9b27933a51e2bc28f7",
+      "shape": [
+        24,
+        24,
+        1,
+        1
+      ]
+    },
+    "model.8.m.0.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "1277a0b1e94a820345981b911c2eb90351492e6b2a799380657325eb5c72ecae",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.m.0.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "5639b961019e0339437082183c2055f20636aec674dff76e78de5b41ad240ad1",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.8.m.0.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "3d7335ace78c0d7cffe49aa6db0c9e663cbc69308f46c30714b5010ed85060e3",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.m.0.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "4f21444279450229d913352d72140743b96d5a03c3c693292a9827797637c7c1",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.8.m.1.cv1.conv.bias": {
+      "precision": "fp32",
+      "sha256": "9fb2ae0cf633b7e82720d6c137447e213b5c2a81a498c616f98179ee61ce1dd1",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.m.1.cv1.conv.weight": {
+      "precision": "fp32",
+      "sha256": "d99f8df811410a30449e0557dd0554d915f71f641682001447ef83554f1c4ed7",
+      "shape": [
+        12,
+        12,
+        1,
+        1
+      ]
+    },
+    "model.8.m.1.cv2.conv.bias": {
+      "precision": "fp32",
+      "sha256": "0091e45606c99fbb063421d8dfcaf94216b0804e5317545d1e9a25d1b5caa597",
+      "shape": [
+        12
+      ]
+    },
+    "model.8.m.1.cv2.conv.weight": {
+      "precision": "fp32",
+      "sha256": "7f0954c6859127ea92dd82a24dfdc14604f72ae44297756d9113a701ddb7731f",
+      "shape": [
+        12,
+        12,
+        3,
+        3
+      ]
+    },
+    "model.9.conv.bias": {
+      "precision": "fp32",
+      "sha256": "39488230f34338623bb8a57a8adc4c11e0fef7d2c6775f6d05ef8927a86a124a",
+      "shape": [
+        32
+      ]
+    },
+    "model.9.conv.weight": {
+      "precision": "fp32",
+      "sha256": "f2023fbe4ffda4fc76a3e63f81e760ad987c9f24ff3c7721b87b87bbf767a201",
+      "shape": [
+        32,
+        24,
+        3,
+        3
+      ]
+    }
+  },
+  "verification": {
+    "modules": {
+      "head.boxes": 1.6509034280101685e-07,
+      "head.scores": 1.790532576904941e-07,
+      "model.0": 6.157573052262544e-07,
+      "model.1": 4.5270279981968846e-07,
+      "model.10": 2.990739891702916e-07,
+      "model.11": 1.7937187556614247e-07,
+      "model.12": 3.9892359775363465e-07,
+      "model.13": 3.9892359775363465e-07,
+      "model.14": 3.8930774076153264e-07,
+      "model.15": 3.0261520666833183e-07,
+      "model.16": 2.754184869150972e-07,
+      "model.17": 2.754184869150972e-07,
+      "model.18": 5.938600058176686e-07,
+      "model.19": 2.5367373473565866e-07,
+      "model.2": 7.488539592497211e-07,
+      "model.20": 3.5106512200566185e-07,
+      "model.21": 3.5106512200566185e-07,
+      "model.22": 7.230744630345741e-07,
+      "model.23": 5.345905636212072e-07,
+      "model.24": 2.492914858980238e-07,
+      "model.25": 2.492914858980238e-07,
+      "model.26": 3.365802670730761e-07,
+      "model.27": 2.6315519393353594e-07,
+      "model.28": 2.6315519393353594e-07,
+      "model.29": 1.905820633500496e-07,
+      "model.3": 2.987974020409824e-07,
+      "model.30": 3.2640988055764844e-07,
+      "model.31": 3.9892359775363465e-07,
+      "model.32": 2.0587009761536548e-07,
+      "model.4": 7.230744630345741e-07,
+      "model.5": 2.4911176087762075e-07,
+      "model.6": 5.938600058176686e-07,
+      "model.7": 4.052600907157345e-07,
+      "model.8": 3.8930774076153264e-07,
+      "model.9": 2.701338891608237e-07
+    },
+    "outputs": {
+      "synthetic0.boxes": 1.1876837198254104e-07,
+      "synthetic0.classes": 0.0,
+      "synthetic0.raw.boxes": 1.6509034280101685e-07,
+      "synthetic0.raw.scores": 1.790532576904941e-07,
+      "synthetic0.scores": 1.0025981328013413e-07,
+      "synthetic1.boxes": 1.1876837198254104e-07,
+      "synthetic1.classes": 0.0,
+      "synthetic1.raw.boxes": 1.6499597244831252e-07,
+      "synthetic1.raw.scores": 1.342460513537685e-07,
+      "synthetic1.scores": 1.0025986354031013e-07
+    },
+    "passed": true,
+    "rtol": 0.0001,
+    "structure": true
+  },
+  "version": 1
+}

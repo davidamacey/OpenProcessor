@@ -3,6 +3,7 @@
 //! (`<name>.cv1.conv.weight`, ...). Every block that ends in a convolution writes straight into
 //! `out`, so a concatenation costs no copy.
 //!
+//! `C2` (the `YOLOv8` P6 neck) is `cv2(cat(m(a), b))`, with the bottlenecks working on the first half in place.
 //! `C2f` (`YOLOv8`) is that structure with plain bottlenecks and `C3` (`YOLOv5`) the CSP block of [`c3k`] with a
 //! 1x1 and a 3x3 convolution per bottleneck.
 //!
@@ -11,6 +12,7 @@
 
 pub mod attention;
 pub mod bottleneck;
+pub mod c2;
 pub mod c2f;
 pub mod c2psa;
 pub mod c3k;
@@ -51,6 +53,12 @@ pub(crate) fn lower(
             bottleneck::lower(lw, nm, input, dst, (*hidden, (3, 3), *shortcut));
             Ok(())
         })?,
+        Module::C2 {
+            n,
+            hidden,
+            shortcut,
+            ..
+        } => c2::lower(lw, name, (x, out), (*hidden, *n, *shortcut)),
         Module::C3 {
             n,
             hidden,

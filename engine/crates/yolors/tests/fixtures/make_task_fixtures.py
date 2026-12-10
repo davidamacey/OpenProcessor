@@ -8,7 +8,9 @@ verified by the converter itself (`export/weights/yolo.py`, which also reads the
 
 For each of `tiny_obb26`, `tiny_obb11`, `tiny_cls26`, `tiny_cls11`, `tiny_seg26`, `tiny_seg11`, `tiny_pose26`,
 `tiny_pose11`, `tiny_detect11` (the YOLO11 detector, whose rows are `NMSModel`'s, the oracle of kernel K10),
-`tiny_detect8` (YOLOv8) and `tiny_detect5u` (YOLOv5u, the anchor-free form with `C3` blocks and a 6 x 6 stem):
+`tiny_detect8` (YOLOv8) and `tiny_detect5u` (YOLOv5u, the anchor-free form with `C3` blocks and a 6 x 6 stem), and
+their P6 forms `tiny_detect8_p6` (`yolov8-p6.yaml`, `C2` blocks in the neck) and `tiny_detect5u_p6` (`yolov5-p6.yaml`):
+a fourth level at stride 64, a 1 x 1 map at 64 px:
 
 - ``model.safetensors`` and ``model.json``: batch norm folded, the head's own branch names;
 - ``golden.safetensors``: the uint8 input ``small/input`` (2 x 3 x 64 x 64, as floats), the output of every
@@ -52,7 +54,6 @@ from ultralytics.nn.tasks import (
 SEED = 20261209
 SCALE = [0.5, 0.03125, 1024]
 SIZE = 64
-ROWS = 84  # anchors of a 64 x 64 input: 8 x 8 + 4 x 4 + 2 x 2
 MASK_ROWS = 8  # leading rows whose masks are goldens
 
 CASES = [
@@ -68,6 +69,8 @@ CASES = [
     ('tiny_detect11', '11/yolo11.yaml', DetectionModel, 'detect', 3, 'yolo11'),
     ('tiny_detect8', 'v8/yolov8.yaml', DetectionModel, 'detect', 3, 'yolov8'),
     ('tiny_detect5u', 'v5/yolov5.yaml', DetectionModel, 'detect', 3, 'yolov5'),
+    ('tiny_detect8_p6', 'v8/yolov8-p6.yaml', DetectionModel, 'detect', 3, 'yolov8-p6'),
+    ('tiny_detect5u_p6', 'v5/yolov5-p6.yaml', DetectionModel, 'detect', 3, 'yolov5-p6'),
 ]
 KPT_SHAPES = {
     'yolo26': (5, 3),
@@ -86,7 +89,8 @@ def build(case: tuple, gen: torch.Generator):
     suffix = {'obb': '-obb', 'classify': '-cls', 'segment': '-seg', 'pose': '-pose', 'detect': ''}[
         task
     ]
-    cfg['yaml_file'] = f'{family}t{suffix}.yaml'
+    base, p6 = family.removesuffix('-p6'), '-p6' if family.endswith('-p6') else ''
+    cfg['yaml_file'] = f'{base}t{suffix}{p6}.yaml'
     extra = {'data_kpt_shape': KPT_SHAPES[family]} if task == 'pose' else {}
     model = kind(copy.deepcopy(cfg), ch=3, nc=nc, verbose=False, **extra)
     model.names = {i: f'class_{i}' for i in range(nc)}
@@ -141,6 +145,7 @@ def write(out: Path, case: tuple, model) -> None:
     name, task = case[0], case[3]
     out.mkdir(parents=True, exist_ok=True)
     spec, tensors = yolo_spec.describe_model(model, SIZE)
+    anchors = sum((SIZE // int(s)) ** 2 for s in model.stride.tolist())
     images = golden_input().float()
     runs = [
         yolo._torch_reference(model, spec, (images[i : i + 1] / 255.0).numpy()) for i in range(2)
@@ -150,7 +155,7 @@ def write(out: Path, case: tuple, model) -> None:
         stacked = np.concatenate([r[key] for r in runs], axis=0).astype(np.float32)
         if key == 'output':
             golden['small/rows'] = torch.from_numpy(
-                stacked if task == 'classify' else stacked[:, :ROWS]
+                stacked if task == 'classify' else stacked[:, :anchors]
             )
         else:
             golden[f'small/{key.replace("model.", "layer.")}'] = torch.from_numpy(stacked)

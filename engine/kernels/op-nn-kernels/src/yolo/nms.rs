@@ -26,10 +26,36 @@
 
 use cuda_device::{DisjointSlice, SharedArray, kernel, thread};
 
-use crate::common::{MAX_WARPS, block_max, block_reduce, cell};
+use crate::common::{MAX_WARPS, block_max, block_reduce};
+
+/// The most levels a box decode reads (P3 to P6).
+const MAX_LEVELS: usize = 4;
+
+/// The level of anchor `a` and its cell: `(stride, x, y)` from the first `count` of the four levels' widths,
+/// the anchor offsets (level 0 starts at 0) and the strides.
+#[inline(always)]
+fn level_cell(
+    a: usize,
+    count: usize,
+    widths: [usize; MAX_LEVELS],
+    offsets: [usize; MAX_LEVELS],
+    strides: [f32; MAX_LEVELS],
+) -> (f32, usize, usize) {
+    let mut level = 0;
+    let mut l = 1;
+    while l < count && l < MAX_LEVELS {
+        if a >= offsets[l] {
+            level = l;
+        }
+        l += 1;
+    }
+    let local = a - offsets[level];
+    (strides[level], local % widths[level], local / widths[level])
+}
 
 /// One thread per anchor: `[x1, y1, x2, y2]` from the four side distances, anchors level by level in
-/// `y * width + x` order, anchor points at cell centres.
+/// `y * width + x` order, anchor points at cell centres. `levels` of the four (P3 to P6) are live: the
+/// detectors of the P6 yamls (stride 64) read four.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -40,27 +66,32 @@ pub fn yolo_boxes_f32(
     mut out: DisjointSlice<f32>,
     batch: u32,
     anchors: u32,
+    levels: u32,
     width0: u32,
     width1: u32,
     width2: u32,
+    width3: u32,
     offset1: u32,
     offset2: u32,
+    offset3: u32,
     stride0: f32,
     stride1: f32,
     stride2: f32,
+    stride3: f32,
 ) {
     let t = thread::index_1d().get();
     let anchors = anchors as usize;
     if t >= batch as usize * anchors {
         return;
     }
-    let widths = [width0 as usize, width1 as usize, width2 as usize];
-    let offsets = [0, offset1 as usize, offset2 as usize];
-    let (stride, x, y) = cell(
+    let widths = [width0 as usize, width1 as usize, width2 as usize, width3 as usize];
+    let offsets = [0, offset1 as usize, offset2 as usize, offset3 as usize];
+    let (stride, x, y) = level_cell(
         t % anchors,
+        levels as usize,
         widths,
         offsets,
-        [stride0, stride1, stride2],
+        [stride0, stride1, stride2, stride3],
     );
     let (ax, ay) = (x as f32 + 0.5, y as f32 + 0.5);
     let d = t * 4;

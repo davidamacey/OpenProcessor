@@ -394,8 +394,8 @@ pub struct Levels {
     pub strides: [f32; 3],
 }
 
-/// The feature levels of the anchor decode of the original `YOLOv5` head (three levels, or four with P6): width,
-/// first pixel and stride of each; entries past `count` are unused.
+/// The feature levels of a decode that reads three, or four with P6: the anchor decode of the original `YOLOv5` head
+/// and the box decode of the axis-aligned heads. Width, first pixel and stride of each; entries past `count` are unused.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnchorLevels {
     /// How many levels are live (at most four).

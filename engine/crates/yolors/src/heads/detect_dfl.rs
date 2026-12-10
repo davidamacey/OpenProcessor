@@ -11,16 +11,17 @@
 use gpu_nn::net::View;
 
 use super::MAX_DET;
-use super::branches::{Trunk, distances, nms_rows};
+use super::branches::{MAX_LEVELS, Trunk, distances, nms_rows};
 use crate::SpecError;
 use crate::arch::graph::{Lowered, Lowering, Map};
 use crate::arch::spec::{Layer, Spec};
 
-/// The head's lowering: its three input maps, its flat output buffers, the DFL and the suppression.
+/// The head's lowering: its three input maps (four with a P6 level), its flat output buffers, the DFL and the
+/// suppression.
 ///
 /// # Errors
 ///
-/// [`SpecError::NotBuilt`] for a head that does not read three levels or has no suppression recipe;
+/// [`SpecError::NotBuilt`] for a head that does not read three or four levels or has no suppression recipe;
 /// [`SpecError::Live`] when the manifest's strides are not the layers'.
 pub fn lower(
     mut lw: Lowering,
@@ -28,7 +29,7 @@ pub fn lower(
     values: &[Map],
     (index, layer): (usize, &Layer),
 ) -> Result<Lowered, SpecError> {
-    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from))?;
+    let trunk = Trunk::of(&lw, spec, values, (index, &layer.from, MAX_LEVELS))?;
     let anchors = trunk.anchors;
     let raw = lw.buffer(anchors, trunk.bins);
     let cls = lw.buffer(anchors, trunk.nc);

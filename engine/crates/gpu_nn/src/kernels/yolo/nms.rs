@@ -11,7 +11,7 @@ use cudakit::{Error, check_len};
 use crate::kernels::conv::scalars_of;
 use crate::kernels::launch::{elements, unsupported};
 use crate::kernels::{NnKernels, NnRuntime};
-use crate::shape::{Levels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, Suppress};
 
 /// Threads per block of the suppression: `yolo::NMS_THREADS` of the device crate.
 pub const NMS_THREADS: u32 = 256;
@@ -58,18 +58,21 @@ impl YoloNms {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for an empty shape; [`Error::BufferLength`] for a buffer of the wrong
-    /// size; a launch error.
+    /// [`Error::Unsupported`] for an empty shape or a level count outside one to four;
+    /// [`Error::BufferLength`] for a buffer of the wrong size; a launch error.
     pub fn boxes(
         &self,
         stream: &CudaStream,
         dist: &CudaView<'_, f32>,
-        ((batch, anchors), levels): ((usize, usize), Levels),
+        ((batch, anchors), levels): ((usize, usize), AnchorLevels),
         out: &mut CudaViewMut<'_, f32>,
     ) -> Result<(), Error> {
         let context = "yolo_boxes";
         if batch * anchors == 0 {
             return Err(unsupported(context, "empty decode shape"));
+        }
+        if levels.count == 0 || levels.count > levels.widths.len() {
+            return Err(unsupported(context, "a decode over one to four levels"));
         }
         check_len(context, batch * anchors * 4, dist.len())?;
         check_len(context, batch * anchors * 4, out.len())?;
@@ -78,11 +81,14 @@ impl YoloNms {
             &[
                 batch,
                 anchors,
+                levels.count,
                 levels.widths[0],
                 levels.widths[1],
                 levels.widths[2],
+                levels.widths[3],
                 levels.offsets[1],
                 levels.offsets[2],
+                levels.offsets[3],
             ],
         )?;
         let grid = elements(context, batch * anchors)?;
@@ -95,9 +101,9 @@ impl YoloNms {
         for stride in &levels.strides {
             launch.arg(stride);
         }
-        // SAFETY: the kernel is `yolo_boxes_f32` of `ABI`: two slices (pointer, `u64` length), seven
-        // `u32` (`batch`, `anchors`, three widths, two offsets) and three `f32` strides, as pushed; the
-        // buffers are the sizes checked above; one thread per anchor.
+        // SAFETY: the kernel is `yolo_boxes_f32` of `ABI`: two slices (pointer, `u64` length), eleven
+        // `u32` (`batch`, `anchors`, `levels`, four widths, three offsets) and four `f32` strides, as
+        // pushed; the buffers are the sizes checked above; one thread per anchor.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

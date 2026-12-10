@@ -105,9 +105,9 @@ pub const ABI: &[(&str, &str)] = &[
     ),
     (
         "yolo_boxes_f32",
-        "dist: &[f32], out: DisjointSlice<f32>, batch: u32, anchors: u32, width0: u32, \
-         width1: u32, width2: u32, offset1: u32, offset2: u32, stride0: f32, stride1: f32, \
-         stride2: f32",
+        "dist: &[f32], out: DisjointSlice<f32>, batch: u32, anchors: u32, levels: u32, \
+         width0: u32, width1: u32, width2: u32, width3: u32, offset1: u32, offset2: u32, \
+         offset3: u32, stride0: f32, stride1: f32, stride2: f32, stride3: f32",
     ),
     (
         "yolo_nms_f32",

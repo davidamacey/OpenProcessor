@@ -8,7 +8,9 @@ Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export imag
 The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
 Ultralytics export wrote (the published plate detector asset; detect only). The families are YOLO26 and YOLO11,
 and the older Ultralytics ones, YOLOv8 (``C2f`` blocks) and YOLOv5u (the anchor-free YOLOv5: ``C3`` blocks, a 6 x 6
-stem), whose heads keep two 3x3 convolutions per class tower (``legacy`` in ``parse_model``). Batch norm is folded, the head the
+stem), whose heads keep two 3x3 convolutions per class tower (``legacy`` in ``parse_model``). Their P6 yamls (a fourth
+level at stride 64, usually a 1280 px input: ``yolov5s6u.pt``, ``yolov8-p6.yaml``; ``C2`` blocks in the YOLOv8 one) are the families
+``yolov5u-p6`` and ``yolov8-p6``. Batch norm is folded, the head the
 product serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's
 NMS; the oriented-box head with its angle branch; the segmentation head with its mask-coefficient branch and
 prototypes; the pose head with its keypoint branch; the classification head with its softmax), the task is read
@@ -17,7 +19,8 @@ forward built only from the safetensors against the source framework (PyTorch fo
 for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
-Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v5/yolov5.yaml``, ``nn/tasks.py`` (``parse_model``, ``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
+Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v8/yolov8-p6.yaml``, ``cfg/models/v5/yolov5.yaml``,
+``cfg/models/v5/yolov5-p6.yaml``, ``nn/modules/block.py`` (``C2``), ``nn/tasks.py`` (``parse_model``, ``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
 ``ClassificationModel``, ``SegmentationModel``, ``PoseModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``,
 ``Classify``, ``Segment``, ``Segment26``, ``Pose``, ``Pose26``), ``nn/modules/block.py`` (``Proto``, ``Proto26``), ``utils/ops.py`` (``process_mask``), ``utils/nms.py``
 (``non_max_suppression``, ``TorchNMS.fast_nms``), ``utils/tal.py`` (``dist2rbox``), ``utils/metrics.py``
@@ -64,6 +67,8 @@ _FAMILIES = (
     *(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused'),
     'yolov8',
     'yolov5u',
+    'yolov8-p6',
+    'yolov5u-p6',
 )
 _TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
 _ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
@@ -110,7 +115,7 @@ def tool_versions() -> dict[str, str]:
 def load_yolov5(path: Path, url: str) -> Loaded:
     """An original YOLOv5 ``.pt`` (``weights.yolov5_pt``: restricted unpickle, no code of the checkpoint's repository)."""
     model, opt = yolov5_pt.load_checkpoint(path)
-    imgsz = yolov5_pt.image_size(opt)
+    imgsz = yolov5_pt.image_size(opt, int(model.model[-1].nl))
     spec, tensors = yolov5_pt.describe(model, imgsz)
     return Loaded(
         spec=spec,
@@ -171,8 +176,14 @@ def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
     from torch import nn
     from ultralytics.nn.tasks import DetectionModel
 
-    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`).
-    stem = f'{family[:-1]}{scale}u' if family == 'yolov5u' else f'{family}{scale}'
+    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`) and a P6 yaml
+    # `yolov8s-p6.yaml`, `yolov5s-p6.yaml`.
+    if family.endswith('-p6'):
+        stem = f'{family.removesuffix("-p6").removesuffix("u")}{scale}-p6'
+    elif family == 'yolov5u':
+        stem = f'{family[:-1]}{scale}u'
+    else:
+        stem = f'{family}{scale}'
     model: Any = DetectionModel(f'{stem}.yaml', ch=3, nc=tower_nc, verbose=False).train(False)
     head = model.model[-1]
     if nc != tower_nc:

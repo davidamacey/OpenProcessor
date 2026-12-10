@@ -1,4 +1,4 @@
-//! What the heads share: the three feature levels a head reads, the per-level branches of
+//! What the heads share: the three feature levels a head reads (four, with the P6 level, for the detection head), the per-level branches of
 //! convolutions that write into flat anchor buffers, and the end-to-end decode step.
 //!
 //! A branch writes its last (plain 1x1) convolution straight into the level's rows of a flat
@@ -9,7 +9,7 @@
 use gpu_nn::kernels::norm::TopkSizes;
 use gpu_nn::net::nms::{BoxDecode, Nms, NmsBuffers};
 use gpu_nn::net::{BufferId, Decode, DecodeBuffers, RowForm, Step, View};
-use gpu_nn::shape::{Activation, Levels, Scaling};
+use gpu_nn::shape::{Activation, AnchorLevels, Levels, Scaling};
 
 use crate::SpecError;
 use crate::arch::blocks::conv::{conv_new, dwconv_new};
@@ -18,45 +18,49 @@ use crate::arch::spec::{ClassTower, Spec};
 
 use super::MAX_DET;
 
-/// The three levels a head reads, from the layers listed in `from`, checked against the strides
-/// the manifest recorded.
+/// The most levels a head reads: P3 to P6.
+pub(super) const MAX_LEVELS: usize = 4;
+
+/// The levels a head reads, from the layers listed in `from`, checked against the strides the manifest
+/// recorded. `most` is how many the head's kernels take: three, or four for the detection head.
 ///
 /// # Errors
 ///
-/// [`SpecError::NotBuilt`] for a head that does not read three levels;
+/// [`SpecError::NotBuilt`] for a head that reads fewer than three levels or more than `most`;
 /// [`SpecError::Live`] when the manifest's strides are not the ones the layers give.
-pub(super) fn three_levels(
+pub(super) fn levels_of(
     lw: &Lowering,
     spec: &Spec,
-    levels: &[Map],
+    (levels, most): (&[Map], usize),
 ) -> Result<Geometry, SpecError> {
-    let [p3, p4, p5] = levels[..] else {
+    if levels.len() < 3 || levels.len() > most {
         return Err(SpecError::NotBuilt(format!(
-            "a detection head over {} levels",
-            levels.len()
+            "a head over {} levels (it takes {})",
+            levels.len(),
+            if most == 3 { "three" } else { "three or four" }
         )));
-    };
+    }
     let net = lw.input_size();
-    let derived = [p3, p4, p5].map(|m| net.0 / m.hw.0);
+    let derived: Vec<usize> = levels.iter().map(|m| net.0 / m.hw.0).collect();
     if !spec.strides.is_empty() && spec.strides != derived {
         return Err(SpecError::Live(format!(
             "the head's strides are {:?} but the layers give {derived:?} at input {}x{}",
             spec.strides, net.0, net.1
         )));
     }
-    Ok(Geometry::new([p3, p4, p5]))
+    Ok(Geometry::new(levels))
 }
 
-/// What every head over three levels starts from: its input maps, their geometry, and the names and
+/// What every head over three or four levels starts from: its input maps, their geometry, and the names and
 /// widths the checkpoint gives its branches.
 pub(super) struct Trunk {
-    /// The three input maps.
+    /// The input maps.
     pub levels: Vec<Map>,
     /// Their anchors.
     pub geometry: Geometry,
     /// Classes.
     pub nc: usize,
-    /// Anchors over the three levels.
+    /// Anchors over the levels.
     pub anchors: usize,
     /// The head's tensor name, `model.<index>`.
     pub name: String,
@@ -75,15 +79,15 @@ impl Trunk {
     ///
     /// # Errors
     ///
-    /// As [`three_levels`].
+    /// As [`levels_of`].
     pub(super) fn of(
         lw: &Lowering,
         spec: &Spec,
         values: &[Map],
-        (index, from): (usize, &[usize]),
+        (index, from, most): (usize, &[usize], usize),
     ) -> Result<Self, SpecError> {
         let levels: Vec<Map> = from.iter().map(|f| values[*f]).collect();
-        let geometry = three_levels(lw, spec, &levels)?;
+        let geometry = levels_of(lw, spec, (&levels, most))?;
         let class_hidden = spec.class_hidden.ok_or_else(|| {
             SpecError::NotBuilt("a head whose spec records no class tower width".to_owned())
         })?;
@@ -217,35 +221,56 @@ pub(super) fn plain_1x1(lw: &mut Lowering, name: &str, src: Map, dst: Map, act: 
     });
 }
 
-/// The three levels of a head: their maps and anchors per level, in `y * width + x` order each.
-#[derive(Debug, Clone, Copy)]
+/// The levels of a head, three or four: their maps and anchors per level, in `y * width + x` order each.
+#[derive(Debug, Clone)]
 pub(super) struct Geometry {
-    /// The input maps of P3, P4 and P5.
-    pub maps: [Map; 3],
+    /// The input maps of P3, P4, P5 and, with it, P6.
+    pub maps: Vec<Map>,
     /// Anchors of each level.
-    pub sizes: [usize; 3],
+    pub sizes: Vec<usize>,
 }
 
 impl Geometry {
-    pub(super) fn new(maps: [Map; 3]) -> Self {
+    /// The geometry of three or four `maps` ([`levels_of`] checked the count).
+    pub(super) fn new(maps: &[Map]) -> Self {
         Self {
-            maps,
-            sizes: maps.map(|m| m.hw.0 * m.hw.1),
+            maps: maps.to_vec(),
+            sizes: maps.iter().map(|m| m.hw.0 * m.hw.1).collect(),
         }
     }
 
-    /// Anchors over the three levels.
+    /// Anchors over the levels.
     pub(super) fn anchors(&self) -> usize {
         self.sizes.iter().sum()
     }
 
-    /// Widths, first anchors and strides, as the kernels take them.
+    /// Widths, first anchors and strides of the first three levels, as the kernels that read exactly three take
+    /// them: the heads over four levels never call this.
     pub(super) fn levels(&self, net: (usize, usize)) -> Levels {
+        debug_assert_eq!(self.maps.len(), 3, "a head over three levels");
         Levels {
-            widths: self.maps.map(|m| m.hw.1),
+            widths: [self.maps[0].hw.1, self.maps[1].hw.1, self.maps[2].hw.1],
             offsets: [0, self.sizes[0], self.sizes[0] + self.sizes[1]],
-            strides: self.maps.map(|m| (net.0 / m.hw.0) as f32),
+            strides: [0, 1, 2].map(|l| (net.0 / self.maps[l].hw.0) as f32),
         }
+    }
+
+    /// The levels as the box decode takes them: three or four, each with its width, first anchor and stride.
+    pub(super) fn anchor_levels(&self, net: (usize, usize)) -> AnchorLevels {
+        let mut levels = AnchorLevels {
+            count: self.maps.len(),
+            widths: [0; MAX_LEVELS],
+            offsets: [0; MAX_LEVELS],
+            strides: [0.0; MAX_LEVELS],
+        };
+        let mut first = 0;
+        for (l, map) in self.maps.iter().enumerate() {
+            levels.widths[l] = map.hw.1;
+            levels.offsets[l] = first;
+            levels.strides[l] = (net.0 / map.hw.0) as f32;
+            first += self.sizes[l];
+        }
+        levels
     }
 }
 
@@ -331,7 +356,7 @@ pub(super) fn nms_rows(
         dist,
         out: boxes,
         anchors,
-        levels: geometry.levels(lw.input_size()),
+        levels: geometry.anchor_levels(lw.input_size()),
     }));
     suppress_rows(lw, spec, (boxes, cls), (anchors, extra), out)
 }

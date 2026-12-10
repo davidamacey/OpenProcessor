@@ -118,7 +118,8 @@ The native converter reads these detector families, from a `.pt` or (the Ultraly
 | YOLO26, YOLO11 | `.pt` or `.onnx` |
 | YOLOv8 (`yolov8*.pt`) | `.pt` or `.onnx` |
 | YOLOv5u (`yolov5*u.pt`, the anchor-free YOLOv5 of Ultralytics) | `.pt` or `.onnx` |
-| Original YOLOv5 (the `ultralytics/yolov5` repository: `train.py` checkpoints, `Conv`, `C3`, `SPPF` or the older `Focus` and `SPP`, three scales) | `.pt` only |
+| The P6 forms of these (a fourth level at stride 64, usually a 1280 px input: `yolov5*6u.pt`, `yolov8*-p6`) | `.pt` or `.onnx` |
+| Original YOLOv5 (the `ultralytics/yolov5` repository: `train.py` checkpoints, `Conv`, `C3`, `SPPF` or the older `Focus` and `SPP`, three scales; also its P6 models, `yolov5*6.pt`) | `.pt` only |
 
 A custom detector trained with an older YOLO version is a normal upload: pre-label a project with it,
 refine the labels by cluster, then train a new model. The class names are read from the model and kept by

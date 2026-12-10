@@ -14,7 +14,7 @@ use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::{Feed, run_with};
 use safetensors::SafeTensors;
 
-use super::blocks::{attention, bottleneck, c2f, c2psa, c3k, c3k2, conv, psa_block, sppf};
+use super::blocks::{attention, bottleneck, c2, c2f, c2psa, c3k, c3k2, conv, psa_block, sppf};
 use super::graph::{Lowering, Map};
 use crate::plan;
 use crate::reference::{Block, BlockKind, C3k2Mode, Tensor, Weights};
@@ -99,6 +99,10 @@ fn kind_of(case: &Case) -> BlockKind {
         },
         "bottleneck" => BlockKind::Bottleneck {
             add: flag(case, "add"),
+        },
+        "c2" => BlockKind::C2 {
+            n: param(case, "n"),
+            shortcut: case.params.get("shortcut").is_none_or(|v| v == true),
         },
         "c2f" => BlockKind::C2f {
             n: param(case, "n"),
@@ -198,6 +202,11 @@ fn lower_case(lw: &mut Lowering, case: &Case, x: Map) -> Map {
         BlockKind::Bottleneck { add } => {
             let out = lw.new_map(hw, c("cv2.conv.weight"));
             bottleneck::lower(lw, "blk", x, out, (c("cv1.conv.weight"), (3, 3), add));
+            out
+        }
+        BlockKind::C2 { n, shortcut } => {
+            let out = lw.new_map(hw, c("cv2.conv.weight"));
+            c2::lower(lw, "blk", (x, out), (c("cv1.conv.weight") / 2, n, shortcut));
             out
         }
         BlockKind::C2f { n, shortcut } => {

@@ -1183,7 +1183,13 @@ def test_oracle_yolo_task_refuses_a_detector_and_a_bad_input(tmp_path: Path, wor
 
 # ------------------------------------------------------------------------- YOLOv8 and YOLOv5u (older families)
 
-_LEGACY = [('yolov8n', 'yolov8', 'yolov8n.yaml'), ('yolov5nu', 'yolov5u', 'yolov5nu.yaml')]
+_LEGACY = [
+    ('yolov8n', 'yolov8', 'yolov8n.yaml'),
+    ('yolov5nu', 'yolov5u', 'yolov5nu.yaml'),
+    # the P6 variants: a fourth level at stride 64 (cfg/models/v8/yolov8-p6.yaml, v5/yolov5-p6.yaml)
+    ('yolov8n-p6', 'yolov8-p6', 'yolov8n-p6.yaml'),
+    ('yolov5n-p6', 'yolov5u-p6', 'yolov5n-p6.yaml'),
+]
 
 
 @pytest.fixture(scope='module', params=_LEGACY, ids=[c[1] for c in _LEGACY])
@@ -1205,6 +1211,38 @@ def test_legacy_pt_converts_and_verifies(legacy: tuple[Path, str], tmp_path: Pat
     assert f'model.{head}.cv3.0.1.conv.weight' in done.tensors
     assert not any('cv3.0.0.0' in name for name in done.tensors)
     assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+    assert len(done.spec['layers'][-1]['from']) == (4 if family.endswith('-p6') else 3)
+    assert len(done.spec['layers'][-1]['attrs']['strides']) == len(done.spec['layers'][-1]['from'])
+
+
+@pytest.mark.parametrize(
+    ('yaml_file', 'family'),
+    [
+        ('/usr/src/app/ultralytics/models/v5/yolov5s6u.yaml', 'yolov5u-p6'),
+        ('yolov5s-p6.yaml', 'yolov5u-p6'),
+        ('yolov5-p6.yaml', 'yolov5u-p6'),
+        ('yolov8s-p6.yaml', 'yolov8-p6'),
+        ('yolov8-p6.yaml', 'yolov8-p6'),
+        ('yolov8s.yaml', 'yolov8'),
+        ('yolov5su.yaml', 'yolov5u'),
+        ('yolo11s.yaml', 'yolo11'),
+    ],
+)
+def test_the_family_is_named_from_the_yaml_file_with_its_p6_form(
+    yaml_file: str, family: str
+) -> None:
+    model = type('M', (), {'yaml': {'yaml_file': yaml_file}})()
+    assert yolo_spec.family_of(model) == family
+
+
+@pytest.mark.parametrize(
+    'yaml_file',
+    ['yolov8s-seg-p6.yaml', 'yolov8-pose-p6.yaml', 'yolo11s-p6.yaml', 'yolov8s-p2.yaml'],
+)
+def test_a_p6_form_with_no_converted_architecture_is_refused(yaml_file: str) -> None:
+    model = type('M', (), {'yaml': {'yaml_file': yaml_file}})()
+    with pytest.raises(common.ConversionError, match='cannot name the family'):
+        yolo_spec.family_of(model)
 
 
 def test_a_checkpoint_that_records_no_yaml_or_task_is_read_from_its_run_arguments(
@@ -1240,6 +1278,21 @@ def test_a_planted_wrong_legacy_tensor_fails_the_numeric_check(
     src = yolo.load_pt(legacy[0], URL)
     if name not in src.tensors:
         pytest.skip(f'{name} is not in this architecture')
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+@pytest.mark.parametrize('branch', ['cv2', 'cv3'])
+def test_a_planted_wrong_tensor_of_the_fourth_level_fails_the_numeric_check(
+    legacy: tuple[Path, str], tmp_path: Path, branch: str
+) -> None:
+    pt, family = legacy
+    if not family.endswith('-p6'):
+        pytest.skip('only a P6 model has a fourth level')
+    src = yolo.load_pt(pt, URL)
+    head = len(src.spec['layers']) - 1
+    name = f'model.{head}.{branch}.3.1.conv.weight'
     bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
     with pytest.raises(common.VerificationError, match='above rtol'):
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
