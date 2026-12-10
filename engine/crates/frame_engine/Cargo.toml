@@ -118,6 +118,8 @@ http = "=1.5.0"
 hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
+# The ring's model test (`video/ring/tests.rs`).
+proptest = { workspace = true }
 tempfile = { workspace = true }
 
 [build-dependencies]

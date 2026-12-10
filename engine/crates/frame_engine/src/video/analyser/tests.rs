@@ -6,6 +6,7 @@ use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 
 use super::*;
 use crate::kernels::Filter;
+use crate::video::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory};
 use crate::video::sampling::frame_geometry;
 use crate::video::stage::Answer;
 use gpu_frame::OutputTensor;
@@ -94,30 +95,81 @@ struct Stub {
     objects: Vec<[f32; 6]>,
     face_score: f32,
     fail_load: bool,
-    frame: Option<RgbFrame>,
+}
+
+/// Slots on the host: a shown frame is an RGB frame, and a host reader needs no fence.
+pub struct HostSlots;
+
+/// The fence of a host reader: complete when it exists.
+pub struct Done;
+
+impl Fence for Done {
+    fn is_complete(&self) -> bool {
+        true
+    }
+}
+
+impl SlotMemory for HostSlots {
+    type Buf = Option<RgbFrame>;
+    type Fence = Done;
+
+    fn alloc(&self, _size: FrameSize) -> Result<Option<RgbFrame>, RingError> {
+        Ok(None)
+    }
+
+    fn slot_bytes(&self, size: FrameSize) -> usize {
+        crate::video::ring::rgb_bytes(size)
+    }
+
+    fn order_writer_after(&self, _fences: &[Done]) -> Result<(), RingError> {
+        Ok(())
+    }
+}
+
+/// The frame a host slot holds.
+pub fn held(slot: &Lease<HostSlots>) -> &RgbFrame {
+    slot.buf().as_ref().expect("a converted slot")
 }
 
 impl Pixels for Stub {
+    type Memory = HostSlots;
     type Backend = CpuBackend;
+
+    fn memory(&self) -> Arc<HostSlots> {
+        Arc::new(HostSlots)
+    }
 
     fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
         Ok(CpuBackend::new(params))
     }
 
-    fn resident(&self) -> Option<&RgbFrame> {
-        self.frame.as_ref()
-    }
-
-    fn load(&mut self, _: &DecodedFrame, _: &Geometry) -> Result<(), AnalyseError> {
+    fn convert(
+        &mut self,
+        _: &DecodedFrame,
+        _: &Geometry,
+        into: &mut Option<RgbFrame>,
+    ) -> Result<(), AnalyseError> {
         if self.fail_load {
             return Err(AnalyseError("the card is gone".into()));
         }
         self.log.lock().expect("log").loads += 1;
-        self.frame = Some(blank());
+        *into = Some(blank());
         Ok(())
     }
 
-    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
+    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
+        step(held(slot))
+    }
+
+    fn release_of_step(&self) -> Release<Done> {
+        Release::HostComplete(HostContract::TrackerStepReturned)
+    }
+
+    fn submit(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
         let mut log = self.log.lock().expect("log");
         Ok(calls
             .iter()
@@ -136,7 +188,7 @@ impl Pixels for Stub {
             .collect())
     }
 
-    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
         self.log.lock().expect("log").encodes += 1;
         Ok(vec![0xFF, 0xD8])
     }
@@ -191,7 +243,6 @@ fn analyser(
         objects,
         face_score,
         fail_load: false,
-        frame: None,
     };
     (
         VideoAnalyser::new(stub, config(interval), want_faces).expect("an analyser"),
@@ -437,7 +488,6 @@ fn a_fault_of_the_card_comes_back_as_an_analysis_error() {
         objects: vec![],
         face_score: 0.0,
         fail_load: true,
-        frame: None,
     };
     let mut a = VideoAnalyser::new(stub, config(0), false).expect("an analyser");
     let err = a
@@ -513,7 +563,6 @@ fn scene(left: u32) -> RgbFrame {
 struct Moving {
     step: i64,
     last_seen: i64,
-    frame: Option<RgbFrame>,
     loads: u32,
 }
 
@@ -545,32 +594,50 @@ impl Moving {
 }
 
 impl Pixels for Moving {
+    type Memory = HostSlots;
     type Backend = CpuBackend;
+
+    fn memory(&self) -> Arc<HostSlots> {
+        Arc::new(HostSlots)
+    }
 
     fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
         Ok(CpuBackend::new(params))
     }
 
-    fn resident(&self) -> Option<&RgbFrame> {
-        self.frame.as_ref()
-    }
-
-    fn load(&mut self, frame: &DecodedFrame, _: &Geometry) -> Result<(), AnalyseError> {
+    fn convert(
+        &mut self,
+        frame: &DecodedFrame,
+        _: &Geometry,
+        into: &mut Option<RgbFrame>,
+    ) -> Result<(), AnalyseError> {
         // the test numbers its frames in `pts_us`
         self.step = frame.pts_us;
         self.loads += 1;
-        self.frame = Some(scene(self.left()));
+        *into = Some(scene(self.left()));
         Ok(())
     }
 
-    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
+    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
+        step(held(slot))
+    }
+
+    fn release_of_step(&self) -> Release<Done> {
+        Release::HostComplete(HostContract::TrackerStepReturned)
+    }
+
+    fn submit(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
         Ok(calls
             .iter()
             .map(|call| Answer::given(Ok(self.answer(call))))
             .collect())
     }
 
-    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
         Ok(vec![0xFF, 0xD8])
     }
 }
@@ -579,7 +646,6 @@ fn moving(config: Arc<AnalyserConfig>, last_seen: i64) -> VideoAnalyser<Moving> 
     let pixels = Moving {
         step: -1,
         last_seen,
-        frame: None,
         loads: 0,
     };
     VideoAnalyser::new(pixels, config, false).expect("an analyser")
@@ -660,7 +726,6 @@ fn faces_every_frame_with_objects_every_other_frame_runs_each_detector_on_its_ow
         objects: vec![PERSON],
         face_score: 0.9,
         fail_load: false,
-        frame: None,
     };
     let mut a = VideoAnalyser::new(stub, config_with(1, 0), true).expect("an analyser");
     let g = geometry(0);
@@ -687,7 +752,6 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
         objects: vec![PERSON],
         face_score: 0.9,
         fail_load: false,
-        frame: None,
     };
     let mut cfg = (*config_with(1, 0)).clone();
     cfg.tracker.targets.max_shadow_tracking_age = 2;

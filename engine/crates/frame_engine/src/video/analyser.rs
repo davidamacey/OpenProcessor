@@ -29,9 +29,10 @@ use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::session::DecodedFrame;
 
+use super::ring::{HostContract, Lease, Progress, Release, Releaser, Ring, SlotMemory};
 use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
 use super::service::{AnalyseError, Analyser, Observation};
-use super::stage::{Answer, Answered, Answers, BUSY_BOUND, CALL_TIMEOUT};
+use super::stage::{Answer, Answered, Answers, BASE_SLOTS, BUSY_BOUND, CALL_TIMEOUT, Halt};
 use crate::branches::{InputSpec, detect, faces};
 use crate::kernels::{Filter, Resample};
 use crate::wire::plan::FaceSpec;
@@ -59,10 +60,17 @@ pub struct DeviceCall<'a> {
     pub outputs: &'static [&'static str],
 }
 
-/// What the analyser needs of the card.
+/// What the analyser needs of the card. A shown frame lives in a slot of the video's ring
+/// ([`Ring`]), which the card's memory ([`Pixels::Memory`]) allocates.
 pub trait Pixels: Send {
-    /// The visual tracker's backend over the frames this card side keeps.
-    type Backend: VisualBackend<Error: std::fmt::Display> + Send;
+    /// The memory of the video's ring.
+    type Memory: SlotMemory;
+    /// The visual tracker's backend over the frames this card side keeps; its reads of a frame
+    /// are over when a step returns ([`HostCompleteStep`]).
+    type Backend: VisualBackend<Error: std::fmt::Display> + HostCompleteStep + Send;
+
+    /// The memory the video's ring allocates its slots from.
+    fn memory(&self) -> Arc<Self::Memory>;
 
     /// A visual tracker backend for one video with `params`.
     ///
@@ -71,33 +79,60 @@ pub trait Pixels: Send {
     /// [`AnalyseError`] when the card cannot give one.
     fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
 
-    /// The resident frame as the backend reads it; `None` before the first [`Pixels::load`].
-    fn resident(&self) -> Option<&<Self::Backend as VisualBackend>::Frame>;
-
-    /// Makes the shown frame of `frame` (the crop of `geometry`, turned by the request's rotation)
-    /// the resident one. Everything that reads `frame` is finished when this returns: the decoder
+    /// The shown frame of `frame` (the crop of `geometry`, turned by the request's rotation) into
+    /// the slot `into`. Everything that reads `frame` is finished when this returns: the decoder
     /// reuses its surface after the call.
     ///
     /// # Errors
     ///
     /// [`AnalyseError`] for a fault of the card.
-    fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError>;
+    fn convert(
+        &mut self,
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+        into: &mut <Self::Memory as SlotMemory>::Buf,
+    ) -> Result<(), AnalyseError>;
 
-    /// Writes every call's input from the resident frame and submits the calls together; never
-    /// waits for an answer. The answers come back in the order of `calls`.
+    /// Writes every call's input from the shown frame `from` and submits the calls together;
+    /// never waits for an answer. The answers come back in the order of `calls`.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when no frame is resident or the card fails before a call goes out.
-    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError>;
+    /// [`AnalyseError`] when the card fails before a call goes out.
+    fn submit(
+        &mut self,
+        from: &Lease<Self::Memory>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError>;
 
-    /// The JPEG of the resident frame.
+    /// The JPEG of the shown frame `from`; host-complete on return (the encoder's stream was
+    /// waited for).
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when no frame is resident or the encode fails.
-    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError>;
+    /// [`AnalyseError`] when the encode fails.
+    fn encode_still(&mut self, from: &Lease<Self::Memory>) -> Result<Vec<u8>, AnalyseError>;
+
+    /// Runs `step` on the visual tracker's view of the held slot `slot`: the lease keeps the slot
+    /// allocated and unwritten for the length of the step.
+    fn step_with<R>(
+        &self,
+        slot: &Lease<Self::Memory>,
+        step: impl FnOnce(&<Self::Backend as VisualBackend>::Frame) -> R,
+    ) -> R;
+
+    /// How the tracker's reads of the slot just stepped end: every call of a backend that ends
+    /// with a wait for its stream has finished reading when it returns (plan 06b section 3.3).
+    fn release_of_step(&self) -> Release<<Self::Memory as SlotMemory>::Fence>;
 }
+
+/// A visual tracker backend whose every call waits for its own stream before it returns, so its
+/// reads of a frame are over when a step returns: the correlation filter's card backend (lane A2's
+/// `finish`; lane E1 replaces the wait by an event fence) and its host backend.
+pub trait HostCompleteStep {}
+
+impl HostCompleteStep for gpu_track::dcf::device::GpuBackend {}
+impl HostCompleteStep for gpu_track::dcf::CpuBackend {}
 
 /// The object detector.
 #[derive(Debug, Clone, PartialEq)]
@@ -155,6 +190,9 @@ struct Ran {
     faces: bool,
 }
 
+/// Both halves of a video's ring.
+type RingHalves<M> = (Ring<M>, Releaser<M>);
+
 /// One video's analysis over a card.
 pub struct VideoAnalyser<P: Pixels> {
     pixels: P,
@@ -163,7 +201,11 @@ pub struct VideoAnalyser<P: Pixels> {
     tracker: SortTracker,
     visual: Option<Dcf<P::Backend>>,
     frame_no: u64,
-    resident: bool,
+    /// The video's ring of shown frames, made at the first frame that needs a slot.
+    ring: Option<RingHalves<P::Memory>>,
+    /// The frame last observed, held for its still until the next frame.
+    last: Option<Lease<P::Memory>>,
+    halt: Halt,
 }
 
 impl<P: Pixels> VideoAnalyser<P> {
@@ -190,13 +232,45 @@ impl<P: Pixels> VideoAnalyser<P> {
             tracker,
             visual,
             frame_no: 0,
-            resident: false,
+            ring: None,
+            last: None,
+            halt: Halt::new(Box::new(|| None)),
         })
+    }
+
+    /// A slot of the ring holding the shown frame of `frame`.
+    fn shown(
+        &mut self,
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+    ) -> Result<Lease<P::Memory>, AnalyseError> {
+        let ring = if let Some((ring, _)) = &self.ring {
+            ring
+        } else {
+            let made = Ring::new(
+                self.pixels.memory(),
+                BASE_SLOTS,
+                geometry.shown,
+                Arc::new(Progress::default()),
+            )
+            .map_err(fault)?;
+            &self.ring.insert(made).0
+        };
+        let mut writing = ring
+            .take(geometry.shown, BUSY_BOUND, &self.halt)
+            .map_err(fault)?;
+        self.pixels.convert(frame, geometry, writing.buf_mut())?;
+        Ok(writing.shown())
     }
 
     /// The detector calls of a frame of `shown` size, submitted together: the object detector's
     /// letterbox, then the face detector's passes.
-    fn submit(&mut self, shown: FrameSize, ran: Ran) -> Result<Answers, AnalyseError> {
+    fn submit(
+        &mut self,
+        from: &Lease<P::Memory>,
+        shown: FrameSize,
+        ran: Ran,
+    ) -> Result<Answers, AnalyseError> {
         let objects = ran
             .objects
             .then(|| object_canvas(&self.config.objects, shown))
@@ -226,7 +300,7 @@ impl<P: Pixels> VideoAnalyser<P> {
                 outputs: &faces::scrfd::OUTPUT_NAMES,
             });
         }
-        let mut answers = self.pixels.submit(&calls)?.into_iter();
+        let mut answers = self.pixels.submit(from, &calls)?.into_iter();
         let mut next = || {
             answers
                 .next()
@@ -287,7 +361,12 @@ impl<P: Pixels> VideoAnalyser<P> {
     /// One tracker step on the resident frame: with the visual tracker when the configuration has
     /// one (it localizes every target on this frame and learns from the boxes the step settles on),
     /// else on the boxes alone. `found` is empty on a frame no detector ran on.
-    fn step(&mut self, found: &[Detection], ran: Ran) -> Result<FrameResult, AnalyseError> {
+    fn step(
+        &mut self,
+        from: Option<&mut Lease<P::Memory>>,
+        found: &[Detection],
+        ran: Ran,
+    ) -> Result<FrameResult, AnalyseError> {
         let face_class = self.config.face_class();
         let detected = ran.objects || ran.faces;
         let ran_class = |class: i32| {
@@ -304,17 +383,19 @@ impl<P: Pixels> VideoAnalyser<P> {
                 self.tracker.step_predict_only()
             });
         };
-        let frame = self
-            .pixels
-            .resident()
-            .ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
-        let mut view = dcf.frame(frame);
-        if detected {
-            self.tracker.step_with_classes(found, ran_class, &mut view)
-        } else {
-            self.tracker.step_predict_only_with(&mut view)
-        }
-        .map_err(fault)
+        let from =
+            from.ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
+        let tracker = &mut self.tracker;
+        let result = self.pixels.step_with(from, |frame| {
+            let mut view = dcf.frame(frame);
+            if detected {
+                tracker.step_with_classes(found, ran_class, &mut view)
+            } else {
+                tracker.step_predict_only_with(&mut view)
+            }
+        });
+        from.add_reader(self.pixels.release_of_step());
+        result.map_err(fault)
     }
 
     /// The boxes of a frame: each reported target (at the box of the detection it was matched to
@@ -456,31 +537,35 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         };
         let run = ran.objects || ran.faces;
         self.frame_no += 1;
-        self.resident = false;
+        if let Some(last) = self.last.take() {
+            last.release();
+        }
         if !run && self.visual.is_none() {
             let result = self.tracker.step_predict_only();
             return Ok(self.observation(&[], result, shown, false));
         }
-        self.pixels.load(frame, geometry)?;
-        self.resident = true;
+        let mut slot = self.shown(frame, geometry)?;
         let found = if run {
             let answered = self
-                .submit(shown, ran)?
+                .submit(&slot, shown, ran)?
                 .wait_all(CALL_TIMEOUT + BUSY_BOUND)
                 .map_err(fault)?;
             self.settle(&answered, shown)?
         } else {
             Vec::new()
         };
-        let result = self.step(&found, ran)?;
+        let result = self.step(Some(&mut slot), &found, ran)?;
+        self.last = Some(slot);
         Ok(self.observation(&found, result, shown, run))
     }
 
     fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        if !self.resident {
+        let Some(last) = self.last.as_mut() else {
             return Err(AnalyseError("no frame was loaded for the still".into()));
-        }
-        self.pixels.encode_jpeg()
+        };
+        let jpeg = self.pixels.encode_still(last);
+        last.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
+        jpeg
     }
 }
 

@@ -1492,6 +1492,7 @@ dependencies = [
  "ppocr_rs",
  "procfs",
  "prometheus-client",
+ "proptest",
  "prost",
  "prost-reflect",
  "protox",

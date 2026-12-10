@@ -12,6 +12,7 @@
 )]
 
 pub mod detections;
+pub mod shown;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

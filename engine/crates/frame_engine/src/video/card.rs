@@ -2,25 +2,29 @@
 //! engine (its context, frame pool, input region, resample kernels, nvJPEG and model calls), so a
 //! video frame meets the same resident models a photo does.
 //!
-//! One [`GpuPixels`] per video, on a stream of its own, on the blocking thread that runs the video:
+//! One [`GpuPixels`] per video, on a stream of its own (the prep stream), on the blocking thread
+//! that runs the video:
 //!
-//! 1. [`Pixels::load`]: the decoded planes become the shown RGB frame in a pool buffer
-//!    (`video.cu`), on the card after the decoder's post-processing (its `ready_event`), and the
-//!    stream is waited for, because the decoder unmaps the surface when the call returns;
+//! 1. [`Pixels::convert`]: the decoded planes become the shown RGB frame in a slot of the video's
+//!    ring ([`GpuSlots`], frame-pool memory freed in order on the prep stream), on the card after
+//!    the decoder's post-processing (its `ready_event`); the stream is waited for, because the
+//!    decoder unmaps the surface when the call returns;
 //! 2. [`Pixels::submit`]: every call of the frame takes its input slot from the region, which is
-//!    filled and written by the photo path's resample kernels; the calls go out together, each
-//!    owning its slot ([`OwnedCall`]), and their answers are waited for together by the analyser;
-//! 3. [`Pixels::encode_jpeg`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
+//!    filled and written by the photo path's resample kernels; one event after the writes hands
+//!    the inputs to the models (each model's stream waits for it on the card), and the calls go
+//!    out together, each owning its slot ([`OwnedCall`]);
+//! 3. [`Pixels::encode_still`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
 //!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
-//!    the card keeps at most two, not one per video.
+//!    the card keeps at most two, not one per video;
+//! 4. [`Pixels::step_with`]: the visual tracker's view of a held slot.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
-    CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InputArena,
-    InputSlot, Stream, WaitOnDrop,
+    AllocError, CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, Event,
+    FramePool, InputArena, InputSlot, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -30,7 +34,8 @@ use tokio::runtime::Handle;
 use super::analyser::{DeviceCall, Pixels};
 use super::analysers::PixelsFactory;
 use super::kernel::VideoKernels;
-use super::sampling::Geometry;
+use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
+use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
 use super::stage::{Answer, OwnedCall, VideoCalls};
 use super::stills::STILL_QUALITY;
@@ -60,14 +65,15 @@ pub struct CardParts<C: VideoCalls> {
     pub calls: Arc<C>,
 }
 
-/// The shown frame on the card.
-struct Rgb {
+/// A shown frame on the card: one slot of a video's ring.
+#[derive(Debug)]
+pub struct ShownFrame {
     buf: DeviceBuf,
     width: u32,
     height: u32,
 }
 
-impl DeviceRange for Rgb {
+impl DeviceRange for ShownFrame {
     fn device_addr(&self) -> u64 {
         self.buf.device_addr()
     }
@@ -77,13 +83,59 @@ impl DeviceRange for Rgb {
     }
 }
 
-impl FrameRef for Rgb {
+impl FrameRef for ShownFrame {
     fn width(&self) -> u32 {
         self.width
     }
 
     fn height(&self) -> u32 {
         self.height
+    }
+}
+
+/// The memory of one video's ring: slots from the frame pool, on the video's prep stream, so a
+/// slot's free is ordered after everything queued there (`cuMemFreeAsync` semantics, CUDA
+/// Programming Guide 4.3), and the prep stream waits on the card for a slot's readers.
+pub struct GpuSlots {
+    frames: FramePool,
+    prep: Arc<Stream>,
+}
+
+impl SlotMemory for GpuSlots {
+    type Buf = ShownFrame;
+    type Fence = Event;
+
+    fn alloc(&self, size: FrameSize) -> Result<ShownFrame, RingError> {
+        let buf = self
+            .frames
+            .alloc(rgb_bytes(size), &self.prep)
+            .map_err(|e| match e {
+                AllocError::Cap(cap) => RingError::Busy(cap.to_string()),
+                AllocError::Cuda(e) => RingError::Device(e.to_string()),
+            })?;
+        Ok(ShownFrame {
+            buf,
+            width: size.width,
+            height: size.height,
+        })
+    }
+
+    fn slot_bytes(&self, size: FrameSize) -> usize {
+        rgb_bytes(size)
+    }
+
+    fn order_writer_after(&self, fences: &[Event]) -> Result<(), RingError> {
+        fences
+            .iter()
+            .filter(|e| !e.is_complete())
+            .try_for_each(|e| self.prep.wait_event(e))
+            .map_err(|e| RingError::Device(e.to_string()))
+    }
+}
+
+impl Fence for Event {
+    fn is_complete(&self) -> bool {
+        Self::is_complete(self)
     }
 }
 
@@ -240,11 +292,8 @@ impl<C: VideoCalls> Card<C> {
 
 /// One video's card side.
 pub struct GpuPixels<C: VideoCalls> {
-    // before the stream: the buffer is freed in order on it
-    frame: Option<Rgb>,
-    // the visual tracker's view of `frame`
-    view: Option<FrameView>,
     weights: WeightCache<DeviceBuf>,
+    slots: Arc<GpuSlots>,
     stream: Arc<Stream>,
     card: Arc<Card<C>>,
     rotation_deg: i32,
@@ -266,9 +315,11 @@ impl<C: VideoCalls> GpuPixels<C> {
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
         Ok(Self {
-            frame: None,
-            view: None,
             weights: WeightCache::new(WEIGHT_CACHE_BYTES),
+            slots: Arc::new(GpuSlots {
+                frames: card.parts.frames.clone(),
+                prep: Arc::clone(&stream),
+            }),
             stream,
             card: Arc::clone(card),
             rotation_deg,
@@ -279,7 +330,7 @@ impl<C: VideoCalls> GpuPixels<C> {
     /// Queues the fill of the call's input and its resamples from `frame` on the stream.
     fn write_input(
         &mut self,
-        frame: &Rgb,
+        frame: &ShownFrame,
         call: &DeviceCall<'_>,
         slice: &InputSlot,
     ) -> Result<(), GpuFault> {
@@ -302,7 +353,12 @@ impl<C: VideoCalls> GpuPixels<C> {
 }
 
 impl<C: VideoCalls> Pixels for GpuPixels<C> {
+    type Memory = GpuSlots;
     type Backend = GpuBackend;
+
+    fn memory(&self) -> Arc<GpuSlots> {
+        Arc::clone(&self.slots)
+    }
 
     fn backend(&mut self, params: DcfParams) -> Result<GpuBackend, AnalyseError> {
         let Some(kernels) = &self.card.visual else {
@@ -315,64 +371,40 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
         GpuBackend::new(kernels, params).map_err(fault)
     }
 
-    fn resident(&self) -> Option<&FrameView> {
-        self.view.as_ref()
-    }
-
-    fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError> {
-        let card = Arc::clone(&self.card);
-        card.parts.ctx.bind().map_err(fault)?;
-        self.view = None;
-        let (width, height) = (geometry.shown.width, geometry.shown.height);
-        let bytes = width as usize * height as usize * 3;
-        let reuse = matches!(&self.frame, Some(f) if f.width == width && f.height == height);
-        if !reuse {
-            self.frame = None;
-            let buf = card
-                .parts
-                .frames
-                .alloc(bytes, &self.stream)
-                .map_err(fault)?;
-            self.frame = Some(Rgb { buf, width, height });
-        }
-        let Some(rgb) = &self.frame else {
-            return Err(AnalyseError("no frame buffer".into()));
-        };
+    fn convert(
+        &mut self,
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+        into: &mut ShownFrame,
+    ) -> Result<(), AnalyseError> {
+        self.card.parts.ctx.bind().map_err(fault)?;
         if frame.ready_event != 0 {
             let event = usize::try_from(frame.ready_event).map_err(fault)?;
             // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
             // over, made in the device's primary context, which is this stream's
             unsafe { self.stream.wait_raw_event(event) }.map_err(fault)?;
         }
-        card.video
-            .convert(&self.stream, frame, geometry, self.rotation_deg, rgb)
+        self.card
+            .video
+            .convert(&self.stream, frame, geometry, self.rotation_deg, into)
             .map_err(fault)?;
-        // SAFETY: `rgb` is `width * height * 3` bytes of this card side's pool buffer; it is kept
-        // (and never written but by `load`, which makes a new view) until the next `load` or the
-        // drop of `self`, and the tracker reads the view only between those, on this thread.
-        self.view = Some(unsafe {
-            FrameView::from_device(rgb.device_addr(), width as usize, height as usize)
-        });
         // the decoder reuses its surface once this returns
         self.stream.synchronize().map_err(fault)
     }
 
-    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
+    fn submit(
+        &mut self,
+        from: &Lease<GpuSlots>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
         let card = Arc::clone(&self.card);
         card.parts.ctx.bind().map_err(fault)?;
-        let Some(frame) = self.frame.take() else {
-            return Err(AnalyseError("no frame is loaded".into()));
-        };
-        let answers = self.submit_all(&card, &frame, calls);
-        self.frame = Some(frame);
-        answers
+        self.submit_all(&card, from.buf(), calls)
     }
 
-    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        let Some(frame) = &self.frame else {
-            return Err(AnalyseError("no frame is loaded".into()));
-        };
-        // `load` waited for the frame's writes, so an encoder on another stream reads it whole
+    fn encode_still(&mut self, from: &Lease<GpuSlots>) -> Result<Vec<u8>, AnalyseError> {
+        // the convert was waited for, so an encoder on another stream reads the frame whole
+        let frame = from.buf();
         let parts = &self.card.parts;
         parts.ctx.bind().map_err(fault)?;
         self.card.stills.with(
@@ -393,6 +425,25 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
             || AnalyseError(format!("no still encoder came free within {SLOT_WAIT:?}")),
         )
     }
+
+    fn step_with<R>(&self, slot: &Lease<GpuSlots>, step: impl FnOnce(&FrameView) -> R) -> R {
+        let frame = slot.buf();
+        // SAFETY: the view is `width * height * 3` bytes of the lease's pool buffer; the lease keeps
+        // the slot allocated and unwritten (the ring hands it to no writer) for the whole step,
+        // which is the only use of the view.
+        let view = unsafe {
+            FrameView::from_device(
+                frame.device_addr(),
+                frame.width as usize,
+                frame.height as usize,
+            )
+        };
+        step(&view)
+    }
+
+    fn release_of_step(&self) -> Release<Event> {
+        Release::HostComplete(HostContract::TrackerStepReturned)
+    }
 }
 
 impl<C: VideoCalls> GpuPixels<C> {
@@ -402,7 +453,7 @@ impl<C: VideoCalls> GpuPixels<C> {
     fn submit_all(
         &mut self,
         card: &Card<C>,
-        frame: &Rgb,
+        frame: &ShownFrame,
         calls: &[DeviceCall<'_>],
     ) -> Result<Vec<Answer>, AnalyseError> {
         let slots = calls

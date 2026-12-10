@@ -1,4 +1,4 @@
-//! The native detectors of the video gate on a card side's resident frame, called the way the
+//! The native detectors of the video gate on a card side's shown frame, called the way the
 //! analyser calls them (same canvas, settle, threshold and class filter).
 #![allow(
     dead_code,
@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use frame_engine::branches::{detect, faces};
 use frame_engine::kernels::Filter;
 use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, Pixels, object_canvas};
-use frame_engine::video::card::GpuPixels;
+use frame_engine::video::card::{GpuPixels, GpuSlots};
+use frame_engine::video::ring::Lease;
 use frame_engine::video::sampling::FrameSize;
 use serde_json::{Value, json};
 
@@ -29,13 +30,14 @@ pub fn filter_override(var: &str) -> Option<Filter> {
     })
 }
 
-/// One model call on the resident frame, waited for.
+/// One model call on the shown frame `from`, waited for.
 pub fn infer(
     pixels: &mut GpuPixels<Cuda>,
+    from: &Lease<GpuSlots>,
     call: &DeviceCall<'_>,
 ) -> Result<Vec<gpu_frame::OutputTensor>, String> {
     let answer = pixels
-        .submit(std::slice::from_ref(call))
+        .submit(from, std::slice::from_ref(call))
         .map_err(|e| e.to_string())?
         .pop()
         .ok_or("no answer")?;
@@ -44,11 +46,12 @@ pub fn infer(
         .map_err(|e| e.to_string())
 }
 
-/// The native detectors on the resident frame, the way the analyser calls them (same canvas,
+/// The native detectors on the shown frame `from`, the way the analyser calls them (same canvas,
 /// settle, threshold and class filter), as `(class, score, [x1, y1, x2, y2])`.
 /// `OP_GATE_OBJECT_FILTER` and `OP_GATE_FACE_FILTER` override each detector's resample filter.
 pub fn native_detections(
     pixels: &mut GpuPixels<Cuda>,
+    from: &Lease<GpuSlots>,
     config: &AnalyserConfig,
     shown: FrameSize,
 ) -> Vec<(i32, f32, [f64; 4])> {
@@ -59,6 +62,7 @@ pub fn native_detections(
     }
     let outputs = infer(
         pixels,
+        from,
         &DeviceCall {
             model: &model.name,
             input: &canvas.input,
@@ -93,6 +97,7 @@ pub fn native_detections(
         .map(|call| {
             infer(
                 pixels,
+                from,
                 &DeviceCall {
                     model: &spec.detector,
                     input: &call.input,
@@ -118,17 +123,16 @@ pub fn native_detections(
     out
 }
 
-/// One line of the native detectors' output on the resident frame.
+/// One line of the native detectors' output on the shown frame `from`, at `(clip, frame, t)`.
 pub fn write_detections(
     out: &mut impl Write,
-    clip: usize,
-    frame: usize,
-    t: f64,
+    (clip, frame, t): (usize, usize, f64),
     pixels: &mut GpuPixels<Cuda>,
+    from: &Lease<GpuSlots>,
     config: &AnalyserConfig,
     shown: FrameSize,
 ) {
-    let dets: Vec<Value> = native_detections(pixels, config, shown)
+    let dets: Vec<Value> = native_detections(pixels, from, config, shown)
         .into_iter()
         .map(|(c, score, b)| json!({"class": c, "conf": score, "xyxy": b}))
         .collect();

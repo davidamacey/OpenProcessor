@@ -15,6 +15,7 @@
 //! - [`service`]: the tonic service, the request checks, the refusal mapping and the per-video run;
 //! - [`analyser`] and [`analysers`]: the analysis of one video (shown frame, detectors, tracker) over
 //!   the card seam [`analyser::Pixels`], and the factory the service takes;
+//! - [`ring`]: the ring of a video's shown frames, each slot reused only after its readers' fences;
 //! - [`stage`]: the model calls of a frame as the video submits them, together, each owning its
 //!   input slot;
 //! - [`convert`] and [`kernel`]: the decoded frame (NV12 or P016) to the shown RGB frame, `video.cu`
@@ -35,6 +36,7 @@ pub mod device;
 pub mod kernel;
 pub mod models;
 pub mod proto;
+pub mod ring;
 pub mod sampling;
 pub mod service;
 pub mod settings;

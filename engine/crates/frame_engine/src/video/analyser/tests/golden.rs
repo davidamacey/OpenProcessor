@@ -23,6 +23,7 @@ use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
 use gpu_video::session::{ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
 use tokio_stream::StreamExt;
 
+use super::{Done, HostSlots, held};
 use crate::kernels::Resample;
 use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, ObjectModel, Pixels, VideoAnalyser,
@@ -30,6 +31,7 @@ use crate::video::analyser::{
 use crate::video::analysers::{EngineAnalysers, PixelsFactory};
 use crate::video::proto::AnalyseRequest;
 use crate::video::proto::video_engine_server::VideoEngine;
+use crate::video::ring::{HostContract, Lease, Release};
 use crate::video::sampling::{FrameSize, Geometry, frame_geometry};
 use crate::video::service::{
     AnalyseError, Analyser, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
@@ -420,44 +422,57 @@ pub fn still_of(frame: &RgbFrame) -> Result<Vec<u8>, AnalyseError> {
 }
 
 /// The stub card of the golden: the shown frame is the scene of the picture's number.
-pub struct GoldenCard {
-    frame: Option<RgbFrame>,
-    size: FrameSize,
-}
+pub struct GoldenCard;
 
 impl Pixels for GoldenCard {
+    type Memory = HostSlots;
     type Backend = CpuBackend;
+
+    fn memory(&self) -> Arc<HostSlots> {
+        Arc::new(HostSlots)
+    }
 
     fn backend(&mut self, params: DcfParams) -> Result<CpuBackend, AnalyseError> {
         Ok(CpuBackend::new(params))
     }
 
-    fn resident(&self) -> Option<&RgbFrame> {
-        self.frame.as_ref()
-    }
-
-    fn load(&mut self, frame: &DecodedFrame, geometry: &Geometry) -> Result<(), AnalyseError> {
-        self.frame = Some(scene(frame.pts_us / FRAME_US, geometry.shown));
-        self.size = geometry.shown;
+    fn convert(
+        &mut self,
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+        into: &mut Option<RgbFrame>,
+    ) -> Result<(), AnalyseError> {
+        *into = Some(scene(frame.pts_us / FRAME_US, geometry.shown));
         Ok(())
     }
 
-    fn submit(&mut self, calls: &[DeviceCall<'_>]) -> Result<Vec<Answer>, AnalyseError> {
-        let frame = self.frame.as_ref().expect("loaded");
+    fn submit(
+        &mut self,
+        from: &Lease<HostSlots>,
+        calls: &[DeviceCall<'_>],
+    ) -> Result<Vec<Answer>, AnalyseError> {
         Ok(calls
             .iter()
             .map(|call| {
                 Answer::given(Ok(answer(
                     call.model,
                     call.input.shape,
-                    &write_input(frame, self.size, call),
+                    &write_input(held(from), from.size(), call),
                 )))
             })
             .collect())
     }
 
-    fn encode_jpeg(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        still_of(self.frame.as_ref().expect("loaded"))
+    fn encode_still(&mut self, from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+        still_of(held(from))
+    }
+
+    fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
+        step(held(slot))
+    }
+
+    fn release_of_step(&self) -> Release<Done> {
+        Release::HostComplete(HostContract::TrackerStepReturned)
     }
 }
 
@@ -467,10 +482,7 @@ impl PixelsFactory for GoldenFactory {
     type Pixels = GoldenCard;
 
     fn open(&self, _rotation_deg: i32) -> Result<GoldenCard, AnalyseError> {
-        Ok(GoldenCard {
-            frame: None,
-            size: FrameSize::default(),
-        })
+        Ok(GoldenCard)
     }
 }
 
@@ -535,15 +547,8 @@ fn decoded(p: &Pic) -> DecodedFrame {
 
 /// Every observation of the clip, one line each, from the analyser on its own.
 fn observations(clip: &Clip) -> Vec<String> {
-    let mut a = VideoAnalyser::new(
-        GoldenCard {
-            frame: None,
-            size: FrameSize::default(),
-        },
-        Arc::new(config(clip)),
-        clip.want_faces,
-    )
-    .expect("an analyser");
+    let mut a = VideoAnalyser::new(GoldenCard, Arc::new(config(clip)), clip.want_faces)
+        .expect("an analyser");
     let mut lines = Vec::new();
     for p in clip.calls.iter().flat_map(|c| &c.shows) {
         if p.pts_us < 0 {

@@ -61,6 +61,7 @@ use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use video_rig::detections::{Cuda, native_detections, write_detections};
+use video_rig::shown::Shown;
 use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
 
 fn out_dir() -> PathBuf {
@@ -303,6 +304,7 @@ fn replay_capture_through_the_trackers() {
     for (r, (path, rotation)) in list.iter().enumerate() {
         let lines = &capture[r];
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut shown = Shown::default();
         let params = s
             .config
             .dcf
@@ -330,16 +332,15 @@ fn replay_capture_through_the_trackers() {
                 "clip {r} frame {k}: pts {t} against {}",
                 line.t
             );
-            pixels
-                .load(frame, geometry)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            shown
+                .load(&mut pixels, frame, geometry)
+                .map_err(VideoError::Sink)?;
             if detect_only {
                 write_detections(
                     &mut det_out,
-                    r,
-                    k,
-                    t,
+                    (r, k, t),
                     &mut pixels,
+                    shown.frame(),
                     &s.config,
                     geometry.shown,
                 );
@@ -347,18 +348,16 @@ fn replay_capture_through_the_trackers() {
                 return Ok(());
             }
             let (sort_result, dcf_result);
-            {
-                let frame_ref = pixels
-                    .resident()
-                    .ok_or_else(|| VideoError::Sink("no resident frame".into()))?;
-                let mut view = dcf.frame(frame_ref);
-                dcf_result = if line.inferred {
-                    dcf_tracker.step_with(&line.detections, &mut view)
-                } else {
-                    dcf_tracker.step_predict_only_with(&mut view)
-                }
+            dcf_result = pixels
+                .step_with(shown.frame(), |frame_ref| {
+                    let mut view = dcf.frame(frame_ref);
+                    if line.inferred {
+                        dcf_tracker.step_with(&line.detections, &mut view)
+                    } else {
+                        dcf_tracker.step_predict_only_with(&mut view)
+                    }
+                })
                 .map_err(|e| VideoError::Sink(e.to_string()))?;
-            }
             sort_result = if line.inferred {
                 sort.step(&line.detections)
             } else {
@@ -370,10 +369,9 @@ fn replay_capture_through_the_trackers() {
             if line.inferred {
                 write_detections(
                     &mut det_out,
-                    r,
-                    k,
-                    t,
+                    (r, k, t),
                     &mut pixels,
+                    shown.frame(),
                     &s.config,
                     geometry.shown,
                 );
@@ -436,6 +434,7 @@ fn detect_at_judged_frames() {
             .into_owned();
         let at = times.get(&stem).cloned().unwrap_or_default();
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut shown = Shown::default();
         let mut media = (None, 0.0_f64);
         let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
             let t = frame.pts_us as f64 / 1e6;
@@ -444,26 +443,27 @@ fn detect_at_judged_frames() {
             if !at.iter().any(|j| (j - t).abs() <= 0.02) {
                 return Ok(());
             }
-            pixels
-                .load(frame, geometry)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
-            let rows: Vec<Value> = native_detections(&mut pixels, &s.config, geometry.shown)
-                .into_iter()
-                .map(|(c, score, b)| {
-                    next_id += 1;
-                    json!([
-                        if c == face_class { 2 } else { 1 },
-                        next_id,
-                        -1,
-                        c,
-                        b[0],
-                        b[1],
-                        b[2],
-                        b[3],
-                        score
-                    ])
-                })
-                .collect();
+            shown
+                .load(&mut pixels, frame, geometry)
+                .map_err(VideoError::Sink)?;
+            let rows: Vec<Value> =
+                native_detections(&mut pixels, shown.frame(), &s.config, geometry.shown)
+                    .into_iter()
+                    .map(|(c, score, b)| {
+                        next_id += 1;
+                        json!([
+                            if c == face_class { 2 } else { 1 },
+                            next_id,
+                            -1,
+                            c,
+                            b[0],
+                            b[1],
+                            b[2],
+                            b[3],
+                            score
+                        ])
+                    })
+                    .collect();
             writeln!(
                 dump,
                 "{}",
@@ -594,7 +594,12 @@ fn vram_per_slot_parts() {
     }
     step("decoders, 30 frames each");
     let mut pixels: Vec<_> = (0..slots)
-        .map(|_| GpuPixels::open(&s.card, rotation).expect("card side"))
+        .map(|_| {
+            (
+                GpuPixels::open(&s.card, rotation).expect("card side"),
+                Shown::default(),
+            )
+        })
         .collect();
     step("card sides (stream, nvJPEG)");
     for ((src, dec), px) in sources
@@ -602,19 +607,20 @@ fn vram_per_slot_parts() {
         .zip(decoders.iter_mut())
         .zip(pixels.iter_mut())
     {
+        let (px, shown) = px;
         feed(&mut **src, &mut **dec, 10, rotation, &mut |f, g| {
-            px.load(f, g).expect("load");
+            shown.load(px, f, g).expect("load");
         });
     }
     step("shown frames loaded");
-    for px in &mut pixels {
-        px.encode_jpeg().expect("still");
+    for (px, shown) in &mut pixels {
+        px.encode_still(shown.frame()).expect("still");
     }
     step("one still each");
     let params = s.config.dcf.clone().expect("the visual tracker");
     let backends: Vec<_> = pixels
         .iter_mut()
-        .map(|px| px.backend(params.clone()).expect("backend"))
+        .map(|(px, _)| px.backend(params.clone()).expect("backend"))
         .collect();
     step("visual tracker state");
     drop(backends);
