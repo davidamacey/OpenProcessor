@@ -517,6 +517,24 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
   ICC profile (`engine/crates/frame_engine/src/host/heic.rs`)
 
+### LibRaw (camera RAW photos of `engine/crates/frame_engine`)
+
+- **Source:** https://github.com/LibRaw/LibRaw, version 0.22.3, built from the release tarball
+  (https://www.libraw.org/data/LibRaw-0.22.3.tar.gz, SHA-256
+  `789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4`), unmodified, in
+  `engine/crates/libraw_sys/LibRaw` (`engine/crates/libraw_sys/VERSION` records the pin). The crate's
+  `build.rs` follows the one of `rsraw-sys` 0.1.1 (MIT, https://crates.io/crates/rsraw-sys)
+- **License:** GNU Lesser General Public License v2.1 or Common Development and Distribution License
+  v1.0, at the user's choice (`LICENSE.LGPL`, `LICENSE.CDDL` and `COPYRIGHT` in the source folder). We
+  use it under the LGPL-2.1.
+- **How it is linked:** statically, into the engine binary, with no change to its source. The whole
+  work's source is published under AGPL-3.0-or-later, which meets LGPL-2.1 section 6: anyone may
+  change `engine/crates/libraw_sys/LibRaw` and rebuild the engine from this repository. The engine's
+  own code stays under this repository's licence.
+- **Usage:** decodes the sensor data of a camera RAW photo to 8-bit sRGB when the embedded preview is
+  too small, missing, or a full-resolution picture is asked for (plan
+  `docs/design/v080_rust/08_raw_and_formats_plan.md`)
+
 ### AVIF decoding (AVIF photos of `engine/crates/frame_engine`)
 
 - **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
