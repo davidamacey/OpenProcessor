@@ -1,0 +1,12 @@
+step 0 id 1 dx 3e984ce9 dy 3e08b187 peak 3f394f65 map 60b468b57499fa48
+step 0 id 2 dx bf192f44 dy 3dd381ce peak 3f483383 map 7b11831f1fb7d069
+step 0 id 3 dx 3d863a5b dy bf23e768 peak 3f5ba127 map 802309917fc91667
+step 1 id 1 dx 3e9993b5 dy 3e0496fa peak 3f3877d5 map 37adc4ba80096c60
+step 1 id 2 dx bf1959da dy 3dd47760 peak 3f4825b5 map e95a06e33d1b7f67
+step 1 id 3 dx 3d86e04e dy bf24094a peak 3f5b95d0 map 8ca35e05568d7595
+step 2 id 1 dx 3e9c3728 dy 3e0ac2ed peak 3f37262f map ad2ac815d309e9a6
+step 2 id 2 dx bf19c530 dy 3dd37bb8 peak 3f4856e7 map 09e66e6805f6e328
+step 2 id 3 dx 3d8729ce dy bf242e54 peak 3f5b9142 map e8d02332775454ca
+step 3 id 1 dx 3e9c56e5 dy 3e0a9508 peak 3f37a953 map ee403deebb7688b8
+step 3 id 2 dx bf19280a dy 3dd4e835 peak 3f482687 map 60d4beacaadb839d
+step 3 id 3 dx 3d8719bb dy bf242b9d peak 3f5b8d12 map 3a959d9772751995
