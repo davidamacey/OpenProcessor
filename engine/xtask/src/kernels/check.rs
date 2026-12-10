@@ -13,7 +13,7 @@ use super::frame::{self, Compiler};
 use super::gate::{self, Dep, Package};
 use super::manifest::{AreaEntry, Manifest, State};
 use super::projects::KernelProject;
-use super::{KernelsError, embeds, scope, tolerances};
+use super::{KernelsError, embeds, ptx_lint, scope, tolerances};
 
 /// What `check` does about the frame engine's cubins.
 #[derive(Clone, Copy)]
@@ -188,11 +188,14 @@ fn built_problems(
             let dir = project.build.tier_crate.path.replace("{tier}", tier.name());
             let file = format!("{dir}/ptx/{}.{}.ptx", area.name(), tier.name());
             match std::fs::read_to_string(root.join(&file)) {
-                Ok(ptx) => problems.extend(gate::entry_differences(
-                    &file,
-                    &entry.entry_points,
-                    &gate::ptx_entries(&ptx),
-                )),
+                Ok(ptx) => {
+                    problems.extend(gate::entry_differences(
+                        &file,
+                        &entry.entry_points,
+                        &gate::ptx_entries(&ptx),
+                    ));
+                    problems.extend(ptx_lint::problems(&file, &ptx));
+                }
                 Err(error) => problems.push(format!("{file}: {error}")),
             }
         }

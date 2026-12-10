@@ -26,8 +26,12 @@ scripts/dev/native_cargo.sh cargo xtask kernels check
 `check` fails when a committed artifact is stale or edited by hand (hash of the sources, PTX or cubin
 against its manifest), when the embed module is stale, when an entry point of `manifest.toml` is missing
 from the Rust source, the PTX or `tolerances.toml` (or the reverse), and when a kernel feature of `gpu_nn`
-is on in a default build while an area is still `source-only`. It runs as the pre-commit hook
-`engine-kernels`.
+is on in a default build while an area is still `source-only`. It also lints every committed PTX
+(`engine/xtask/src/kernels/ptx_lint.rs`): a `sub.s64` of two registers that only hold `cvt.u64.u32`
+results fails, because ptxas folds a zero subtrahend of such a subtraction into a high word of all ones
+(a tap coordinate `o * stride + t - pad` written in 64 bits summed a layer without padding to 0). The
+source rule is `coordinate` in `op-nn-kernels/src/common.rs`: narrow to `u32` or `i32` before subtracting.
+It runs as the pre-commit hook `engine-kernels`.
 
 ## Adding an area
 
