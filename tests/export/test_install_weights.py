@@ -416,3 +416,28 @@ def test_the_mobileclip_source_is_apples_own_checkpoint_not_the_openclip_repacka
 
 def test_the_plate_detector_is_the_only_recipe_without_a_public_source() -> None:
     assert [r.models for r in ms.RECIPES if not r.sources] == [('identity_text_detector',)]
+
+
+def test_sources_only_downloads_the_publishers_files_and_converts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The video export reads the publishers' YOLO and SCRFD files from the source folder itself."""
+    fakes = Fakes()
+    monkeypatch.setattr(iw, 'convert_in_subprocess', fakes.run)
+    monkeypatch.setattr(sf, 'fetch', fakes.fetch)
+    monkeypatch.setattr(ms, 'RECIPES', (RECIPE, *ms.RECIPES))
+    code = iw.main(
+        [
+            'tiny',
+            '--sources-only',
+            '--models-dir',
+            str(tmp_path / 'm'),
+            '--source-dir',
+            str(tmp_path / 's'),
+        ]
+    )
+    assert code == 0
+    assert fakes.fetched == ['tiny.pt']
+    assert fakes.converted == []
+    assert 'tiny: fetched' in capsys.readouterr().out
+    assert not (tmp_path / 'm').exists()

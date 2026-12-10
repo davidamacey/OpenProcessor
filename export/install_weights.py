@@ -196,8 +196,10 @@ def install_recipe(
     *,
     run: Runner | None = None,
     fetch: Fetcher | None = None,
+    sources_only: bool = False,
 ) -> dict[str, str]:
-    """Install the models of ``recipe`` named in ``wanted``; ``{model: 'kept' | 'installed'}``.
+    """Install the models of ``recipe`` named in ``wanted``; ``{model: 'kept' | 'installed'}``
+    (``'fetched'`` for ``sources_only``: the publisher's files are downloaded and checked, nothing is converted).
 
     Raises:
         UnavailableError: the recipe's file is not published and none was supplied (a pair installed
@@ -208,6 +210,10 @@ def install_recipe(
     fetch = fetch or source_fetch.fetch
     models = [m for m in recipe.models if m in wanted]
     targets = {m: models_dir / m / VERSION_DIR for m in models}
+    if sources_only:
+        if not recipe.supplied:
+            _sources(recipe, source_dir, fetch)
+        return dict.fromkeys(models, 'fetched')
     if recipe.supplied and all(_loadable(t) for t in targets.values()):
         try:
             _supplied_file(recipe, source_dir)
@@ -253,6 +259,7 @@ def install(
     *,
     run: Runner | None = None,
     fetch: Fetcher | None = None,
+    sources_only: bool = False,
 ) -> tuple[dict[str, str], list[str], list[str]]:
     """Install every named model: ``(results, failures, unavailable)``. One failing model never stops
     the others; ``failures`` and ``unavailable`` hold their messages."""
@@ -268,7 +275,15 @@ def install(
             continue
         done.add(id(recipe))
         try:
-            results |= install_recipe(recipe, models, models_dir, source_dir, run=run, fetch=fetch)
+            results |= install_recipe(
+                recipe,
+                models,
+                models_dir,
+                source_dir,
+                run=run,
+                fetch=fetch,
+                sources_only=sources_only,
+            )
         except UnavailableError as exc:
             unavailable.append(str(exc))
         except InstallError as exc:
@@ -286,8 +301,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=DEFAULT_SOURCE_DIR,
         help="where the publishers' files are kept (downloads resume and are reused here)",
     )
+    parser.add_argument(
+        '--sources-only',
+        action='store_true',
+        help="only download and check the publishers' files (the video export reads them itself)",
+    )
     args = parser.parse_args(argv)
-    results, failures, unavailable = install(args.models, args.models_dir, args.source_dir)
+    results, failures, unavailable = install(
+        args.models, args.models_dir, args.source_dir, sources_only=args.sources_only
+    )
     for model in args.models:
         if model in results:
             print(f'{model}: {results[model]}')

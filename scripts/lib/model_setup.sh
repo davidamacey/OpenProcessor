@@ -6,9 +6,9 @@
 # installer plan (the installer design section 4).
 #
 # The frame engine serves every model itself from <name>/<version>/model.safetensors plus model.json,
-# so a group fetches those two files per model from the published asset set and checks them
-# (export/install_weights.py, run in the export image); nothing is built at install, so there is no
-# GPU step and no engine to wait for. The engine loads its preload list when it starts, so the groups
+# so a group downloads each model's publisher checkpoint (pinned by SHA-256) and converts it on this machine
+# into that pair (export/install_weights.py, run in the export image); nothing is republished and nothing
+# is built for a GPU, so there is no GPU step and no engine to wait for. The engine loads its preload list when it starts, so the groups
 # run before it does and a restart picks up new weights.
 #
 # Every compose invocation here goes through the caller's dc() wrapper;
@@ -59,9 +59,9 @@ classify_failure() {
         echo "permanent:stale_image"
         return 0
     fi
-    # export/install_weights.py: no asset set to install from (not a fault of the install).
-    if grep -q 'ONNX assets unavailable' "$logfile"; then
-        echo "permanent:assets_unavailable"
+    # export/install_weights.py: a model that is not published and was not supplied (not a fault of the install).
+    if grep -q 'model unavailable' "$logfile"; then
+        echo "permanent:not_supplied"
         return 0
     fi
     # 401/403 only in an HTTP/status context: a bare " 403 " (e.g.
@@ -91,8 +91,8 @@ permanent_hint() {
         permanent:stale_image)
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
-        permanent:assets_unavailable)
-            echo "no asset set to install the weights from; set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of one"
+        permanent:not_supplied)
+            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt, then run ./openprocessor models install --only identity_text_detector; plate finding stays off until then"
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
@@ -181,35 +181,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_groups.sh"
 
 # One-shot export-image container (never needs a running API or engine): it carries the installer's
 # Python helpers (export/install_weights.py, the preflight, the model-repo seed).
-_ms_export() { dc run --rm --no-deps -T -w /app ${_MS_ENV[@]+"${_MS_ENV[@]}"} model-export "$@"; }
+_ms_export() { dc run --rm --no-deps -T -w /app model-export "$@"; }
 
-# _ms_onnx_source_env: the OP_ONNX_ASSET_SOURCE=... the export container must be given, or nothing. The order
-# of the export script: a value the user set (this shell, else .env, which compose's env_file hands over
-# on its own), then the release bundle's onnx_assets/ folder as the container sees it (/app/onnx_assets), then
-# nothing: the install falls back to the release URL.
-_ms_onnx_source_env() {
-    local in_env
-    if [[ -n "${OP_ONNX_ASSET_SOURCE:-}" ]]; then
-        printf 'OP_ONNX_ASSET_SOURCE=%s' "$OP_ONNX_ASSET_SOURCE"
-        return 0
-    fi
-    in_env="$(awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_ONNX_ASSET_SOURCE" { v = substr($0, i + 1) } END { print v }' "${OP_DIR:?OP_DIR not set}/.env" 2> /dev/null || true)"
-    [[ -n "$in_env" ]] && return 0
-    [[ -f "${OP_DIR}/onnx_assets/manifest.json" ]] && printf 'OP_ONNX_ASSET_SOURCE=/app/onnx_assets'
-    return 0
-}
-
-# _ms_env: what the one-shot containers must see (`dc run` does not inherit this shell's environment).
-_ms_env() {
-    local onnx_src
-    _MS_ENV=()
-    onnx_src="$(_ms_onnx_source_env)"
-    [[ -n "$onnx_src" ]] && _MS_ENV+=(-e "$onnx_src")
-    return 0
-}
-_MS_ENV=()
-
-# _ms_install_weights MODEL...: the verified weights pair of each model into models/<name>/1/.
+# _ms_install_weights MODEL...: download each model's publisher checkpoint and convert it into the verified
+# weights pair at models/<name>/1/ (the sources are kept in the model cache's pytorch_models/).
 _ms_install_weights() { _ms_export python /app/export/install_weights.py --models-dir /app/models "$@"; }
 
 # _ms_run_group_steps GROUP RUNNER
@@ -233,6 +208,9 @@ _ms_run_group_steps() {
             "$runner" "${group}_weights" _ms_install_weights $models || return 1
             ;;
         video)
+            # The publishers' YOLO26 and SCRFD files (pinned by SHA-256) go to pytorch_models/, where the export reads them.
+            "$runner" video_sources _ms_export python /app/export/install_weights.py --sources-only \
+                --models-dir /app/models yolo26_small_trt scrfd_10g_bnkps || return 1
             # FP32 ONNX that the engine's nvinfer builds as FP16 (the engine's default precision), so no
             # calibration photos are needed; INT8 is `make export-video-models` in a checkout.
             "$runner" video_models _ms_export python /app/export/video_models.py \
@@ -285,17 +263,17 @@ _ms_retry3() {
     retry_step "$name" 3 -- "$@"
 }
 
-# _ms_assets_unavailable GROUP: the group's last step log carries the "no asset set" marker.
-_ms_assets_unavailable() {
+# _ms_model_unsupplied GROUP: the group's last step log carries the "model unavailable" marker.
+_ms_model_unsupplied() {
     local log
     for log in "$(_model_setup_logdir)/${1}"_*.log; do
-        [[ -f "$log" ]] && grep -q 'ONNX assets unavailable' "$log" && return 0
+        [[ -f "$log" ]] && grep -q 'model unavailable' "$log" && return 0
     done
     return 1
 }
 
 # model_setup_run_group NAME
-# Returns 0 on success, 1 on failure, and 5 when the asset set does not carry the group's weights
+# Returns 0 on success, 1 on failure, and 5 when the group's model is not published and was not supplied
 # (recorded "unavailable"; not a failure of the install: the group is skipped and says so).
 # Records the result.
 model_setup_run_group() {
@@ -306,12 +284,11 @@ model_setup_run_group() {
         _ms_record "$group" planned 0
         return 0
     fi
-    _ms_env
     started=$SECONDS
     log_step "model group: ${group}"
     if ! _ms_run_group_steps "$group" _ms_retry3; then
-        if _ms_assets_unavailable "$group"; then
-            log_warn "group ${group}: the asset set has no verified weights for it yet; it is skipped and the install goes on. Set OP_ONNX_ASSET_SOURCE in .env, then run ./openprocessor models install --only ${group}"
+        if _ms_model_unsupplied "$group"; then
+            log_warn "group ${group}: its model is not published and none was supplied; it is skipped and the install goes on. The plate detector goes at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt, then run ./openprocessor models install --only ${group}"
             _ms_record "$group" unavailable $((SECONDS - started))
             return 5
         fi
@@ -325,9 +302,9 @@ model_setup_run_group() {
 # model_setup_run_groups "TIERS" [ONLY_GROUP]
 # Runs every group for the tiers (or just ONLY_GROUP). A failed group does
 # not stop later independent groups. Prints the failed groups on stdout's
-# last line as "failed_groups=a,b" and returns the number that failed. A group the asset set has no
-# weights for is not a failure: it is listed in MODEL_SETUP_UNAVAILABLE_GROUPS (space separated) for the
-# caller to report.
+# last line as "failed_groups=a,b" and returns the number that failed. A group whose model is not published
+# and was not supplied is not a failure: it is listed in MODEL_SETUP_UNAVAILABLE_GROUPS (space separated)
+# for the caller to report.
 model_setup_run_groups() {
     local tiers="$1" only="${2:-}" g rc failed=()
     local groups=()
@@ -379,7 +356,6 @@ model_setup_places() {
 # model_setup_sample_coco [--full]
 # Public COCO sample (plan section 6.3), fetched inside the export image.
 model_setup_sample_coco() {
-    _ms_env
     local manifest=scripts/datasets/manifests/coco_va_200.json n=200
     if [[ "${1:-}" == "--full" ]]; then
         manifest=scripts/datasets/manifests/coco_va_800.json

@@ -13,8 +13,8 @@ MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr identity_text_detect
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 
-# identity_text_detector is in the default list: the plate detector, our own model, whose ONNX is a release
-# asset (scripts/release/publish_onnx_assets.py) that export/install_weights.py fetches.
+# identity_text_detector is in the default list, but its model is the project's own and is not published: the
+# group converts a detector the user supplies (export/model_sources.py) and is reported unavailable without one.
 # identity_text is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
 # reader) that reads each plate cut beside PP-OCR; the owner accepts its weights as published, and
 # ATTRIBUTION.md states plainly that their licence and training data are not given by the publisher.
@@ -82,7 +82,7 @@ model_setup_groups_for_tiers() {
 # demand). The faces group installs only the uint8 pair, which the frame engine runs; the FP32 pair has no caller.
 model_setup_group_models() {
     case "$1" in
-        yolo) echo "yolov11_small_trt_end2end" ;;
+        yolo) echo "yolov11_small_trt_end2end yolo26_small_trt" ;;
         mobileclip) echo "mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder" ;;
         faces) echo "scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
@@ -111,7 +111,7 @@ model_setup_required_models() {
     for g in $groups; do
         [[ "$g" == ocr || "$g" == identity_text_detector || "$g" == identity_text ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$m" == yolo26_small_trt ]] || out+=("$m")
         done
     done
     (
