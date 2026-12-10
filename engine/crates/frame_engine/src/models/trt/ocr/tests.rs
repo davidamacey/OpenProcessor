@@ -66,36 +66,3 @@ fn the_detector_map_is_the_engines_rows_pixel_after_pixel() {
     let shuffled = kernel.forward(&[&job]).expect("answers");
     assert_ne!(shuffled[0][0].data, map.data);
 }
-
-#[test]
-fn the_recogniser_reads_class_rows_without_padding() {
-    let (steps, classes) = (5usize, 4usize);
-    // each step's row is [0, 1, 2, 3] / 10 with the best class last
-    struct Steps(usize, usize);
-    impl RowsRun for Steps {
-        fn rows(
-            &mut self,
-            _trailing: &[i64],
-            batch: usize,
-            _parts: &[DeviceSource],
-        ) -> Result<Vec<f32>, Fault> {
-            Ok((0..batch * self.0 * self.1)
-                .map(|k| (k % self.1) as f32 / 10.0)
-                .collect())
-        }
-    }
-    let job = job_of(1, &[3, 3, REC_HEIGHT as i64, 160], 0);
-    let mut engine = rec_forward(Steps(steps, classes), classes);
-    let out = engine.forward(&[&job]).expect("answers");
-    let indices = &out[0][0];
-    assert_eq!(indices.name, "indices");
-    assert_eq!(indices.shape, [3, steps as i64]);
-    let read: Vec<i32> = indices
-        .data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| i32::from_le_bytes(*b))
-        .collect();
-    assert!(read.iter().all(|&i| i == classes as i32 - 1), "{read:?}");
-}

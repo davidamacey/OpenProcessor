@@ -35,7 +35,7 @@ pub fn det_forward<R: RowsRun>(run: R) -> OcrDetForward<R> {
 /// The recogniser's forward pass over an engine's rows of `classes` probabilities per step.
 #[must_use]
 pub fn rec_forward<R: RowsRun>(run: R, classes: usize) -> OcrRecForward<R> {
-    OcrRecForward::new(run, (classes, classes))
+    OcrRecForward::new(run, classes)
 }
 
 #[cfg(test)]

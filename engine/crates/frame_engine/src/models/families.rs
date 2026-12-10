@@ -695,12 +695,12 @@ impl<D: DeviceBackend> Job<'_, D> {
             let spec =
                 ppocr_rs::RecSpec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
             self.expect_channels(&placement, spec.classes)?;
-            let classes = (spec.classes, spec.padded_classes());
+            let classes = spec.classes;
             open(move |ctx| {
                 let forward: Box<dyn Forward> = match &placed.trt {
                     Some(p) => Box::new(trt_ocr::rec_forward(
                         sessions.trt_rows(ctx, &at, p)?,
-                        classes.0,
+                        classes,
                     )),
                     None => Box::new(OcrRecForward::new(
                         sessions.ocr(ctx, &at, &m, &kept)?,

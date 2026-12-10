@@ -6,7 +6,7 @@
 //! every replay (a graph that dropped it would repeat the first answer). A NaN or an infinity in
 //! either map flags that image alone.
 //!
-//! Pending wave run: needs `--features kernels`, the `conv`, `yolo` and `norm` areas built (the
+//! Pending wave run (the best-class read included): needs `--features kernels`, the `conv`, `yolo` and `norm` areas built (the
 //! `norm` area with `norm_finite_flag_f32`) and `CUDAKIT_REQUIRE_GPU=1`; without the switch the
 //! tests return at once.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- trunk`
@@ -434,5 +434,54 @@ fn a_row_width_the_tails_output_is_not_whole_rows_of_is_refused_at_load()
     };
     assert!(session.with_rows_read(spec).is_err());
     assert!(!session.has_rows_read());
+    Ok(())
+}
+
+#[test]
+fn a_best_read_answers_each_rows_first_maximum_and_never_copies_the_rows()
+-> Result<(), cudakit::Error> {
+    let Some(mut session) = session(None, false)? else {
+        return Ok(());
+    };
+    for batch in 1..=MAX_BATCH {
+        let a = map_a(batch);
+        let (_input, parts) = on_card(&session, &a[..batch * PER_IMAGE]);
+        let (index, value) = session
+            .run_best_from_device(ContextKey { shape: 0, batch }, &parts, C)
+            .expect("a best-class replay");
+        let want = host_answer(batch, &a, &map_b(None));
+        assert_eq!(index.len(), batch * ROWS);
+        assert_eq!(value.len(), batch * ROWS);
+        for (r, row) in want.chunks(C).enumerate() {
+            let (mut best, mut at) = (f32::NEG_INFINITY, u32::MAX);
+            for (i, v) in row.iter().enumerate() {
+                if *v > best {
+                    (best, at) = (*v, i as u32);
+                }
+            }
+            assert_eq!(index[r], at, "row {r} of batch {batch}");
+            assert!(
+                (value[r] - best).abs() <= 1e-5 * (1.0 + best.abs()),
+                "row {r}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_best_read_asked_of_a_guarded_session_is_refused_and_the_next_full_read_runs()
+-> Result<(), cudakit::Error> {
+    let Some(mut session) = session(None, true)? else {
+        return Ok(());
+    };
+    let a = map_a(0);
+    let key = ContextKey { shape: 0, batch: 1 };
+    let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
+    assert!(session.run_best_from_device(key, &parts, C).is_err());
+    let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
+    session
+        .run_from_device(key, &parts)
+        .expect("the next call runs");
     Ok(())
 }

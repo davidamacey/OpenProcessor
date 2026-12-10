@@ -1,12 +1,18 @@
 //! The one-output networks' TensorRT side without a card: the tails built from a record, the lease,
 //! the refusals of a record that is not the family's, and the run's choice of shape.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
 use gpu_nn::net::cuda::{DeviceSource, TrunkRead};
 
 use super::*;
+use crate::models::rows::BestRows;
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
 };
+use crate::models::trt::ocr::rec_forward;
+use crate::models::wired::{Forward, test_support::job_of};
 
 const MAX_BATCH: usize = 4;
 const SCRATCH: i64 = 4096;
@@ -235,4 +241,108 @@ fn an_engine_that_flags_an_image_is_never_answered_from() {
     );
     let why = rows.rows(&[3, 224, 224], 2, &[]).expect_err("flagged");
     assert!(format!("{why:?}").contains("no FP16 guard"), "{why:?}");
+}
+
+/// A trunk session whose rows are `classes` probabilities per step with the best class last; it
+/// counts the full reads and records the best-class reads `(shape, batch, columns)`.
+struct Classifier {
+    classes: usize,
+    steps: usize,
+    full_reads: Arc<AtomicUsize>,
+    best_reads: Arc<Mutex<Vec<(usize, usize, usize)>>>,
+}
+
+impl TrunkRun for Classifier {
+    fn run(
+        &mut self,
+        _shape: usize,
+        batch: usize,
+        _parts: &[DeviceSource],
+    ) -> Result<TrunkRead, Fault> {
+        self.full_reads.fetch_add(1, Ordering::SeqCst);
+        Ok(TrunkRead {
+            rows: vec![0.0; batch * self.steps * self.classes],
+            flagged: Vec::new(),
+        })
+    }
+
+    fn run_best(
+        &mut self,
+        shape: usize,
+        batch: usize,
+        _parts: &[DeviceSource],
+        columns: usize,
+    ) -> Result<BestRows, Fault> {
+        self.best_reads
+            .lock()
+            .expect("lock")
+            .push((shape, batch, columns));
+        let rows = batch * self.steps;
+        Ok((vec![self.classes as u32 - 1; rows], vec![0.9; rows]))
+    }
+}
+
+#[test]
+fn the_recogniser_reads_its_best_classes_from_the_session_and_never_the_probabilities() {
+    let (steps, classes) = (5usize, 4usize);
+    let hw = [(48, 160)];
+    let tails = RowsTails::of(
+        &record("probabilities", &hw, &[steps], classes as i64),
+        &hw,
+        Rows::Probabilities,
+    )
+    .expect("tails");
+    let (full_reads, best_reads) = (Arc::default(), Arc::default());
+    let session = Classifier {
+        classes,
+        steps,
+        full_reads: Arc::clone(&full_reads),
+        best_reads: Arc::clone(&best_reads),
+    };
+    let mut engine = rec_forward(TrtRows::new(Box::new(session), &tails), classes);
+    let job = job_of(1, &[3, 3, 48, 160], 0);
+    let out = engine.forward(&[&job]).expect("answers");
+
+    assert_eq!(
+        full_reads.load(Ordering::SeqCst),
+        0,
+        "the probabilities were read back"
+    );
+    // one batch of three images at the only shape, asked at the class width
+    assert_eq!(
+        best_reads.lock().expect("lock").as_slice(),
+        [(0, 3, classes)]
+    );
+    let indices = &out[0][0];
+    assert_eq!(indices.name, "indices");
+    assert_eq!(indices.shape, [3, steps as i64]);
+    let read: Vec<i32> = indices
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| i32::from_le_bytes(*b))
+        .collect();
+    assert!(read.iter().all(|&i| i == classes as i32 - 1), "{read:?}");
+    assert_eq!(out[0][1].name, "scores");
+}
+
+#[test]
+fn a_session_with_no_best_class_read_fails_the_recogniser_never_falls_back_to_the_rows() {
+    let hw = [(48, 160)];
+    let tails = RowsTails::of(
+        &record("probabilities", &hw, &[5], 4),
+        &hw,
+        Rows::Probabilities,
+    )
+    .expect("tails");
+    // `Echo` answers rows and has no best-class read
+    let echo = Echo {
+        seen: Vec::new(),
+        flagged: Vec::new(),
+    };
+    let mut engine = rec_forward(TrtRows::new(Box::new(echo), &tails), 4);
+    let job = job_of(1, &[1, 3, 48, 160], 0);
+    let why = engine.forward(&[&job]).expect_err("refused");
+    assert!(format!("{why:?}").contains("no best-class read"), "{why:?}");
 }

@@ -26,6 +26,8 @@ name = "device_gpu"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# The real-model harness puts an input on the card for the served read (`tests/real_model_gpu.rs`).
+cudakit.workspace = true
 safetensors.workspace = true
 tempfile.workspace = true
 

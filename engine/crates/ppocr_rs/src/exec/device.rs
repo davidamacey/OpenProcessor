@@ -294,19 +294,23 @@ impl DeviceSession {
                 shape.input_bytes()
             )));
         }
-        self.run_with(shape, batch, |runner, staged| {
-            Ok(runner.upload_input(input, staged)?)
-        })
+        self.run_with(
+            shape,
+            batch,
+            |runner, staged| Ok(runner.upload_input(input, staged)?),
+            Bound::read_output,
+        )
     }
 
     /// Runs the program of `shape`, lowered and bound on its first call, on the input `stage`
-    /// writes.
-    fn run_with(
+    /// writes, and returns what `read` copies back.
+    fn run_with<T>(
         &mut self,
         shape: Shape,
         batch: usize,
         stage: impl FnOnce(&Runner, &mut DeviceInput) -> Result<(), DeviceError>,
-    ) -> Result<Vec<f32>, DeviceError> {
+        read: impl FnOnce(&Bound, &Runner) -> Result<T, CudaRunError>,
+    ) -> Result<T, DeviceError> {
         if !(1..=self.max_batch).contains(&batch) {
             return Err(DeviceError::Batch(format!(
                 "a batch of {batch} on a session built for 1 to {}",
@@ -329,7 +333,22 @@ impl DeviceSession {
         let tensors: Vec<_> = weights.tensors.iter().map(|t| t.buffer()).collect();
         let bound = &mut resident.bound[batch - 1];
         bound.run(runner, input, &tensors)?;
-        Ok(bound.read_output(runner)?)
+        Ok(read(bound, runner)?)
+    }
+
+    /// The width of the recogniser's output rows: its classes padded to a multiple of four.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Spec`] for a detector session, whose output is a map, not rows of classes.
+    fn class_columns(&self) -> Result<usize, DeviceError> {
+        match &self.network {
+            Network::Rec(spec) => Ok(spec.padded_classes()),
+            Network::Det(_) => Err(SpecError::Shape(
+                "the best class of a row is a recogniser's read".to_owned(),
+            )
+            .into()),
+        }
     }
 }
 
