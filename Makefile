@@ -54,6 +54,9 @@ export OP_MODEL_PRELOAD
 # This Makefile is the scale and checkout path: it lists the split services of docker-compose.yml, which a home
 # install does not run (its app is one combined `api` container), so the targets that start, restart or address
 # those services stop on home and name ./openprocessor, which follows the layout (scripts/lib/compose_files.sh).
+# Both come from .env (or the shell); declared empty here so a make run without one reads them as unset.
+OP_LAYOUT ?=
+OP_FOOTPRINT ?=
 OP_LAYOUT_EFFECTIVE = $(or $(OP_LAYOUT),$(if $(filter tiny small,$(OP_FOOTPRINT)),home,scale))
 
 .PHONY: layout-guard
