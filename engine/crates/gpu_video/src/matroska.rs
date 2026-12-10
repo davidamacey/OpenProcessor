@@ -38,6 +38,8 @@ use crate::error::VideoError;
 
 /// The first bytes of an EBML document, which Matroska and `WebM` files are.
 pub const EBML_MAGIC: [u8; 4] = [0x1A, 0x45, 0xDF, 0xA3];
+/// How far ahead of a seek's target the first search for a key frame starts, in seconds.
+const FIRST_WINDOW_S: u64 = 5;
 /// The largest frame read: a key frame of an 8K stream is a few megabytes.
 const MAX_FRAME_BYTES: usize = 128 * 1024 * 1024;
 
@@ -173,19 +175,37 @@ impl MatroskaDemuxer {
         }
     }
 
-    /// The timestamp of the last key frame at or before `target`, scanning from the start.
+    /// The timestamp of the last key frame at or before `target`.
+    ///
+    /// The crate's `seek` goes through the Cues (which index the key frames) to the cluster at or
+    /// before a time, so each try reads only a window ahead of the target; the window doubles
+    /// until it holds a key frame. A file with no Cues is scanned from its start by `seek`
+    /// itself, as before.
     fn key_before(&mut self, target: u64) -> Result<u64, VideoError> {
-        self.file = open_file(&self.path)?;
-        let mut key = self.video_first;
-        while let Some(frame) = self.next_video_frame()? {
-            if frame.timestamp > target {
-                break;
+        let ticks_per_s = 1_000_000_000 / self.scale_ns;
+        let mut window = FIRST_WINDOW_S.saturating_mul(ticks_per_s).max(1);
+        loop {
+            let from = target.saturating_sub(window);
+            let at_start = from <= self.video_first;
+            // frames come after the time given: one tick earlier keeps a key frame at `from`
+            self.file
+                .seek(if at_start { 0 } else { from - 1 })
+                .map_err(|e| container(&e))?;
+            let mut key = None;
+            while let Some(frame) = self.next_video_frame()? {
+                if frame.timestamp > target {
+                    break;
+                }
+                if frame.is_keyframe == Some(true) {
+                    key = Some(frame.timestamp);
+                }
             }
-            if frame.is_keyframe == Some(true) {
-                key = frame.timestamp;
+            match key {
+                Some(key) => return Ok(key),
+                None if at_start => return Ok(self.video_first),
+                None => window = window.saturating_mul(2),
             }
         }
-        Ok(key)
     }
 }
 

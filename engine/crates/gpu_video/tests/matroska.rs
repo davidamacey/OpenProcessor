@@ -213,8 +213,8 @@ fn audio_entry() -> Vec<u8> {
 }
 
 /// A file of `clusters` (each a list of frames, its timestamp the first frame's), with `cues` for the
-/// key frames of track 1 when asked, and `garbage_in` the index of a cluster that holds bytes no
-/// EBML parser can read after its frames.
+/// key frames of track 1 when asked, and `garbage_in` the index of a cluster that ends in a block
+/// that cannot be read.
 fn mkv(tracks: &[u8], clusters: &[Vec<Fr>], cues: bool, garbage_in: Option<usize>) -> Vec<u8> {
     let header = el(
         &[0x1A, 0x45, 0xDF, 0xA3],
@@ -255,7 +255,10 @@ fn mkv(tracks: &[u8], clusters: &[Vec<Fr>], cues: bool, garbage_in: Option<usize
             }
         }
         if garbage_in == Some(n) {
-            c.extend([0x00, 0x00, 0x00]);
+            // a block that claims a gigabyte the file does not have: a scan that reads it fails
+            c.extend([
+                0xA3, 0x01, 0, 0, 0, 0x3B, 0x9A, 0xCA, 0x00, 0x81, 0, 0, 0x80,
+            ]);
         }
         body.extend(el(&[0x1F, 0x43, 0xB6, 0x75], &c));
     }
@@ -387,4 +390,24 @@ fn any_other_content_encoding_is_refused_by_name() {
         assert!(matches!(err, VideoError::Unsupported(_)), "{err}");
         assert!(err.to_string().contains(name), "{err}");
     }
+}
+#[test]
+fn a_seek_uses_the_cues_and_does_not_read_the_clusters_before_the_key_frame() {
+    // ten clusters of ten frames, a key frame at the head of each; cluster 2 ends in a block that
+    // cannot be read, so a scan from the start of the file cannot get past it
+    let clusters: Vec<Vec<Fr>> = (0..10)
+        .map(|c| {
+            (0..10)
+                .map(|i| frame(1, (c * 10 + i) * 100, i == 0, i as u8))
+                .collect()
+        })
+        .collect();
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(&video_entry(&[]), &clusters, true, Some(2));
+    let mut d = built(&dir, &file);
+    let landed = d.seek(9.4);
+    assert!((landed - 9.0).abs() < 1e-9, "{landed}");
+    let first = d.next_packet().expect("reads").expect("a packet");
+    assert_eq!(first.pts_us, 9_000_000);
+    assert!(first.key && first.discontinuity);
 }
