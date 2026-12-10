@@ -114,6 +114,7 @@ impl MatroskaDemuxer {
             height,
             duration_s,
             samples: 0,
+            start_s: origin as f64 * scale_ns as f64 / 1e9,
         };
         Ok(Self {
             path: path.to_path_buf(),

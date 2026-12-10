@@ -13,8 +13,12 @@
 //! - a fragmented file (`moov` with `mvex`) takes its samples from the `moof` boxes that follow
 //!   (`crate::fragments`); `WebM` and Matroska are [`crate::matroska`] ([`open`] picks by the first
 //!   bytes); Ogg is [`VideoError::Unsupported`], and the prepared copy is an MP4;
-//! - presentation time starts at the first edit's media time, or at the earliest composition time
-//!   without an edit list.
+//! - presentation time is the movie timeline of the file less its start, the way FFmpeg's
+//!   `start_time` counts it: a track's samples sit where its edit list puts them (ISO/IEC 14496-12
+//!   8.6.6: an empty edit is a dwell, the first non-empty edit's `media_time` is the media shown
+//!   first, a track with no edit list is shown from its earliest composition time), and the start
+//!   is the earliest first shown sample over the audio and video tracks. A video that starts
+//!   after its audio therefore starts after zero.
 
 #![forbid(unsafe_code)]
 
@@ -65,6 +69,10 @@ pub struct StreamInfo {
     pub duration_s: f64,
     /// How many samples the track lists.
     pub samples: usize,
+    /// Where the presentation starts on the container's own timeline, in seconds: the earliest
+    /// first shown sample of the audio and video tracks (FFmpeg's `start_time`). Packet times
+    /// count from it.
+    pub start_s: f64,
 }
 
 /// One access unit, in the form the decoder's parser takes.
@@ -102,7 +110,7 @@ pub trait PacketSource: Send {
 pub(crate) struct Sample {
     pub(crate) offset: u64,
     pub(crate) size: u32,
-    /// Composition time minus the presentation start, in media timescale units.
+    /// Composition time minus the edit's media time, in media timescale units.
     pub(crate) pts: i64,
     pub(crate) key: bool,
 }
@@ -150,6 +158,9 @@ pub struct Mp4Demuxer {
     after_seek: bool,
     wire: Wire,
     info: StreamInfo,
+    /// Added to a sample's media time (microseconds from its edit's `media_time`) to give its
+    /// time from the presentation start: the track's dwell less the start.
+    shift_us: i64,
 }
 
 impl Mp4Demuxer {
@@ -180,36 +191,40 @@ impl Mp4Demuxer {
             return Err(VideoError::Container("the track's timescale is 0".into()));
         }
         let (codec, width, height, wire) = sample_entry(&stbl.stsd.codecs)?;
-        let samples = match &moov.mvex {
-            None => {
-                let start = presentation_start(trak, stbl)?;
-                build_samples(stbl, start)?
-            }
+        let place = Placement::of(trak, moov.mvhd.timescale)?;
+        let (samples, earliest) = match &moov.mvex {
+            None => (
+                build_samples(stbl, place.media_time())?,
+                Earliest::of_tables(stbl, place.media_time),
+            ),
             Some(mvex) => {
                 let trex = mvex.trex.iter().find(|t| t.track_id == trak.tkhd.track_id);
                 let mut samples =
                     fragments::read_samples(&mut file, file_len, trak.tkhd.track_id, trex)?;
-                let start = fragment_start(trak, &samples)?;
+                let earliest = Earliest::of_samples(&samples, place.media_time);
                 for s in &mut samples {
-                    s.pts -= start;
+                    s.pts -= place.media_time();
                 }
-                samples
+                (samples, earliest)
             }
         };
         if !samples.iter().any(|s| s.key) {
             return Err(VideoError::SampleTable("the track has no key frame".into()));
         }
-        let duration_s = samples
-            .iter()
-            .map(|s| s.pts)
-            .max()
-            .map_or(0.0, |last| last.max(0) as f64 / f64::from(timescale));
+        let video_start_us = place.start_us(&earliest);
+        let start_us = audio_start_us(moov, &mut file, file_len)
+            .map_or(video_start_us, |audio| audio.min(video_start_us));
+        let duration_s = samples.iter().map(|s| s.pts).max().map_or(0.0, |last| {
+            let media_start_us = video_start_us - place.dwell_us;
+            (ticks_to_us(last, timescale) - media_start_us).max(0) as f64 / 1e6
+        });
         let info = StreamInfo {
             codec,
             width,
             height,
             duration_s,
             samples: samples.len(),
+            start_s: start_us as f64 / 1e6,
         };
         Ok(Self {
             file,
@@ -220,12 +235,12 @@ impl Mp4Demuxer {
             after_seek: false,
             wire,
             info,
+            shift_us: place.dwell_us - start_us,
         })
     }
 
     fn pts_us(&self, pts: i64) -> i64 {
-        let us = i128::from(pts) * 1_000_000 / i128::from(self.timescale);
-        i64::try_from(us).unwrap_or(if us < 0 { i64::MIN } else { i64::MAX })
+        ticks_to_us(pts, self.timescale).saturating_add(self.shift_us)
     }
 
     fn read_sample(&self, sample: &Sample) -> Result<Vec<u8>, VideoError> {
@@ -256,21 +271,21 @@ impl PacketSource for Mp4Demuxer {
     }
 
     fn seek(&mut self, t_s: f64) -> f64 {
-        let target = (t_s.max(0.0) * f64::from(self.timescale)) as i64;
+        let target = (t_s.max(0.0) * 1e6) as i64;
         // The last key frame whose presentation time is not after the target; the first frame
         // when the target precedes every key frame.
         let at = self
             .samples
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.key && s.pts <= target)
+            .filter(|(_, s)| s.key && self.pts_us(s.pts) <= target)
             .max_by_key(|(_, s)| s.pts)
             .map_or(0, |(i, _)| i);
         self.next = at;
         self.after_seek = at != 0;
         self.samples
             .get(at)
-            .map_or(0.0, |s| s.pts.max(0) as f64 / f64::from(self.timescale))
+            .map_or(0.0, |s| self.pts_us(s.pts).max(0) as f64 / 1e6)
     }
 
     fn next_packet(&mut self) -> Result<Option<Packet>, VideoError> {
@@ -443,44 +458,179 @@ fn hevc(visual: &mp4_atom::Visual, hvcc: &mp4_atom::Hvcc) -> (VideoCodec, u32, u
     )
 }
 
-/// The presentation start of a fragmented track: its first edit's media time, else its earliest
-/// composition time.
-fn fragment_start(trak: &Trak, samples: &[Sample]) -> Result<i64, VideoError> {
-    let edit = trak
-        .edts
-        .as_ref()
-        .and_then(|e| e.elst.as_ref())
-        .and_then(|l| l.entries.iter().find_map(|e| e.media_time));
-    match edit {
-        Some(media_time) => i64::try_from(media_time)
-            .map_err(|_| VideoError::Container("an edit's media time is out of range".into())),
-        None => Ok(samples.iter().map(|s| s.pts).min().unwrap_or(0)),
+/// Microseconds in `ticks` of a `timescale` (a zero timescale reads as microseconds).
+fn ticks_to_us(ticks: i64, timescale: u32) -> i64 {
+    let us = i128::from(ticks) * 1_000_000 / i128::from(timescale.max(1));
+    i64::try_from(us).unwrap_or(if us < 0 { i64::MIN } else { i64::MAX })
+}
+
+/// Where a track's media sits on the movie timeline (ISO/IEC 14496-12 8.6.6, edit list box).
+#[derive(Debug, Clone, Copy)]
+struct Placement {
+    /// The leading empty edits (`media_time` -1): the track shows nothing for this long.
+    dwell_us: i64,
+    /// The media time of the first non-empty edit, in the media timescale; `None` without one.
+    media_time: Option<i64>,
+    timescale: u32,
+}
+
+impl Placement {
+    fn of(trak: &Trak, movie_timescale: u32) -> Result<Self, VideoError> {
+        let timescale = trak.mdia.mdhd.timescale;
+        if timescale == 0 {
+            return Err(VideoError::Container("the track's timescale is 0".into()));
+        }
+        let mut dwell_us = 0_i64;
+        let mut media_time = None;
+        let entries = trak
+            .edts
+            .as_ref()
+            .and_then(|e| e.elst.as_ref())
+            .map_or(&[][..], |l| l.entries.as_slice());
+        for entry in entries {
+            match entry.media_time {
+                None => {
+                    if movie_timescale == 0 {
+                        return Err(VideoError::Container("the movie's timescale is 0".into()));
+                    }
+                    let ticks = i64::try_from(entry.segment_duration).map_err(|_| {
+                        VideoError::Container("an empty edit's duration is out of range".into())
+                    })?;
+                    dwell_us = dwell_us.saturating_add(ticks_to_us(ticks, movie_timescale));
+                }
+                Some(t) => {
+                    media_time = Some(i64::try_from(t).map_err(|_| {
+                        VideoError::Container("an edit's media time is out of range".into())
+                    })?);
+                    break;
+                }
+            }
+        }
+        Ok(Self {
+            dwell_us,
+            media_time,
+            timescale,
+        })
+    }
+
+    /// The media time the samples are counted from.
+    fn media_time(&self) -> i64 {
+        self.media_time.unwrap_or(0)
+    }
+
+    /// The movie-timeline time, from the start of the movie, of the track's first shown sample.
+    fn start_us(&self, earliest: &Earliest) -> i64 {
+        let first = earliest.shown.or(earliest.any).unwrap_or(0);
+        self.dwell_us
+            .saturating_add(ticks_to_us(first - self.media_time(), self.timescale))
     }
 }
 
-/// The composition time (media timescale) the presentation starts at.
-fn presentation_start(trak: &Trak, stbl: &Stbl) -> Result<i64, VideoError> {
-    let edit = trak
-        .edts
-        .as_ref()
-        .and_then(|e| e.elst.as_ref())
-        .and_then(|l| l.entries.iter().find_map(|e| e.media_time));
-    if let Some(media_time) = edit {
-        return i64::try_from(media_time)
-            .map_err(|_| VideoError::Container("an edit's media time is out of range".into()));
+/// The earliest composition time (`dts + ctts`) of a track, in its media timescale.
+#[derive(Debug, Clone, Copy, Default)]
+struct Earliest {
+    /// Among the samples at or after the edit's `media_time` (the ones the edit shows); every
+    /// sample when there is no edit.
+    shown: Option<i64>,
+    /// Among every sample, for an edit that shows none of them.
+    any: Option<i64>,
+}
+
+impl Earliest {
+    fn of_samples(samples: &[Sample], floor: Option<i64>) -> Self {
+        let times = || samples.iter().map(|s| s.pts);
+        Self {
+            shown: times().filter(|t| floor.is_none_or(|f| *t >= f)).min(),
+            any: times().min(),
+        }
     }
-    // No edit list: the earliest composition time. The first decode-order sample has it unless
-    // frames reorder, so the offsets are scanned.
-    let min_offset = stbl
-        .ctts
-        .as_ref()
-        .and_then(|c| c.entries.iter().map(|e| e.sample_offset).min())
-        .unwrap_or(0);
-    Ok(min_offset)
+
+    /// From the run-length tables, in time proportional to their runs, not to the samples.
+    fn of_tables(stbl: &Stbl, floor: Option<i64>) -> Self {
+        Self {
+            shown: earliest_composition(stbl, floor),
+            any: earliest_composition(stbl, None),
+        }
+    }
+}
+
+/// The smallest `dts + ctts` of the sample tables, among the samples at or after `floor`.
+///
+/// Within a stretch where `stts` and `ctts` both hold one value the times rise with the sample
+/// (a decode delta is never negative), so each stretch needs only its first time, or the first
+/// that reaches `floor`.
+fn earliest_composition(stbl: &Stbl, floor: Option<i64>) -> Option<i64> {
+    let deltas = &stbl.stts.entries;
+    let offsets: &[mp4_atom::CttsEntry] = stbl.ctts.as_ref().map_or(&[], |c| &c.entries);
+    let mut best: Option<i64> = None;
+    let (mut di, mut d_left) = (0_usize, deltas.first().map_or(0, |e| e.sample_count));
+    let (mut oi, mut o_left) = (0_usize, offsets.first().map_or(0, |e| e.sample_count));
+    let mut dts = 0_i64;
+    while di < deltas.len() {
+        if d_left == 0 {
+            di += 1;
+            d_left = deltas.get(di).map_or(0, |e| e.sample_count);
+            continue;
+        }
+        while o_left == 0 && oi < offsets.len() {
+            oi += 1;
+            o_left = offsets.get(oi).map_or(0, |e| e.sample_count);
+        }
+        let delta = i64::from(deltas[di].sample_delta);
+        // the offsets are spent after the last `ctts` run: the rest have none
+        let (offset, run) = offsets
+            .get(oi)
+            .map_or((0, d_left), |o| (o.sample_offset, d_left.min(o_left)));
+        let first = dts.saturating_add(offset);
+        let candidate = match floor {
+            Some(f) if first < f => (delta > 0)
+                .then(|| {
+                    let k = (i128::from(f) - i128::from(first) + i128::from(delta) - 1)
+                        / i128::from(delta);
+                    (k < i128::from(run)).then(|| i128::from(first) + k * i128::from(delta))
+                })
+                .flatten()
+                .and_then(|t| i64::try_from(t).ok()),
+            _ => Some(first),
+        };
+        best = match (best, candidate) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        dts = dts.saturating_add(delta.saturating_mul(i64::from(run)));
+        d_left -= run;
+        if oi < offsets.len() {
+            o_left -= run;
+        }
+    }
+    best
+}
+
+/// The movie-timeline start of the earliest audio track, `None` when there is none or none can
+/// be read: the audio only ever moves the start earlier, so a damaged audio track is not a
+/// reason to refuse the video.
+fn audio_start_us(moov: &Moov, file: &mut File, file_len: u64) -> Option<i64> {
+    moov.trak
+        .iter()
+        .filter(|t| t.mdia.hdlr.handler.as_ref() == b"soun")
+        .filter_map(|trak| {
+            let place = Placement::of(trak, moov.mvhd.timescale).ok()?;
+            let earliest = match &moov.mvex {
+                None => Earliest::of_tables(&trak.mdia.minf.stbl, place.media_time),
+                Some(mvex) => {
+                    let trex = mvex.trex.iter().find(|t| t.track_id == trak.tkhd.track_id);
+                    let samples =
+                        fragments::read_samples(file, file_len, trak.tkhd.track_id, trex).ok()?;
+                    Earliest::of_samples(&samples, place.media_time)
+                }
+            };
+            Some(place.start_us(&earliest))
+        })
+        .min()
 }
 
 /// Expands the sample tables into one entry per sample.
-fn build_samples(stbl: &Stbl, start: i64) -> Result<Vec<Sample>, VideoError> {
+fn build_samples(stbl: &Stbl, media_time: i64) -> Result<Vec<Sample>, VideoError> {
     let table = |what: String| VideoError::SampleTable(what);
     // The count is a `u32` of the file: it is bounded before any vector of that length is built
     // (`vec![size; 0xFFFF_FFF0]` is a 16 GiB allocation, and a failed allocation aborts the process).
@@ -503,7 +653,7 @@ fn build_samples(stbl: &Stbl, start: i64) -> Result<Vec<Sample>, VideoError> {
         StszSamples::Different { sizes } => sizes.clone(),
     };
     let mut samples = place_samples(stbl, &sizes)?;
-    apply_times(stbl, &mut samples, start)?;
+    apply_times(stbl, &mut samples, media_time)?;
     mark_key_frames(stbl, &mut samples)?;
     Ok(samples)
 }
@@ -552,8 +702,8 @@ fn place_samples(stbl: &Stbl, sizes: &[u32]) -> Result<Vec<Sample>, VideoError> 
     Ok(samples)
 }
 
-/// Decode times from `stts`, composition offsets from `ctts`, less the presentation start.
-fn apply_times(stbl: &Stbl, samples: &mut [Sample], start: i64) -> Result<(), VideoError> {
+/// Decode times from `stts`, composition offsets from `ctts`, less the edit's media time.
+fn apply_times(stbl: &Stbl, samples: &mut [Sample], media_time: i64) -> Result<(), VideoError> {
     let table = |what: String| VideoError::SampleTable(what);
     let count = samples.len();
     let mut dts = 0_i64;
@@ -582,7 +732,7 @@ fn apply_times(stbl: &Stbl, samples: &mut [Sample], start: i64) -> Result<(), Vi
         }
     }
     for sample in samples {
-        sample.pts -= start;
+        sample.pts -= media_time;
     }
     Ok(())
 }

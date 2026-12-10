@@ -42,6 +42,7 @@ impl StubSource {
                 height,
                 duration_s: f64::from(seconds),
                 samples: packets.len(),
+                start_s: 0.0,
             },
             packets,
             next: 0,
