@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.model_repo import model_repo_dir
@@ -95,13 +96,24 @@ def parse_head(model_name: str, document: dict[str, Any]) -> ModelHead:
     raise ModelHeadError('model_not_native', f'{model_name!r} records the postprocess {kind!r}')
 
 
-def _read_head(model_name: str) -> ModelHead:
-    manifest = _latest_manifest(model_name)
+@lru_cache(maxsize=256)
+def _parsed_head(model_name: str, manifest: Path, _stamp: tuple[int, int]) -> ModelHead:
+    """The parsed head of one version's manifest. ``_stamp`` (modification time and size) is part of the key:
+    a version folder is never edited in place, but a model deleted and uploaded again starts at version 1
+    with a new file, and every worker process must see that without being told. A refusal is not cached."""
     return parse_head(model_name, json.loads(manifest.read_text(encoding='utf-8')))
 
 
+def _read_head(model_name: str) -> ModelHead:
+    manifest = _latest_manifest(model_name)
+    status = manifest.stat()
+    # stat before the read: a file replaced between the two is read again at its next stamp
+    return _parsed_head(model_name, manifest, (status.st_mtime_ns, status.st_size))
+
+
 async def head_of(model_name: str) -> ModelHead:
-    """``model_name``'s head (the file read runs off the event loop)."""
+    """``model_name``'s head. The latest version's manifest is read and parsed once per file (a ``stat`` and a
+    directory listing per call, on a thread off the event loop), not once per request."""
     return await asyncio.to_thread(_read_head, model_name)
 
 

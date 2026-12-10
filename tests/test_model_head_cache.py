@@ -1,0 +1,77 @@
+"""``head_of`` parses a version's ``model.json`` once, and still sees a model that was replaced or removed."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from typing import TYPE_CHECKING
+
+import pytest
+
+from src.services.models import suppression as service
+from tests._suppression_fake import NMS, TOPK, write_model
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
+    service._parsed_head.cache_clear()
+    return tmp_path
+
+
+@pytest.fixture
+def parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    seen: list[str] = []
+    real = json.loads
+
+    def counting(text: str) -> object:
+        seen.append(text)
+        return real(text)
+
+    monkeypatch.setattr(service.json, 'loads', counting)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_a_model_is_read_and_parsed_once_however_many_requests_ask(
+    repo: Path, parses: list[str]
+) -> None:
+    write_model(repo, 'det', NMS)
+    heads = [await service.head_of('det') for _ in range(5)]
+    assert all(h == heads[0] for h in heads)
+    assert heads[0].has_nms is True
+    assert len(parses) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_model_deleted_and_uploaded_again_at_the_same_version_is_read_again(
+    repo: Path, parses: list[str]
+) -> None:
+    write_model(repo, 'det', NMS)
+    assert (await service.head_of('det')).has_nms is True
+    shutil.rmtree(repo / 'det')
+    with pytest.raises(service.ModelHeadError) as gone:
+        await service.head_of('det')
+    assert gone.value.code == 'model_not_found'
+    write_model(repo, 'det', TOPK)
+    assert (await service.head_of('det')).has_nms is False
+    assert len(parses) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_new_version_is_read_and_the_served_one_is_the_highest(
+    repo: Path, parses: list[str]
+) -> None:
+    write_model(repo, 'det', NMS)
+    assert (await service.head_of('det')).has_nms is True
+    second = repo / 'det' / '2'
+    second.mkdir()
+    (second / 'model.json').write_text(
+        json.dumps({'task': 'detect', 'spec': {'postprocess': TOPK}})
+    )
+    assert (await service.head_of('det')).has_nms is False
+    assert len(parses) == 2
