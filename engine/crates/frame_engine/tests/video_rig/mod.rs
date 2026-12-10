@@ -26,6 +26,8 @@ use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
+use gpu_track::config::VisualTrackerType;
+use gpu_track::dcf::DcfParams;
 
 pub const MIB: u64 = 1 << 20;
 
@@ -160,7 +162,9 @@ pub fn settings_with(clips_root: &Path, slots: Option<u32>) -> VideoSettings {
 /// face-recall run (plan 05 section 3.5): `early` and `probation` (`earlyTerminationAge`,
 /// `probationAge`), `age_skipped` (0 or 1), `face_interval` (frames the face detector skips), `min_conf`, `new_iou`, `shadow` (`minTrackerConfidence`,
 /// `minIouDiff4NewTarget`, `maxShadowTrackingAge`), `face_score` (the face
-/// detector's threshold).
+/// detector's threshold); `recover`, `last_seen` (0 or 1) and `max_age` (the tracker's recovery
+/// stage, `gpu_track::sort`); `interval` (frames both detectors skip, plan 05 VS8),
+/// `tracker` (`sort` turns the visual tracker off, VS9) and `level` (`featureImgSizeLevel`).
 pub fn apply_arm(config: &mut AnalyserConfig) {
     let Ok(arm) = std::env::var("OP_GATE_ARM") else {
         return;
@@ -172,16 +176,32 @@ pub fn apply_arm(config: &mut AnalyserConfig) {
             "probation" => config.tracker.targets.probation_age = value.parse().expect("u32"),
             "age_skipped" => config.tracker.targets.age_skipped_frames = value == "1",
             "min_conf" => {
-                config.tracker.targets.min_tracker_confidence = value.parse().expect("f32")
+                config.tracker.targets.min_tracker_confidence = value.parse().expect("f32");
             }
             "new_iou" => {
                 config.tracker.targets.min_iou_diff_for_new_target = value.parse().expect("f32");
             }
             "shadow" => {
-                config.tracker.targets.max_shadow_tracking_age = value.parse().expect("u32")
+                config.tracker.targets.max_shadow_tracking_age = value.parse().expect("u32");
             }
             "face_interval" => config.faces_interval = value.parse().expect("u32"),
             "face_score" => config.faces.spec.score_min = value.parse().expect("f64"),
+            "recover" => config.tracker.targets.recovery.by_overlap = value == "1",
+            "last_seen" => config.tracker.targets.recovery.where_last_seen = value == "1",
+            "max_age" => config.tracker.targets.recovery.max_age = value.parse().expect("u32"),
+            "interval" => {
+                config.interval = value.parse().expect("u32");
+                config.faces_interval = config.interval;
+            }
+            "tracker" => {
+                assert_eq!(value, "sort", "OP_GATE_ARM: tracker=sort");
+                config.tracker.visual.tracker = VisualTrackerType::None;
+                config.dcf = None;
+            }
+            "level" => {
+                config.tracker.visual.feature_img_size_level = value.parse().expect("u32");
+                config.dcf = Some(DcfParams::from_config(&config.tracker).expect("dcf"));
+            }
             other => panic!("OP_GATE_ARM: unknown key {other}"),
         }
     }
