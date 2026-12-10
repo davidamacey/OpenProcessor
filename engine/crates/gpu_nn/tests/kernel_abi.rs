@@ -20,6 +20,7 @@ const L2: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/l2.rs");
 const SOFTMAX: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/softmax.rs");
 const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/select.rs");
 const ROWS_ABOVE: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/rows.rs");
+const FINITE: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/finite.rs");
 const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
 
 const CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/conv.rs");
@@ -62,7 +63,8 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 43] = [
+const SOURCES: [&str; 44] = [
+    FINITE,
     ROWS_ABOVE,
     VPREP_CONVERT,
     VPREP_LETTERBOX,
@@ -509,5 +511,6 @@ fn the_launch_shapes_share_the_device_constants() {
     // The kernels take their thread count from `ROW_THREADS`; a block must be whole warps.
     assert!(SELECT.contains("pub const THREADS: usize = super::ROW_THREADS;"));
     assert!(ROWS_ABOVE.contains("pub const THREADS: usize = super::ROW_THREADS;"));
+    assert!(FINITE.contains("pub const THREADS: usize = super::ROW_THREADS;"));
     assert_eq!(norm::ROW_THREADS % 32, 0);
 }

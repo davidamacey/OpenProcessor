@@ -178,6 +178,11 @@ class = "exact"
 [kernels.norm_rows_above_f32]
 class = "exact"
 
+# One flag per image, 0 or 1, from a test on the exponent bits: the same value whatever order the
+# warps reach it, so bit-exact against `f32::is_finite`.
+[kernels.norm_finite_flag_f32]
+class = "exact"
+
 # The `conv` area (P2.2). FP32 sums of up to 864 terms (the deepest case measured: 3x3 over 96
 # channels) against the f64 oracle, host emulation only; the device's figure joins at the wave. The
 # dense kernel sums in blocks (16 channels to a block sum, 16 block sums to a group sum, wave 1d), so

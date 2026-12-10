@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Row reductions: layer norm, L2 normalisation, softmax, arg-max and top-k, and the compaction of
-//! the rows of a matrix whose key column is at or above a floor ([`rows`]).
+//! the rows of a matrix whose key column is at or above a floor ([`rows`]), and the per-image flag of a
+//! non-finite value ([`finite`]).
 //!
 //! One thread block per row of a row-major `[rows, d]` matrix ([`layernorm`], [`l2`], [`softmax`],
 //! `select::norm_argmax_*`), blocks of [`ROW_THREADS`] threads. A reduction keeps a row in one
@@ -8,6 +9,7 @@
 //! warp and across the warps), so a row's result does not depend on how many rows share the
 //! launch: batch invariance by construction.
 
+pub mod finite;
 pub mod l2;
 pub mod layernorm;
 pub mod rows;
