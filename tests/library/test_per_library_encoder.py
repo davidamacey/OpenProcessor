@@ -64,7 +64,7 @@ def _index(*missing: str) -> list[dict[str, str]]:
         *ce.encoder_models(ce.encoder_of('mobileclip')),
     }
     return [
-        {'name': n, 'state': 'UNAVAILABLE', 'reason': 'unloaded'}
+        {'name': n, 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'unloaded'}
         for n in sorted(names - set(missing))
     ]
 

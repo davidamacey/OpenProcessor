@@ -57,7 +57,7 @@ class _Triton:
     """The repository index Triton answers; ``index`` is changed by a test, ``asked`` counts reads."""
 
     def __init__(self) -> None:
-        self.index: list[dict[str, str]] = [{'name': READER, 'state': 'READY'}]
+        self.index: list[dict[str, str]] = [{'name': READER, 'version': '1', 'state': 'READY'}]
         self.asked = 0
         self.error: Exception | None = None
 
@@ -116,7 +116,14 @@ async def test_a_pair_profile_reads_the_one_cut_with_the_line_reader_and_with_pp
 async def test_a_reader_that_is_not_installed_is_not_called_and_pp_ocr_reads_alone(
     engine: FakeEngine, triton: _Triton
 ) -> None:
-    triton.index = [{'name': READER, 'state': 'UNAVAILABLE', 'reason': 'failed to load model.plan'}]
+    triton.index = [
+        {
+            'name': READER,
+            'version': '1',
+            'state': 'UNAVAILABLE',
+            'reason': 'failed to load model.plan',
+        }
+    ]
 
     reading = await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
 
