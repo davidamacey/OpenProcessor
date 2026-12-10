@@ -20,7 +20,10 @@
 //! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Handoff`]: the model's stream
 //!   waits for the kernels that filled its input on the device (`cuStreamWaitEvent`) instead of
 //!   the host waiting for them before it asks, and the model leaves the event of its read for the
-//!   writer to gate the slot's reuse on.
+//!   writer to gate the slot's reuse on. The slot goes back to the arena only once the writer's own
+//!   event and the model's read (when it queued one) are complete and no job over the hand-off is
+//!   alive ([`Handoff::slot_gate`]): so whatever way a call ends, the prep stream's memset and
+//!   resample are never still writing a slot another request has leased.
 
 use std::future::Future;
 use std::num::NonZeroU32;

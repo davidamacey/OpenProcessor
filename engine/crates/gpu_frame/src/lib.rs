@@ -26,6 +26,7 @@ pub mod kernels;
 pub mod model_calls;
 pub mod nvjpeg;
 pub mod pool;
+pub mod wait_on_drop;
 
 pub use budget::{
     Admission, AdmitError, ByteCount, CapExceeded, Charge, DeviceCap, OverloadCause, Permit,
@@ -40,3 +41,4 @@ pub use nvjpeg::{
     Backend, Chroma, DecodeError, Decoded, DeviceFrame, EncodeError, Encoder, Encoders, Lane, Lanes,
 };
 pub use pool::{CancelToken, JobError, JobHandle, PoolError, WorkerPool};
+pub use wait_on_drop::{HostWait, WaitOnDrop};
