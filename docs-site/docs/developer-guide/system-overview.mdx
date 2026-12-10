@@ -44,6 +44,10 @@ browser / phone / curl
   (`engine/crates/op_api/src/photo_path/`). Everything else passes through `forward/` with body and event
   streams intact, so a client sees one API. Requests for `/internal/` and the Python metrics path are
   refused with 404 on the public listener.
+- **Layouts.** The names above are the scale layout, one container each. On the home layout (the default on a
+  fresh install) `api` is one container under s6-overlay that runs the front, `api-py`, two Celery workers and the
+  beat (and, with the curation tier, the two stream workers), and answers to the name `api-py` too; the table
+  below lists the services of the scale layout. See [Deployment, tiers and the CLI](./deployment.mdx).
 - **`api-py`**. The FastAPI app: `src/main.py` builds the app, `src/app/factory.py::create_app` mounts
   the core routers, their `/v1` twins and the `/curation` routers. The contract is
   `contracts/openapi/core.json` (106 operations) and `contracts/openapi/curation.json` (844). See
