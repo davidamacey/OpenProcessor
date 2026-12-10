@@ -11,9 +11,9 @@
 //!    photo path's resample kernels, the stream waited for, and the call awaited on the runtime;
 //! 3. [`Pixels::encode_jpeg`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
 //!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
-//!    the card keeps as many as were ever busy at once, not one per video.
+//!    the card keeps at most two, not one per video.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
@@ -81,55 +81,109 @@ impl FrameRef for Rgb {
     }
 }
 
-/// Values lent out one caller at a time and kept for the next: as many exist as were ever in use
-/// at once.
+/// At most `limit` values, lent out one caller at a time and kept for the next: made only when
+/// none is free, and a caller past the limit waits (bounded) for one to come back.
 #[derive(Debug)]
-pub struct Shelf<T>(Mutex<Vec<T>>);
+pub struct Shelf<T> {
+    state: Mutex<Kept<T>>,
+    back: Condvar,
+    limit: usize,
+    wait: Duration,
+}
 
-impl<T> Default for Shelf<T> {
-    fn default() -> Self {
-        Self(Mutex::new(Vec::new()))
-    }
+#[derive(Debug)]
+struct Kept<T> {
+    free: Vec<T>,
+    made: usize,
 }
 
 impl<T> Shelf<T> {
-    /// Runs `use_it` on a kept value, or on one `make` gives when none is free, and keeps the
-    /// value afterwards (also when `use_it` failed: a failed encode leaves a usable encoder).
+    /// A shelf of at most `limit` values (at least one) whose callers wait up to `wait` for one.
+    #[must_use]
+    pub fn new(limit: usize, wait: Duration) -> Self {
+        Self {
+            state: Mutex::new(Kept {
+                free: Vec::new(),
+                made: 0,
+            }),
+            back: Condvar::new(),
+            limit: limit.max(1),
+            wait,
+        }
+    }
+
+    /// Runs `use_it` on a kept value, or on one `make` gives when none is free and fewer than the
+    /// limit exist, and keeps the value afterwards (also when `use_it` failed: a failed encode
+    /// leaves a usable encoder).
     ///
     /// # Errors
     ///
-    /// `make`'s error; `use_it`'s result is returned as it is.
+    /// `make`'s error; `busy`'s when no value came back within the wait; `use_it`'s result is
+    /// returned as it is.
     pub fn with<R, E>(
         &self,
         make: impl FnOnce() -> Result<T, E>,
         use_it: impl FnOnce(&mut T) -> Result<R, E>,
+        busy: impl FnOnce() -> E,
     ) -> Result<R, E> {
-        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        let mut value = match kept {
-            Some(v) => v,
-            None => make()?,
+        let deadline = std::time::Instant::now() + self.wait;
+        let mut kept = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut value = loop {
+            if let Some(v) = kept.free.pop() {
+                drop(kept);
+                break v;
+            }
+            if kept.made < self.limit {
+                kept.made += 1;
+                drop(kept);
+                match make() {
+                    Ok(v) => break v,
+                    Err(e) => {
+                        self.state
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .made -= 1;
+                        self.back.notify_one();
+                        return Err(e);
+                    }
+                }
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(busy());
+            }
+            kept = self
+                .back
+                .wait_timeout(kept, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
         };
         let out = use_it(&mut value);
-        self.0
+        self.state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .free
             .push(value);
+        self.back.notify_one();
         out
     }
 
-    /// Values kept now.
-    pub fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
-    }
-
-    /// No value is kept now.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    /// Values made and not lost to a failed make.
+    pub fn made(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .made
     }
 }
 
 /// The still encoders the videos share, each on a stream of its own.
 pub type Stills = Shelf<Encoder>;
+
+/// Still encoders the card keeps at most. A still takes milliseconds and a video asks for one at
+/// most once a second of media; six slots made four encoders unbounded (26.7 MiB each at 1080p),
+/// and two serve them with a short wait at worst.
+const STILL_ENCODERS: usize = 2;
 
 /// Everything the videos share.
 pub struct Card<M: ModelCalls> {
@@ -161,7 +215,7 @@ impl<M: ModelCalls + 'static> Card<M> {
         let video = VideoKernels::load(&parts.ctx)?;
         Ok(Self {
             parts,
-            stills: Stills::default(),
+            stills: Stills::new(STILL_ENCODERS, SLOT_WAIT),
             prep,
             video,
             calls,
@@ -315,6 +369,7 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
                     )
                     .map_err(fault)
             },
+            || AnalyseError(format!("no still encoder came free within {SLOT_WAIT:?}")),
         )
     }
 }
