@@ -613,6 +613,46 @@ the FP32 plan, covers it.
 `fp32` and `fp16` name it. Parity and the WIDER truth pass; the RV6 truth is owed, so the coordinator reverts to FP32 with one line
 (`FacesPrecision::default()` in `frame_engine/src/models/config.rs`) if the wave's RV6 paired bootstrap says FP16 is worse.
 
+**Video perf** (lane `v8-video-perf`, 9 Dec 2026, one RTX A6000 (sm_86), GPU 2, release build, branch `lane/v8-video-perf` on `int/v080`
+with the teardown and faces FP16 merged; set V public clips; the comparison with DeepStream stays in `artifacts_local/native_runtime/video_gate/`).
+Nothing below was tuned to DeepStream's output; row 4's timing is held for one quiet window after lane `v8-track-speed`.
+
+What the profile found (Nsight Systems 2026.5.2, `--cuda-graph-trace=node`, 6 slots, 10 s of steady state):
+
+- **A race, not a precision effect.** NVDEC post-processed each mapped picture on the legacy default stream (`output_stream` null) while the
+  analyser read it on a non-blocking stream; a reader could see the previous picture. Fixed in `gpu_video` (948241ec11, device test red 40 of
+  60 frames, then 0). The gate's FP16 detection drop was this race: after the fix FP32 and FP16 detectors agree with each other to the third digit.
+- **Throughput.** Before faces FP16, SCRFD ran eager scalar FP32 convolutions, about 56 ms per detector frame and 90 percent of the card's time;
+  the analysers were bound by the card, not by a lock or a host wait (the batcher already batches calls across slots). With faces FP16 the card
+  is 89 percent busy: 55 percent detector kernels, 43 percent the correlation filter's `track` kernels (`track_weights_f32` alone 29 percent,
+  one thread per target), the next work (lane `v8-track-speed`).
+
+| Row | Native figure after this lane | Verdict |
+|---|---|---|
+| 2 Judged truth of RV6 (91 clips, 155,712 frames, 6 slots) | faces of at least 40 px: purity 0.990, coverage 0.763, 1.30 tracks per appearance; at least 96 px: 0.998, 0.856, 1.26; identical with FP32 and FP16 faces (paired bootstrap FP16 minus FP32: 0 on every measure, which settles the RV6 item the faces FP16 lane left owed) | fail as before (coverage); not the race and not preprocessing (below) |
+| 3 Detection F1 against `nvinfer` (3,180 frames) | 0.847 with FP32 and FP16 detectors (objects 0.832, faces 0.908); 0.837 before the filter change, after the race fix | fail (bar 0.97) |
+| 4a Video hours per wall hour (12 clips, 6 slots) | untimed: 6,358 frames in 25.4 s, 250 frames per second, 7.3 video hours per wall hour (the gate run: 32 and 0.94); one slot 92 frames per second (was 26); the 91 RV6 clips in 564 s (was 7,952 s) | pending: timed once after `v8-track-speed` |
+| 4b VRAM per slot (process memory through `nvidia-smi`) | one slot 3,937 MiB, six slots 4,281 MiB: 69 MiB per slot (was 95) | fail |
+
+Preprocessing (row 3's proxy and the truth, after the race fix, FP32):
+
+| Resample of the detector input | COCO val2017, first 1,000 images, AP50-95 (yolo26s, ONNX Runtime 1.30 CPU) | judged RV6 faces at least 40 px, detection recall (2,598 frames) | object F1 against `nvinfer` |
+|---|---|---|---|
+| antialiased triangle (Pillow `BILINEAR`, the photo path) | 0.4993 | 0.850 | 0.819 |
+| plain triangle (OpenCV `INTER_LINEAR`, what Ultralytics trains with) | 0.4992 | 0.849 | 0.832 |
+| nearest (a measurement-only filter, not kept) | 0.4916 | 0.847 | 0.853 |
+
+Nearest is the closest to `nvinfer` (its default `scaling-filter` is nearest) and the worst on the truth; antialias and bilinear tie on the
+truth. The video object detector now resamples with `INTER_LINEAR`, the resize Ultralytics' `LetterBox` and loader use (ultralytics 8.4.220);
+the face detector already did. COCO photos are about 640 px, so the COCO row is a scale near 1; the judged faces are 1080p video frames. The
+photo path's detector canvas is still antialiased (not changed here). The face coverage gap of row 2 is not the filter: all three give the same
+judged recall.
+
+VRAM per slot, part by part (`vram_per_slot_parts`, six slots of one 1080p clip): NVDEC decoder 17 to 19 MiB, the shown frame about 5 MiB, the
+correlation filter's state 6 MiB; an nvJPEG encoder takes 27 MiB at its first still. Changes: still encoders shared and capped at two
+(482aefb09e, 5123929286; six slots made four encoders before the cap), one NVDEC output surface instead of two (0a6ed39b48, 33 to 29 MiB per
+decoder), the gate rig's frame pool and input arena sized from the slot count (455c3b5afd; the base of one slot fell about 250 MiB with the arena).
+
 ## F. Kernel language record
 
 Which kernels are cuda-oxide Rust and which are CUDA C, with the reason for each CUDA C kernel.

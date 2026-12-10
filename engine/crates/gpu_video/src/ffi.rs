@@ -213,7 +213,9 @@ pub struct CreateInfo {
 
 impl CreateInfo {
     /// The decoder of a sequence: output at the coded size (no scaling, the consumer crops to
-    /// the display area), `surfaces` decode surfaces, two output surfaces mapped at a time.
+    /// the display area), `surfaces` decode surfaces and one output surface: a picture is
+    /// unmapped before the next is mapped (`NvdecDecoder` shows one at a time and the sink has
+    /// finished with it when it returns), so a second would be a surface held for nothing.
     #[must_use]
     pub fn for_sequence(format: &VideoFormat, surfaces: u32, output_format: c_int) -> Self {
         let wide = |v: c_uint| c_ulong::from(v);
@@ -234,7 +236,7 @@ impl CreateInfo {
             deinterlace_mode: DEINTERLACE_WEAVE,
             target_width: wide(format.coded_width),
             target_height: wide(format.coded_height),
-            num_output_surfaces: 2,
+            num_output_surfaces: 1,
             vid_lock: ptr::null_mut(),
             target_rect: [0; 4],
             enable_histogram: 0,
@@ -599,12 +601,19 @@ impl Decoder {
         check("cuvidDecodePicture", code)
     }
 
-    /// Maps a decoded picture into device memory until the returned guard drops.
+    /// Maps a decoded picture into device memory until the returned guard drops. The decoder's
+    /// post-processing of the picture into the mapped surface runs on `stream`
+    /// (`CUVIDPROCPARAMS::output_stream`): the surface is complete once `stream` is.
     ///
     /// # Errors
     ///
     /// [`VideoError::Driver`] when the picture cannot be mapped.
-    pub fn map(&self, picture_index: i32, info: &DispInfo) -> Result<Mapped<'_>, VideoError> {
+    pub fn map(
+        &self,
+        picture_index: i32,
+        info: &DispInfo,
+        stream: *mut c_void,
+    ) -> Result<Mapped<'_>, VideoError> {
         let mut params = ProcParams {
             progressive_frame: info.progressive_frame,
             second_field: 0,
@@ -618,7 +627,7 @@ impl Decoder {
             raw_output_dptr: 0,
             raw_output_pitch: 0,
             reserved1: 0,
-            output_stream: ptr::null_mut(),
+            output_stream: stream,
             reserved: [0; 46],
             histogram_dptr: ptr::null_mut(),
             reserved2: [ptr::null_mut(); 1],

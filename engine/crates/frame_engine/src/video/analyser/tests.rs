@@ -5,6 +5,7 @@ use gpu_track::dcf::{CpuBackend, RgbFrame};
 use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 
 use super::*;
+use crate::kernels::Filter;
 use crate::video::sampling::frame_geometry;
 
 const W: u32 = 640;
@@ -82,6 +83,7 @@ struct Log {
     inputs: Vec<[i64; 4]>,
     fills: Vec<u8>,
     rois: Vec<[i64; 4]>,
+    filters: Vec<Filter>,
     encodes: u32,
 }
 
@@ -119,6 +121,7 @@ impl Pixels for Stub {
         log.inputs.push(call.input.shape);
         log.fills.push(call.fill);
         log.rois.extend(call.resamples.iter().map(|r| r.roi));
+        log.filters.extend(call.resamples.iter().map(|r| r.filter));
         Ok(if call.model == "yolo" {
             yolo(&self.objects)
         } else {
@@ -327,6 +330,16 @@ fn the_object_detector_gets_the_letterbox_the_photo_path_uses() {
     assert_eq!(log.models, ["yolo"]);
     assert_eq!(log.inputs, [[1, 3, 640, 640]]);
     assert_eq!(log.fills, [114]);
+}
+
+#[test]
+fn both_detectors_see_the_frame_resampled_as_they_were_trained() {
+    // Ultralytics' LetterBox and SCRFD's training resize are OpenCV INTER_LINEAR, no antialias
+    let (mut a, log) = analyser(vec![PERSON], 0.9, 0, true);
+    a.observe(&frame(), &geometry(0), 0.0).expect("observes");
+    let log = log.lock().expect("log");
+    assert_eq!(log.models, ["yolo", "scrfd"]);
+    assert_eq!(log.filters, [Filter::Bilinear, Filter::Bilinear]);
 }
 
 #[test]

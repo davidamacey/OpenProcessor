@@ -13,6 +13,14 @@
 //!   dump format of run RV6 (`scripts/research/video/trackers_eval.py`).
 //! * `serve_clips_through_the_service`: the real service over gRPC with `slots` slots and one
 //!   request per clip, wall time and media seconds.
+//! * `detect_at_judged_frames`: the detectors alone at the frames of the judged moments of run RV6
+//!   (`OP_GATE_TIMES`, a TSV of clip stem and seconds), one track per box, so `trackers_eval` reads
+//!   their detection recall on the judged truth.
+//! * `vram_per_slot_parts`: what each part of a slot (decoder, card side, shown frame, still,
+//!   visual tracker) adds to the process's device memory, then a full analysis on every slot.
+//!
+//! `OP_GATE_OBJECT_FILTER` and `OP_GATE_FACE_FILTER` (`antialias` or `bilinear`) override the
+//! detectors' resample filters in the tests that run the detectors directly.
 //!
 //! ```text
 //! CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 \
@@ -35,8 +43,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use frame_engine::branches::{detect, faces};
+use frame_engine::kernels::Filter;
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, Pixels, VideoAnalyser};
+use frame_engine::video::analyser::{
+    AnalyserConfig, DeviceCall, Pixels, VideoAnalyser, object_canvas,
+};
 use frame_engine::video::card::{Card, GpuPixels};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
@@ -272,16 +283,30 @@ fn report_json(result: &FrameResult, face_class: i32) -> Value {
     )
 }
 
+/// The resample filter `var` names (`antialias`, `bilinear`), when set: the filter experiments of
+/// the video gate override the detectors' own.
+fn filter_override(var: &str) -> Option<Filter> {
+    let name = std::env::var(var).ok()?;
+    Some(match name.as_str() {
+        "antialias" => Filter::Antialias,
+        "bilinear" => Filter::Bilinear,
+        other => panic!("{var}={other}: antialias or bilinear"),
+    })
+}
+
 /// The native detectors on the resident frame, the way the analyser calls them (same canvas,
 /// settle, threshold and class filter), as `(class, score, [x1, y1, x2, y2])`.
+/// `OP_GATE_OBJECT_FILTER` and `OP_GATE_FACE_FILTER` override each detector's resample filter.
 fn native_detections(
     pixels: &mut GpuPixels<Cuda>,
     config: &AnalyserConfig,
     shown: FrameSize,
 ) -> Vec<(i32, f32, [f64; 4])> {
     let model = &config.objects;
-    let canvas =
-        detect::canvas(model.input_size, model.fill, shown.width, shown.height).expect("canvas");
+    let mut canvas = object_canvas(model, shown).expect("canvas");
+    if let Some(f) = filter_override("OP_GATE_OBJECT_FILTER") {
+        canvas.resample.filter = f;
+    }
     let outputs = pixels
         .infer(&DeviceCall {
             model: &model.name,
@@ -305,7 +330,12 @@ fn native_detections(
         .map(|((b, &s), &c)| (c, s, b))
         .collect();
     let spec = &config.faces.spec;
-    let calls = faces::detector_calls(spec, shown.width, shown.height).expect("face calls");
+    let mut calls = faces::detector_calls(spec, shown.width, shown.height).expect("face calls");
+    if let Some(f) = filter_override("OP_GATE_FACE_FILTER") {
+        for r in calls.iter_mut().flat_map(|c| c.resamples.iter_mut()) {
+            r.filter = f;
+        }
+    }
     let answers: Vec<_> = calls
         .iter()
         .map(|call| {
@@ -478,6 +508,251 @@ fn replay_capture_through_the_trackers() {
         );
     }
     println!("replay took {:.1} s", started.elapsed().as_secs_f64());
+    drop(s.rt);
+}
+
+// --------------------------------------------------------------------------------- judged frames
+
+/// The judged moments of each clip, by file stem: `OP_GATE_TIMES`, a TSV of stem and seconds.
+fn judged_times() -> std::collections::HashMap<String, Vec<f64>> {
+    let path = std::env::var("OP_GATE_TIMES").expect("OP_GATE_TIMES");
+    let mut out: std::collections::HashMap<String, Vec<f64>> = std::collections::HashMap::new();
+    for line in std::fs::read_to_string(&path).expect("the times").lines() {
+        let mut f = line.split('\t');
+        let (Some(stem), Some(t)) = (f.next(), f.next()) else {
+            continue;
+        };
+        out.entry(stem.to_owned())
+            .or_default()
+            .push(t.parse().expect("seconds"));
+    }
+    out
+}
+
+/// The detectors alone (no tracker) at the frames next to each judged moment of the clips, in
+/// the dump format of run RV6 with one track per box, so `trackers_eval` reads their detection
+/// recall and precision on the judged truth. The filters are overridable as in the replay.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_GATE_TIMES and OP_GATE_OUT"]
+fn detect_at_judged_frames() {
+    let s = setup(None);
+    let times = judged_times();
+    let list = clips();
+    let out = out_dir();
+    let mut dump = writer(&out.join("dump.jsonl"));
+    let mut result = writer(&out.join("result.jsonl"));
+    let mut next_id = 1_i64;
+    let face_class = i32::try_from(s.config.labels.len()).expect("classes");
+    for (i, (path, rotation)) in list.iter().enumerate() {
+        let stem = path
+            .file_stem()
+            .expect("a stem")
+            .to_string_lossy()
+            .into_owned();
+        let at = times.get(&stem).cloned().unwrap_or_default();
+        let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut media = (None, 0.0_f64);
+        let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
+            let t = frame.pts_us as f64 / 1e6;
+            media.0.get_or_insert(t);
+            media.1 = t;
+            if !at.iter().any(|j| (j - t).abs() <= 0.02) {
+                return Ok(());
+            }
+            pixels
+                .load(frame, geometry)
+                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            let rows: Vec<Value> = native_detections(&mut pixels, &s.config, geometry.shown)
+                .into_iter()
+                .map(|(c, score, b)| {
+                    next_id += 1;
+                    json!([
+                        if c == face_class { 2 } else { 1 },
+                        next_id,
+                        -1,
+                        c,
+                        b[0],
+                        b[1],
+                        b[2],
+                        b[3],
+                        score
+                    ])
+                })
+                .collect();
+            writeln!(
+                dump,
+                "{}",
+                json!({"s": i, "pts": t, "w": geometry.shown.width, "h": geometry.shown.height, "o": rows})
+            )
+            .expect("write");
+            Ok(())
+        });
+        writeln!(
+            result,
+            "{}",
+            json!({"type": "file", "index": i, "path": path, "frames": frames, "media_s": media.1 - media.0.unwrap_or(0.0), "wall_ms": 0.0})
+        )
+        .expect("write");
+    }
+    writeln!(
+        result,
+        "{}",
+        json!({"type": "run", "face_path": "F", "interval": 0, "precision":
+            if std::env::var("OP_VIDEO_TEST_FP16").is_ok() { "fp16" } else { "fp32" },
+            "k": 1, "files": list.len()})
+    )
+    .expect("write");
+    drop(s.rt);
+}
+
+// ------------------------------------------------------------------------------------------- vram
+
+/// Device memory this process holds, MiB, as `nvidia-smi` reports it per process (the gate's VRAM
+/// row reads the same figure), after the context's work is done.
+fn process_mib(ctx: &gpu_frame::Context) -> u64 {
+    ctx.bind().expect("bind");
+    ctx.synchronize().expect("sync");
+    let out = std::process::Command::new("nvidia-smi")
+        .args([
+            "--query-compute-apps=pid,used_gpu_memory",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .expect("nvidia-smi");
+    let me = std::process::id().to_string();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.split_once(','))
+        .filter(|(pid, _)| pid.trim() == me)
+        .map(|(_, mib)| mib.trim().parse::<u64>().expect("MiB"))
+        .sum()
+}
+
+/// Feeds `packets` packets of `source` to `decoder`, handing each frame to `each`.
+fn feed(
+    source: &mut dyn gpu_video::demux::PacketSource,
+    decoder: &mut dyn gpu_video::session::Decoder,
+    packets: usize,
+    rotation: i32,
+    each: &mut dyn FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry),
+) {
+    struct Sink<'a> {
+        container: FrameSize,
+        rotation: i32,
+        each: &'a mut dyn FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry),
+    }
+    impl FrameSink for Sink<'_> {
+        fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+            let d = frame.display;
+            let g = frame_geometry(
+                (d.left, d.top, d.right, d.bottom),
+                self.container,
+                self.rotation,
+            );
+            (self.each)(frame, &g);
+            Ok(())
+        }
+    }
+    let info = source.info().clone();
+    let mut sink = Sink {
+        container: FrameSize {
+            width: info.width,
+            height: info.height,
+        },
+        rotation,
+        each,
+    };
+    for _ in 0..packets {
+        let Some(p) = source.next_packet().expect("packet") else {
+            break;
+        };
+        decoder.decode(&p, &mut sink).expect("decode");
+    }
+}
+
+/// What one slot's parts add to the process's device memory, part by part over `OP_GATE_SLOTS`
+/// slots of the first clip: NVDEC decoders, the card sides (stream and nvJPEG encoder), the shown
+/// frame each loads, a still each encodes, the visual tracker's state, and then a full analysis
+/// of 120 frames on every slot at once. Prints the figure after each part and the part per slot.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS and OP_GATE_SLOTS"]
+fn vram_per_slot_parts() {
+    let slots = slots();
+    let s = setup(None);
+    let (path, rotation) = clips().remove(0);
+    let factory = NvdecFactory::open(0).expect("NVDEC");
+    let ctx = gpu_frame::Context::new(0).expect("context");
+    let mut last = process_mib(&ctx);
+    println!("VRAM base after the models: {last} MiB");
+    let mut step = |name: &str| {
+        let now = process_mib(&ctx);
+        println!(
+            "VRAM {name:28} {now:6} MiB  {:+6} MiB  per slot {:+.1} MiB",
+            now as i64 - last as i64,
+            (now as f64 - last as f64) / slots as f64
+        );
+        last = now;
+    };
+    let mut sources: Vec<_> = (0..slots)
+        .map(|_| FileSources.open(&path).expect("demux"))
+        .collect();
+    let mut decoders: Vec<_> = sources
+        .iter()
+        .map(|src| {
+            NvdecDecoders(factory.clone())
+                .create(src.info())
+                .expect("decoder")
+        })
+        .collect();
+    for (src, dec) in sources.iter_mut().zip(decoders.iter_mut()) {
+        feed(&mut **src, &mut **dec, 30, rotation, &mut |_, _| {});
+    }
+    step("decoders, 30 frames each");
+    let mut pixels: Vec<_> = (0..slots)
+        .map(|_| GpuPixels::open(&s.card, rotation).expect("card side"))
+        .collect();
+    step("card sides (stream, nvJPEG)");
+    for ((src, dec), px) in sources
+        .iter_mut()
+        .zip(decoders.iter_mut())
+        .zip(pixels.iter_mut())
+    {
+        feed(&mut **src, &mut **dec, 10, rotation, &mut |f, g| {
+            px.load(f, g).expect("load");
+        });
+    }
+    step("shown frames loaded");
+    for px in &mut pixels {
+        px.encode_jpeg().expect("still");
+    }
+    step("one still each");
+    let params = s.config.dcf.clone().expect("the visual tracker");
+    let backends: Vec<_> = pixels
+        .iter_mut()
+        .map(|px| px.backend(params.clone()).expect("backend"))
+        .collect();
+    step("visual tracker state");
+    drop(backends);
+    drop(pixels);
+    drop(decoders);
+    drop(sources);
+    step("all dropped");
+    let list = vec![(path.clone(), rotation); slots];
+    run_pool(&list, slots, |_, path, rotation| {
+        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
+        let mut analyser =
+            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
+        let mut source = FileSources.open(path).expect("demux");
+        let mut decoder = NvdecDecoders(factory.clone())
+            .create(source.info())
+            .expect("decoder");
+        feed(&mut *source, &mut *decoder, 120, rotation, &mut |f, g| {
+            analyser
+                .observe(f, g, f.pts_us as f64 / 1e6)
+                .expect("observe");
+        });
+    });
+    step("after full analyses (ended)");
     drop(s.rt);
 }
 

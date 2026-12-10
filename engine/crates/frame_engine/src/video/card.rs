@@ -9,9 +9,11 @@
 //!    call returns;
 //! 2. [`Pixels::infer`]: the input slot is taken from the region, filled, written by the
 //!    photo path's resample kernels, the stream waited for, and the call awaited on the runtime;
-//! 3. [`Pixels::encode_jpeg`]: nvJPEG on the same stream.
+//! 3. [`Pixels::encode_jpeg`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
+//!    rare (one a second at most) and an encoder holds tens of MiB once it has encoded a frame, so
+//!    the card keeps at most two, not one per video.
 
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
@@ -79,9 +81,114 @@ impl FrameRef for Rgb {
     }
 }
 
+/// At most `limit` values, lent out one caller at a time and kept for the next: made only when
+/// none is free, and a caller past the limit waits (bounded) for one to come back.
+#[derive(Debug)]
+pub struct Shelf<T> {
+    state: Mutex<Kept<T>>,
+    back: Condvar,
+    limit: usize,
+    wait: Duration,
+}
+
+#[derive(Debug)]
+struct Kept<T> {
+    free: Vec<T>,
+    made: usize,
+}
+
+impl<T> Shelf<T> {
+    /// A shelf of at most `limit` values (at least one) whose callers wait up to `wait` for one.
+    #[must_use]
+    pub fn new(limit: usize, wait: Duration) -> Self {
+        Self {
+            state: Mutex::new(Kept {
+                free: Vec::new(),
+                made: 0,
+            }),
+            back: Condvar::new(),
+            limit: limit.max(1),
+            wait,
+        }
+    }
+
+    /// Runs `use_it` on a kept value, or on one `make` gives when none is free and fewer than the
+    /// limit exist, and keeps the value afterwards (also when `use_it` failed: a failed encode
+    /// leaves a usable encoder).
+    ///
+    /// # Errors
+    ///
+    /// `make`'s error; `busy`'s when no value came back within the wait; `use_it`'s result is
+    /// returned as it is.
+    pub fn with<R, E>(
+        &self,
+        make: impl FnOnce() -> Result<T, E>,
+        use_it: impl FnOnce(&mut T) -> Result<R, E>,
+        busy: impl FnOnce() -> E,
+    ) -> Result<R, E> {
+        let deadline = std::time::Instant::now() + self.wait;
+        let mut kept = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut value = loop {
+            if let Some(v) = kept.free.pop() {
+                drop(kept);
+                break v;
+            }
+            if kept.made < self.limit {
+                kept.made += 1;
+                drop(kept);
+                match make() {
+                    Ok(v) => break v,
+                    Err(e) => {
+                        self.state
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .made -= 1;
+                        self.back.notify_one();
+                        return Err(e);
+                    }
+                }
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err(busy());
+            }
+            kept = self
+                .back
+                .wait_timeout(kept, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        };
+        let out = use_it(&mut value);
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .free
+            .push(value);
+        self.back.notify_one();
+        out
+    }
+
+    /// Values made and not lost to a failed make.
+    pub fn made(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .made
+    }
+}
+
+/// The still encoders the videos share, each on a stream of its own.
+pub type Stills = Shelf<Encoder>;
+
+/// Still encoders the card keeps at most. A still takes milliseconds and a video asks for one at
+/// most once a second of media; six slots made four encoders unbounded (26.7 MiB each at 1080p),
+/// and two serve them with a short wait at worst.
+const STILL_ENCODERS: usize = 2;
+
 /// Everything the videos share.
 pub struct Card<M: ModelCalls> {
     parts: CardParts,
+    stills: Stills,
     prep: PrepKernels,
     video: VideoKernels,
     calls: Arc<M>,
@@ -108,6 +215,7 @@ impl<M: ModelCalls + 'static> Card<M> {
         let video = VideoKernels::load(&parts.ctx)?;
         Ok(Self {
             parts,
+            stills: Stills::new(STILL_ENCODERS, SLOT_WAIT),
             prep,
             video,
             calls,
@@ -124,7 +232,6 @@ pub struct GpuPixels<M: ModelCalls> {
     // the visual tracker's view of `frame`
     view: Option<FrameView>,
     weights: WeightCache<DeviceBuf>,
-    encoder: Encoder,
     stream: Arc<Stream>,
     card: Arc<Card<M>>,
     rotation_deg: i32,
@@ -139,17 +246,15 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
     ///
     /// # Errors
     ///
-    /// The stream or the nvJPEG encoder cannot be made.
+    /// The stream cannot be made.
     pub fn open(card: &Arc<Card<M>>, rotation_deg: i32) -> Result<Self, AnalyseError> {
         let ctx = &card.parts.ctx;
         ctx.bind().map_err(fault)?;
         let stream = Stream::new(ctx).map_err(fault)?;
-        let encoder = card.parts.encoders.create(&stream).map_err(fault)?;
         Ok(Self {
             frame: None,
             view: None,
             weights: WeightCache::new(WEIGHT_CACHE_BYTES),
-            encoder,
             stream,
             card: Arc::clone(card),
             rotation_deg,
@@ -246,14 +351,26 @@ impl<M: ModelCalls + 'static> Pixels for GpuPixels<M> {
         let Some(frame) = &self.frame else {
             return Err(AnalyseError("no frame is loaded".into()));
         };
-        self.encoder
-            .encode(
-                frame,
-                (frame.width, frame.height),
-                u32::from(STILL_QUALITY),
-                Chroma::default(),
-            )
-            .map_err(fault)
+        // `load` waited for the frame's writes, so an encoder on another stream reads it whole
+        let parts = &self.card.parts;
+        parts.ctx.bind().map_err(fault)?;
+        self.card.stills.with(
+            || {
+                let stream = Stream::new(&parts.ctx).map_err(fault)?;
+                parts.encoders.create(&stream).map_err(fault)
+            },
+            |encoder| {
+                encoder
+                    .encode(
+                        frame,
+                        (frame.width, frame.height),
+                        u32::from(STILL_QUALITY),
+                        Chroma::default(),
+                    )
+                    .map_err(fault)
+            },
+            || AnalyseError(format!("no still encoder came free within {SLOT_WAIT:?}")),
+        )
     }
 }
 
@@ -299,3 +416,6 @@ impl<M: ModelCalls + 'static> PixelsFactory for GpuPixelsFactory<M> {
         GpuPixels::open(&self.0, rotation_deg)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,6 +5,9 @@
 //!               -> SORT tracker -> boxes with target ids
 //! ```
 //!
+//! The object detector's letterbox resamples with `OBJECT_FILTER`, the resize it was trained
+//! with; the photo path's canvas otherwise.
+//!
 //! The detectors run on every `interval + 1`-th frame (the C++ engine's `interval=1`); the frames
 //! between carry the tracker's prediction. With the correlation-filter visual tracker on (the
 //! shipped configuration's `visualTrackerType`) every frame is converted to RGB and each target is
@@ -30,8 +33,15 @@ use gpu_video::session::DecodedFrame;
 use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
 use super::service::{AnalyseError, Analyser, Observation};
 use crate::branches::{InputSpec, detect, faces};
-use crate::kernels::Resample;
+use crate::kernels::{Filter, Resample};
 use crate::wire::plan::FaceSpec;
+
+/// The object detector's resample of a video frame: OpenCV's `INTER_LINEAR` (the plain triangle),
+/// what Ultralytics' `LetterBox` and its training loader resize with (ultralytics 8.4.220,
+/// `data/augment.py` `LetterBox`, `data/base.py` `load_image`). The photo path's canvas uses the
+/// antialiased triangle; on the video gate's measurements (lane v8-video-perf) the two score the
+/// same on COCO val and on the judged faces, and the plain one agrees more with the other engine.
+const OBJECT_FILTER: Filter = Filter::Bilinear;
 
 /// One model call on the resident frame: the input is written from the frame (a fill, then the
 /// resamples) and the named outputs come back.
@@ -176,8 +186,7 @@ impl<P: Pixels> VideoAnalyser<P> {
     /// The objects the detector found on the resident frame, in frame pixels.
     fn detect_objects(&mut self, shown: FrameSize) -> Result<Vec<Detection>, AnalyseError> {
         let model = &self.config.objects;
-        let canvas = detect::canvas(model.input_size, model.fill, shown.width, shown.height)
-            .map_err(fault)?;
+        let canvas = object_canvas(model, shown)?;
         let outputs = self.pixels.infer(&DeviceCall {
             model: &model.name,
             input: &canvas.input,
@@ -305,6 +314,22 @@ impl<P: Pixels> VideoAnalyser<P> {
             terminated: result.terminated,
         }
     }
+}
+
+/// The object detector's input for a shown frame: the photo path's letterbox, resampled with
+/// `OBJECT_FILTER`.
+///
+/// # Errors
+///
+/// [`AnalyseError`] for a frame size the letterbox cannot place.
+pub fn object_canvas(
+    model: &ObjectModel,
+    shown: FrameSize,
+) -> Result<detect::Canvas, AnalyseError> {
+    let mut canvas =
+        detect::canvas(model.input_size, model.fill, shown.width, shown.height).map_err(fault)?;
+    canvas.resample.filter = OBJECT_FILTER;
+    Ok(canvas)
 }
 
 fn obs(

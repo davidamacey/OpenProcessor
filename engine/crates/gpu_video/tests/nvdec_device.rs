@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use cudakit::cudarc::driver::{CudaContext, result};
+use cudakit::cudarc::driver::{CudaContext, result, sys};
 use gpu_video::VideoError;
 use gpu_video::demux::{Mp4Demuxer, PacketSource};
 use gpu_video::session::{DecodedFrame, Decoder, FrameSink, NvdecFactory, PixelFormat};
@@ -237,4 +237,119 @@ fn webm_matroska_and_fragmented_files_decode_into_device_frames() {
         assert_eq!(sink.frames, 20, "{name}");
         assert_eq!(first.format, format, "{name}");
     }
+}
+
+/// Each frame's luma plane as a reader on a stream of its own sees it, hashed (FNV-1a).
+struct Reader {
+    stream: sys::CUstream,
+    staging: sys::CUdeviceptr,
+    staging_bytes: usize,
+    /// Wait for the whole context before the read: the reference pass.
+    settle: bool,
+    hashes: Vec<u64>,
+}
+
+impl FrameSink for Reader {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
+        let bytes = f.pitch * f.coded_height as usize;
+        assert!(bytes <= self.staging_bytes, "{f:?}");
+        if self.settle {
+            result::ctx::synchronize().expect("sync");
+        }
+        // SAFETY: the mapped luma plane holds `bytes` bytes until this call returns, the staging
+        // buffer at least as many; the stream is this context's and waited for before returning.
+        unsafe {
+            result::memcpy_dtod_async(self.staging, f.luma_ptr, bytes, self.stream)
+                .expect("copy luma");
+            result::stream::synchronize(self.stream).expect("stream sync");
+        }
+        let mut luma = vec![0_u8; bytes];
+        // SAFETY: the staging buffer holds `bytes` bytes, written above.
+        unsafe { result::memcpy_dtoh_sync(&mut luma, self.staging) }.expect("read luma");
+        let hash = luma.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        self.hashes.push(hash);
+        Ok(())
+    }
+}
+
+/// The luma hashes of the first `packets` packets of `path`; with `flood`, the legacy default
+/// stream is kept busy before every packet (as another library or stage on the card does).
+fn read_frames(
+    factory: &NvdecFactory,
+    path: &Path,
+    packets: usize,
+    reader: &mut Reader,
+    flood: Option<(sys::CUdeviceptr, usize)>,
+) {
+    let mut demux = Mp4Demuxer::open(path).expect("open");
+    let mut decoder = factory.decoder(demux.info().codec).expect("decoder");
+    for _ in 0..packets {
+        let Some(p) = demux.next_packet().expect("packet") else {
+            break;
+        };
+        if let Some((ptr, bytes)) = flood {
+            for value in 0..8_u8 {
+                // SAFETY: `ptr` is `bytes` bytes of device memory of this context; the null
+                // stream is the legacy default stream.
+                unsafe { result::memset_d8_async(ptr, value, bytes, std::ptr::null_mut()) }
+                    .expect("flood");
+            }
+        }
+        decoder.decode(&p, reader).expect("decode");
+    }
+    decoder.flush(reader).expect("flush");
+}
+
+/// A frame handed to the sink is complete for a reader on a non-blocking stream of its own, even
+/// while the legacy default stream is busy: the decoder finishes its post-processing of a mapped
+/// picture before the sink sees it (NVDEC's `cuvidMapVideoFrame` runs it on
+/// `CUVIDPROCPARAMS::output_stream`).
+#[test]
+fn a_mapped_frame_is_complete_for_a_reader_on_its_own_stream() {
+    let (factory, ctx) = setup();
+    let path = smallest("derived/phone_h264");
+    ctx.bind_to_thread().expect("bind");
+    let staging_bytes = 64 << 20;
+    let flood_bytes = 1 << 30;
+    // SAFETY: plain allocations of this context, freed below.
+    let (staging, flood) = unsafe {
+        (
+            result::malloc_sync(staging_bytes).expect("staging"),
+            result::malloc_sync(flood_bytes).expect("flood buffer"),
+        )
+    };
+    let stream = result::stream::create(result::stream::StreamKind::NonBlocking).expect("a stream");
+    let mut reader = Reader {
+        stream,
+        staging,
+        staging_bytes,
+        settle: true,
+        hashes: Vec::new(),
+    };
+    read_frames(&factory, &path, 60, &mut reader, None);
+    let reference = std::mem::take(&mut reader.hashes);
+    reader.settle = false;
+    read_frames(&factory, &path, 60, &mut reader, Some((flood, flood_bytes)));
+    ctx.bind_to_thread().expect("bind");
+    result::ctx::synchronize().expect("sync");
+    // SAFETY: allocated above, no work left on them.
+    unsafe {
+        result::stream::destroy(stream).expect("stream");
+        result::free_sync(staging).expect("free");
+        result::free_sync(flood).expect("free");
+    }
+    assert!(!reference.is_empty());
+    let differ = reference
+        .iter()
+        .zip(&reader.hashes)
+        .filter(|(a, b)| a != b)
+        .count();
+    println!(
+        "{} frames, {differ} read differently under a busy default stream",
+        reference.len()
+    );
+    assert_eq!(reader.hashes.len(), reference.len());
+    assert_eq!(differ, 0, "frames read before the decoder finished them");
 }
