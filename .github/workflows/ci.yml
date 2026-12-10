@@ -344,6 +344,12 @@ jobs:
         working-directory: engine
         run: cargo test --workspace --locked
 
+      # The device tests need a card to run, not to compile: this proves they still build with the GPU
+      # features on (a wave on a card runs them).
+      - name: Device tests compile (GPU features on, not run)
+        working-directory: engine
+        run: cargo check --workspace --tests --locked --features frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests
+
       - name: Licences, bans, sources
         working-directory: engine
         run: cargo deny check licenses bans sources
@@ -439,7 +445,7 @@ jobs:
       # The cargo hooks run once, in the `native` job.
       - name: Run all hooks
         env:
-          SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear
+          SKIP: cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-check-device-tests,cargo-deny,cargo-deny-advisories,cargo-shear
         run: pre-commit run --all-files --show-diff-on-failure
 
   changelog:

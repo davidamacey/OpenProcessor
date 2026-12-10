@@ -22,7 +22,7 @@ use gpu_runtime::{
 };
 use gpu_sched::Batch;
 
-use super::job::{InferJob, InputSpan, Outputs, ShapeKey};
+use super::job::{InferJob, InputSpan, Outputs, ShapeKey, rows as call_rows};
 
 /// A family's forward pass over a batch of jobs.
 pub trait Forward: Send + 'static {
@@ -75,6 +75,7 @@ impl<D: DeviceBackend> Wiring<D> {
         let forward = (self.open)(ctx)?;
         Ok(WiredModel {
             forward,
+            max_rows: self.max_batch as usize,
             id: ctx.id.clone(),
             _lease: lease,
             _device: std::marker::PhantomData,
@@ -152,6 +153,8 @@ impl<D: DeviceBackend, P: SessionPlan> ModelBuilder<D> for WiredBuilder<D, P> {
 /// The registry's model over a [`Forward`].
 pub struct WiredModel<D: DeviceBackend> {
     forward: Box<dyn Forward>,
+    /// The rows one forward pass takes: the session is built for batches of up to this many.
+    max_rows: usize,
     id: ModelId,
     _lease: Lease,
     _device: std::marker::PhantomData<fn() -> D>,
@@ -166,7 +169,7 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
         for job in &jobs {
             check_inputs(&self.id, job)?;
         }
-        let full = self.forward.forward(&jobs)?;
+        let full = forward_in_groups(self.forward.as_mut(), self.max_rows, &jobs)?;
         if full.len() != jobs.len() {
             return Err(Fault::Failed(format!(
                 "{}: the forward pass answered {} jobs of {}",
@@ -180,6 +183,38 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
             .map(|(job, all)| pick(&self.id, job, &all))
             .collect()
     }
+}
+
+/// Run `jobs` through `forward` in consecutive groups of at most `max_rows` rows, and answer each job
+/// in order.
+///
+/// The batcher counts calls, not rows: a call of 32 crops and three more of 32 are four items of a
+/// batch whose size 4 is under any `max_batch`, yet 128 rows on a session built for 32. A group
+/// never splits a call (its rows are one input range); a call that alone exceeds `max_rows` is passed
+/// on as it is and the session refuses it by name.
+///
+/// # Errors
+///
+/// The first group's failure.
+fn forward_in_groups(
+    forward: &mut dyn Forward,
+    max_rows: usize,
+    jobs: &[&InferJob],
+) -> Result<Vec<Outputs>, Fault> {
+    let mut answers = Vec::with_capacity(jobs.len());
+    let (mut start, mut held) = (0, 0);
+    for (at, job) in jobs.iter().enumerate() {
+        let rows = usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1);
+        if at > start && held + rows > max_rows {
+            answers.extend(forward.forward(&jobs[start..at])?);
+            (start, held) = (at, 0);
+        }
+        held += rows;
+    }
+    if start < jobs.len() {
+        answers.extend(forward.forward(&jobs[start..])?);
+    }
+    Ok(answers)
 }
 
 /// Refuse an input whose bytes are not what its shape and datatype call for.
@@ -434,7 +469,61 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::job_of;
     use super::*;
+
+    /// A forward pass that records how many rows each run was given and refuses more than `limit`.
+    struct Counting {
+        limit: usize,
+        runs: Vec<usize>,
+    }
+
+    impl Forward for Counting {
+        fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+            let rows: usize = jobs
+                .iter()
+                .map(|j| usize::try_from(call_rows(&j.inputs)).expect("rows"))
+                .sum();
+            if rows > self.limit {
+                return Err(Fault::Failed(format!(
+                    "a batch of {rows} on a session built for 1 to {}",
+                    self.limit
+                )));
+            }
+            self.runs.push(rows);
+            Ok(jobs.iter().map(|_| Vec::new()).collect())
+        }
+    }
+
+    #[test]
+    fn calls_of_many_rows_run_in_groups_the_session_was_built_for() {
+        let shapes: [&[i64]; 5] = [&[3, 1], &[3, 1], &[3, 1], &[1, 1], &[2, 1]];
+        let jobs: Vec<InferJob> = shapes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| job_of(i as u64, s, 0x1000 * (i as u64 + 1)))
+            .collect();
+        let refs: Vec<&InferJob> = jobs.iter().collect();
+        let mut forward = Counting {
+            limit: 4,
+            runs: Vec::new(),
+        };
+        let answers = forward_in_groups(&mut forward, 4, &refs).expect("every group fits");
+        assert_eq!(answers.len(), 5, "one answer per call, in order");
+        assert_eq!(
+            forward.runs,
+            [3, 3, 4, 2],
+            "no group above four rows, no call split"
+        );
+        let mut alone = Counting {
+            limit: 2,
+            runs: Vec::new(),
+        };
+        assert!(
+            forward_in_groups(&mut alone, 2, &refs[..1]).is_err(),
+            "a call above the limit by itself is the session's to refuse"
+        );
+    }
 
     #[test]
     fn rows_are_cut_per_job_and_a_wrong_buffer_is_refused() {

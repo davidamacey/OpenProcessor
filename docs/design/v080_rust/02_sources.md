@@ -496,6 +496,122 @@ back to back three times on a loaded host, `conv_speed.rs`): YOLO26 s segment 1,
 channels, 640 x 640) went from 4.7 to 5.5 ms (each tap is one block of 3), and 20 to 30 microsecond layers move by their noise.
 The blocked sum is adopted: 16 and 16 was the only size tried, because the first measurement met the bar.
 
+### Gate 2 (merged tree, 9 and 10 Dec 2026, lane v8-gate2)
+
+`int/v080` 7bb1a522e0 (tag `wave/v080-w4`) plus the fixes of this lane, RTX A6000 (sm_86, PCI 0000:03:00.0), GPU 0 only,
+`CUDAKIT_REQUIRE_GPU=1`, host CUDA 13.5. The host was shared and heavily loaded (load average 8 to 53 during the runs), so
+no timing here is a measurement of the engine except where it says so. Public data only: COCO val2017, WIDER FACE val, LFW,
+COCO-Text, Open Images plates, video set V (Wikimedia Commons clips and public derived clips). The engine was run in the
+userland of `davidamacey/openprocessor-frame-engine:0.7.0` (the OCR dictionary path `/app/ocr/` is fixed in the code) with
+the host-built release binary and the host's cuBLAS 13.10; no image was rebuilt. Raw logs stayed off the repository.
+
+**Row 1: the engine starts on a card with every family it can load.**
+`op-frame-engine --pipeline gpu self-check --photo <COCO 000000000139.jpg>` over converted public weights (yolo26s and
+scrfd from `artifacts_local/v080_models`; PE-Core L14-336 converted in the export image, worst relative error 7.6e-6;
+ArcFace 1.3e-6; PP-OCRv6 detector 4.7e-6 and recogniser 3.9e-5; a YOLO11 s converted the way promote does, 1.0e-5).
+
+| Step | Result | Verdict |
+|---|---|---|
+| First start, built as the Dockerfile builds it | `PTX tier sm80 for device 8.6 is not compiled in; enable kernels-sm80` | **red, fixed** (defect 1) |
+| Start with the tiers on, 0.7.0 image libraries | first PE load: `could not load the cuBLASLt shared library` | **red, fixed** (defect 1) |
+| Plan F (detect, embed_frame) | ok, route gpu, 300 detector rows (no score floor), 0.21 s after the models were loaded | pass |
+| Plan C (adds embed_crops, crops inline) | `a batch of 128 on a session built for 1 to 32`, 10 chunks of 32 crops | **red, fixed** (defect 2) |
+| Plan C after the fixes | ok, 300 crop vectors and 300 crop JPEGs, 8.1 s (first call) | pass |
+| `gpu_frame_selftest --jpeg` | context, lanes (nvJPEG 13.3.2), decode identical on 4 decodes, region, memory and counts return to zero: 0 checks failed | pass |
+| Cold model loads (host loaded): yolo26s 46 s, PE image encoder 41 s, PE crop encoder 39 s; one at a time through the tensor front: yolo26s 49 s, YOLO11 s 232 s, SCRFD 128 s (batch 64), ArcFace 498 s (batch 128), PP-OCRv6 detector 10 s, recogniser 13 s, plate detector 1 s, PE 57 and 51 s, promoted YOLO11 s 4 s | every model of the repository except MobileCLIP loaded and answered one call with finite outputs | pass |
+
+MobileCLIP was not run: the converter reads the Apple checkpoint through the `mobileclip` package, which the export image
+and the venv do not carry, and the cached `mobileclip2_s2.pt` is the OpenCLIP packaging (wave 1b).
+
+**Row 2: the device legs of every crate, one `cargo test --release --no-fail-fast --workspace --features ...` run.**
+
+| Test binary | Result |
+|---|---|
+| `gpu_nn` `kernels_gpu` | 1 of 1 pass |
+| `gpu_nn` `gpu` (35 tests) | 34 pass, 1 red: `convmma::every_tile_of_the_tensor_core_conv_matches_the_oracle_on_the_device` |
+| `yolors` `device_gpu` | 8 of 8 pass |
+| `faces_rs` `device_gpu` | 4 of 4 pass |
+| `ppocr_rs` `device_gpu` | 3 of 3 pass |
+| `vit_rs` `device_gpu`, `clip_device_gpu` | 3 of 3 and 4 of 4 pass |
+| `gpu_track` `device` | 2 of 2 pass |
+| `gpu_video` `nvdec_device` (video set V) | 5 of 5 pass |
+| `frame_engine` `video_convert_device` | 4 of 4 pass |
+| `frame_engine` `video_analyse_device` (`--ignored`: 3 clips, up to 120 packets, and the service over gRPC) | 2 of 2 pass; 190 frames carry a tracked box, the service streamed 20 stills and 47 tracks over 2,546 decoded frames (NVDEC) |
+| `frame_engine` `video_gate_device` quick case `analyse_clips_to_a_dump` (2 slots, 3 clips) | pass, 5,327 frames, 88.7 s of media |
+
+The one red is the known one (owner decision pending): the first tile case reads relative L2 2.4e-6 and max abs 1.2e-4
+against the rows 2e-8 and 2e-6, the figures of wave 1b ("up to 2.4e-6"). Rows unchanged. The video analyse and gate tests
+did not compile on the merged tree (`NativeConfig` has no field `families`, left in `tests/video_rig/mod.rs` by the
+teardown); fixed (defect 4), and row 6 below keeps it from coming back.
+
+**Row 3: real weights on the merged tree, 16-photo subsets, FP32 batch of 8 unless stated** (`scripts/native_parity/real_*.py`).
+
+| Family | Inputs | Measured now | Earlier figure (section above) | Bar | Verdict |
+|---|---|---|---|---|---|
+| YOLO26 s detect, against PyTorch FP32 | 16 COCO photos | 97 rows at 0.25 and 207 at 0.05, none missing or extra; box 4.3e-4 px; score 3.3e-6 (0.25) and 9.6e-6 (0.05); batch 8 equals alone | box 4.3e-4 and 8.9e-4, score 1.7e-5 (64 photos) | 1e-3 px, 1e-4 | pass |
+| Plate detector (ONNX converted), against ONNX Runtime | 16 Open Images photos | 16 and 22 rows, none missing or extra; box 3.1e-5 px; score 5.4e-7 | box 6.1e-5, score 8.3e-6 (64 photos) | 1e-3 px, 1e-4 | pass |
+| SCRFD 10G FP32, nine heads against ONNX Runtime | 16 WIDER photos | scores 5.6e-7, boxes 1.9e-5, points 1.2e-5 stride units; 112 of 112 faces, IoU 1.0000; batch 8 equals alone | 2.9e-7, 4.8e-6, 3.8e-6 against float64 (8 photos) | 1e-4, 1e-3 | pass |
+| SCRFD 10G FP16 | same | scores 1.1e-3, boxes 2.0e-2, points 1.6e-2 stride units; 112 of 112 found, min IoU 0.9991, max score difference 5.6e-4; recall equal to ONNX Runtime and FP32 | 2.1e-3, 1.9e-2, 1.6e-2 (200 photos) | proposed 2.5e-3, 2.5e-2 | pass |
+| ArcFace FP16 against FP32 | 16 LFW faces | cosine min 0.9999977, median 0.9999993; same nearest face 1.0000; rank-1 1.0000 | min 0.9999972 (1,500 faces) | 0.9999 | pass |
+| PP-OCRv6 detector, map against ONNX Runtime | 8 photos at 640 x 640 | max abs 2.0e-5, no pixel over 1e-4 | 4.6e-5 (16 photos) | 1e-4 | pass |
+| PP-OCRv6 detector | 8 photos at 736 x 960 | 9.4e-5, no pixel over 1e-4 (a different 8 than wave 1d) | 6.2e-5 (16 photos) | 1e-4 | pass, near the bar |
+| PP-OCRv6 detector | the same 16 photos at 736 x 960 as wave 1d | **6.2e-5**, none over 1e-4 | 6.2e-5 | 1e-4 | pass, identical to wave 1d |
+
+No merge regressed the numerics. The 9.4e-5 of the first 736 x 960 subset is a photo of that subset, not a change: the
+wave 1d photos give the wave 1d figure to two digits.
+
+**Row 4: a promoted model through the tensor front** (`weights.yolo convert` of the public `yolo11s.pt`, placed by
+`native_export.install` with its `config.pbtxt`, `max_batch_size` 8, in a temporary repository; the engine started on it;
+`EngineControl.load` by name, then `ModelInfer` through `src/clients/engine_control.py`).
+
+| Check | Result | Verdict |
+|---|---|---|
+| Load by name, ready, unload and not ready again | load 4 s (after the other models), `is_ready` true, false after unload | pass |
+| `output0` of the tensor front against the in-process session on the same bytes (`yolors` `real_model_gpu`, FP32) | `[1, 300, 6]`, bit-identical, max abs 0 | pass |
+| `output0` against the photo path (`process()` with the model as the detector) on one COCO photo | 14 rows at 0.25 on both sides, all matched by class; boxes within 0.71 px, scores within 5.6e-3 (GPU nvJPEG decode and resize in the photo path, PIL and `cv2` in the tensor input) | pass (different decoders) |
+| Concurrent loads of 4 models (SCRFD, ArcFace, PE, YOLO26 s) on an idle engine | **the process died with a segmentation fault (exit 139) within seconds, twice**; after the fix all four load one after the other and answer | **red, fixed** (defect 3) |
+| The same overlap seen first as a client time-out: a load past the 120 s `LOAD_TIMEOUT_S` while the next was issued | the next loads failed with `CUDA_ERROR_ILLEGAL_STATE`, then `STREAM_CAPTURE_UNJOINED` and `STREAM_CAPTURE_UNSUPPORTED`, a loaded model's call panicked | the same defect |
+
+**Row 5: the segmenter image on a card** (`op-local/openprocessor-segmenter:v080-dev`, not rebuilt; SAM 3 weights fetched from
+the ungated mirror by `scripts/lib/segmenter_weights.sh` against the pinned hashes, `docker run --gpus device=0`, bf16).
+
+| Check | Result | Verdict |
+|---|---|---|
+| Cold start | 18.5 s from `docker run` to `loaded: true` (weights in the page cache, host load average 31); first call 0.19 s | measured |
+| `segmenter_gate2.py cascade` | 4 candidates for "chair", health keys, ordering, bounds | pass |
+| `segmenter_gate2.py open-vocab` | one call, four prompts (two absent), answers in order, equal to the single-prompt answers within 1e-3 | pass |
+| `segmenter_gate2.py parity` | not run: the frozen arm-B reference file does not exist (the Python service is deleted; the S0 harness was to write it) | **owed** |
+| Latency, 24 calls per size, 8 COCO photos, medians | 1 prompt 0.144 s, 2 prompts 0.169 s, 4 prompts 0.198 s, 8 prompts 0.264 s; line: 0.132 s base plus 0.017 s per prompt; with masks returned, 2 prompts 0.165 s | measured, loaded host |
+
+The planning figures 0.10 s and 0.02 s of `segmenter_latency.py` are replaced by 0.13 s and 0.017 s; the compose
+`start_period` of 120 s stays (18.5 s is with a warm page cache).
+
+**Row 6: the compile gate.** `cargo check --workspace --tests --locked --features frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,
+faces_rs/kernels,ppocr_rs/kernels,vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests`, as the pre-commit hook
+`cargo-check-device-tests` (scoped to `^engine/`) and a step of the `native` CI job. On the fixed tree it passes (1 min 53 s,
+dependencies cached); with the old `families:` line put back in the video rig it fails with `E0560: struct NativeConfig has no
+field named families` for `video_analyse_device` and `video_gate_device`, the break the other gates never saw.
+
+**Defects found and fixed in this lane** (each with a test seen red first, one commit):
+
+1. The product build never turned the kernel tiers on, and the image carried no cuBLAS (`frame_engine` feature `kernels`,
+   the Dockerfile's `--features kernels`, `nvidia-cublas==13.11.0.59` in `docker/frame-engine/cuda-pins.txt`).
+2. The batcher counts calls, a call holds up to 32 crops, so four calls ran as 128 rows on a session built for 32
+   (`models::wired::forward_in_groups`).
+3. Model loads overlapped: a build captures CUDA graphs and loads kernels, and overlapping builds crashed the process
+   (`ModelRegistry::load` takes turns).
+4. The video device tests no longer compiled (`tests/video_rig/mod.rs`).
+
+**Left for the owner or the next wave.**
+
+- The convmma tile test stays red until the rows are decided.
+- The `parity` step of `segmenter_gate2.py` needs the frozen arm-B reference.
+- Loads wait for their turn (defect 3), so a load behind slow ones can pass the client's 120 s `LOAD_TIMEOUT_S` while it
+  waits; and the cold loads here (a model of `max_batch_size` 128 took 498 s on the loaded host: every batch size is run
+  eagerly, then captured) are far beyond the frame-engine compose `start_period` of 300 s for a preload of several models.
+  Neither was changed: the numbers are from a host at load average 8 to 53.
+- `CUDA_CACHE_PATH` stayed empty through the runs: every model load pays the driver's PTX JIT again.
+
 ### Window WG and family decisions
 
 | Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |
