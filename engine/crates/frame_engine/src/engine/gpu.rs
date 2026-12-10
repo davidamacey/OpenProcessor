@@ -19,12 +19,12 @@ use std::time::{Duration, Instant};
 use gpu_frame::{
     AllocError, ByteCount, CallError, CallTurn, CancelToken, Context, DecodeError, DeviceBuf,
     DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane, Lanes,
-    ModelCalls, OutputTensor, Refused, SliceError, Stream, WorkerPool,
+    ModelCalls, OutputTensor, Refused, SliceError, Stream, WaitOnDrop, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 
-use super::slots::{Frame, Input, WaitOnDrop};
+use super::slots::{Frame, Input};
 use crate::admission::Overload;
 use crate::branches::InputSpec;
 use crate::branches::colour_names;

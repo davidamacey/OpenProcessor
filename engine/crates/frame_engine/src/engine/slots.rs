@@ -1,16 +1,15 @@
 //! What travels between the prep jobs and the model calls (card P2.4): the decoded [`Frame`] a
-//! launch job reads, the [`Input`] slot it writes, and the [`WaitOnDrop`] guard that makes the
-//! host wait for a stream unless the job handed its work off by event.
+//! launch job reads and the [`Input`] slot it writes.
 //!
 //! Every stream that touched a frame or a slice is waited for before either is let go
-//! (`engine.py`'s rule made a guard), or the job hands off by event and the same rule holds
-//! on the device: the frame's stream waits for the readers' events before its stream-ordered free
-//! ([`Frame::fence`]), and the slot goes back to the region behind the model's read of it
-//! ([`Input`]'s drop).
+//! (`engine.py`'s rule, made the [`gpu_frame::WaitOnDrop`] guard), or the job hands off by event and
+//! the same rule holds on the device: the frame's stream waits for the readers' events before its
+//! stream-ordered free ([`Frame::fence`]), and the slot goes back to the region behind its writer's
+//! event and the model's read of it, whatever way the call ended ([`Input`]'s drop).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpu_frame::{DeviceBuf, DeviceRange, Event, Stream};
+use gpu_frame::{DeviceBuf, DeviceRange, Event};
 
 use crate::kernels::FrameRef;
 use crate::models::{EventHandle, Handoff};
@@ -97,34 +96,12 @@ impl FrameRef for Frame {
     }
 }
 
-/// Waits for a stream when dropped, unless the job handed its work off by event.
-pub(super) struct WaitOnDrop(Arc<Stream>, bool);
-
-impl WaitOnDrop {
-    pub(super) fn new(stream: Arc<Stream>) -> Self {
-        Self(stream, true)
-    }
-
-    /// The work was handed off: its readers wait for the event, not the host for the stream.
-    pub(super) fn disarm(&mut self) {
-        self.1 = false;
-    }
-}
-
-impl Drop for WaitOnDrop {
-    fn drop(&mut self) {
-        if self.1 {
-            let _ = self.0.synchronize();
-        }
-    }
-}
-
 /// One model input: its slot of the input arena.
 pub struct Input {
     pub(super) slice: gpu_frame::InputSlot,
     /// Set when the job that wrote the slice handed its work off by event instead of waiting for
     /// its stream: the model's stream waits for it, and the slot goes back to the region only
-    /// once the model's read of it is done.
+    /// once that event and the model's read of it are done.
     pub(super) ready: Option<Arc<Handoff>>,
 }
 
