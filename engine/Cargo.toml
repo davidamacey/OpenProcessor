@@ -16,6 +16,7 @@ members = [
     "crates/frame_engine",
     "crates/frame_engine_cubins",
     "crates/frame_engine_loadgen",
+    "crates/libraw_sys",
     "crates/op_api",
     "crates/op_config",
     "crates/op_db",
@@ -57,6 +58,8 @@ axum = { version = "=0.8.9", default-features = false }
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 bytes = "=1.12.2"
 cargo_metadata = "=0.23.1"
+# The C++ compiler driver of `libraw_sys`'s build script (https://docs.rs/cc/1.13.0).
+cc = "=1.13.0"
 clap = { version = "=4.6.10", default-features = false }
 crossbeam-channel = "=0.5.17"
 crc32fast = "=1.5.6"

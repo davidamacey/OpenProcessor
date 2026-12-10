@@ -1,0 +1,1 @@
+engine/crates/libraw_sys/src/bindings.rs	2482	cohesive: bindgen output of libraw.h (42 structs with compile-time layout checks), written by scripts/codegen/libraw_bindings.sh and never edited by hand

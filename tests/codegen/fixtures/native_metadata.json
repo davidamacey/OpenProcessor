@@ -33,6 +33,10 @@
    "dependencies": []
   },
   {
+   "name": "libraw_sys",
+   "dependencies": []
+  },
+  {
    "name": "frame_engine_loadgen",
    "dependencies": [
     {

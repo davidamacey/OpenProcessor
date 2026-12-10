@@ -137,6 +137,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'gpu_trt',
             'gpu_video',
             'gpu_track',
+            # LibRaw for camera RAW photos (`host/raw.rs`, plan 08 section 4.1).
+            'libraw_sys',
         }
     ),
     'frame_engine_cubins': frozenset(),
@@ -147,6 +149,9 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_local_file': frozenset(),
     'op_storage': frozenset({'op_config', 'op_local_file'}),
     'op_media': frozenset({'op_config', 'op_local_file'}),
+    # LibRaw 0.22.3 built from its unmodified source and its bindings (plan 08 section 4.1): a
+    # leaf, no workspace crate.
+    'libraw_sys': frozenset(),
     # The print PDF writer reads a document and files it is given: no workspace crate.
     'op_print': frozenset(),
     'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file'}),
