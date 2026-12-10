@@ -75,15 +75,11 @@ pub struct Folder {
 
 /// The sessions the families run on, opened while a model loads (weights through `ctx.weights`).
 pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
-    /// The precision the box detectors' sessions are built at: their arena is planned for it.
-    fn yolo_precision(&self) -> Precision {
-        Precision::Fp32
-    }
+    /// The precision the box detectors' sessions are built at: their arena lease is planned for it.
+    fn yolo_precision(&self) -> Precision;
 
-    /// The precision the face networks' sessions are built at.
-    fn faces_precision(&self) -> Precision {
-        Precision::Fp32
-    }
+    /// The precision the face networks' sessions are built at: their arena lease is planned for it.
+    fn faces_precision(&self) -> Precision;
 
     /// A box detector.
     ///

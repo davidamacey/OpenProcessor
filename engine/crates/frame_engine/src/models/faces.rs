@@ -164,22 +164,37 @@ mod tests {
     }
 
     #[test]
-    fn the_lease_of_an_fp16_network_is_the_fp16_arena_not_the_larger_of_both() {
+    fn the_lease_of_a_network_is_the_largest_plan_of_the_precision_it_serves() {
         for folder in ["tiny_scrfd", "tiny_arcface"] {
-            let at = |precision| {
+            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
+            let program = &builder.plan().program;
+            let fp = gpu_nn::net::fp16::Fp16Program::new(program).expect("an FP16 form");
+            // the planners' own figures, not the session's shape function
+            let largest32 = (1..=4)
+                .map(|b| {
+                    faces_rs::plan::arena(program, b)
+                        .expect("a plan")
+                        .total_bytes
+                })
+                .max()
+                .expect("a size");
+            let largest16 = (1..=4)
+                .map(|b| {
+                    faces_rs::plan::arena_fp16(&fp, b)
+                        .expect("a plan")
+                        .total_bytes
+                })
+                .max()
+                .expect("a size");
+            let lease = |precision| {
                 FacesBuilder::with_precision(&fixture(folder), wiring(4), precision)
                     .expect("a network")
                     .session_bytes()
                     .expect("a plan")
             };
-            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
-            let (fp16, fp32) = (at(Precision::Fp16), at(Precision::Fp32));
-            assert_eq!(
-                fp16,
-                session_arena_bytes(&builder.plan().program, true, 4).expect("an FP16 plan"),
-                "{folder}"
-            );
-            assert!(fp16 < fp32, "{folder}: {fp16} against {fp32}");
+            assert_eq!(lease(Precision::Fp32), largest32, "{folder}");
+            assert_eq!(lease(Precision::Fp16), largest16, "{folder}");
+            assert!(largest16 < largest32, "{folder}");
         }
     }
 

@@ -6,7 +6,7 @@
 //! reference) are the wave's (`tests/gpu`). A refused weight stays the governor's refusal
 //! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::PrecisionError;
@@ -27,17 +27,21 @@ use super::yolo::DetectRun;
 
 /// The device sessions of the engine's card.
 ///
-/// Every session runs on a kernel runtime of its own, on the card's primary context: one stream
-/// per model, so a hand-off still pending on one model's stream never stalls another's, the
-/// photo models included, and a model's graphs are captured with no other thread using its
-/// stream. `runtime` is the engine's first runtime: the card, and the context the weight store
-/// shares.
+/// The sessions that capture graphs (the box detectors and the face networks, the video models)
+/// each run on a kernel runtime of their own, on the card's primary context: one stream per model,
+/// so a hand-off still pending on one of them never stalls another, and a model's graphs are
+/// captured with no other thread using its stream. The other families run eagerly and share
+/// `runtime`, the engine's first one (the card, and the context the weight store shares): a runtime
+/// of their own would add a module table and, for the transformers, a cuBLASLt workspace each, for
+/// no capture to protect.
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
     faces: FacesPrecision,
     tiles: TuneTable,
     metrics: ModelMetrics,
+    /// Every runtime handed to a session; one whose session has gone is the next session's.
+    session_runtimes: Mutex<Vec<Arc<NnRuntime>>>,
 }
 
 impl CudaSessions {
@@ -50,19 +54,33 @@ impl CudaSessions {
             faces: FacesPrecision::default(),
             tiles: TuneTable::new(),
             metrics,
+            session_runtimes: Mutex::new(Vec::new()),
         }
     }
 
-    /// A kernel runtime for one session, with its own stream.
+    /// A kernel runtime for one session that captures graphs, with its own stream: one whose
+    /// session was unloaded when there is one (dropping a runtime waits for every stream of the
+    /// context, so an unload would stall behind another model's pending hand-off, and a reload would
+    /// load the kernel modules again), else a new one. The runtimes live as long as the engine; their
+    /// number is the most capture sessions ever loaded at once.
     ///
     /// # Errors
     ///
     /// [`LoadError::Failed`] when the card or an area of the runtime cannot be opened.
     pub fn session_runtime(&self) -> Result<Arc<NnRuntime>, LoadError> {
+        let mut all = self
+            .session_runtimes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(idle) = all.iter().find(|r| Arc::strong_count(r) == 1) {
+            return Ok(Arc::clone(idle));
+        }
         let card = self.runtime.gpu().context().ordinal();
-        NnRuntime::open(card, Options::default())
+        let runtime = NnRuntime::open(card, Options::default())
             .map(Arc::new)
-            .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))
+            .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))?;
+        all.push(Arc::clone(&runtime));
+        Ok(runtime)
     }
 
     /// The face networks run at `faces` (`auto` until named).
@@ -222,7 +240,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::arch::PeSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::exec::DeviceSession::new(
-            &self.session_runtime()?,
+            &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
                 folder: &at.dir,
@@ -243,7 +261,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::mobileclip::MciSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::clip::DeviceSession::image(
-            &self.session_runtime()?,
+            &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
                 folder: &at.dir,
@@ -264,7 +282,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn TextRun>, LoadError> {
         let spec = vit_rs::text::TextSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::clip::DeviceSession::text(
-            &self.session_runtime()?,
+            &self.runtime,
             (ctx.weights, ctx.id),
             (
                 vit_rs::exec::ModelFiles {
@@ -288,7 +306,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::cct::CctSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::cct::exec::DeviceSession::new(
-            &self.session_runtime()?,
+            &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::cct::exec::ModelFiles {
                 folder: &at.dir,
@@ -354,7 +372,6 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         use ppocr_rs::buckets::Shape;
         let owner = (ctx.weights, ctx.id);
-        let runtime = self.session_runtime()?;
         let session = if manifest.architecture == "ppocr_det" {
             let spec = ppocr_rs::DetSpec::from_manifest(manifest).map_err(failed)?;
             let ckpt =
@@ -367,7 +384,12 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Rec { .. } => None,
                 })
                 .collect();
-            ppocr_rs::exec::DeviceSession::det(&runtime, owner, (&spec, &ckpt, &hw), at.max_batch)
+            ppocr_rs::exec::DeviceSession::det(
+                &self.runtime,
+                owner,
+                (&spec, &ckpt, &hw),
+                at.max_batch,
+            )
         } else {
             let spec = ppocr_rs::RecSpec::from_manifest(manifest).map_err(failed)?;
             let ckpt =
@@ -381,7 +403,7 @@ impl Sessions<CudaDevice> for CudaSessions {
                 })
                 .collect();
             ppocr_rs::exec::DeviceSession::rec(
-                &runtime,
+                &self.runtime,
                 owner,
                 (&spec, &ckpt, &widths),
                 at.max_batch,

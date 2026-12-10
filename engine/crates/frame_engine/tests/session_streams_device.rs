@@ -22,3 +22,25 @@ fn each_session_gets_a_runtime_and_a_stream_of_its_own() {
         "three runtimes, three streams: {streams:?}"
     );
 }
+
+#[test]
+fn a_runtime_whose_session_is_gone_is_the_next_sessions() {
+    let metrics = Metrics::new();
+    let first = Arc::new(NnRuntime::open(0, Options::default()).expect("the first runtime"));
+    let sessions = CudaSessions::new(first, Precision::Fp16, metrics.models.clone());
+    let kept = sessions.session_runtime().expect("a runtime");
+    let gone = sessions.session_runtime().expect("a runtime");
+    let gone_at = Arc::as_ptr(&gone);
+    drop(gone);
+    let next = sessions.session_runtime().expect("a runtime");
+    assert_eq!(
+        Arc::as_ptr(&next),
+        gone_at,
+        "the unloaded session's runtime is reused"
+    );
+    assert_ne!(
+        Arc::as_ptr(&next),
+        Arc::as_ptr(&kept),
+        "a loaded session's is not"
+    );
+}

@@ -80,7 +80,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
         precision: Precision,
     ) -> Result<Self, YoloError> {
         let spec = Spec::from_manifest(manifest)?;
-        Self::planned(manifest, &spec, wiring, precision)
+        Self::with_spec_at(manifest, &spec, wiring, precision)
     }
 
     /// A builder of the detector `spec` (already checked against the family's template) at the
@@ -95,10 +95,15 @@ impl<D: DeviceBackend> YoloBuilder<D> {
         spec: &Spec,
         wiring: Wiring<D>,
     ) -> Result<Self, YoloError> {
-        Self::planned(manifest, spec, wiring, Precision::Fp32)
+        Self::with_spec_at(manifest, spec, wiring, Precision::Fp32)
     }
 
-    fn planned(
+    /// [`Self::with_spec`] for a detector the session serves at `precision`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_spec`].
+    pub fn with_spec_at(
         manifest: &Manifest,
         spec: &Spec,
         wiring: Wiring<D>,
@@ -199,9 +204,51 @@ pub fn pack(answers: &[Answer]) -> Result<Vec<f32>, Fault> {
 
 #[cfg(test)]
 mod tests {
+    use yolors::arch::Template;
     use yolors::{Detection, Detections};
 
     use super::*;
+    use crate::models::wired::test_support::wiring;
+
+    /// The tiny detector whose convolutions all have a tensor-core form.
+    fn fp16_capable() -> (Manifest, Spec) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../yolors/tests/fixtures/tiny_detect_w8");
+        let manifest = Manifest::read(&dir).expect("the fixture's model.json");
+        let template = Template::builtin("yolo26", Task::Detect)
+            .expect("the yolo26 template")
+            .with_scale("t", [0.33, 0.25, 256.0]);
+        let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
+        (manifest, spec)
+    }
+
+    #[test]
+    fn the_lease_of_a_detector_is_the_largest_plan_of_the_precision_it_serves() {
+        let (manifest, spec) = fp16_capable();
+        let program = lower(&spec, manifest.input_hw().expect("a size"))
+            .expect("lowers")
+            .program;
+        // the planners' own figures, not the session's shape function
+        let largest = |precision| {
+            (1..=4)
+                .map(|b| {
+                    yolors::plan::arena(&program, b, precision)
+                        .expect("a plan")
+                        .total_bytes
+                })
+                .max()
+                .expect("a size")
+        };
+        let lease = |precision| {
+            YoloBuilder::with_spec_at(&manifest, &spec, wiring(4), precision)
+                .expect("a detector")
+                .session_bytes()
+                .expect("a plan")
+        };
+        assert_eq!(lease(Precision::Fp32), largest(Precision::Fp32));
+        assert_eq!(lease(Precision::Fp16), largest(Precision::Fp16));
+        assert!(lease(Precision::Fp16) < lease(Precision::Fp32));
+    }
 
     fn answer(rows: &[([f32; 4], f32, u32)]) -> Answer {
         Answer::Detections(Detections {

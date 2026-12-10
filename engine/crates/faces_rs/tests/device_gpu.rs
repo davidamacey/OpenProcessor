@@ -123,6 +123,17 @@ fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
         (Precision::Fp16, &TuneTable::new()),
     )
     .expect("an FP16 device session");
+    // The session allocates what the engine leases: the largest FP16 plan, by the planner's own figure.
+    let fp = gpu_nn::net::fp16::Fp16Program::new(device.program()).expect("an FP16 form");
+    let largest = (1..=3)
+        .map(|b| {
+            faces_rs::plan::arena_fp16(&fp, b)
+                .expect("a plan")
+                .total_bytes
+        })
+        .max()
+        .expect("a size");
+    assert_eq!(device.arena_bytes() as u64, largest, "{folder}: lease");
     let run = device
         .run_at(Precision::Fp16, 3, &input)
         .expect("device run");
@@ -139,10 +150,10 @@ fn fp16_on_the_card(folder: &str, hw: (usize, usize), detector: bool) {
             .rows;
         assert_eq!(alone, run.rows[i * rows..(i + 1) * rows], "image {i}");
     }
-    // The FP32 graphs of the same session are the FP32 run.
+    // An FP32 request on the FP16 session runs eagerly in FP32 and is the host's FP32 run.
     let fp32 = device
         .run_at(Precision::Fp32, 3, &input)
-        .expect("fp32 graphs");
+        .expect("fp32 eager");
     assert_eq!(fp32.precision, Precision::Fp32);
     let host32 = host.run(3, &input).expect("host");
     assert!(relative(&host32, &fp32.rows) < 1e-4);
