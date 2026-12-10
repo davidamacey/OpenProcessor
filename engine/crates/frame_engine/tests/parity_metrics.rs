@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use frame_engine::metrics::{ByCode, ByContainer, ByImage, ByModelCall, ByOutcome, Metrics};
-use frame_engine::models::metrics::ByModel;
+use frame_engine::models::metrics::{ByExecutor, ByModel};
 use serde_json::Value;
 
 const FAMILIES: &str = include_str!("golden/metrics_families.json");
@@ -62,6 +62,14 @@ fn used() -> std::sync::Arc<Metrics> {
         family.get_or_create(&by_model()).inc_by(0.5);
     }
     models.device_bytes.get_or_create(&by_model()).set(1);
+    models
+        .executor
+        .get_or_create(&ByExecutor {
+            model: "det".into(),
+            executor: "rust".into(),
+            reason: "chosen".into(),
+        })
+        .set(1);
     m.publish_stages([("queue", 0.0)]);
     m.count_deadline("queue");
     m.count_overload("slab");

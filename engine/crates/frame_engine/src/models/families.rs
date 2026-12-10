@@ -18,6 +18,7 @@ use gpu_runtime::{
 use ppocr_rs::buckets::Shape;
 
 use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
+use super::executor::{FixedLease, Placement};
 use super::faces::{self, FacesBuilder};
 use super::floors::DetectorFloors;
 use super::identity_text::IdentityTextBuilder;
@@ -28,7 +29,7 @@ use super::pe::{self, PeBuilder};
 use super::rows::{
     EmbedForward, OcrDetForward, OcrRecForward, PlateForward, RowsRun, ScrfdForward,
 };
-use super::wired::{Forward, Open, Wiring};
+use super::wired::{Forward, Open, WiredBuilder, Wiring};
 use super::yolo::{DetectRun, YoloBuilder, YoloForward};
 use crate::geometry::DetShape;
 use crate::repository::{Families, FamilyError, LoadRequest, ServingConfig};
@@ -51,6 +52,36 @@ pub enum Family {
 }
 
 impl Family {
+    /// Every family, in the order of [`Self::name`]'s settings list.
+    pub const ALL: [Self; 6] = [
+        Self::Yolo,
+        Self::Faces,
+        Self::Pe,
+        Self::Clip,
+        Self::Ocr,
+        Self::Plate,
+    ];
+
+    /// The family's name in the settings and in `engine.json`: `yolo`, `faces`, `pe`, `clip`,
+    /// `ocr`, `plate`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Yolo => "yolo",
+            Self::Faces => "faces",
+            Self::Pe => "pe",
+            Self::Clip => "clip",
+            Self::Ocr => "ocr",
+            Self::Plate => "plate",
+        }
+    }
+
+    /// The family a settings name names.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
     /// The family of a `model.json` architecture, if a family serves it.
     #[must_use]
     pub fn of_architecture(architecture: &str) -> Option<Self> {
@@ -96,6 +127,43 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         manifest: &yolors::manifest::Manifest,
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError>;
+
+    /// The executor box detector `name` (the folder `at`, the network `spec`, served at `shapes`)
+    /// loads on, decided once per load and before its arena is leased from `governor` (plan 09
+    /// section 4.4).
+    /// Sessions with one executor place every detector on it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a detector set to an executor that cannot run it.
+    fn place_yolo(
+        &self,
+        name: &str,
+        at: &Folder,
+        spec: &yolors::arch::Spec,
+        shapes: &[(usize, usize)],
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<Placement, LoadError> {
+        let _ = (name, at, spec, shapes, governor);
+        Ok(Placement::rust())
+    }
+
+    /// [`Self::yolo`] on the executor `placement` chose.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::yolo`].
+    fn yolo_on(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        manifest: &yolors::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        placement: &Placement,
+    ) -> Result<Box<dyn DetectRun>, LoadError> {
+        let _ = placement;
+        self.yolo(ctx, at, manifest, shapes)
+    }
 
     /// The PE encoder (every bucket of its spec).
     ///
@@ -223,7 +291,7 @@ impl<D: DeviceBackend> NativeFamilies<D> {
 
 /// The shapes a detector converted at `own` (`(height, width)`) is served at: with `rect` and a
 /// square `own`, the three of [`DetShape::ALL`], the square first; else just `own`.
-fn detector_shapes(own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
+pub(crate) fn detector_shapes(own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
     if rect && own.0 == own.1 {
         DetShape::ALL.iter().map(|s| s.hw(own.0)).collect()
     } else {
@@ -295,6 +363,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         let shapes = detector_shapes(own, self.rect_shapes);
         let spec =
             yolors::arch::Spec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
+        let placement = self
+            .sessions
+            .place_yolo(self.name, &self.at, &spec, &shapes, &self.governor)
+            .map_err(|e| refused(self.name, e))?;
+        let lease = placement.lease();
         let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
@@ -303,15 +376,19 @@ impl<D: DeviceBackend> Job<'_, D> {
         );
         let open = open(move |ctx| {
             Ok(Box::new(YoloForward::new(
-                sessions.yolo(ctx, &at, &m, &set)?,
+                sessions.yolo_on(ctx, &at, &m, &set, &placement)?,
             )))
         });
-        let builder = YoloBuilder::with_shapes(
-            &spec,
-            self.wiring(open),
-            self.sessions.yolo_precision(),
-            &shapes,
-        );
+        let wiring = self.wiring(open);
+        if let Some(bytes) = lease {
+            // the TensorRT session's lease, planned from its engine's record
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder =
+            YoloBuilder::with_shapes(&spec, wiring, self.sessions.yolo_precision(), &shapes);
         self.finish(builder)
     }
 

@@ -8,6 +8,7 @@
 pub mod clip;
 pub mod config;
 pub mod device;
+pub mod executor;
 pub mod faces;
 pub mod families;
 pub mod floors;

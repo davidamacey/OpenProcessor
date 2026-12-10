@@ -9,6 +9,9 @@ use std::path::PathBuf;
 
 use gpu_nn::net::fp16::Precision;
 
+use super::executor::{ExecutorChoice, ExecutorChoices};
+use super::families::Family;
+
 use crate::pyfmt::repr_str;
 use crate::settings::{Env, SettingsError, refuse};
 
@@ -17,6 +20,13 @@ const FACES_PRECISION: &str = "OP_FRAME_ENGINE_FACES_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const PRELOAD: &str = "OP_FRAME_ENGINE_PRELOAD";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
+const EXECUTOR: &str = "OP_FRAME_ENGINE_EXECUTOR";
+const EXECUTOR_FAMILIES: &str = "OP_FRAME_ENGINE_EXECUTOR_FAMILIES";
+const TRT_LIB_DIR: &str = "OP_FRAME_ENGINE_TRT_LIB_DIR";
+
+/// Where `libnvinfer.so.11` is opened when `OP_FRAME_ENGINE_TRT_LIB_DIR` is unset: the frame-engine
+/// image's NVIDIA libraries (plan 09 section 7.2).
+pub const TRT_LIB_DIR_DEFAULT: &str = "/opt/nvidia/lib";
 
 /// The longest model name, as Triton's repository directories are named.
 const MAX_NAME_LEN: usize = 128;
@@ -81,6 +91,12 @@ pub struct NativeSettings {
     /// Triton's `--load-model` loads them in explicit mode. A model that is refused (unknown, no
     /// of no family, over the ledger) refuses the start with the reason. Needs `MODEL_DIR`.
     pub preload: Vec<String>,
+    /// `OP_FRAME_ENGINE_EXECUTOR` (`auto`, `rust` or `tensorrt`; default `auto`) and
+    /// `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`family=value`, comma separated, each family at most
+    /// once): which executor runs each family's networks (plan 09 section 8).
+    pub executor: ExecutorChoices,
+    /// `OP_FRAME_ENGINE_TRT_LIB_DIR`: where `libnvinfer.so.11` is opened. Absolute.
+    pub trt_lib_dir: PathBuf,
 }
 
 impl Default for NativeSettings {
@@ -91,6 +107,8 @@ impl Default for NativeSettings {
             model_dir: None,
             vram_reserve_mib: 1024,
             preload: Vec::new(),
+            executor: ExecutorChoices::default(),
+            trt_lib_dir: PathBuf::from(TRT_LIB_DIR_DEFAULT),
         }
     }
 }
@@ -119,6 +137,8 @@ impl NativeSettings {
             preload,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
+            executor: read_executor(env)?,
+            trt_lib_dir: read_absolute(env, TRT_LIB_DIR)?.unwrap_or(d.trt_lib_dir),
         })
     }
 }
@@ -172,17 +192,61 @@ fn read_precision(
 }
 
 fn read_model_dir(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
-    let Some(raw) = env.raw(MODEL_DIR) else {
+    read_absolute(env, MODEL_DIR)
+}
+
+fn read_absolute(env: &Env<'_>, name: &str) -> Result<Option<PathBuf>, SettingsError> {
+    let Some(raw) = env.raw(name) else {
         return Ok(None);
     };
     let path = PathBuf::from(&raw);
     if !path.is_absolute() {
         return refuse(format!(
-            "{MODEL_DIR}={}: an absolute path (the engine's working directory is not a contract)",
+            "{name}={}: an absolute path (the engine's working directory is not a contract)",
             repr_str(&raw)
         ));
     }
     Ok(Some(path))
+}
+
+const EXECUTOR_VALUES: &str = "`auto`, `rust` or `tensorrt`";
+
+fn read_executor(env: &Env<'_>) -> Result<ExecutorChoices, SettingsError> {
+    let default = match env.raw(EXECUTOR).as_deref().map(str::trim) {
+        None => ExecutorChoice::Auto,
+        Some(text) => match ExecutorChoice::parse(text) {
+            Some(choice) => choice,
+            None => return refuse(format!("{EXECUTOR}={}: {EXECUTOR_VALUES}", repr_str(text))),
+        },
+    };
+    let mut families: Vec<(Family, ExecutorChoice)> = Vec::new();
+    let Some(raw) = env.raw(EXECUTOR_FAMILIES) else {
+        return Ok(ExecutorChoices { default, families });
+    };
+    let names = Family::ALL.map(Family::name).join("`, `");
+    for part in raw.split(',') {
+        let (family, value) = part.split_once('=').unwrap_or((part, ""));
+        let (family, value) = (family.trim(), value.trim());
+        let Some(f) = Family::named(family) else {
+            return refuse(format!(
+                "{EXECUTOR_FAMILIES}={}: {} is not a family (`{names}`)",
+                repr_str(&raw),
+                repr_str(family)
+            ));
+        };
+        let Some(choice) = ExecutorChoice::parse(value) else {
+            return refuse(format!(
+                "{EXECUTOR_FAMILIES}={}: {family}={}: {EXECUTOR_VALUES}",
+                repr_str(&raw),
+                repr_str(value)
+            ));
+        };
+        if families.iter().any(|(g, _)| *g == f) {
+            return refuse(format!("{EXECUTOR_FAMILIES}: {family} is listed twice"));
+        }
+        families.push((f, choice));
+    }
+    Ok(ExecutorChoices { default, families })
 }
 
 #[cfg(test)]
@@ -295,6 +359,47 @@ mod tests {
                 .model_dir,
             Some(PathBuf::from("/srv/models"))
         );
+    }
+
+    #[test]
+    fn the_executor_is_auto_until_named_and_a_family_may_differ() {
+        let d = read(&[]).expect("defaults");
+        assert_eq!(d.executor, ExecutorChoices::default());
+        assert_eq!(d.trt_lib_dir, PathBuf::from("/opt/nvidia/lib"));
+        let s = read(&[
+            (EXECUTOR, " rust "),
+            (EXECUTOR_FAMILIES, "yolo=tensorrt, faces = auto"),
+            (TRT_LIB_DIR, "/usr/lib/x86_64-linux-gnu"),
+        ])
+        .expect("reads");
+        assert_eq!(s.executor.default, ExecutorChoice::Rust);
+        assert_eq!(s.executor.of(Family::Yolo), ExecutorChoice::TensorRt);
+        assert_eq!(s.executor.of(Family::Faces), ExecutorChoice::Auto);
+        assert_eq!(s.executor.of(Family::Ocr), ExecutorChoice::Rust);
+        assert_eq!(s.trt_lib_dir, PathBuf::from("/usr/lib/x86_64-linux-gnu"));
+    }
+
+    #[test]
+    fn a_bad_executor_setting_refuses_the_start_naming_what_is_wrong() {
+        for (name, value, want) in [
+            (EXECUTOR, "gpu", "`auto`, `rust` or `tensorrt`"),
+            (EXECUTOR_FAMILIES, "detector=rust", "not a family"),
+            (
+                EXECUTOR_FAMILIES,
+                "yolo=gpu",
+                "`auto`, `rust` or `tensorrt`",
+            ),
+            (EXECUTOR_FAMILIES, "yolo", "`auto`, `rust` or `tensorrt`"),
+            (EXECUTOR_FAMILIES, "yolo=rust,,", "not a family"),
+            (EXECUTOR_FAMILIES, "yolo=rust,yolo=auto", "listed twice"),
+            (TRT_LIB_DIR, "lib", "absolute"),
+        ] {
+            let why = read(&[(name, value)]).expect_err(value);
+            assert!(
+                why.contains(name) && why.contains(want),
+                "{name}={value}: {why}"
+            );
+        }
     }
 
     #[test]

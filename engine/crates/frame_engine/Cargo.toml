@@ -37,6 +37,9 @@ gpu_frame = { path = "../gpu_frame" }
 gpu_nn = { path = "../gpu_nn" }
 gpu_runtime = { path = "../gpu_runtime" }
 gpu_sched = { path = "../gpu_sched" }
+# The TensorRT executor (`models/trt/`): engines run as the trunk of a session, the library opened at
+# run time (plan 09 section 3.6).
+gpu_trt = { path = "../gpu_trt" }
 # The tracker of the video service (`video/analyser.rs`), its safety-net expiry (`video/sampling.rs`) and the
 # correlation filter's device backend (`video/card.rs`).
 gpu_track = { path = "../gpu_track", features = ["device"] }
