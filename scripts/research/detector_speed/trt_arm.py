@@ -4,8 +4,8 @@ Times one built TensorRT plan through the TensorRT Python API the way the native
 the device, one captured CUDA graph, CUDA events around the replay only, the median of ``--iters`` replays after
 ``--warmup`` replays, at each batch.
 
-The input is real: ``--inputs`` names an ``.npz`` of preprocessed tensors (one array per input name, taken from the
-COCO pin; the native arm is fed the same file). A plan with NMS inside (the ``end2end`` detectors) does work that
+The input is real: ``--inputs`` names an ``.npz`` of preprocessed tensors (one array per input name, written by
+``input_pin.py`` from COCO photos; the native arm is fed the same pin as ``yolors bench --inputs <pin>.f32``). A plan with NMS inside (the ``end2end`` detectors) does work that
 depends on how many candidates the pixels produce, so random noise is refused for it unless ``--allow-random-input``
 says the row is then a backbone-only figure. Integer inputs (the ``uint8`` face models) are filled with a fixed pattern,
 never left uninitialised.

@@ -10,10 +10,15 @@
 //! card side is the private `card` module.
 
 mod card;
+mod pin;
 
 use serde::Serialize;
 
 pub use card::{BenchError, Request, run};
+pub use pin::{Pin, PinError};
+
+/// The `input` of a row fed the fixed pseudo-random pixels.
+pub const PSEUDO_RANDOM: &str = "pseudo-random";
 
 /// The batch sizes of plan 05's row D0.
 pub const DEFAULT_BATCHES: [usize; 5] = [1, 8, 16, 32, 64];
@@ -149,6 +154,9 @@ pub struct Row {
     pub precision: String,
     /// Images per replay.
     pub batch: usize,
+    /// The pixels: `pseudo-random`, or the `--inputs` file with its row count (and the repetition
+    /// when the batch is larger than the file).
+    pub input: String,
     /// See [`Evidence::device`].
     pub device: String,
     /// See [`Evidence::compute_capability`].
@@ -188,6 +196,7 @@ impl Row {
     pub fn new(
         evidence: &Evidence,
         batch: usize,
+        input: String,
         replay: Stats,
         run: Stats,
         fp16_reruns: usize,
@@ -198,6 +207,7 @@ impl Row {
             sha256: evidence.sha256.clone(),
             precision: evidence.precision.clone(),
             batch,
+            input,
             device: evidence.device.clone(),
             compute_capability: evidence.compute_capability.clone(),
             driver: evidence.driver.clone(),

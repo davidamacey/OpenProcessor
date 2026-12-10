@@ -1,10 +1,12 @@
 //! `yolors bench`: the argument rules, the statistics and the row schema, all on the host. The
 //! device rows themselves are the coordinator's window DW1.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use yolors::exec::bench::{
-    DEFAULT_BATCHES, Evidence, Row, Stats, parse_batches, sample, summarize,
+    DEFAULT_BATCHES, Evidence, PSEUDO_RANDOM, Pin, PinError, Row, Stats, parse_batches, sample,
+    summarize,
 };
 
 fn bin() -> Command {
@@ -85,13 +87,14 @@ fn a_row_carries_every_evidence_field() {
         p10: 7.0,
         p90: 9.0,
     };
-    let row = Row::new(&evidence, 8, stat, stat, 2);
+    let row = Row::new(&evidence, 8, PSEUDO_RANDOM.to_owned(), stat, stat, 2);
     let v = serde_json::to_value(&row).unwrap();
     for key in [
         "model",
         "sha256",
         "precision",
         "batch",
+        "input",
         "device",
         "compute_capability",
         "driver",
@@ -113,6 +116,7 @@ fn a_row_carries_every_evidence_field() {
     assert_eq!(v["replay_ms_per_image"], 1.0);
     assert_eq!(v["fp16_reruns"], 2);
     assert_eq!(v["batch"], 8);
+    assert_eq!(v["input"], "pseudo-random");
 }
 
 #[test]
@@ -137,6 +141,8 @@ fn the_command_documents_its_fields_and_refuses_bad_arguments() {
         "--warmup",
         "replay_median_ms",
         "fp16_reruns",
+        "--inputs",
+        "pseudo-random",
     ] {
         assert!(text.contains(word), "help lacks {word}");
     }
@@ -165,4 +171,144 @@ fn a_good_batch_list_gets_past_the_parser_to_the_model() {
     let msg = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{msg}");
     assert!(msg.starts_with("yolors: "), "{msg}");
+}
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// A pin file as `input_pin.py` writes it: magic, header length, header JSON, `f32` values.
+fn write_pin(path: &Path, shape: [usize; 4], values: &[f32]) {
+    let header = format!(r#"{{"dtype": "float32", "shape": {shape:?}}}"#);
+    let mut blob = b"OPPIN1\0\0".to_vec();
+    blob.extend((header.len() as u64).to_le_bytes());
+    blob.extend(header.as_bytes());
+    for v in values {
+        blob.extend(v.to_le_bytes());
+    }
+    std::fs::write(path, blob).expect("a temporary file is written");
+}
+
+fn tmp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("yolors-bench-inputs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temporary file is written");
+    dir.join(name)
+}
+
+#[test]
+fn a_pin_the_python_producer_wrote_is_read_into_bytes() {
+    let pin = Pin::read(&fixtures().join("pin/coco2_16.f32"), (16, 16)).unwrap();
+    assert_eq!(pin.rows(), 3);
+    let row = 3 * 16 * 16;
+    // 3 rows from 2 photos: the third row is the first again
+    let all = pin.batch(3);
+    assert_eq!(all.len(), 3 * row);
+    assert_eq!(all[..row], all[2 * row..]);
+    assert_ne!(all[..row], all[row..2 * row]);
+    // the margin of a letterboxed photo is the fill 114
+    assert!(all[..row].contains(&114));
+}
+
+#[test]
+fn a_batch_takes_the_first_rows_and_repeats_a_short_file() {
+    let path = tmp("short.f32");
+    let values: Vec<f32> = (0..2 * 3 * 2 * 2)
+        .map(|i| f32::from(u8::try_from(i * 10).unwrap()) / 255.0)
+        .collect();
+    write_pin(&path, [2, 3, 2, 2], &values);
+    let pin = Pin::read(&path, (2, 2)).unwrap();
+    assert_eq!(pin.rows(), 2);
+    let want = |rows: &[usize]| -> Vec<u8> {
+        rows.iter()
+            .flat_map(|r| (0..12).map(move |i| u8::try_from((r * 12 + i) * 10).unwrap()))
+            .collect()
+    };
+    assert_eq!(pin.batch(1), want(&[0]));
+    assert_eq!(pin.batch(2), want(&[0, 1]));
+    assert_eq!(pin.batch(5), want(&[0, 1, 0, 1, 0]));
+    assert_eq!(pin.label(2), "short.f32, 2 rows");
+    assert_eq!(pin.label(5), "short.f32, 2 rows repeated to 5");
+}
+
+#[test]
+fn a_pin_that_is_not_the_models_input_is_refused() {
+    let path = tmp("wrong.f32");
+    write_pin(&path, [1, 3, 2, 2], &[0.0; 12]);
+    let err = Pin::read(&path, (4, 4)).unwrap_err();
+    assert!(matches!(err, PinError::Shape { .. }), "{err}");
+    assert!(err.to_string().contains("[rows, 3, 4, 4]"), "{err}");
+
+    // a value that is no byte over 255, a short body, a foreign file, a missing file
+    write_pin(&path, [1, 3, 1, 1], &[0.5, 0.0, 0.0]);
+    let err = Pin::read(&path, (1, 1)).unwrap_err();
+    assert!(err.to_string().contains("not a byte over 255"), "{err}");
+    write_pin(&path, [1, 3, 1, 1], &[0.0, 0.0]);
+    assert!(
+        Pin::read(&path, (1, 1))
+            .unwrap_err()
+            .to_string()
+            .contains("bytes of values")
+    );
+    std::fs::write(&path, b"not a pin at all, sorry").unwrap();
+    assert!(
+        Pin::read(&path, (1, 1))
+            .unwrap_err()
+            .to_string()
+            .contains("OPPIN1")
+    );
+    let gone = tmp("gone.f32");
+    assert!(matches!(
+        Pin::read(&gone, (1, 1)).unwrap_err(),
+        PinError::Read { .. }
+    ));
+}
+
+fn bench_with(inputs: &Path) -> std::process::Output {
+    bin()
+        .arg("bench")
+        .arg(fixtures().join("tiny_detect_v5"))
+        .args([
+            "--batches",
+            "1",
+            "--samples",
+            "1",
+            "--warmup",
+            "0",
+            "--inputs",
+        ])
+        .arg(inputs)
+        .output()
+        .expect("the binary starts")
+}
+
+#[test]
+fn a_wrong_shape_or_a_missing_inputs_file_is_a_usage_error_before_any_card() {
+    // the tiny model takes 3x64x64
+    let wrong = tmp("cli_wrong.f32");
+    write_pin(&wrong, [1, 3, 32, 32], &vec![0.0; 3 * 32 * 32]);
+    let out = bench_with(&wrong);
+    let msg = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(msg.contains("[rows, 3, 64, 64]"), "{msg}");
+
+    let out = bench_with(&tmp("cli_missing.f32"));
+    let msg = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(msg.contains("cli_missing.f32"), "{msg}");
+}
+
+#[test]
+fn a_good_inputs_file_gets_past_the_pin_check_to_the_card() {
+    let good = tmp("cli_good.f32");
+    write_pin(&good, [2, 3, 64, 64], &vec![0.0; 2 * 3 * 64 * 64]);
+    let out = bench_with(&good);
+    let msg = String::from_utf8_lossy(&out.stderr);
+    // 0 with a card and the kernels, 1 without: never the pin's 2
+    assert_ne!(out.status.code(), Some(2), "{msg}");
+    if out.status.success() {
+        let row: serde_json::Value =
+            serde_json::from_str(String::from_utf8_lossy(&out.stdout).lines().next().unwrap())
+                .unwrap();
+        assert_eq!(row["input"], "cli_good.f32, 2 rows");
+    }
 }

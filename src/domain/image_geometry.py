@@ -43,14 +43,25 @@ def letterbox_geometry(w: int, h: int, target: int) -> Letterbox:
     Raises:
         ValueError: if a side is not positive.
     """
+    return letterbox_rect(w, h, target, target)
+
+
+def letterbox_rect(w: int, h: int, target_w: int, target_h: int) -> Letterbox:
+    """:func:`letterbox_geometry` into a ``target_w`` x ``target_h`` canvas (``geometry.rs`` ``letterbox_rect``).
+
+    One scale for both axes (the smaller fit); the margin of each axis is split on its own side.
+
+    Raises:
+        ValueError: if a side is not positive.
+    """
     if w <= 0 or h <= 0:
         msg = f'degenerate image size: ({w}, {h})'
         raise ValueError(msg)
-    scale = min(target / h, target / w)
+    scale = min(target_h / h, target_w / w)
     new_w = max(1, round(w * scale))
     new_h = max(1, round(h * scale))
-    left = (target - new_w) // 2
-    top = (target - new_h) // 2
+    left = (target_w - new_w) // 2
+    top = (target_h - new_h) // 2
     return Letterbox(new_w, new_h, left, top, float(scale), float(left), float(top))
 
 
