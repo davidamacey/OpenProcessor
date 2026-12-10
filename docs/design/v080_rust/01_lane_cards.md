@@ -1516,6 +1516,75 @@ tune has left; the heuristic serves them until then), the 64-photo rows through 
 the rect shapes' kernels. **Not done, by design:** the video stays on the square (F1); the plan's `Sessions` default of one shape
 keeps photos unchanged.
 
+### v8-vp-facerows (E3, plan 06 L7 host side: face rows compacted on the card)
+
+**Result.** The face decode reads only the cells that hold an anchor at or above the detector's floor, gathered on the
+card by K3 (`norm_rows_above_f32`), and the host no longer splits, copies and decodes the whole grid. *Manifest:*
+`model.json` gains an optional top-level `decode_score_floor` (0 < f <= 1; the shipped SCRFD converter writes 0.3, the
+photo and video thresholds are 0.5; the field is in `ModelManifest`, `ModelSpec`, the structure check and the
+regenerated `contracts/json/model_manifest_v1.json`, and `faces_rs::manifest::Manifest` reads it as `Option<f32>` and
+refuses a value that is not a score). A manifest without it reads `None`, which means every anchor is read: a folder
+converted before this change keeps the full read (tested), and `verify` of such a folder now reports the missing floor, so
+it is re-exported to gain it. *The kernel's unit is a cell, not an anchor:* an SCRFD output row is a cell of 30 floats
+(two anchors: scores, then boxes, then landmarks), so one K3 launch per score column (key 0 and key 1) gathers the cells
+any anchor of which is at or above the floor, and the host merges the two lists by cell id (a cell found by both is kept
+once, order by cell id; `scrfd::order_rows`). No kernel change. The read is about 2 x 31 kB per image at the cap of 256
+cells per column instead of the 1 MB grid. *Session:* `gpu_nn::net::cuda::{RowsRead, RowsReadSpec, ImageRows, KeptRows,
+CompactRead}` (`run/rows_read.rs`), `Bound::read_compact`, `CapturedSession::{with_rows_read, run_compact,
+run_compact_from_device}`, `PrecisionSessions::{with_rows_read, run_compact_at, run_compact_from_device_at}`
+(`CompactOutcome`, `dual/compact.rs`), `faces_rs::exec::DeviceSession::{with_compact_rows, run_compact_*,
+compact_floor}`. After the replay the counts are zeroed on the session stream, the launches follow on that stream, and the
+counts, the kept rows and the FP16 overflow words come back through the session's one pinned block with one wait (no
+second block; the guard that the block is large enough refused a test cap larger than the grid, as it should). A crowd
+above the cap in either column reads that image whole from the arena; an image the FP16 casts flagged is rerun in FP32
+and answered whole; an FP32 request on an FP16 session is answered whole; a session built without the read refuses.
+*Decode:* `scrfd::decode_rows(row_ids, values, net_h, net_w, threshold)` (cell ids ascending and unique; the stride comes
+from the id's level, the centre from its index; the box and landmark expressions are `decode`'s through
+`Dets::push_anchor`); the layout comes from the call's own height and width (the two rect shapes both have 7,680
+anchors). *Protocol:* the compact answer is four tensors (`face_cell_counts`, `face_cell_floor`, `face_cell_ids`,
+`face_cell_values`, `branches/faces/cells.rs`), asked for by output name through `InferJob.outputs`; a call for cells is
+always answered (the session's compact read, or whole images from the full read when the session has none or the batch
+also holds a call for the grid), and `settle` refuses a compact answer whose floor is above its threshold instead of
+decoding it. The photo caller asks for cells when `Device::detector_floor(model)` (default `None`, which keeps the full
+read) is at or under the plan's `score_min` in f32, the same comparison the kernel makes. The floor reaches the caller
+from the manifest through `models/floors.rs`: a table owned by one engine (`NativeFamilies::with_floors`,
+`InProcess::with_floors`; no global), filled when a detector loads, replaced by a reload and removed when the session is
+dropped. **For D1:** `video/analyser.rs` is untouched and still asks for the nine tensors; it gets the floor through
+`InProcess::detector_floor(model)` and can then ask for `cells::NAMES` when its threshold (0.5) is at or above it;
+`settle` already takes either answer.
+**Tests, red first.** `decode_rows` (compile red: the entry, `cells_in`, `order_rows` and `CELL_FLOATS` were missing)
+equals `decode` bit for bit on the whole grid and on the cells above a floor at 640 x 640, 384 x 640 and 640 x 384
+(thresholds at and above the floor), on equal scores with the NMS that follows, on NaN scores and NaN boxes, and refuses
+unordered, repeated, outside or short rows. The manifest tests fail without the field (Python: no such attribute;
+Rust: no such field); mutations (the photo flow always asking for the grid; the floor check removed) fail the photo and
+settle tests. **Device legs (GPU 2, tiny detector, card 0 of `CUDA_VISIBLE_DEVICES=2`, `compact_gpu`, 5 tests):** at the
+three shapes of the rect set (64 x 64, 64 x 96, 96 x 64; the tiny shapes of D2's own legs) in FP32 and FP16, the
+kept cells are exactly the cells of the full read with an anchor at or above the floor, with the same bits, and cells
+above the floor at only the first anchor, only the second and both are all present (asserted non-empty at every shape
+and precision); an image alone reads the same cells as in the batch; a crowd above the cap is read whole (bits equal
+the full read) while the other images of the batch stay compact; the FP32 request on the FP16 session is whole; a
+session without the read refuses. Mutating the launcher to one key column fails them. The detections of the compact
+path equal the full path's through `decode_rows` equal to `decode` on those cell sets plus the photo flow with the same
+faces. **Host time** (release, CPU only, a synthetic 640 x 640 image: low-noise scores and 12 faces' worth of cells, 300
+images, the pinned-block-to-`Vec` copy of the full read included, the card's read in neither): per image 536 us before
+(forward 430 = split into nine tensors and copy into their bytes, settle 106 = read back, decode over 16,800 anchors, NMS)
+and 10 us after (3 + 6), the same 12 faces per image; `cargo test -p frame_engine --release --lib host_time --
+--ignored --nocapture`. **Owed (wave, booked GPU window):** the real SCRFD 10G at 640 x 640 and at the rect shapes on
+64 photos, FP32 and FP16, compact against full (the detections and the kept-cell sets), with the floor from a
+re-exported manifest; nsys of the read (K3 time, D2H bytes per frame, runner time inside `cuMemcpyDtoHAsync`) and the
+on-card host time; `cargo test -p faces_rs --features kernels --test compact_gpu` re-run in the wave; the 91-clip
+face rows once D1 asks for cells. **Deviations:** the floor is a top-level manifest field (the card's file list named
+`faces_rs/src/manifest.rs`; `ScrfdSpec` denies unknown fields, and the floor is a decode attribute, not a graph one),
+so `export/weights/common.py` and the contract changed; the two-launch merge of the two anchors per cell is new to the
+plan (it assumed one key column); files outside the card's list, with main's approval: `gpu_nn/src/net/cuda/{run.rs,
+run/readback.rs, run/rows_read.rs, graph.rs, graph/device_input.rs, dual.rs, dual/compact.rs, mod.rs}`,
+`faces_rs/src/exec/{device.rs, device/rows.rs, mod.rs}` and its tests, `frame_engine/src/models/{floors.rs,
+in_process.rs, device.rs, mod.rs}`, `engine/{native.rs, gpu.rs}`, `photo/{device.rs, fake.rs}`, `branches/faces/cells.rs`;
+`tests/export/test_video_models.py::test_the_padding_side_is_the_photo_engines_for_each_model` fails on this branch
+without my change (it reads `geometry.rs` for a line D2 rewrote), left for its owner. **Cleanup:** the lane's build
+folders were removed.
+
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.
