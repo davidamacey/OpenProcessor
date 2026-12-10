@@ -28,6 +28,8 @@ for _dir in (ROOT / 'export', ROOT):
 from weights import common, reference, yolo, yolo_numpy, yolov5_pt
 from yolov5_tiny import SIZE, save, synthetic
 
+from src.domain.model_families import is_original_yolov5
+
 
 URL = 'https://example.test/yolov5.pt'
 
@@ -57,7 +59,7 @@ def checkpoint(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPath
 def test_an_original_checkpoint_is_recognised_and_converts_and_verifies(
     checkpoint: Path, tmp_path: Path
 ) -> None:
-    assert yolov5_pt.is_original(checkpoint)
+    assert is_original_yolov5(checkpoint)
     done = _convert(checkpoint, tmp_path)
     assert (done.architecture, done.scale, done.task) == ('yolov5', 'n', 'detect')
     assert done.verification.passed

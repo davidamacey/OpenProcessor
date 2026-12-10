@@ -142,27 +142,6 @@ def _allowed() -> list[Any]:
     return [*((cls, name) for name, cls in named.items()), *torch_nn]
 
 
-def is_original(path: Path) -> bool:
-    """Whether the pickle names classes of the original repository's ``models`` package (the stream is only
-    disassembled with ``pickletools``, never executed)."""
-    import pickletools  # nosec B403 - disassembles, never loads
-    import zipfile
-
-    try:
-        with zipfile.ZipFile(path) as archive:
-            member = next((n for n in archive.namelist() if n.endswith('data.pkl')), None)
-            data = archive.read(member) if member else b''
-        return (
-            any(
-                isinstance(arg, str) and arg.startswith(('models.yolo', 'models.common'))
-                for _, arg, _ in pickletools.genops(data)
-            )
-            or b'models.yolo' in data
-        )
-    except (OSError, zipfile.BadZipFile, ValueError, EOFError, IndexError):
-        return False
-
-
 def load_checkpoint(path: Path) -> tuple[Any, dict[str, Any]]:
     """``(model, opt)``: the FP32 model of ``ckpt['ema'] or ckpt['model']`` and the training options it records.
 

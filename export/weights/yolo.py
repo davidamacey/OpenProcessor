@@ -39,7 +39,14 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
-from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, PROBE_ARCHITECTURES, probe_decoder
+from src.domain.model_families import (
+    MAX_DET,
+    NMS_CONF,
+    NMS_IOU,
+    PROBE_ARCHITECTURES,
+    is_original_yolov5,
+    probe_decoder,
+)
 from weights import (
     common,
     public_images as public_images_module,
@@ -121,7 +128,7 @@ def load_yolov5(path: Path, url: str) -> Loaded:
 
 def load_pt(path: Path, url: str) -> Loaded:
     """A ``.pt`` through the restricted loader; a QAT checkpoint or an unsupported module is refused."""
-    if yolov5_pt.is_original(path):
+    if is_original_yolov5(path):
         return load_yolov5(path, url)
     from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
 

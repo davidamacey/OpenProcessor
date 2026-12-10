@@ -11,8 +11,14 @@ one-to-many head, which this repository never serves. Both served exports end in
 
 from __future__ import annotations
 
+import pickletools  # nosec B403 - only disassembles a pickle stream, never loads it
+import zipfile
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 ONE2ONE = 'one2one'
@@ -96,3 +102,30 @@ def export_kwargs(head_kind: str, max_batch: int) -> dict[str, Any]:
             'batch': max_batch,
         }
     raise ValueError(f'no export recipe for head kind {head_kind!r}')
+
+
+_YOLOV5_REPO_MODULES = ('models.yolo', 'models.common', 'models.experimental')
+
+
+def is_original_yolov5(path: Path) -> bool:
+    """True when the checkpoint pickles classes from the original ``ultralytics/yolov5`` repo.
+
+    The Ultralytics library cannot load such a file; ``weights/yolov5_pt.py`` of the export image reads it
+    without running that repository's code. The pickle stream is only disassembled (``pickletools``), never
+    executed.
+    """
+    try:
+        with zipfile.ZipFile(path) as archive:
+            member = next((n for n in archive.namelist() if n.endswith('data.pkl')), None)
+            if member is None:
+                return False
+            data = archive.read(member)
+    except (OSError, zipfile.BadZipFile):
+        return False
+    try:
+        return any(
+            isinstance(arg, str) and arg.startswith(_YOLOV5_REPO_MODULES)
+            for _, arg, _ in pickletools.genops(data)
+        )
+    except (ValueError, EOFError, IndexError):  # a stream pickletools cannot read
+        return False
