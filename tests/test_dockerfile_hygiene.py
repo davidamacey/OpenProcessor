@@ -1278,7 +1278,15 @@ def test_the_api_target_copies_the_front_the_supervisor_and_the_members_and_ends
     copies = [rest for kind, rest in api if kind == 'COPY']
     assert '--from=op-server-build /out/ /' in copies
     assert '--from=s6-fetch /out/ /' in copies
-    assert 'docker/app/ /etc/s6-overlay/' in copies
+    # folder by folder: the tarball's own files under /etc/s6-overlay (user-bundles.d/user/type) stay outside
+    # every copy root of docker/app, so the pre-publish image audit sees only tracked files there
+    assert 'docker/app/s6-rc.d/ /etc/s6-overlay/s6-rc.d/' in copies
+    assert (
+        'docker/app/user-bundles.d/user/contents.d/ /etc/s6-overlay/user-bundles.d/user/contents.d/'
+        in copies
+    )
+    assert 'docker/app/lib/ /etc/s6-overlay/lib/' in copies
+    assert 'docker/app/ /etc/s6-overlay/' not in copies
     users = [rest.split()[0] for kind, rest in api if kind == 'USER']
     assert users[-1] == 'appuser'
     # the root-owned copies come before the last USER, and nothing after it installs anything

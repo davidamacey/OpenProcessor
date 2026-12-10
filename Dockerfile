@@ -695,9 +695,13 @@ COPY --from=op-server-build /out/ /
 # s6-overlay (ISC, ATTRIBUTION.md): /init, /command and /package; root-owned. Nothing starts it here: the image has
 # no ENTRYPOINT, a plain `docker run` starts what it always did, and the home overlay sets `entrypoint: ["/init"]`.
 COPY --from=s6-fetch /out/ /
-# The members of the combined container: s6-rc source folders, the user bundle and the shell library of their
-# scripts (docker/app/). Merged over the folders the s6-overlay tarball made under /etc/s6-overlay.
-COPY docker/app/ /etc/s6-overlay/
+# The members of the combined container: s6-rc source folders, the user bundle's contents and the shell library
+# of their scripts (docker/app/). Copied folder by folder into what the s6-overlay tarball made under
+# /etc/s6-overlay, never over a folder the tarball fills itself (its user-bundles.d/user/type), so every file under
+# these roots is ours and the image audit can compare them with git.
+COPY docker/app/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+COPY docker/app/user-bundles.d/user/contents.d/ /etc/s6-overlay/user-bundles.d/user/contents.d/
+COPY docker/app/lib/ /etc/s6-overlay/lib/
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
 # `docker compose exec api-py python -m scripts.curation...`, the public COCO sample fetcher, and
