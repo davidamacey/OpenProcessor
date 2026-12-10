@@ -1284,8 +1284,18 @@ tensors were already in the module errors; they now are the final-output check t
 for well-separated rows; tied rows are skipped, an image with nothing found still must find nothing. Red first: a
 synthetic detector with class biases at -30 (nothing fires on the photos) failed with "no well-separated leading
 rows"; it now converts and verifies (YOLO26, YOLO11), and a corrupted weight on it still fails above rtol. Covers
-`.pt` of every family incl. original YOLOv5 and seg/pose/obb. Limit: an ONNX export fuses the head and gives no raw
-tensor, so it keeps the old rule (rows must be comparable); the error says to convert the `.pt`.
+`.pt` of every family incl. original YOLOv5 and seg/pose/obb. ONNX: see `v8-onnx-check`.
+
+### v8-onnx-check (an uploaded ONNX detector must verify too)
+
+Result: an ONNX source is checked on the graph's own pre-selection head tensor `[1, 4+nc, anchors]` (the `Concat`
+that joins the head's `Sigmoid` to the boxes; the graph output itself for a non-end2end export), read by adding it
+to a copy of the graph's outputs (ONNX Runtime `InferenceSession.run`: any named graph value can be an output).
+It is compared elementwise with the NumPy forward (`head.decoded`, boxes as corners or centre-size, whichever the
+export serves) at the existing 1e-4, so a detector that finds nothing on the check photos converts, for the raw,
+top-k and fused-NMS exports. A graph without that tensor still needs comparable rows and otherwise refuses naming
+`--check-images DIR` (the converter CLI and `convert_run.convert_command(check_images=)`); the HTTP upload route
+does not expose that option yet.
 
 ## Release
 

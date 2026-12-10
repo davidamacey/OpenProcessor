@@ -184,7 +184,8 @@ class YoloNumpy:
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """``image``: float32 ``[B, 3, H, W]`` in 0..1. Keys: ``model.<i>`` per layer before the head,
-        ``head.boxes`` and ``head.scores`` (raw), ``output`` (the served ``[B, max_det, 6]`` rows)."""
+        ``head.boxes`` and ``head.scores`` (raw), ``head.decoded`` (a ``Detect`` head: ``[B, 4 + nc, A]`` xyxy pixels
+        and class probabilities), ``output`` (the served ``[B, max_det, 6]`` rows)."""
         outs: dict[int, Any] = {}
         record: dict[str, np.ndarray] = {}
         x = image.astype(_F32)
@@ -220,6 +221,12 @@ class YoloNumpy:
             record['output'] = self._obb_postprocess(head, feats, (boxes, scores, angle))
             return record
         extra: np.ndarray | None = None
+        if (
+            kind == 'Detect'
+        ):  # what an ONNX export holds before it selects rows: boxes then class scores
+            record['head.decoded'] = np.concatenate(
+                [self._decode(head, feats, boxes), sigmoid(scores)], axis=1
+            )
         if kind in ('Segment', 'Segment26'):
             coeffs = self._branch(head, feats, head['attrs']['mask_branch'])
             record['head.coeffs'], record['head.protos'] = coeffs, self._protos(head, feats)

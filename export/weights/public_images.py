@@ -33,3 +33,26 @@ def load_bgr() -> dict[str, np.ndarray]:
             raise common.ConversionError(f'public image {path} is missing or cannot be read')
         out[key] = bgr
     return out
+
+
+MAX_CHECK_IMAGES = 8
+_SUFFIXES = {'.jpg', '.jpeg', '.png'}
+
+
+def load_dir_bgr(directory: Path) -> dict[str, np.ndarray]:
+    """The caller's own check photos (``.jpg``, ``.jpeg``, ``.png``; the first ``MAX_CHECK_IMAGES`` by name) as
+    ``uint8`` BGR arrays keyed by file name, for a model whose classes the public photos do not show."""
+    import cv2
+
+    paths = sorted(p for p in directory.iterdir() if p.suffix.lower() in _SUFFIXES)[
+        :MAX_CHECK_IMAGES
+    ]
+    if not paths:
+        raise common.ConversionError(f'{directory}: no .jpg or .png check images')
+    out = {}
+    for path in paths:
+        bgr = cv2.imread(str(path))
+        if bgr is None:
+            raise common.ConversionError(f'check image {path} cannot be read')
+        out[path.name] = bgr
+    return out
