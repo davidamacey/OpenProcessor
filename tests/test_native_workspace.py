@@ -26,6 +26,14 @@ DENY = tomllib.loads((NATIVE / 'deny.toml').read_text(encoding='utf-8'))
 CARGO = tomllib.loads((NATIVE / 'Cargo.toml').read_text(encoding='utf-8'))
 
 HOOK_WRAPPER = 'scripts/dev/native_cargo.sh'
+# The device tests (`#![cfg(feature = ...)]`) are compiled by none of the other gates, because no gate
+# turns their features on. This one only compiles them (no card), so a break in a test, a rig or a
+# config struct they use is caught before a wave runs them.
+DEVICE_TESTS_CHECK = (
+    'cargo check --workspace --tests --locked --features '
+    'frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,'
+    'vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests'
+)
 # The cargo command of each gate, run from engine/ (the hook through the wrapper, CI through
 # `working-directory`) so rustup resolves engine/rust-toolchain.toml.
 CARGO_HOOKS = {
@@ -33,6 +41,7 @@ CARGO_HOOKS = {
     'cargo-clippy': 'cargo clippy --workspace --all-targets --locked -- -D warnings',
     'cargo-doc': 'cargo doc --workspace --no-deps --locked',
     'cargo-test': 'cargo test --workspace --locked',
+    'cargo-check-device-tests': DEVICE_TESTS_CHECK,
     'cargo-deny': 'cargo deny check licenses bans sources',
 }
 ADVISORIES = 'cargo deny check advisories'
