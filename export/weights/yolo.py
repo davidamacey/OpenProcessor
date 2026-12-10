@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -39,7 +40,14 @@ import numpy as np
 from safetensors import safe_open
 
 from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, PROBE_ARCHITECTURES, probe_decoder
-from weights import common, public_images as public_images_module, reference, yolo_numpy, yolo_onnx
+from weights import (
+    common,
+    public_images as public_images_module,
+    reference,
+    yolo_numpy,
+    yolo_onnx,
+    yolov5_pt,
+)
 from weights.yolo_numpy import YoloNumpy, expected_shapes
 
 
@@ -73,6 +81,9 @@ class Loaded:
     family: str
     task: str
     model: Any = None  # the live torch model (a .pt source)
+    torch_reference: Callable[[np.ndarray], dict[str, np.ndarray]] | None = (
+        None  # when the model's own forward is not Ultralytics'
+    )
     onnx_path: Path | None = None  # the ONNX (an ONNX source)
 
 
@@ -89,8 +100,29 @@ def tool_versions() -> dict[str, str]:
 # ------------------------------------------------------------------------------------------ sources
 
 
+def load_yolov5(path: Path, url: str) -> Loaded:
+    """An original YOLOv5 ``.pt`` (``weights.yolov5_pt``: restricted unpickle, no code of the checkpoint's repository)."""
+    model, opt = yolov5_pt.load_checkpoint(path)
+    imgsz = yolov5_pt.image_size(opt)
+    spec, tensors = yolov5_pt.describe(model, imgsz)
+    return Loaded(
+        spec=spec,
+        tensors=tensors,
+        class_names=yolov5_pt.class_names(model),
+        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        imgsz=imgsz,
+        scale=spec['scale'],
+        family=spec['family'],
+        task='detect',
+        model=model,
+        torch_reference=lambda x: yolov5_pt.reference(model, x),
+    )
+
+
 def load_pt(path: Path, url: str) -> Loaded:
     """A ``.pt`` through the restricted loader; a QAT checkpoint or an unsupported module is refused."""
+    if yolov5_pt.is_original(path):
+        return load_yolov5(path, url)
     from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
 
     from weights import yolo_spec
@@ -197,6 +229,8 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
     head = src.spec['layers'][-1]
     if head['type'] == 'Classify':
         cls_last = f'model.{head["index"]}.linear.weight'
+    elif head['type'] == yolov5_pt.HEAD:
+        cls_last = f'model.{head["index"]}.m.0.weight'  # `na * (5 + nc)` outputs
     else:
         cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
     return common.ModelSpec(
@@ -207,7 +241,7 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
         task=src.task,
         input_shape=(src.spec['input']['channels'], src.imgsz, src.imgsz),
         class_names=tuple(src.class_names),
-        num_classes=shapes[cls_last][0],
+        num_classes=head['attrs']['nc'] if head['type'] == yolov5_pt.HEAD else shapes[cls_last][0],
         tensor_shapes=shapes,
         spec=src.spec,
     )
@@ -499,7 +533,9 @@ def numeric_checks(
     for image, x in images.items():
         mine = net.run(x)
         ref = (
-            _torch_reference(src.model, src.spec, x)
+            src.torch_reference(x)
+            if src.torch_reference is not None
+            else _torch_reference(src.model, src.spec, x)
             if src.model is not None
             else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
         )
