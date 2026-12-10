@@ -410,8 +410,16 @@ fn check_operands(
                 ));
             }
         }
-        (ProgramInput::Planes { .. }, Input::Tokens(_)) => {
-            return bad("token ids given to a program fed planar pixels".to_owned());
+        (ProgramInput::Maps(_), Input::Planes(bytes)) => {
+            if !bytes.is_empty() {
+                return bad(format!(
+                    "{} input bytes given to a program fed maps, which has none",
+                    bytes.len()
+                ));
+            }
+        }
+        (ProgramInput::Planes { .. } | ProgramInput::Maps(_), Input::Tokens(_)) => {
+            return bad("token ids given to a program fed planar pixels or maps".to_owned());
         }
         (ProgramInput::Tokens { .. }, Input::Planes(_)) => {
             return bad("planar pixels given to a program fed token ids".to_owned());
