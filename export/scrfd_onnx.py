@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
-import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from hub_pins import ChecksumMismatchError, matches_any, verify_file
-from scrfd_constants import DOWNLOAD_PINS, FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS
+import source_fetch
+from scrfd_constants import FPN_STRIDES, INPUT_SIZE, NUM_ANCHORS, SOURCE as PINNED
 
 
 if TYPE_CHECKING:
@@ -19,37 +19,16 @@ logger = logging.getLogger(__name__)
 
 
 def download_onnx(output_path: Path, force: bool = False) -> bool:
-    """Download the pinned SCRFD ONNX model from HuggingFace; a file that is not the pin is refused."""
-    from urllib.error import HTTPError, URLError
-    from urllib.request import urlretrieve
-
-    if output_path.exists() and not force:
-        if matches_any(output_path, DOWNLOAD_PINS):
-            logger.info(f'ONNX already exists and is the pinned file: {output_path}')
-            return True
-        logger.info(f'Existing file is not the pinned SCRFD model: {output_path}, re-downloading')
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
-    for i, pin in enumerate(DOWNLOAD_PINS):
-        logger.info(f'Downloading from source {i + 1}/{len(DOWNLOAD_PINS)}...')
-        logger.info(f'  URL: {pin.url}')
-        try:
-            start = time.time()
-            urlretrieve(pin.url, output_path)  # nosec B310  URL comes from the pinned DOWNLOAD_PINS list
-            elapsed = time.time() - start
-            size_mb = output_path.stat().st_size / (1024 * 1024)
-            logger.info(f'  Downloaded: {size_mb:.1f} MB in {elapsed:.1f}s')
-            verify_file(output_path, pin)
-            return True
-        except (URLError, HTTPError) as e:
-            logger.warning(f'  Failed: {e}')
-        except ChecksumMismatchError as e:
-            logger.warning(f'  Refused: {e}')
-            output_path.unlink(missing_ok=True)
-
-    logger.error('Failed to download from all sources')
-    return False
+    """Put the pinned SCRFD ONNX model at ``output_path`` (``source_fetch.fetch``: a file that is not the pin
+    is replaced, a wrong download is never kept); ``False`` when no mirror gave the pinned file."""
+    if force:
+        output_path.unlink(missing_ok=True)
+    try:
+        source_fetch.fetch(dataclasses.replace(PINNED, name=output_path.name), output_path.parent)
+    except source_fetch.SourceError as exc:
+        logger.error(str(exc))
+        return False
+    return True
 
 
 def _rename_outputs_semantically(model: Any) -> dict[str, str]:

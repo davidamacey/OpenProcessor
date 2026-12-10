@@ -1,6 +1,6 @@
 """The graph walker of the PP-OCRv6 converter: reads the PaddleOCR ONNX exports by dataflow.
 
-The two networks (``PP-OCRv6_medium_det_onnx`` and ``..._rec_onnx``, fetched by ``export/download_paddleocr.py``)
+The two networks (``PP-OCRv6_medium_det_onnx`` and ``..._rec_onnx``, pinned in ``export/model_sources.py``)
 are exported by Paddle2ONNX with anonymous initialisers, so a weight is found by the node that uses it, and a
 node by what it consumes. ``Graph`` holds the nodes with the ``Identity`` copies removed, and every ``take_*``
 method returns the one node the architecture expects at that point and marks it used: a node with two

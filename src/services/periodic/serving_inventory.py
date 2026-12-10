@@ -122,11 +122,12 @@ async def tick(*, client: httpx.AsyncClient | None = None) -> dict[str, int]:
                 {
                     'server': name,
                     'model': entry['name'],
-                    'version': int(entry.get('version') or 0),
+                    'version': int(entry['version']),
                     'state': _STATES.get(entry.get('state', ''), 'unavailable'),
                     'instances': instances.get(entry['name']),
                 }
                 for entry in index
+                if entry.get('version')  # no version: a config with no weights is not serving
             ]
             async with async_session_factory()() as session, deployment_tx(session, 'serving'):
                 if rows:

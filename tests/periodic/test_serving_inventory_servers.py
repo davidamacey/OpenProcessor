@@ -149,3 +149,31 @@ def test_the_default_server_is_the_engines_address(monkeypatch: pytest.MonkeyPat
         ],
         {},
     )
+
+
+@pytest.mark.asyncio
+async def test_a_model_with_no_weights_on_disk_is_not_reported_as_serving_or_loadable(
+    monkeypatch: pytest.MonkeyPatch, writes: list[tuple[str, Any]]
+) -> None:
+    """The engine lists a model directory that holds only its config (the weights were never installed)
+    with no version and state UNAVAILABLE, reason unloaded. That is the plate detector of an install
+    that supplied none; reporting it would make the capability document call it built."""
+    _profile(monkeypatch, None)
+    seen: list[str] = []
+    client = _engine(seen, monkeypatch)
+    monkeypatch.setattr(
+        serving_inventory.EngineControl,
+        'index',
+        lambda self: _async(
+            [
+                {'name': 'identity_text_detector', 'version': '', 'state': 'UNAVAILABLE'},
+                {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
+            ]
+        ),
+    )
+    await serving_inventory.tick(client=client)
+    assert [m for _, m, _ in _upserted(writes)] == ['paddleocr_rec_trt_uint8']
+
+
+async def _async(value: Any) -> Any:
+    return value

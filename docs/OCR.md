@@ -385,7 +385,7 @@ models/
 
 ```text
 export/
-├── download_paddleocr.py         # Download ONNX models
+├── model_sources.py              # The pinned source files (download_paddleocr.py is gone)
 └── weights/ppocr.py              # Convert the detection and recognition models
 
 engine/crates/

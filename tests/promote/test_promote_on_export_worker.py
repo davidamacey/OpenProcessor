@@ -63,6 +63,24 @@ def test_the_convert_command_runs_the_yolo_converter(tmp_path: Path) -> None:
     ]
 
 
+def test_the_convert_command_passes_the_callers_check_images(tmp_path: Path) -> None:
+    from src.services.models import convert_run
+
+    cmd = convert_run.convert_command(
+        tmp_path / 'm.onnx',
+        tmp_path / 'out',
+        name='op_det',
+        version=1,
+        source_url='upload:op_det',
+        check_images=tmp_path / 'photos',
+    )
+    assert cmd[-2:] == ['--check-images', str(tmp_path / 'photos')]
+    plain = convert_run.convert_command(
+        tmp_path / 'm.onnx', tmp_path / 'out', name='op_det', version=1, source_url='upload:op_det'
+    )
+    assert '--check-images' not in plain
+
+
 STUB = textwrap.dedent(
     """
     import pathlib, sys

@@ -1,7 +1,7 @@
 """The default install group of the plate detector: built by every core install, never gating ``/ready``.
 
-Its weights pair is a release asset (``scripts/release/publish_onnx_assets.py``); the step is
-``export/install_weights.py``.
+Its model is the project's own and is not published: the step (``export/install_weights.py``) converts a
+detector the user supplies, and the group is reported unavailable without one.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from installer_harness import REPO_ROOT
 
 
 sys.path.insert(0, str(REPO_ROOT / 'export'))
-iw = importlib.import_module('install_weights')
+ms = importlib.import_module('model_sources')
 
 
 LIB = 'scripts/lib/model_setup.sh'
@@ -55,10 +55,13 @@ def test_the_group_installs_its_one_model(bash) -> None:
     assert bash(_source(f'model_setup_group_models {GROUP}')).stdout.split() == [MODEL]
 
 
-def test_the_group_installs_the_published_weights_pair() -> None:
+def test_the_group_converts_a_detector_the_user_supplies() -> None:
     steps = (REPO_ROOT / LIB).read_text()
     assert '"${group}_weights" _ms_install_weights' in steps
-    assert iw.ASSET_OF[MODEL] == 'identity_text_detector'
+    recipe = ms.recipe_of(MODEL)
+    assert recipe is not None
+    assert recipe.sources == (), 'no public file: the detector is not published'
+    assert recipe.supplied == ('identity_text_detector.pt', 'identity_text_detector.onnx')
 
 
 def test_the_standard_footprint_loads_the_detector_at_start_and_the_home_ones_on_demand(
