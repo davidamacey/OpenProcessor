@@ -594,6 +594,22 @@ Pinned exactly in `engine/Cargo.toml` (`[workspace.dependencies]`); `cargo deny`
 
 ---
 
+## TensorRT runtime headers (`engine/crates/gpu_trt/include`)
+
+- **Files:** `NvInferRuntime.h`, `NvInferRuntimeBase.h`, `NvInferRuntimeCommon.h`, `NvInferImpl.h`,
+  `NvInferLegacyDims.h`, `NvInferRuntimePlugin.h`, `NvInferPluginBase.h`, `NvInferVersion.h`: the
+  runtime headers' include chain
+- **Source:** https://github.com/NVIDIA/TensorRT, tag `v11.5` (commit
+  `7fe18f085276e1e1dd1f872c5b6568143b31b57d`), `include/` (Copyright (c) 1993-2026 NVIDIA
+  CORPORATION & AFFILIATES)
+- **License:** Apache License 2.0, as each file's SPDX header states
+- **Changed:** nothing below one added header line naming the tag; `NvInferVersion.h` also gets a
+  final newline. The shim of `engine/crates/gpu_trt` compiles against them. The TensorRT library
+  itself (`libnvinfer.so.11`) is NVIDIA's, under the TensorRT Software License Agreement. It is
+  opened at run time and is not part of this repository.
+
+---
+
 ## ICC colour profiles (test fixtures)
 
 Three small profiles in `tests/fixtures/icc/` test the conversion of tagged photos to sRGB
