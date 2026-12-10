@@ -35,6 +35,8 @@ pub mod conv;
 pub mod convmma;
 #[cfg(feature = "elementwise")]
 pub mod elementwise;
+#[cfg(any(feature = "conv", feature = "convmma"))]
+pub mod first;
 #[cfg(feature = "gelu")]
 pub mod gelu;
 #[cfg(feature = "ncopy")]

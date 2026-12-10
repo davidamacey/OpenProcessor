@@ -10,6 +10,9 @@ use cudakit::Error;
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::conv::Conv;
 use gpu_nn::kernels::convmma_layers::Layers;
+use gpu_nn::reference::conv::first_u8_table;
+use gpu_nn::shape::{Activation, ConvShape, Layout};
+use half::f16;
 
 use crate::common::halves;
 use crate::device::open;
@@ -121,5 +124,177 @@ fn the_first_layer_writes_the_golden_bytes_of_the_old_kernels() -> Result<(), Er
     }
     assert_golden("f32.bin", &f32_bytes, 4);
     assert_golden("f16.bin", &f16_bytes, 2);
+    Ok(())
+}
+
+/// A 3 x 3 stride 1 pad 1 layer over `size x size` pixels whose three planes hold every byte
+/// value, the weights picking one channel's centre tap per output channel.
+fn one_hot_case(size: usize) -> (ConvShape, Vec<u8>, Vec<f32>) {
+    let shape = ConvShape {
+        batch: 1,
+        h: size,
+        w: size,
+        c_in: 3,
+        c_out: 3,
+        k: 3,
+        stride: 1,
+        pad: 1,
+    };
+    let plane = size * size;
+    // Plane `c` holds `(i + 85 c) % 256` at pixel `i`: every byte appears in every plane.
+    let bytes: Vec<u8> = (0..3 * plane)
+        .map(|j| ((j % plane + 85 * (j / plane)) % 256) as u8)
+        .collect();
+    let mut weight = vec![0.0f32; 3 * 9 * WC];
+    for o in 0..3 {
+        weight[(o * 9 + 4) * WC + o] = 1.0;
+    }
+    (shape, bytes, weight)
+}
+
+#[test]
+fn every_byte_value_reaches_the_sum_as_the_correctly_rounded_quotient() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let stream = runtime.stream();
+    let conv = Conv::load(&runtime)?;
+    let layers = Layers::load(&runtime)?;
+    let (shape, bytes, weight) = one_hot_case(16);
+    let layout = Layout::dense(16, 16, 3);
+    let (d_src, d_w, d_bias) = (
+        stream.clone_htod(&bytes)?,
+        stream.clone_htod(&weight)?,
+        stream.clone_htod(&[0.0f32; 3])?,
+    );
+    let w16: Vec<u16> = halves(&weight).iter().map(|h| h.to_bits()).collect();
+    let d_w16 = stream.clone_htod(&w16)?;
+    for centred in [false, true] {
+        let table = first_u8_table(centred);
+        let mut out = stream.alloc_zeros::<f32>(3 * 256)?;
+        conv.conv_first_u8(
+            stream,
+            &shape,
+            &d_src.as_view(),
+            (&d_w.as_view(), WC, &d_bias.as_view()),
+            (Activation::None, centred),
+            (&mut out.as_view_mut(), layout),
+        )?;
+        let mut out16 = stream.alloc_zeros::<u16>(3 * 256)?;
+        layers.first_u8(
+            stream,
+            &shape,
+            &d_src.as_view(),
+            (&d_w16.as_view(), WC, &d_bias.as_view()),
+            (Activation::None, centred),
+            (&mut out16.as_view_mut(), layout),
+        )?;
+        let (got, got16) = (stream.clone_dtoh(&out)?, stream.clone_dtoh(&out16)?);
+        for (i, byte) in bytes.iter().enumerate() {
+            // Output pixel `p`, channel `c` reads plane `c` at pixel `p`.
+            let (c, p) = (i / 256, i % 256);
+            let want = table[usize::from(*byte)];
+            assert_eq!(
+                got[p * 3 + c].to_bits(),
+                want.to_bits(),
+                "f32 byte {byte} centred {centred}"
+            );
+            assert_eq!(
+                got16[p * 3 + c],
+                f16::from_f32(want).to_bits(),
+                "f16 byte {byte} centred {centred}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Every tap of a 3 x 3 window sees 255 (the value 1.0); the first product is `2^24` and the other
+/// twenty-six are ones. Added in order, each one rounds back to `2^24` (a tie goes to even), so the
+/// sum is `2^24`; added ones first it would be `2^24 + 26`.
+#[test]
+fn the_taps_add_in_kernel_row_column_channel_order() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let stream = runtime.stream();
+    let conv = Conv::load(&runtime)?;
+    let shape = ConvShape {
+        batch: 1,
+        h: 5,
+        w: 5,
+        c_in: 3,
+        c_out: 1,
+        k: 3,
+        stride: 1,
+        pad: 1,
+    };
+    let bytes = vec![255u8; 3 * 25];
+    let mut weight = vec![1.0f32; 9 * WC];
+    weight[0] = 16_777_216.0;
+    let (d_src, d_w, d_bias) = (
+        stream.clone_htod(&bytes)?,
+        stream.clone_htod(&weight)?,
+        stream.clone_htod(&[0.0f32])?,
+    );
+    let mut out = stream.alloc_zeros::<f32>(25)?;
+    conv.conv_first_u8(
+        stream,
+        &shape,
+        &d_src.as_view(),
+        (&d_w.as_view(), WC, &d_bias.as_view()),
+        (Activation::None, false),
+        (&mut out.as_view_mut(), Layout::dense(5, 5, 1)),
+    )?;
+    let got = stream.clone_dtoh(&out)?;
+    // The centre pixel has all nine taps inside; its first product is the planted one.
+    assert_eq!(got[12], 16_777_216.0);
+    Ok(())
+}
+
+/// With no padding every tap of every window is inside the image. A layer that lost its taps came
+/// out of one build with a zero sum for exactly this shape (a 64-bit subtraction of a zero pad),
+/// which no shape with padding showed.
+#[test]
+fn a_layer_without_padding_sees_every_tap() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let stream = runtime.stream();
+    let conv = Conv::load(&runtime)?;
+    for (h, w, stride) in [(3usize, 3usize, 1usize), (4, 4, 1), (6, 6, 2), (9, 11, 1)] {
+        let shape = ConvShape {
+            batch: 1,
+            h,
+            w,
+            c_in: 3,
+            c_out: 1,
+            k: 3,
+            stride,
+            pad: 0,
+        };
+        let (oh, ow) = shape.out_size().expect("a valid case");
+        let bytes = vec![255u8; 3 * h * w];
+        let weight = vec![1.0f32; 9 * WC];
+        let (d_src, d_w, d_bias) = (
+            stream.clone_htod(&bytes)?,
+            stream.clone_htod(&weight)?,
+            stream.clone_htod(&[0.0f32])?,
+        );
+        let mut out = stream.alloc_zeros::<f32>(oh * ow)?;
+        conv.conv_first_u8(
+            stream,
+            &shape,
+            &d_src.as_view(),
+            (&d_w.as_view(), WC, &d_bias.as_view()),
+            (Activation::None, false),
+            (&mut out.as_view_mut(), Layout::dense(oh, ow, 1)),
+        )?;
+        assert_eq!(
+            stream.clone_dtoh(&out)?,
+            vec![27.0f32; oh * ow],
+            "{h} x {w} stride {stride}"
+        );
+    }
     Ok(())
 }

@@ -21,6 +21,7 @@ const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/selec
 const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
 
 const CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/conv.rs");
+const FIRST: &str = include_str!("../../../kernels/op-nn-kernels/src/first.rs");
 const POOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/pool.rs");
 const ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/attn.rs");
 const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs");
@@ -470,6 +471,15 @@ fn the_launch_shapes_share_the_device_constants() {
         norm::ROW_THREADS as usize
     );
     assert_eq!(norm::ROW_THREADS as usize, emulate::ROW_THREADS);
+    assert_eq!(
+        constant(FIRST, "STRIP_THREADS"),
+        conv::FIRST_STRIP_THREADS as usize
+    );
+    assert_eq!(constant(FIRST, "STRIP"), conv::FIRST_STRIP);
+    assert_eq!(constant(FIRST, "CHANNELS"), conv::FIRST_CHANNELS);
+    // The 3 x 3 path's blocks are whole warps, and a warp's lanes are its channels.
+    assert_eq!(conv::FIRST_STRIP_THREADS % 32, 0);
+    assert_eq!(conv::FIRST_CHANNELS, 32);
     assert_eq!(constant(SELECT, "CHUNK"), norm::TOPK_CHUNK);
     assert_eq!(constant(SELECT, "MAX_K"), norm::MAX_K);
     // The kernels take their thread count from `ROW_THREADS`; a block must be whole warps.

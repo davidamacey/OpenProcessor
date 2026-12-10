@@ -184,3 +184,35 @@ fn a_product_with_zero_for_a_tap_outside_the_image_is_caught() {
         first_u8_fused(&shape, &padded, (weight, WC), bias, (c.act, c.centred))
     }));
 }
+
+#[test]
+fn the_hand_value_of_the_tap_order_holds_on_the_host_function() {
+    // 2^24 first and twenty-six ones after it: each one rounds back (the tie goes to even).
+    let shape = gpu_nn::shape::ConvShape {
+        batch: 1,
+        h: 5,
+        w: 5,
+        c_in: 3,
+        c_out: 1,
+        k: 3,
+        stride: 1,
+        pad: 1,
+    };
+    let bytes = vec![255u8; 3 * 25];
+    let mut weight = vec![1.0f32; 9 * WC];
+    weight[0] = 16_777_216.0;
+    let got = first_u8_fused(
+        &shape,
+        &bytes,
+        (&weight, WC),
+        &[0.0],
+        (Activation::None, false),
+    );
+    assert_eq!(got[12], 16_777_216.0);
+    // The same products with the ones first reach 2^24 + 26: the order is what the test pins.
+    let mut ones_first = 0.0f32;
+    for _ in 0..26 {
+        ones_first = 1.0f32.mul_add(1.0, ones_first);
+    }
+    assert_eq!(16_777_216.0f32.mul_add(1.0, ones_first), 16_777_242.0);
+}
