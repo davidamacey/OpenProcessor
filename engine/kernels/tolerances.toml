@@ -516,3 +516,6 @@ class = "exact"
 
 [kernels.vprep_p016_rgb_u8]
 class = "exact"
+
+[kernels.vprep_letterbox_u8]
+class = "exact"

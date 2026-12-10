@@ -2,23 +2,31 @@
 //! emulation: [`crate::reference::vprep`]; device code: `engine/kernels/op-nn-kernels/src/vprep/`.
 //!
 //! [`Vprep::convert`] turns a decoded NV12 or P016 frame, which lives in memory the decoder owns and
-//! so is named by its device address, into interleaved RGB.
+//! so is named by its device address, into interleaved RGB; [`Vprep::letterbox`] fills up to eight
+//! model-input canvases from one RGB frame in one launch.
 
 use cudakit::Error;
-use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaViewMut, LaunchConfig, PushKernelArg};
+use cudakit::cudarc::driver::{
+    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+};
 
 use super::launch::{u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
 use crate::reference::vprep::{Coefficients, Cut, Format, Layout};
 
 /// The entry points the host looks up in this area.
-pub const ENTRIES: &[&str] = &["vprep_nv12_rgb_u8", "vprep_p016_rgb_u8"];
+pub const ENTRIES: &[&str] = &[
+    "vprep_nv12_rgb_u8",
+    "vprep_p016_rgb_u8",
+    "vprep_letterbox_u8",
+];
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them): both
 /// conversions take the same.
 pub const ABI: &[(&str, &str)] = &[
     ("vprep_nv12_rgb_u8", CONVERT_PARAMS),
     ("vprep_p016_rgb_u8", CONVERT_PARAMS),
+    ("vprep_letterbox_u8", LETTERBOX_PARAMS),
 ];
 
 const CONVERT_PARAMS: &str = "planes: *const u8, dst: *mut u8, pitch: i32, chroma_offset: i64, \
@@ -28,6 +36,95 @@ const CONVERT_PARAMS: &str = "planes: *const u8, dst: *mut u8, pitch: i32, chrom
 /// Threads along the x axis of a conversion block (`vprep::convert::BLOCK_THREADS` of the device
 /// crate; `tests/kernel_abi.rs` keeps the two equal).
 pub const BLOCK_THREADS: u32 = 128;
+
+/// 64-bit words that describe one canvas to `vprep_letterbox_u8` (`CANVAS_WORDS` of the device
+/// crate; `tests/kernel_abi.rs` keeps the two equal).
+pub const CANVAS_WORDS: usize = 17;
+
+/// Canvases one launch can fill.
+pub const MAX_CANVASES: usize = 8;
+
+/// The parameter list of `vprep_letterbox_u8` in the device source.
+const LETTERBOX_PARAMS: &str = "frame: *const u8, frame_w: i32, frame_h: i32, descriptors: &[u64]";
+
+/// A packed weight set on the device: `first i32[n] | count i32[n] | weights f32[n * kmax]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeightSet {
+    /// The device address of the first byte.
+    pub address: u64,
+    /// Output indexes the set covers.
+    pub n: u32,
+    /// Weights per output index.
+    pub kmax: u32,
+}
+
+/// One canvas of a letterbox launch: a planar `u8` tensor the kernel fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasPlan {
+    /// The device address of the red plane.
+    pub dst: u64,
+    /// Bytes from a plane to the next.
+    pub plane_stride: i64,
+    /// Columns of the canvas.
+    pub width: u32,
+    /// Rows of the canvas.
+    pub height: u32,
+    /// `left, top, width, height` of the window the frame is resampled into.
+    pub window: [u32; 4],
+    /// The byte outside the window.
+    pub fill: u8,
+    /// The frame rectangle's top-left corner.
+    pub roi: [i32; 2],
+    /// Horizontal weights, one set per window column.
+    pub x: WeightSet,
+    /// Vertical weights, one set per window row.
+    pub y: WeightSet,
+}
+
+impl CanvasPlan {
+    /// The words the kernel reads, in its order.
+    #[must_use]
+    pub const fn words(&self) -> [u64; CANVAS_WORDS] {
+        [
+            self.dst,
+            self.plane_stride as u64,
+            self.width as u64,
+            self.height as u64,
+            self.window[0] as u64,
+            self.window[1] as u64,
+            self.window[2] as u64,
+            self.window[3] as u64,
+            self.fill as u64,
+            self.roi[0] as i64 as u64,
+            self.roi[1] as i64 as u64,
+            self.x.address,
+            self.x.n as u64,
+            self.x.kmax as u64,
+            self.y.address,
+            self.y.n as u64,
+            self.y.kmax as u64,
+        ]
+    }
+
+    fn check(&self, context: &'static str) -> Result<(), Error> {
+        let [left, top, w, h] = self.window;
+        let inside = left.checked_add(w).is_some_and(|r| r <= self.width)
+            && top.checked_add(h).is_some_and(|b| b <= self.height);
+        if self.width == 0 || self.height == 0 || !inside {
+            return Err(unsupported(context, "the window leaves the canvas"));
+        }
+        if self.x.n != w || self.y.n != h {
+            return Err(unsupported(
+                context,
+                "a weight set must cover the window's columns or rows",
+            ));
+        }
+        if self.x.address == 0 || self.y.address == 0 || self.dst == 0 {
+            return Err(unsupported(context, "a null address"));
+        }
+        Ok(())
+    }
+}
 
 /// A decoded frame: where its planes are and how they lie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +140,7 @@ pub struct Frame {
 pub struct Vprep {
     nv12: CudaFunction,
     p016: CudaFunction,
+    letterbox: CudaFunction,
 }
 
 /// The `i32` of a kernel argument.
@@ -61,6 +159,7 @@ impl Vprep {
         Ok(Self {
             nv12: kernels.function("vprep_nv12_rgb_u8")?,
             p016: kernels.function("vprep_p016_rgb_u8")?,
+            letterbox: kernels.function("vprep_letterbox_u8")?,
         })
     }
 
@@ -177,6 +276,77 @@ impl Vprep {
         // pointers, then `pitch`, `chroma_offset` and eight geometry words as `i32` (and an `i64`),
         // then seven `f32`. `dst` is exactly `out_w * out_h * 3` bytes and every thread writes only
         // its own pixel; the caller guarantees the planes (see "Safety").
+        unsafe { launch.launch(config) }?;
+        Ok(())
+    }
+
+    /// Fills every canvas of `canvases` from `frame` in one launch: the window of each canvas gets
+    /// the frame rectangle resampled with the canvas's weights, the rest the fill byte.
+    /// `descriptors` is the canvases' [`CanvasPlan::words`] in order, uploaded by the caller.
+    ///
+    /// # Safety
+    ///
+    /// `frame.0` must be the address of `frame.1 x frame.2` interleaved RGB bytes; every plane of
+    /// every canvas (`plane_stride` apart from `dst`, `width * height` bytes each) must be writable
+    /// and every weight set readable, its firsts and counts consistent with its `n` and `kmax`
+    /// (`first + count - 1` of a column may leave the frame, which then adds nothing), for the whole
+    /// launch; no two canvases overlap.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for no canvas or more than [`MAX_CANVASES`], a window outside its
+    /// canvas, a weight set that does not cover the window or a null address;
+    /// [`Error::BufferLength`] when `descriptors` is not `canvases.len() * CANVAS_WORDS` words;
+    /// [`Error::DimensionOverflow`] for a frame size past `i32`; a launch error.
+    pub unsafe fn letterbox(
+        &self,
+        stream: &CudaStream,
+        frame: (u64, u32, u32),
+        canvases: &[CanvasPlan],
+        descriptors: &CudaView<'_, u64>,
+    ) -> Result<(), Error> {
+        let context = "vprep_letterbox";
+        if canvases.is_empty() || canvases.len() > MAX_CANVASES {
+            return Err(unsupported(context, "one to eight canvases per launch"));
+        }
+        for canvas in canvases {
+            canvas.check(context)?;
+        }
+        if descriptors.len() != canvases.len() * CANVAS_WORDS {
+            return Err(Error::BufferLength {
+                context,
+                expected: canvases.len() * CANVAS_WORDS,
+                actual: descriptors.len(),
+            });
+        }
+        let (address, frame_w, frame_h) = frame;
+        let (frame_w, frame_h) = (
+            int(context, frame_w as usize)?,
+            int(context, frame_h as usize)?,
+        );
+        let widest = canvases.iter().map(|c| c.width).max().unwrap_or(1);
+        let tallest = canvases.iter().map(|c| c.height).max().unwrap_or(1);
+        let config = LaunchConfig {
+            grid_dim: (
+                u32_of(context, widest.div_ceil(BLOCK_THREADS) as usize)?,
+                tallest,
+                u32_of(context, canvases.len())?,
+            ),
+            block_dim: (BLOCK_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let descriptors_len = descriptors.len() as u64;
+        let mut launch = stream.launch_builder(&self.letterbox);
+        launch
+            .arg(&address)
+            .arg(&frame_w)
+            .arg(&frame_h)
+            .arg(descriptors)
+            .arg(&descriptors_len);
+        // SAFETY: the kernel is `vprep_letterbox_u8` with the parameters of `LETTERBOX_PARAMS`: the
+        // frame pointer, its two sizes and the descriptor slice; the descriptors were checked for
+        // length and, canvas by canvas, for a window inside its canvas covered by its weight sets;
+        // the caller guarantees the memory they name (see "Safety").
         unsafe { launch.launch(config) }?;
         Ok(())
     }

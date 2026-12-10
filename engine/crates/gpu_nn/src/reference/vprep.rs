@@ -250,3 +250,117 @@ pub fn convert(planes: &[u8], layout: &Layout, cut: &Cut, turns: u32, c: &Coeffi
     }
     out
 }
+
+/// A weight set as the frame engine packs it: `first i32[n] | count i32[n] | weights f32[n * kmax]`,
+/// little endian, indexed by the output column (or row) of the window.
+#[derive(Debug, Clone, Copy)]
+pub struct WeightBlob<'a> {
+    /// The packed bytes.
+    pub blob: &'a [u8],
+    /// Output indexes in the set.
+    pub n: usize,
+    /// Weights per output index.
+    pub kmax: usize,
+}
+
+impl WeightBlob<'_> {
+    /// Bytes a set of `n` outputs and `kmax` weights occupies.
+    #[must_use]
+    pub const fn len(n: usize, kmax: usize) -> usize {
+        8 * n + 4 * n * kmax
+    }
+
+    fn word(&self, at: usize) -> [u8; 4] {
+        [
+            self.blob[at],
+            self.blob[at + 1],
+            self.blob[at + 2],
+            self.blob[at + 3],
+        ]
+    }
+
+    /// The first source index output `i` reads, relative to the rectangle.
+    #[must_use]
+    pub fn first(&self, i: usize) -> i64 {
+        i64::from(i32::from_le_bytes(self.word(4 * i)))
+    }
+
+    /// How many weights output `i` has.
+    #[must_use]
+    pub fn count(&self, i: usize) -> usize {
+        i32::from_le_bytes(self.word(4 * (self.n + i))) as usize
+    }
+
+    /// Weight `k` of output `i`.
+    #[must_use]
+    pub fn weight(&self, i: usize, k: usize) -> f32 {
+        f32::from_le_bytes(self.word(8 * self.n + 4 * (i * self.kmax + k)))
+    }
+}
+
+/// One model-input canvas: a planar `u8` tensor `[3][height][width]` whose window holds the frame
+/// resampled and whose rest is `fill`.
+#[derive(Debug, Clone, Copy)]
+pub struct Canvas<'a> {
+    /// Width in pixels (a row is `width` bytes).
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// `left, top, width, height` of the window in the canvas.
+    pub window: [usize; 4],
+    /// The byte outside the window.
+    pub fill: u8,
+    /// `x0, y0` of the frame rectangle that is resampled.
+    pub roi: [i64; 2],
+    /// The horizontal weights, `window[2]` outputs.
+    pub x: WeightBlob<'a>,
+    /// The vertical weights, `window[3]` outputs.
+    pub y: WeightBlob<'a>,
+}
+
+/// The canvas as `vprep_letterbox_u8` writes it, planar, from an interleaved RGB frame of
+/// `frame_size` (width, height): for every window pixel the weighted rows of the weighted columns
+/// (a row outside the frame adds nothing, a column outside it adds nothing), each product folded with
+/// a fused multiply-add in ascending order, then rounded half to even and clamped, NaN to 0.
+///
+/// # Panics
+///
+/// When the frame is shorter than its size says or a weight set is shorter than its counts say.
+#[must_use]
+pub fn letterbox(frame: &[u8], frame_size: (usize, usize), canvas: &Canvas<'_>) -> Vec<u8> {
+    let (fw, fh) = frame_size;
+    assert!(frame.len() >= fw * fh * 3, "the frame holds its pixels");
+    let [left, top, win_w, win_h] = canvas.window;
+    let plane = canvas.width * canvas.height;
+    let mut out = vec![canvas.fill; 3 * plane];
+    for oy in 0..win_h {
+        for ox in 0..win_w {
+            let mut sums = [0.0f32; 3];
+            for r in 0..canvas.y.count(oy) {
+                let sy = canvas.roi[1] + canvas.y.first(oy) + r as i64;
+                let mut row = [0.0f32; 3];
+                if sy >= 0 && (sy as usize) < fh {
+                    for c in 0..canvas.x.count(ox) {
+                        let sx = canvas.roi[0] + canvas.x.first(ox) + c as i64;
+                        if sx >= 0 && (sx as usize) < fw {
+                            let wk = canvas.x.weight(ox, c);
+                            let at = (sy as usize * fw + sx as usize) * 3;
+                            for (channel, sum) in row.iter_mut().enumerate() {
+                                *sum = wk.mul_add(f32::from(frame[at + channel]), *sum);
+                            }
+                        }
+                    }
+                }
+                let wr = canvas.y.weight(oy, r);
+                for channel in 0..3 {
+                    sums[channel] = wr.mul_add(row[channel], sums[channel]);
+                }
+            }
+            let at = (top + oy) * canvas.width + left + ox;
+            for (channel, sum) in sums.iter().enumerate() {
+                out[channel * plane + at] = to_u8(*sum);
+            }
+        }
+    }
+    out
+}

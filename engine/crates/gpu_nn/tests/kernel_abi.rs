@@ -48,6 +48,7 @@ const TRACK_FILTER: &str = include_str!("../../../kernels/op-nn-kernels/src/trac
 const TRACK_PEAK: &str = include_str!("../../../kernels/op-nn-kernels/src/track/peak.rs");
 
 const VPREP_CONVERT: &str = include_str!("../../../kernels/op-nn-kernels/src/vprep/convert.rs");
+const VPREP_LETTERBOX: &str = include_str!("../../../kernels/op-nn-kernels/src/vprep/letterbox.rs");
 const COMMON: &str = include_str!("../../../kernels/op-nn-kernels/src/common.rs");
 const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/mod.rs");
 const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
@@ -60,8 +61,9 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 41] = [
+const SOURCES: [&str; 42] = [
     VPREP_CONVERT,
+    VPREP_LETTERBOX,
     TRACK_FEATURES,
     TRACK_FFT,
     TRACK_FILTER,
@@ -318,6 +320,14 @@ fn the_vprep_launchers_follow_the_device_signatures() {
     assert_eq!(
         constant(VPREP_CONVERT, "BLOCK_THREADS"),
         vprep::BLOCK_THREADS as usize
+    );
+    assert_eq!(
+        constant(VPREP_LETTERBOX, "BLOCK_THREADS"),
+        vprep::BLOCK_THREADS as usize
+    );
+    assert_eq!(
+        constant(VPREP_LETTERBOX, "CANVAS_WORDS"),
+        vprep::CANVAS_WORDS
     );
 }
 

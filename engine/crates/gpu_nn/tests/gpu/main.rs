@@ -32,6 +32,8 @@ mod first_golden;
 #[path = "../common/fp16_bound.rs"]
 mod fp16_bound;
 mod gelu;
+#[path = "../common/letterbox_cases.rs"]
+mod letterbox_cases;
 mod net_cuda;
 #[expect(
     dead_code,
@@ -50,3 +52,4 @@ mod track_speed;
 mod vprep;
 #[path = "../common/vprep_cases.rs"]
 mod vprep_cases;
+mod vprep_letterbox;

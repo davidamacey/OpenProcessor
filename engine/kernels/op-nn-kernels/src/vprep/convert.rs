@@ -139,7 +139,8 @@ struct Convert {
 #[inline(always)]
 fn planes_to_rgb<T: Sample>(planes: *const u8, dst: *mut u8, c: Convert) {
     // A quarter or three quarters of a turn swaps which output axis the warp's lanes walk.
-    let along = thread::blockIdx_x() as i32 * thread::blockDim_x() as i32 + thread::threadIdx_x() as i32;
+    let along =
+        thread::blockIdx_x() as i32 * thread::blockDim_x() as i32 + thread::threadIdx_x() as i32;
     let across = thread::blockIdx_y() as i32;
     let (ox, oy) = if c.turns & 1 == 1 {
         (across, along)
