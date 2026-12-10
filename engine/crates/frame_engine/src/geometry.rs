@@ -62,15 +62,31 @@ pub struct Letterbox {
 ///
 /// `w` or `h` is not positive.
 pub fn letterbox_geometry(w: i64, h: i64, target: i64) -> Result<Letterbox, GeometryError> {
+    letterbox_rect(w, h, target, target)
+}
+
+/// [`letterbox_geometry`] into a canvas of `target_w` x `target_h`: one scale for both axes (the
+/// smaller of the two fits), and the margin of each axis split on its own side of the canvas. A
+/// square canvas is the same arithmetic as before, bit for bit.
+///
+/// # Errors
+///
+/// `w` or `h` is not positive.
+pub fn letterbox_rect(
+    w: i64,
+    h: i64,
+    target_w: i64,
+    target_h: i64,
+) -> Result<Letterbox, GeometryError> {
     if w <= 0 || h <= 0 {
         return Err(GeometryError::DegenerateSize { w, h });
     }
-    let t = target as f64;
-    let scale = (t / h as f64).min(t / w as f64);
+    let (tw, th) = (target_w as f64, target_h as f64);
+    let scale = (th / h as f64).min(tw / w as f64);
     let new_w = 1.max((w as f64 * scale).round_ties_even() as i64);
     let new_h = 1.max((h as f64 * scale).round_ties_even() as i64);
-    let left = (target - new_w).div_euclid(2);
-    let top = (target - new_h).div_euclid(2);
+    let left = (target_w - new_w).div_euclid(2);
+    let top = (target_h - new_h).div_euclid(2);
     Ok(Letterbox {
         new_w,
         new_h,
@@ -80,6 +96,60 @@ pub fn letterbox_geometry(w: i64, h: i64, target: i64) -> Result<Letterbox, Geom
         pad_w: left as f64,
         pad_h: top as f64,
     })
+}
+
+/// The fixed input shapes a detector is lowered and captured at for video: the square the model
+/// was converted at and the two rectangles that waste less compute on a wide or a tall frame. A
+/// video's shape depends on its own geometry only ([`Self::of_frame`]); there is no least-recently-used
+/// set and no fallback that depends on what else runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DetShape {
+    /// `side` x `side`: every frame that is neither wide nor tall.
+    Square,
+    /// `side` wide and `short_side(side)` high: frames of aspect 5:3 or wider.
+    Wide,
+    /// `short_side(side)` wide and `side` high: frames of aspect 3:5 or taller.
+    Tall,
+}
+
+impl DetShape {
+    /// Every shape of the set, the square first.
+    pub const ALL: [Self; 3] = [Self::Square, Self::Wide, Self::Tall];
+
+    /// The shape of a frame of `w` x `h`: wide when `w / h >= 5 / 3`, tall when `w / h <= 3 / 5`,
+    /// else square (integer arithmetic, so the boundaries are exact). A side that is not positive
+    /// is square: the letterbox refuses it.
+    pub fn of_frame(w: i64, h: i64) -> Self {
+        if w > 0 && h > 0 && 3 * w >= 5 * h {
+            Self::Wide
+        } else if w > 0 && h > 0 && 5 * w <= 3 * h {
+            Self::Tall
+        } else {
+            Self::Square
+        }
+    }
+
+    /// The input of a detector converted at `side`, as `(height, width)`.
+    pub fn hw(self, side: usize) -> (usize, usize) {
+        let short = short_side(side);
+        match self {
+            Self::Square => (side, side),
+            Self::Wide => (short, side),
+            Self::Tall => (side, short),
+        }
+    }
+
+    /// The input of a detector converted at `side` as `(width, height)`, the order of a canvas.
+    pub fn wh(self, side: usize) -> (usize, usize) {
+        let (h, w) = self.hw(side);
+        (w, h)
+    }
+}
+
+/// The short side of the rectangles of a detector converted at `side`: three fifths of it, down to
+/// a multiple of 32 (the largest stride of the detectors), so 640 gives 384.
+pub fn short_side(side: usize) -> usize {
+    side * 3 / 5 / 32 * 32
 }
 
 /// The whole-frame embedding input: shorter edge to the target, centre crop.
@@ -443,6 +513,152 @@ mod tests {
             letterbox_geometry(5, -1, 224),
             Err(GeometryError::DegenerateSize { w: 5, h: -1 })
         );
+    }
+
+    /// A frame box mapped into the canvas the way the resample places the frame.
+    fn into_canvas(b: [f64; 4], lb: &Letterbox) -> [f64; 4] {
+        [
+            b[0] * lb.scale + lb.pad_w,
+            b[1] * lb.scale + lb.pad_h,
+            b[2] * lb.scale + lb.pad_w,
+            b[3] * lb.scale + lb.pad_h,
+        ]
+    }
+
+    fn assert_close(got: [f64; 4], want: [f64; 4], what: &str) {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-9, "{what}: {got:?} against {want:?}");
+        }
+    }
+
+    #[test]
+    fn a_landscape_frame_in_a_wide_canvas_keeps_the_width_and_pads_above_and_below() {
+        let lb = letterbox_rect(1920, 1080, 640, 384).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (640, 360, 0, 12));
+        assert_eq!(lb.scale, 640.0 / 1920.0);
+        assert_eq!((lb.pad_w, lb.pad_h), (0.0, 12.0));
+        let frame = [100.0, 200.0, 900.0, 700.0];
+        assert_close(
+            undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+            frame,
+            "landscape",
+        );
+    }
+
+    #[test]
+    fn a_portrait_frame_in_a_tall_canvas_keeps_the_height_and_pads_left_and_right() {
+        let lb = letterbox_rect(1080, 1920, 384, 640).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (360, 640, 12, 0));
+        assert_eq!((lb.pad_w, lb.pad_h), (12.0, 0.0));
+        let frame = [10.0, 20.0, 700.0, 1500.0];
+        assert_close(
+            undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+            frame,
+            "portrait",
+        );
+    }
+
+    #[test]
+    fn the_axis_that_does_not_fit_is_the_one_that_is_padded_and_an_odd_margin_goes_below_or_right()
+    {
+        // 4:3 in 640 x 384: the height binds, the width has 128 pixels of margin
+        let lb = letterbox_rect(1000, 750, 640, 384).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (512, 384, 64, 0));
+        // 1000 x 501: the height rounds to 321 of 384, 63 pixels of margin, the extra one below
+        let odd = letterbox_rect(1000, 501, 640, 384).expect("geometry");
+        assert_eq!((odd.new_w, odd.new_h, odd.left, odd.top), (640, 321, 0, 31));
+        // 501 x 1000 in 384 x 640: the same on the other axis
+        let tall = letterbox_rect(501, 1000, 384, 640).expect("geometry");
+        assert_eq!(
+            (tall.new_w, tall.new_h, tall.left, tall.top),
+            (321, 640, 31, 0)
+        );
+    }
+
+    #[test]
+    fn a_square_canvas_through_the_rect_form_is_the_square_form_to_the_bit() {
+        for (w, h, t) in [(640, 480, 640), (100, 99, 224), (2, 1, 5), (1, 1, 32)] {
+            assert_eq!(
+                letterbox_rect(w, h, t, t).expect("rect"),
+                letterbox_geometry(w, h, t).expect("square")
+            );
+        }
+    }
+
+    #[test]
+    fn every_frame_fits_its_canvas_and_maps_back_on_all_three_shapes() {
+        for (tw, th) in [(640, 640), (640, 384), (384, 640)] {
+            for (w, h) in [
+                (1920, 1080),
+                (1080, 1920),
+                (3840, 2160),
+                (1001, 563),
+                (563, 1001),
+                (640, 640),
+                (17, 3),
+                (3, 17),
+                (4, 3),
+            ] {
+                let lb = letterbox_rect(w, h, tw, th).expect("geometry");
+                assert!(lb.new_w <= tw && lb.new_h <= th, "{w}x{h} in {tw}x{th}");
+                assert!(lb.left >= 0 && lb.top >= 0);
+                assert!(
+                    lb.new_w == tw || lb.new_h == th || lb.new_w == 1 || lb.new_h == 1,
+                    "one axis fills the canvas: {w}x{h} in {tw}x{th}"
+                );
+                let frame = [0.0, 0.0, w as f64, h as f64];
+                assert_close(
+                    undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+                    frame,
+                    "round trip",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_frames_shape_depends_on_its_own_aspect_only_with_exact_boundaries() {
+        let of = DetShape::of_frame;
+        assert_eq!(of(1920, 1080), DetShape::Wide);
+        assert_eq!(of(1080, 1920), DetShape::Tall);
+        assert_eq!(of(1000, 750), DetShape::Square);
+        assert_eq!(of(640, 640), DetShape::Square);
+        // exactly 5:3 is wide, exactly 3:5 is tall; one pixel inside either is square
+        assert_eq!(of(500, 300), DetShape::Wide);
+        assert_eq!(of(499, 300), DetShape::Square);
+        assert_eq!(of(300, 500), DetShape::Tall);
+        assert_eq!(of(301, 500), DetShape::Square);
+        assert_eq!(of(0, 5), DetShape::Square);
+        assert_eq!(of(5, -1), DetShape::Square);
+        // the answer is a function of the frame alone: asking in any order, or after other frames,
+        // gives the same shape
+        let frames = [
+            (1920, 1080),
+            (1080, 1920),
+            (1000, 750),
+            (3840, 1080),
+            (9, 16),
+        ];
+        let first: Vec<_> = frames.iter().map(|&(w, h)| of(w, h)).collect();
+        let backwards: Vec<_> = frames.iter().rev().map(|&(w, h)| of(w, h)).collect();
+        let mut again = backwards;
+        again.reverse();
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn the_shape_set_of_a_detector_is_the_square_and_the_two_rectangles_of_three_fifths() {
+        assert_eq!(DetShape::Square.hw(640), (640, 640));
+        assert_eq!(DetShape::Wide.hw(640), (384, 640));
+        assert_eq!(DetShape::Tall.hw(640), (640, 384));
+        assert_eq!(DetShape::Wide.wh(640), (640, 384));
+        assert_eq!(short_side(1280), 768);
+        for side in [320, 480, 640, 960, 1280] {
+            for shape in DetShape::ALL {
+                let (h, w) = shape.hw(side);
+                assert!(h % 32 == 0 && w % 32 == 0, "{shape:?} at {side}: {h}x{w}");
+            }
+        }
     }
 
     #[test]

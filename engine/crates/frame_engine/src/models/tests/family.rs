@@ -59,7 +59,12 @@ impl FakeSessions {
 struct FakeDetect;
 
 impl DetectRun for FakeDetect {
-    fn detect(&mut self, batch: usize, _parts: &[DeviceSource]) -> Result<Vec<Answer>, Fault> {
+    fn detect(
+        &mut self,
+        _hw: (usize, usize),
+        batch: usize,
+        _parts: &[DeviceSource],
+    ) -> Result<Vec<Answer>, Fault> {
         Ok((0..batch)
             .map(|i| {
                 Answer::Detections(Detections {
@@ -97,8 +102,9 @@ impl Sessions<FakeDevice> for FakeSessions {
         _ctx: &LoadContext<'_, FakeDevice>,
         _at: &Folder,
         _manifest: &yolors::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError> {
-        self.note("yolo");
+        self.note(&format!("yolo {shapes:?}"));
         Ok(Box::new(FakeDetect))
     }
 
@@ -148,8 +154,9 @@ impl Sessions<FakeDevice> for FakeSessions {
         _ctx: &LoadContext<'_, FakeDevice>,
         _at: &Folder,
         manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.note("faces");
+        self.note(&format!("faces {shapes:?}"));
         if manifest.architecture == "scrfd" {
             let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(manifest).expect("a detector");
             let cells: usize = faces_rs::scrfd::cells_per_level((640, 640)).iter().sum();
@@ -463,6 +470,48 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
             "{family:?} opened a session"
         );
     }
+}
+
+#[test]
+fn the_face_detector_loads_at_the_rect_shape_set_only_when_asked_and_leases_the_largest() {
+    let case = CASES
+        .iter()
+        .find(|c| c.model == "scrfd_10g_bnkps_uint8")
+        .expect("the detector's case");
+    let leased = |rect: bool| {
+        let c = card_of(4096 * MIB);
+        let sessions = FakeSessions::new();
+        let f = families(&c, &sessions).with_rect_shapes(rect);
+        let config = config_of(case.model, case.edit);
+        f.load(
+            &c.registry,
+            LoadRequest {
+                name: case.model,
+                version_dir: &tiny(case.fixture),
+                config: &config,
+                batcher: config.batcher().expect("batcher"),
+            },
+        )
+        .expect("loads");
+        let opened = sessions.opened.lock().expect("lock").clone();
+        let bytes: u64 = c
+            .governor
+            .snapshot()
+            .leases
+            .iter()
+            .filter(|l| l.model.as_str() == case.model)
+            .map(|l| l.bytes)
+            .sum();
+        (opened, bytes)
+    };
+    let (alone, alone_bytes) = leased(false);
+    assert_eq!(alone, ["faces [(640, 640)]"]);
+    let (set, set_bytes) = leased(true);
+    assert_eq!(set, ["faces [(640, 640), (384, 640), (640, 384)]"]);
+    assert_eq!(
+        set_bytes, alone_bytes,
+        "the rectangles are smaller than the square: one arena, the square's"
+    );
 }
 
 #[test]

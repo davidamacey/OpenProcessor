@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inputs, references and judgements of the real-weights face parity runs (plan section 7, rungs 3 and 4).
 
-    real_faces.py wider      --out DIR --wider DIR [--count 200]        # WIDER FACE val, letterboxed to 640
+    real_faces.py wider      --out DIR --wider DIR [--count 200] [--hw 384x640]   # WIDER FACE val, letterboxed to 640 or a rect
     real_faces.py lfw        --out DIR --lfw DIR --npz lfw.npz [--count 1500]   # aligned 112 x 112 faces
     real_faces.py ort-scrfd  --model scrfd.onnx --input DIR/wider640 --out ref.npz
     real_faces.py judge-scrfd   --ref ref.npz --input DIR/wider640 --fp32 PREFIX32 --fp16 PREFIX16
@@ -29,6 +29,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.native_parity._common import GateInputError, parse_hw
 
 
 STRIDES = (8, 16, 32)
@@ -93,9 +100,18 @@ def _wider_annotations(split: Path) -> list[tuple[str, np.ndarray]]:
     return rows
 
 
+def _fit(h: int, w: int, hw: tuple[int, int]) -> tuple[float, int, int, int, int]:
+    """``(scale, new height, new width, top, left)`` of an ``h x w`` photo letterboxed into ``hw``: one scale,
+    the margin of each axis split on that axis (the engine's ``letterbox_rect``)."""
+    scale = min(hw[0] / h, hw[1] / w)
+    nh, nw = round(h * scale), round(w * scale)
+    return scale, nh, nw, (hw[0] - nh) // 2, (hw[1] - nw) // 2
+
+
 def wider(args: argparse.Namespace) -> None:
     import cv2
 
+    hw = parse_hw(args.hw)
     root = args.wider
     rows = _wider_annotations(root / 'wider_face_split')
     # Every k-th photo so the set spans the 61 event folders.
@@ -105,10 +121,8 @@ def wider(args: argparse.Namespace) -> None:
     for name, boxes in chosen:
         rgb = _read_rgb(root / 'WIDER_val' / 'images' / name)
         h, w = rgb.shape[:2]
-        scale = min(640 / h, 640 / w)
-        nh, nw = round(h * scale), round(w * scale)
-        canvas = np.full((640, 640, 3), LETTERBOX_FILL, dtype=np.uint8)
-        top, left = (640 - nh) // 2, (640 - nw) // 2
+        scale, nh, nw, top, left = _fit(h, w, hw)
+        canvas = np.full((*hw, 3), LETTERBOX_FILL, dtype=np.uint8)
         canvas[top : top + nh, left : left + nw] = cv2.resize(
             rgb, (nw, nh), interpolation=cv2.INTER_AREA
         )
@@ -128,8 +142,9 @@ def wider(args: argparse.Namespace) -> None:
                 ]
             )
         gt.append(faces)
+    name = 'wider640' if hw == (640, 640) else f'wider{hw[0]}x{hw[1]}'
     _write_family(
-        args.out, 'wider640', np.ascontiguousarray(np.stack(planes)), {'sources': sources, 'gt': gt}
+        args.out, name, np.ascontiguousarray(np.stack(planes)), {'sources': sources, 'gt': gt}
     )
 
 
@@ -341,7 +356,7 @@ def judge_scrfd(args: argparse.Namespace) -> int:
         print(f'{label}: batch of 8 equals alone, bit for bit: {same}')
         failed |= not same
         # Per head tensor, in stride units: the largest absolute difference to ONNX Runtime.
-        for level_ref, level_got in zip(_split_all(ref), _split_all(b8), strict=True):
+        for level_ref, level_got in zip(_split_all(ref, hw), _split_all(b8, hw), strict=True):
             for kind in ('scores', 'boxes', 'points'):
                 print(
                     f'  {label} stride {level_ref["stride"]:>2} {kind:<6} max abs vs ORT '
@@ -392,9 +407,9 @@ def judge_scrfd(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
-def _split_all(heads: np.ndarray) -> list[dict[str, Any]]:
-    """The levels of every image, concatenated per tensor."""
-    per = [_split(row, (640, 640)) for row in heads]
+def _split_all(heads: np.ndarray, hw: tuple[int, int]) -> list[dict[str, Any]]:
+    """The levels of every image of input size ``hw``, concatenated per tensor."""
+    per = [_split(row, hw) for row in heads]
     return [
         {
             'stride': STRIDES[k],
@@ -449,6 +464,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--wider', type=Path, required=True)
     p.add_argument('--count', type=int, default=200)
+    p.add_argument(
+        '--hw', default='640x640', help='HxW of the input: 640x640 or a rect of the shape set'
+    )
     p.set_defaults(run=wider)
     p = sub.add_parser('lfw')
     p.add_argument('--out', type=Path, required=True)
@@ -479,7 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.run(args) or 0)
-    except FacesInputError as error:
+    except (FacesInputError, GateInputError) as error:
         print(f'error: {error}', file=sys.stderr)
         return 2
 

@@ -17,7 +17,7 @@
 mod plan;
 mod rerun;
 
-pub use plan::{SessionShape, session_arena_bytes};
+pub use plan::{SessionShape, session_arena_bytes, shared_arena_bytes};
 
 use std::sync::Arc;
 
@@ -168,9 +168,44 @@ impl PrecisionSessions {
     /// `max_batch == 0`; [`PrecisionError::Cuda`] for a failed eager pass or capture of any size.
     pub fn load(
         runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: Model<'_>,
+        sizes: (usize, bool, &dyn TileChoice),
+    ) -> Result<Self, PrecisionError> {
+        Self::load_in(runtime, weights, model, sizes, None)
+    }
+
+    /// The one arena of a model served at several input shapes, allocated once for the largest plan
+    /// of any of `programs` ([`shared_arena_bytes`]) on `runtime`'s stream. Each shape's session is
+    /// then loaded into it with [`Self::load_in`], on the same runtime: the sessions run one after
+    /// another on that stream, so they never use the arena at the same time.
+    ///
+    /// # Errors
+    ///
+    /// [`PrecisionError::Plan`] or [`PrecisionError::Fp16`] as [`session_arena_bytes`];
+    /// [`PrecisionError::Batch`] for no program; [`PrecisionError::Cuda`] when the allocation fails.
+    pub fn shared_arena(
+        runtime: &Arc<NnRuntime>,
+        programs: &[&Program],
+        (max_batch, fp16): (usize, bool),
+    ) -> Result<super::DeviceArena, PrecisionError> {
+        let bytes = shared_arena_bytes(programs, fp16, max_batch)?;
+        Ok(Runner::load(runtime)?.alloc_arena(bytes)?)
+    }
+
+    /// [`Self::load`] into `arena`, when given, instead of an arena of the session's own: the arena
+    /// of [`Self::shared_arena`], at least as large as this program's own plan. The FP32 rerun then
+    /// takes as many images at once as that arena holds ([`SessionShape::in_arena`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load`]; [`PrecisionError::Batch`] for an arena smaller than the program's plan.
+    pub fn load_in(
+        runtime: &Arc<NnRuntime>,
         (store, owner): (&WeightStore<CudaDevice>, &ModelId),
         model: Model<'_>,
         (max_batch, fp16, tiles): (usize, bool, &dyn TileChoice),
+        shared: Option<&super::DeviceArena>,
     ) -> Result<Self, PrecisionError> {
         if max_batch == 0 {
             return Err(PrecisionError::Batch(
@@ -184,12 +219,23 @@ impl PrecisionSessions {
         } = model;
         let fp = fp16.then(|| Fp16Program::new(program)).transpose()?;
         let (arenas32, arenas16) = plan::plans(program, fp.as_ref(), max_batch)?;
-        let shape = SessionShape::new(
-            &plan::totals(&arenas32),
-            arenas16.as_deref().map(plan::totals).as_deref(),
+        let (totals32, totals16) = (
+            plan::totals(&arenas32),
+            arenas16.as_deref().map(plan::totals),
         );
+        let own = SessionShape::own_arena_bytes(&totals32, totals16.as_deref());
+        let bytes = shared.map_or(own, |a| a.bytes() as u64);
+        if bytes < own {
+            return Err(PrecisionError::Batch(format!(
+                "a shared arena of {bytes} bytes for a plan of {own}"
+            )));
+        }
+        let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
         let runner = runner_for(runtime, program, fp.is_some())?;
-        let arena = runner.alloc_arena(shape.arena_bytes)?;
+        let arena = match shared {
+            Some(arena) => arena.clone(),
+            None => runner.alloc_arena(shape.arena_bytes)?,
+        };
         let wide = upload_f32(store, owner, &labels, &weights)?;
         let bounds32 = |count: usize| -> Result<Vec<Bound>, PrecisionError> {
             arenas32[..count]

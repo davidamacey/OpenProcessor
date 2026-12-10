@@ -125,7 +125,13 @@ fn a_real_model_on_the_card_writes_its_rows() {
     let dir = std::path::PathBuf::from(dir);
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = Spec::from_manifest(&manifest).expect("the architecture");
-    let hw = manifest.input_hw().expect("the input size");
+    let hw = std::env::var("OP_REAL_HW").map_or_else(
+        |_| manifest.input_hw().expect("the input size"),
+        |v| {
+            let (h, w) = v.split_once('x').expect("OP_REAL_HW is HxW");
+            (h.parse().expect("a height"), w.parse().expect("a width"))
+        },
+    );
     let pixels = 3 * hw.0 * hw.1;
     let shape = AnswerShape::of(&spec, hw);
     let bytes = std::fs::read(input).expect("the input file");

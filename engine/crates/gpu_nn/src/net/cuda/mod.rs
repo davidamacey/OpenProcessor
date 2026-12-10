@@ -65,7 +65,7 @@ pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{
     Attempt, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions, SessionShape,
-    at_precision, session_arena_bytes,
+    at_precision, session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
 pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, graphs_captured};

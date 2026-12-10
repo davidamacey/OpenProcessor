@@ -296,6 +296,43 @@ pub fn first_inputs(jobs: &[&InferJob]) -> Result<(Vec<DeviceSource>, Vec<usize>
     Ok((parts, rows))
 }
 
+/// The `(height, width)` every job's first input is made of (`[batch, channels, height, width]`):
+/// a batch holds one shape (the batcher keys on it), so a job of another is refused here too,
+/// never run at the first one's.
+///
+/// # Errors
+///
+/// [`Fault::Failed`] for a job with no input, one that is not four-dimensional, or jobs of two
+/// shapes.
+pub fn first_input_hw(jobs: &[&InferJob]) -> Result<(usize, usize), Fault> {
+    let mut found: Option<(usize, usize)> = None;
+    for job in jobs {
+        let span = job
+            .inputs
+            .first()
+            .ok_or_else(|| Fault::Failed("a call with no input".into()))?;
+        let hw = match span.shape.as_slice() {
+            [_, _, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            Fault::Failed(format!(
+                "input {:?}: shape {:?} is not [batch, channels, height, width]",
+                span.name, span.shape
+            ))
+        })?;
+        match found {
+            Some(first) if first != hw => {
+                return Err(Fault::Failed(format!(
+                    "a batch of two input shapes, {first:?} and {hw:?}"
+                )));
+            }
+            _ => found = Some(hw),
+        }
+    }
+    found.ok_or_else(|| Fault::Failed("a batch of no calls".into()))
+}
+
 /// An `FP32` tensor of `shape` from `values`.
 #[must_use]
 pub fn fp32(name: &str, shape: Vec<i64>, values: &[f32]) -> OutputTensor {

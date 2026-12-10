@@ -9,7 +9,7 @@
 //! which is what `branches::detect` reads.
 
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{DeviceSource, session_arena_bytes};
+use gpu_nn::net::cuda::{DeviceSource, shared_arena_bytes};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, Fault};
 use yolors::arch::{Spec, Task, lower};
@@ -17,7 +17,9 @@ use yolors::manifest::Manifest;
 use yolors::{Answer, AnswerShape, SpecError};
 
 use super::job::{InferJob, Outputs};
-use super::wired::{Forward, SessionPlan, WiredBuilder, Wiring, dim, first_inputs, fp32};
+use super::wired::{
+    Forward, SessionPlan, WiredBuilder, Wiring, dim, first_input_hw, first_inputs, fp32,
+};
 
 /// Rows the detector's `output0` carries per image (`dims: [300, 6]` of the tracked configs).
 pub const OUTPUT_ROWS: usize = 300;
@@ -36,17 +38,26 @@ pub enum YoloError {
     Task(Task),
 }
 
-/// The memory plan of one detector's session at the precision it serves: the arena the session
-/// allocates, which the governor's lease must equal.
+/// The memory plan of one detector's session at the precision it serves: the one arena the session
+/// allocates for every input shape it serves, which the governor's lease must equal.
 pub struct YoloPlan {
-    program: Program,
+    programs: Vec<((usize, usize), Program)>,
     precision: Precision,
+}
+
+impl YoloPlan {
+    /// The input shapes the session serves, `(height, width)`, in the order they were given.
+    #[must_use]
+    pub fn shapes(&self) -> Vec<(usize, usize)> {
+        self.programs.iter().map(|(hw, _)| *hw).collect()
+    }
 }
 
 impl SessionPlan for YoloPlan {
     fn arena_bytes(&self, max_batch: u32) -> Result<u64, String> {
-        session_arena_bytes(
-            &self.program,
+        let programs: Vec<&Program> = self.programs.iter().map(|(_, p)| p).collect();
+        shared_arena_bytes(
+            &programs,
             self.precision == Precision::Fp16,
             max_batch as usize,
         )
@@ -110,28 +121,68 @@ impl<D: DeviceBackend> YoloBuilder<D> {
         precision: Precision,
     ) -> Result<Self, YoloError> {
         let hw = manifest.input_hw()?;
-        let task = AnswerShape::of(spec, hw).task;
+        Self::with_shapes(spec, wiring, precision, &[hw])
+    }
+
+    /// A builder of the detector `spec` served at each of `shapes` (`(height, width)`, at least
+    /// one) from one arena: the lease is the largest plan of the session's precision over every
+    /// shape ([`gpu_nn::net::cuda::shared_arena_bytes`]).
+    ///
+    /// # Errors
+    ///
+    /// [`YoloError::Spec`] when a shape cannot be lowered or none was given; [`YoloError::Task`]
+    /// when the network is not a box detector.
+    pub fn with_shapes(
+        spec: &Spec,
+        wiring: Wiring<D>,
+        precision: Precision,
+        shapes: &[(usize, usize)],
+    ) -> Result<Self, YoloError> {
+        let first = *shapes.first().ok_or_else(|| {
+            SpecError::Manifest("a detector is served at at least one shape".into())
+        })?;
+        let task = AnswerShape::of(spec, first).task;
         if task != Task::Detect {
             return Err(YoloError::Task(task));
         }
-        let program = lower(spec, hw)?.program;
-        Ok(Self::with_plan(YoloPlan { program, precision }, wiring))
+        let programs = shapes
+            .iter()
+            .map(|&hw| Ok((hw, lower(spec, hw)?.program)))
+            .collect::<Result<Vec<_>, SpecError>>()?;
+        Ok(Self::with_plan(
+            YoloPlan {
+                programs,
+                precision,
+            },
+            wiring,
+        ))
     }
 }
 
-/// A detector's session as the forward pass reads it: `batch` images from device ranges.
+/// A detector's session as the forward pass reads it: `batch` images of the shape `hw` (`(height,
+/// width)`, one of the shapes the session was built for) from device ranges.
 pub trait DetectRun: Send + 'static {
     /// Each image's answer.
     ///
     /// # Errors
     ///
     /// The session's failure, as the runtime's [`Fault`].
-    fn detect(&mut self, batch: usize, parts: &[DeviceSource]) -> Result<Vec<Answer>, Fault>;
+    fn detect(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Vec<Answer>, Fault>;
 }
 
 impl DetectRun for Box<dyn DetectRun> {
-    fn detect(&mut self, batch: usize, parts: &[DeviceSource]) -> Result<Vec<Answer>, Fault> {
-        (**self).detect(batch, parts)
+    fn detect(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Vec<Answer>, Fault> {
+        (**self).detect(hw, batch, parts)
     }
 }
 
@@ -150,8 +201,9 @@ impl<R: DetectRun> YoloForward<R> {
 impl<R: DetectRun> Forward for YoloForward<R> {
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
         let (parts, rows) = first_inputs(jobs)?;
+        let hw = first_input_hw(jobs)?;
         let batch: usize = rows.iter().sum();
-        let answers = self.run.detect(batch, &parts)?;
+        let answers = self.run.detect(hw, batch, &parts)?;
         if answers.len() != batch {
             return Err(Fault::Failed(format!(
                 "a detector answered {} images of {batch}",
@@ -204,6 +256,7 @@ pub fn pack(answers: &[Answer]) -> Result<Vec<f32>, Fault> {
 
 #[cfg(test)]
 mod tests {
+    use crate::models::job::InferJob;
     use yolors::arch::Template;
     use yolors::{Detection, Detections};
 
@@ -248,6 +301,96 @@ mod tests {
         assert_eq!(lease(Precision::Fp32), largest(Precision::Fp32));
         assert_eq!(lease(Precision::Fp16), largest(Precision::Fp16));
         assert!(lease(Precision::Fp16) < lease(Precision::Fp32));
+    }
+
+    #[test]
+    fn the_lease_of_a_shape_set_is_the_largest_plan_over_every_shape_at_the_sessions_precision() {
+        let (manifest, spec) = fp16_capable();
+        let side = manifest.input_hw().expect("a size").0;
+        let shapes = [(side, side), (side, side + 32), (side + 32, side)];
+        let programs: Vec<Program> = shapes
+            .iter()
+            .map(|&hw| lower(&spec, hw).expect("lowers").program)
+            .collect();
+        for precision in [Precision::Fp32, Precision::Fp16] {
+            // the planners' own figures, not the session's shape function
+            let largest = programs
+                .iter()
+                .flat_map(|p| (1..=4).map(move |b| yolors::plan::arena(p, b, precision)))
+                .map(|a| a.expect("a plan").total_bytes)
+                .max()
+                .expect("a size");
+            let set = YoloBuilder::with_shapes(&spec, wiring(4), precision, &shapes)
+                .expect("a set")
+                .session_bytes()
+                .expect("a plan");
+            assert_eq!(set, largest, "{precision:?}");
+            let square = YoloBuilder::with_shapes(&spec, wiring(4), precision, &shapes[..1])
+                .expect("one shape")
+                .session_bytes()
+                .expect("a plan");
+            assert!(square < set, "a rectangle needs more than the square here");
+        }
+        assert_eq!(
+            YoloBuilder::with_shapes(&spec, wiring(4), Precision::Fp32, &shapes)
+                .expect("a set")
+                .plan()
+                .shapes(),
+            shapes
+        );
+        assert!(YoloBuilder::with_shapes(&spec, wiring(4), Precision::Fp32, &[]).is_err());
+    }
+
+    /// A session that records the shape each run was asked for.
+    /// The shape and batch of each run.
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<((usize, usize), usize)>>>;
+
+    struct Recording(Seen);
+
+    impl DetectRun for Recording {
+        fn detect(
+            &mut self,
+            hw: (usize, usize),
+            batch: usize,
+            _parts: &[DeviceSource],
+        ) -> Result<Vec<Answer>, Fault> {
+            self.0.lock().expect("lock").push((hw, batch));
+            Ok(vec![answer(&[]); batch])
+        }
+    }
+
+    fn call(id: u64, shape: &[i64]) -> InferJob {
+        crate::models::wired::test_support::job_of(id, shape, 0x1000 * id)
+    }
+
+    #[test]
+    fn a_call_runs_at_its_own_shape_whatever_other_calls_ran_before_it() {
+        let seen = Seen::default();
+        let mut forward = YoloForward::new(Recording(std::sync::Arc::clone(&seen)));
+        let wide = call(1, &[2, 3, 384, 640]);
+        let tall = call(2, &[1, 3, 640, 384]);
+        let square = call(3, &[3, 3, 640, 640]);
+        let wide_again = call(4, &[1, 3, 384, 640]);
+        for job in [&wide, &tall, &square, &wide_again, &tall] {
+            forward.forward(&[job]).expect("a call");
+        }
+        assert_eq!(
+            *seen.lock().expect("lock"),
+            [
+                ((384, 640), 2),
+                ((640, 384), 1),
+                ((640, 640), 3),
+                ((384, 640), 1),
+                ((640, 384), 1)
+            ]
+        );
+        // two calls of one shape share a run; two shapes in one batch are refused, not run at one
+        seen.lock().expect("lock").clear();
+        forward.forward(&[&wide, &wide_again]).expect("one shape");
+        assert_eq!(*seen.lock().expect("lock"), [((384, 640), 3)]);
+        let refused = forward.forward(&[&wide, &tall]);
+        assert!(matches!(refused, Err(Fault::Failed(m)) if m.contains("two input shapes")));
+        assert_eq!(seen.lock().expect("lock").len(), 1, "nothing ran");
     }
 
     fn answer(rows: &[([f32; 4], f32, u32)]) -> Answer {

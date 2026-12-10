@@ -14,7 +14,7 @@ use gpu_frame::OutputTensor;
 
 use super::{InputSpec, first_batch_rows, fp32_output, raw_suppress};
 use crate::geometry::{
-    GeometryError, Letterbox, blur_rect, crop_rect, letterbox_geometry, undo_letterbox,
+    GeometryError, Letterbox, blur_rect, crop_rect, letterbox_rect, undo_letterbox,
 };
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
@@ -27,7 +27,7 @@ pub const OUTPUT: &str = "output0";
 /// The detector's input for a frame of `w x h`: the canvas, its fill and the one resample.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Canvas {
-    /// The detector input tensor: name and `[1, 3, net, net]` shape.
+    /// The detector input tensor: name and `[1, 3, net_h, net_w]` shape.
     pub input: InputSpec,
     /// Letterbox padding value, 0 to 255.
     pub fill: u8,
@@ -49,13 +49,30 @@ pub fn canvas(
     w: u32,
     h: u32,
 ) -> Result<Canvas, GeometryError> {
-    let net = i64::from(input_size);
-    let lb = letterbox_geometry(i64::from(w), i64::from(h), net)?;
-    let offset = usize::try_from(lb.top * net + lb.left).map_err(|_| GeometryError::EmptyWindow)?;
+    canvas_rect(input_size, input_size, letterbox_fill, w, h)
+}
+
+/// [`canvas`] for a detector input of `net_w` x `net_h` pixels (a rectangle of the model's shape
+/// set): the frame keeps its aspect, one scale for both axes, and the margin of each axis is
+/// split on that axis.
+///
+/// # Errors
+///
+/// As [`canvas`].
+pub fn canvas_rect(
+    net_w: u32,
+    net_h: u32,
+    letterbox_fill: u32,
+    w: u32,
+    h: u32,
+) -> Result<Canvas, GeometryError> {
+    let (nw, nh) = (i64::from(net_w), i64::from(net_h));
+    let lb = letterbox_rect(i64::from(w), i64::from(h), nw, nh)?;
+    let offset = usize::try_from(lb.top * nw + lb.left).map_err(|_| GeometryError::EmptyWindow)?;
     Ok(Canvas {
         input: InputSpec {
             name: INPUT,
-            shape: [1, 3, net, net],
+            shape: [1, 3, nh, nw],
         },
         fill: u8::try_from(letterbox_fill).unwrap_or(u8::MAX),
         resample: Resample {
@@ -63,8 +80,8 @@ pub fn canvas(
             size: [lb.new_w, lb.new_h],
             window: [0, 0, lb.new_w, lb.new_h],
             dst_offset: offset,
-            plane: net * net,
-            row_stride: net,
+            plane: nw * nh,
+            row_stride: nw,
             filter: Filter::Antialias,
         },
         letterbox: lb,

@@ -430,3 +430,64 @@ fn a_range_handed_off_by_event_is_read_after_its_writer_and_reports_its_read() {
         assert!(done.is_complete());
     }
 }
+
+/// Planar bytes of `batch` images of `hw`, from a fixed pattern that differs by shape and image.
+fn pattern(hw: (usize, usize), batch: usize) -> Vec<u8> {
+    (0..batch * 3 * hw.0 * hw.1)
+        .map(|i| u8::try_from((i * 31 + hw.0 * 7 + hw.1 * 3 + i / 977) % 251).expect("a byte"))
+        .collect()
+}
+
+/// One model at the three fixed shapes of the rect set (square, wide, tall) in one arena: each
+/// shape's rows are the host session's at that shape, an image alone is an image in a batch, and the
+/// shapes in any order do not change each other's bytes.
+#[test]
+fn a_shape_set_in_one_arena_gives_each_shape_the_host_rows_and_batch_invariant_bits() {
+    let Some(card) = card() else { return };
+    let (manifest, spec) = tiny();
+    let shapes = [(64, 64), (64, 96), (96, 64)];
+    let tuned = TuneTable::new();
+    let arena = DeviceSession::shared_arena(&card.runtime, &spec, &shapes, (2, Precision::Fp32))
+        .expect("the set's arena");
+    let mut set: Vec<DeviceSession> = shapes
+        .iter()
+        .map(|&hw| {
+            DeviceSession::in_arena(
+                &card.runtime,
+                (&card.store, &ModelId::new("tiny_detect_set")),
+                ModelFiles {
+                    folder: &tiny_dir(),
+                    manifest: &manifest,
+                    spec: &spec,
+                },
+                (hw, 2),
+                (Precision::Fp32, &tuned),
+                &arena,
+            )
+            .expect("a shape's session")
+        })
+        .collect();
+    assert!(set.iter().all(|s| s.arena_bytes() == arena.bytes()));
+    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    for round in 0..2 {
+        for k in [2, 0, 1] {
+            let hw = shapes[k];
+            let image = pattern(hw, 2);
+            let lowered = lower(&spec, hw).expect("lowers");
+            let plan = weights::load(&tiny_dir(), &manifest, &lowered.weights).expect("weights");
+            let (host, _) = HostSession::new(&spec, hw, plan).expect("a host session");
+            let want = rows(&host.run(2, &image).expect("host run"));
+            let got = rows(&set[k].run(2, &image).expect("device run"));
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert_same_rows(&format!("{hw:?} image {i} round {round}"), g, w);
+            }
+            let one = image.len() / 2;
+            let first = rows(&set[k].run(1, &image[..one]).expect("one"));
+            assert_eq!(
+                bits(&first[0]),
+                bits(&got[0]),
+                "{hw:?}: batch 1 against batch 2"
+            );
+        }
+    }
+}

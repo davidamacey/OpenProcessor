@@ -18,7 +18,7 @@ use gpu_runtime::{
 use ppocr_rs::buckets::Shape;
 
 use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
-use super::faces::FacesBuilder;
+use super::faces::{self, FacesBuilder};
 use super::identity_text::IdentityTextBuilder;
 use super::job::{InferJob, ShapeKey};
 use super::metrics::{Metered, ModelMetrics};
@@ -29,6 +29,7 @@ use super::rows::{
 };
 use super::wired::{Forward, Open, Wiring};
 use super::yolo::{DetectRun, YoloBuilder, YoloForward};
+use crate::geometry::DetShape;
 use crate::repository::{Families, FamilyError, LoadRequest, ServingConfig};
 
 /// A family of models that can run in the engine's process.
@@ -81,7 +82,8 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
     /// The precision the face networks' sessions are built at: their arena lease is planned for it.
     fn faces_precision(&self) -> Precision;
 
-    /// A box detector.
+    /// A box detector, served at each of `shapes` (`(height, width)`) from one arena: the manifest's
+    /// own size, and with the rect set the two rectangles of [`DetShape`].
     ///
     /// # Errors
     ///
@@ -91,6 +93,7 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         ctx: &LoadContext<'_, D>,
         at: &Folder,
         manifest: &yolors::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError>;
 
     /// The PE encoder (every bucket of its spec).
@@ -141,7 +144,7 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError>;
 
-    /// SCRFD or ArcFace.
+    /// SCRFD or ArcFace, served at each of `shapes` (`(height, width)`; the recogniser at one).
     ///
     /// # Errors
     ///
@@ -151,6 +154,7 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         ctx: &LoadContext<'_, D>,
         at: &Folder,
         manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError>;
 
     /// The OCR detector or recogniser at `shapes`.
@@ -172,6 +176,7 @@ pub struct NativeFamilies<D: DeviceBackend> {
     sessions: Arc<dyn Sessions<D>>,
     governor: Arc<EvictingGovernor>,
     ocr_shapes: Vec<Shape>,
+    rect_shapes: bool,
     metrics: ModelMetrics,
 }
 
@@ -189,8 +194,29 @@ impl<D: DeviceBackend> NativeFamilies<D> {
             sessions,
             governor,
             ocr_shapes,
+            rect_shapes: false,
             metrics,
         }
+    }
+
+    /// Serve every box detector and the face detector at the fixed shape set of video
+    /// ([`DetShape::ALL`]) instead of the one shape the model was converted at: all lowered and
+    /// captured when the model loads, in one arena planned for the largest, so nothing is built
+    /// while a video runs. Off until the video path asks for it.
+    #[must_use]
+    pub fn with_rect_shapes(mut self, on: bool) -> Self {
+        self.rect_shapes = on;
+        self
+    }
+}
+
+/// The shapes a detector converted at `own` (`(height, width)`) is served at: with `rect` and a
+/// square `own`, the three of [`DetShape::ALL`], the square first; else just `own`.
+fn detector_shapes(own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
+    if rect && own.0 == own.1 {
+        DetShape::ALL.iter().map(|s| s.hw(own.0)).collect()
+    } else {
+        vec![own]
     }
 }
 
@@ -221,6 +247,7 @@ struct Job<'a, D: DeviceBackend> {
     governor: Arc<EvictingGovernor>,
     registry: &'a ModelRegistry<D>,
     metrics: ModelMetrics,
+    rect_shapes: bool,
 }
 
 impl<D: DeviceBackend> Job<'_, D> {
@@ -252,16 +279,26 @@ impl<D: DeviceBackend> Job<'_, D> {
     fn yolo(self) -> Result<(), FamilyError> {
         let manifest =
             yolors::manifest::Manifest::parse(&self.text).map_err(|e| refused(self.name, e))?;
-        let (sessions, at, m) = (
+        let own = manifest.input_hw().map_err(|e| refused(self.name, e))?;
+        let shapes = detector_shapes(own, self.rect_shapes);
+        let spec =
+            yolors::arch::Spec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
+        let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
-            manifest.clone(),
+            manifest,
+            shapes.clone(),
         );
-        let open = open(move |ctx| Ok(Box::new(YoloForward::new(sessions.yolo(ctx, &at, &m)?))));
-        let builder = YoloBuilder::with_precision(
-            &manifest,
+        let open = open(move |ctx| {
+            Ok(Box::new(YoloForward::new(
+                sessions.yolo(ctx, &at, &m, &set)?,
+            )))
+        });
+        let builder = YoloBuilder::with_shapes(
+            &spec,
             self.wiring(open),
             self.sessions.yolo_precision(),
+            &shapes,
         );
         self.finish(builder)
     }
@@ -341,37 +378,37 @@ impl<D: DeviceBackend> Job<'_, D> {
     fn faces(self) -> Result<(), FamilyError> {
         let manifest =
             faces_rs::manifest::Manifest::parse(&self.text).map_err(|e| refused(self.name, e))?;
-        let (sessions, at, m) = (
+        let own = faces::manifest_hw(&manifest).map_err(|e| refused(self.name, e))?;
+        let detector = self.architecture == "scrfd";
+        let shapes = detector_shapes(own, self.rect_shapes && detector);
+        let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
             manifest.clone(),
+            shapes.clone(),
         );
-        let make: Open<D> = if self.architecture == "scrfd" {
+        let make: Open<D> = if detector {
             let spec = faces_rs::scrfd::ScrfdSpec::from_manifest(&manifest)
                 .map_err(|e| refused(self.name, e))?;
-            let hw = match manifest.input_shape.as_slice() {
-                [3, h, w] => (*h, *w),
-                other => return Err(refused(self.name, format!("input_shape {other:?}"))),
-            };
             open(move |ctx| {
                 Ok(Box::new(ScrfdForward::new(
-                    sessions.faces(ctx, &at, &m)?,
+                    sessions.faces(ctx, &at, &m, &set)?,
                     spec.clone(),
-                    hw,
                 )))
             })
         } else {
             open(move |ctx| {
                 Ok(Box::new(EmbedForward::new(
-                    sessions.faces(ctx, &at, &m)?,
+                    sessions.faces(ctx, &at, &m, &set)?,
                     "output",
                 )))
             })
         };
-        let builder = FacesBuilder::with_precision(
+        let builder = FacesBuilder::with_shapes(
             &manifest,
             self.wiring(make),
             self.sessions.faces_precision(),
+            &shapes,
         );
         self.finish(builder)
     }
@@ -450,6 +487,7 @@ where
             governor: Arc::clone(&self.governor),
             registry,
             metrics: self.metrics.clone(),
+            rect_shapes: self.rect_shapes,
         };
         match family {
             Family::Yolo => job.yolo(),
@@ -459,5 +497,20 @@ where
             Family::Faces => job.faces(),
             Family::Ocr => job.ocr(&self.ocr_shapes),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_detector_is_served_at_the_set_only_when_asked_and_only_from_a_square() {
+        assert_eq!(
+            detector_shapes((640, 640), true),
+            [(640, 640), (384, 640), (640, 384)]
+        );
+        assert_eq!(detector_shapes((640, 640), false), [(640, 640)]);
+        assert_eq!(detector_shapes((384, 640), true), [(384, 640)]);
     }
 }
