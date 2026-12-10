@@ -4,7 +4,8 @@
 //! ...): it holds its weights through the card's weight store and its activations in an arena of
 //! its own, captured in CUDA graphs at fixed addresses (a graph bakes the addresses of its
 //! buffers, so activations cannot be a slot shared between models). The builder leases the
-//! session's arena from the governor for the model's life.
+//! session's arena, planned for the precision the session serves, from the governor for the
+//! model's life. Each session runs on a stream of its own (`CudaSessions::session_runtime`).
 //!
 //! [`Forward`] is the seam: a batch of jobs (device ranges the frame kernels wrote, already waited
 //! for) in, every output of the model for each job out. [`WiredModel`] does what is the same for

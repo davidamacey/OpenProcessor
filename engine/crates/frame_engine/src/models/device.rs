@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::PrecisionError;
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
@@ -26,6 +26,12 @@ use super::wired::fault;
 use super::yolo::DetectRun;
 
 /// The device sessions of the engine's card.
+///
+/// Every session runs on a kernel runtime of its own, on the card's primary context: one stream
+/// per model, so a hand-off still pending on one model's stream never stalls another's, the
+/// photo models included, and a model's graphs are captured with no other thread using its
+/// stream. `runtime` is the engine's first runtime: the card, and the context the weight store
+/// shares.
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
@@ -47,34 +53,23 @@ impl CudaSessions {
         }
     }
 
+    /// A kernel runtime for one session, with its own stream.
+    ///
+    /// # Errors
+    ///
+    /// [`LoadError::Failed`] when the card or an area of the runtime cannot be opened.
+    pub fn session_runtime(&self) -> Result<Arc<NnRuntime>, LoadError> {
+        let card = self.runtime.gpu().context().ordinal();
+        NnRuntime::open(card, Options::default())
+            .map(Arc::new)
+            .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))
+    }
+
     /// The face networks run at `faces` (`auto` until named).
     #[must_use]
     pub fn with_faces_precision(mut self, faces: FacesPrecision) -> Self {
         self.faces = faces;
         self
-    }
-
-    /// The precision the face networks load at: FP16 on compute capability 8.0 and newer, where the
-    /// tensor-core convolution exists, unless FP32 was named. An older card keeps FP32 under `auto`
-    /// and says so; naming FP16 there is refused when the session loads.
-    fn faces_precision(&self) -> Precision {
-        match self.faces {
-            FacesPrecision::Fp32 => Precision::Fp32,
-            FacesPrecision::Fp16 => Precision::Fp16,
-            FacesPrecision::Auto => {
-                let capability = self.runtime.gpu().compute_capability();
-                if capability.major >= 8 {
-                    Precision::Fp16
-                } else {
-                    tracing::info!(
-                        "face networks stay FP32: compute capability {}.{} is below 8.0, which the FP16 tensor-core convolution needs",
-                        capability.major,
-                        capability.minor
-                    );
-                    Precision::Fp32
-                }
-            }
-        }
     }
 }
 
@@ -136,6 +131,33 @@ impl RowsRun for FacesDevice {
 }
 
 impl Sessions<CudaDevice> for CudaSessions {
+    fn yolo_precision(&self) -> Precision {
+        self.precision
+    }
+
+    /// The precision the face networks load at: FP16 on compute capability 8.0 and newer, where the
+    /// tensor-core convolution exists, unless FP32 was named. An older card keeps FP32 under `auto`
+    /// and says so; naming FP16 there is refused when the session loads.
+    fn faces_precision(&self) -> Precision {
+        match self.faces {
+            FacesPrecision::Fp32 => Precision::Fp32,
+            FacesPrecision::Fp16 => Precision::Fp16,
+            FacesPrecision::Auto => {
+                let capability = self.runtime.gpu().compute_capability();
+                if capability.major >= 8 {
+                    Precision::Fp16
+                } else {
+                    tracing::info!(
+                        "face networks stay FP32: compute capability {}.{} is below 8.0, which the FP16 tensor-core convolution needs",
+                        capability.major,
+                        capability.minor
+                    );
+                    Precision::Fp32
+                }
+            }
+        }
+    }
+
     fn yolo(
         &self,
         ctx: &LoadContext<'_, CudaDevice>,
@@ -145,7 +167,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         let spec = yolors::arch::Spec::from_manifest(manifest).map_err(failed)?;
         let hw = manifest.input_hw().map_err(failed)?;
         let session = yolors::exec::DeviceSession::with_precision(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             yolors::exec::ModelFiles {
                 folder: &at.dir,
@@ -181,7 +203,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::arch::PeSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::exec::DeviceSession::new(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
                 folder: &at.dir,
@@ -202,7 +224,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::mobileclip::MciSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::clip::DeviceSession::image(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
                 folder: &at.dir,
@@ -223,7 +245,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn TextRun>, LoadError> {
         let spec = vit_rs::text::TextSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::clip::DeviceSession::text(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             (
                 vit_rs::exec::ModelFiles {
@@ -247,7 +269,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::cct::CctSpec::from_manifest(manifest).map_err(failed)?;
         let session = vit_rs::cct::exec::DeviceSession::new(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             vit_rs::cct::exec::ModelFiles {
                 folder: &at.dir,
@@ -284,9 +306,9 @@ impl Sessions<CudaDevice> for CudaSessions {
             )
         };
         let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
-        let precision = self.faces_precision();
+        let precision = Sessions::<CudaDevice>::faces_precision(self);
         let session = faces_rs::exec::DeviceSession::with_precision(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             (lowered, &ckpt),
             at.max_batch,
@@ -319,6 +341,7 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         use ppocr_rs::buckets::Shape;
         let owner = (ctx.weights, ctx.id);
+        let runtime = self.session_runtime()?;
         let session = if manifest.architecture == "ppocr_det" {
             let spec = ppocr_rs::DetSpec::from_manifest(manifest).map_err(failed)?;
             let ckpt =
@@ -331,12 +354,7 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Rec { .. } => None,
                 })
                 .collect();
-            ppocr_rs::exec::DeviceSession::det(
-                &self.runtime,
-                owner,
-                (&spec, &ckpt, &hw),
-                at.max_batch,
-            )
+            ppocr_rs::exec::DeviceSession::det(&runtime, owner, (&spec, &ckpt, &hw), at.max_batch)
         } else {
             let spec = ppocr_rs::RecSpec::from_manifest(manifest).map_err(failed)?;
             let ckpt =
@@ -350,7 +368,7 @@ impl Sessions<CudaDevice> for CudaSessions {
                 })
                 .collect();
             ppocr_rs::exec::DeviceSession::rec(
-                &self.runtime,
+                &runtime,
                 owner,
                 (&spec, &ckpt, &widths),
                 at.max_batch,

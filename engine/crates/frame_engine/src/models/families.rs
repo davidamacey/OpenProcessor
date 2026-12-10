@@ -10,6 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{
     DeviceBackend, EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry,
     RegistryError,
@@ -72,6 +73,16 @@ pub struct Folder {
 
 /// The sessions the families run on, opened while a model loads (weights through `ctx.weights`).
 pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
+    /// The precision the box detectors' sessions are built at: their arena is planned for it.
+    fn yolo_precision(&self) -> Precision {
+        Precision::Fp32
+    }
+
+    /// The precision the face networks' sessions are built at.
+    fn faces_precision(&self) -> Precision {
+        Precision::Fp32
+    }
+
     /// A box detector.
     ///
     /// # Errors
@@ -242,7 +253,11 @@ impl<D: DeviceBackend> Job<'_, D> {
             manifest.clone(),
         );
         let open = open(move |ctx| Ok(Box::new(YoloForward::new(sessions.yolo(ctx, &at, &m)?))));
-        let builder = YoloBuilder::new(&manifest, self.wiring(open));
+        let builder = YoloBuilder::with_precision(
+            &manifest,
+            self.wiring(open),
+            self.sessions.yolo_precision(),
+        );
         self.finish(builder)
     }
 
@@ -348,7 +363,11 @@ impl<D: DeviceBackend> Job<'_, D> {
                 )))
             })
         };
-        let builder = FacesBuilder::new(&manifest, self.wiring(make));
+        let builder = FacesBuilder::with_precision(
+            &manifest,
+            self.wiring(make),
+            self.sessions.faces_precision(),
+        );
         self.finish(builder)
     }
 
