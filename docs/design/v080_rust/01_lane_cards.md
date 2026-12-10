@@ -1275,6 +1275,18 @@ Stub tests prove photos and videos both keep their turns while the other floods 
 **Owed to the wave (GPU 2):** queue time and rows per batch at 1 and 6 videos from the two new series; a video call's
 mean wait under 0.5 ms at one video; service tests with the video rig.
 
+### v8-convert-check (a custom detector must verify)
+
+Result: the YOLO converter's self-check no longer needs a detection. `export/weights/yolo.py` compares the raw head
+outputs (`head.boxes`, `head.scores` and a task's extras, before any row selection) of the NumPy forward against the
+source framework on the check photos at the existing 1e-4, per image, as final outputs `<image>.raw.*` (the same
+tensors were already in the module errors; they now are the final-output check too). The final-row comparison stays
+for well-separated rows; tied rows are skipped, an image with nothing found still must find nothing. Red first: a
+synthetic detector with class biases at -30 (nothing fires on the photos) failed with "no well-separated leading
+rows"; it now converts and verifies (YOLO26, YOLO11), and a corrupted weight on it still fails above rtol. Covers
+`.pt` of every family incl. original YOLOv5 and seg/pose/obb. Limit: an ONNX export fuses the head and gives no raw
+tensor, so it keeps the old rule (rows must be comparable); the error says to convert the `.pt`.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.

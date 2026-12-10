@@ -105,8 +105,8 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `cluster-worker` | `curation` | | Celery worker for the `cluster` queue (clustering runs, one task per child process) |
 | `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Stream workers: the region cascade over pending items and the VLM class and verification loop. Replicas share projects through claims in PostgreSQL |
 | `curation-auto-label-worker`, `curation-assist-loop-worker` | `curation` | | Celery workers for the `autolabel` and `assist_loop` queues |
-| `model-export` | `setup` | | One-shot export toolchain (ModelOpt, the export scripts and the model-repo seed): the `export` target of the root `Dockerfile`, which shares its runtime layers with `api`. `models install`, `export` and the `make` export targets run it |
-| `model-export-worker` | `export` | | The same image as a long-running Celery worker (queue `gpu_export`) for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job, the worker builds the model files and loads them into the frame engine (503 from the routes while it is down) |
+| `model-export` | `setup` | | One-shot conversion toolchain (the weight converters, the installer's fetch and verify step, and the model-repo seed): the `export` target of the root `Dockerfile`, which shares its runtime layers with `api`. `models install`, `export` and the `make` export targets run it |
+| `model-export-worker` | `export` | | The same image as a long-running Celery worker (queue `gpu_export`) for `POST /models/upload` and `POST /models/{model_name}/export`: the API queues a job, the worker converts the upload to a verified weight pair and loads them into the frame engine (503 from the routes while it is down) |
 | `curation-evaluator` | `evaluator` | | Runs bake-off jobs (queue `gpu_eval`) |
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt, `docker/segmenter/` |
 | `curation-trainer` | `training` | | Runs training jobs (queue `gpu_train`), `docker/trainer/` |
@@ -648,11 +648,11 @@ server is `serving_reports`. Follow-up calls of one image are not pinned to one 
   are bounded `cachetools` TTL caches. The eval-dataset listing resolves class names at read
   time, and its cache key includes the mtimes of `data.yaml` and `images/test`. The VLM probe
   cap (two at a time) is per API worker process.
-- **OCR detector input size.** `/ocr` (`src/clients/triton_ocr.py`) follows PaddleOCR
+- **OCR detector input size.** `/ocr` (`src/services/engine_inference.py`) follows PaddleOCR
   `DetResizeForTest`: long side scaled into 640-960, each side rounded to a multiple of 32.
   The region cascade (`ocr_det_input_size`) sizes crops to 320-960 per side. The two stay
-  separate on purpose: the default detector engine profile is 32x32 to 960x960
-  (`scripts/export_paddleocr.sh`), so `/ocr` cannot send a thin image the engine refuses.
+  separate on purpose: the detector's allowed input range on the frame engine is 32x32 to 960x960,
+  so `/ocr` cannot send a thin image the engine refuses.
 - **Detection worker** (package `scripts/curation/worker/`, started with
   `python -m scripts.curation.worker`): fetches pending items, runs the cascade, writes
   boxes as machine results, and skips any item a human changed meanwhile.

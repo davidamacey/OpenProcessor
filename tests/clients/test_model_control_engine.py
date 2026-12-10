@@ -193,3 +193,26 @@ async def test_the_region_worker_asks_the_engine_whether_a_native_crop_encoder_i
     assert await runner._build_region_embedder() is None  # not loaded on the engine
     engine.engine.states[PE_CROP_MODEL] = 'READY'
     assert await runner._build_region_embedder() is AppResources.frame_engine_pool
+
+
+@pytest.mark.asyncio
+async def test_a_load_queued_past_the_call_deadline_is_waited_for_while_it_reads_loading(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_control, 'LOAD_TIMEOUT_S', 0.2)
+    monkeypatch.setattr(engine_control, 'LOAD_POLL_S', 0.05)
+    engine.engine.load_takes_s = 0.8
+    await EngineControl().load(YOLO)
+    assert engine.engine.states[YOLO] == 'READY'
+
+
+@pytest.mark.asyncio
+async def test_a_load_past_the_whole_wait_fails_with_the_deadline(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_control, 'LOAD_TIMEOUT_S', 0.2)
+    monkeypatch.setattr(engine_control, 'LOAD_WAIT_S', 0.4)
+    monkeypatch.setattr(engine_control, 'LOAD_POLL_S', 0.05)
+    engine.engine.load_takes_s = 3.0
+    with pytest.raises(EngineControlError, match='DEADLINE_EXCEEDED'):
+        await EngineControl().load(YOLO)

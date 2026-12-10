@@ -15,7 +15,7 @@ it. Every diagram has a written page; read the page for the detail and the diagr
 | System | Backend modules: `src/` packages, the layer rules and the path from route to repository | [Backend modules](../developer-guide/backend-modules.mdx) |
 | System | Data model: an ERD of the main tables of the PostgreSQL schema (head `0068`) | [The data model](../developer-guide/data-model.mdx) |
 | System | Deployment tiers: compose layers, profiles, footprints and the installer | [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) |
-| Workflows | Inference and ingest: a photo from request to stored, through the engine and Triton | [The image engine](../developer-guide/image-engine.mdx), [The inference path](../developer-guide/inference-path.mdx), [Frame engine and the ingest flow](./frame-engine-and-ingest.mdx) |
+| Workflows | Inference and ingest: a photo from request to stored, through the frame engine | [The image engine](../developer-guide/image-engine.mdx), [The inference path](../developer-guide/inference-path.mdx), [Frame engine and the ingest flow](./frame-engine-and-ingest.mdx) |
 | Workflows | Curation workflow: ingest, region, cluster, label, train, promote | [Curation internals](../developer-guide/curation-internals.mdx) |
 | Workflows | Backup and restore: the consistent copy, verify by restoring, the prepared restore and the swap | [Backup and restore](../developer-guide/library-backup-dev.mdx) |
 | Sequences | Jobs and leases: start, claim, heartbeat, fence, reap | [Jobs, leases and queues](../developer-guide/jobs-and-leases.mdx) |
@@ -67,7 +67,7 @@ work in progress is on the [Roadmap](../about/roadmap.mdx).
 - [Introduction](../getting-started/introduction.mdx): the services and what each capability is backed by.
 - [Compose profiles](../getting-started/compose-profiles.mdx): every service, which profile starts it, and how a
   frontend joins the network.
-- [Model export](../getting-started/model-export.mdx): the Triton models and how they are built.
+- [Model export](../getting-started/model-export.mdx): the models the frame engine serves and how their weights are made.
 - [Control plane](../operations/control-plane.mdx), [Jobs](../operations/jobs.mdx) and
   [Workers and heartbeats](../operations/workers.mdx): the operator view of the runtime.
 

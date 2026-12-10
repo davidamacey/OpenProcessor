@@ -435,8 +435,8 @@ def _solid_rows(rows: np.ndarray) -> int:
     counts only while it scores at least ``_ROW_FLOOR`` of the best and leads the next row by more than
     ``_ROW_GAP`` of itself. An image the source finds nothing on (a pose or segmentation model on a photo with
     no person, a plate model on a photo of faces: its best row scores under ``_FOUND_FLOOR``) has no rows: 0, and
-    the other side must find nothing either (``_output_errors``). Rows that are all tied are an error: there is
-    nothing to compare one by one.
+    the other side must find nothing either (``_output_errors``). Rows that are all tied also give 0 but are not
+    an empty image (``_nothing_found``): there is no order to compare, and the raw head outputs carry the check.
     """
     scores = rows[0, :, 4]
     if scores[0] < _FOUND_FLOOR:
@@ -447,11 +447,11 @@ def _solid_rows(rows: np.ndarray) -> int:
         if score < _ROW_FLOOR * scores[0] or gap <= _ROW_GAP * score:
             break
         n += 1
-    if n == 0:
-        raise common.ConversionError(
-            'the final rows have no well-separated leading rows to compare'
-        )
     return n
+
+
+def _nothing_found(rows: np.ndarray) -> bool:
+    return bool(rows[0, 0, 4] < _FOUND_FLOOR)
 
 
 def _extra_groups(head: dict[str, Any], width: int) -> list[tuple[str, np.ndarray]]:
@@ -488,6 +488,8 @@ def _output_errors(
         ('classes', slice(5, 6)),
         *_extra_groups(head, ref.shape[2]),
     ]
+    if n == 0 and not _nothing_found(ref):  # tied rows: nothing to compare one by one
+        return {}
     if n == 0:  # nothing found on this image: the file's forward must find nothing either
         found = mine[mine[..., 4] >= _FOUND_FLOOR]
         return {
@@ -510,6 +512,8 @@ def _mask_errors(
     from ultralytics.utils.ops import process_mask
 
     n = _solid_rows(ref['output'])
+    if n == 0 and not _nothing_found(ref['output']):
+        return {}
     if n == 0:
         return {f'{image}.masks': float((mine['output'][0, :, 4] >= _FOUND_FLOOR).any())}
     theirs, ours = ref['output'][0, :n], mine['output'][0, :n]
@@ -522,6 +526,18 @@ def _mask_errors(
     ).numpy()
     got = yolo_numpy.process_masks(mine['head.protos'][0], ours[:, 6:], ours[:, :4], size)
     return {f'{image}.masks': float((got != want).mean())}
+
+
+def _raw_errors(
+    image: str, ref: dict[str, np.ndarray], mine: dict[str, np.ndarray]
+) -> dict[str, float]:
+    """Errors of the raw head outputs (``head.*``, before any selection of rows) on one image.
+
+    They need no detection, so a model whose classes are absent from the check photos is verified all the same.
+    An ONNX export fuses the head and gives none: ``{}``, and the final rows alone must then carry the check
+    (``numeric_checks``)."""
+    keys = sorted(k for k in ref if k.startswith('head.'))
+    return {f'{image}.raw.{k[5:]}': reference.relative_error(ref[k], mine[k]) for k in keys}
 
 
 def numeric_checks(
@@ -551,14 +567,25 @@ def numeric_checks(
         for key, err in errs.items():
             modules[key] = max(modules.get(key, 0.0), err)
         head = src.spec['layers'][-1]
-        if ref['output'].ndim == 3:
-            compared_rows += _solid_rows(ref['output'])
+        raw = _raw_errors(image, ref, mine)
+        outputs.update(raw)
+        if (
+            not raw and ref['output'].ndim == 3
+        ):  # no raw head to lean on: the rows must be comparable
+            n = _solid_rows(ref['output'])
+            if n == 0 and not _nothing_found(ref['output']):
+                raise common.ConversionError(
+                    'the final rows have no well-separated leading rows to compare'
+                )
+            compared_rows += n
         outputs.update(_output_errors(image, ref['output'], mine['output'], head))
         if head['type'] in ('Segment', 'Segment26'):
             outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
-    if images and compared_rows == 0 and src.spec['layers'][-1]['type'] != 'Classify':
+    no_raw = not any('.raw.' in k for k in outputs)
+    if images and compared_rows == 0 and no_raw and src.spec['layers'][-1]['type'] != 'Classify':
         raise common.ConversionError(
-            'the final rows have no well-separated leading rows to compare on any image'
+            'the final rows have no well-separated leading rows to compare on any image, '
+            'and the source gives no raw head output (an ONNX export): convert the .pt checkpoint'
         )
     return modules, outputs
 
