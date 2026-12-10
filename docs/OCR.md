@@ -46,7 +46,7 @@ The text path is the frame engine's `ocr` branch, which runs two models itself:
 | `paddleocr_det_trt_uint8` | DB++ (Differentiable Binarization) | Detect text regions in images |
 | `paddleocr_rec_trt_uint8` | SVTR-LCNet | Recognize text within cropped regions |
 
-Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_medium.onnx`, `ppocrv6_rec_medium.onnx`): the exporters add the uint8 input and the normalisation to the graph, and for the recogniser the arg-max over the characters. There are no float-input builds; Profile validation refuses an OCR model whose `x` input is not `TYPE_UINT8` (`ocr_model_unusable`), and `/ready` names such a model when the deployment requires it.
+Both are converted on the machine from the PP-OCRv6 ONNX files (`ppocrv6_det_medium.onnx`, `ppocrv6_rec_medium.onnx`) by `export/weights/ppocr.py` into FP32 `model.safetensors` plus `model.json`, verified against ONNX Runtime; the networks run in-process on the GPU (`engine/crates/ppocr_rs`). The input normalization is recorded in the manifest and applied by the engine's preprocessing. Profile validation refuses an OCR model that cannot be used (`ocr_model_unusable`), and `/ready` names such a model when the deployment requires it.
 
 The medium tier is the one shipped. On 400 public photos with word boxes it found 0.044 more of the lines a person would copy than the small tier (95% confidence interval +0.032 to +0.057), at 1.31 times the time per photo and 1.18 GB more GPU memory in the research run (Paddle, FP32). Method and every arm tried: [copy_text_ocr_v2_results.md](research/copy_text_ocr_v2_results.md). Both tiers read the same 18,708-character dictionary, and the recognition export checks that against the model repo's `inference.yml` before it builds.
 
@@ -140,7 +140,7 @@ docker compose restart frame-engine
 
 #### Verify models loaded
 
-`./openprocessor models status` lists each model's state; both OCR models should be `READY`:
+`./openprocessor models status` lists each model's state; both OCR models should be `READY` (loaded):
 
 ```json
 {"name": "paddleocr_det_trt_uint8", "state": "READY"}
@@ -260,11 +260,7 @@ the text detector's input and every text line are cut from that resident full-re
 Outputs (`ocr_quads` `[n, 8]` in source pixels, `ocr_texts`, `ocr_scores`, `ocr_char_min`, `ocr_det_scores`, `ocr_overflow`): `src/domain/frame_engine_wire.py`. A photo with no text costs the detector call and
 nothing else; past `max_lines` the lowest detector scores are dropped and counted in `ocr_overflow`.
 
-Device memory (measured on an RTX A6000 on the earlier Triton model server, the TensorRT plans at their profile maximum; the table is for two instances each, the shipped config runs one): the detector profile is 1 x 1920 x 1920 (one call per photo)
-and the recogniser's 16 x 48 x 2048 (`UINT8_MAX_BATCH` in the two exporters; the wire's `ocr.batch` and `ocr.det_max_side` are bounded by the same numbers). One execution context needs 385 MiB
-(detector) and 734 MiB (recogniser) on top of 32 MiB of weights each; the model server's process grew by 828 MiB for the detector and 1,552 MiB for the recogniser, 2.4 GB for the pair
-(1.2 GB at one instance each). Larger profiles only reserve memory the branch never uses: 4 x 1920 and 64 x 2048 cost 3.3 GB and 5.9 GB loaded (9.3 GB the pair). For comparison the FP32 pair
-needs 400 and 1,768 MiB per context at its maximum, and the recogniser's `[B, T, 18710]` output adds 1.2 GB of buffers at batch 64 that the arg-max build does not have.
+The detector call is one per photo (`ocr.det_max_side`, at most 1920 px) and the recogniser batches at most `ocr.batch` lines; both bounds are set by `OCR_MAX_DET_SIDE` and `OCR_MAX_BATCH` in `src/domain/frame_engine_wire.py`.
 
 What differed from the Python pipeline the branch replaced, one factor at a time on the 400 COCO-Text images of the public set (strict end-to-end F1 at recogniser confidence 0.8; that pipeline's own value was 0.186):
 
@@ -292,7 +288,7 @@ A region profile can read each region cut with one dedicated model instead of th
 ./openprocessor models install --only identity_text
 ```
 
-The profile picks it with `text_recognizer: line_reader`, `text_line_reader_model` and `text_line_reader_version` (all three are served by `GET /config/vocabulary` and checked on validation: the model must be in the Triton repository and READY on activation). A profile with `text_recognizer: ocr`, the default, reads as described above.
+The profile picks it with `text_recognizer: line_reader`, `text_line_reader_model` and `text_line_reader_version` (all three are served by `GET /config/vocabulary` and checked on validation: the model must be in the model repository and loaded on activation). A profile with `text_recognizer: ocr`, the default, reads as described above.
 
 ### Two readers on one cut (`text_recognizer: pair`)
 
@@ -392,12 +388,11 @@ export/
 ├── download_paddleocr.py         # Download ONNX models
 └── weights/ppocr.py              # Convert the detection and recognition models
 
-scripts/
-└── export_paddleocr.sh           # Automated export script
+engine/crates/
+├── ppocr_rs/                     # DB++ and SVTR-LCNet networks
+└── frame_engine/src/branches/ocr/  # the `ocr` branch: boxes, crops, CTC
 
-src/
-├── services/ocr_service.py       # OCR service wrapper
-└── clients/model_client.py       # model-server gRPC client
+src/routers/ocr.py                # OCR routes
 ```
 
 ---
