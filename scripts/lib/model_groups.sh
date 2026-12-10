@@ -101,17 +101,26 @@ model_setup_all_models() {
     for g in $groups; do model_setup_group_models "$g"; done
 }
 
+# model_setup_service_loaded_models -> models a frame-engine service loads itself when it starts, so
+# they are installed but neither preloaded nor required: the video service's object detector
+# (engine/crates/frame_engine/src/video/wiring.rs, load_models).
+model_setup_service_loaded_models() {
+    echo "yolo26_small_trt"
+}
+
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
 # models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
 # but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
-# the reader PP-OCR reads alone), and the PE text tower stays optional.
+# the reader PP-OCR reads alone), the PE text tower stays optional, and the service-loaded models are the
+# service's own readiness.
 model_setup_required_models() {
-    local g m out=() groups
+    local g m out=() groups self_loaded
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
+    self_loaded=" $(model_setup_service_loaded_models) "
     for g in $groups; do
         [[ "$g" == ocr || "$g" == identity_text_detector || "$g" == identity_text ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder || "$m" == yolo26_small_trt ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* ]] || out+=("$m")
         done
     done
     (

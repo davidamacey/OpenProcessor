@@ -371,15 +371,19 @@ def test_the_fp32_face_pair_is_never_installed_loaded_or_required(bash) -> None:
 
 def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
     """A model the installer installs but the engine does not preload is not loaded after the
-    next restart; one it requires then keeps /health red."""
+    next restart; one it requires then keeps /health red. A model a frame-engine service loads
+    itself (the video service's object detector) is the one exception, and is never required."""
     preload = set(default_model_preload())
     tiers = 'core curation'
-    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
+    self_loaded = set(bash(_source('model_setup_service_loaded_models')).stdout.split())
+    assert self_loaded == {'yolo26_small_trt'}
+    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split()) - self_loaded
     required = set(
         bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
     )
     assert loaded <= preload, sorted(loaded - preload)
     assert required <= preload, sorted(required - preload)
+    assert not self_loaded & required
 
 
 def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
