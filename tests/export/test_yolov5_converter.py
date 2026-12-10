@@ -1,0 +1,141 @@
+"""export/weights/yolov5_pt.py: original YOLOv5 checkpoints convert to verified FP32 safetensors.
+
+The checkpoints are tiny synthetic ones in the pickle layout of the repository (``models.yolo.Model`` ...),
+written without its code (``yolov5_tiny``). What is checked: the restricted load reads them and refuses a global
+outside its list (naming it), the converter's NumPy forward built only from the written file reproduces the source
+model per layer, on the decoded boxes and scores and on the served rows, ``Focus`` and ``SPP`` (the v5.0 layers)
+are written as their exact equivalents, and the verifier fails closed on a planted wrong tensor and wrong anchors.
+"""
+# ruff: noqa: E402
+
+from __future__ import annotations
+
+import dataclasses
+import pickle
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+for _dir in (ROOT / 'export', ROOT):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
+
+from weights import common, reference, yolo, yolo_numpy, yolov5_pt
+from yolov5_tiny import SIZE, save, synthetic
+
+from src.domain.model_families import is_original_yolov5
+
+
+URL = 'https://example.test/yolov5.pt'
+
+
+def _images() -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(5)
+    blocks = {i: rng.random((1, 3, 8, 8), dtype=np.float32) ** i for i in (1, 2)}
+    return {
+        f'img{i}': np.kron(b, np.ones((1, 1, SIZE // 8, SIZE // 8), np.float32))
+        for i, b in blocks.items()
+    }
+
+
+def _convert(path: Path, folder: Path) -> common.ModelManifest:
+    src = yolo.load_pt(path, URL)
+    yolo.convert(src, folder, 'tiny_v5', 1)
+    return yolo.verify(folder, src, 'tiny_v5', 1, _images())
+
+
+@pytest.fixture(scope='module', params=['plain', 'focus_spp'])
+def checkpoint(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    focus = request.param == 'focus_spp'
+    _, ckpt = synthetic(focus=focus, spp=focus)
+    return save(ckpt, tmp_path_factory.mktemp(request.param) / 'yolov5n.pt')
+
+
+def test_an_original_checkpoint_is_recognised_and_converts_and_verifies(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    assert is_original_yolov5(checkpoint)
+    done = _convert(checkpoint, tmp_path)
+    assert (done.architecture, done.scale, done.task) == ('yolov5', 'n', 'detect')
+    assert done.verification.passed
+    assert done.class_names == ['class_0', 'class_1', 'class_2']
+    assert done.spec['layers'][-1]['type'] == 'DetectV5'
+    assert done.spec['layers'][0]['attrs']['k'] == [6, 6]  # the stem, or Focus written as it
+    assert done.spec['layers'][9]['type'] == 'SPPF'
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+    assert common.require_loadable(tmp_path) == done
+
+
+def test_the_numpy_forward_reproduces_the_source_and_finds_boxes(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    yolo.convert(src, tmp_path, 'tiny_v5', 1)
+    modules, outputs = yolo.numeric_checks(tmp_path, src, _images())
+    assert 'head.boxes' in modules
+    assert max([*modules.values(), *outputs.values()]) < reference.RTOL
+    served = yolo_numpy.YoloNumpy(src.spec, yolo._file_tensors(tmp_path)).run(_images()['img1'])
+    assert (served['output'][0, :, 4] > 0).sum() >= 3
+
+
+def test_the_anchors_are_stored_in_input_pixels(checkpoint: Path) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    anchors = src.tensors['model.24.anchors']
+    assert anchors.shape == (3, 3, 2)
+    # half-precision storage of the stride-unit anchors rounds 373 / 32; the pixel values stay within it
+    np.testing.assert_allclose(anchors[0, 0], [10, 13], rtol=2e-3)
+    np.testing.assert_allclose(anchors[2, 2], [373, 326], rtol=2e-3)
+
+
+@pytest.mark.parametrize(
+    'name', ['model.24.m.1.weight', 'model.24.anchors', 'model.2.cv3.conv.bias']
+)
+def test_a_planted_wrong_tensor_fails_the_numeric_check(
+    checkpoint: Path, tmp_path: Path, name: str
+) -> None:
+    src = yolo.load_pt(checkpoint, URL)
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.3)}
+    planted = dataclasses.replace(src, tensors=bad)
+    yolo.convert(planted, tmp_path, 'tiny_v5', 1)
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        yolo.verify(tmp_path, planted, 'tiny_v5', 1, _images())
+
+
+def test_a_global_outside_the_list_is_refused_naming_it(tmp_path: Path) -> None:
+    model, ckpt = synthetic()
+    ckpt['model'] = model
+    ckpt['extra'] = pathlib_global()
+    path = save(ckpt, tmp_path / 'fork.pt')
+    with pytest.raises(common.ConversionError, match='PosixPath'):
+        yolov5_pt.load_checkpoint(path)
+
+
+def pathlib_global() -> object:
+    return Path('/tmp/x')
+
+
+def test_a_module_the_engine_has_no_kernel_for_is_refused(tmp_path: Path) -> None:
+    model, ckpt = synthetic()
+    model.model[3].conv = torch.nn.Conv2d(
+        model.model[3].conv.in_channels, model.model[3].conv.out_channels, 3, 2, 1, dilation=1
+    )
+    model.model[3].act = torch.nn.Hardswish()  # the activation of YOLOv3-era models
+    path = save(ckpt, tmp_path / 'hardswish.pt')
+    with pytest.raises(common.ConversionError, match=r'Hardswish'):
+        _convert(path, tmp_path / 'out')
+
+
+def test_a_plain_pickle_is_never_loaded(tmp_path: Path) -> None:
+    class Evil:
+        def __reduce__(self) -> tuple:
+            return (pickle.loads, (b'',))
+
+    path = tmp_path / 'evil.pt'
+    torch.save({'model': Evil()}, path)
+    with pytest.raises(common.ConversionError):
+        yolov5_pt.load_checkpoint(path)

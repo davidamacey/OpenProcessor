@@ -59,7 +59,12 @@ def yolo_arrays(model_path: Path, planes: np.ndarray, max_masks: int) -> dict[st
         if src.task in ('segment', 'pose'):
             per_image.append(oracle_yolo_task.task_arrays(src.model, src.spec, image, max_masks))
         elif src.task == 'detect':
-            per_image.append({'rows': yolo._torch_reference(src.model, src.spec, image)['output']})
+            reference = (
+                src.torch_reference(image)  # an original YOLOv5 checkpoint: its own forward
+                if src.torch_reference is not None
+                else yolo._torch_reference(src.model, src.spec, image)
+            )
+            per_image.append({'rows': reference['output']})
         else:
             raise GateInputError(
                 f'{model_path}: a {src.task} model; the oracle serves detect, segment, pose'

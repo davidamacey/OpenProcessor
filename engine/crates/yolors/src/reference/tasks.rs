@@ -5,7 +5,7 @@
 
 use gpu_nn::reference::nms::{rows as nms_rows_of, select};
 use gpu_nn::reference::segpose::{mask_logits, masks as assemble, unpack};
-use gpu_nn::shape::{KeypointForm, Layout, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, KeypointForm, Layout, Scaling, Suppress};
 
 use super::decode::{Level, selection};
 use super::model::{conv, join, plain};
@@ -210,7 +210,7 @@ fn rows_nms(
     (rule, size): (&Suppress, usize),
 ) -> Tensor {
     let (n, nc, anchors) = (probs.shape[0], probs.shape[1], probs.shape[2]);
-    let (e, k) = (extra.shape[1], 300.min(anchors));
+    let e = extra.shape[1];
     let boxes: Vec<f32> = xyxy(dist, levels).into_iter().flatten().flatten().collect();
     let (mut best, mut class) = (
         Vec::with_capacity(n * anchors),
@@ -233,16 +233,110 @@ fn rows_nms(
         })
         .map(|at| extra.data[at])
         .collect();
+    suppress(
+        (&boxes, &best, &class),
+        (n, anchors, nc, &extras, e),
+        (rule, size),
+    )
+}
+
+/// The greedy suppression of the one-to-many heads over `boxes` `[n][anchors][4]`, each anchor's best class
+/// score and class, and the rows of the kept anchors with their `e` extras (`[n][anchors][e]`): `[n, k, 6 + e]`,
+/// `k = min(300, anchors)`.
+fn suppress(
+    (boxes, best, class): (&[f32], &[f32], &[u32]),
+    (n, anchors, nc, extras, e): (usize, usize, usize, &[f32], usize),
+    (rule, size): (&Suppress, usize),
+) -> Tensor {
+    let k = 300.min(anchors);
     let wide = |v: &[f32]| v.iter().map(|x| f64::from(*x)).collect::<Vec<f64>>();
     let sel = select(
-        (&wide(&boxes), &wide(&best), &class),
+        (&wide(boxes), &wide(best), class),
         (n, anchors, k),
         rule,
         Scaling::of(nc, (size, size)),
     );
     Tensor::new(
         vec![n, k, 6 + e],
-        nms_rows_of((&boxes, &class, &extras), (anchors, e), &sel),
+        nms_rows_of((boxes, class, extras), (anchors, e), &sel),
+    )
+}
+
+/// The original `YOLOv5` head over the levels' maps (yolov5 v7.0 `Detect.forward`): `(boxes [n, A, 4], scores
+/// [n, A, nc], rows [n, k, 6])`, `A = pixels * na` with the anchors of a pixel together, each level after the last.
+pub(super) fn anchor_head(
+    w: &Weights,
+    (name, na): (&str, usize),
+    levels: &[&Tensor],
+    (rule, size): (&Suppress, usize),
+) -> (Tensor, Tensor, Tensor) {
+    let anchors = w.get(&format!("{name}.anchors"));
+    let n = levels[0].dims().0;
+    let mut raw: Vec<f64> = Vec::new();
+    let mut geometry = AnchorLevels {
+        count: levels.len(),
+        widths: [0; 4],
+        offsets: [0; 4],
+        strides: [0.0; 4],
+    };
+    let (mut pixels, mut nc) = (0, 0);
+    let mut per_level: Vec<Vec<f64>> = Vec::new();
+    for (l, x) in levels.iter().enumerate() {
+        let out = plain(w, &format!("{name}.m.{l}"), x);
+        let (_, c, h, wd) = out.dims();
+        nc = c / na - 5;
+        geometry.widths[l] = wd;
+        geometry.offsets[l] = pixels;
+        geometry.strides[l] = (size / h) as f32;
+        pixels += h * wd;
+        // `[n][pixel][channel]` of the sigmoid, in f64.
+        per_level.push(
+            (0..n)
+                .flat_map(|i| {
+                    let out = &out;
+                    (0..h * wd).flat_map(move |p| {
+                        (0..c).map(move |ch| {
+                            let v = f64::from(out.data[(i * c + ch) * h * wd + p]);
+                            1.0 / (1.0 + (-v).exp())
+                        })
+                    })
+                })
+                .collect(),
+        );
+    }
+    // Images outermost: the levels' rows of one image are together.
+    let counts: Vec<usize> = levels.iter().map(|x| x.dims().2 * x.dims().3).collect();
+    for i in 0..n {
+        for (l, rows) in per_level.iter().enumerate() {
+            let width = na * (nc + 5);
+            let start = i * counts[l] * width;
+            raw.extend_from_slice(&rows[start..start + counts[l] * width]);
+        }
+    }
+    let table: Vec<f64> = anchors.data.iter().map(|v| f64::from(*v)).collect();
+    let (boxes, scores) =
+        gpu_nn::reference::anchor::decode(&raw, &table, (n, pixels, na, nc), &geometry);
+    let a = pixels * na;
+    let (boxes32, scores32): (Vec<f32>, Vec<f32>) = (
+        boxes.iter().map(|v| *v as f32).collect(),
+        scores.iter().map(|v| *v as f32).collect(),
+    );
+    let (mut best, mut class) = (Vec::with_capacity(n * a), Vec::with_capacity(n * a));
+    for row in scores32.chunks(nc) {
+        let (c, s) = row
+            .iter()
+            .enumerate()
+            .fold((0usize, f32::NEG_INFINITY), |acc, (c, p)| {
+                if *p > acc.1 { (c, *p) } else { acc }
+            });
+        best.push(s);
+        class.push(c as u32);
+    }
+    let rows = suppress((&boxes32, &best, &class), (n, a, nc, &[], 0), (rule, size));
+    (
+        Tensor::new(vec![n, a, 4], boxes32),
+        Tensor::new(vec![n, a, nc], scores32),
+        rows,
     )
 }
 

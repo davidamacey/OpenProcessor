@@ -102,6 +102,11 @@ fn kind_of(case: &Case) -> BlockKind {
         },
         "c2f" => BlockKind::C2f {
             n: param(case, "n"),
+            shortcut: case.params.get("shortcut").is_none_or(|v| v == true),
+        },
+        "c3" => BlockKind::C3 {
+            n: param(case, "n"),
+            shortcut: case.params.get("shortcut").is_none_or(|v| v == true),
         },
         "c3k" => BlockKind::C3k {
             n: param(case, "n"),
@@ -195,11 +200,11 @@ fn lower_case(lw: &mut Lowering, case: &Case, x: Map) -> Map {
             bottleneck::lower(lw, "blk", x, out, (c("cv1.conv.weight"), (3, 3), add));
             out
         }
-        BlockKind::C2f { n } => {
+        BlockKind::C2f { n, shortcut } => {
             let out = lw.new_map(hw, c("cv2.conv.weight"));
             let hidden = c("cv1.conv.weight") / 2;
             c2f::lower(lw, "blk", (x, out), (hidden, n), |lw, nm, input, dst| {
-                bottleneck::lower(lw, nm, input, dst, (hidden, (3, 3), true));
+                bottleneck::lower(lw, nm, input, dst, (hidden, (3, 3), shortcut));
                 Ok(())
             })
             .expect("a C2f");
@@ -207,7 +212,24 @@ fn lower_case(lw: &mut Lowering, case: &Case, x: Map) -> Map {
         }
         BlockKind::C3k { n } => {
             let out = lw.new_map(hw, c("cv3.conv.weight"));
-            c3k::lower(lw, "blk", x, out, (n, true));
+            let shape = c3k::Shape {
+                hidden: c("cv1.conv.weight"),
+                n,
+                shortcut: true,
+                kernels: (3, 3),
+            };
+            c3k::lower(lw, "blk", x, out, &shape);
+            out
+        }
+        BlockKind::C3 { n, shortcut } => {
+            let out = lw.new_map(hw, c("cv3.conv.weight"));
+            let shape = c3k::Shape {
+                hidden: c("cv1.conv.weight"),
+                n,
+                shortcut,
+                kernels: (1, 3),
+            };
+            c3k::lower(lw, "blk", x, out, &shape);
             out
         }
         BlockKind::C3k2 { n, mode } => {

@@ -1,0 +1,3 @@
+# Lane yolo-legacy: an upload accepts an original YOLOv5 .pt (the refusal tests become acceptance tests)
+tests/test_validate_pytorch_model_families.py::test_original_yolov5_checkpoint_is_refused_with_the_yolov5u_message	python: tests/test_validate_pytorch_model_families.py::test_an_original_yolov5_checkpoint_with_a_class_outside_the_list_is_refused_naming_it
+tests/test_validate_pytorch_model_families.py::test_official_original_yolov5_weights_are_refused	python: tests/test_validate_pytorch_model_families.py::test_official_original_yolov5_weights_are_accepted

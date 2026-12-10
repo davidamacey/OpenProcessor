@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::spec::{CLASSIFY_HIDDEN, Layer, Module, Spec, Task, resolve_from};
+use super::spec::{CLASSIFY_HIDDEN, ClassTower, Layer, Module, Spec, Task, resolve_from};
 use crate::SpecError;
 use crate::heads::MAX_DET;
 use crate::manifest::Manifest;
@@ -192,8 +192,10 @@ fn conv(at: &At<'_>, m: &LiveModule, what: &str, act: &str) -> Result<ConvAttrs,
         k: at.square(m, "k")?,
         s: at.square(m, "s")?,
     };
-    if at.count(m, "g")? != 1 || at.square(m, "p")? != c.k / 2 {
-        return Err(at.bad(format!("{what} is grouped or not zero-padded to `k / 2`")));
+    if at.count(m, "g")? != 1 || at.square(m, "p")? != (c.k - 1) / 2 {
+        return Err(at.bad(format!(
+            "{what} is grouped or not zero-padded to `(k - 1) / 2`"
+        )));
     }
     let have = m.attrs.get("act").and_then(Value::as_str);
     if have != Some(act) {
@@ -261,6 +263,24 @@ fn numbered<'m>(
     (0..n)
         .map(|i| at.child(m, &i.to_string()))
         .collect::<Result<_, _>>()
+}
+
+/// The shortcut flag shared by the `n` bottlenecks of a `C2f` or `C3` (the container's children): all add their
+/// input or none does; a mix is refused.
+fn inner_shortcut(at: &At<'_>, m: &LiveModule, n: usize) -> Result<bool, SpecError> {
+    if n == 0 {
+        return Err(at.bad("a block with no inner bottleneck"));
+    }
+    let blocks = numbered(at, m, n, "the inner blocks")?;
+    let mut adds = Vec::with_capacity(n);
+    for b in blocks {
+        at.expect(b, "Bottleneck", "an inner block")?;
+        adds.push(at.flag(b, "add")?);
+    }
+    if adds.iter().any(|a| *a != adds[0]) {
+        return Err(at.bad("the inner bottlenecks do not agree on the shortcut"));
+    }
+    Ok(adds[0])
 }
 
 /// The inner blocks of a `C3k2` with hidden width `c`: `(c3k, attn)`.
@@ -374,9 +394,15 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
         .last()
         .map(|l| l.module.clone())
         .ok_or_else(|| SpecError::Live("the model has no layers".to_owned()))?;
-    let (reg_max, end2end, strides, class_hidden) = match (&last, head) {
-        (Module::Classify, None) => (1, false, Vec::new(), None),
-        (m, Some(h)) if m.reads_levels() => (h.reg_max, h.end2end, h.strides, Some(h.class_hidden)),
+    let (reg_max, end2end, strides, class_hidden, class_tower) = match (&last, head) {
+        (Module::Classify, None) => (1, false, Vec::new(), None, ClassTower::default()),
+        (m, Some(h)) if m.reads_levels() => (
+            h.reg_max,
+            h.end2end,
+            h.strides,
+            h.class_hidden,
+            h.class_tower,
+        ),
         _ => return live_error("the last layer is not a head of the task".to_owned()),
     };
     let nms = postprocess(&live.postprocess, (&last, end2end))?;
@@ -389,6 +415,7 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
         end2end,
         strides,
         class_hidden,
+        class_tower,
         nms,
         layers,
     })
@@ -412,7 +439,11 @@ fn postprocess(
             "topk",
         ) if end2end && post.max_det == MAX_DET && !post.agnostic => Ok(None),
         (
-            Module::Detect | Module::Segment { .. } | Module::Pose { .. } | Module::Obb { .. },
+            Module::Detect
+            | Module::DetectAnchors { .. }
+            | Module::Segment { .. }
+            | Module::Pose { .. }
+            | Module::Obb { .. },
             "nms",
         ) if !end2end
             && post.max_det == MAX_DET
@@ -441,34 +472,55 @@ struct Head {
     reg_max: usize,
     end2end: bool,
     strides: Vec<usize>,
-    class_hidden: usize,
+    class_hidden: Option<usize>,
+    class_tower: ClassTower,
 }
 
-/// The hidden width of the class towers, read from the converter's description of the class branch.
+/// The hidden width and form of the class towers, read from the converter's description of the class branch.
 ///
-/// Ultralytics 8.4.220 `nn/modules/head.py` builds each level's tower
-/// (`Sequential(Sequential(DWConv, Conv 1x1), Sequential(DWConv, Conv 1x1), Conv2d 1x1)`) with
-/// `c3 = max(ch[0], min(nc, 100))` at construction (`Detect.__init__`, `v10Detect`'s `one2one_cv3` the same), but a
-/// trained model that is given other classes keeps the tower it was built with and has only its last convolution
-/// replaced, so the formula of the class count is not the width the weights have. The tower itself is the source:
-/// every pointwise convolution of every level must have one width, and the last convolution reads it and writes
-/// the classes.
+/// Ultralytics 8.4.220 `nn/modules/head.py` builds each level's tower with `c3 = max(ch[0], min(nc, 100))` at construction
+/// (`Detect.__init__`, `v10Detect`'s `one2one_cv3` the same): the depthwise form
+/// `Sequential(Sequential(DWConv, Conv 1x1), Sequential(DWConv, Conv 1x1), Conv2d 1x1)` (YOLO11, YOLO26) or, when
+/// `legacy` is set (`YOLOv3`, v5, v8, v9: `parse_model`), `Sequential(Conv 3x3, Conv 3x3, Conv2d 1x1)`. A trained model
+/// that is given other classes keeps the tower it was built with and has only its last convolution replaced, so the
+/// formula of the class count is not the width the weights have. The tower itself is the source: every hidden
+/// convolution of every level must have one width, and the last convolution reads it and writes the classes.
 fn class_hidden(
     at: &At<'_>,
     m: &LiveModule,
     (branch, levels, nc): (&str, usize, usize),
-) -> Result<usize, SpecError> {
+) -> Result<(usize, ClassTower), SpecError> {
     let mut width = None;
+    let mut form = None;
     for tower in numbered(at, at.child(m, branch)?, levels, "the class branch")? {
         let parts = numbered(at, tower, 3, "a class tower")?;
+        let this = if parts[0].kind == "Sequential" {
+            ClassTower::Depthwise
+        } else {
+            ClassTower::Plain
+        };
+        if *form.get_or_insert(this) != this {
+            return Err(at.bad("the levels' class towers are not of one form"));
+        }
         for block in &parts[..2] {
-            let pair = numbered(at, block, 2, "a class tower block")?;
-            at.expect(pair[0], "DWConv", "a class tower's depthwise convolution")?;
-            let point = conv(at, pair[1], "a class tower's pointwise convolution", "silu")?;
-            at.same("a class tower's pointwise kernel", point.k, 1)?;
-            at.same("a class tower's pointwise stride", point.s, 1)?;
-            let first = *width.get_or_insert(point.c2);
-            at.same("a class tower's hidden width", point.c2, first)?;
+            let hidden = match this {
+                ClassTower::Depthwise => {
+                    let pair = numbered(at, block, 2, "a class tower block")?;
+                    at.expect(pair[0], "DWConv", "a class tower's depthwise convolution")?;
+                    let point = conv(at, pair[1], "a class tower's pointwise convolution", "silu")?;
+                    at.same("a class tower's pointwise kernel", point.k, 1)?;
+                    at.same("a class tower's pointwise stride", point.s, 1)?;
+                    point.c2
+                }
+                ClassTower::Plain => {
+                    let c = conv(at, block, "a class tower's convolution", "silu")?;
+                    at.same("a class tower's kernel", c.k, 3)?;
+                    at.same("a class tower's stride", c.s, 1)?;
+                    c.c2
+                }
+            };
+            let first = *width.get_or_insert(hidden);
+            at.same("a class tower's hidden width", hidden, first)?;
         }
         at.expect(parts[2], "Conv2d", "a class tower's output convolution")?;
     }
@@ -482,7 +534,7 @@ fn class_hidden(
         )?;
         at.same("the class convolution's outputs", at.count(out, "c2")?, nc)?;
     }
-    Ok(hidden)
+    Ok((hidden, form.unwrap_or_default()))
 }
 
 fn detect_attrs(
@@ -491,6 +543,16 @@ fn detect_attrs(
     (module, inputs): (&Module, usize),
     manifest: &Manifest,
 ) -> Result<Head, SpecError> {
+    if matches!(module, Module::DetectAnchors { .. }) {
+        let strides = strides_of(m, inputs, at)?;
+        return Ok(Head {
+            reg_max: 1,
+            end2end: false,
+            strides,
+            class_hidden: None,
+            class_tower: ClassTower::default(),
+        });
+    }
     at.same("the class count", at.count(m, "nc")?, manifest.num_classes)?;
     at.same("the level count", at.count(m, "nl")?, inputs)?;
     let end2end = at.flag(m, "end2end")?;
@@ -513,6 +575,23 @@ fn detect_attrs(
             return Err(at.bad(format!("`{key}` is not `{want}`")));
         }
     }
+    let strides = strides_of(m, inputs, at)?;
+    let (class_hidden, class_tower) = class_hidden(
+        at,
+        m,
+        (&format!("{prefix}cv3"), inputs, manifest.num_classes),
+    )?;
+    Ok(Head {
+        reg_max: at.count(m, "reg_max")?,
+        end2end,
+        strides,
+        class_hidden: Some(class_hidden),
+        class_tower,
+    })
+}
+
+/// The head's stride per level, one for each of its `inputs`.
+fn strides_of(m: &LiveModule, inputs: usize, at: &At<'_>) -> Result<Vec<usize>, SpecError> {
     let strides: Vec<usize> = m
         .attrs
         .get("strides")
@@ -522,17 +601,47 @@ fn detect_attrs(
         .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
         .collect();
     at.same("the stride count", strides.len(), inputs)?;
-    let class_hidden = class_hidden(
-        at,
-        m,
-        (&format!("{prefix}cv3"), inputs, manifest.num_classes),
-    )?;
-    Ok(Head {
-        reg_max: at.count(m, "reg_max")?,
-        end2end,
-        strides,
-        class_hidden,
-    })
+    Ok(strides)
+}
+
+/// A `C2f` (`YOLOv8`): the two 1x1 convolutions around `n` bottlenecks of hidden width `c`.
+fn c2f_module(at: &At<'_>, m: &LiveModule, c_in: usize) -> Result<(Module, usize), SpecError> {
+    let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
+    let cv2 = at.child(m, "cv2")?;
+    let c_out = at.count(cv2, "c2")?;
+    conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, 2 * c, "silu"))?;
+    conv1x1(at, cv2, "cv2", ((2 + n) * c, c_out, "silu"))?;
+    let shortcut = inner_shortcut(at, at.child(m, "m")?, n)?;
+    Ok((
+        Module::C2f {
+            c_out,
+            n,
+            hidden: c,
+            shortcut,
+        },
+        c_out,
+    ))
+}
+
+/// A `C3` (`YOLOv5`): two 1x1 convolutions to `hidden` channels, `n` bottlenecks, a 1x1 over the pair.
+fn c3_module(at: &At<'_>, m: &LiveModule, c_in: usize) -> Result<(Module, usize), SpecError> {
+    let blocks = at.child(m, "m")?;
+    let n = blocks.children.len();
+    let hidden = at.count(at.child(m, "cv1")?, "c2")?;
+    let c_out = at.count(at.child(m, "cv3")?, "c2")?;
+    conv1x1(at, at.child(m, "cv1")?, "cv1", (c_in, hidden, "silu"))?;
+    conv1x1(at, at.child(m, "cv2")?, "cv2", (c_in, hidden, "silu"))?;
+    conv1x1(at, at.child(m, "cv3")?, "cv3", (2 * hidden, c_out, "silu"))?;
+    let shortcut = inner_shortcut(at, blocks, n)?;
+    Ok((
+        Module::C3 {
+            c_out,
+            n,
+            hidden,
+            shortcut,
+        },
+        c_out,
+    ))
 }
 
 /// One layer's module and output channels.
@@ -554,6 +663,8 @@ fn module_of(
                 c.c2,
             ))
         }
+        "C2f" => c2f_module(at, m, c_in),
+        "C3" => c3_module(at, m, c_in),
         "C3k2" => {
             let (c, n) = (at.count(m, "c")?, at.count(m, "n")?);
             let cv2 = at.child(m, "cv2")?;
@@ -626,6 +737,7 @@ fn module_of(
             Ok((Module::Concat, widths.iter().sum()))
         }
         "Detect" => Ok((Module::Detect, manifest.num_classes)),
+        "DetectV5" => anchor_module(at, m, manifest),
         "OBB" | "OBB26" => obb_module(at, m, manifest),
         "Segment" | "Segment26" => segment_module(at, m, manifest),
         "Pose" | "Pose26" => pose_module(at, m, manifest),
@@ -635,6 +747,28 @@ fn module_of(
             module: other.to_owned(),
         }),
     }
+}
+
+/// The original `YOLOv5` head (`DetectV5`): `nl` plain 1x1 convolutions to `na * (5 + nc)` channels.
+fn anchor_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    manifest: &Manifest,
+) -> Result<(Module, usize), SpecError> {
+    let (nc, na, nl) = (at.count(m, "nc")?, at.count(m, "na")?, at.count(m, "nl")?);
+    at.same("the class count", nc, manifest.num_classes)?;
+    at.same("the outputs per anchor", at.count(m, "no")?, nc + 5)?;
+    let convs = numbered(at, at.child(m, "m")?, nl, "the output convolutions")?;
+    for conv in convs {
+        at.expect(conv, "Conv2d", "an output convolution")?;
+        at.same("an output convolution's kernel", at.square(conv, "k")?, 1)?;
+        at.same(
+            "an output convolution's outputs",
+            at.count(conv, "c2")?,
+            na * (nc + 5),
+        )?;
+    }
+    Ok((Module::DetectAnchors { na }, nc))
 }
 
 /// An `OBB` or `OBB26` head: YOLO11's shifts a sigmoid, YOLO26's keeps the raw value; the class says

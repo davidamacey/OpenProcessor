@@ -199,3 +199,16 @@ pub(crate) const fn track() -> AreaPtx {
             ),
         )
 }
+
+/// The embedded variants of the `anchor` area (built).
+pub(crate) const fn anchor() -> AreaPtx {
+    AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/anchor.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
+}

@@ -39,7 +39,13 @@ pub fn lower(
             bottleneck::lower(lw, &format!("{nm}.0"), input, mid, (c / 2, (3, 3), true));
             psa_block::lower(lw, &format!("{nm}.1"), mid, dst, (c / 64).max(1))
         } else if shape.c3k {
-            c3k::lower(lw, nm, input, dst, (2, true));
+            let shape = c3k::Shape {
+                hidden: dst.view.c / 2,
+                n: 2,
+                shortcut: true,
+                kernels: (3, 3),
+            };
+            c3k::lower(lw, nm, input, dst, &shape);
             Ok(())
         } else {
             bottleneck::lower(lw, nm, input, dst, (c / 2, (3, 3), true));

@@ -7,7 +7,7 @@ use super::ops::{Act, concat, conv2d, upsample2};
 use super::oriented;
 use super::tasks;
 use super::tensor::{Tensor, Weights};
-use crate::arch::spec::{Module, Spec};
+use crate::arch::spec::{ClassTower, Module, Spec};
 use gpu_nn::shape::{AngleForm, Suppress};
 
 /// A forward pass.
@@ -57,6 +57,14 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
             stride: *s,
             silu: true,
         }),
+        Module::C2f { n, shortcut, .. } => run(BlockKind::C2f {
+            n: *n,
+            shortcut: *shortcut,
+        }),
+        Module::C3 { n, shortcut, .. } => run(BlockKind::C3 {
+            n: *n,
+            shortcut: *shortcut,
+        }),
         Module::C3k2 { n, c3k, attn, .. } => {
             let mode = if *attn {
                 C3k2Mode::Attn
@@ -75,6 +83,7 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
         Module::Upsample { .. } => upsample2(x),
         Module::Concat
         | Module::Detect
+        | Module::DetectAnchors { .. }
         | Module::Obb { .. }
         | Module::Segment { .. }
         | Module::Pose { .. }
@@ -84,7 +93,12 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
 
 /// The head's per-level raw outputs `([n, 4 * reg_max, h*w], [n, nc, h*w])`, the box and class
 /// branches named `<prefix>cv2.<l>` and `<prefix>cv3.<l>`.
-fn head_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -> (Tensor, Tensor) {
+fn head_level(
+    w: &Weights,
+    (name, prefix, tower): (&str, &str, ClassTower),
+    l: usize,
+    x: &Tensor,
+) -> (Tensor, Tensor) {
     let b = format!("{name}.{prefix}cv2.{l}");
     let t = conv(
         w,
@@ -94,18 +108,28 @@ fn head_level(w: &Weights, (name, prefix): (&str, &str), l: usize, x: &Tensor) -
     );
     let boxes = plain(w, &format!("{b}.2"), &t);
     let c = format!("{name}.{prefix}cv3.{l}");
-    let t = conv(
-        w,
-        &format!("{c}.0.1"),
-        &conv(w, &format!("{c}.0.0"), x, (1, true)),
-        (1, true),
-    );
-    let t = conv(
-        w,
-        &format!("{c}.1.1"),
-        &conv(w, &format!("{c}.1.0"), &t, (1, true)),
-        (1, true),
-    );
+    let t = match tower {
+        ClassTower::Depthwise => {
+            let t = conv(
+                w,
+                &format!("{c}.0.1"),
+                &conv(w, &format!("{c}.0.0"), x, (1, true)),
+                (1, true),
+            );
+            conv(
+                w,
+                &format!("{c}.1.1"),
+                &conv(w, &format!("{c}.1.0"), &t, (1, true)),
+                (1, true),
+            )
+        }
+        ClassTower::Plain => conv(
+            w,
+            &format!("{c}.1"),
+            &conv(w, &format!("{c}.0"), x, (1, true)),
+            (1, true),
+        ),
+    };
     (flatten(&boxes), flatten(&plain(w, &format!("{c}.2"), &t)))
 }
 
@@ -163,6 +187,9 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
             let name = format!("model.{i}");
             let head = match &layer.module {
                 Module::Classify => classify_head(w, &name, input[0]),
+                Module::DetectAnchors { na } => {
+                    anchor_head(spec, w, (&name, *na), &input, image.dims().2)
+                }
                 module => levels_head(spec, w, (&name, module), &input, image.dims().2),
             };
             return Forward {
@@ -194,6 +221,28 @@ struct HeadOut {
     coeffs: Option<Tensor>,
     protos: Option<Tensor>,
     kpts: Option<Tensor>,
+}
+
+/// The original `YOLOv5` head: the decoded boxes and scores stand where the other heads keep their distances and
+/// logits (`boxes` `[n, A, 4]` xyxy pixels, `logits` `[n, A, nc]` objectness times class).
+fn anchor_head(
+    spec: &Spec,
+    w: &Weights,
+    (name, na): (&str, usize),
+    input: &[&Tensor],
+    net_h: usize,
+) -> HeadOut {
+    let (rule, size) = suppression(spec, net_h).expect("an anchor head has its suppression recipe");
+    let (boxes, scores, rows) = tasks::anchor_head(w, (name, na), input, (rule, size));
+    HeadOut {
+        boxes,
+        logits: scores,
+        rows,
+        angle: None,
+        coeffs: None,
+        protos: None,
+        kpts: None,
+    }
 }
 
 /// `Classify.forward`: the 1x1 `Conv`, the mean over the map, the `Linear`, `softmax(1)`.
@@ -261,7 +310,7 @@ fn levels_head(
     let per_level: Vec<(Tensor, Tensor)> = input
         .iter()
         .enumerate()
-        .map(|(l, x)| head_level(w, (name, prefix), l, x))
+        .map(|(l, x)| head_level(w, (name, prefix, spec.class_tower), l, x))
         .collect();
     let boxes = join(&per_level.iter().map(|l| l.0.clone()).collect::<Vec<_>>());
     let logits = join(&per_level.iter().map(|l| l.1.clone()).collect::<Vec<_>>());

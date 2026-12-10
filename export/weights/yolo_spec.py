@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -31,9 +32,11 @@ import torch
 from torch import nn
 from ultralytics.nn.modules.block import (
     C2PSA,
+    C3,
     SPPF,
     Attention,
     Bottleneck,
+    C2f,
     C3k,
     C3k2,
     Proto,
@@ -211,6 +214,8 @@ _READERS: dict[type, Callable[..., Any]] = {
     nn.ModuleList: _container,
     Bottleneck: _with(lambda m: {'add': bool(m.add)}, 'cv1', 'cv2'),
     C3k: _with(lambda _m: {}, 'cv1', 'cv2', 'cv3', 'm'),
+    C3: _with(lambda _m: {}, 'cv1', 'cv2', 'cv3', 'm'),
+    C2f: _with(lambda m: {'c': int(m.c), 'n': len(m.m)}, 'cv1', 'cv2', 'm'),
     C3k2: _with(lambda m: {'c': int(m.c), 'n': len(m.m)}, 'cv1', 'cv2', 'm'),
     SPPF: _with(
         lambda m: {
@@ -416,14 +421,47 @@ def _plain(value: Any) -> Any:
     return [int(v) for v in value] if isinstance(value, (tuple, list)) else int(value)
 
 
+# Ultralytics' own names of the older families: its `yolov5` yaml is the anchor-free "u" form.
+_FAMILY_NAMES = {'yolov5': 'yolov5u'}
+# `(depth_multiple, width_multiple)` of the scales of a family whose checkpoint keeps no `scale` (a model
+# trained before the yaml named one): the scale a checkpoint states by its multiples. Constants of the yamls
+# `cfg/models/v8/yolov8.yaml` and `cfg/models/v5/yolov5.yaml` of Ultralytics 8.4.220.
+_MULTIPLES: dict[str, dict[tuple[float, float], str]] = {
+    'yolov8': {(0.33, 0.25): 'n', (0.33, 0.5): 's', (0.67, 0.75): 'm', (1.0, 1.0): 'l', (1.0, 1.25): 'x'},
+    'yolov5u': {(0.33, 0.25): 'n', (0.33, 0.5): 's', (0.67, 0.75): 'm', (1.0, 1.0): 'l', (1.33, 1.25): 'x'},
+}  # fmt: skip
+
+
 def family_of(model: Any) -> str:
-    """``yolo26`` from a ``yolo26s.yaml`` file name; a model with no recognisable one is refused."""
-    match = _FAMILY.match(str(model.yaml.get('yaml_file', '')))
+    """``yolo26`` from a ``yolo26s.yaml`` file name; a model with no recognisable one is refused.
+
+    The file name may be a path (a checkpoint keeps the path of the yaml it was trained from).
+    """
+    name = Path(str(model.yaml.get('yaml_file', ''))).name
+    match = _FAMILY.match(name)
     if match is None:
         raise ConversionError(
             f'cannot name the family from yaml_file {model.yaml.get("yaml_file")!r}'
         )
-    return match.group(1)
+    return _FAMILY_NAMES.get(match.group(1), match.group(1))
+
+
+def scale_of(model: Any, family: str) -> str:
+    """The scale of ``model``: the yaml's own ``scale``, else the one its depth and width multiples name."""
+    stated = str(model.yaml.get('scale', ''))
+    if stated:
+        return stated
+    multiples = (
+        round(float(model.yaml.get('depth_multiple', 0)), 2),
+        round(float(model.yaml.get('width_multiple', 0)), 2),
+    )
+    scale = _MULTIPLES.get(family, {}).get(multiples)
+    if scale is None:
+        raise ConversionError(
+            f'{family} with depth and width multiples {multiples} is not one of its scales '
+            f'{sorted(_MULTIPLES.get(family, {}).values())}'
+        )
+    return scale
 
 
 def class_names(model: Any) -> list[str]:
@@ -494,7 +532,7 @@ def describe_model(model: Any, imgsz: int, with_tensors: bool = True) -> tuple[D
         raise ConversionError(f'the last layer is not a {info.task} head')
     spec: Desc = {
         'family': family_of(net),
-        'scale': str(net.yaml.get('scale', '')),
+        'scale': scale_of(net, family_of(net)),
         'input': {
             'size': [imgsz, imgsz],
             'channels': int(net.yaml.get('channels', net.yaml.get('ch', 3))),

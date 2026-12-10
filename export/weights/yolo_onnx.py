@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 
 _WEIGHT_PREFIX = 'model.'
-_HINT = re.compile(r'YOLO(?:v)?(\d+)([nsmlx])\b')
+_HINT = re.compile(r'YOLO(v?)(\d+)([nsmlx])(u?)\b')
 
 
 def load_onnx(path: Path) -> onnx.ModelProto:
@@ -74,7 +74,10 @@ def image_size(meta: dict[str, str]) -> int:
 def family_hint(meta: dict[str, str]) -> tuple[str, str] | None:
     """``('yolo26', 'n')`` from the metadata description, or ``None``."""
     match = _HINT.search(meta.get('description', ''))
-    return (f'yolo{match.group(1)}', match.group(2)) if match else None
+    if match is None:
+        return None
+    v, digits, scale, u = match.groups()
+    return (f'yolo{v}{digits}{u}', scale)
 
 
 def _wrapped(model: onnx.ModelProto) -> bool:

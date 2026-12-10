@@ -6,7 +6,9 @@
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
-Ultralytics export wrote (the published plate detector asset; detect only). Batch norm is folded, the head the
+Ultralytics export wrote (the published plate detector asset; detect only). The families are YOLO26 and YOLO11,
+and the older Ultralytics ones, YOLOv8 (``C2f`` blocks) and YOLOv5u (the anchor-free YOLOv5: ``C3`` blocks, a 6 x 6
+stem), whose heads keep two 3x3 convolutions per class tower (``legacy`` in ``parse_model``). Batch norm is folded, the head the
 product serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's
 NMS; the oriented-box head with its angle branch; the segmentation head with its mask-coefficient branch and
 prototypes; the pose head with its keypoint branch; the classification head with its softmax), the task is read
@@ -15,7 +17,7 @@ forward built only from the safetensors against the source framework (PyTorch fo
 for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
-Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
+Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v5/yolov5.yaml``, ``nn/tasks.py`` (``parse_model``, ``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
 ``ClassificationModel``, ``SegmentationModel``, ``PoseModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``,
 ``Classify``, ``Segment``, ``Segment26``, ``Pose``, ``Pose26``), ``nn/modules/block.py`` (``Proto``, ``Proto26``), ``utils/ops.py`` (``process_mask``), ``utils/nms.py``
 (``non_max_suppression``, ``TorchNMS.fast_nms``), ``utils/tal.py`` (``dist2rbox``), ``utils/metrics.py``
@@ -27,6 +29,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -36,14 +39,32 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
-from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, PROBE_ARCHITECTURES, probe_decoder
-from weights import common, public_images as public_images_module, reference, yolo_numpy, yolo_onnx
+from src.domain.model_families import (
+    MAX_DET,
+    NMS_CONF,
+    NMS_IOU,
+    PROBE_ARCHITECTURES,
+    is_original_yolov5,
+    probe_decoder,
+)
+from weights import (
+    common,
+    public_images as public_images_module,
+    reference,
+    yolo_numpy,
+    yolo_onnx,
+    yolov5_pt,
+)
 from weights.yolo_numpy import YoloNumpy, expected_shapes
 
 
 _SCALES = 'nsmlx'
 # the registry's fused-head probe architectures, newest first: the families the converter verified
-_FAMILIES = tuple(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused')
+_FAMILIES = (
+    *(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused'),
+    'yolov8',
+    'yolov5u',
+)
 _TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
 _ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
 _ROW_GAP = 1e-3  # a row must lead the next by this share of its score to be compared
@@ -67,6 +88,9 @@ class Loaded:
     family: str
     task: str
     model: Any = None  # the live torch model (a .pt source)
+    torch_reference: Callable[[np.ndarray], dict[str, np.ndarray]] | None = (
+        None  # when the model's own forward is not Ultralytics'
+    )
     onnx_path: Path | None = None  # the ONNX (an ONNX source)
 
 
@@ -83,8 +107,29 @@ def tool_versions() -> dict[str, str]:
 # ------------------------------------------------------------------------------------------ sources
 
 
+def load_yolov5(path: Path, url: str) -> Loaded:
+    """An original YOLOv5 ``.pt`` (``weights.yolov5_pt``: restricted unpickle, no code of the checkpoint's repository)."""
+    model, opt = yolov5_pt.load_checkpoint(path)
+    imgsz = yolov5_pt.image_size(opt)
+    spec, tensors = yolov5_pt.describe(model, imgsz)
+    return Loaded(
+        spec=spec,
+        tensors=tensors,
+        class_names=yolov5_pt.class_names(model),
+        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        imgsz=imgsz,
+        scale=spec['scale'],
+        family=spec['family'],
+        task='detect',
+        model=model,
+        torch_reference=lambda x: yolov5_pt.reference(model, x),
+    )
+
+
 def load_pt(path: Path, url: str) -> Loaded:
     """A ``.pt`` through the restricted loader; a QAT checkpoint or an unsupported module is refused."""
+    if is_original_yolov5(path):
+        return load_yolov5(path, url)
     from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
 
     from weights import yolo_spec
@@ -97,7 +142,14 @@ def load_pt(path: Path, url: str) -> Loaded:
     if ckpt.get('modelopt'):
         raise common.ConversionError(f'{path}: a quantization-aware checkpoint is not converted')
     model = (ckpt.get('ema') or ckpt.get('model')).float().train(False)
-    imgsz = int((ckpt.get('train_args') or {}).get('imgsz', 640))
+    train_args = ckpt.get('train_args') or {}
+    imgsz = int(train_args.get('imgsz', 640))
+    # An older checkpoint records no yaml file name on the model (YOLOv8's) or the path of the trainer's own
+    # (YOLOv5u's), and no task: the run's `model` argument names the yaml, the head class the task.
+    if not Path(str(model.yaml.get('yaml_file', ''))).name.endswith(('.yaml', '.yml')):
+        model.yaml['yaml_file'] = str(train_args.get('model', ''))
+    if getattr(model, 'task', None) is None:
+        model.task = yolo_spec.read_task(model).task
     spec, tensors = yolo_spec.describe_model(model, imgsz)
     return Loaded(
         spec=spec,
@@ -119,9 +171,9 @@ def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
     from torch import nn
     from ultralytics.nn.tasks import DetectionModel
 
-    model: Any = DetectionModel(f'{family}{scale}.yaml', ch=3, nc=tower_nc, verbose=False).train(
-        False
-    )
+    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`).
+    stem = f'{family[:-1]}{scale}u' if family == 'yolov5u' else f'{family}{scale}'
+    model: Any = DetectionModel(f'{stem}.yaml', ch=3, nc=tower_nc, verbose=False).train(False)
     head = model.model[-1]
     if nc != tower_nc:
         for name in ('cv3', 'one2one_cv3'):
@@ -184,6 +236,8 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
     head = src.spec['layers'][-1]
     if head['type'] == 'Classify':
         cls_last = f'model.{head["index"]}.linear.weight'
+    elif head['type'] == yolov5_pt.HEAD:
+        cls_last = f'model.{head["index"]}.m.0.weight'  # `na * (5 + nc)` outputs
     else:
         cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
     return common.ModelSpec(
@@ -194,7 +248,7 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
         task=src.task,
         input_shape=(src.spec['input']['channels'], src.imgsz, src.imgsz),
         class_names=tuple(src.class_names),
-        num_classes=shapes[cls_last][0],
+        num_classes=head['attrs']['nc'] if head['type'] == yolov5_pt.HEAD else shapes[cls_last][0],
         tensor_shapes=shapes,
         spec=src.spec,
     )
@@ -486,7 +540,9 @@ def numeric_checks(
     for image, x in images.items():
         mine = net.run(x)
         ref = (
-            _torch_reference(src.model, src.spec, x)
+            src.torch_reference(x)
+            if src.torch_reference is not None
+            else _torch_reference(src.model, src.spec, x)
             if src.model is not None
             else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
         )
