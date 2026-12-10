@@ -88,3 +88,13 @@ def test_every_size_the_installer_writes_reaches_the_engine() -> None:
         'OP_FRAME_ENGINE_LANES': '${OP_FRAME_ENGINE_LANES:-}',
         'OP_FRAME_ENGINE_WORKERS': '${OP_FRAME_ENGINE_WORKERS:-16}',
     }
+
+
+def test_the_healthcheck_marks_serving_and_gives_a_loading_start_a_grace_period() -> None:
+    # Docker: a probe that succeeds inside start_period makes the container healthy at once, and a
+    # probe that fails inside it does not count toward retries; without one a preload that is still
+    # loading would turn unhealthy after retries x interval.
+    health = _engine()['healthcheck']
+    assert 'health' in health['test']
+    assert int(str(health['start_period']).rstrip('s')) >= 300
+    assert int(health['retries']) >= 3
