@@ -299,3 +299,25 @@ def test_the_upgrade_strips_the_split_home_keys_and_keeps_the_ones_that_stay(
     assert keys['OP_HOME_BULK_CONCURRENCY'] == '1'
     assert keys['OP_HOME_ENGINE_MEM_RESERVATION'] == '1g'
     assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_the_installer_rerun_gives_a_v070_home_install_its_layout_and_its_new_limits(
+    shimmed: Shimmed,
+) -> None:
+    """A tiny v0.7.0 .env carries the split home keys and no layout: the re-run strips the keys, derives `home`
+    (decision D2) and writes the combined container's one limit."""
+    shimmed.gpus('0, NVIDIA Test Card, 4096, 600, 8.6\n')
+    host = {'OP_HOST_MEM_MB': '15900', 'OP_NPROC': '8', 'OP_LAYOUT': ''}
+    first = configure(shimmed, '--footprint', 'tiny', '--encoder', 'mobileclip', tiers=None, **host)
+    assert first.returncode == 0, first.stdout + first.stderr
+    env = shimmed.root / 'inst' / '.env'
+    kept = [ln for ln in env.read_text().splitlines() if not ln.startswith('OP_LAYOUT=')]
+    env.write_text('\n'.join(kept) + '\n' + V070_TINY_ENV.split('OP_FOOTPRINT=tiny\n', 1)[1])
+    done = configure(shimmed, '--encoder', 'mobileclip', tiers=None, OP_FOOTPRINT='', **host)
+    assert done.returncode == 0, done.stdout + done.stderr
+    keys = _keys(env)
+    assert keys['OP_LAYOUT'] == 'home'
+    for gone in SPLIT_HOME_KEYS:
+        assert gone not in keys
+    assert keys['OP_HOME_APP_MEM_LIMIT'] == '4352m'
+    assert keys['OP_HOME_BACKUP_MEM_LIMIT'] == '768m'
