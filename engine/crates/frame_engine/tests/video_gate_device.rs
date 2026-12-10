@@ -50,6 +50,7 @@ use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
 use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
 use frame_engine::video::service::{Decoders, Sources};
+use frame_engine::video::stage::Halt;
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::BBox;
@@ -664,7 +665,8 @@ fn vram_per_slot_parts() {
     }
     step("shown frames loaded");
     for (px, shown) in &mut pixels {
-        px.encode_still(shown.frame()).expect("still");
+        px.encode_still(shown.frame(), &Halt::new(Box::new(|| None)))
+            .expect("still");
     }
     step("one still each");
     let params = s.config.dcf.clone().expect("the visual tracker");

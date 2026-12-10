@@ -358,6 +358,39 @@ impl Stream {
         })
     }
 
+    /// Fill a rectangle of `height` rows of `width` bytes, `pitch` bytes apart, from `offset` of
+    /// `dst` with `value`, in stream order (`cuMemsetD2D8Async`, CUDA Driver API "Memory
+    /// Management"): one launch for a band that is not contiguous, such as the left or right pad
+    /// of a planar image.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError::Invalid`] when a row is wider than `pitch` or the rectangle leaves `dst`;
+    /// [`CudaError::Driver`] when the driver refuses the memset.
+    pub fn memset_2d(
+        &self,
+        dst: &dyn DeviceRange,
+        offset: usize,
+        pitch: usize,
+        width: usize,
+        height: usize,
+        value: u8,
+    ) -> Result<(), CudaError> {
+        if width > pitch {
+            return Err(CudaError::invalid(format!(
+                "a row of {width} bytes is wider than its pitch of {pitch}"
+            )));
+        }
+        let addr = dst.checked_addr(offset, rect_span(pitch, width, height)?)?;
+        self.ctx.bind()?;
+        // SAFETY: `checked_addr` proved the rectangle's last byte, `height - 1` pitches and one
+        // row past `addr`, lies inside a live device allocation, and every row is at most the
+        // pitch wide, so every byte written is inside it; the stream is live.
+        self.ctx.check("cuMemsetD2D8Async", unsafe {
+            sys::cuMemsetD2D8Async(addr, pitch, value, width, height, self.raw).result()
+        })
+    }
+
     /// Copy `src` from host memory into `dst` at `offset`, in stream order. A pageable source is
     /// staged by the driver before this returns, so `src` may be reused at once; the device
     /// write completes only in stream order ("API synchronization behavior",

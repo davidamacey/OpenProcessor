@@ -132,13 +132,18 @@ impl FrontCard for ScriptFront {
         &mut self,
         _from: &Lease<HostSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         let n = self.0.submitted.fetch_add(1, Ordering::SeqCst) + 1;
         assert!(self.0.panic_at != Some(n), "the stub card's submit bug");
         Ok(calls.iter().map(|_| answer_with(&self.0)).collect())
     }
 
-    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        _halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         Ok(vec![0xFF, 0xD8])
     }
 }

@@ -60,3 +60,30 @@ fn a_stream_waits_for_an_event_handed_over_raw() {
     let bytes = reader.read_to_host(&slot).expect("read");
     assert!(bytes.iter().all(|&b| b == 7));
 }
+
+/// On a card: a 2D memset writes its rows and nothing between them, and refuses a rectangle that
+/// leaves the range or a row wider than its pitch.
+#[test]
+#[ignore = "needs a card"]
+fn a_2d_memset_writes_its_rows_only() {
+    let ctx = Context::new(0).expect("card 0");
+    let stream = Stream::new(&ctx).expect("stream");
+    let arena = crate::InputArena::new(&ctx, 1 << 20).expect("arena");
+    let slot = arena.slice_now(64).expect("a slot");
+    stream.memset(&slot, 0, 64, 0).expect("memset");
+    // rows of 3 bytes at offsets 2, 10, 18 in a 64-byte range of 8-byte rows
+    stream.memset_2d(&slot, 2, 8, 3, 3, 9).expect("memset 2d");
+    let bytes = stream.read_to_host(&slot).expect("read");
+    for (i, &b) in bytes.iter().enumerate() {
+        let inside = (2..2 + 2 * 8 + 3).contains(&i) && (i - 2) % 8 < 3;
+        assert_eq!(b, if inside { 9 } else { 0 }, "byte {i}");
+    }
+    assert!(
+        stream.memset_2d(&slot, 2, 8, 9, 1, 9).is_err(),
+        "wider than its pitch"
+    );
+    assert!(
+        stream.memset_2d(&slot, 50, 8, 3, 3, 9).is_err(),
+        "past the range"
+    );
+}

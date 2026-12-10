@@ -14,6 +14,7 @@ use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, FrontCard, objec
 use frame_engine::video::card::{GpuPixels, GpuSlots};
 use frame_engine::video::ring::Lease;
 use frame_engine::video::sampling::FrameSize;
+use frame_engine::video::stage::Halt;
 use serde_json::{Value, json};
 
 /// The card side of the rig's models.
@@ -37,7 +38,11 @@ pub fn infer(
     call: &DeviceCall<'_>,
 ) -> Result<Vec<gpu_frame::OutputTensor>, String> {
     let answer = pixels
-        .submit(from, std::slice::from_ref(call))
+        .submit(
+            from,
+            std::slice::from_ref(call),
+            &Halt::new(Box::new(|| None)),
+        )
         .map_err(|e| e.to_string())?
         .pop()
         .ok_or("no answer")?;

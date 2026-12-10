@@ -100,24 +100,33 @@ pub trait FrontCard: Send + 'static {
     ) -> Result<(), AnalyseError>;
 
     /// Writes every call's input from the shown frame `from` and submits the calls together;
-    /// never waits for an answer. The answers come back in the order of `calls`.
+    /// never waits for an answer. The answers come back in the order of `calls`. An input slot
+    /// the card has no room for is waited for within [`BUSY_BOUND`](super::stage::BUSY_BOUND),
+    /// looking at `halt`.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when the card fails before a call goes out.
+    /// [`StageError::Busy`] when no input slot came free, [`StageError::Halted`] when the run
+    /// halted meanwhile, [`StageError::Fault`] when the card fails before a call goes out.
     fn submit(
         &mut self,
         from: &Lease<Self::Memory>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError>;
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError>;
 
     /// The JPEG of the shown frame `from`; host-complete on return (the encoder's stream was
-    /// waited for).
+    /// waited for). An encoder the card has none free of is waited for, looking at `halt`.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when the encode fails.
-    fn encode_still(&mut self, from: &Lease<Self::Memory>) -> Result<Vec<u8>, AnalyseError>;
+    /// [`AnalyseError`] when the encode fails, no encoder came free or the run halted: the still
+    /// is skipped.
+    fn encode_still(
+        &mut self,
+        from: &Lease<Self::Memory>,
+        halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError>;
 }
 
 /// The card on the track side.
@@ -521,11 +530,7 @@ impl<F: FrontCard> DecodeHalf<F> {
                 outputs: &faces::scrfd::OUTPUT_NAMES,
             });
         }
-        let mut answers = self
-            .front
-            .submit(from, &calls)
-            .map_err(|e| StageError::Fault(e.0))?
-            .into_iter();
+        let mut answers = self.front.submit(from, &calls, &self.halt)?.into_iter();
         let mut next = || {
             answers
                 .next()
@@ -552,7 +557,11 @@ impl<F: FrontCard> DecodeHalf<F> {
         if !self.schedule.due(t_s, run) {
             return (StillOutcome::None, Vec::new());
         }
-        let settled = stills::settle(self.front.encode_still(slot));
+        let encoded = self.front.encode_still(slot, &self.halt);
+        if let Err(e) = &encoded {
+            tracing::warn!(t_s, error = %e, "the still of a due frame was skipped");
+        }
+        let settled = stills::settle(encoded);
         slot.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
         match settled.0 {
             StillOutcome::Encoded => self.schedule.taken(t_s),

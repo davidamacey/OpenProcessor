@@ -154,3 +154,62 @@ fn a_fault_the_stop_caused_never_hides_the_stop() {
     assert_eq!(halt.cause(), Some(StopCause::Stopped));
     assert!(!halt.stop(StopCause::Cancelled), "the first cause stays");
 }
+
+#[test]
+fn an_overloaded_call_is_tried_again_after_its_hint_until_the_bound() {
+    let overload = |ms| -> CallResult {
+        Err(CallError::Overload {
+            retry_after: Duration::from_millis(ms),
+            detail: "the yolo queue is full".into(),
+        })
+    };
+    let busy = Duration::from_secs(1);
+    let now = Instant::now();
+    assert_eq!(
+        overload_pause(&overload(200), now, busy),
+        Some(Duration::from_millis(200))
+    );
+    assert_eq!(
+        overload_pause(&overload(0), now, busy),
+        Some(POLL),
+        "never a spin"
+    );
+    assert_eq!(
+        overload_pause(&overload(2000), now, busy),
+        None,
+        "past the bound"
+    );
+    let long_ago = Instant::now()
+        .checked_sub(Duration::from_millis(900))
+        .expect("a past instant");
+    assert_eq!(overload_pause(&overload(200), long_ago, busy), None);
+    assert_eq!(overload_pause(&Ok(Vec::new()), now, busy), None);
+    assert_eq!(
+        overload_pause(&Err(CallError::Unavailable("gone".into())), now, busy),
+        None
+    );
+}
+
+#[test]
+fn an_overload_that_stands_is_a_busy_card_and_any_other_failure_a_fault() {
+    let halt = Halt::new(Box::new(|| None));
+    let answers = |e: CallError| Answers {
+        objects: Some((
+            Answer::given(Err(e)),
+            detect::canvas(640, 114, 64, 48).expect("canvas"),
+        )),
+        faces: None,
+    };
+    let busy = answers(CallError::Overload {
+        retry_after: Duration::ZERO,
+        detail: "the yolo queue is full".into(),
+    })
+    .wait_all(Duration::from_secs(1), &halt);
+    assert!(
+        matches!(busy, Err(StageError::Busy(ref d)) if d == "the yolo queue is full"),
+        "{busy:?}"
+    );
+    let fault = answers(CallError::Unavailable("yolo is gone".into()))
+        .wait_all(Duration::from_secs(1), &halt);
+    assert!(matches!(fault, Err(StageError::Fault(_))), "{fault:?}");
+}

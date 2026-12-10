@@ -37,7 +37,7 @@ use crate::video::service::{
     AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
 };
 use crate::video::settings::VideoSettings;
-use crate::video::stage::{Answer, Bounds, Halt, Next, StagePair};
+use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held};
 use crate::video::wiring::tracker_config;
 use crate::wire::plan::FaceSpec;
@@ -481,7 +481,8 @@ impl FrontCard for GoldenCard {
         &mut self,
         from: &Lease<HostSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         Ok(calls
             .iter()
             .map(|call| {
@@ -498,7 +499,11 @@ impl FrontCard for GoldenCard {
             .collect())
     }
 
-    fn encode_still(&mut self, from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        from: &Lease<HostSlots>,
+        _halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         still_of(held(from))
     }
 }

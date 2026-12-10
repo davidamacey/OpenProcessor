@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use gpu_frame::{
     AllocError, CallTurn, Charge, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders,
-    Event, FramePool, InputArena, InputSlot, Stream, WaitOnDrop,
+    Event, FramePool, InputArena, InputSlot, SliceError, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -34,11 +34,12 @@ use tokio::runtime::Handle;
 
 use super::analyser::{DeviceCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
+use super::bands::pad_bands;
 use super::kernel::VideoKernels;
 use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
-use super::stage::{Answer, OwnedCall, VideoCalls};
+use super::stage::{Answer, BUSY_BOUND, Halt, OwnedCall, POLL, StageError, VideoCalls, retry_busy};
 use super::stills::STILL_QUALITY;
 use crate::fault::GpuFault;
 use crate::kernels::{FrameRef, PrepKernels, WEIGHT_CACHE_BYTES, WeightCache};
@@ -185,21 +186,23 @@ impl<T> Shelf<T> {
 
     /// Runs `use_it` on a kept value, or on one `make` gives when none is free and fewer than the
     /// limit exist, and keeps the value afterwards (also when `use_it` failed: a failed encode
-    /// leaves a usable encoder).
+    /// leaves a usable encoder). The wait for a value looks at `halt` every [`POLL`]. A value whose
+    /// `use_it` panicked is dropped and its place given back, so the shelf can make another.
     ///
     /// # Errors
     ///
-    /// `make`'s error; `busy`'s when no value came back within the wait; `use_it`'s result is
-    /// returned as it is.
+    /// `make`'s error; `busy`'s when no value came back within the wait or the run halted;
+    /// `use_it`'s result is returned as it is.
     pub fn with<R, E>(
         &self,
         make: impl FnOnce() -> Result<T, E>,
         use_it: impl FnOnce(&mut T) -> Result<R, E>,
         busy: impl FnOnce() -> E,
+        halt: &Halt,
     ) -> Result<R, E> {
         let deadline = std::time::Instant::now() + self.wait;
-        let mut kept = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut value = loop {
+        let mut kept = self.lock();
+        let value = loop {
             if let Some(v) = kept.free.pop() {
                 drop(kept);
                 break v;
@@ -210,41 +213,54 @@ impl<T> Shelf<T> {
                 match make() {
                     Ok(v) => break v,
                     Err(e) => {
-                        self.state
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .made -= 1;
-                        self.back.notify_one();
+                        self.lose();
                         return Err(e);
                     }
                 }
             }
             let left = deadline.saturating_duration_since(std::time::Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || halt.check().is_err() {
                 return Err(busy());
             }
             kept = self
                 .back
-                .wait_timeout(kept, left)
+                .wait_timeout(kept, left.min(POLL))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         };
+        let mut value = value;
+        // a panic in `use_it` drops `value` while unwinding, and the guard gives its place back
+        let lent = Lent(self);
         let out = use_it(&mut value);
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .free
-            .push(value);
+        std::mem::forget(lent);
+        self.lock().free.push(value);
         self.back.notify_one();
         out
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, Kept<T>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A value made and lost: its place is free for the next caller.
+    fn lose(&self) {
+        self.lock().made -= 1;
+        self.back.notify_one();
+    }
+
     /// Values made and not lost to a failed make.
     pub fn made(&self) -> usize {
-        self.state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .made
+        self.lock().made
+    }
+}
+
+/// Gives a lent value's place back when its user panicked (the value itself is dropped by the
+/// unwind); forgotten when the value comes back.
+struct Lent<'a, T>(&'a Shelf<T>);
+
+impl<T> Drop for Lent<'_, T> {
+    fn drop(&mut self) {
+        self.0.lose();
     }
 }
 
@@ -317,6 +333,10 @@ fn fault(e: impl std::fmt::Display) -> AnalyseError {
     AnalyseError(e.to_string())
 }
 
+fn stage_fault(e: impl std::fmt::Display) -> StageError {
+    StageError::Fault(e.to_string())
+}
+
 impl<C: VideoCalls> GpuPixels<C> {
     /// A video's card side, turning its frames by `rotation_deg`.
     ///
@@ -340,7 +360,8 @@ impl<C: VideoCalls> GpuPixels<C> {
         })
     }
 
-    /// Queues the fill of the call's input and its resamples from `frame` on the stream.
+    /// Queues the fill of the call's pad bands (what no resample writes) and its resamples from
+    /// `frame` on the stream.
     fn write_input(
         &mut self,
         frame: &ShownFrame,
@@ -356,7 +377,21 @@ impl<C: VideoCalls> GpuPixels<C> {
                     .weights(&mut self.weights, &card.parts.frames, &self.stream, r)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.stream.memset(slice, 0, slice.byte_len(), call.fill)?;
+        for band in pad_bands(call.input, call.resamples) {
+            if band.width == band.pitch {
+                let len = band.pitch * band.height;
+                self.stream.memset(slice, band.offset, len, call.fill)?;
+            } else {
+                self.stream.memset_2d(
+                    slice,
+                    band.offset,
+                    band.pitch,
+                    band.width,
+                    band.height,
+                    call.fill,
+                )?;
+            }
+        }
         for (r, set) in call.resamples.iter().zip(&sets) {
             card.prep
                 .resample(&card.parts.frames, &self.stream, frame, slice, r, set)?;
@@ -397,13 +432,18 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         &mut self,
         from: &Lease<GpuSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         let card = Arc::clone(&self.card);
-        card.parts.ctx.bind().map_err(fault)?;
-        self.submit_all(&card, from.buf(), calls)
+        card.parts.ctx.bind().map_err(stage_fault)?;
+        self.submit_all(&card, from.buf(), calls, halt)
     }
 
-    fn encode_still(&mut self, from: &Lease<GpuSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        from: &Lease<GpuSlots>,
+        halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         // the convert was waited for, so an encoder on another stream reads the frame whole
         let frame = from.buf();
         let parts = &self.card.parts;
@@ -424,6 +464,7 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
                     .map_err(fault)
             },
             || AnalyseError(format!("no still encoder came free within {SLOT_WAIT:?}")),
+            halt,
         )
     }
 }
@@ -437,23 +478,30 @@ impl<C: VideoCalls> GpuPixels<C> {
         card: &Card<C>,
         frame: &ShownFrame,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
+        // a full region is busy, not broken: waited for in `POLL` steps that look at the halt
         let slots = calls
             .iter()
             .map(|call| {
-                card.parts
-                    .region
-                    .slice_blocking(call.input.bytes(), SLOT_WAIT)
-                    .map_err(fault)
+                retry_busy(BUSY_BOUND, halt, || {
+                    card.parts
+                        .region
+                        .slice_blocking(call.input.bytes(), POLL)
+                        .map_err(|e| match e {
+                            SliceError::Overload { .. } => RingError::Busy(e.to_string()),
+                            SliceError::TooLarge { .. } => RingError::Device(e.to_string()),
+                        })
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         // declared after the slots, so dropped before them: a failed launch leaves the earlier
         // ones writing the slots, which go back to the region only once the stream is waited for
         let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
         for (call, slot) in calls.iter().zip(&slots) {
-            self.write_input(frame, call, slot).map_err(fault)?;
+            self.write_input(frame, call, slot).map_err(stage_fault)?;
         }
-        let ready = Arc::new(self.stream.record().map_err(fault)?);
+        let ready = Arc::new(self.stream.record().map_err(stage_fault)?);
         wait.disarm();
         Ok(calls
             .iter()

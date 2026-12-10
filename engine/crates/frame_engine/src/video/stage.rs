@@ -20,7 +20,9 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use gpu_frame::{CallError, CallTurn, Event, InferCall, InputSlot, InputTensor, OutputTensor};
+use gpu_frame::{
+    CallError, CallTurn, Event, Gate, InferCall, InputSlot, InputTensor, OutputTensor,
+};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
@@ -486,6 +488,8 @@ impl Answer {
             match self.wait_until(step) {
                 Ok(outputs) => return Ok(outputs),
                 Err(CallError::Deadline) if Instant::now() < deadline => {}
+                // still full after the call's own retries (`VideoCalls::submit`)
+                Err(CallError::Overload { detail, .. }) => return Err(StageError::Busy(detail)),
                 Err(e) => return Err(StageError::Fault(e.to_string())),
             }
         }
@@ -551,8 +555,34 @@ pub struct OwnedCall {
 
 /// The models as the video submits them.
 pub trait VideoCalls: Send + Sync + 'static {
-    /// Spawns the call on `runtime`; its answer comes back through the [`Answer`].
+    /// Spawns the call on `runtime`; its answer comes back through the [`Answer`]. A call the
+    /// model refuses as overloaded is tried again after its hint within [`BUSY_BOUND`], each time
+    /// with a hand-off of its own.
     fn submit(self: Arc<Self>, call: OwnedCall, runtime: &Handle) -> Answer;
+}
+
+/// The pause before an overloaded call is tried again, `since` its first try: its hint, at least
+/// [`POLL`], when the retry still starts within `busy`; `None` for any other result, or once the
+/// bound would pass (the overload then stands, and the run ends busy).
+#[must_use]
+pub fn overload_pause(result: &CallResult, since: Instant, busy: Duration) -> Option<Duration> {
+    match result {
+        Err(CallError::Overload { retry_after, .. }) => {
+            let pause = (*retry_after).max(POLL);
+            (since.elapsed() + pause < busy).then_some(pause)
+        }
+        _ => None,
+    }
+}
+
+/// Complete when every gate is: the slot of a call tried more than once waits for every try's
+/// hand-off.
+struct AllOf(Vec<Arc<dyn Gate>>);
+
+impl Gate for AllOf {
+    fn is_complete(&self) -> bool {
+        self.0.iter().all(|g| g.is_complete())
+    }
 }
 
 impl<D> VideoCalls for InProcess<D>
@@ -563,27 +593,38 @@ where
     fn submit(self: Arc<Self>, call: OwnedCall, runtime: &Handle) -> Answer {
         spawn_answer(runtime, async move {
             let mut call = call;
-            let handoff = Handoff::of(Arc::clone(&call.ready));
-            // the slot goes back behind the hand-off however the call ends, cancelled included
-            call.slot.release_after(handoff.slot_gate());
-            let inputs = [InputTensor {
-                name: call.input.name,
-                datatype: InputSpec::DATATYPE,
-                shape: &call.input.shape,
-                slice: &call.slot,
-                body: None,
-            }];
-            self.infer_after(
-                InferCall {
-                    model: &call.model,
-                    inputs: &inputs,
-                    outputs: call.outputs,
-                    deadline: tokio::time::Instant::now() + CALL_TIMEOUT,
-                    turn: call.turn,
-                },
-                Some(handoff),
-            )
-            .await
+            let since = Instant::now();
+            let mut gates: Vec<Arc<dyn Gate>> = Vec::new();
+            loop {
+                // a fresh hand-off per try: a hand-off records one read; the slot goes back
+                // behind every try's however the call ends, cancelled included
+                let handoff = Handoff::of(Arc::clone(&call.ready));
+                gates.push(handoff.slot_gate());
+                call.slot.release_after(Arc::new(AllOf(gates.clone())));
+                let inputs = [InputTensor {
+                    name: call.input.name,
+                    datatype: InputSpec::DATATYPE,
+                    shape: &call.input.shape,
+                    slice: &call.slot,
+                    body: None,
+                }];
+                let result = self
+                    .infer_after(
+                        InferCall {
+                            model: &call.model,
+                            inputs: &inputs,
+                            outputs: call.outputs,
+                            deadline: tokio::time::Instant::now() + CALL_TIMEOUT,
+                            turn: call.turn,
+                        },
+                        Some(handoff),
+                    )
+                    .await;
+                match overload_pause(&result, since, BUSY_BOUND) {
+                    Some(pause) => tokio::time::sleep(pause).await,
+                    None => return result,
+                }
+            }
         })
     }
 }

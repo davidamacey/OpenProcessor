@@ -163,7 +163,8 @@ impl FrontCard for Stub {
         &mut self,
         _from: &Lease<HostSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         let mut log = self.log.lock().expect("log");
         Ok(calls
             .iter()
@@ -182,7 +183,11 @@ impl FrontCard for Stub {
             .collect())
     }
 
-    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        _halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         if self.fail_stills.contains(&self.step) {
             return Err(AnalyseError("the stub encoder failed".into()));
         }
@@ -609,14 +614,19 @@ impl FrontCard for Moving {
         &mut self,
         _from: &Lease<HostSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         Ok(calls
             .iter()
             .map(|call| Answer::given(Ok(self.answer(call))))
             .collect())
     }
 
-    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        _halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         Ok(vec![0xFF, 0xD8])
     }
 }
@@ -840,11 +850,16 @@ impl FrontCard for FailsFromSecond {
         &mut self,
         _from: &Lease<HostSlots>,
         calls: &[DeviceCall<'_>],
-    ) -> Result<Vec<Answer>, AnalyseError> {
+        _halt: &Halt,
+    ) -> Result<Vec<Answer>, StageError> {
         Ok(calls.iter().map(|_| Answer::given(Ok(yolo(&[])))).collect())
     }
 
-    fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+    fn encode_still(
+        &mut self,
+        _from: &Lease<HostSlots>,
+        _halt: &Halt,
+    ) -> Result<Vec<u8>, AnalyseError> {
         Ok(vec![0xFF, 0xD8])
     }
 }
