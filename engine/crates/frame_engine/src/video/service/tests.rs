@@ -603,7 +603,14 @@ async fn a_panic_in_the_analysis_ends_the_stream_with_internal_not_with_silence(
         .expect_err("a status, not a clean end of stream");
     assert_eq!(status.code(), Code::Internal, "{status}");
     assert!(status.message().contains("stub analyser's bug"), "{status}");
-    assert_eq!(rig.service.status().slots_free, 2, "the slot is back");
+    // the error is the last thing the run sends; the slot comes back as the run's thread ends
+    for _ in 0..200 {
+        if rig.service.status().slots_free == 2 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the slot did not come back after the panic");
 }
 
 #[test]
