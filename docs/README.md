@@ -59,7 +59,7 @@ Build the site with `make docs-build`.
 |---|---|
 | [OCR.md](OCR.md) | PP-OCRv6 detection and recognition setup |
 | [FACE_RECOGNITION_IMPLEMENTATION.md](FACE_RECOGNITION_IMPLEMENTATION.md) | SCRFD and ArcFace |
-| [../export/README.md](../export/README.md) | Exporting models to TensorRT, PE-Core encoders |
+| [../export/README.md](../export/README.md) | Converting model checkpoints to verified weight pairs, PE-Core encoders |
 
 ---
 
@@ -101,8 +101,6 @@ Check the docs against the code:
 
 ## External resources
 
-- [NVIDIA Triton Inference Server](https://docs.nvidia.com/deeplearning/triton-inference-server/)
-- [NVIDIA TensorRT](https://docs.nvidia.com/deeplearning/tensorrt/)
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - [InsightFace](https://github.com/deepinsight/insightface)
 - [Ultralytics YOLO](https://docs.ultralytics.com/)

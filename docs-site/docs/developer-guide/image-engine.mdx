@@ -89,6 +89,28 @@ Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain in
 - **Every call has a deadline**; a branch failure never fails the others.
 - Shared helpers go in the crate both sides already depend on (`op_local_file` for keys), not a copy.
 
+## Scheduling and precision
+
+Every model call goes through one batcher per model (`gpu_sched`). A call carries its rows (the batch dimension), a
+priority class and, for a video, an owner and a delay. A batch is filled in queue order with the calls of one key that
+still fit `max_batch`, in rows, never in calls; a call with more rows than `max_batch` is refused at submit. A group
+leaves at the earliest due time of its calls, so a call with no delay (each video gets its own key and a zero delay) leaves
+at once and does not hold other keys. A lower class gets a turn after 16 consecutive higher-class batches, so the
+background class cannot starve, and an interactive call waits for at most one lower batch. Models load one at a time
+(a load takes a turn) and every call runs in groups of at most `max_batch` rows. The series
+`op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds` (histograms by model) show both.
+
+Kernels are Rust compiled with cuda-oxide into cubins for sm_75, 80, 86, 89, 90 and 120. Convolution and attention take a
+FP16 tensor-core path on compute capability 8.0 and newer (`convmma`, `OP_FRAME_ENGINE_YOLO_PRECISION`,
+`OP_FRAME_ENGINE_FACES_PRECISION`); a card below 8.0 runs FP32. The FP16 error bounds follow the published analysis and a
+batch that overflows is rerun in FP32. Model weights come from `export/weights/` converters (a `.pt` is read with a
+restricted loader; an original YOLOv5 pickle through a short list of safe classes) and are checked against the source
+framework before the pair is placed.
+
+The video path is in the engine (NVDEC decode, the resident detector and face sessions, an NvDCF-style visual tracker,
+nvJPEG stills) but the compose `video-engine-*` services still run the DeepStream engine until the native video path
+passes its gate.
+
 ## Next: standalone Rust GPU crates
 
 The engine serves every model itself from standalone Rust crates with our own GPU kernels, one crate per model family

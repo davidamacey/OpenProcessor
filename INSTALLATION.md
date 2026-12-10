@@ -168,7 +168,7 @@ words of the license (`--yes` is not consent) and an interactive run asks you to
 (`--encoder` with the other value) means each library needs a re-embed (`POST
 /curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the models of the first encoder
 stay exported and load on demand, so the old vectors can be read until the re-embed is done, and
-`./openprocessor models install` builds the engine sets the install recorded.
+`./openprocessor models install` fetches the model sets the install recorded.
 
 **Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409
 `project_tiers_off` and one sentence in the dialog: "This install has the photo library only. Workspaces for
@@ -200,7 +200,7 @@ Every flag also has an environment variable (the flag wins).
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
 | `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
-| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
+| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card) |
 | `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
@@ -719,7 +719,7 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
   both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
   say so.
 
-`./openprocessor models install --only identity_text_detector` (or `--only identity_text`) builds one group.
+`./openprocessor models install --only identity_text_detector` (or `--only identity_text`) fetches one group.
 
 ### Choosing a VLM
 
@@ -783,7 +783,7 @@ card runs a second (third) copy of the encoder: list the cards in
 FRAME_ENGINE_GPU_ID=0,2
 API_GPU_ID=0
 # or at install time
-./setup-openprocessor.sh --gpu-plan triton=0+2,vlm=1
+./setup-openprocessor.sh --gpu-plan engine=0+2,vlm=1
 ```
 
 Rules, all enforced:
