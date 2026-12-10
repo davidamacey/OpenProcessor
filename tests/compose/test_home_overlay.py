@@ -89,24 +89,10 @@ OWN_SERVICE = {
 }
 
 
-# Cells of the footprint table that lane L3 adds or changes (the table is L3's file). Until it does, the
-# tests write them here, so the sums below are the ones the installer will write; L3 deletes this constant.
-# - `OP_HOME_BACKUP_MEM_LIMIT`: the backup runner is its own container on this layout (decision D7). On
-#   `tiny` its cap is 768m: with the 4352m combined container it is the largest cap under the 7.5 GiB bar
-#   (1g gives 7.625). The number is replaced by the one measured in the wave (row E1-t).
-# - `OP_PG_MAX_CONNECTIONS`: the backup runner's pool child is a connection holder of its own (before, the
-#   merged `worker` ran backups in its single slot), so `tiny` with the curation tier needs 62 and not 60.
-PENDING_FOOTPRINT_CELLS = {
-    'tiny': {'OP_HOME_BACKUP_MEM_LIMIT': '768m', 'OP_PG_MAX_CONNECTIONS': '64'}
-}
-
-
 def _footprint_env(name: str) -> dict[str, str]:
     """The settings the installer writes to ``.env`` for a footprint (cells that name a compose variable)."""
     keys = [k for k in fp.TABLE if k.startswith(('OP_HOME_', 'OP_PG_', 'OP_VALKEY_'))]
-    env = {k: v for k in keys if (v := fp.value(name, k))}
-    env.update(PENDING_FOOTPRINT_CELLS.get(name, {}))
-    return env
+    return {k: v for k in keys if (v := fp.value(name, k))}
 
 
 def _env(tier: str, footprint: str = 'tiny') -> dict[str, str]:

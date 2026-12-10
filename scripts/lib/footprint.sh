@@ -17,7 +17,8 @@
 #   OP_HOME_BULK_CONCURRENCY, OP_HOME_FAST_CONCURRENCY, OP_HOME_MAX_MEMORY_PER_CHILD_KB
 #                                   the two Celery workers inside the combined `api` container of the home layout
 #   OP_HOME_APP_MEM_LIMIT           the one cgroup limit of that container: the sum of its members
-#   OP_HOME_BACKUP_MEM_LIMIT        the backup runner, its own container on home
+#   OP_HOME_BACKUP_MEM_LIMIT        the backup runner, its own container on home (tiny 768m: with the 4352m combined
+#                                   container it keeps the 8 GiB worst case under the 7.5 GiB bar)
 #   OP_HOME_ENGINE_MEM_RESERVATION  the engine's host-memory reservation (docker-compose.home.yml)
 #   The OP_HOME_* cells are written only on the home layout; every footprint has one for the keys above except
 #   the engine reservation, which `standard` leaves to the compose default.
@@ -56,10 +57,10 @@ _footprint_row() {
         # standard: front 256, 8 uvicorn processes at about 0.4 GiB, 4 bulk slots at the 1.2 GB child cap, 3 fast slots,
         # beat. The curation tier's two stream workers add 512m in the overlay.
         OP_HOME_APP_MEM_LIMIT) echo '4352m|6400m|12g' ;;
-        OP_HOME_BACKUP_MEM_LIMIT) echo '1g|2g|2g' ;;
+        OP_HOME_BACKUP_MEM_LIMIT) echo '768m|2g|2g' ;;
         OP_HOME_ENGINE_MEM_RESERVATION) echo '1g|1536m|' ;;
         OP_PG_SHARED_BUFFERS) echo '256MB|512MB|1GB' ;;
-        OP_PG_MAX_CONNECTIONS) echo '60|100|400' ;;
+        OP_PG_MAX_CONNECTIONS) echo '64|100|400' ;;
         OP_PG_MEM_LIMIT) echo '1g|2g|4g' ;;
         OP_PG_EFFECTIVE_CACHE_SIZE) echo '2GB|4GB|3GB' ;;
         OP_PG_WORK_MEM) echo '4MB|8MB|16MB' ;;

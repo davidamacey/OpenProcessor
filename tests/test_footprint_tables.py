@@ -204,8 +204,9 @@ def test_the_home_cells_are_the_plan_values_and_the_backup_runner_keeps_its_two_
         '12g',
     ]
     assert [fp.value(f, 'OP_HOME_BULK_CONCURRENCY') for f in fp.FOOTPRINTS] == ['1', '3', '4']
-    assert [fp.value(f, 'OP_HOME_BACKUP_MEM_LIMIT') for f in fp.FOOTPRINTS] == ['1g', '2g', '2g']
+    assert [fp.value(f, 'OP_HOME_BACKUP_MEM_LIMIT') for f in fp.FOOTPRINTS] == ['768m', '2g', '2g']
     assert [fp.value(f, 'API_WORKERS_CAP_HOME') for f in fp.FOOTPRINTS] == ['1', '2', '8']
+    assert fp.value('tiny', 'OP_PG_MAX_CONNECTIONS') == '64'
 
 
 @pytest.mark.parametrize(

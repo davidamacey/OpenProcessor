@@ -35,10 +35,10 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
     # standard: front 256, 8 uvicorn processes at about 0.4 GiB, 4 bulk slots at the 1.2 GB child cap, 3 fast
     # slots, beat. The curation tier's two stream workers add 512m in the overlay.
     'OP_HOME_APP_MEM_LIMIT': ('4352m', '6400m', '12g'),
-    'OP_HOME_BACKUP_MEM_LIMIT': ('1g', '2g', '2g'),
+    'OP_HOME_BACKUP_MEM_LIMIT': ('768m', '2g', '2g'),
     'OP_HOME_ENGINE_MEM_RESERVATION': ('1g', '1536m', ''),
     'OP_PG_SHARED_BUFFERS': ('256MB', '512MB', '1GB'),
-    'OP_PG_MAX_CONNECTIONS': ('60', '100', '400'),
+    'OP_PG_MAX_CONNECTIONS': ('64', '100', '400'),
     'OP_PG_MEM_LIMIT': ('1g', '2g', '4g'),
     'OP_PG_EFFECTIVE_CACHE_SIZE': ('2GB', '4GB', '3GB'),
     'OP_PG_WORK_MEM': ('4MB', '8MB', '16MB'),
