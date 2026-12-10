@@ -26,6 +26,9 @@ mod conv_speed;
 mod convmma;
 mod device;
 mod elementwise;
+#[path = "../common/first_cases.rs"]
+mod first_cases;
+mod first_golden;
 #[path = "../common/fp16_bound.rs"]
 mod fp16_bound;
 mod gelu;
