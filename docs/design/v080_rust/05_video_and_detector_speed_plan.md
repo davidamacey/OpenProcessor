@@ -392,13 +392,25 @@ the family's rows must be unchanged. A change that alters outputs is judged by D
   - C: built from `bench-c` as `opbench-c/<service>:<sha>`.
 - **Compose.** Project names `opbench-a`, `opbench-b` and `opbench-c`, never the default. Each worktree has its own
   `.env`, with ports offset per stack and `OP_BIND_ADDRESS=127.0.0.1`.
+  - Every compose call passes absolute `-f` files and runs under `env -i`. A relative `-f` is opened from the process
+    working directory (`--project-directory` only moves the base of the paths inside the files, Docker Compose CLI
+    reference), and compose gives a shell variable precedence over `--env-file`, so an exported `OP_SECRETS_DIR` or
+    `*_GPU_ID` would override the bed.
+  - **Bed overlay**, rendered by `up.sh overlay` (`scripts/research/bench3/overlay.py`), the last `-f` of every call:
+    the frame engine's gRPC on loopback at `base + 5` and B's video engine at `base + 6` (the clients run on the host,
+    the same extra hop for all three stacks); the datasets mounted read-only at `/bench-data` in every service that reads
+    photos or videos; for A, Triton's `command` replaced (below).
+  - `up.sh purge` removes a stack's containers and named volumes (`down --volumes`); ingest data lives in named volumes
+    on the Docker data root, usually the root disk.
 - **Secrets.** B and C point `OP_SECRETS_DIR` at a throwaway folder under their worktree's `.claude/tmp/`. A's compose
   has no `OP_SECRETS_DIR`, so its throwaway secrets go in the worktree's ignored `secrets/`. The main checkout's
   secrets are never used.
 - **Card.** Every timed row runs on GPU 0 (A6000, sm_86, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, `TRITON_GPU_ID` and
   `FRAME_ENGINE_GPU_ID` set to 0).
-  - All three stacks stay up together. Each loads only the models of the plan under test: Triton's explicit model
-    control for A and B, `OP_FRAME_ENGINE_PRELOAD` for C.
+  - All three stacks stay up together. Each loads only the models of the plan under test: `OP_TRITON_PRELOAD` for B,
+    `OP_MODEL_PRELOAD` for C (compose hands it to the engine as `OP_FRAME_ENGINE_PRELOAD`), and for A, whose compose
+    hard-codes 15 `--load-model` flags and has no such variable, the overlay's own Triton command (the tag's flags plus
+    one `--load-model` per model of the plan).
   - A check row compares C alone with C co-resident. If the difference exceeds the noise floor, the stacks run one at
     a time, and container starts happen only inside the window, with the peers' all-clear.
 - **Same weights.**
@@ -407,8 +419,17 @@ the family's rows must be unchanged. A change that alters outputs is judged by D
     (`scripts/release/publish_onnx_assets.py`). Plan hashes and TensorRT versions are recorded; the version
     difference is part of the stack difference.
   - C converts from the same upstream sources (`export/weights/*.py`; `model.json` records the source sha256).
-- **Same inputs**, mounted read-only from `artifacts_local/datasets/` at the same path in every stack, each list with
-  its sha256 file:
+  - `up.sh models STACK` does the checking: the ONNX set is verified against its own `manifest.json`, placed where the
+    stack reads it (B and C: `./onnx_assets`, which their compose mounts; A's tag has no ONNX source variable, so the files go
+    where its export looks),
+    the stack's own `models install --only yolo|faces` builds the plans (C converts to safetensors), and `models_manifest.json` records the ONNX and
+    plan SHA-256, the TensorRT version and the builder precision. `up` refuses without it, and `models.py check`
+    refuses unless A and B hold exactly the pinned ONNX and C's `model.json` names the pinned ONNX as its source.
+  - TensorRT's tactic selection is not deterministic across builds, and the documentation says locked clocks make it more
+    so. The plans are therefore rebuilt in every window (the second window deletes `models/*/1/model.plan` and runs
+    `models` again), so the build-to-build spread is in the interval of the paired ratio.
+- **Same inputs**, mounted read-only from `artifacts_local/datasets/` at `/bench-data` in every stack (the overlay),
+  each list with its sha256 file:
   - photos: COCO val2017, the 2,000-photo pin and the full 5,000 for mAP; `commons_hires_500`; the public part of
     `op-bench-v1`;
   - videos: the 12 capture clips and the 91 RV6 clips of `video_set_v`, plus its 4K, AV1 and 60 fps slice.
@@ -418,10 +439,14 @@ the family's rows must be unchanged. A change that alters outputs is judged by D
 
 | Level | What | Client | Stacks |
 |---|---|---|---|
-| L1 engine | photo bytes in, model outputs out; plans F, C and full, plus detector-only; 1, 8, 32 and 64 in flight | `op-fe-loadgen` (protocol version 1; one binary, built from C) | A, B, C |
-| L2 product | photo in to stored and findable: images/s and the time until a search returns the item | each stack's own ingest route and its own tag's `scripts/bench/suite_ingest.py` | A, B, C |
-| L3 model | GPU ms per batch at 1, 8, 32 and 64 per family | `yolors bench` and the family benches against `trt_arm.py` | A's and B's TensorRT against C |
-| L4 video | video hours per wall hour, VRAM per slot, truth rows | one `op.video_engine.v1` client (the unchanged proto) | B (DeepStream), C |
+| L1 engine | photo bytes in, model outputs out; plans F, C and full, plus detector-only; 1, 8, 32 and 64 in flight | `op-fe-loadgen` (protocol version 1; one binary, built from C), through `clients/loadgen.py` | A, B, C |
+| L2 product | photo in to stored and findable: images/s (the time until a search returns the item is not measured: the search route differs by tag) | each stack's own tag's `scripts/bench/run_baseline.py`, through `clients/ingest.py`: one fresh project per pass, warm-up included, deleted after it | A, B, C |
+| L3 model | GPU ms per batch at 1, 8, 32 and 64 per family | `yolors bench` and the family benches against `trt_arm.py` (`--result-batch`), fed the same real tensors | A's and B's TensorRT against C |
+| L4 video | video hours per wall hour, VRAM per slot, truth rows | one `op.video_engine.v1` client (the unchanged proto), `clients/video.py` | B (DeepStream), C |
+
+Every client prints `{"value": N, "unit": "...", "raw": {...}}` as its last stdout line; the driver refuses a last line
+that is not that, or whose unit is not the row's, and keeps `raw` and the stderr tail as evidence. The detection and face
+files of the accuracy check come from `dump.py`, which asks every stack's own `/detect` and `/faces/recognize`.
 
 **Compatibility check first.** Run the loadgen on 20 photos against each stack. The protocol grew additively after the
 baseline, so a field a stack refuses is dropped from the bed's plan file. A stack is never changed.
@@ -432,26 +457,62 @@ baseline, so a field a stack refuses is dropped from the bed's plan file. A stac
    Exclusive holds of at most 10 minutes go through the main checkout's
    `artifacts_local/speed_1113/tools/oplock.sh exclusive <max-wait-seconds> <command...>` (exit 75 when the lock was
    not obtained in time). An exclusive hold is never shared, so two lanes or windows never time in one hold.
-2. **Host load.** The 1-minute load average is recorded at the start and end of every row. A row above 8 is void and
-   rerun.
-3. **Clocks.** `nvidia-smi -q -d CLOCK,PERFORMANCE` runs before and after each row; an active power or thermal throttle
-   reason voids the row. Clocks are recorded, not locked (TensorRT's docs make no definite recommendation; locking
-   needs sudo, question 7).
-4. **Order and warm-up.** The order inside a hold is A B C C B A, run twice, so each stack has four passes and a
-   linear drift cancels. Each stack gets 30 s of warm-up, excluded, before its first pass. A pass is one fixed list,
-   the 2,000-photo pin for L1.
-5. **Noise floor.** The noise floor is the same-stack spread over its four passes. A difference counts only beyond
-   twice the larger spread of the two stacks; a spread above 10 % voids the row.
-6. **Accuracy first.** Before any speed is compared, run the 2,000-photo pin through every stack:
-   - pairwise, at least 98 % of photos match (class, IoU 0.9);
-   - each stack's COCO mAP within 0.3 of the others;
-   - embeddings: minimum cosine 0.999 between B and C (the TensorRT-against-TensorRT floor reported beside it).
-   - A stack that fails is reported as "not equal work". Its speed is never compared as equal.
+2. **Host load.** The 1-minute load average at the START of a pass is judged: above 8, the pass is void and rerun.
+   The end value is recorded only: it contains the pass's own CPU work, which differs by stack.
+3. **Clocks and the card.** Throttling is judged over the pass, from the cumulative "Clocks Event Reasons Counters" of
+   `nvidia-smi` (microseconds; `--query-gpu=clocks_event_reasons_counters.*`), read before and after. Thermal slowdown or
+   power-brake time above 5 % of the pass's wall time voids it. The software power-cap fraction is recorded and never
+   voids: an RTX A6000 sits at its power cap under TensorRT load for every stack, and an idle card reads "SW Power Cap:
+   Active", so a snapshot says nothing. The SM clock is sampled every 0.5 s during the pass and its mean recorded. A
+   foreign compute process on the card (any process whose container is not an `opbench-*` one) voids the pass. Before a
+   hold, each bed container's device request must be exactly card 0 and the card's bus id must match the plan. Clocks are
+   recorded, not locked (TensorRT's documentation gives no definite recommendation on locking; it says power throttling
+   happens by design when the clock is unlocked; locking needs sudo, question 7).
+4. **Order and warm-up.** The order inside a hold is A B C C B A, run three times (a block each), so each stack has six
+   passes and a linear drift cancels. A hold is one row and at most ten minutes (the driver refuses a plan whose
+   estimate is longer). Each stack gets 30 s of warm-up, excluded, before its first pass. A pass is one fixed list, the
+   2,000-photo pin for L1. A void pass is rerun at once, which moves it out of its slot; its `attempt` is recorded and a
+   block with fewer than two valid passes of a stack is left out of that stack's pairs. Carry-over between neighbours
+   (C follows itself twice) is a known limit of the order.
+5. **Statistics** (Georges, Buytaert and Eeckhout, OOPSLA 2007; Kalibera and Jones, ISMM 2013; Hoefler and Belli, SC'15).
+   - A stack's figure is the **median** of its valid passes with the distribution-free order-statistic interval and its
+     coverage (four passes: min to max, 87.5 %). Each unit is labelled higher or lower is better.
+   - A comparison is the **paired ratio**: one ratio per block from the block's mean of each stack's two symmetric
+     passes, the median of the block ratios and a percentile-bootstrap 95 % interval (10,000 resamples, fixed seed). It
+     needs at least three blocks; fewer give "insufficient", not a number.
+   - The unit that varies most is the restart, so at least two windows are run, each with the stacks restarted and the
+     plans rebuilt, and the report pools the holds: the between-restart spread is inside the interval.
+   - The quietness gate stays: a stack whose same-hold spread (range over mean) is above 10 % is void for that hold.
+     The old "twice the larger range" rule is still printed (`beyond_noise_rule`); it is very conservative (about
+     5.8 standard errors) and misses real gains of a few percent, which is why the interval decides.
+6. **Accuracy first.** Before any speed is compared, run the 2,000-photo pin through every stack. The bars are chosen
+   here and echoed in every output, so they cannot be tuned after the results:
+   - pairwise, at least 98 % of photos match: every box with a score of at least 0.30 pairs one to one with a box of
+     the same class name at IoU 0.9, and so does every such box of the other stack; a box within 0.05 of the 0.25
+     operating score is borderline and may stay unpaired. Agreement is also reported by COCO size class;
+   - each stack's COCO mAP50-95 within 0.3 point of the other's, scored on the 2,000 photos only, and above a sanity
+     floor of 0.1 (a scorer that returned nothing never passes as "0 equals 0");
+   - faces: matched by box IoU 0.9; minimum cosine 0.999 between B and C only (the TensorRT-against-native comparison),
+     the same figures reported for the other pairs, and the share of faces matched beside it. Identical aligned crops
+     fed to every ArcFace would be cleaner, but no route does that in all three stacks.
+   - The verdict is **per pair** (`A-B`, `A-C`, `B-C`). A pair that fails, or is missing from the accuracy file, gets no
+     ratio ("not equal work", "accuracy missing"), even when each stack passes against another.
+   - The MLPerf rule of D1 (FP16 mAP at least 99 % of FP32) never binds above an mAP of 0.30, because 1 % of 0.47 is
+     wider than the 0.3-point bar; the 0.3-point bar decides.
 7. **Evidence per row** (00_plan §10): the set and its sha256 list, hardware, driver, CUDA, image digests, commits,
-   weight and plan hashes, the PTX manifest, the exact command, load, and clocks.
+   weight and plan hashes, the PTX manifest, the tuning variables of every container (worker counts, in-flight limits,
+   preload, transport), the precision per stack, in-flight and batch, the exact command, load, throttle fractions and
+   mean SM clock. `run_hold` refuses a plan without them; `evidence.py` collects them from the running bed; the whole
+   client row and the stderr tail of every pass are kept.
    - Raw rows go to the main checkout's `artifacts_local/native_runtime/bench3/<date>/` (the driver's `--out`; its
      default is resolved from `git rev-parse --git-common-dir`, so a run from a worktree writes there too).
-   - Publishable summaries go to 02_sources §E and, at the release, `docs/PERFORMANCE.md`.
+   - Each hold writes `hold_summary_<hold id>.json` and appends to `rows.jsonl`; nothing is overwritten.
+   - Publishable summaries go to 02_sources §E and, at the release, `docs/PERFORMANCE.md`. Privacy is an **allowlist**
+     recomputed by `report.py` from each row's labels: a row is publishable only when its kind, level and reference are
+     in the closed vocabularies, its input set is one of the public sets of section 5.2, it is not an L4 row of stack B,
+     and it is not scored against DeepStream output. Set P, the NAS photos and every unknown set name are private. The
+     publishable file holds a whitelist of the evidence, no host name and no path, and no stack-B figure until
+     `--bl1-record` names the licence record BL-1.
    - DeepStream rows stay in the private folder.
 8. **Holds needed:** L1 and L3 about 8, L4 about 4, L2 about 4. That is two windows.
 
@@ -474,7 +535,10 @@ baseline, so a field a stack refuses is dropped from the bed's plan file. A stac
 | nsys profiles | the Nsight Systems licence restricts only comparisons with non-NVIDIA platforms | yes |
 
 **BL-1, licence record before any stack-B figure is published** (coordinator, Haiku). Read the licence files bundled
-in the exact images used and quote them in a new 02_sources §H row, with the version and date of each:
+in the exact images used and quote them in a new 02_sources §H row, with the version and date of each. The notice names
+`nvcr.io/nvidia/tritonserver:*` and `tensorrt:*`; stack B runs `davidamacey/openprocessor-triton` and A builds its own from
+`Dockerfile.triton`, both derived from them, so the record must confirm that the notice covers results from derived images
+or quote the base image's bundled terms:
 
 - the TensorRT licence (the SLA page and the image's bundled copy);
 - the NGC Deep Learning Container licence;
@@ -812,6 +876,17 @@ merged). Questions 3 to 8 and 10 to 12 proceed on their recommendation.
   - [Performance Benchmarking](https://docs.nvidia.com/deeplearning/tensorrt/11.3.0/performance/benchmarking.html);
   - [HW/SW environment](https://docs.nvidia.com/deeplearning/tensorrt/latest/performance/hw-sw-environment.html)
     (clock locking).
+- The three-stack bed:
+  - [Docker Compose CLI reference](https://docs.docker.com/reference/cli/docker/compose/) (`-f`, `--project-directory`) and
+    [Compose merge](https://docs.docker.com/reference/compose-file/merge/) (lists append, `command` is replaced);
+  - [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) and `nvidia-smi --help-query-gpu`
+    (`clocks_event_reasons_counters.*`, microseconds);
+  - Georges, Buytaert and Eeckhout, "Statistically Rigorous Java Performance Evaluation", OOPSLA 2007
+    ([doi:10.1145/1297027.1297033](https://doi.org/10.1145/1297027.1297033));
+  - Kalibera and Jones, "Rigorous Benchmarking in Reasonable Time", ISMM 2013
+    ([doi:10.1145/2464157.2464160](https://doi.org/10.1145/2464157.2464160));
+  - Hoefler and Belli, "Scientific Benchmarking of Parallel Computing Systems: Twelve Ways to Tell the Masses When
+    Reporting Performance Results", SC'15.
 - Small faces:
   - Akyon, Altinuc and Temizel, "Slicing Aided Hyper Inference and Fine-tuning for Small Object Detection", ICIP 2022
     ([arXiv:2202.06934](https://arxiv.org/abs/2202.06934); library `sahi`);

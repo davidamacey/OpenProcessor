@@ -1230,6 +1230,17 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+- **Result (lane v8-bench3-fix, review of the bed: 36 findings, 10 blocking):** every compose call passes absolute `-f`
+  files under `env -i`; a bed overlay (`overlay.py`) restricts stack A to the plan's models, publishes the engine gRPC on
+  loopback and mounts the datasets read-only; stack C builds its postgres image; `up.sh models` pins one ONNX set and
+  records every hash (A and B build from it, C converts it), `digests` fills `BENCH_DIGEST_B_*`, `purge` removes a stack's
+  volumes. Throttling is judged by clock-event counter deltas over each pass, the load at its start, and foreign GPU
+  processes; privacy is an allowlist recomputed in `report.py`; the accuracy gate is per pair and fails closed;
+  statistics are medians with order-statistic intervals and paired block ratios with a bootstrap interval; client
+  wrappers (`clients/`), `dump.py`, `gt.py` and `evidence.py` exist; `trt_arm.py` verifies its precision and takes real
+  inputs. Tests are pure Python with fakes (no stack, GPU or docker up). **Still the window's:** `up.sh check`, the
+  builds, the model installs, the 20-photo compatibility check (section 5.3 of plan 05), and BL-1.
+
 ## Plan 06
 
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)

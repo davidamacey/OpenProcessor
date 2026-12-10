@@ -873,6 +873,19 @@ oldest request); [video_engine.md](../../research/video_engine.md); [video_track
 `docker/segmenter/`, `docker/frame-engine/{Dockerfile,cuda-pins.txt}`, `Dockerfile.triton`,
 `requirements-export.txt`, `scripts/release/image_budgets.tsv`.
 
+**Three-stack bed method (lane v8-bench3-fix, 10 Dec 2026).** TensorRT's
+[Performance Benchmarking](https://docs.nvidia.com/deeplearning/tensorrt/latest/performance/benchmarking.html) and
+[HW/SW environment](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/performance/hw-sw-environment.html) pages, as
+read: there is no definite recommendation on locking the clock or at which frequency; locked clocks give more
+deterministic tactic selection at engine build and steadier measurements; power throttling happens by design when the
+clock is unlocked or locked high, most on low-power-limit cards, and thermal throttling begins near 85 C. The bed therefore
+records the clock instead of locking it (locking needs sudo, question 7), judges throttling over each pass from the
+`nvidia-smi` clock-event counters, and rebuilds the plans in every window so build-to-build tactic variation is inside the
+interval. Statistics: Georges et al., OOPSLA 2007 (doi:10.1145/1297027.1297033); Kalibera and Jones, ISMM 2013
+(doi:10.1145/2464157.2464160); Hoefler and Belli, SC'15. Compose: `-f` and `--project-directory` in the
+[CLI reference](https://docs.docker.com/reference/cli/docker/compose/), list merging in
+[Compose merge](https://docs.docker.com/reference/compose-file/merge/).
+
 **NVIDIA and libraries:** [cuBLAS](https://docs.nvidia.com/cuda/cublas/index.html) (results
 reproducibility); [PTX warp-level mma](https://docs.nvidia.com/cuda/parallel-thread-execution/#warp-level-matrix-instructions-mma);
 [CUDA graphs and stream-ordered allocator](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html);
