@@ -14,7 +14,7 @@ it. Every diagram has a written page; read the page for the detail and the diagr
 | System | System overview: clients, the Rust front, the Python API, the image engine, PostgreSQL, Valkey, every worker family and the optional tiers | [System overview](../developer-guide/system-overview.mdx) |
 | System | Backend modules: `src/` packages, the layer rules and the path from route to repository | [Backend modules](../developer-guide/backend-modules.mdx) |
 | System | Data model: an ERD of the main tables of the PostgreSQL schema (head `0068`) | [The data model](../developer-guide/data-model.mdx) |
-| System | Deployment tiers: compose layers, profiles, footprints and the installer | [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) |
+| System | Deployment layouts (home, scale), tiers: compose layers, profiles, footprints and the installer | [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) |
 | Workflows | Inference and ingest: a photo from request to stored, through the frame engine | [The image engine](../developer-guide/image-engine.mdx), [The inference path](../developer-guide/inference-path.mdx), [Frame engine and the ingest flow](./frame-engine-and-ingest.mdx) |
 | Workflows | Curation workflow: ingest, region, cluster, label, train, promote | [Curation internals](../developer-guide/curation-internals.mdx) |
 | Workflows | Backup and restore: the consistent copy, verify by restoring, the prepared restore and the swap | [Backup and restore](../developer-guide/library-backup-dev.mdx) |
@@ -41,6 +41,10 @@ gates](../developer-guide/code-quality.md).
  tiers:  core + cropwright (+ render, video) = the photo library
          + curation, vlm, segmenter, trainer = projects: label your own classes, train a model
 ```
+
+The diagram shows the scale layout, where each box is a container. On the **home layout** the front, `api-py`,
+the Celery workers and the beat are processes of one `api` container (8 containers in all); `postgres`, `valkey`,
+`frame-engine` and `backup-worker` stay separate. See [Deployment, tiers and the CLI](../developer-guide/deployment.mdx).
 
 Rust does every step that touches a photo's bytes; Python owns routes, database writes and jobs. The project
 tiers can be added to a library-only install later, with no re-ingest

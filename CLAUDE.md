@@ -95,13 +95,14 @@ connection pooler for PostgreSQL.
 |---|---|---|---|
 | `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame; mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (`engine/crates/frame_engine/`; preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`); runs on `FRAME_ENGINE_GPU_ID`; ingest answers 503 `engine_unavailable` while it is down |
 | `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`engine/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its TensorRT engines on first start. Stays until the native video path passes its gate; the frame engine already holds the native video code, not yet the default |
-| `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
-| `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
+| `api` | none | 4603 | Scale layout: the Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py`. Home layout: the combined container (see "Layouts" below) |
+| `api-py` | none (scale) | | Scale layout: the Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service. On home it is a member of `api` (and an alias of it) |
 | `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
 | `db-migrate` | none | | One-shot: Alembic upgrade; `api` and every worker wait for it |
-| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
-| `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
-| `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | `curation` | | Celery workers for the `autolabel`, `assist_loop` and `cluster` queues |
+| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none (scale) | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
+| `backup-worker` | none | | The one runner of backups and restores (queue `backup`); its own container on both layouts, the only one that mounts the database owner and superuser passwords and the backup repository secrets |
+| `curation-detection-worker`, `curation-vlm-worker` | `curation` (scale) | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
+| `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | `curation` (scale) | | Celery workers for the `autolabel`, `assist_loop` and `cluster` queues |
 | `model-export` | `setup` | | One-shot conversion toolchain (the converters in `export/weights/`, the weight installer, PyTorch and the ONNX tools; ModelOpt only for the DeepStream video tier); `models install`, `export` and the `make` export targets run it; never started by `up` |
 | `model-export-worker` | `export` | | Celery worker (queue `gpu_export`) that converts the checkpoints (YOLO26, YOLO11, YOLOv8, YOLOv5u and original YOLOv5 `.pt`, or ONNX) the API queues for `POST /models/upload` and `POST /models/{model_name}/export`; the routes answer 503 while it is down |
 | `curation-evaluator` | `evaluator` | | Bake-off runner (queue `gpu_eval`), on demand (`./openprocessor curation up curation-evaluator`) |
@@ -121,6 +122,19 @@ downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (
 `./cache`); engines (`./models`) and data stay per install. See "Library, projects, or both" in
 [INSTALLATION.md](INSTALLATION.md#library-projects-or-both).
 
+**Layouts.** `OP_LAYOUT` (`--layout auto|home|scale`; a fresh install is `home`; `./openprocessor layout set`
+changes it) chooses the packaging; the footprint chooses sizes. `docker-compose.yml` is `scale`: one container
+per queue (19 always on with the default tiers). `docker-compose.home.yml`, added by `compose_file_args` on home,
+makes `api` the combined container (8 always on: `postgres`, `valkey`, `backup-verify-db`, `frame-engine`, `api`,
+`backup-worker`, `cropwright`, `phone-upload`): the image `openprocessor` under s6-overlay (`entrypoint /init`)
+runs the members `front`, `api-py`, `worker`, `worker-fast`, `beat` and, with the curation tier,
+`curation-detection` and `curation-vlm` (definitions in `docker/app/s6-rc.d/`). The one-queue workers, `api-py`,
+`jobs-beat` and the stream workers move into the profiles `split-workers` and `split-app` and do not start. The
+combined container does not mount the database owner or superuser passwords or the backup secrets
+(`backup-worker` keeps them). Never name a split service on a command line in CLI or script code: use
+`compose_python_service`, `dc_py_exec` and `dc_py_run` (`scripts/lib/compose_files.sh`); a guard test fails on a
+literal. PgBouncer is refused on home.
+
 GPU placement comes from `.env` (`FRAME_ENGINE_GPU_ID`, `API_GPU_ID`,
 `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`, `VLM_GPU_ID`); the compose files pin no
 GPU. The compose project name is `COMPOSE_PROJECT_NAME` (default
@@ -136,7 +150,7 @@ make up                  # core stack (frame engine + API + PostgreSQL)
 make up-monitoring       # core plus monitoring
 make down
 make logs-api            # the front and the Python API
-make restart-api         # restarts api-py; route/endpoint changes need it
+make restart-api         # scale: restarts api-py; route/endpoint changes need it (home: use ./openprocessor reload api-py)
 make status              # health of all services
 make curation-up         # start the curation workers
 make test                # pytest suite
@@ -158,8 +172,11 @@ and `setup` need a checkout. Benchmarks run through the `make bench-*`
 targets. Details:
 [INSTALLATION.md](INSTALLATION.md#the-openprocessor-cli).
 
-Python source is mounted into `api-py` in a checkout, so most edits are live;
-restart `api-py` after route changes. Rebuild images only when a Dockerfile or
+Python source is mounted into `api-py` (on home, into `api`) in a checkout, so most edits are live;
+after route changes restart `api-py`. On home, `./openprocessor reload api-py` (or `worker`, `worker-fast`,
+`beat`, `front`, `curation-detection`, `curation-vlm`) restarts only that process inside `api` and applies code
+edits, never a changed `.env` or mount; `./openprocessor restart api` recreates the whole container (all members
+stop in order, up to 260 s). A task edit needs `reload worker` (or `worker-fast`). Rebuild images only when a Dockerfile or
 `requirements.txt` changes.
 
 ## Core API shape

@@ -4,7 +4,7 @@ Everything here is wired and tested without a cloud account. **Nothing is publis
 
 | File | What it is |
 |---|---|
-| `first-boot.sh` | Runs once per instance from cloud-init: checks for a GPU, installs Docker and the NVIDIA Container Toolkit if missing, runs the installer with `--footprint`, publishes the web app and keeps the owner's one-time link |
+| `first-boot.sh` | Runs once per instance from cloud-init: checks for a GPU, installs Docker and the NVIDIA Container Toolkit if missing, runs the installer with `--footprint` (no `--layout`, so a cloud box gets the default `home` layout: one combined `api` container, 8 in all), publishes the web app and keeps the owner's one-time link |
 | `motd.sh` | The login banner `/etc/update-motd.d/90-openprocessor`: progress, address, model licences and, only while the owner has not set up, the setup link |
 | `model-licences.tsv` | The one table of model licences the banner and `/usr/share/doc/openprocessor/model-licences.txt` are made from; a test keeps it equal to `ATTRIBUTION.md` |
 | `user-data.yaml` | **Generated** cloud-init document (`scripts/release/render_cloud_init.py`): user data on AWS and DigitalOcean, vendor data on Vultr |

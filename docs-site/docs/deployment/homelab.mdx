@@ -1,0 +1,49 @@
+---
+sidebar_position: 2
+title: Home server or scale-out (layouts)
+---
+
+# Home server or scale-out (layouts)
+
+OpenProcessor installs in one of two **layouts**. Both run the same images and the same database; they differ in
+how many containers the app is split into.
+
+| | Home | Scale |
+|---|---|---|
+| For | one machine of any size: a laptop, a homelab server, one cloud box | an operator who wants each kind of work to scale on its own |
+| Containers always on | 8 | 19 with the default tiers |
+| How the app runs | one `api` container holds the web front, the Python API, two background workers and the scheduler | one container per queue |
+| Footprint | any | `standard` only |
+| How to get it | the default on a fresh install | `./setup-openprocessor.sh --layout scale --footprint standard` |
+
+The eight containers of the home layout are `postgres`, `valkey`, `backup-verify-db`, `frame-engine`, `api`,
+`backup-worker`, `cropwright` and `phone-upload`. The database, the queue, the GPU engine and the backup runner stay
+apart on purpose: a fault in the app cannot stop the database mid-write, an engine fault does not drop the API, and
+the backup passwords are never in the app's container.
+
+## What to expect
+
+- **Fewer things to look at.** `docker ps` shows 8 rows. `./openprocessor status` lists the processes inside `api`
+  one line each.
+- **No memory saving by itself.** The same processes run; the footprint (`tiny`, `small`, `standard`) is what sets
+  memory.
+- **Lower bulk throughput on a big machine.** The home layout runs two background workers where the scale layout
+  runs one container per queue, so thumbnails, library scans and clustering finish more slowly on a large host. If
+  you ingest at the volume of a service, choose scale.
+- **A restart of `api` restarts all its processes.** `./openprocessor restart api` stops them in order (up to
+  260 s) and the web app is down meanwhile. `./openprocessor reload worker` restarts one process and picks up code
+  edits only.
+
+## Changing the layout
+
+```bash
+./openprocessor layout                  # show it
+./openprocessor layout set scale        # needs the standard footprint
+./openprocessor layout set home --wait  # wait for running jobs first
+```
+
+No data moves. The installer stops the containers the new layout does not run and starts the new set. An install
+from 0.7.0 keeps its shape on upgrade. Details: [Layouts](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#layouts-home-and-scale)
+in the installation guide, and [Deployment, tiers and the CLI](../developer-guide/deployment.mdx) for how it works.
+
+For many machines, see [Kubernetes (scale-out)](./kubernetes.mdx).

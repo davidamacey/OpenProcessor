@@ -9,7 +9,7 @@ title: Health and stall reasons
 
 | Route | Use | Behavior |
 |---|---|---|
-| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded frame engine or database doesn't restart the API |
+| `GET /live` | Liveness (the `api-py` container healthcheck on the scale layout, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded frame engine or database doesn't restart the API |
 | `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when the frame engine responds, every required model is `READY` in its repository, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
@@ -33,7 +33,10 @@ is the number of required models, so a client can show `READY n of required`.
 ### Starting while the models load
 
 The container healthcheck of `api-py` asks `/live` and the front's asks `GET /`
-(both free of dependencies), so a stack that is up but still loading its
+(both free of dependencies). On the home layout the one `api` container's check
+(`scripts/healthcheck/app_healthcheck.py`) asks both: the front and uvicorn are up under the supervisor and
+`GET /` answers. It does not fail for a worker or the beat, which the supervisor restarts by itself;
+`./openprocessor status` shows each member (state, uptime, the worker pool check, the beat's schedule age), so a stack that is up but still loading its
 models is healthy to Docker: `docker compose up` and the services that wait on the
 API do not fail. Loading models can take minutes. `./openprocessor start` and the installer then wait on `/ready`,
 printing `models READY n of m: waiting for ...`, for at most `OP_READY_TIMEOUT`
@@ -145,7 +148,7 @@ An item's region status is derived from its boxes (see
 - Any path can end in `detection_failed` (for example
   `reason=image_unavailable` when the worker can't read the source image;
   check that the detection worker mounts the same source directory as
-  `api-py`).
+  `api-py`; on the home layout, the `api` container).
 - A human can set a box to `false_positive`, which keeps it as a hard
   negative for training.
 
@@ -186,11 +189,11 @@ curl -s -X POST "$API/curation/projects/$P/reprocess" -H 'content-type: applicat
   `POST .../crops/{crop_id}/reprocess` are the one-target forms.
 
 `scripts/curation/requeue_regions.py` is a client of this route (dry run by
-default). It ships in the Python API image (service `api-py`), so run it there (add `-p <project>` to
+default). It ships in the Python API image (service `api-py`; `api` on the home layout), so run it there (add `-p <project>` to
 `docker compose` if your stack has a custom compose project name):
 
 ```bash
-R="docker compose exec -T api-py python scripts/curation/requeue_regions.py"
+R="docker compose exec -T api python scripts/curation/requeue_regions.py"
 $R --project $P --status detection_failed
 $R --project $P --status detection_failed --apply
 # filters: --reason, --detector, --missing-provenance, --to pending_verification

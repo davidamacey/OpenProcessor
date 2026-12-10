@@ -90,6 +90,17 @@ The service layer (`src/services/`) has no FastAPI dependency. Routers under
 `docker-compose.dev.yml` adds local builds and hot-reload mounts for a
 checkout. GPU placement comes from `.env` keys, not from the compose files.
 
+**Layouts.** `OP_LAYOUT` chooses the packaging. This file is the `scale` layout, one container per queue (the
+table below). The `home` layout adds `docker-compose.home.yml`: `api` becomes one container under s6-overlay (the
+member definitions are `docker/app/s6-rc.d/`) that runs the front, `api-py` (uvicorn), `worker` (the bulk
+queues), `worker-fast` (`interactive`, `periodic`, `media_remux`), `beat` and, with the curation tier,
+`curation-detection` and `curation-vlm`; the matching one-queue services below move to the compose profiles
+`split-app` and `split-workers` and do not start. `backup-worker`, `postgres`, `valkey`, `frame-engine`,
+`cropwright`, `phone-upload` and `backup-verify-db` stay containers of their own: 8 always on. The combined
+container does not mount the database owner or superuser passwords or the backup repository secrets. The
+container's check (`scripts/healthcheck/app_healthcheck.py`) covers the front and `api-py` only; the members
+are listed by `./openprocessor status`.
+
 | Service | Profile | Port | Role |
 |---|---|---|---|
 | `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`, a VRAM ledger). `engine/crates/frame_engine/`, `docker/frame-engine/` |

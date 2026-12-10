@@ -110,6 +110,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Deployment',
       items: [
+        'deployment/homelab',
         'deployment/gpu-sizing',
         'deployment/sizing-and-storage',
         'deployment/security',

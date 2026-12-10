@@ -221,8 +221,9 @@ the only mail this server sends. An email holds words, a count and a link to an 
 no picture, no file name, no place, no person's name but the sender's and no comment text. Its
 `List-Unsubscribe` address carries a token in the path that can switch off one kind of email for one
 person and nothing else; web server logs keep the path, so treat the token as that small. The mail
-password is read from a file only the periodic worker mounts (`secrets/smtp/password`), never from
-the environment or the database. Unencrypted mail (`OP_SMTP_SECURITY=none`) is refused to a host that is
+password is read from a file (`secrets/smtp/password`), never from the environment or the database. On the
+scale layout only the periodic worker mounts it; on the home layout the combined `api` container does (see
+[the combined container](#the-combined-container-of-the-home-layout)). Unencrypted mail (`OP_SMTP_SECURITY=none`) is refused to a host that is
 not on your network. The page of what leaves this host (`GET /curation/projects/{project}/library/outbound`)
 lists the mail account when it is set. The provider that sends your mail signs it (DKIM); this server cannot.
 
@@ -382,6 +383,25 @@ map their ports, and do not add a service to their network that you do not trust
 the network. Row-level security in PostgreSQL keeps one project's transaction from reading
 another's rows; it protects against a bug in the application, not
 against a caller of the API.
+
+### The combined container of the home layout
+
+On the home layout the front, the Python API, the two Celery workers and the beat run as processes of one
+container, `api`, under s6-overlay as the non-root `appuser`, with a read-only root, no added capabilities and
+`no-new-privileges`. They share one filesystem and one user, so a memory-safety bug in any member (the front
+reads untrusted uploads through ExifTool, the workers read image and video files) could read whatever the
+container mounts. What the container mounts is therefore limited to the app's own secrets: the database
+application and vector passwords, the queue password, the object store keys, and the library, VLM,
+OpenTranscribe, mail and (with the curation tier) service-key secrets. Each member can read these; the scale
+layout keeps each of them in only the container that needs it.
+
+It does not mount the database owner or superuser passwords, the backup repository secrets and folders, the
+database's data folder, the install's `.env` or the compose file. The `backup` queue is not consumed by the
+combined container: `backup-worker` stays its own container on both layouts and is the only place those
+secrets are mounted. The front never receives the Postgres superuser or backup secrets. The container
+has no published port other than the API port, and a one-off `./openprocessor` job runs in a separate
+container started with the same restrictions. The scale layout is unchanged: one container per queue and per
+secret.
 
 ## Calendar connection: the Google token
 
