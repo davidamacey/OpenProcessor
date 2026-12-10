@@ -24,8 +24,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpu_frame::{
-    AllocError, CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, Event,
-    FramePool, InputArena, InputSlot, Stream, WaitOnDrop,
+    AllocError, CallTurn, Charge, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders,
+    Event, FramePool, InputArena, InputSlot, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -105,6 +105,7 @@ pub struct GpuSlots {
 impl SlotMemory for GpuSlots {
     type Buf = ShownFrame;
     type Fence = Event;
+    type Charge = Charge;
 
     fn alloc(&self, size: FrameSize) -> Result<ShownFrame, RingError> {
         let buf = self
@@ -123,6 +124,17 @@ impl SlotMemory for GpuSlots {
 
     fn slot_bytes(&self, size: FrameSize) -> usize {
         rgb_bytes(size)
+    }
+
+    fn limit(&self) -> usize {
+        self.frames.cap().limit()
+    }
+
+    fn charge(&self, bytes: usize) -> Result<Charge, RingError> {
+        self.frames
+            .cap()
+            .charge(bytes)
+            .map_err(|e| RingError::Busy(e.to_string()))
     }
 
     fn order_writer_after(&self, fences: &[Event]) -> Result<(), RingError> {

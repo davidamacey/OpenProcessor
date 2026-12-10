@@ -18,7 +18,8 @@ use gpu_video::session::Decoder;
 
 use super::detections::Cuda;
 
-/// The stages of one video of `container` size on `card`, for `request`.
+/// The stages of one video of `container` size on `card`, for `request`, as one of `active`
+/// videos on the card (the look-ahead's W follows it).
 ///
 /// # Panics
 ///
@@ -29,6 +30,7 @@ pub fn pair(
     config: &AnalyserConfig,
     request: &AnalyseRequest,
     container: FrameSize,
+    active: u32,
 ) -> StagePair {
     stages(
         GpuPixels::open(card, request.rotation_deg).expect("card side"),
@@ -39,6 +41,7 @@ pub fn pair(
             container,
             halt: Halt::new(Box::new(|| None)),
             bounds: Bounds::for_idle(Duration::from_secs(30)),
+            active_videos: Arc::new(move || active),
         },
     )
     .expect("the stages")

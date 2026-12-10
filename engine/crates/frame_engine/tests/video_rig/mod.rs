@@ -4,7 +4,9 @@
 //! Environment (read by the tests that use this module):
 //! `OP_VIDEO_TEST_MODELS` (the model repository with `yolo26_small_trt` and `scrfd_10g_bnkps_uint8`),
 //! `OP_VIDEO_TEST_CLIPS` (a TSV of path and rotation), `OP_VIDEO_TEST_FP16` (FP16 sessions),
-//! `OP_GATE_SLOTS` (the videos at once the frame pool and the input arena are sized for).
+//! `OP_GATE_SLOTS` (the videos at once the frame pool and the input arena are sized for),
+//! `OP_VIDEO_TEST_ACTIVE` (the videos the look-ahead counts as running, default 1: W 4; 2 gives
+//! W 2, 4 gives W 1).
 #![cfg(feature = "gpu-tests")]
 #![allow(
     dead_code,
@@ -41,6 +43,14 @@ impl MemoryProbe for Declared {
     fn bytes(&self) -> Result<u64, GpuError> {
         Ok(0)
     }
+}
+
+/// The videos the look-ahead counts as running (`OP_VIDEO_TEST_ACTIVE`, default 1).
+pub fn active_videos() -> u32 {
+    std::env::var("OP_VIDEO_TEST_ACTIVE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
 }
 
 pub fn models_dir() -> PathBuf {

@@ -25,11 +25,11 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
 use gpu_video::VideoError;
-use gpu_video::session::FrameSink;
+use gpu_video::session::{FrameSink, PixelFormat};
 
 use super::proto::Refusal;
-use super::ring::{Lease, RingCloser, SlotMemory};
-use super::sampling::{FrameObs, Geometry, StillOutcome};
+use super::ring::{Lease, RingCloser, RingError, SlotMemory};
+use super::sampling::{FrameObs, FrameSize, Geometry, StillOutcome};
 use crate::branches::{InputSpec, detect, faces};
 use crate::models::{Handoff, InProcess};
 
@@ -44,6 +44,40 @@ pub const BASE_SLOTS: usize = 3;
 
 /// Polled with this period by every wait of a stage: the bound on how late a stop is seen.
 pub const POLL: Duration = Duration::from_millis(20);
+
+/// Detector frames the videos on the card aim to have in the models' queues together (plan 06
+/// section 2.5): each video looks ahead `ceil(LOOKAHEAD_TARGET_BATCH / active videos)` of them.
+pub const LOOKAHEAD_TARGET_BATCH: u32 = 4;
+/// The most detector frames one video looks ahead, alone on the card.
+pub const MAX_DETECTOR_FRAMES_AHEAD: u32 = 4;
+
+/// The detector frames a video looks ahead (W) when `active` videos run:
+/// `clamp(ceil(LOOKAHEAD_TARGET_BATCH / active), 1, MAX_DETECTOR_FRAMES_AHEAD)`.
+#[must_use]
+pub fn lookahead(active: u32) -> u32 {
+    LOOKAHEAD_TARGET_BATCH
+        .div_ceil(active.max(1))
+        .clamp(1, MAX_DETECTOR_FRAMES_AHEAD)
+}
+
+/// The ring's slot target for a look-ahead of `w` detector frames, one every `interval + 1`
+/// frames, plus the frame the tracker reads; [`BASE_SLOTS`] when no slot outlives its frame's
+/// submit (the visual tracker off).
+#[must_use]
+pub fn ring_target(w: u32, interval: u32, visual: bool) -> usize {
+    if visual {
+        w as usize * (interval as usize + 1) + 1
+    } else {
+        BASE_SLOTS
+    }
+}
+
+/// The ticket channel's capacity: the largest ring target, so the channel bounds the decode side
+/// as the ring does.
+#[must_use]
+pub fn ticket_cap(interval: u32) -> usize {
+    ring_target(MAX_DETECTOR_FRAMES_AHEAD, interval, true)
+}
 
 /// Why a run ends other than by finishing: the cause the first stage that saw it records.
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +200,8 @@ pub struct Bounds {
     /// The decode side's wait for a slot or for room in the ticket channel, since the track side
     /// last finished a ticket.
     pub stall: Duration,
+    /// The retries of a busy card at admission (the ring's base slots and the decoder's charge).
+    pub busy: Duration,
 }
 
 impl Bounds {
@@ -175,6 +211,7 @@ impl Bounds {
         Self {
             answers: CALL_TIMEOUT + BUSY_BOUND,
             stall: stall_bound(idle),
+            busy: BUSY_BOUND,
         }
     }
 }
@@ -326,6 +363,61 @@ impl Drop for StageGuard<'_> {
             )));
         }
         self.closer.close();
+    }
+}
+
+/// Decoder surfaces a video is charged for at admission (plan 06b section 3.4), before its decoder
+/// reports its own count at the first frame.
+pub const DECODER_SURFACES_ESTIMATE: usize = 8;
+
+/// Bytes of one decoder surface of `format` at `width` x `height`: two 4:2:0 planes, one byte a
+/// sample for NV12 and two for P016.
+#[must_use]
+pub fn surface_bytes(format: PixelFormat, width: u32, height: u32) -> usize {
+    let samples = width as usize * height as usize * 3 / 2;
+    match format {
+        PixelFormat::Nv12 => samples,
+        PixelFormat::P016 => 2 * samples,
+    }
+}
+
+/// The admission charge for a video's decoder: [`DECODER_SURFACES_ESTIMATE`] NV12 surfaces of the
+/// container size, its height rounded up to whole 16-row macroblocks.
+#[must_use]
+pub fn decoder_estimate(container: FrameSize) -> usize {
+    DECODER_SURFACES_ESTIMATE
+        * surface_bytes(
+            PixelFormat::Nv12,
+            container.width,
+            container.height.next_multiple_of(16),
+        )
+}
+
+/// `attempt` until it is not [`RingError::Busy`], every [`POLL`] within `busy`, looking at `halt`
+/// between; a busy card past `busy` is [`StageError::Busy`].
+///
+/// # Errors
+///
+/// [`StageError::Busy`] past `busy`, [`StageError::Halted`] once the run halts, and any other
+/// refusal of `attempt` as a fault.
+pub fn retry_busy<T>(
+    busy: Duration,
+    halt: &Halt,
+    mut attempt: impl FnMut() -> Result<T, RingError>,
+) -> Result<T, StageError> {
+    let since = Instant::now();
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(RingError::Busy(why)) if since.elapsed() >= busy => {
+                return Err(StageError::Busy(why));
+            }
+            Err(RingError::Busy(_)) => {}
+            Err(RingError::Halted | RingError::Closed) => return Err(StageError::Halted),
+            Err(e) => return Err(StageError::Fault(e.to_string())),
+        }
+        halt.check()?;
+        std::thread::sleep(POLL.min(busy.saturating_sub(since.elapsed())));
     }
 }
 

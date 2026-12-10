@@ -24,6 +24,7 @@ use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
+use super::analyser::ActiveVideos;
 use super::proto::video_engine_server::{VideoEngine, VideoEngineServer};
 use super::proto::{
     AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, ModelStatus, Priority,
@@ -76,14 +77,17 @@ pub struct RunContext {
     pub bounds: Bounds,
     /// The container's frame size.
     pub container: FrameSize,
+    /// The videos running on the card now.
+    pub active_videos: ActiveVideos,
 }
 
 /// Makes the two stages of a request's analysis.
 pub trait Analysers: Send + Sync {
     /// # Errors
     ///
-    /// [`AnalyseError`] when the models or the card cannot serve the request.
-    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError>;
+    /// [`StageError::Fault`] when the models or the card cannot serve the request,
+    /// [`StageError::Busy`] when the card stays full for the admission's bound.
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError>;
     /// The object detector's class names in index order.
     fn labels(&self) -> &[String];
     /// The tracker's `maxShadowTrackingAge`, which the track expiry must exceed.
@@ -467,9 +471,17 @@ fn analyse(
                     width: info.width,
                     height: info.height,
                 },
+                active_videos: {
+                    let admission = shared.admission.clone();
+                    Arc::new(move || admission.snapshot().running)
+                },
             },
         )
-        .map_err(|e| StopCause::Fault(e.to_string()))?;
+        .map_err(|e| {
+            cause_of(&e)
+                .or_else(|| halt.cause())
+                .unwrap_or_else(|| StopCause::Fault(e.to_string()))
+        })?;
     let mut builder = WindowBuilder::new(
         request,
         shared.deps.analysers.labels().to_vec(),

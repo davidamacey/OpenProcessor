@@ -12,7 +12,7 @@ use super::*;
 use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
-use crate::video::ring::Lease;
+use crate::video::ring::{Lease, SlotMemory};
 use crate::video::settings::VideoSettings;
 use crate::video::stage::{Answer, Bounds, POLL, Responder, StagePair};
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, yolo};
@@ -51,6 +51,10 @@ struct Script {
 
 impl Script {
     fn new(answering: Answering) -> Arc<Self> {
+        Self::on(answering, HostSlots::default())
+    }
+
+    fn on(answering: Answering, slots: HostSlots) -> Arc<Self> {
         Arc::new(Self {
             answering: Mutex::new(answering),
             live: AtomicUsize::new(0),
@@ -58,7 +62,7 @@ impl Script {
             panic_at: None,
             fail_convert_at: None,
             converted: AtomicU64::new(0),
-            slots: HostSlots::default(),
+            slots,
         })
     }
 }
@@ -237,7 +241,7 @@ struct ScriptAnalysers {
 }
 
 impl Analysers for ScriptAnalysers {
-    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError> {
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
         let pair = stages(
             ScriptFront(Arc::clone(&self.script)),
             HostTrack,
@@ -247,6 +251,7 @@ impl Analysers for ScriptAnalysers {
                 container: run.container,
                 halt: run.halt,
                 bounds: self.bounds.unwrap_or(run.bounds),
+                active_videos: run.active_videos,
             },
         )?;
         Ok(StagePair {
@@ -400,6 +405,11 @@ fn released(run: &Run) {
         run.script.slots.live.load(Ordering::SeqCst),
         0,
         "a ring slot is still allocated"
+    );
+    assert_eq!(
+        run.script.slots.cap.in_use.load(Ordering::SeqCst),
+        0,
+        "the decoder's charge or a slot's bytes are still counted"
     );
     for _ in 0..200 {
         if run.script.live.load(Ordering::SeqCst) == 0 {
@@ -722,6 +732,7 @@ async fn slow_run(stall: Duration) -> Result<Vec<AnalyseEvent>, Status> {
         Duration::from_secs(2),
         Some(Bounds {
             answers: Duration::from_millis(250),
+            busy: Duration::from_secs(1),
             stall,
         }),
         TrackFault::None,
@@ -782,6 +793,7 @@ async fn a_track_side_that_neither_progresses_nor_stops_is_a_stall_fault() {
         Duration::from_secs(5),
         Some(Bounds {
             answers: Duration::from_millis(250),
+            busy: Duration::from_secs(1),
             stall: Duration::from_millis(400),
         }),
         TrackFault::Stuck(2, Duration::from_millis(1500)),
@@ -795,5 +807,40 @@ async fn a_track_side_that_neither_progresses_nor_stops_is_a_stall_fault() {
         "{status}"
     );
     ended(&run.service).await;
+    released(&run);
+}
+
+// -- test 15: a busy card ----------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_that_stays_full_ends_unavailable_busy_with_no_resume_time() {
+    // room for nothing: another holder has the whole cap, which a video of this size fits alone
+    let slots = HostSlots::capped(64 << 20);
+    let other = slots.charge(64 << 20).expect("the cap");
+    let run = run_with(
+        Script::on(Answering::Now, slots),
+        true,
+        16,
+        Duration::from_secs(5),
+        Some(Bounds {
+            busy: Duration::from_millis(150),
+            ..Bounds::for_idle(Duration::from_secs(5))
+        }),
+        TrackFault::None,
+    );
+    let start = Instant::now();
+    let status = status_of_service(&run.service, plain_request())
+        .await
+        .expect_err("busy");
+    assert!(start.elapsed() >= Duration::from_millis(150));
+    assert_eq!(status.code(), Code::Unavailable, "{status}");
+    assert!(
+        status.message().starts_with("the card is busy: "),
+        "{status}"
+    );
+    // the client's retry rule reads `resume at <seconds> s` only from a drain
+    assert!(!status.message().contains("resume at"), "{status}");
+    ended(&run.service).await;
+    drop(other);
     released(&run);
 }

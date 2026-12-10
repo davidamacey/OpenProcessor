@@ -13,12 +13,85 @@ use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rg
 use super::sampling::FrameSize;
 use super::service::AnalyseError;
 
-/// Slots on the host: a shown frame is an RGB frame, a host reader needs no fence, and the slots
-/// alive are counted.
-#[derive(Debug, Default, Clone)]
+/// Slots on the host: a shown frame is an RGB frame, a host reader needs no fence; the slots
+/// alive are counted, and slots and charges share a cap (unbounded by default).
+#[derive(Debug, Clone)]
 pub struct HostSlots {
     /// Slots allocated and not yet dropped.
     pub live: Arc<AtomicUsize>,
+    /// The most slots alive at once.
+    pub peak: Arc<AtomicUsize>,
+    /// The cap slots and charges share.
+    pub cap: Arc<HostCap>,
+}
+
+impl Default for HostSlots {
+    fn default() -> Self {
+        Self::capped(usize::MAX)
+    }
+}
+
+impl HostSlots {
+    /// Host slots under a cap of `limit` bytes.
+    #[must_use]
+    pub fn capped(limit: usize) -> Self {
+        Self {
+            live: Arc::default(),
+            peak: Arc::default(),
+            cap: Arc::new(HostCap {
+                limit,
+                in_use: AtomicUsize::new(0),
+            }),
+        }
+    }
+}
+
+/// A byte cap on the host, as the frame pool's on the card.
+#[derive(Debug)]
+pub struct HostCap {
+    limit: usize,
+    /// Bytes counted now.
+    pub in_use: AtomicUsize,
+}
+
+impl HostCap {
+    /// Counts `bytes`, or refuses them without counting.
+    ///
+    /// # Errors
+    ///
+    /// [`RingError::Busy`] past the limit.
+    pub fn reserve(&self, bytes: usize) -> Result<(), RingError> {
+        self.in_use
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |used| {
+                used.checked_add(bytes).filter(|&n| n <= self.limit)
+            })
+            .map(drop)
+            .map_err(|used| {
+                RingError::Busy(format!(
+                    "{bytes} bytes asked with {used} of {} in use",
+                    self.limit
+                ))
+            })
+    }
+
+    /// Gives back bytes counted by [`HostCap::reserve`].
+    pub fn release(&self, bytes: usize) {
+        self.in_use.fetch_sub(bytes, Ordering::SeqCst);
+    }
+}
+
+/// Bytes counted against a [`HostCap`] until dropped.
+#[derive(Debug)]
+pub struct HostCharge {
+    cap: Arc<HostCap>,
+    /// The bytes held.
+    pub bytes: usize,
+}
+
+impl Drop for HostCharge {
+    fn drop(&mut self) {
+        self.cap.release(self.bytes);
+    }
 }
 
 /// One host slot.
@@ -27,11 +100,14 @@ pub struct HostBuf {
     /// The shown frame, once converted.
     pub frame: Option<RgbFrame>,
     live: Arc<AtomicUsize>,
+    cap: Arc<HostCap>,
+    bytes: usize,
 }
 
 impl Drop for HostBuf {
     fn drop(&mut self) {
         self.live.fetch_sub(1, Ordering::SeqCst);
+        self.cap.release(self.bytes);
     }
 }
 
@@ -48,17 +124,35 @@ impl Fence for Done {
 impl SlotMemory for HostSlots {
     type Buf = HostBuf;
     type Fence = Done;
+    type Charge = HostCharge;
 
-    fn alloc(&self, _size: FrameSize) -> Result<HostBuf, RingError> {
-        self.live.fetch_add(1, Ordering::SeqCst);
+    fn alloc(&self, size: FrameSize) -> Result<HostBuf, RingError> {
+        let bytes = rgb_bytes(size);
+        self.cap.reserve(bytes)?;
+        let live = self.live.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(live, Ordering::SeqCst);
         Ok(HostBuf {
             frame: None,
             live: Arc::clone(&self.live),
+            cap: Arc::clone(&self.cap),
+            bytes,
         })
     }
 
     fn slot_bytes(&self, size: FrameSize) -> usize {
         rgb_bytes(size)
+    }
+
+    fn limit(&self) -> usize {
+        self.cap.limit
+    }
+
+    fn charge(&self, bytes: usize) -> Result<HostCharge, RingError> {
+        self.cap.reserve(bytes)?;
+        Ok(HostCharge {
+            cap: Arc::clone(&self.cap),
+            bytes,
+        })
     }
 
     fn order_writer_after(&self, _fences: &[Done]) -> Result<(), RingError> {

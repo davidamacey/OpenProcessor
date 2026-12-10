@@ -114,8 +114,10 @@ impl Driver {
                 },
                 halt: Halt::new(Box::new(|| None)),
                 bounds: crate::video::stage::Bounds::for_idle(std::time::Duration::from_secs(5)),
+                active_videos: Arc::new(|| 1),
             },
-        )?;
+        )
+        .map_err(|e| AnalyseError(e.to_string()))?;
         Ok(Self {
             decode: pair.decode,
             track: pair.track,
@@ -803,6 +805,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
 }
 
 mod golden;
+mod lookahead;
 
 /// A card whose convert fails from the second frame on; it counts every convert.
 struct FailsFromSecond {

@@ -12,7 +12,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -421,14 +422,49 @@ pub fn still_of(frame: &RgbFrame) -> Result<Vec<u8>, AnalyseError> {
     Ok(jpeg)
 }
 
-/// The stub card of the golden: the shown frame is the scene of the picture's number.
-pub struct GoldenCard;
+/// The stub card of the golden: the shown frame is the scene of the picture's number, in `slots`;
+/// with `scramble`, the answers come back out of order.
+#[derive(Debug, Default, Clone)]
+pub struct GoldenCard {
+    /// The memory of the ring.
+    pub slots: HostSlots,
+    /// The order the answers are given in, when not at once.
+    pub scramble: Option<Arc<Scramble>>,
+}
+
+/// Answers each call on a thread of its own after a delay that falls with its submit number in
+/// runs of four, so a later call's answer often comes before an earlier one's.
+#[derive(Debug, Default)]
+pub struct Scramble {
+    submitted: AtomicU64,
+    answered: Mutex<Vec<u64>>,
+}
+
+impl Scramble {
+    fn give(self: &Arc<Self>, result: Vec<OutputTensor>) -> Answer {
+        let (answer, responder) = Answer::channel();
+        let n = self.submitted.fetch_add(1, Ordering::SeqCst);
+        let scramble = Arc::clone(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10 * (3 - n % 4)));
+            scramble.answered.lock().expect("answered").push(n);
+            let _ = responder.result.send(Ok(result));
+        });
+        answer
+    }
+
+    /// Whether some answer came before the answer of a call submitted earlier.
+    pub fn reordered(&self) -> bool {
+        let answered = self.answered.lock().expect("answered");
+        answered.windows(2).any(|w| w[1] < w[0])
+    }
+}
 
 impl FrontCard for GoldenCard {
     type Memory = HostSlots;
 
     fn memory(&self) -> Arc<HostSlots> {
-        Arc::new(HostSlots::default())
+        Arc::new(self.slots.clone())
     }
 
     fn convert(
@@ -449,11 +485,15 @@ impl FrontCard for GoldenCard {
         Ok(calls
             .iter()
             .map(|call| {
-                Answer::given(Ok(answer(
+                let result = answer(
                     call.model,
                     call.input.shape,
                     &write_input(held(from), from.size(), call),
-                )))
+                );
+                match &self.scramble {
+                    Some(scramble) => scramble.give(result),
+                    None => Answer::given(Ok(result)),
+                }
             })
             .collect())
     }
@@ -470,7 +510,7 @@ impl PixelsFactory for GoldenFactory {
     type Track = HostTrack;
 
     fn open(&self, _rotation_deg: i32) -> Result<(GoldenCard, HostTrack), AnalyseError> {
-        Ok((GoldenCard, HostTrack))
+        Ok((GoldenCard::default(), HostTrack))
     }
 }
 
@@ -511,7 +551,7 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
     }
 }
 
-fn decoded(p: &Pic) -> DecodedFrame {
+pub fn decoded(p: &Pic) -> DecodedFrame {
     DecodedFrame {
         pts_us: p.pts_us,
         format: PixelFormat::Nv12,
@@ -536,8 +576,13 @@ fn decoded(p: &Pic) -> DecodedFrame {
 /// Every observation of the clip, one line each, from its two stages on two threads: the clip's
 /// decode calls drive the decode side, the track side's frames are written down in order.
 fn observations(clip: &Clip) -> Vec<String> {
+    observations_on(clip, GoldenCard::default(), 1)
+}
+
+/// [`observations`] over `card`, as one of `active` videos on the card.
+pub fn observations_on(clip: &Clip, card: GoldenCard, active: u32) -> Vec<String> {
     let StagePair { decode, track } = stages(
-        GoldenCard,
+        card,
         HostTrack,
         StageSetup {
             config: Arc::new(config(clip)),
@@ -545,6 +590,7 @@ fn observations(clip: &Clip) -> Vec<String> {
             container: clip.container,
             halt: Halt::new(Box::new(|| None)),
             bounds: Bounds::for_idle(Duration::from_secs(5)),
+            active_videos: Arc::new(move || active),
         },
     )
     .expect("the stages");
@@ -680,7 +726,7 @@ impl Decoders for ClipDecoders {
     }
 }
 
-fn request(clip: &Clip) -> AnalyseRequest {
+pub fn request(clip: &Clip) -> AnalyseRequest {
     AnalyseRequest {
         video_ref: clip.name.into(),
         path: format!("{ROOT}/{}.mp4", clip.name),
@@ -749,6 +795,17 @@ async fn dump() -> String {
         }
     }
     out
+}
+
+/// The fixture's observation lines of the clip named `name`.
+pub fn fixture_observations(name: &str) -> Vec<&'static str> {
+    FIXTURE
+        .split("== ")
+        .find(|s| s.starts_with(&format!("{name} observations\n")))
+        .unwrap_or_else(|| panic!("{name} has observations"))
+        .lines()
+        .skip(1)
+        .collect()
 }
 
 /// Fails with the first line that differs from the fixture.

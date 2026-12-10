@@ -47,7 +47,8 @@ use super::sampling::{
 use super::service::{AnalyseError, Observation};
 use super::stage::{
     Answer, Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, EndOfStream, Flow, Halt, Next,
-    POLL, Ran, Shown, StageError, StagePair, Ticket, TrackStage, cause_of,
+    POLL, Ran, Shown, StageError, StagePair, Ticket, TrackStage, cause_of, decoder_estimate,
+    lookahead, retry_busy, ring_target, surface_bytes, ticket_cap,
 };
 use super::stills;
 use crate::branches::{InputSpec, detect, faces};
@@ -213,7 +214,13 @@ pub struct StageSetup {
     pub halt: Halt,
     /// How long the stages wait.
     pub bounds: Bounds,
+    /// The videos running on the card now (the admission's count), read before every detector
+    /// frame for the look-ahead.
+    pub active_videos: ActiveVideos,
 }
+
+/// Reads the videos running on the card now.
+pub type ActiveVideos = Arc<dyn Fn() -> u32 + Send + Sync>;
 
 /// The decode side over a card.
 struct DecodeHalf<F: FrontCard> {
@@ -229,6 +236,11 @@ struct DecodeHalf<F: FrontCard> {
     progress: Arc<Progress>,
     halt: Halt,
     stall: Duration,
+    active_videos: ActiveVideos,
+    memory: Arc<F::Memory>,
+    busy: Duration,
+    /// The decoder's surfaces as charged: the admission estimate, then the decoder's own count.
+    decoder: Charged<<F::Memory as SlotMemory>::Charge>,
     /// Detector cadence: frames numbered from the first shown one.
     frame_no: u64,
     pending_errors: u32,
@@ -251,13 +263,24 @@ struct TrackHalf<T: TrackCard> {
     next_seq: u64,
 }
 
-/// Both halves of a video over its card sides: the ring of shown frames at the container's shown
-/// size ([`BASE_SLOTS`]), and the ticket channel, as long as the ring holds slots plus one.
+/// Charges and the bytes they hold together.
+struct Charged<C> {
+    charges: Vec<C>,
+    bytes: usize,
+}
+
+/// Both halves of a video over its card sides, admitted by bytes (plan 06b section 4.4): the
+/// ring's [`BASE_SLOTS`] slots at the container's shown size and the decoder's estimated surfaces
+/// ([`decoder_estimate`]) are taken from the card's cap, retried while it is busy; the ticket
+/// channel holds the largest ring target ([`ticket_cap`]).
 ///
 /// # Errors
 ///
-/// [`AnalyseError`] when the ring cannot be allocated or the visual tracker has no backend.
-pub fn stages<F, T>(front: F, mut track: T, setup: StageSetup) -> Result<StagePair, AnalyseError>
+/// [`StageError::Fault`] at once when the base slots and the estimate pass the cap itself (the
+/// video can never fit), or when the visual tracker has no backend; [`StageError::Busy`] when the
+/// cap stays refused for the admission's busy bound; [`StageError::Halted`] when the run halts
+/// meanwhile.
+pub fn stages<F, T>(front: F, mut track: T, setup: StageSetup) -> Result<StagePair, StageError>
 where
     F: FrontCard,
     T: TrackCard<Memory = F::Memory>,
@@ -268,6 +291,7 @@ where
         container,
         halt,
         bounds,
+        active_videos,
     } = setup;
     let progress = Arc::new(Progress::default());
     let shown = frame_geometry(
@@ -276,14 +300,35 @@ where
         request.rotation_deg,
     )
     .shown;
-    let (ring, releaser) =
-        Ring::new(front.memory(), BASE_SLOTS, shown, Arc::clone(&progress)).map_err(fault)?;
-    let (tx, rx) = crossbeam_channel::bounded(BASE_SLOTS + 1);
+    let memory = front.memory();
+    let estimate = decoder_estimate(container);
+    let base = BASE_SLOTS * memory.slot_bytes(shown);
+    if base.saturating_add(estimate) > memory.limit() {
+        return Err(StageError::Fault(format!(
+            "a video of {}x{} never fits the card: {base} bytes of shown frames and {estimate} of \
+             decoder surfaces against a cap of {}",
+            container.width,
+            container.height,
+            memory.limit()
+        )));
+    }
+    let (charge, (ring, releaser)) = retry_busy(bounds.busy, &halt, || {
+        let charge = memory.charge(estimate)?;
+        let ring = Ring::new(
+            Arc::clone(&memory),
+            BASE_SLOTS,
+            shown,
+            Arc::clone(&progress),
+        )?;
+        Ok((charge, ring))
+    })?;
+    let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
     let visual = config
         .dcf
         .clone()
         .map(|params| track.backend(params).map(Dcf::new))
-        .transpose()?;
+        .transpose()
+        .map_err(|e| StageError::Fault(e.0))?;
     let decode = DecodeHalf {
         front,
         config: Arc::clone(&config),
@@ -297,6 +342,13 @@ where
         progress: Arc::clone(&progress),
         halt: halt.clone(),
         stall: bounds.stall,
+        active_videos,
+        memory,
+        busy: bounds.busy,
+        decoder: Charged {
+            charges: vec![charge],
+            bytes: estimate,
+        },
         frame_no: 0,
         pending_errors: 0,
         last_error: None,
@@ -323,6 +375,7 @@ where
 impl<F: FrontCard> DecodeHalf<F> {
     /// One shown frame, inside the display callback: its slot, its calls, its still, its ticket.
     fn ticket(&mut self, frame: &DecodedFrame) -> Result<(), StageError> {
+        self.true_up(frame)?;
         if frame.pts_us < 0 {
             return Ok(()); // before the presentation start: decoded to feed the reorder buffer
         }
@@ -343,6 +396,11 @@ impl<F: FrontCard> DecodeHalf<F> {
                     .frame_no
                     .is_multiple_of(u64::from(self.config.faces_interval) + 1),
         };
+        if ran.any() {
+            let w = lookahead((self.active_videos)());
+            self.ring
+                .set_target(ring_target(w, self.config.interval, self.visual));
+        }
         let seq = self.frame_no;
         self.frame_no += 1;
         let shown = Shown {
@@ -378,6 +436,30 @@ impl<F: FrontCard> DecodeHalf<F> {
             still,
             jpeg,
         }))
+    }
+
+    /// The decoder's charge made true to the surfaces it reports at `frame` (plan 06b section
+    /// 3.4): a reduction is given back at once, a top-up (the difference) is retried while the
+    /// card is busy, the charge held meanwhile.
+    fn true_up(&mut self, frame: &DecodedFrame) -> Result<(), StageError> {
+        let bytes = frame.decode_surfaces as usize
+            * surface_bytes(frame.format, frame.coded_width, frame.coded_height);
+        let held = self.decoder.bytes;
+        if bytes == 0 || bytes == held {
+            return Ok(());
+        }
+        let memory = &self.memory;
+        if bytes < held {
+            self.decoder.charges.clear();
+            self.decoder.bytes = 0;
+            let charge = retry_busy(self.busy, &self.halt, || memory.charge(bytes))?;
+            self.decoder.charges.push(charge);
+        } else {
+            let more = retry_busy(self.busy, &self.halt, || memory.charge(bytes - held))?;
+            self.decoder.charges.push(more);
+        }
+        self.decoder.bytes = bytes;
+        Ok(())
     }
 
     /// A slot holding the shown frame of `frame`.

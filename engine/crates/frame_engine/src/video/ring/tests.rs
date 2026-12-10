@@ -102,6 +102,7 @@ struct SimSlots {
 impl SlotMemory for SimSlots {
     type Buf = Arc<SimBuf>;
     type Fence = SimEvent;
+    type Charge = ();
 
     fn alloc(&self, _size: FrameSize) -> Result<Self::Buf, RingError> {
         Ok(Arc::new(SimBuf(
@@ -111,6 +112,14 @@ impl SlotMemory for SimSlots {
 
     fn slot_bytes(&self, size: FrameSize) -> usize {
         rgb_bytes(size)
+    }
+
+    fn limit(&self) -> usize {
+        usize::MAX
+    }
+
+    fn charge(&self, _bytes: usize) -> Result<(), RingError> {
+        Ok(())
     }
 
     fn order_writer_after(&self, fences: &[SimEvent]) -> Result<(), RingError> {
@@ -293,6 +302,7 @@ impl Mock {
 impl SlotMemory for Mock {
     type Buf = MockBuf;
     type Fence = HandFence;
+    type Charge = ();
 
     fn alloc(&self, size: FrameSize) -> Result<MockBuf, RingError> {
         self.check_unlocked();
@@ -312,6 +322,14 @@ impl SlotMemory for Mock {
 
     fn slot_bytes(&self, size: FrameSize) -> usize {
         rgb_bytes(size)
+    }
+
+    fn limit(&self) -> usize {
+        usize::MAX
+    }
+
+    fn charge(&self, _bytes: usize) -> Result<(), RingError> {
+        Ok(())
     }
 
     fn order_writer_after(&self, fences: &[HandFence]) -> Result<(), RingError> {

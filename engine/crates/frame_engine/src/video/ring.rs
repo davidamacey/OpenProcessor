@@ -46,6 +46,9 @@ pub trait SlotMemory: Send + Sync + 'static {
     type Buf: Send + 'static;
     /// A reader's completion on the card.
     type Fence: Fence;
+    /// Bytes counted against the memory's cap until dropped: the decoder's surfaces, which the
+    /// decoder allocates outside the memory (plan 06b section 3.4).
+    type Charge: Send + 'static;
 
     /// A slot of `size`; never waits (a cap refusal is [`RingError::Busy`]).
     ///
@@ -56,6 +59,16 @@ pub trait SlotMemory: Send + Sync + 'static {
 
     /// The bytes a slot of `size` takes, for admission and the memory legs.
     fn slot_bytes(&self, size: FrameSize) -> usize;
+
+    /// The cap slots and charges share, in bytes.
+    fn limit(&self) -> usize;
+
+    /// Counts `bytes` against the cap until the charge drops; never waits.
+    ///
+    /// # Errors
+    ///
+    /// [`RingError::Busy`] when the cap refuses them.
+    fn charge(&self, bytes: usize) -> Result<Self::Charge, RingError>;
 
     /// Makes the writer's stream wait for `fences` on the card; never a host wait.
     ///

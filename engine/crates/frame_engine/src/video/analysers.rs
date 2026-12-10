@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::analyser::{AnalyserConfig, FrontCard, StageSetup, TrackCard, stages};
 use super::proto::AnalyseRequest;
 use super::service::{AnalyseError, Analysers, RunContext};
-use super::stage::StagePair;
+use super::stage::{StageError, StagePair};
 
 /// Makes the two card sides of a video.
 pub trait PixelsFactory: Send + Sync {
@@ -41,8 +41,11 @@ impl<F: PixelsFactory> EngineAnalysers<F> {
 }
 
 impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
-    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError> {
-        let (front, track) = self.factory.open(request.rotation_deg)?;
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
+        let (front, track) = self
+            .factory
+            .open(request.rotation_deg)
+            .map_err(|e| StageError::Fault(e.0))?;
         stages(
             front,
             track,
@@ -52,6 +55,7 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
                 container: run.container,
                 halt: run.halt,
                 bounds: run.bounds,
+                active_videos: run.active_videos,
             },
         )
     }

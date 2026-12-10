@@ -325,7 +325,7 @@ struct StubAnalysers {
 }
 
 impl Analysers for StubAnalysers {
-    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, AnalyseError> {
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
         let (tx, rx) = crossbeam_channel::bounded(4);
         Ok(StagePair {
             decode: Box::new(StubDecode {

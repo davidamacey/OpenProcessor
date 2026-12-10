@@ -133,7 +133,13 @@ fn run_clip(
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
     drive(
-        pair(card, config, &request, container),
+        pair(
+            card,
+            config,
+            &request,
+            container,
+            video_rig::active_videos(),
+        ),
         source.as_mut(),
         decoder.as_mut(),
         cap,

@@ -565,6 +565,46 @@ fn feed(
     }
 }
 
+/// 120 frames of `path` analysed on every one of `slots` at once, each through its two stages.
+fn analyse_on_every_slot(
+    s: &Setup,
+    factory: &NvdecFactory,
+    path: &Path,
+    rotation: i32,
+    slots: usize,
+) {
+    let list = vec![(path.to_path_buf(), rotation); slots];
+    run_pool(&list, slots, |_, path, rotation| {
+        let mut source = FileSources.open(path).expect("demux");
+        let info = source.info().clone();
+        let mut decoder = NvdecDecoders(factory.clone())
+            .create(&info)
+            .expect("decoder");
+        let request = AnalyseRequest {
+            rotation_deg: rotation,
+            ..faces_only()
+        };
+        let container = FrameSize {
+            width: info.width,
+            height: info.height,
+        };
+        drive(
+            pair(
+                &s.card,
+                &s.config,
+                &request,
+                container,
+                video_rig::active_videos(),
+            ),
+            source.as_mut(),
+            decoder.as_mut(),
+            120,
+            |_, _, _| {},
+        )
+        .expect("analysed");
+    });
+}
+
 /// What one slot's parts add to the process's device memory, part by part over `OP_GATE_SLOTS`
 /// slots of the first clip: NVDEC decoders, the card sides (stream and nvJPEG encoder), the shown
 /// frame each loads, a still each encodes, the visual tracker's state, and then a full analysis
@@ -642,30 +682,7 @@ fn vram_per_slot_parts() {
     drop(decoders);
     drop(sources);
     step("all dropped");
-    let list = vec![(path.clone(), rotation); slots];
-    run_pool(&list, slots, |_, path, rotation| {
-        let mut source = FileSources.open(path).expect("demux");
-        let info = source.info().clone();
-        let mut decoder = NvdecDecoders(factory.clone())
-            .create(&info)
-            .expect("decoder");
-        let request = AnalyseRequest {
-            rotation_deg: rotation,
-            ..faces_only()
-        };
-        let container = FrameSize {
-            width: info.width,
-            height: info.height,
-        };
-        drive(
-            pair(&s.card, &s.config, &request, container),
-            source.as_mut(),
-            decoder.as_mut(),
-            120,
-            |_, _, _| {},
-        )
-        .expect("analysed");
-    });
+    analyse_on_every_slot(&s, &factory, &path, rotation, slots);
     step("after full analyses (ended)");
     drop(s.rt);
 }
@@ -722,7 +739,13 @@ fn analyse_clips_to_a_dump() {
         let (mut lines, mut media_end, mut first_pts) = (Vec::new(), 0.0, None);
         let t0 = Instant::now();
         let frames = drive(
-            pair(&s.card, &s.config, &request, container),
+            pair(
+                &s.card,
+                &s.config,
+                &request,
+                container,
+                video_rig::active_videos(),
+            ),
             source.as_mut(),
             decoder.as_mut(),
             usize::MAX,
