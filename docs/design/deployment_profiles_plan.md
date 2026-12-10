@@ -80,7 +80,7 @@ touches it. The measurement was one `docker stats --no-stream` pass. `nvidia-smi
 |---|---|---|---|
 | `api-py` | `openprocessor` | **12.76 GiB** | 32 uvicorn workers (`WEB_CONCURRENCY=32`), about 400 MiB private memory each (section 1.3) |
 | `vlm` | `vllm/vllm-openai` | 5.81 GiB | Host side of vLLM |
-| `video-engine-0` | `openprocessor-video-engine` (DeepStream, built locally) | 2.49 GiB | 16 slots |
+| `video-engine-0` | `openprocessor-video-engine` (DeepStream, built locally) | private (DeepStream licence) | 16 slots |
 | `curation-mlflow` | `mlflow` | 2.42 GiB | 775 threads; MLflow's default worker count |
 | `media-analyse-worker` | `openprocessor` | 1.67 GiB | Celery prefork, concurrency 8 |
 | `triton-server` | `openprocessor-triton` | 1.50 GiB | |
@@ -105,8 +105,8 @@ holds 329 MiB in total, not twice that.
 | 2 | `triton-server` (12 models loaded, section 1.4) | 20,652 |
 | 2 | `vlm` (`VLM_GPU_MEMORY_UTILIZATION=0.42` of 48 GB, 16,384 context) | 21,644 |
 | 2 | `frame-engine` | 586 |
-| 0 | `video-engine-0` | 1,540 |
-| | **Total of this install** | **44,422** |
+| 0 | `video-engine-0` | private (DeepStream licence) |
+| | **Total of this install, the video engine not counted** | **42,882** |
 
 ### 1.3 Why `api-py` holds 12.8 GiB
 
@@ -233,7 +233,7 @@ the home layout of section 5.
 | `curation-trainer` | trainer | `gpu_train` | 197 MiB | yes | opt-in (training tier) with the home GPU sequencer (section 6.4) | opt-in | GPU Deployment, KEDA min 0 |
 | `curation-mlflow` | mlflow | tracking | 2.42 GiB | | opt-in, 1 worker | opt-in | Deployment |
 | `library-render` | library-render | `media_render` | 333 MiB | yes | opt-in (render tier) | opt-in | GPU Deployment, KEDA min 0 |
-| `video-engine-0` | video-engine | video analysis (gRPC) | 2.49 GiB | yes | off on tiny; small: opt-in with 2 slots | opt-in | GPU Deployment |
+| `video-engine-0` | video-engine | video analysis (gRPC) | private (DeepStream licence) | yes | off on tiny; small: opt-in with 2 slots | opt-in | GPU Deployment |
 | `vlm` | vLLM | local VLM | 5.8 GiB host, 21.6 GiB VRAM | yes | **off**; a remote endpoint instead | g6e only | GPU Deployment |
 | `cropwright` | cropwright | web UI | 49 MiB | | kept (on by default) | kept | Deployment, or a static CDN |
 | `phone-upload` | tusd | phone uploads | 18 MiB | | kept when the phone app is used | kept | Deployment |

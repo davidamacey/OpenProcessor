@@ -25,8 +25,9 @@ The plan of record for v0.8.0's engine work (images and video decoded once on th
 own Rust kernels, no Triton, TensorRT or DeepStream in the target). Start at
 [`v080_rust/00_plan.md`](v080_rust/00_plan.md) (goal and bars, crate map, per-model decisions, media paths,
 phases and gates, GPU windows, owner questions); [`01_lane_cards.md`](v080_rust/01_lane_cards.md) holds one
-card per lane and [`02_sources.md`](v080_rust/02_sources.md) the evidence and the results record. It
-replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+card per lane and [`02_sources.md`](v080_rust/02_sources.md) the evidence and the results record;
+[`05_video_and_detector_speed_plan.md`](v080_rust/05_video_and_detector_speed_plan.md) plans the video and
+detector speed work, the video gate and the three-stack benchmark. It replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
