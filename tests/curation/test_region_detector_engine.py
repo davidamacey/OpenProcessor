@@ -87,6 +87,24 @@ async def test_the_region_plan_carries_what_the_user_stored_for_its_model(
 
 
 @pytest.mark.asyncio
+async def test_the_stored_settings_are_read_once_per_detector_not_once_per_photo(
+    engine: _Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: list[list[str]] = []
+
+    async def stored(models: list[str]) -> dict[str, SuppressionSettings]:
+        reads.append(models)
+        return {}
+
+    monkeypatch.setattr(model_suppression, 'stored_for', stored)
+    detector = RegionDetector(_profile())
+    for _ in range(3):
+        await detector.detect_batch_multi(b'photo', [(0.2, 0.2, 0.6, 0.8)])
+    assert len(engine.calls) == 3
+    assert reads == [['box_det']]
+
+
+@pytest.mark.asyncio
 async def test_the_answer_is_split_back_per_given_box(engine: _Engine) -> None:
     engine.answer = _answer(
         [[0.1, 0.1, 0.2, 0.2], [0.3, 0.3, 0.4, 0.4], [0.5, 0.5, 0.6, 0.6]],

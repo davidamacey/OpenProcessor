@@ -56,8 +56,17 @@ class RegionDetector:
             confidence_floor if confidence_floor is not None else profile.confidence_floor
         )
         self.model_name = model_name or profile.detector_model
+        self._planned: wire.EnginePlan | None = None
 
     async def _plan(self) -> wire.EnginePlan:
+        """The plan every call of this detector sends: its stored suppression settings are read once
+        (one database read per detector, not one per photo); a caller that wants a change built a
+        new detector, which every page of work does."""
+        if self._planned is None:
+            self._planned = await self._build_plan()
+        return self._planned
+
+    async def _build_plan(self) -> wire.EnginePlan:
         fills = set(self.profile.letterbox_fill)
         if len(fills) != 1:
             raise ValueError(
