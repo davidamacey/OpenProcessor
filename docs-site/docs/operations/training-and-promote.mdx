@@ -232,14 +232,14 @@ For a subset or single-class run, promote resolves the class remap (from
 the manifest's lineage, then the weights directory) before writing
 `labels.txt`, so a subset model never serves the full registry's names.
 
-The engine runs in explicit model-control mode, so a restart forgets promoted
+The frame engine loads only its preload list at start, so a restart forgets promoted
 models that aren't in its `OP_MODEL_PRELOAD` list. `POST /train/reload_promoted`
 (or `make reload-promoted`) loads
 them again.
 
 :::note[Promoted models and ingest]
-A promoted YOLO26 engine has one `[300, 6]` output. It serves fine through
-`POST /detect?model_name=<promoted>` (use the prefixed Triton name), but doesn't yet fit either ingest
+A promoted YOLO26 model has one `[300, 6]` output. It serves fine through
+`POST /detect?model_name=<promoted>` (use the prefixed model name), but doesn't yet fit either ingest
 detector contract, so don't point `OP_INGEST_PRIMARY_DETECTOR_MODEL` or
 `OP_INGEST_SECONDARY_DETECTOR_MODEL` at it.
 :::
