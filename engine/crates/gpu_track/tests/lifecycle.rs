@@ -15,6 +15,7 @@ const P: LifecycleParams = LifecycleParams {
     early_termination_age: 2,
     max_shadow_tracking_age: 3,
     min_tracker_confidence: 0.4,
+    age_skipped_frames: false,
 };
 
 use Observation::{Matched, Missed};
@@ -215,4 +216,33 @@ fn a_skipped_frame_never_revives_a_terminated_target() {
     l.step(Missed, None);
     assert_eq!(l.state(), TargetState::Terminated);
     assert_eq!(l.step_skipped(Some(0.9)), TargetState::Terminated);
+}
+
+#[test]
+fn a_skipped_frame_counts_toward_probation_only_when_asked() {
+    let mut plain = Lifecycle::new(P);
+    plain.step_skipped(None);
+    assert_eq!(plain.age(), 1);
+    assert_eq!(plain.step(Matched, None), TargetState::Tentative); // age 2, not above 2
+
+    let mut counted = Lifecycle::new(LifecycleParams {
+        age_skipped_frames: true,
+        ..P
+    });
+    assert_eq!(counted.step_skipped(None), TargetState::Tentative);
+    assert_eq!(counted.age(), 2);
+    assert_eq!(counted.step(Matched, None), TargetState::Active); // age 3, above 2
+}
+
+#[test]
+fn a_counted_skipped_frame_never_ages_a_terminated_target() {
+    let mut l = Lifecycle::new(LifecycleParams {
+        age_skipped_frames: true,
+        ..P
+    });
+    l.step(Missed, None);
+    l.step(Missed, None);
+    let age = l.age();
+    l.step_skipped(None);
+    assert_eq!(l.age(), age);
 }

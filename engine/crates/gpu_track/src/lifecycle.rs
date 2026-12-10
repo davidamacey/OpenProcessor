@@ -67,6 +67,10 @@ pub struct LifecycleParams {
     pub max_shadow_tracking_age: u32,
     /// `minTrackerConfidence`.
     pub min_tracker_confidence: f32,
+    /// Whether a frame the detector skipped counts toward a target's age. `probationAge` is
+    /// "length of probationary period in # of frames" (Gst-nvtracker): counted in detector frames
+    /// only, a target at detector interval 1 stays on probation twice as long in frames.
+    pub age_skipped_frames: bool,
 }
 
 /// What happened to a target in one frame.
@@ -150,8 +154,13 @@ impl Lifecycle {
     /// tracker's confidence still decides whether the target is reported. Gst-nvtracker (Target
     /// Management): a target whose tracker confidence is lower than `minTrackerConfidence` on the
     /// fly is tracked in shadow mode, not reported; it becomes active again when the confidence
-    /// returns. Without a localization (`None`) nothing changes. A terminated target stays so.
+    /// returns. Without a localization (`None`) the state does not change. Nothing ages, unless
+    /// `age_skipped_frames` is set, which counts the frame toward the age. A terminated target
+    /// stays so.
     pub fn step_skipped(&mut self, tracker_confidence: Option<f32>) -> TargetState {
+        if self.params.age_skipped_frames && self.state != TargetState::Terminated {
+            self.age = self.age.saturating_add(1);
+        }
         if matches!(self.state, TargetState::Active | TargetState::Inactive)
             && let Some(c) = tracker_confidence
         {
