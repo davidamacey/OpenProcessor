@@ -164,3 +164,8 @@ def is_private(*, kind: str, level: str, stack: str, set_name: str, reference: s
     if reference == 'deepstream':
         return True
     return stack == 'B' and (kind == 'video' or level == 'L4')
+
+
+def set_is_public(set_name: str) -> bool:
+    """Whether an input set may appear in a published row."""
+    return set_name in PUBLIC_SETS
