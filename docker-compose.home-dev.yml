@@ -1,0 +1,35 @@
+# The home layout (docker-compose.home.yml) in a checkout (docker-compose.dev.yml): the combined `api`
+# is built from the root Dockerfile target `api` (the image that carries the front, uvicorn, the workers
+# and s6-overlay) and mounts the source folders, as `api-py` does in the dev overlay, so a route or task
+# edit is picked up by `./openprocessor reload <member>` without a rebuild.
+# `compose_file_args` (scripts/lib/compose_files.sh) adds this file after docker-compose.home.yml, only
+# in a checkout on the home layout. The dev overlay gives `api` a `build:` of the front's Dockerfile, and
+# Compose merges mappings key by key, so `!override` replaces the whole attribute instead of mixing the
+# two Dockerfiles' keys.
+# https://docs.docker.com/reference/compose-file/merge/#replace-value
+
+services:
+  api:
+    build: !override
+      context: .
+      dockerfile: Dockerfile
+      target: api
+      additional_contexts:
+        contracts_json: ./contracts/json
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
+    environment:
+      # Host ports the served resource_links point at (<request host>:<port>, so LAN clients get their
+      # own host). A link whose profile is not running reads reachable=false. OP_*_URL in .env overrides.
+      OP_GRAFANA_PORT: ${GRAFANA_PORT:-4605}
+      OP_PROMETHEUS_PORT: ${PROMETHEUS_PORT:-4604}
+      OP_MLFLOW_PORT: ${MLFLOW_PORT:-4609}
+    volumes:
+      - ./src:/app/src
+      - ./scripts:/app/scripts
+      - ./tests:/app/tests
+      - ./benchmarks:/app/benchmarks
+      - ./test_images:/app/test_images
+      - ./VERSION:/app/VERSION:ro
+      - ./examples:/app/examples:ro
