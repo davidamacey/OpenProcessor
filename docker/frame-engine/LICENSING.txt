@@ -1,0 +1,18 @@
+OpenProcessor frame engine image: licences
+==========================================
+
+OpenProcessor's own files in this image are licensed AGPL-3.0-or-later (see the project's LICENSE).
+
+NVIDIA components. These files are NVIDIA's, not OpenProcessor's. They are provided under NVIDIA's
+terms and the GNU AGPL does not apply to them:
+
+  /opt/nvidia/lib/libnvinfer.so.11          NVIDIA TensorRT 11.5.0.63
+  /opt/nvidia/lib/libnvinfer_plugin.so.11   NVIDIA TensorRT 11.5.0.63
+      Terms: the NVIDIA TensorRT Software License Agreement with its Supplement,
+      at /usr/share/doc/tensorrt/LICENSE.txt (SPDX: LicenseRef-NVIDIA-TensorRT-SLA).
+  /opt/nvidia/lib/libnvjpeg.so.13           NVIDIA nvJPEG
+  /opt/nvidia/lib/libcublasLt.so.13         NVIDIA cuBLASLt
+      Terms: NVIDIA's CUDA Toolkit licence terms, as shipped in the wheels they come from.
+
+The image's other third-party components (Debian packages, libheif, libjpeg-turbo, Rust crates) keep
+their own licences; see ATTRIBUTION.md in the OpenProcessor source.

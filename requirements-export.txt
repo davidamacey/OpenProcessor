@@ -6,6 +6,7 @@
 # of either set moves. The `perception_models` package is installed there too, with --no-deps.
 # Never install this file into the host .venv, and never into the API image.
 # Mirrors the [project.optional-dependencies] `export` extra in pyproject.toml.
+tensorrt-cu13==11.5.0.63  # the TensorRT builder of the FP16 engine build; the version of the frame-engine image's runtime (docker/frame-engine/cuda-pins.txt, held by tests/test_tensorrt_pins.py); installed from NVIDIA's index (--extra-index-url in the Dockerfile export stage)
 nvidia-modelopt[onnx]==0.48.0  # serves only the DeepStream video tier (export/video_quantize.py, INT8 Q/DQ); leaves with that tier (plan P7.5)
 nvidia-cudnn-cu13==9.26.0.51  # the cuDNN 9 wheel of NVIDIA; the version torch==2.15.0 requires (requirements-ml.txt), so the constraint holds. ModelOpt's INT8 calibration (video tier) runs ONNX Runtime's CUDA provider, which needs libcudnn.so.9 on LD_LIBRARY_PATH (Dockerfile, export stage)
 polygraphy==0.53.6  # a dependency of nvidia-modelopt[onnx], pinned exact like the rest of the image
