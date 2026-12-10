@@ -1007,6 +1007,34 @@ retried without new evidence.
   figures; the device `VisualBackend` is `gpu_track::dcf::device`; the first replay on the P7.1 capture clips is reported there.
   The colour-name table, the confidence and the learning policy were not touched by it.
 
+  **Track speed (lane v8-track-speed, 9 Dec):** the Nsight profile of the video service put the visual-tracker kernels at 3.8 s,
+  43 % of the card's busy time (`track_weights_f32` alone 29 %). Each kernel timed alone on the A6000 (GPU 0), median of 50
+  samples of 8 launches, the shipped configuration (ten colour channels, side 16) at 4 / 16 / 64 targets, and the widest shape
+  (28 channels, side 32, 16 targets); before then after, microseconds:
+
+  | kernel | 4 / 16 / 64 targets, before | after | 28 ch, side 32, before | after |
+  |---|---|---|---|---|
+  | `track_weights_f32` | 663 / 816 / 1,023 | 12 / 13 / 13 | 10,644 | 26 |
+  | `track_train_f32` | 141 / 251 / 375 | 12 / 12 / 13 | 1,489 | 26 |
+  | `track_fft_lines_f32` (both passes) now `track_fft2_f32` (one launch) | 70 / 70 / 71 | 6 / 7 / 14 | 244 | 52 |
+  | `track_peak_f32` | 26 / 29 / 34 | 3.5 / 3.5 / 6 | 106 | 4 to 10 |
+  | `track_features_f32`, `track_respond_f32` | 22, 12 | unchanged | 32, 22 | unchanged |
+
+  One `learn` plus one `localize` of 16 targets (side 16) therefore needs about 1.36 ms of kernel time before and 0.11 ms after
+  (12x). `weights` and `train` are a block per target (and channel) with warp and block sums; the FFT is a shared-memory block
+  per image running both passes; the arg-max is a block per target. The host emulation follows the new sum order; no
+  tolerance row was widened (the device figures of `train` and `weights` fell, and `track_fft2_f32` now has a device leg of its
+  own, relative L2 1.0e-7 against a row of 2.2e-7). The device backend (`gpu_track::dcf::device`) holds a pool of per-call
+  buffers sized for `maxTargetsPerStream` and allocates nothing per call: 70 to 80 us of host time per `learn` plus `localize`
+  became 27 us (the `cuEventDestroy` flood of the profile). cudarc's `disable_event_tracking` was measured (enqueue of seven
+  launches 70 us with tracking, 34 us without) and not adopted: it is a context-wide switch (cudakit-cudarc 0.19.10, `unsafe`,
+  "it is up to the user to ensure proper synchronization between multiple streams"), and the video engine shares the context.
+  Tests, red first: the 2^24-then-ones hand values of `train`'s lambda and `weights`' reliability (host red on the sequential
+  order, device red on the old cubins); the device legs of the transform (both sides, inverse of the forward) and of the peak
+  (planted ties, last sample, a late warp, an all-equal map) guard the rewrites. **Owed, pending wave run:** the end-to-end
+  video run (`video_analyse_device`) with the Nsight profile again, which lane v8-video-perf owns; the sm_80 and sm_120 cards;
+  `features` (22 us, a thread per target pixel summing up to 64 bilinear samples) is the largest kernel left and was not changed.
+
 ### P7.5 Video switch
 - After the video gate: delete `engine/video_engine/`, `docker/video-engine/`, DeepStream notes in
   `ATTRIBUTION.md`, `OP_VIDEO_DETECTOR_PRECISION` if unused; keep `docs/research/video_engine.md` as a dated
