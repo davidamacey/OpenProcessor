@@ -407,6 +407,56 @@ impl<R: Real> FilterState<R> {
     }
 }
 
+/// Lanes of a warp.
+const WARP: usize = 32;
+
+/// Threads per block of `track_train_f32` (`op-nn-kernels` `track::filter::TRAIN_THREADS`;
+/// `tests/kernel_abi.rs` keeps the two equal).
+pub const TRAIN_THREADS: usize = 256;
+
+/// What every lane holds after the xor butterfly `v + shuffle_xor(v, offset)`, `offset` from 16
+/// down to 1, over the 32 lanes of a warp.
+fn butterfly<R: Real>(mut lanes: [R; WARP]) -> R {
+    let mut offset = WARP / 2;
+    while offset > 0 {
+        let previous = lanes;
+        for (lane, slot) in lanes.iter_mut().enumerate() {
+            *slot = previous[lane] + previous[lane ^ offset];
+        }
+        offset /= 2;
+    }
+    lanes[0]
+}
+
+/// The sum of `term(i)` for `i` below `count` as one warp adds it (`track_weights_f32`): lane `l`
+/// adds the terms `l, l + 32, ...` in that order, then the xor butterfly sums the lanes.
+fn warp_sum<R: Real>(count: usize, term: impl Fn(usize) -> R) -> R {
+    let mut lanes = [R::ZERO; WARP];
+    for (lane, slot) in lanes.iter_mut().enumerate() {
+        for i in (lane..count).step_by(WARP) {
+            *slot = *slot + term(i);
+        }
+    }
+    butterfly(lanes)
+}
+
+/// The sum of `term(i)` for `i` below `count` as `track_train_f32`'s block adds it
+/// (`common::block_sum`): thread `t` of [`TRAIN_THREADS`] adds `t, t + TRAIN_THREADS, ...`, each
+/// warp's butterfly sums its lanes, one more butterfly sums the warps' partials (missing warps add 0).
+fn block_sum<R: Real>(count: usize, term: impl Fn(usize) -> R) -> R {
+    let mut partials = [R::ZERO; WARP];
+    for (warp, partial) in partials.iter_mut().enumerate().take(TRAIN_THREADS / WARP) {
+        let mut lanes = [R::ZERO; WARP];
+        for (lane, slot) in lanes.iter_mut().enumerate() {
+            for i in (warp * WARP + lane..count).step_by(TRAIN_THREADS) {
+                *slot = *slot + term(i);
+            }
+        }
+        *partial = butterfly(lanes);
+    }
+    butterfly(partials)
+}
+
 /// The filter update (`track_train_f32`): `x` is `[target][channel][n * n]` complex, `y` the
 /// desired spectrum, `rates` the `(filter, weights)` rate pairs. `reg` scales the regulariser.
 ///
@@ -427,7 +477,6 @@ pub fn train<R: Real>(
         for c in 0..channels {
             let xs = (t * channels + c) * plane;
             let at = (slot * channels + c) * plane;
-            let mut sum = R::ZERO;
             for i in 0..plane {
                 let (xr, xi) = (x[(xs + i) * 2], x[(xs + i) * 2 + 1]);
                 let (yr, yi) = (y[2 * i], y[2 * i + 1]);
@@ -443,8 +492,8 @@ pub fn train<R: Real>(
                     state.a[pa + 1] = keep * state.a[pa + 1] + rate * new_im;
                     state.b[pb] = keep * state.b[pb] + rate * new_b;
                 }
-                sum = sum + state.b[pb];
             }
+            let sum = block_sum(plane, |i| state.b[at + i]);
             state.lambda[slot * channels + c] =
                 R::from_f32(reg) * (sum / R::from_f32(plane as f32)) + R::from_f32(1.0e-20);
         }
@@ -485,12 +534,11 @@ fn reliability<R: Real>(state: &FilterState<R>, x: &[R], (t, slot, c): (usize, u
     let (channels, plane) = (state.channels, state.n * state.n);
     let xs = (t * channels + c) * plane;
     let at = (slot * channels + c) * plane;
-    let mut sum = R::ZERO;
-    for k in 0..plane {
+    let sum = warp_sum(plane, |k| {
         let (xr, xi) = (x[(xs + k) * 2], x[(xs + k) * 2 + 1]);
         let (ar, ai) = (state.a[(at + k) * 2], state.a[(at + k) * 2 + 1]);
-        sum = sum + (xr * ar - xi * ai) / (state.b[at + k] + state.lambda[slot * channels + c]);
-    }
+        (xr * ar - xi * ai) / (state.b[at + k] + state.lambda[slot * channels + c])
+    });
     max(sum / R::from_f32(plane as f32), R::ZERO)
 }
 

@@ -278,6 +278,22 @@ fn the_track_launchers_follow_the_device_signatures() {
 }
 
 #[test]
+fn the_track_launch_shapes_share_the_device_constants() {
+    assert_eq!(
+        constant(TRACK_FILTER, "TRAIN_THREADS"),
+        track::TRAIN_THREADS as usize
+    );
+    assert_eq!(
+        constant(TRACK_FILTER, "TRAIN_THREADS"),
+        gpu_nn::reference::track::TRAIN_THREADS
+    );
+    assert_eq!(constant(TRACK_FILTER, "MAX_CHANNELS"), track::MAX_CHANNELS);
+    // the train block is whole warps, and the weights block (one warp a channel) fits a block
+    assert_eq!(track::TRAIN_THREADS % 32, 0);
+    const { assert!(32 * track::MAX_CHANNELS <= 1024) };
+}
+
+#[test]
 fn the_clip_launchers_follow_the_device_signatures() {
     check(clip::ENTRIES, &[plain(clip::ABI)]);
 }

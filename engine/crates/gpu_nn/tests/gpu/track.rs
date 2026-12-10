@@ -282,3 +282,100 @@ fn the_tracker_kernels_chained_match_the_oracle_and_follow_a_shift_on_the_device
     );
     Ok(())
 }
+
+/// `2^24` first in a plane of ones: a sequential FP32 sum keeps `2^24`, the kernels' parallel sums
+/// recover the ones. The hand value is the exact sum `2^24 + 255` (host twins:
+/// `numerics_track::lambda_is_the_mean_of_b_summed_in_the_blocks_order` and
+/// `the_channel_weights_add_a_reliability_in_the_warps_order`).
+#[test]
+fn the_train_and_weights_sums_recover_the_ones_after_a_big_term_on_the_device() -> Result<(), Error>
+{
+    let Some(rt) = open()? else {
+        return Ok(());
+    };
+    let k = Track::load(&rt)?;
+    let stream = rt.stream();
+    let plane = N * N;
+    let big = 16_777_216.0f32;
+    let exact = f64::from(big) + 255.0;
+    // lambda: one target, one channel, X = 4096 then 1, so B = 2^24 then 1; reg = 1.
+    let mut x = vec![0.0f32; plane * 2];
+    for i in 0..plane {
+        x[2 * i] = if i == 0 { 4096.0 } else { 1.0 };
+    }
+    let (dx, dy) = (
+        stream.clone_htod(&x)?,
+        stream.clone_htod(&vec![0.0f32; plane * 2])?,
+    );
+    let (dslots, drates) = (
+        stream.clone_htod(&[0u32])?,
+        stream.clone_htod(&[1.0f32; 2])?,
+    );
+    let mut a = stream.alloc_zeros::<f32>(plane * 2)?;
+    let mut b = stream.alloc_zeros::<f32>(plane)?;
+    let mut lambda = stream.alloc_zeros::<f32>(1)?;
+    let one = Batch {
+        targets: 1,
+        channels: 1,
+        n: N,
+    };
+    k.train(
+        stream,
+        one,
+        (&dx.as_view(), &dy.as_view()),
+        (&dslots.as_view(), &drates.as_view()),
+        StateMut {
+            a: &mut a.as_view_mut(),
+            b: &mut b.as_view_mut(),
+            lambda: &mut lambda.as_view_mut(),
+        },
+        1.0,
+    )?;
+    let got = f64::from(stream.clone_dtoh(&lambda)?[0]) * plane as f64;
+    assert!(
+        (got - exact).abs() / exact < 1.0e-7,
+        "lambda * plane = {got}, exact {exact}"
+    );
+    // weights: two channels, X = 1, B = 1, A = 2^24 then 1 (channel 0) or 1 (channel 1), lambda 0.
+    let mut x = vec![0.0f32; 2 * plane * 2];
+    let mut a = vec![0.0f32; 2 * plane * 2];
+    for c in 0..2 {
+        for i in 0..plane {
+            x[(c * plane + i) * 2] = 1.0;
+            a[(c * plane + i) * 2] = if c == 0 && i == 0 { big } else { 1.0 };
+        }
+    }
+    let (dx, da) = (stream.clone_htod(&x)?, stream.clone_htod(&a)?);
+    let (db, dl) = (
+        stream.clone_htod(&vec![1.0f32; 2 * plane])?,
+        stream.clone_htod(&[0.0f32; 2])?,
+    );
+    let mut weights = stream.alloc_zeros::<f32>(2)?;
+    let two = Batch {
+        targets: 1,
+        channels: 2,
+        n: N,
+    };
+    k.weights(
+        stream,
+        two,
+        (
+            &dx.as_view(),
+            StateRef {
+                a: &da.as_view(),
+                b: &db.as_view(),
+                lambda: &dl.as_view(),
+            },
+        ),
+        (&dslots.as_view(), &drates.as_view()),
+        &mut weights.as_view_mut(),
+    )?;
+    let r0 = exact / plane as f64;
+    let want = 1.0 / (r0 + 1.0);
+    let got = f64::from(stream.clone_dtoh(&weights)?[1]);
+    assert!(
+        (got - want).abs() / want < 1.0e-6,
+        "weight {got}, exact {want}"
+    );
+    Ok(())
+}

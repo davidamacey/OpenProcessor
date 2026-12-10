@@ -7,11 +7,13 @@
 //! batch is `[target][channel][n * n]` and the filter state is `[slot][channel][n * n]` (the
 //! `FilterState` layout of the reference), `n` a power of two the transform supports.
 
-use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, CudaViewMut, PushKernelArg};
+use cudakit::cudarc::driver::{
+    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
+};
 use cudakit::{Error, check_len, element_count};
 
 use super::conv::scalars_of;
-use super::launch::{elements, unsupported};
+use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
 use crate::reference::track::{CONSTS_LEN, FeatureShape};
 
@@ -27,6 +29,15 @@ pub const ENTRIES: &[&str] = &[
 
 /// The side lengths the transform kernel supports (a power of two with a shared twiddle table).
 pub const SIDES: [usize; 2] = [16, 32];
+
+/// Threads per block of `track_train_f32`, one block per `(target, channel)`: `filter::TRAIN_THREADS`
+/// of the device crate and [`crate::reference::track::TRAIN_THREADS`] on the host
+/// (`tests/kernel_abi.rs` keeps the three equal).
+pub const TRAIN_THREADS: u32 = 256;
+
+/// Most channels `track_weights_f32` serves, one warp each: `filter::MAX_CHANNELS` of the device
+/// crate (`tests/kernel_abi.rs` keeps the two equal). The shipped configuration has 10 to 28.
+pub const MAX_CHANNELS: usize = 32;
 
 /// Each kernel's parameter list in the device source (`tests/kernel_abi.rs` compares them).
 pub const ABI: &[(&str, &str)] = &[
@@ -317,7 +328,11 @@ impl Track {
             state.lambda.len(),
         )?;
         let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
-        let grid = elements(context, batch.targets * batch.channels)?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, batch.targets * batch.channels)?, 1, 1),
+            block_dim: (TRAIN_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [
             x.len() as u64,
             y.len() as u64,
@@ -436,6 +451,12 @@ impl Track {
     ) -> Result<(), Error> {
         let context = "track_weights";
         batch.check(context)?;
+        if batch.channels > MAX_CHANNELS {
+            return Err(unsupported(
+                context,
+                format!("{} channels, at most {MAX_CHANNELS}", batch.channels),
+            ));
+        }
         check_len(context, batch.spectra(context)?, x.len())?;
         check_len(context, batch.targets, slots.len())?;
         check_len(context, 2 * batch.targets, rates.len())?;
@@ -448,7 +469,11 @@ impl Track {
         )?;
         check_len(context, state.lambda.len(), weights.len())?;
         let words = scalars_of(context, &[batch.targets, batch.channels, batch.n])?;
-        let grid = elements(context, batch.targets)?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, batch.targets)?, 1, 1),
+            block_dim: (u32_of(context, 32 * batch.channels)?, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [
             x.len() as u64,
             state.a.len() as u64,
@@ -479,7 +504,7 @@ impl Track {
         }
         // SAFETY: the kernel is `track_weights_f32` of `ABI`: seven slices (pointer, `u64`
         // length) then three `u32` in the order of `words`; the buffers are the sizes checked
-        // above, the kernel writes nothing for a slot beyond the state, and one thread owns each
+        // above, the kernel writes nothing for a slot beyond the state, and one block owns each
         // target's slot row while a slot appears once.
         unsafe { launch.launch(grid) }?;
         Ok(())

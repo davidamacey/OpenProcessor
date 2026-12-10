@@ -7,12 +7,15 @@
 //!   times the attention window, as complex samples with a zero imaginary part;
 //! - [`fft`]: the radix-2 2-D transform, one thread per row or column, for feature images of 16 or
 //!   32 samples a side;
-//! - [`filter`]: the exponential-moving-average filter update (`train`), the response spectrum of a
-//!   new patch (`respond`) and the per-channel reliability that weights the channels (`weights`);
+//! - [`filter`]: the exponential-moving-average filter update (`train`, a block per target and
+//!   channel), the response spectrum of a new patch (`respond`) and the per-channel reliability that
+//!   weights the channels (`weights`, a block per target and a warp per channel);
 //! - [`peak`]: the sub-pixel position and value of the response maximum.
 //!
-//! Every kernel is one thread per output element (or per target or channel where it loops over a
-//! fixed range in ascending order), so a result never depends on the batch or the grid. No kernel
+//! A kernel is one thread per output element (or per line, or per target in `peak`), or, where it
+//! sums a plane (`train`'s mean of `B`, `weights`' reliabilities), one block or warp per target and
+//! channel adding in a fixed order (strided partial sums, then xor butterflies), so a result never
+//! depends on the batch or the grid. No kernel
 //! calls libdevice: window, Gaussian, twiddle and colour tables come from the host as parameters.
 //! Complex data is interleaved `[re, im]`. Host references and emulations:
 //! `gpu_nn::reference::track`; launchers: `gpu_nn::kernels::track`.

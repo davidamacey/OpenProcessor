@@ -16,14 +16,27 @@
 //! (the launcher cannot see the values of a device slot list) makes the kernels write nothing for
 //! that target.
 
-use cuda_device::{DisjointSlice, kernel, thread};
+use cuda_device::{DisjointSlice, SharedArray, kernel, thread, warp};
+
+use crate::common::{MAX_WARPS, block_sum};
+
+/// Threads per block of [`track_train_f32`]: one block per `(target, channel)`, each thread adding
+/// the elements `tid, tid + THREADS, ...` of the channel's `n * n` plane (the host emulation reads
+/// this value; `tests/kernel_abi.rs` keeps the two equal).
+pub const TRAIN_THREADS: usize = 256;
+
+/// Most channels [`track_weights_f32`] holds the reliabilities of in shared memory (the shipped
+/// configuration has 10 to 28; the launcher refuses more).
+pub const MAX_CHANNELS: usize = 32;
 
 /// `1e-20`: keeps `B + lambda` positive for an all-zero channel, whose numerator is zero too.
 const FLOOR: f32 = 1.0e-20;
 
-/// One thread per `(target, channel)` over a 1-D grid of `targets * channels` threads: updates the
-/// slot's `A` (`[slot][channel][n * n]` complex) and `B` (real) from `x` (`[target][channel][n * n]`
-/// complex, the new spectrum) and `y` (`n * n` complex), then sets `lambda[slot * channels + c]`.
+/// One block of [`TRAIN_THREADS`] threads per `(target, channel)`, `targets * channels` blocks in
+/// 1-D: updates the slot's `A` (`[slot][channel][n * n]` complex) and `B` (real) from `x`
+/// (`[target][channel][n * n]` complex, the new spectrum) and `y` (`n * n` complex), then sets
+/// `lambda[slot * channels + c]` from the mean of the new `B`. The mean is a block sum (per-thread
+/// strided partial sums, then the warps' xor butterflies, `common::block_sum`).
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -42,12 +55,20 @@ pub fn track_train_f32(
     n: u32,
     reg: f32,
 ) {
-    let i = thread::index_1d().get();
+    static mut SCRATCH: SharedArray<f32, MAX_WARPS> = SharedArray::UNINIT;
+    // SAFETY: a raw pointer to the block's shared array; only `block_sum` touches it.
+    let scratch = unsafe { SharedArray::as_raw_mut_ptr(&raw mut SCRATCH) };
+    let block = thread::blockIdx_x() as usize;
+    let (tid, threads) = (
+        thread::threadIdx_x() as usize,
+        thread::blockDim_x() as usize,
+    );
     let (channels, plane) = (channels as usize, (n as usize) * (n as usize));
-    if i >= targets as usize * channels {
+    // Every condition below is the same for the whole block, so a return never splits a barrier.
+    if block >= targets as usize * channels {
         return;
     }
-    let (t, c) = (i / channels, i % channels);
+    let (t, c) = (block / channels, block % channels);
     let slot = slots[t] as usize;
     if slot >= b.len() / (channels * plane) {
         return;
@@ -57,7 +78,7 @@ pub fn track_train_f32(
     let xs = (t * channels + c) * plane;
     let state = (slot * channels + c) * plane;
     let mut sum = 0.0f32;
-    let mut k = 0usize;
+    let mut k = tid;
     while k < plane {
         let (xr, xi) = (x[(xs + k) * 2], x[(xs + k) * 2 + 1]);
         let (yr, yi) = (y[2 * k], y[2 * k + 1]);
@@ -66,8 +87,8 @@ pub fn track_train_f32(
         let new_im = yi * xr - yr * xi;
         let new_b = xr * xr + xi * xi;
         // SAFETY: the launcher sizes `a` and `b` for `slots * channels * n * n` entries (complex
-        // for `a`) and checks every slot below the slot count; this thread owns channel `c` of the
-        // slot, and one slot appears at most once in a batch.
+        // for `a`) and checks every slot below the slot count; this block owns channel `c` of the
+        // slot and this thread element `k` of it, and one slot appears at most once in a batch.
         unsafe {
             let pa = a.as_mut_ptr().add((state + k) * 2);
             let pb = b.as_mut_ptr().add(state + k);
@@ -82,11 +103,15 @@ pub fn track_train_f32(
             }
             sum += *pb;
         }
-        k += 1;
+        k += threads;
     }
-    // SAFETY: as above; one entry per `(slot, channel)`.
-    unsafe {
-        *lambda.as_mut_ptr().add(slot * channels + c) = reg * (sum / plane as f32) + FLOOR;
+    // SAFETY: every thread of the block reaches this call; `scratch` is the block's.
+    let total = unsafe { block_sum(sum, scratch) };
+    if tid == 0 {
+        // SAFETY: as above; one entry per `(slot, channel)`, written by this block's thread 0.
+        unsafe {
+            *lambda.as_mut_ptr().add(slot * channels + c) = reg * (total / plane as f32) + FLOOR;
+        }
     }
 }
 
@@ -137,37 +162,16 @@ pub fn track_respond_f32(
     }
 }
 
-/// Channel `c`'s reliability for batch target `t` in slot `slot`: its response at the origin,
-/// floored at zero.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the operands of one reduction, named at the call"
-)]
-fn reliability(
-    (x, a, b, lambda): (&[f32], &[f32], &[f32], &[f32]),
-    (t, slot, c): (usize, usize, usize),
-    channels: usize,
-    plane: usize,
-) -> f32 {
-    let xs = (t * channels + c) * plane;
-    let state = (slot * channels + c) * plane;
-    let mut sum = 0.0f32;
-    let mut k = 0usize;
-    while k < plane {
-        let (xr, xi) = (x[(xs + k) * 2], x[(xs + k) * 2 + 1]);
-        let (ar, ai) = (a[(state + k) * 2], a[(state + k) * 2 + 1]);
-        sum += (xr * ar - xi * ai) / (b[state + k] + lambda[slot * channels + c]);
-        k += 1;
-    }
-    (sum / plane as f32).max(0.0)
-}
-
-/// One thread per target over a 1-D grid of `targets` threads: each channel's reliability is its
-/// own response at zero displacement on the patch just learned from,
+/// One block per target (`targets` blocks in 1-D) of `32 * min(channels, 32)` threads, a warp per
+/// channel (a warp takes every `warps`-th channel when there are fewer warps): each channel's
+/// reliability is its own response at zero displacement on the patch just learned from,
 /// `r_c = mean_k Re(X_c * A_c / (B_c + lambda_c))` (the value at the origin of the inverse
 /// transform, by Parseval), floored at zero and normalised to sum 1; the slot's weights move toward
 /// it at `rates[2t + 1]` (1 replaces them). A patch no channel responds to gives equal weights.
-/// The reliabilities are computed twice (for the sum, then for the update) rather than kept.
+///
+/// A lane adds the terms `lane, lane + 32, ...` of the channel's plane in that order, and the warp
+/// sums the lanes with the xor butterfly of `common::block_reduce`; the reliabilities wait in
+/// shared memory, and the total is added in channel order by every thread that updates a weight.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -185,40 +189,74 @@ pub fn track_weights_f32(
     channels: u32,
     n: u32,
 ) {
-    let t = thread::index_1d().get();
-    if t >= targets as usize {
+    static mut RELIABILITY: SharedArray<f32, MAX_CHANNELS> = SharedArray::UNINIT;
+    // SAFETY: a raw pointer to the block's shared array, indexed below `channels <= MAX_CHANNELS`.
+    let reliability = unsafe { SharedArray::as_raw_mut_ptr(&raw mut RELIABILITY) };
+    let t = thread::blockIdx_x() as usize;
+    let (channels, plane) = (channels as usize, (n as usize) * (n as usize));
+    // Every condition below is the same for the whole block, so a return never splits a barrier.
+    if t >= targets as usize || channels > MAX_CHANNELS {
         return;
     }
-    let (channels, plane) = (channels as usize, (n as usize) * (n as usize));
     let slot = slots[t] as usize;
     if slot >= weights.len() / channels {
         return;
     }
-    let rate = rates[2 * t + 1];
-    let tables = (x, a, b, lambda);
-    let mut total = 0.0f32;
-    let mut c = 0usize;
+    let tid = thread::threadIdx_x() as usize;
+    let (warp_index, lane) = (tid / 32, warp::lane_id() as usize);
+    let warps = thread::blockDim_x() as usize / 32;
+    let mut c = warp_index;
     while c < channels {
-        total += reliability(tables, (t, slot, c), channels, plane);
-        c += 1;
-    }
-    c = 0;
-    while c < channels {
-        let fresh = if total > 0.0 {
-            reliability(tables, (t, slot, c), channels, plane) / total
-        } else {
-            1.0 / channels as f32
-        };
-        // SAFETY: the launcher sizes `weights` for `slots * channels` entries and checks every slot;
-        // this thread owns the slot's row, and one slot appears at most once in a batch.
-        unsafe {
-            let p = weights.as_mut_ptr().add(slot * channels + c);
-            *p = if rate >= 1.0 {
-                fresh
-            } else {
-                (1.0 - rate) * *p + rate * fresh
-            };
+        let xs = (t * channels + c) * plane;
+        let state = (slot * channels + c) * plane;
+        let lam = lambda[slot * channels + c];
+        let mut sum = 0.0f32;
+        let mut k = lane;
+        while k < plane {
+            let (xr, xi) = (x[(xs + k) * 2], x[(xs + k) * 2 + 1]);
+            let (ar, ai) = (a[(state + k) * 2], a[(state + k) * 2 + 1]);
+            sum += (xr * ar - xi * ai) / (b[state + k] + lam);
+            k += 32;
         }
-        c += 1;
+        let mut offset = 16u32;
+        while offset > 0 {
+            sum += warp::shuffle_xor_f32(sum, offset);
+            offset >>= 1;
+        }
+        if lane == 0 {
+            // SAFETY: `c < channels <= MAX_CHANNELS`; one warp owns channel `c`.
+            unsafe { *reliability.add(c) = (sum / plane as f32).max(0.0) };
+        }
+        c += warps;
+    }
+    thread::sync_threads();
+    if tid >= channels {
+        return;
+    }
+    let rate = rates[2 * t + 1];
+    let mut total = 0.0f32;
+    let mut i = 0usize;
+    while i < channels {
+        // SAFETY: `i < channels <= MAX_CHANNELS`, written before the barrier above.
+        total += unsafe { *reliability.add(i) };
+        i += 1;
+    }
+    // SAFETY: as above, `tid < channels`.
+    let own = unsafe { *reliability.add(tid) };
+    let fresh = if total > 0.0 {
+        own / total
+    } else {
+        1.0 / channels as f32
+    };
+    // SAFETY: the launcher sizes `weights` for `slots * channels` entries and checks every slot;
+    // this block owns the slot's row, thread `tid` its entry, and one slot appears at most once in a
+    // batch.
+    unsafe {
+        let p = weights.as_mut_ptr().add(slot * channels + tid);
+        *p = if rate >= 1.0 {
+            fresh
+        } else {
+            (1.0 - rate) * *p + rate * fresh
+        };
     }
 }
