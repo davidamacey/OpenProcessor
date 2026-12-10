@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpu_nn::net::cuda::{TrunkLoad, TrunkSession, TrunkWeights};
+use gpu_nn::net::cuda::{ShapeSpec, TrunkLoad, TrunkSession, TrunkWeights};
 use gpu_runtime::{
     CudaDevice, DeviceBackend, EvictingGovernor, Fault, GpuError, Lease, LoadContext, LoadError,
     ModelId,
@@ -31,12 +31,14 @@ use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Logger, Run
 use sha2::{Digest, Sha256};
 
 use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, TrtDetect, TrunkRun};
+use super::embed::{RowsTails, TrtRows, TrtRowsPlacement};
 use super::engine_dir::{CurrentEngine, verdict};
-use super::trunk::TrtTrunk;
+use super::trunk::{RoleMaps, TrtTrunk};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
 use crate::models::metrics::{ByModel, ModelMetrics};
+use crate::models::rows::RowsRun;
 use crate::models::yolo::DetectRun;
 
 /// Device memory of the card for TensorRT's weights: an allocation of the card's stream, its address
@@ -78,6 +80,32 @@ impl DeviceMemory for CardMemory {
             drop(unsafe { stream.upgrade_device_ptr::<u8>(address, len) });
         };
         Ok(DeviceBlock::new(address, OnDrop(Some(Box::new(free)))))
+    }
+}
+
+/// The shapes a session serves, from whichever family's tails: the input sizes, the map each role
+/// of the engine's outputs fills, and the tail of each.
+struct TrunkShapes<'a> {
+    hw: &'a [(usize, usize)],
+    roles: &'a [RoleMaps],
+    specs: Vec<ShapeSpec<'a>>,
+}
+
+impl<'a> TrunkShapes<'a> {
+    fn detector(tails: &'a DetectorTails) -> Self {
+        Self {
+            hw: &tails.hw,
+            roles: &tails.roles,
+            specs: tails.specs(),
+        }
+    }
+
+    fn rows(tails: &'a RowsTails) -> Self {
+        Self {
+            hw: &tails.hw,
+            roles: &tails.roles,
+            specs: tails.specs(),
+        }
     }
 }
 
@@ -130,7 +158,7 @@ impl TrtSessions {
         ),
         governor: &Arc<EvictingGovernor>,
         engine: &CurrentEngine,
-        tails: &DetectorTails,
+        shapes: &TrunkShapes<'_>,
         (max_batch, guard): (usize, bool),
     ) -> Result<TrunkSession, LoadError> {
         let library = self
@@ -157,14 +185,14 @@ impl TrtSessions {
         );
         let runtime = Runtime::new(library, allocator, Logger::tracing(id.clone()))?;
         let deserialized = Engine::deserialize(&runtime, &plan)?;
-        let trunk = TrtTrunk::new(deserialized, &engine.record, &tails.hw, &tails.roles)
+        let trunk = TrtTrunk::new(deserialized, &engine.record, shapes.hw, shapes.roles)
             .map_err(|e| LoadError::Failed(e.to_string()))?;
         let session_runtime = self.cuda.session_runtime()?;
         TrunkSession::load(
             &session_runtime,
             Box::new(trunk),
             TrunkLoad {
-                shapes: tails.specs(),
+                shapes: shapes.specs.clone(),
                 max_batch,
                 guard,
                 weights: TrunkWeights {
@@ -229,7 +257,13 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
         let sink = Arc::clone(ctx.weights.sink());
         let parts = (ctx.id, ctx.device, Arc::clone(&sink));
         let guard = placement.rerun.is_some();
-        let primary = self.session(parts, governor, engine, tails, (at.max_batch, guard))?;
+        let primary = self.session(
+            parts,
+            governor,
+            engine,
+            &TrunkShapes::detector(tails),
+            (at.max_batch, guard),
+        )?;
         let by = ByModel {
             model: ctx.id.as_str().to_owned(),
         };
@@ -254,7 +288,7 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
                         (&id, &device, Arc::clone(&sink)),
                         &governor,
                         &fp32,
-                        &tails,
+                        &TrunkShapes::detector(&tails),
                         (1, false),
                     )
                     .map_err(rerun_fault)?;
@@ -272,5 +306,22 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
             DetectorTails::clone(tails),
             counts,
         )))
+    }
+
+    fn rows(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let sink = Arc::clone(ctx.weights.sink());
+        let session = self.session(
+            (ctx.id, ctx.device, sink),
+            &placement.governor,
+            &placement.engine,
+            &TrunkShapes::rows(&placement.tails),
+            (at.max_batch, false),
+        )?;
+        Ok(Box::new(TrtRows::new(Box::new(session), &placement.tails)))
     }
 }

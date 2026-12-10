@@ -7,19 +7,23 @@
 //! - [`trunk`]: a deserialized engine as the trunk of a `gpu_nn` trunk session, checked against its
 //!   record and bound by role.
 //! - [`detect`]: the box detectors: their tails, their lease, their run and the FP32 rerun.
+//! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
+//!   tails, lease, run and placement.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
 //! - [`needed`]: the engines the settings need, for the build, and their status.
 //! - [`TrtSide`]: what the executor's sessions ask of the TensorRT side, so the choice of executor
 //!   is tested on the fake card.
 //!
 //! The families the TensorRT executor serves in this build are [`SERVED`]; the others run on `rust`
-//! (their engines come with plan 09 cards T6 and T7).
+//! (the faces' engines come with plan 09 card T6; the text towers have none).
 
 pub mod detect;
 pub mod device;
+pub mod embed;
 pub mod engine_dir;
 pub mod engine_json;
 pub mod needed;
+pub mod ocr;
 pub(crate) mod strict_json;
 pub mod trunk;
 
@@ -28,9 +32,11 @@ use std::path::Path;
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, LoadContext, LoadError};
 
+use self::embed::TrtRowsPlacement;
 use self::engine_dir::{CurrentEngine, Expected, RECIPE_VERSION, Status, TRT_DIR, sha256_file};
 use super::executor::{EngineState, TrtPlacement};
 use super::families::{Family, Folder};
+use super::rows::RowsRun;
 use super::yolo::DetectRun;
 
 /// The CUDA flavour of the TensorRT runtime the frame-engine image carries
@@ -38,7 +44,13 @@ use super::yolo::DetectRun;
 pub const TRT_CUDA: &str = "cu13";
 
 /// The families the TensorRT executor runs in this build.
-pub const SERVED: [Family; 1] = [Family::Yolo];
+pub const SERVED: [Family; 5] = [
+    Family::Yolo,
+    Family::Pe,
+    Family::Clip,
+    Family::Ocr,
+    Family::Plate,
+];
 
 /// The library and the card an engine must have been built for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +89,19 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
         at: &Folder,
         placement: &TrtPlacement,
     ) -> Result<Box<dyn DetectRun>, LoadError>;
+
+    /// A one-output network (an encoder, a PP-OCR network, the line reader) on the engine
+    /// `placement` names.
+    ///
+    /// # Errors
+    ///
+    /// The load refusal: an over-budget lease, an engine that does not match its record.
+    fn rows(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError>;
 }
 
 /// The identity of a model's converted weights, as an engine records it.

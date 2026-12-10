@@ -15,8 +15,10 @@ use std::path::{Path, PathBuf};
 use gpu_nn::net::fp16::Precision;
 
 use super::device::host_of;
+use super::embed;
 use super::engine_dir::{CurrentEngine, verdict};
 use super::{SERVED, TrtHost, expected_of, precision_name};
+use crate::engine::native::default_ocr_shapes;
 use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
 use crate::models::families::{Family, Folder, detector_shapes};
@@ -101,7 +103,8 @@ pub fn needed_for(
         .copied()
         .ok_or_else(|| format!("{name}: no version directory beside config.pbtxt"))?;
     let version_dir = dir.join(version.to_string());
-    let Some(family) = Family::of_architecture(&architecture(&version_dir)?) else {
+    let architecture = architecture(&version_dir)?;
+    let Some(family) = Family::of_architecture(&architecture) else {
         return Ok(Vec::new());
     };
     let choice = settings.executor.of(family);
@@ -110,10 +113,6 @@ pub fn needed_for(
     if skipped || !SERVED.contains(&family) {
         return Ok(Vec::new());
     }
-    let text =
-        fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
-    let manifest = yolors::manifest::Manifest::parse(&text).map_err(|e| format!("{name}: {e}"))?;
-    let own = manifest.input_hw().map_err(|e| format!("{name}: {e}"))?;
     let max_batch = batcher.max_batch as usize;
     let opt_batch = batcher
         .preferred_batch_sizes
@@ -122,15 +121,34 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    Ok(precisions(settings.yolo_precision)
+    let (shapes, precisions): (Vec<(usize, usize)>, &[Precision]) = if family == Family::Yolo {
+        let text = fs::read_to_string(version_dir.join("model.json"))
+            .map_err(|e| format!("{name}: {e}"))?;
+        let manifest =
+            yolors::manifest::Manifest::parse(&text).map_err(|e| format!("{name}: {e}"))?;
+        let own = manifest.input_hw().map_err(|e| format!("{name}: {e}"))?;
+        // photos and video: the detector's shape set (lane v8-vp-rect), one profile each
+        (
+            detector_shapes(own, true),
+            precisions(settings.yolo_precision),
+        )
+    } else {
+        // the encoders and OCR networks are built FP32 (TF32 allowed); a text tower has no engine
+        match embed::serving(family, &architecture, &config, &default_ocr_shapes())
+            .map_err(|e| format!("{name}: {e}"))?
+        {
+            Some((_, shapes)) => (shapes, &[Precision::Fp32]),
+            None => return Ok(Vec::new()),
+        }
+    };
+    Ok(precisions
         .iter()
         .map(|&precision| Needed {
             model: name.to_owned(),
             version,
             family,
             precision,
-            // photos and video: the detector's shape set (lane v8-vp-rect), one profile each
-            shapes: detector_shapes(own, true),
+            shapes: shapes.clone(),
             max_batch,
             opt_batch,
             dir: version_dir.clone(),
