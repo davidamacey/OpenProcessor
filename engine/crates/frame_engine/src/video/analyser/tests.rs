@@ -689,3 +689,5 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
     // reported on nearly every frame: the odd frames (no object detector) do not count as misses
     assert!(person_frames >= 36, "{person_frames}");
 }
+
+mod golden;
