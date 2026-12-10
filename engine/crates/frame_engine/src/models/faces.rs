@@ -13,9 +13,11 @@ use faces_rs::arcface::{self, ArcfaceSpec};
 use faces_rs::manifest::Manifest;
 use faces_rs::scrfd::{self, ScrfdSpec};
 use gpu_nn::net::Program;
+use gpu_nn::net::cuda::session_arena_bytes;
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::DeviceBackend;
 
-use super::wired::{SessionPlan, WiredBuilder, Wiring, largest_arena};
+use super::wired::{SessionPlan, WiredBuilder, Wiring};
 
 /// Why a face model is not served natively.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -40,6 +42,7 @@ pub struct FacesPlan {
     network: Network,
     program: Program,
     size: (usize, usize),
+    precision: Precision,
 }
 
 impl FacesPlan {
@@ -58,9 +61,12 @@ impl FacesPlan {
 
 impl SessionPlan for FacesPlan {
     fn arena_bytes(&self, max_batch: u32) -> Result<u64, String> {
-        largest_arena([&self.program], max_batch, |p, b| {
-            faces_rs::plan::arena(p, b).map(|a| a.total_bytes)
-        })
+        session_arena_bytes(
+            &self.program,
+            self.precision == Precision::Fp16,
+            max_batch as usize,
+        )
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -75,6 +81,20 @@ impl<D: DeviceBackend> FacesBuilder<D> {
     /// [`FacesError::Spec`] when the manifest is neither the detector nor the recogniser, its spec is
     /// one this build does not take, or the network cannot be lowered at its input size.
     pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, FacesError> {
+        Self::with_precision(manifest, wiring, Precision::Fp32)
+    }
+
+    /// [`Self::new`] for a network the session serves at `precision`: its arena is planned for that
+    /// precision.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`].
+    pub fn with_precision(
+        manifest: &Manifest,
+        wiring: Wiring<D>,
+        precision: Precision,
+    ) -> Result<Self, FacesError> {
         let size = match manifest.input_shape.as_slice() {
             [3, h, w] => (*h, *w),
             other => {
@@ -101,6 +121,7 @@ impl<D: DeviceBackend> FacesBuilder<D> {
             network,
             program: lowered.program,
             size,
+            precision,
         };
         Ok(Self::with_plan(plan, wiring))
     }
@@ -139,6 +160,41 @@ mod tests {
                     .expect("a plan")
                     .total_bytes
             });
+        }
+    }
+
+    #[test]
+    fn the_lease_of_a_network_is_the_largest_plan_of_the_precision_it_serves() {
+        for folder in ["tiny_scrfd", "tiny_arcface"] {
+            let builder = FacesBuilder::new(&fixture(folder), wiring(4)).expect("a network");
+            let program = &builder.plan().program;
+            let fp = gpu_nn::net::fp16::Fp16Program::new(program).expect("an FP16 form");
+            // the planners' own figures, not the session's shape function
+            let largest32 = (1..=4)
+                .map(|b| {
+                    faces_rs::plan::arena(program, b)
+                        .expect("a plan")
+                        .total_bytes
+                })
+                .max()
+                .expect("a size");
+            let largest16 = (1..=4)
+                .map(|b| {
+                    faces_rs::plan::arena_fp16(&fp, b)
+                        .expect("a plan")
+                        .total_bytes
+                })
+                .max()
+                .expect("a size");
+            let lease = |precision| {
+                FacesBuilder::with_precision(&fixture(folder), wiring(4), precision)
+                    .expect("a network")
+                    .session_bytes()
+                    .expect("a plan")
+            };
+            assert_eq!(lease(Precision::Fp32), largest32, "{folder}");
+            assert_eq!(lease(Precision::Fp16), largest16, "{folder}");
+            assert!(largest16 < largest32, "{folder}");
         }
     }
 

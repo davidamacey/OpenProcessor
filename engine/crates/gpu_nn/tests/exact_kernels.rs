@@ -9,7 +9,7 @@
 )]
 
 use gpu_nn::reference::elementwise::{im2col, nchw_to_nhwc, nhwc_to_nchw};
-use gpu_nn::reference::select::{NONE, argmax, topk};
+use gpu_nn::reference::select::{NONE, argmax, kth_ordered, ordered, topk, topk_radix};
 use gpu_nn::shape::Im2colShape;
 
 /// Deterministic values (xorshift32), small integers so a convolution sums exactly in f64.
@@ -214,4 +214,198 @@ fn a_tie_broken_to_the_higher_index_is_not_the_reference() {
     let row = [2.0f32, 5.0, 5.0, 1.0];
     assert_eq!(argmax(&row, 4), [(1, 5.0)]);
     assert_ne!(argmax(&row, 4), [(2, 5.0)]);
+}
+
+/// The values of one row of the top-k tests: many ties, NaN, minus infinity, both zeros.
+fn tied_row(d: usize, seed: u32) -> Vec<f32> {
+    let mut state = seed | 1;
+    (0..d)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            match state % 13 {
+                0 => f32::NAN,
+                1 => f32::NEG_INFINITY,
+                2 => -0.0,
+                3 => 0.0,
+                v => (v % 6) as f32 - 2.0,
+            }
+        })
+        .collect()
+}
+
+/// The bits of a selection, so `-0.0` against `+0.0` and NaN count.
+fn bits(selection: &[(u32, f32)]) -> Vec<(u32, u32)> {
+    selection.iter().map(|(i, v)| (*i, v.to_bits())).collect()
+}
+
+#[test]
+fn the_radix_select_equals_the_oracle_on_ties_nan_zeros_and_padding() {
+    for (d, seed) in [
+        (1usize, 3u32),
+        (2, 5),
+        (7, 9),
+        (255, 11),
+        (256, 13),
+        (1001, 17),
+        (8400, 19),
+    ] {
+        let row = tied_row(d, seed);
+        // k below, at and above the row's length and up to the largest the kernel takes.
+        for k in [1, 2, 5, 300, 512, d, d + 1] {
+            if k > 512 {
+                continue;
+            }
+            assert_eq!(
+                bits(&topk_radix(&row, d, k)),
+                bits(&topk(&row, d, k)),
+                "d {d} k {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_radix_select_handles_rows_of_one_value_and_rows_of_nan() {
+    for row in [
+        vec![2.5f32; 700],
+        vec![f32::NAN; 40],
+        vec![-0.0f32; 33],
+        vec![0.0, -0.0, 0.0, -0.0],
+    ] {
+        let d = row.len();
+        for k in [1, 3, 300] {
+            assert_eq!(
+                bits(&topk_radix(&row, d, k)),
+                bits(&topk(&row, d, k)),
+                "d {d} k {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_radix_select_works_on_several_rows_at_once() {
+    let rows: Vec<f32> = [tied_row(300, 1), tied_row(300, 2), tied_row(300, 3)].concat();
+    assert_eq!(
+        bits(&topk_radix(&rows, 300, 40)),
+        bits(&topk(&rows, 300, 40))
+    );
+}
+
+#[test]
+fn the_kth_ordered_score_is_the_exact_rank_of_a_sorted_list_and_counts_the_ties_wanted() {
+    let mut state = 0x2545_f491u32;
+    let values: Vec<u32> = (0..2000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            // Few distinct values in the high digits and many repeats, so every pass has candidates
+            // and ties cross the threshold.
+            (state % 7) << 24 | (state % 5) << 8 | (state % 3)
+        })
+        .collect();
+    let mut sorted = values.clone();
+    sorted.sort_unstable_by(|a, b| b.cmp(a));
+    for rank in [1, 2, 3, 100, 999, 1000, 1999, 2000] {
+        let (threshold, ties_wanted) = kth_ordered(&values, rank);
+        assert_eq!(threshold, sorted[rank - 1], "rank {rank}");
+        let above = values.iter().filter(|v| **v > threshold).count();
+        assert_eq!(above + ties_wanted, rank, "rank {rank}: ties wanted");
+        assert!(values.iter().filter(|v| **v == threshold).count() >= ties_wanted);
+    }
+}
+
+#[test]
+fn an_off_by_one_threshold_or_tie_count_keeps_the_wrong_number_of_scores() {
+    // The right threshold and tie count keep exactly k scores; a threshold one rank off or one tie too
+    // many or too few does not (an extra score takes a slot a wanted one needs, or a wanted one is lost).
+    let row = tied_row(600, 23);
+    let values: Vec<u32> = row.iter().map(|v| ordered(*v)).collect();
+    let real = values.iter().filter(|v| **v > 0).count();
+    let kept = |threshold: u32, take: usize| {
+        values.iter().filter(|v| **v > threshold && **v > 0).count()
+            + take.min(
+                values
+                    .iter()
+                    .filter(|v| **v == threshold && **v > 0)
+                    .count(),
+            )
+    };
+    for k in [5usize, 40, 300] {
+        let (threshold, take) = kth_ordered(&values, k);
+        assert_eq!(kept(threshold, take), k, "k {k}");
+        assert_eq!(
+            kept(threshold, take + 1),
+            (k + 1).min(real).max(k),
+            "k {k} one tie too many"
+        );
+        let (higher, higher_take) = kth_ordered(&values, k + 1);
+        assert_eq!(
+            kept(higher, higher_take),
+            k + 1,
+            "k {k} threshold one rank low"
+        );
+        let (lower, lower_take) = kth_ordered(&values, k - 1);
+        assert_eq!(
+            kept(lower, lower_take),
+            k - 1,
+            "k {k} threshold one rank high"
+        );
+    }
+}
+
+#[test]
+fn ties_taken_from_the_highest_indices_are_not_the_reference() {
+    // All scores equal: the k best are the k lowest indices.
+    let row = vec![1.0f32; 50];
+    let got = topk_radix(&row, 50, 4);
+    assert_eq!(bits(&got), bits(&[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)]));
+    assert_ne!(
+        bits(&got),
+        bits(&[(46, 1.0), (47, 1.0), (48, 1.0), (49, 1.0)])
+    );
+}
+
+#[test]
+fn a_pass_that_ignores_the_prefix_is_caught() {
+    // Counting every value in every pass (no prefix match) finds a wrong digit as soon as the higher
+    // digits differ.
+    let values: Vec<u32> = (0..300u32)
+        .map(|i| (i % 5) << 24 | (i * 7919 % 251) << 8)
+        .collect();
+    let mut sorted = values.clone();
+    sorted.sort_unstable_by(|a, b| b.cmp(a));
+    let ignoring_prefix = |values: &[u32], rank: usize| {
+        let (mut found, mut remaining) = (0u32, rank);
+        for pass in 0..4u32 {
+            let shift = 24 - 8 * pass;
+            let mut bins = [0usize; 256];
+            for value in values {
+                bins[((value >> shift) & 255) as usize] += 1;
+            }
+            let (mut bin, mut above) = (255usize, 0usize);
+            while bin > 0 && above + bins[bin] < remaining {
+                above += bins[bin];
+                bin -= 1;
+            }
+            found |= (bin as u32) << shift;
+            remaining -= above;
+        }
+        found
+    };
+    assert_ne!(ignoring_prefix(&values, 100), sorted[99]);
+    assert_eq!(kth_ordered(&values, 100).0, sorted[99]);
+}
+
+#[test]
+fn the_top_k_launcher_refuses_what_the_kernel_cannot_take() {
+    use gpu_nn::kernels::norm::{MAX_K, MAX_N, TopkSizes};
+    assert!(TopkSizes::new(8, MAX_N, MAX_K).is_ok());
+    assert!(TopkSizes::new(8, MAX_N + 1, 300).is_err());
+    assert!(TopkSizes::new(8, 100, MAX_K + 1).is_err());
+    assert!(TopkSizes::new(8, 0, 1).is_err());
+    assert!(TopkSizes::new(8, 100, 0).is_err());
 }

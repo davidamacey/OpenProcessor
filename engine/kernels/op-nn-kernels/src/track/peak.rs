@@ -40,19 +40,34 @@ fn vertex(before: f32, centre: f32, after: f32) -> (f32, f32) {
 
 /// A circular position as a displacement in `(-n / 2, n / 2]`.
 fn wrapped(p: usize, n: usize) -> f32 {
-    if p > n / 2 { p as f32 - n as f32 } else { p as f32 }
+    if p > n / 2 {
+        p as f32 - n as f32
+    } else {
+        p as f32
+    }
 }
 
 /// One block of [`PEAK_THREADS`] threads per target over a 1-D grid of `targets` blocks:
-/// `out[4t..4t+4] = [dx, dy, peak, 0]` with `dx`, `dy` the displacement in feature pixels (columns,
-/// rows) in `(-n / 2, n / 2]` and `peak` the interpolated maximum.
+/// `out[stride * t..stride * t + 4] = [dx, dy, peak, 0]` with `dx`, `dy` the displacement in feature
+/// pixels (columns, rows) in `(-n / 2, n / 2]` and `peak` the interpolated maximum.
+///
+/// `stride` is 4 (the peaks only) or `4 + n * n`: then the target's real half of the response map,
+/// `n * n` floats in row-major order, follows its peak, so one read of `out` brings back everything
+/// the tracker uses of a frame (plan 06 K5). Each thread stores the samples it scans, so the copy
+/// costs no pass of its own, and the values are the response's own bits.
 ///
 /// Every thread starts from the origin sample and takes the first strictly greater sample of its
 /// own, in ascending order; the warps' xor butterflies and then the warps' partials keep the larger
 /// value, the lower index on a tie, so the winner is the first maximum in row-major order, as a
 /// sequential scan finds it (a NaN origin stays the winner, as there).
 #[kernel]
-pub fn track_peak_f32(resp: &[f32], mut out: DisjointSlice<f32>, targets: u32, n: u32) {
+pub fn track_peak_f32(
+    resp: &[f32],
+    mut out: DisjointSlice<f32>,
+    targets: u32,
+    n: u32,
+    stride: u32,
+) {
     static mut BEST: SharedArray<f32, MAX_WARPS> = SharedArray::UNINIT;
     static mut BEST_AT: SharedArray<u32, MAX_WARPS> = SharedArray::UNINIT;
     // SAFETY: raw pointers to the block's shared arrays, indexed below the block's warp count.
@@ -71,13 +86,21 @@ pub fn track_peak_f32(resp: &[f32], mut out: DisjointSlice<f32>, targets: u32, n
         thread::threadIdx_x() as usize,
         thread::blockDim_x() as usize,
     );
-    let n = n as usize;
+    let (n, stride) = (n as usize, stride as usize);
     let (base, plane) = (t * n * n, n * n);
+    let keep_map = stride > 4;
+    let out_base = t * stride;
     let mut best = real_at(resp, base, n, 0, 0);
     let mut at = 0u32;
     let mut i = tid;
     while i < plane {
         let v = resp[(base + i) * 2];
+        if keep_map {
+            // SAFETY: the launcher sizes `out` for `stride = 4 + n * n` floats per target and
+            // `i < n * n`; this thread owns the sample `i` of the target's map, no other thread
+            // scans it, and thread 0 writes only the first four floats.
+            unsafe { *out.as_mut_ptr().add(out_base + 4 + i) = v };
+        }
         if v > best {
             best = v;
             at = i as u32;
@@ -130,9 +153,9 @@ pub fn track_peak_f32(resp: &[f32], mut out: DisjointSlice<f32>, targets: u32, n
         best,
         real_at(resp, base, n, down, bx),
     );
-    // SAFETY: the launcher sizes `out` for four floats per target; this thread owns its four.
+    // SAFETY: the launcher sizes `out` for `stride >= 4` floats per target; this thread owns the first four.
     unsafe {
-        let p = out.as_mut_ptr().add(4 * t);
+        let p = out.as_mut_ptr().add(out_base);
         *p = wrapped(bx, n) + fx;
         *p.add(1) = wrapped(by, n) + fy;
         *p.add(2) = best + rise_x + rise_y;

@@ -23,12 +23,12 @@ pub const ENTRIES: &[&str] = &[
     "norm_softmax_f32",
     "norm_argmax_f16",
     "norm_argmax_f32",
-    "norm_topk_chunks",
-    "norm_topk_merge",
+    "norm_topk_select",
+    "norm_rows_above_f32",
 ];
 
 /// Each kernel's parameter list in the device source, with `{T}` for the element type;
-/// `tests/kernel_abi.rs` compares it with the source. The `norm_topk_*` kernels take FP32 only.
+/// `tests/kernel_abi.rs` compares it with the source. `norm_topk_select` takes FP32 only.
 pub const ABI: &[(&str, &str)] = &[
     (
         "norm_layernorm",
@@ -48,24 +48,40 @@ pub const ABI: &[(&str, &str)] = &[
 /// The FP32-only kernels' parameter lists.
 pub const ABI_F32_ONLY: &[(&str, &str)] = &[
     (
-        "norm_topk_chunks",
-        "scores: &[f32], n: u32, chunks: u32, k: u32, partial: DisjointSlice<u64>",
+        "norm_topk_select",
+        "scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>, out: DisjointSlice<u32>",
     ),
     (
-        "norm_topk_merge",
-        "scores: &[f32], n: u32, chunks: u32, k: u32, partial: &[u64], out: DisjointSlice<u32>",
+        "norm_rows_above_f32",
+        "src: &[f32], rows: u32, width: u32, key: u32, floor: f32, cap: u32, \
+         out: DisjointSlice<f32>, counts: &[DeviceAtomicU32]",
     ),
 ];
 
 /// Threads per block of every kernel here: `norm::ROW_THREADS` of the device crate, and
 /// [`crate::reference::emulate::ROW_THREADS`] on the host (`tests/kernel_abi.rs` keeps the three equal).
 pub const ROW_THREADS: u32 = 256;
-/// Scores per top-k chunk (`norm::select::CHUNK`).
+/// Scores per chunk of a row in the top-k scratch layout: the programs' scratch buffers are laid out
+/// at `ceil(n / TOPK_CHUNK) * k` keys per row, which is more than the `k` the kernel stages.
 pub const TOPK_CHUNK: usize = 2048;
 /// The largest `k` of the top-k kernels (`norm::select::MAX_K`).
 pub const MAX_K: usize = 512;
-/// Most rows one top-k launch takes: the grid's y dimension.
-pub const TOPK_MAX_ROWS: usize = 65_535;
+/// The largest row the top-k kernel takes (`norm::select::MAX_N`).
+pub const MAX_N: usize = 65_536;
+
+/// The shape of a row-compaction launch: `batch` images of `rows` rows of `width` floats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowsShape {
+    /// Images.
+    pub batch: usize,
+    /// Rows per image.
+    pub rows: usize,
+    /// Floats per row.
+    pub width: usize,
+}
+
+/// The largest batch of a row-compaction launch: the grid's y limit.
+pub const MAX_GRID_Y: usize = 65_535;
 
 /// A layer norm's FP16 or FP32 gain and bias, `[d]` each, and its epsilon.
 #[derive(Debug, Clone, Copy)]
@@ -81,12 +97,11 @@ pub struct LayerNormParams<'a, T: Element> {
 /// The scratch and output sizes of a top-k launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TopkSizes {
-    /// Chunks per row: `ceil(n / TOPK_CHUNK)`.
-    pub chunks: usize,
-    /// Keys the first pass writes: `rows * chunks * k` (the `partial` buffer, `u64`).
+    /// Keys of the scratch: `rows * ceil(n / TOPK_CHUNK) * k` (the `partial` buffer, `u64`). The
+    /// kernel stages the `k` selected keys of each row in the first `rows * k` of them.
     pub partial: usize,
-    /// Words the second pass writes: `2 * rows * k` (the `out` buffer, `u32`): per rank the index
-    /// then the score's bits.
+    /// Words the kernel writes: `2 * rows * k` (the `out` buffer, `u32`): per rank the index then
+    /// the score's bits.
     pub out: usize,
 }
 
@@ -95,25 +110,18 @@ impl TopkSizes {
     ///
     /// # Errors
     ///
-    /// [`Error::Unsupported`] for `n == 0`, `k == 0`, `k > MAX_K` or more than [`TOPK_MAX_ROWS`]
-    /// rows; [`Error::DimensionOverflow`] when a size overflows.
+    /// [`Error::Unsupported`] for `n == 0`, `n > MAX_N`, `k == 0` or `k > MAX_K`; [`Error::DimensionOverflow`]
+    /// when a size overflows.
     pub fn new(rows: usize, n: usize, k: usize) -> Result<Self, Error> {
         let context = "topk";
-        if n == 0 || k == 0 || k > MAX_K {
+        if n == 0 || n > MAX_N || k == 0 || k > MAX_K {
             return Err(unsupported(
                 context,
-                format!("n {n} and k {k} need n >= 1 and 1 <= k <= {MAX_K}"),
-            ));
-        }
-        if rows > TOPK_MAX_ROWS {
-            return Err(unsupported(
-                context,
-                format!("{rows} rows past the {TOPK_MAX_ROWS} one launch takes"),
+                format!("n {n} and k {k} need 1 <= n <= {MAX_N} and 1 <= k <= {MAX_K}"),
             ));
         }
         let chunks = n.div_ceil(TOPK_CHUNK);
         Ok(Self {
-            chunks,
             partial: element_count(context, &[rows, chunks, k])?,
             out: element_count(context, &[2, rows, k])?,
         })
@@ -151,8 +159,8 @@ pub struct Norm {
     l2: ByPrecision,
     softmax: ByPrecision,
     argmax: ByPrecision,
-    topk_chunks: CudaFunction,
-    topk_merge: CudaFunction,
+    topk: CudaFunction,
+    rows_above: CudaFunction,
 }
 
 impl Norm {
@@ -177,8 +185,8 @@ impl Norm {
             l2: pair("norm_l2")?,
             softmax: pair("norm_softmax")?,
             argmax: pair("norm_argmax")?,
-            topk_chunks: kernels.function("norm_topk_chunks")?,
-            topk_merge: kernels.function("norm_topk_merge")?,
+            topk: kernels.function("norm_topk_select")?,
+            rows_above: kernels.function("norm_rows_above_f32")?,
         })
     }
 
@@ -363,47 +371,109 @@ impl Norm {
         }
         let (scores_len, partial_len, out_len) =
             (scores.len() as u64, partial.len() as u64, out.len() as u64);
-        let (n32, chunks32, k32) = (
-            u32_of(context, n)?,
-            u32_of(context, sizes.chunks)?,
-            u32_of(context, k)?,
-        );
-        let first = LaunchConfig {
-            grid_dim: (chunks32, u32_of(context, rows)?, 1),
-            block_dim: (ROW_THREADS, 1, 1),
-            shared_mem_bytes: 0,
-        };
-        let mut launch = stream.launch_builder(&self.topk_chunks);
+        let (n32, k32) = (u32_of(context, n)?, u32_of(context, k)?);
+        let grid = row_grid(context, rows)?;
+        let mut launch = stream.launch_builder(&self.topk);
         launch
             .arg(scores)
             .arg(&scores_len)
             .arg(&n32)
-            .arg(&chunks32)
-            .arg(&k32)
-            .arg(&mut *partial)
-            .arg(&partial_len);
-        // SAFETY: the kernel is `(scores: &[f32], n: u32, chunks: u32, k: u32, partial:
-        // DisjointSlice<u64>)`, pointers and `u64` lengths as pushed. `scores` is `rows` rows of
-        // `n`; `partial` holds `rows * chunks * k` keys and `k <= MAX_K`; the grid is
-        // `(chunks, rows)` blocks of ROW_THREADS, the shape the kernel documents.
-        unsafe { launch.launch(first) }?;
-        let second = row_grid(context, rows)?;
-        let mut launch = stream.launch_builder(&self.topk_merge);
-        launch
-            .arg(scores)
-            .arg(&scores_len)
-            .arg(&n32)
-            .arg(&chunks32)
             .arg(&k32)
             .arg(&mut *partial)
             .arg(&partial_len)
             .arg(out)
             .arg(&out_len);
-        // SAFETY: the kernel is `(scores: &[f32], n: u32, chunks: u32, k: u32, partial: &[u64],
-        // out: DisjointSlice<u32>)`, pointers and `u64` lengths as pushed; it runs after the first
-        // pass on the same stream with the same `n`, `chunks` and `k`, `out` holds `2 * rows * k`
-        // words, and one block of ROW_THREADS per row writes that row's `2 * k` words.
-        unsafe { launch.launch(second) }?;
+        // SAFETY: the kernel is `(scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>,
+        // out: DisjointSlice<u32>)`, pointers and `u64` lengths as pushed. `scores` is `rows` rows
+        // of `n`; `partial` holds at least `rows * k` keys (`rows * ceil(n / TOPK_CHUNK) * k`) and
+        // `out` `2 * rows * k` words, `1 <= k <= MAX_K`; the grid is one block of ROW_THREADS per
+        // row, each block writing only its row's keys and `2 * k` words.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// The rows of every image of `src` (`[batch, rows, width]`) whose column `key` is at or above
+    /// `floor`, at most `cap` per image, copied to `out` (`[batch, cap, width + 1]`: the row's
+    /// index as the bits of an `f32`, then its `width` values). `counts` (`[batch]`, zeroed by the
+    /// caller on this stream first) gets the
+    /// number of rows at or above the floor, `cap` or not; a count above `cap` means `out` holds
+    /// only some of them and the caller reads the image whole. The rows of an image come in no
+    /// fixed order; sort by the index. A NaN key is never kept. See `norm::rows`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty shape, `key >= width`, `cap == 0`, a NaN floor or a batch
+    /// past the grid's limit; [`Error::BufferLength`] when a buffer is not its size; a launch error.
+    pub fn rows_above(
+        &self,
+        stream: &CudaStream,
+        src: &CudaView<'_, f32>,
+        shape: RowsShape,
+        (key, floor, cap): (usize, f32, usize),
+        out: &mut CudaViewMut<'_, f32>,
+        counts: &mut CudaViewMut<'_, u32>,
+    ) -> Result<(), Error> {
+        let context = "rows_above";
+        let RowsShape { batch, rows, width } = shape;
+        if batch == 0 || rows == 0 || width == 0 || cap == 0 || key >= width || floor.is_nan() {
+            return Err(unsupported(
+                context,
+                "a non-empty shape, a key column inside the row, a cap of at least one and a floor that is a number",
+            ));
+        }
+        if batch > MAX_GRID_Y {
+            return Err(unsupported(
+                context,
+                format!("batch {batch} is past {MAX_GRID_Y}"),
+            ));
+        }
+        check_len(
+            context,
+            element_count(context, &[batch, rows, width])?,
+            src.len(),
+        )?;
+        check_len(
+            context,
+            element_count(context, &[batch, cap, width + 1])?,
+            out.len(),
+        )?;
+        check_len(context, batch, counts.len())?;
+        let (src_len, out_len, counts_len) =
+            (src.len() as u64, out.len() as u64, counts.len() as u64);
+        let (rows32, width32, key32, cap32) = (
+            u32_of(context, rows)?,
+            u32_of(context, width)?,
+            u32_of(context, key)?,
+            u32_of(context, cap)?,
+        );
+        let config = LaunchConfig {
+            grid_dim: (
+                u32_of(context, rows.div_ceil(ROW_THREADS as usize))?,
+                u32_of(context, batch)?,
+                1,
+            ),
+            block_dim: (ROW_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut launch = stream.launch_builder(&self.rows_above);
+        launch
+            .arg(src)
+            .arg(&src_len)
+            .arg(&rows32)
+            .arg(&width32)
+            .arg(&key32)
+            .arg(&floor)
+            .arg(&cap32)
+            .arg(&mut *out)
+            .arg(&out_len)
+            .arg(&mut *counts)
+            .arg(&counts_len);
+        // SAFETY: the kernel is `(src: &[f32], rows: u32, width: u32, key: u32, floor: f32, cap: u32,
+        // out: DisjointSlice<f32>, counts: &[DeviceAtomicU32])`, pointers and `u64` lengths as
+        // pushed. `src` is `batch * rows * width`, `out` `batch * cap * (width + 1)` and `counts`
+        // `batch` words the caller zeroed on this stream; `key < width`; a thread writes only the slot
+        // its counter gave it, `slot < cap`, and counts with an atomic add.
+        unsafe { launch.launch(config) }?;
         Ok(())
     }
 }

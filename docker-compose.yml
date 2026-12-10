@@ -205,11 +205,11 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      # volumes-init makes the state volume's `projects` folder the subpath mount above reads, so the
+      # engine waits for nothing else: it starts in parallel with the API (a combined `api` of the home
+      # layout holds `api-py` and could not be waited for without a cycle).
       volumes-init:
         condition: service_completed_successfully
-      # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
-      api-py:
-        condition: service_healthy
     networks:
       - op_net
 

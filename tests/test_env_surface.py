@@ -221,6 +221,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # recycle threshold, stop grace and curation queues in docker-compose.home.yml. The footprint
     # tier (src/config/footprint.py, scripts/lib/footprint.sh) writes their defaults into the .env.
     'OP_HOME_API_MEM_LIMIT',
+    'OP_HOME_APP_MEM_LIMIT',
+    'OP_HOME_BACKUP_MEM_LIMIT',
+    'OP_HOME_CURATION',
     'OP_HOME_BULK_CONCURRENCY',
     'OP_HOME_BULK_MEM_LIMIT',
     'OP_HOME_CURATION_QUEUES',

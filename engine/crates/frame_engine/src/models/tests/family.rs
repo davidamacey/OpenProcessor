@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_nn::net::cuda::DeviceSource;
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{Fault, LoadContext, LoadError, RegistryError, VramError};
 use yolors::{Answer, Detection, Detections};
 
@@ -83,6 +84,14 @@ impl TextRun for FakeText {
 }
 
 impl Sessions<FakeDevice> for FakeSessions {
+    fn yolo_precision(&self) -> Precision {
+        Precision::Fp32
+    }
+
+    fn faces_precision(&self) -> Precision {
+        Precision::Fp32
+    }
+
     fn yolo(
         &self,
         _ctx: &LoadContext<'_, FakeDevice>,

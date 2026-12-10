@@ -293,3 +293,56 @@ images matched at IoU 0.95, no unmatched box at confidence 0.5 or more) adds agr
 standard. One point is for the coordinator: §9.3 compares against v0.7.0 (TensorRT FP16). MLPerf compares against
 FP32. Comparing the FP16 engine against **our own FP32 run** on the same photos as well would make the 0.3 point a
 fraction of FP32, as MLPerf states it.
+
+
+## What the video kernels lane taught (9 Dec, lane v8-vp-kernels)
+
+- **Commit the golden bytes before the kernel changes, and make the host function of the new order
+  reproduce them first.** The first layer's golden fixtures (14 cases) were written by the old kernel,
+  and `reference::conv::first_u8_fused` (a table of correctly rounded quotients, one `f32::mul_add` per
+  tap in the old order, an outside tap adding nothing) matched them byte for byte before a line of the
+  new kernel existed. When the new kernel then failed one case (every layer without padding summed to
+  zero) the question was already narrowed to the device.
+- **Shapes that the usual cases never reach are the cases to commit.** The failure showed only at
+  `pad == 0`: every other first-layer case in the tree has padding. Put the degenerate shapes
+  (no padding, one pixel, one column, a channel count that fills no lane group, taps wholly outside)
+  in the golden set.
+- **Look at the PTX by loading it yourself.** `ctx.load_module(Ptx::from_src(text))` of the committed
+  `.ptx` (driver JIT, no builder) lets a test inject `st.global` debug stores after any instruction
+  (`str::replacen` on the text; declare the scratch registers after `.reg .pred %p<N>;`) and read the
+  registers of every lane back. It found, in minutes and without a kernel build, that
+  `sub.s64 %rd44, %rd31, %rd18` of two zero-extended `u32` left a high word of all ones when the
+  subtrahend was 0 (inputs' high words 0). It is code-generation dependent (other injected stores made
+  the same PTX correct) and shows with the builder's ptxas 13.0.88 and with the driver's JIT. Use
+  32-bit arithmetic (`i32`/`u32`) for small coordinates; a first-layer window needs no 64-bit.
+  Exact PTX, registers and the Rust expression are in the lane report.
+- **A shared atomic cannot pass cudakit-build's PTX lint on cuda-oxide v0.5.0.** `ptx_lint.rs` taints every
+  register derived from `cvta.shared.u64` and refuses a narrowing `cvt`/`mov` of it; the shared atomic's
+  lowering reaches `atom.shared` through such an address whether it is taken from `as_raw_mut_ptr` or by
+  indexing a `SharedArray<BlockAtomicU32, N>`. The rejected PTX is not kept, so the message
+  (`norm_topk_select: %rd38`) is all there is. A histogram without atomics: per-warp counters, with
+  `warp::match_any_sync` grouping the lanes that share a digit and the lowest lane of a group adding the
+  group's size (`norm_topk_select`, 4 passes of 8 bits over a 32-bit key). Global atomics
+  (`&[DeviceAtomicU32]` parameters) are not affected.
+- **Plain loads and stores through `SharedArray::as_raw_mut_ptr` are fine** (every norm, track and first-layer
+  kernel does), also inside `#[inline(always)]` helpers.
+- **A lane per output channel and a shuffle per tap.** For a layer whose window is 27 values and whose output
+  has up to 32 channels, one warp per pixel (lane `j` loads tap `j / 3`, channel `j % 3`; every lane takes the
+  27 values with `warp::shuffle_f32`; weights in registers from a shared tile; the lanes store 32
+  consecutive channels) needs no division, loads each byte once, and writes coalesced. 64 registers, no
+  spills. A `[f32; 27]` indexed by literals through a macro stays in registers.
+- **Tie order by tiles, not atomics.** Ties are won by the lower index. Count, per tile of 32 scores, the
+  scores above the threshold and equal to it; one thread scans the tiles in index order into each tile's
+  first output slot and the ties before it; each lane then ranks itself with `ballot` and `lanemask_lt`.
+  The result is deterministic and needs no atomic.
+- **The kernel crate directory is part of `check`.** cudakit-build hashes all of `op-nn-kernels/`, so a
+  stray `target/` (a host `cargo check` with the default target dir) or a scratch file there makes
+  `xtask kernels check` fail at the next commit; set `CARGO_TARGET_DIR` outside the repository for host
+  type-checks, and commit no commit between a kernel edit and its build.
+- **A launcher that takes `&CudaStream` cannot zero a buffer.** cudarc 0.19.10's `memset_zeros` is a method of
+  `Arc<CudaStream>`; the launchers hold a plain reference. A kernel that counts with atomics
+  (`norm_rows_above_f32`) therefore documents "zeroed by the caller on this stream first", as the FP16
+  overflow flag of `convmma_layers` does.
+- **A warp-aggregated global atomic needs no shared memory:** `ballot` the keepers, the lowest lane adds the vote
+  count to the counter (`fetch_add` on a `&[DeviceAtomicU32]` parameter), `shuffle` the base to the warp and add
+  `lanemask_lt` bits below the lane (`norm_rows_above_f32`, 18 registers).

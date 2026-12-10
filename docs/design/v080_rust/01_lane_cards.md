@@ -1261,7 +1261,30 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+- **Result (lane v8-bench3-fix, review of the bed: 36 findings, 10 blocking):** every compose call passes absolute `-f`
+  files under `env -i`; a bed overlay (`overlay.py`) restricts stack A to the plan's models, publishes the engine gRPC on
+  loopback and mounts the datasets read-only; stack C builds its postgres image; `up.sh models` pins one ONNX set and
+  records every hash (A and B build from it, C converts it), `digests` fills `BENCH_DIGEST_B_*`, `purge` removes a stack's
+  volumes. Throttling is judged by clock-event counter deltas over each pass, the load at its start, and foreign GPU
+  processes; privacy is an allowlist recomputed in `report.py`; the accuracy gate is per pair and fails closed;
+  statistics are medians with order-statistic intervals and paired block ratios with a bootstrap interval; client
+  wrappers (`clients/`), `dump.py`, `gt.py` and `evidence.py` exist; `trt_arm.py` verifies its precision and takes real
+  inputs. Tests are pure Python with fakes (no stack, GPU or docker up). **Still the window's:** `up.sh check`, the
+  builds, the model installs, the 20-photo compatibility check (section 5.3 of plan 05), and BL-1.
+
 ## Plan 06
+
+### C2 v8-vp-decode-delay (plan 06 L3 item 5)
+
+**Result.** `NvdecFactory::open_with_display_delay(ordinal, delay)` (`open` is delay 0): the parser's `max_display_delay`
+(`ulMaxDisplayDelay`) and `delay` more decode surfaces than the stream asks for (`decode_surfaces`), so the surface count in
+the `SequenceKey` follows the delay and a changed count rebuilds the decoder. Nothing sets it yet (no env var; the video
+card chooses after the wave). Red first: `the_parser_shows_pictures_after_the_display_delay` and
+`the_decode_surfaces_follow_the_display_delay` failed (0 vs 2, 4 vs 6) with the delay ignored, green with it. Device leg
+`a_display_delay_shows_the_same_frames_in_the_same_order` (4 fixture clips with B frames and a sequence change; same pts and
+luma hash per frame, same order, delay 2 vs 0) passed on GPU 2 (tiny run). **Pending wave run:** the measuring test
+`decode_rate_and_decoder_memory_at_delay_0_and_2` (prints `DELAYROW` lines, delay 0,2,0,2); adoption by plan 06 5.3 (gain
+more than twice the same-arm spread and the memory row still passing) is the wave's call.
 
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
 
@@ -1278,6 +1301,48 @@ The answers equal the old backend's bit for bit (`device_answers.txt`, recorded 
 cuEventSynchronize calls per round remain: cudarc's `PinnedHostSlice` accessors wait on an event that is never
 recorded, so they return at once. **Owed:** lane E1 removes the learn sync and must then keep the pinned upload block
 from being refilled while a copy reads it (every call ends with a stream wait today and the code comment says so).
+
+### v8-vp-sessions (B2, plan 06 L2: a stream per session, per-image FP16 overflow, FP16-only captures)
+
+**Result.** The ~175 s engine load was the eager FP32 warm-up pass before each FP32 graph capture (W0: 166 of 175 s;
+all 192 captures and instantiates cost 0.24 s), and those FP32 graphs existed only as the rerun of an FP16 overflow.
+`gpu_nn::net::cuda::PrecisionSessions` now captures its own precision only (an FP16 session: FP16 graphs for sizes 1 to
+`max_batch`, no FP32 graph, no FP32 warm-up), plans the arena for that precision (`SessionShape`, `session_arena_bytes`:
+the largest FP16 plan, or one FP32 image when larger) and reports `load_report()` (eager passes, graphs) beside a
+process-wide `graphs_captured()` that a test reads before and after traffic. The casts set one overflow word per image
+(`run16.rs`: one launch per image on its slices, no kernel change); only the flagged images run again in FP32, eagerly, in
+chunks that fit the arena, on a small input gathered on the card (`dual/rerun.rs`), so the other images keep their FP16 bytes
+and a video's rows no longer depend on its batch-mates. An FP32 request on an FP16 session takes the same eager path. At
+load the FP16 and FP32 plans must agree on the bytes and values of one image, else the load is refused. Outputs and overflow
+words are read into one pinned block per session with one wait (`run/readback.rs`); blocks are pooled and never freed
+while the process runs, and every read is reported to the weight store's transfer sink. The session replays on aliases of
+the weight buffers made on its own stream: required, not defensive (cudarc keys the event wait on the slice's own context
+object, and records the tensor's read event into the capture; the capture passes without them on this driver by leniency).
+`CudaSessions::session_runtime` opens a kernel runtime for the sessions that capture graphs (box detectors, face networks;
+one stream per model) and keeps it for the next session; the transformer and OCR sessions share the engine's first runtime.
+The governor lease of a detector is the session's own plan (`Sessions::yolo_precision`, `faces_precision`, required).
+`yolors::exec::Outcome` carries `reran`; `op_frame_engine_model_fp16_reruns_total{model}` counts images rerun (the
+`..._fp16_fallbacks_total` series counts batches), so a video FP16 leg asserts it stays 0 and production shows a silent rerun.
+A model that fails after it queued its read of the producer's slot waits for that read before the error returns
+(`Runner::copy_input_from_device`, `PrecisionSessions::run_from_device_at`; closes the gap the arena-release lane left).
+Tests (device legs on GPU 2, `gpu_nn/tests/session_streams.rs`, `frame_engine/tests/session_streams_device.rs`, the lease
+asserts in `yolors`/`faces_rs` `device_gpu.rs`), each seen red first: the whole-batch rerun gave `reran` 3 for 1; two
+sessions on one runtime failed "two streams"; freeing a pinned block took the whole 60 s hold of a stream held back by a host
+function (allocating 2 ms, freeing device memory microseconds), and dropping a runtime took 12 s of a 12 s hold against 0.4 ms
+for the session; a call that failed after queuing its read returned while the read still waited for the producer's event.
+The rerun image is compared with an independent FP32 session, the chunk test forces `rerun_max + 1` flagged images in mixed
+order and a batch of all overflows, the lease tests compare with the planners' own largest plan, `SessionShape` and the
+size check run on any machine. Measured (UNTIMED, host load 60 to 100, GPU 2 shared with another tenant at 90 %, real YOLO26
+small FP16 max 32 and SCRFD 10G FP16 max 64, debug build): arena 900 to 450 MiB and 2,200 to 1,100 MiB; session load 8.2 s
+(YOLO) and 11.3 s (SCRFD) against W0's 47.7 and 126 s; VRAM after the load +576 and +1,248 MiB per session (W0's parts: about
+1,090 and 2,430 MiB), so the base falls by about 1.7 GiB (estimate, the whole engine not re-run). **Owed (wave):** the
+real-engine load and base VRAM with the full model set on GPU 0 (the permission system refused a GPU 0 run for this lane; the
+runtime-per-capture-session and the pooled runtimes and pinned blocks add to the base by the peak number of capture sessions),
+the cost of one cast launch per image at batch 64 in a profile, the 12-clip dumps equal, overlap of the two detectors in an
+nsys profile, the photo rows. **Known:** loading a session still waits for another stream's pending work (module loads and
+allocations synchronise in the driver); an unload does not. The registry drops a model on its runner thread outside the
+entries lock, so no lock is held across the wait. **Lanes that share the files:** D2 (`v8-vp-rect`) edits
+`frame_engine/src/models/{yolo,faces}.rs` after this change (06a card D2 says so).
 
 ### v8-vp-convref (A3, e2e item 27)
 
@@ -1327,6 +1392,34 @@ export serves) at the existing 1e-4, so a detector that finds nothing on the che
 top-k and fused-NMS exports. A graph without that tensor still needs comparable rows and otherwise refuses naming
 `--check-images DIR` (the converter CLI and `convert_run.convert_command(check_images=)`); the HTTP upload route
 does not expose that option yet.
+
+### v8-vp-kernels (B1: the two hot kernels, the `vprep` area, the row compaction, the tracker's maps)
+
+**Result.** Five kernel changes, each with its oracle or golden bytes committed before the kernel and each built in the
+pinned image by the coordinator (ptxas, sm_75 / sm_80 / sm_86): K1 first layer `conv_first_u8_f32` and
+`convmma_first_u8_f16` (lane per output channel, a warp per strip of 32 pixels, 27 `shuffle` plus `mul_add` in the old
+order; 64 regs, 4,480 B smem, no spills), K2 `norm_topk_select` (exact 4-pass radix select, no atomics; 60 / 38 / 38
+regs, 25,612 B static smem, 0 spills; shared memory limits it to 3 resident blocks per SM on sm_86's 100 KB, 768 threads, and 2 on sm_75's 64 KB), K4a `vprep_{nv12,p016}_rgb_u8` (29 and 26 regs on sm_75, 0 spills), K4b
+`vprep_letterbox_u8` (up to eight canvases per launch; 61 / 48 / 46 regs, no smem), K3 `norm_rows_above_f32` (18
+regs), K5 `track_peak_f32` with a stride (32 regs, 256 B smem). New area `vprep` (13 areas). **Exactness:** the first
+layer equals 14 golden cases of the old kernels (695,244 B and 347,622 B) byte for byte, both paths (3 x 3 per pixel,
+other k per element); the top-k equals the oracle on ties, NaN and zeros up to n = 65,536 and k = 512; K4a equals the
+old `video.cu` cubin on 14 golden cases (210,921 B; the old cubin equals `to_rgb_host` with 0 differences, so the
+reference is one) and K4b the old `prep.cu` cubin on 8 golden canvases (118,464 B), the host forms
+(`reference::vprep`, `first_u8_fused`, `topk_radix`, `rows_above`, `peak_maps`) reproduce the goldens before any
+kernel ran; tolerance rows are all `exact`, none widened. **Red first:** the 3 x 3 first layer without padding
+came out all zero on the first build (golden case "3x3 s2 p0 oc8 odd"); the golden test caught it, the cause is a
+ptxas `sub.s64` of two zero-extended `u32` that left the high word at -1 (evidence in the lane report: PTX lines,
+the Rust expression and SASS shape), and the fix is 32-bit coordinate arithmetic with a launcher reach check and a
+permanent test (`a_layer_without_padding_sees_every_tap`). **Lessons** (04_kernel_lessons.md): cudakit-build's PTX lint
+refuses shared atomics, so the top-k histogram uses `match_any_sync`; the PTX of a committed kernel can be loaded
+and probed with injected stores. **Owed to the wave (GPU 0 or 2, booked window):** kernel time per frame (design
+targets: first layer 0.32 to at most 0.03 ms, top-k 0.17 to at most 0.02 ms, both top-k calls under 60 us at batch 8),
+the 64-photo YOLO rows identical, and the end-to-end callers: none of K3, K4a, K4b and K5 has a caller yet (E1 reads
+K5's buffer; F1 and E2 switch the prep; the detector decode adopts K3). **Wart left for a later lane:** the top-k
+launcher still sizes a `partial` buffer of `rows * ceil(n / 2048) * k` keys although the kernel stages only
+`rows * k`; dropping it needs the program IR (`Decode.buffers.scratch`, the heads of `yolors` and `faces_rs`),
+which is outside B1's files, so the argument stays as real staging.
 
 ## Release
 

@@ -4,7 +4,8 @@ The guard keeps every Triton server path (the service, its image, its Dockerfile
 settings and ports) out of the tracked tree. Records may name them: ``CHANGELOG.md``, the plans under
 ``docs/design/``, the research and review notes, the measurement and release records of past versions
 (``docs/benchmarks/``, ``docs/releases/``, ``docs/PERFORMANCE.md``), the third-party credits in
-``ATTRIBUTION.md``, the parity ledgers, and the generated test-duration table. The retired lists and the
+``ATTRIBUTION.md``, the parity ledgers, the generated test-duration table, and the files of the three-stack
+research bed (stacks A and B are Triton stacks by definition). The retired lists and the
 tests that pin the refusal may spell the retired names, because they must. No path is owed any more:
 the engine's own Triton protocol went with lane v8-rust-teardown.
 """
@@ -30,6 +31,20 @@ _RECORDS = (
     'docs/PERFORMANCE.md',
     'tests/parity/ledger/',
     '.test_durations',
+)
+
+#: The three-stack research bed (plan 05 section 5): stacks A (Python and Triton, tag baseline-python-before-rust) and B
+#: (v0.7.0) are the historical Triton stacks the benchmark compares the native engine against, so the bed's own files
+#: must name their Triton service, image and ports. Nothing in the product does. Files, not a wildcard over docker/ or
+#: scripts/.
+_BENCH_RECORDS = (
+    'docker/bench/three_stacks/config.env',
+    'docker/bench/three_stacks/up.sh',
+    'scripts/research/bench3/overlay.py',
+    'tests/research_scripts/test_bench3_digests.py',
+    'tests/research_scripts/test_bench3_overlay.py',
+    'tests/research_scripts/test_bench3_run_hold.py',
+    'tests/research_scripts/test_bench3_up.py',
 )
 
 #: Where a retired name is spelled on purpose: the retired lists, and the tests that pin them.
@@ -80,7 +95,7 @@ def test_the_triton_image_files_are_not_tracked() -> None:
 
 
 def test_nothing_names_a_triton_server_path() -> None:
-    hits = _git_grep(_SERVER_PATH, allowed=(*_RECORDS, *_RETIRED_HOMES))
+    hits = _git_grep(_SERVER_PATH, allowed=(*_RECORDS, *_BENCH_RECORDS, *_RETIRED_HOMES))
     assert hits == [], 'a Triton server path outside the records:\n' + '\n'.join(hits)
 
 

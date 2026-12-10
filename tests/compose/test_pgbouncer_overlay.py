@@ -60,3 +60,14 @@ def test_the_default_render_has_no_pooler() -> None:
     services = render({})
     assert 'pgbouncer' not in services
     assert services['api-py']['environment'].get('OP_DB_POOLER') is None
+
+
+def test_on_the_home_layout_no_started_service_is_pooled() -> None:
+    """The PgBouncer overlay is for the scale layout: the combined `api` talks to Postgres directly (the
+    beat's lock needs the direct host), and every service the overlay pools waits in a layout profile, so
+    the pooler would have no client. The installer refuses the pair (lane L3); this pins the reason."""
+    home = ('docker-compose.yml', 'docker-compose.home.yml', 'docker-compose.pgbouncer.yml')
+    services = render({}, *home, profiles=())
+    assert services['api']['environment']['OP_DB_HOST'] == 'postgres'
+    assert 'OP_DB_POOLER' not in services['api']['environment']
+    assert not {name for name in POOLED if name in services}

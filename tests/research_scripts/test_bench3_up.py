@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def test_another_stacks_project_is_refused_too() -> None:
 def test_a_project_from_the_environment_is_not_used() -> None:
     done = _run('--dry-run', 'up', 'a', env={'COMPOSE_PROJECT_NAME': 'openprocessor'})
     assert done.returncode == 0
-    assert '-u COMPOSE_PROJECT_NAME' in done.stdout
+    assert 'env -i ' in done.stdout
+    assert 'COMPOSE_PROJECT_NAME' not in done.stdout.replace('opbench', '')
     assert '-p opbench-a' in done.stdout
 
 
@@ -107,3 +109,167 @@ def test_help_prints_the_header() -> None:
     done = _run('--help')
     assert done.returncode == 0
     assert 'Usage: up.sh' in done.stdout
+
+
+def _compose_lines(stack: str, cmd: str) -> list[str]:
+    done = _run('--dry-run', cmd, stack)
+    assert done.returncode == 0, done.stderr
+    return [x for x in done.stdout.splitlines() if 'docker compose' in x]
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_every_compose_file_argument_is_absolute_and_in_the_stacks_worktree(stack: str) -> None:
+    # Compose opens a relative -f from the process cwd, not --project-directory (Docker Compose CLI reference).
+    for cmd in ('up', 'down', 'ps', 'check', 'images'):
+        for line in _compose_lines(stack, cmd):
+            words = shlex.split(line.removeprefix('RUN:'))
+            files = [words[i + 1] for i, w in enumerate(words) if w == '-f']
+            assert files, line
+            for f in files:
+                assert f.startswith('/'), f'relative -f {f} in: {line}'
+                assert f'/worktrees/bench-{stack}/' in f
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_compose_runs_in_a_clean_environment_so_exported_op_variables_cannot_leak(
+    stack: str,
+) -> None:
+    env = {'OP_SECRETS_DIR': '/main/secrets', 'API_PORT': '1', 'TRITON_GPU_ID': '2'}
+    done = _run('--dry-run', 'up', stack, env=env)
+    line = next(x for x in done.stdout.splitlines() if 'docker compose' in x)
+    words = shlex.split(line.removeprefix('RUN:'))
+    assert words[words.index('timeout') + 3 :][0:2] == ['env', '-i']
+    assert '/main/secrets' not in done.stdout
+    assert not any(
+        w.startswith(('OP_', 'API_PORT', 'TRITON_GPU_ID')) for w in words[: words.index('docker')]
+    )
+
+
+def test_stack_c_builds_its_postgres_and_export_images() -> None:
+    line = next(x for x in _compose_lines('c', 'images') if ' build ' in x)
+    assert line.rstrip().endswith('frame-engine api api-py postgres model-export')
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_the_bed_overlay_is_the_last_compose_file_of_every_run_call(stack: str) -> None:
+    for cmd in ('up', 'down', 'ps', 'check'):
+        for line in _compose_lines(stack, cmd):
+            words = shlex.split(line.removeprefix('RUN:'))
+            files = [words[i + 1] for i, w in enumerate(words) if w == '-f']
+            assert files[-1].endswith(f'/worktrees/bench-{stack}/.claude/tmp/bench.overlay.yml')
+
+
+@pytest.mark.parametrize(('stack', 'base'), [('a', 4700), ('b', 4800), ('c', 4900)])
+def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
+    stack: str, base: int
+) -> None:
+    done = _run('--dry-run', 'overlay', stack)
+    assert done.returncode == 0, done.stderr
+    words = shlex.split(done.stdout.removeprefix('RUN:'))
+    assert words[words.index('--stack') + 1] == stack
+    assert words[words.index('--base-port') + 1] == str(base)
+    assert 'yolov11_small_trt_end2end' in words[words.index('--models') + 1]
+    assert words[words.index('--datasets-dir') + 1].endswith('artifacts_local/datasets')
+    assert 'env' in words[:2]
+    assert '-i' in words[:3]
+
+
+def test_stack_a_opensearch_port_is_offset_into_its_block() -> None:
+    assert 'OPENSEARCH_PORT=4707' in _run('--dry-run', 'env', 'a').stdout
+
+
+def test_digests_inspects_every_published_repository_and_fills_the_config() -> None:
+    done = _run('--dry-run', 'digests')
+    assert done.returncode == 0, done.stderr
+    for repo in ('triton', 'frame-engine', 'server', 'postgres', 'export'):
+        assert f'davidamacey/openprocessor-{repo}:0.7.0' in done.stdout
+    assert 'davidamacey/openprocessor:0.7.0' in done.stdout
+    assert done.stdout.count('imagetools inspect') == 6
+    assert 'BENCH_DIGEST_B_EXPORT' in done.stdout
+    assert 'timeout --kill-after=30s' in done.stdout
+
+
+def test_the_config_has_a_digest_line_for_every_pulled_image() -> None:
+    text = CONFIG.read_text()
+    for name in ('TRITON', 'FRAME_ENGINE', 'API', 'SERVER', 'POSTGRES', 'EXPORT'):
+        assert f'\nBENCH_DIGEST_B_{name}=' in text
+
+
+def test_stack_b_pulls_and_retags_the_export_image_too() -> None:
+    out = _run('--dry-run', 'images', 'b').stdout
+    assert 'davidamacey/openprocessor-export@' in out
+    assert 'opbench-b/export:0.7.0' in out
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_purge_removes_only_the_stacks_project_and_its_volumes(stack: str) -> None:
+    lines = _compose_lines(stack, 'purge')
+    assert len(lines) == 1
+    assert f'-p opbench-{stack}' in lines[0]
+    assert ' down ' in lines[0]
+    assert '--volumes' in lines[0]
+    assert (
+        f'label=com.docker.compose.project=opbench-{stack}'
+        in _run('--dry-run', 'purge', stack).stdout
+    )
+
+
+@pytest.mark.parametrize('stack', ['a', 'b'])
+def test_models_seed_the_pinned_set_and_run_the_stacks_own_install(stack: str) -> None:
+    out = _run('--dry-run', 'models', stack).stdout
+    assert 'scripts.research.bench3.models verify' in out
+    assert f'seed --stack {stack}' in out
+    assert 'models install --only' in out
+    assert out.count('models install --only') == 2
+    assert 'record --stack ' + stack in out
+
+
+def test_stack_c_converts_the_pinned_onnx_with_its_own_converters_not_a_models_install() -> None:
+    out = _run('--dry-run', 'models', 'c').stdout
+    assert 'seed --stack c' in out
+    assert (
+        'models install' not in out
+    )  # v0.8's install converts the publishers' checkpoints, not the pinned ONNX
+    assert 'OP_ONNX_ASSET_SOURCE' not in out  # retired in v0.8
+    assert '--trt-version none' in out
+    assert 'docker run' not in out
+    runs = [shlex.split(x.removeprefix('RUN:')) for x in out.splitlines() if ' model-export ' in x]
+    assert len(runs) == 3
+    for words in runs:
+        assert 'run' in words
+        assert words[words.index('--user') + 1].count(':') == 1
+        assert words[words.index('--workdir') + 1] == '/app/export'
+        assert 'PYTHONPATH=/app' in words
+        assert words[words.index('convert') - 1].startswith('weights.')
+        assert words[words.index('convert') + 1].startswith('/app/pytorch_models/bench_onnx/')
+        assert words[words.index('--out') + 1].startswith('/app/models/.bench-convert/')
+        assert words[words.index('--source-url') + 1].endswith('.onnx')
+    assert [w[w.index('convert') - 1] for w in runs] == [
+        'weights.yolo',
+        'weights.scrfd',
+        'weights.arcface',
+    ]
+    assert out.index('convert') < out.index(' place ') < out.index(' record ')
+
+
+def test_stack_c_conversions_get_the_long_timeout() -> None:
+    line = next(
+        x for x in _run('--dry-run', 'models', 'c').stdout.splitlines() if ' model-export ' in x
+    )
+    assert 'timeout --kill-after=30s 3600' in line
+
+
+def test_up_refuses_without_a_models_manifest() -> None:
+    done = _run('up', 'a')
+    assert done.returncode == 2
+    assert 'models manifest' in done.stderr
+
+
+def test_the_env_names_every_stacks_export_image() -> None:
+    for stack in 'abc':
+        assert f'OP_EXPORT_IMAGE=opbench-{stack}/export:' in _run('--dry-run', 'env', stack).stdout
+
+
+def test_stack_a_builds_its_own_export_image() -> None:
+    line = next(x for x in _compose_lines('a', 'images') if ' build ' in x)
+    assert line.rstrip().endswith('triton-server frame-engine api model-export')

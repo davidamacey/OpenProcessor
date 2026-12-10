@@ -62,8 +62,12 @@ pub struct Outcome {
     pub answers: Vec<Answer>,
     /// The precision the answers were computed in.
     pub precision: Precision,
-    /// Whether an FP16 run overflowed and the batch was rerun in FP32 (then `precision` is FP32).
+    /// Whether an FP16 run overflowed. On the host the whole batch is rerun in FP32 (then
+    /// `precision` is FP32); on a card only the overflowed images are (`reran` says how many) and
+    /// `precision` stays FP16 unless every image was.
     pub fell_back: bool,
+    /// Images computed again in FP32 after their FP16 pass overflowed.
+    pub reran: usize,
 }
 
 impl HostSession {
@@ -131,6 +135,7 @@ impl HostSession {
             answers,
             precision,
             fell_back,
+            reran: if fell_back { batch } else { 0 },
         })
     }
 }

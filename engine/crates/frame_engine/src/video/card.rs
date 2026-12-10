@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use gpu_frame::{
     CallTurn, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall,
-    InputArena, InputSlot, InputTensor, ModelCalls, OutputTensor, Stream,
+    InputArena, InputSlot, InputTensor, ModelCalls, OutputTensor, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -294,12 +294,16 @@ impl<M: ModelCalls + 'static> GpuPixels<M> {
                     .weights(&mut self.weights, &card.parts.frames, &self.stream, r)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        // the memset and the resamples are queued on the stream: if one launch fails or panics, the
+        // earlier ones still write the slot, which goes back to the region as the caller unwinds
+        let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
         self.stream.memset(slice, 0, slice.byte_len(), call.fill)?;
         for (r, set) in call.resamples.iter().zip(&sets) {
             card.prep
                 .resample(&card.parts.frames, &self.stream, frame, slice, r, set)?;
         }
         self.stream.synchronize()?;
+        wait.disarm();
         Ok(())
     }
 }

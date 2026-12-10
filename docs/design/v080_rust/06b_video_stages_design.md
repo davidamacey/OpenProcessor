@@ -588,14 +588,14 @@ today. E1 adds a last `release_fence`.
 |---|---|---|---|
 | shown pixels | convert into the one RGB buffer | convert into a ring slot | same kernel, same arguments |
 | detector inputs | memset whole slot, resample, sync | memset pad bands, resample, event | the resample writes every byte of its window (test: whole-slot memset equals bands-only on letterbox, portrait, odd sizes) |
-| detections | one frame per call, batch of 1 to N videos | up to W frames per video per batch | the tile choice is per image (`gpu_nn/src/net/tune.rs`, BI-1); B2's per-image overflow rerun replaces today's whole-batch FP32 fallback (`run.rs` `Bound::overflowed`); FP16 legs assert B2's overflow counter is 0 |
+| detections | one frame per call, batch of 1 to N videos | up to W frames per video per batch | the tile choice is per image (`gpu_nn/src/net/tune.rs`, BI-1); B2's per-image overflow rerun replaces the old whole-batch FP32 fallback (`Bound::overflowed`, now removed); FP16 legs assert the counter `op_frame_engine_model_fp16_reruns_total{model}` (images rerun in FP32) is 0, or read `Outcome::reran` of the session |
 | tracker | frame order, same detections, same pixels | the same, on `T_trk` | FIFO tickets, `seq` check |
 | stills | the frame's JPEG after tracking | before tracking, from the same slot | the JPEG depends on the pixels only; the schedule's inputs are unchanged |
 | windows, track ends | `WindowBuilder` | the same calls in the same order | |
 
 **The reference dumps** are cut once by the coordinator, with B2, v8-face-recall and C1 merged, at 1 video and
 W 1 (FP16 with the overflow counter at 0, and once in FP32). Every arm (W 1, 2, 4 at 1 and 6 videos) compares to
-that one reference; each FP16 device leg asserts the overflow counter stayed 0, else the leg runs in FP32. The stub
+that one reference; each FP16 device leg asserts the FP16-reruns counter stayed 0, else the leg runs in FP32. The stub
 golden cannot see batch variance (the stub detectors are pure functions of their input), so these legs are the
 only batch check. D1 cites B2's test only: D2's "batch 1 equals batch 8" is not a D1 prerequisite.
 
@@ -700,7 +700,7 @@ legs are written and listed "pending wave run" (06a section 1). Bounds are scale
 ### 9.3 Device legs (pending wave run)
 
 - `video_analyse_device`: dumps equal to the coordinator's one reference (section 7) on the 12 capture clips, at W 1,
-  2, 4 and at 1 and 6 videos; each FP16 leg asserts B2's overflow counter is 0; once in FP32. Then the 91 clips'
+  2, 4 and at 1 and 6 videos; each FP16 leg asserts the FP16-reruns counter is 0; once in FP32. Then the 91 clips'
   truth rows equal wave C's exactly, both clocks, both truths.
 - `video_gate_device`: busy share, blocking calls per frame per thread (from `RunTotals`), events per frame from the
   profile; memory parts at 1, 6, 16 videos, 1080p and 4K, 8-bit and 10-bit.
