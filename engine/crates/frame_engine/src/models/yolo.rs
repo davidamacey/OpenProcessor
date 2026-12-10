@@ -165,7 +165,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
 /// width)`, one of the shapes the session was built for) from device ranges.
 pub trait DetectRun: Send + 'static {
     /// The model's own suppression at `hw`; `None` when the session has no suppression of its own
-    /// to set (an end-to-end head keeps its top rows, an engine carries its suppression inside).
+    /// to set (an end-to-end head keeps its top rows).
     ///
     /// # Errors
     ///
@@ -253,6 +253,11 @@ impl<R: DetectRun> YoloForward<R> {
     }
 
     /// The setting of the batch `jobs` make: their asks, each over the model's own for its images.
+    ///
+    /// # Errors
+    ///
+    /// [`Fault::Refused`] naming the first call whose values the model cannot take, so the runtime
+    /// answers that call alone and runs the others; the session's own failure otherwise.
     fn setting(
         &mut self,
         hw: (usize, usize),
@@ -262,30 +267,43 @@ impl<R: DetectRun> YoloForward<R> {
         if jobs.iter().all(|j| j.suppression == CallSuppression::NONE) {
             return Ok(Setting::Own);
         }
-        let per_image = |n: usize, ask: CallSuppression| std::iter::repeat_n(ask, n);
-        let asks: Vec<CallSuppression> = jobs
-            .iter()
-            .zip(rows)
-            .flat_map(|(j, &n)| per_image(n, j.suppression))
-            .collect();
-        let Some(defaults) = self.run.suppression_defaults(hw)? else {
-            if let Some(ask) = asks
-                .iter()
-                .find(|a| a.iou.is_some() || a.agnostic.is_some())
-            {
-                let field = if ask.iou.is_some() { "iou" } else { "agnostic" };
-                return Err(Fault::Failed(format!(
-                    "this model has no suppression of its own to set: {field} is refused (conf and max_det apply)"
-                )));
+        let defaults = self.run.suppression_defaults(hw)?;
+        let mut device = Vec::new();
+        let mut narrow = Vec::new();
+        for (at, (job, &n)) in jobs.iter().zip(rows).enumerate() {
+            let ask = job.suppression;
+            let refuse = |message: String| Fault::Refused { job: at, message };
+            if let Some(own) = defaults {
+                let wanted = resolved(own, &ask);
+                wanted
+                    .check()
+                    .map_err(|why| refuse(format!("suppression of this call: {why}")))?;
+                device.extend(std::iter::repeat_n(wanted, n));
+            } else {
+                if let Some(field) = no_suppression_field(&ask) {
+                    return Err(refuse(format!(
+                        "this model has no suppression of its own to set: {field} is refused (conf and max_det apply)"
+                    )));
+                }
+                narrow.extend(std::iter::repeat_n(ask, n));
             }
-            return Ok(Setting::Narrow(asks));
-        };
-        let settings: Vec<SuppressParams> = asks.iter().map(|a| resolved(defaults, a)).collect();
-        for (image, s) in settings.iter().enumerate() {
-            s.check()
-                .map_err(|why| Fault::Failed(format!("suppression of image {image}: {why}")))?;
         }
-        Ok(Setting::Device(settings))
+        Ok(if defaults.is_some() {
+            Setting::Device(device)
+        } else {
+            Setting::Narrow(narrow)
+        })
+    }
+}
+
+/// The field of `ask` a model with no suppression of its own cannot take, if it asks for one.
+fn no_suppression_field(ask: &CallSuppression) -> Option<&'static str> {
+    if ask.iou.is_some() {
+        Some("iou")
+    } else if ask.agnostic.is_some() {
+        Some("agnostic")
+    } else {
+        None
     }
 }
 
@@ -674,8 +692,44 @@ mod tests {
             },
         );
         let refused = forward.forward(&[&bad]);
-        assert!(matches!(refused, Err(Fault::Failed(m)) if m.contains("iou 1.5")));
+        assert!(
+            matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains("iou 1.5")),
+            "{refused:?}"
+        );
         assert!(seen.lock().expect("lock").is_empty(), "nothing ran");
+    }
+
+    #[test]
+    fn one_calls_bad_value_names_that_call_and_the_others_run_without_it() {
+        let (mut forward, seen) = settable(Some(own()));
+        let good = asking(
+            call(1, &[1, 3, 64, 64]),
+            CallSuppression {
+                iou: Some(0.4),
+                ..CallSuppression::NONE
+            },
+        );
+        let bad = asking(
+            call(2, &[2, 3, 64, 64]),
+            CallSuppression {
+                conf: Some(1.5),
+                ..CallSuppression::NONE
+            },
+        );
+        let plain = call(3, &[1, 3, 64, 64]);
+        let refused = forward.forward(&[&good, &bad, &plain]);
+        assert!(
+            matches!(&refused, Err(Fault::Refused { job: 1, message }) if message.contains("conf 1.5")),
+            "the second call is the one named: {refused:?}"
+        );
+        assert!(
+            seen.lock().expect("lock").is_empty(),
+            "nothing ran for the refused unit"
+        );
+        // the runtime runs the unit again without the refused call
+        forward.forward(&[&good, &plain]).expect("the others run");
+        let rows = seen.lock().expect("lock")[0].clone().expect("rows given");
+        assert_eq!(rows.len(), 2, "one row per image of the two calls left");
     }
 
     fn scores(outputs: &[Outputs]) -> Vec<f32> {
@@ -740,7 +794,7 @@ mod tests {
         ] {
             let refused = forward.forward(&[&asking(call(1, &[1, 3, 64, 64]), ask)]);
             assert!(
-                matches!(&refused, Err(Fault::Failed(m)) if m.contains(&format!("{field} is refused"))),
+                matches!(&refused, Err(Fault::Refused { job: 0, message }) if message.contains(&format!("{field} is refused"))),
                 "{field}: {refused:?}"
             );
         }

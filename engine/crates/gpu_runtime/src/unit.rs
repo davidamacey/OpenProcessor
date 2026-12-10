@@ -26,6 +26,9 @@ enum Attempt<O> {
     Panicked,
 }
 
+/// What running a unit came to, and the unit without the jobs the model refused.
+type Settled<J, K> = (Attempt<<J as Job>::Output>, Batch<J, K>);
+
 /// A model with the cap it runs against: the executor of its runner thread.
 pub(crate) struct UnitRunner<D: DeviceBackend, M: Model<D>> {
     pub(crate) model: M,
@@ -44,13 +47,15 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
     }
 
     fn run_unit(&mut self, unit: Batch<M::Job, M::Key>) {
+        let (attempt, unit) = self.attempt_unrefused(unit);
         let size = unit.rows();
-        match self.attempt(&unit) {
+        match attempt {
             Attempt::Fault(Fault::OutOfMemory) => {
                 let cap = self.cap.shrink_below(size);
                 tracing::warn!(model = %self.id, size, cap, "a unit ran out of device memory; retrying once in smaller pieces");
                 for piece in split(unit, cap) {
-                    let result = match self.attempt(&piece) {
+                    let (attempt, piece) = self.attempt_unrefused(piece);
+                    let result = match attempt {
                         Attempt::Fault(Fault::OutOfMemory) => Err(JobError::OutOfMemory),
                         other => other.into_result(),
                     };
@@ -58,6 +63,30 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
                 }
             }
             other => answer(unit, other.into_result()),
+        }
+    }
+
+    /// Runs `unit`; each job the model refuses ([`Fault::Refused`]) is answered with its refusal
+    /// alone and the unit is run again without it, so the other jobs still get their answers. The
+    /// unit comes back without the refused jobs.
+    fn attempt_unrefused(&mut self, mut unit: Batch<M::Job, M::Key>) -> Settled<M::Job, M::Key> {
+        loop {
+            let attempt = self.attempt(&unit);
+            let Attempt::Fault(Fault::Refused { job, message }) = attempt else {
+                return (attempt, unit);
+            };
+            if job >= unit.items.len() {
+                let fault = Fault::Failed(format!(
+                    "the model refused job {job} of a unit of {}: {message}",
+                    unit.items.len()
+                ));
+                return (Attempt::Fault(fault), unit);
+            }
+            let BatchItem { item, .. } = unit.items.remove(job);
+            item.finish(Err(JobError::Failed(message)));
+            if unit.items.is_empty() {
+                return (Attempt::Done(Vec::new()), unit);
+            }
         }
     }
 
@@ -84,7 +113,9 @@ impl<O> Attempt<O> {
         match self {
             Self::Done(outputs) => Ok(outputs),
             Self::Fault(Fault::OutOfMemory) => Err(JobError::OutOfMemory),
-            Self::Fault(Fault::Failed(message)) => Err(JobError::Failed(message)),
+            Self::Fault(Fault::Failed(message) | Fault::Refused { message, .. }) => {
+                Err(JobError::Failed(message))
+            }
             Self::Panicked => Err(JobError::Panicked),
         }
     }
@@ -169,6 +200,8 @@ mod tests {
     struct Counting {
         oom_rows: u32,
         units: Vec<u32>,
+        /// A job of this many rows is refused by name.
+        refuses: Option<u32>,
     }
 
     impl Model<FakeDevice> for Counting {
@@ -178,6 +211,16 @@ mod tests {
         fn run(&mut self, batch: &Batch<Call, u32>) -> Result<Vec<u32>, Fault> {
             let rows = batch.rows();
             self.units.push(rows);
+            if let Some(at) = batch
+                .items
+                .iter()
+                .position(|i| Some(i.rows) == self.refuses)
+            {
+                return Err(Fault::Refused {
+                    job: at,
+                    message: format!("refused a job of {} rows", batch.items[at].rows),
+                });
+            }
             if rows > self.oom_rows {
                 return Err(Fault::OutOfMemory);
             }
@@ -190,6 +233,7 @@ mod tests {
             model: Counting {
                 oom_rows,
                 units: Vec::new(),
+                refuses: None,
             },
             cap: ClassCap::default(),
             id: ModelId::new("m"),
@@ -270,5 +314,67 @@ mod tests {
             answers(&replies),
             vec![Ok(2), Ok(2), Err(JobError::OutOfMemory), Ok(1)]
         );
+    }
+
+    #[test]
+    fn a_refused_job_fails_alone_and_the_others_run_again_without_it() {
+        let mut u = unit(u32::MAX);
+        u.model.refuses = Some(7);
+        let (b, replies) = batch(&[1, 7, 2, 7]);
+        u.run_batch(b);
+        assert_eq!(
+            u.model.units,
+            [17, 10, 3],
+            "each refusal is a run without that job"
+        );
+        assert_eq!(
+            answers(&replies),
+            [
+                Ok(3),
+                Err(JobError::Failed("refused a job of 7 rows".to_owned())),
+                Ok(3),
+                Err(JobError::Failed("refused a job of 7 rows".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_unit_whose_every_job_is_refused_runs_nothing_more_and_answers_each() {
+        let mut u = unit(u32::MAX);
+        u.model.refuses = Some(7);
+        let (b, replies) = batch(&[7, 7]);
+        u.run_batch(b);
+        assert_eq!(u.model.units, [14, 7]);
+        assert!(
+            answers(&replies)
+                .iter()
+                .all(|a| matches!(a, Err(JobError::Failed(_))))
+        );
+    }
+
+    #[test]
+    fn a_refusal_naming_a_job_outside_the_unit_fails_the_unit() {
+        struct Wrong;
+        impl Model<FakeDevice> for Wrong {
+            type Job = Call;
+            type Key = u32;
+            fn run(&mut self, _batch: &Batch<Call, u32>) -> Result<Vec<u32>, Fault> {
+                Err(Fault::Refused {
+                    job: 5,
+                    message: "nobody".to_owned(),
+                })
+            }
+        }
+        let mut u = UnitRunner {
+            model: Wrong,
+            cap: ClassCap::default(),
+            id: ModelId::new("m"),
+            _device: PhantomData,
+        };
+        let (b, replies) = batch(&[1, 1]);
+        u.run_batch(b);
+        for answer in answers(&replies) {
+            assert!(matches!(answer, Err(JobError::Failed(m)) if m.contains("job 5")));
+        }
     }
 }

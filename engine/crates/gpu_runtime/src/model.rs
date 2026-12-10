@@ -55,6 +55,16 @@ pub enum Fault {
     /// Anything else; the unit's jobs fail with this message.
     #[error("{0}")]
     Failed(String),
+    /// The model refuses one job of the unit (`job` is its position in the unit) and can run the
+    /// others: the runtime fails that job alone with `message` and runs the unit again without it,
+    /// so one caller's bad request never fails the calls batched beside it.
+    #[error("{message}")]
+    Refused {
+        /// The refused job's position in the batch the model was given.
+        job: usize,
+        /// The refusal, as the caller reads it.
+        message: String,
+    },
 }
 
 /// A model on the card, run by its runner thread.
@@ -69,7 +79,8 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
     ///
     /// # Errors
     ///
-    /// [`Fault::OutOfMemory`] to ask for the shrink-and-retry rule; [`Fault::Failed`] otherwise.
+    /// [`Fault::OutOfMemory`] to ask for the shrink-and-retry rule; [`Fault::Refused`] to fail one
+    /// job and run the rest; [`Fault::Failed`] otherwise.
     fn run(
         &mut self,
         batch: &Batch<Self::Job, Self::Key>,

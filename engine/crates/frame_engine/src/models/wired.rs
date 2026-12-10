@@ -32,7 +32,8 @@ pub trait Forward: Send + 'static {
     /// # Errors
     ///
     /// [`Fault::OutOfMemory`] to have the runtime shrink the unit and retry once;
-    /// [`Fault::Failed`] otherwise.
+    /// [`Fault::Refused`] naming one job (by its place in `jobs`) to have the runtime answer that
+    /// job alone and run the others again; [`Fault::Failed`] otherwise.
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault>;
 }
 
@@ -207,15 +208,34 @@ fn forward_in_groups(
     for (at, job) in jobs.iter().enumerate() {
         let rows = usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1);
         if at > start && held + rows > max_rows {
-            answers.extend(forward.forward(&jobs[start..at])?);
+            answers.extend(
+                forward
+                    .forward(&jobs[start..at])
+                    .map_err(|f| in_unit(f, start))?,
+            );
             (start, held) = (at, 0);
         }
         held += rows;
     }
     if start < jobs.len() {
-        answers.extend(forward.forward(&jobs[start..])?);
+        answers.extend(
+            forward
+                .forward(&jobs[start..])
+                .map_err(|f| in_unit(f, start))?,
+        );
     }
     Ok(answers)
+}
+
+/// A refusal of a job by its place in the group `first` jobs into the unit, as its place in the unit.
+fn in_unit(fault: Fault, first: usize) -> Fault {
+    match fault {
+        Fault::Refused { job, message } => Fault::Refused {
+            job: first + job,
+            message,
+        },
+        other => other,
+    }
 }
 
 /// Refuse an input whose bytes are not what its shape and datatype call for.
@@ -560,6 +580,36 @@ mod tests {
         assert!(
             forward_in_groups(&mut alone, 2, &refs[..1]).is_err(),
             "a call above the limit by itself is the session's to refuse"
+        );
+    }
+
+    #[test]
+    fn a_job_refused_in_a_later_group_is_named_by_its_place_in_the_whole_unit() {
+        /// Refuses a call of one row, by its place in the group it was given.
+        struct Picky;
+        impl Forward for Picky {
+            fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+                match jobs.iter().position(|j| call_rows(&j.inputs) == 1) {
+                    Some(job) => Err(Fault::Refused {
+                        job,
+                        message: "one row".to_owned(),
+                    }),
+                    None => Ok(jobs.iter().map(|_| Vec::new()).collect()),
+                }
+            }
+        }
+        let shapes: [&[i64]; 4] = [&[3, 1], &[3, 1], &[2, 1], &[1, 1]];
+        let jobs: Vec<InferJob> = shapes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| job_of(i as u64, s, 0x1000 * (i as u64 + 1)))
+            .collect();
+        let refs: Vec<&InferJob> = jobs.iter().collect();
+        // groups of at most four rows: [0], [1], [2, 3]; the refused call is the second of its group
+        let refused = forward_in_groups(&mut Picky, 4, &refs);
+        assert!(
+            matches!(&refused, Err(Fault::Refused { job: 3, .. })),
+            "{refused:?}"
         );
     }
 
