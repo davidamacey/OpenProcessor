@@ -1,0 +1,62 @@
+use super::*;
+
+struct Fake(u64, usize);
+impl DeviceRange for Fake {
+    fn device_addr(&self) -> u64 {
+        self.0
+    }
+    fn byte_len(&self) -> usize {
+        self.1
+    }
+}
+
+#[test]
+fn device_ranges_refuse_bytes_outside_them() {
+    let r = Fake(4096, 100);
+    assert_eq!(r.checked_addr(0, 100), Ok(4096));
+    assert_eq!(r.checked_addr(60, 40), Ok(4156));
+    assert!(r.checked_addr(60, 41).is_err());
+    assert!(r.checked_addr(usize::MAX, 2).is_err());
+}
+
+#[test]
+fn a_rectangle_reaches_its_last_row_only_and_packs_its_rows() {
+    // three rows of 6 bytes in a frame of 30-byte rows: 2 pitches and one row from the start
+    assert_eq!(rect_span(30, 6, 3), Ok(66));
+    assert_eq!(rect_bytes(30, 6, 3), Ok(18));
+    assert_eq!(rect_span(30, 6, 0), Ok(0));
+    assert!(rect_bytes(5, 6, 1).is_err(), "a row wider than its pitch");
+    assert!(rect_span(usize::MAX, 6, 3).is_err());
+    assert!(rect_bytes(usize::MAX, usize::MAX, 2).is_err());
+    // a crop at offset 60 of a 126-byte range fits exactly; one row more does not
+    let frame = Fake(4096, 126);
+    assert_eq!(
+        frame.checked_addr(60, rect_span(30, 6, 3).expect("span")),
+        Ok(4156)
+    );
+    assert!(
+        frame
+            .checked_addr(60, rect_span(30, 6, 4).expect("span"))
+            .is_err()
+    );
+}
+
+/// On a card: a stream that waited for an event handed over raw reads what the recording
+/// stream wrote before the event.
+#[test]
+#[ignore = "needs a card"]
+fn a_stream_waits_for_an_event_handed_over_raw() {
+    let ctx = Context::new(0).expect("card 0");
+    let (writer, reader) = (
+        Stream::new(&ctx).expect("stream"),
+        Stream::new(&ctx).expect("stream"),
+    );
+    let arena = crate::InputArena::new(&ctx, 64 << 20).expect("arena");
+    let slot = arena.slice_now(64 << 20).expect("the whole arena");
+    writer.memset(&slot, 0, slot.byte_len(), 7).expect("memset");
+    let event = writer.record().expect("event");
+    // SAFETY: `event` is a live event of this context, alive until after the call.
+    unsafe { reader.wait_raw_event(event.as_usize()) }.expect("wait");
+    let bytes = reader.read_to_host(&slot).expect("read");
+    assert!(bytes.iter().all(|&b| b == 7));
+}

@@ -5,8 +5,8 @@
 //! One [`GpuPixels`] per video, on a stream of its own, on the blocking thread that runs the video:
 //!
 //! 1. [`Pixels::load`]: the decoded planes become the shown RGB frame in a pool buffer
-//!    (`video.cu`), and the stream is waited for, because the decoder reuses its surface when the
-//!    call returns;
+//!    (`video.cu`), on the card after the decoder's post-processing (its `ready_event`), and the
+//!    stream is waited for, because the decoder unmaps the surface when the call returns;
 //! 2. [`Pixels::submit`]: every call of the frame takes its input slot from the region, which is
 //!    filled and written by the photo path's resample kernels; the calls go out together, each
 //!    owning its slot ([`OwnedCall`]), and their answers are waited for together by the analyser;
@@ -338,6 +338,12 @@ impl<C: VideoCalls> Pixels for GpuPixels<C> {
         let Some(rgb) = &self.frame else {
             return Err(AnalyseError("no frame buffer".into()));
         };
+        if frame.ready_event != 0 {
+            let event = usize::try_from(frame.ready_event).map_err(fault)?;
+            // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
+            // over, made in the device's primary context, which is this stream's
+            unsafe { self.stream.wait_raw_event(event) }.map_err(fault)?;
+        }
         card.video
             .convert(&self.stream, frame, geometry, self.rotation_deg, rgb)
             .map_err(fault)?;

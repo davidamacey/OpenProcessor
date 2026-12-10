@@ -3,8 +3,11 @@
 //! [`Decoder`] is what the engine's video service drives; [`NvdecDecoder`] is the one that talks to
 //! the card, and the engine's tests drive the service with a stub. A frame reaches the
 //! [`FrameSink`] as device NV12 (P016 for a 10-bit stream) mapped from NVDEC's surface for the
-//! length of the call, complete on the device: the sink may read it on any stream, and must have
-//! finished reading it, on that stream, before it returns.
+//! length of the call. It is complete on the device once [`DecodedFrame::ready_event`] completes:
+//! the decoder's post-processing on its own stream records that event instead of the host waiting
+//! for it. A sink orders its reads after the event (a stream wait before a read on its stream,
+//! `cuEventSynchronize` before a host copy), and must have finished reading the frame, on its
+//! stream, before it returns: the surface is unmapped next.
 //!
 //! The parser runs its callbacks on the thread of [`Decoder::decode`]. The sink is lent to them
 //! for exactly that call, so the callbacks can map each picture while the parser still holds it
@@ -13,7 +16,7 @@
 use std::ffi::c_int;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cudakit::cudarc::driver::{CudaContext, CudaStream};
+use cudakit::cudarc::driver::{CudaContext, CudaEvent, CudaStream, sys};
 
 use crate::demux::{Packet, VideoCodec};
 use crate::error::VideoError;
@@ -116,6 +119,13 @@ pub struct DecodedFrame {
     pub luma_ptr: u64,
     /// Bytes from one row to the next, both planes.
     pub pitch: usize,
+    /// The `CUevent` (as an integer) recorded on the decoder's stream after the picture's
+    /// post-processing, valid for the length of [`FrameSink::frame`]; 0 when the frame needs no
+    /// wait (a decoder that hands over frames complete on the host's side).
+    pub ready_event: u64,
+    /// The decode surfaces of the decoder that made the frame, its display delay's included: what
+    /// it holds on the card.
+    pub decode_surfaces: u32,
 }
 
 impl DecodedFrame {
@@ -203,6 +213,10 @@ struct Core {
     /// sink's reads on any other stream can be ordered after it. The legacy default stream (a null
     /// `output_stream`) does not order against the engine's non-blocking streams.
     stream: Arc<CudaStream>,
+    /// Recorded on `stream` after each picture's post-processing: the frame's
+    /// [`DecodedFrame::ready_event`]. One per decoder, recorded again per picture: a wait queued on
+    /// it uses its latest record at the time of the wait (CUDA Runtime API, `cudaEventRecord`).
+    ready: CudaEvent,
     sink: SinkSlot,
     decoder: Option<Nvdec>,
     /// What the decoder was made for, to tell a new sequence that needs a new decoder.
@@ -328,13 +342,15 @@ impl Core {
             return Ok(());
         };
         let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
-        // the sink reads the surface on a stream of its own: the post-processing that writes it
-        // is finished first (the Video Codec SDK's `NvDecoder` synchronizes its `m_cuvidStream`
-        // after the map in the same way)
-        self.stream.synchronize().map_err(|e| VideoError::Driver {
-            call: "cuStreamSynchronize",
-            code: e.0 as i32,
-        })?;
+        // the sink reads the surface on a stream of its own, ordered after the post-processing by
+        // this event (where the Video Codec SDK's `NvDecoder` synchronizes its `m_cuvidStream`)
+        self.ready
+            .record(&self.stream)
+            .map_err(|e| VideoError::Driver {
+                call: "cuEventRecord",
+                code: e.0 as i32,
+            })?;
+        let surfaces = self.made_for.map_or(0, |k| k.surfaces);
         let clamp = |v: i32| u32::try_from(v).unwrap_or(0);
         let frame = DecodedFrame {
             pts_us: info.timestamp,
@@ -350,6 +366,8 @@ impl Core {
             colour,
             luma_ptr: mapped.device_ptr(),
             pitch: mapped.pitch(),
+            ready_event: self.ready.cu_event() as u64,
+            decode_surfaces: surfaces,
         };
         // SAFETY: see `SinkSlot`: the slot is set only while `decode` holds the `&mut` it came from.
         unsafe { (*sink).frame(&frame) }
@@ -484,9 +502,13 @@ impl NvdecDecoder {
         let stream = context
             .new_stream()
             .map_err(|e| VideoError::Context(e.to_string()))?;
+        let ready = context
+            .new_event(Some(sys::CUevent_flags::CU_EVENT_DISABLE_TIMING))
+            .map_err(|e| VideoError::Context(e.to_string()))?;
         let core = Arc::new(Mutex::new(Core {
             lib: Arc::clone(lib),
             stream,
+            ready,
             sink: SinkSlot(None),
             decoder: None,
             made_for: None,

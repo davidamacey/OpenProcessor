@@ -76,6 +76,8 @@ fn max_difference(case: &Case) -> u8 {
         colour: case.spec,
         luma_ptr: src.device_addr(),
         pitch: planes.pitch,
+        ready_event: 0,
+        decode_surfaces: 0,
     };
     kernels
         .convert(&stream, &frame, &geometry, case.rotation, &dst)

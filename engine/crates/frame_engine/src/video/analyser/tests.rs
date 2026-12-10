@@ -214,6 +214,8 @@ fn frame() -> DecodedFrame {
         colour: ColourSpec::from_signal([0; 4], H),
         luma_ptr: 1,
         pitch: W as usize,
+        ready_event: 0,
+        decode_surfaces: 0,
     }
 }
 

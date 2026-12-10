@@ -40,6 +40,17 @@ fn mem_used(ctx: &CudaContext) -> usize {
     total - free
 }
 
+/// The host waits for the frame's post-processing before a host copy reads it (the session's
+/// contract: complete on the device once `ready_event` completes).
+fn wait_ready(f: &DecodedFrame) {
+    assert_ne!(
+        f.ready_event, 0,
+        "NVDEC hands every frame over with its event"
+    );
+    // SAFETY: the event is the session's own, live for the length of the sink call.
+    unsafe { result::event::synchronize(f.ready_event as sys::CUevent) }.expect("event sync");
+}
+
 #[derive(Default)]
 struct Counting {
     frames: u64,
@@ -54,6 +65,10 @@ impl FrameSink for Counting {
         let bytes = if f.format == PixelFormat::P016 { 2 } else { 1 };
         assert!(f.pitch >= f.coded_width as usize * bytes, "{f:?}");
         assert!(f.display.right <= f.coded_width && f.display.bottom <= f.coded_height);
+        assert!(
+            f.decode_surfaces >= 1,
+            "the decoder's surfaces ride on the frame: {f:?}"
+        );
         self.first.get_or_insert(*f);
         // display order: NVDEC reorders B frames, so presentation times only ever rise
         assert!(
@@ -68,6 +83,7 @@ impl FrameSink for Counting {
             && *at == self.frames
         {
             let mut luma = vec![0_u8; f.pitch * f.coded_height as usize];
+            wait_ready(f);
             // SAFETY: the mapped luma plane holds `pitch * coded_height` bytes until this call returns.
             unsafe { result::memcpy_dtoh_sync(&mut luma, f.luma_ptr) }.expect("copy luma");
             std::fs::write(path, &luma).expect("dump");
@@ -265,8 +281,16 @@ impl FrameSink for Reader {
             result::ctx::synchronize().expect("sync");
         }
         // SAFETY: the mapped luma plane holds `bytes` bytes until this call returns, the staging
-        // buffer at least as many; the stream is this context's and waited for before returning.
+        // buffer at least as many; the stream is this context's and waited for before returning;
+        // the event is the session's own, live for the length of the call, and the reader's
+        // stream waits for it on the card before the copy.
         unsafe {
+            result::stream::wait_event(
+                self.stream,
+                f.ready_event as sys::CUevent,
+                sys::CUevent_wait_flags::CU_EVENT_WAIT_DEFAULT,
+            )
+            .expect("wait for the frame");
             result::memcpy_dtod_async(self.staging, f.luma_ptr, bytes, self.stream)
                 .expect("copy luma");
             result::stream::synchronize(self.stream).expect("stream sync");
@@ -491,6 +515,7 @@ impl FrameSink for Recording {
     fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
         use std::hash::{Hash, Hasher};
         let mut luma = vec![0_u8; f.pitch * f.coded_height as usize];
+        wait_ready(f);
         // SAFETY: the mapped luma plane holds `pitch * coded_height` bytes until this call returns.
         unsafe { result::memcpy_dtoh_sync(&mut luma, f.luma_ptr) }.expect("copy luma");
         let mut hasher = std::hash::DefaultHasher::new();

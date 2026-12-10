@@ -526,6 +526,8 @@ fn decoded(p: &Pic) -> DecodedFrame {
         colour: ColourSpec::from_signal([0; 4], p.height),
         luma_ptr: 1,
         pitch: p.width as usize,
+        ready_event: 0,
+        decode_surfaces: 0,
     }
 }
 

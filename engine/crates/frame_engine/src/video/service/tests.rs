@@ -165,6 +165,8 @@ impl Decoder for StubDecoder {
             colour: ColourSpec::from_signal([0; 4], self.info.height),
             luma_ptr: 1,
             pitch: 2048,
+            ready_event: 0,
+            decode_surfaces: 0,
         })
     }
 
