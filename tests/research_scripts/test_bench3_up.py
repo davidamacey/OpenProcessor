@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -34,7 +35,8 @@ def test_another_stacks_project_is_refused_too() -> None:
 def test_a_project_from_the_environment_is_not_used() -> None:
     done = _run('--dry-run', 'up', 'a', env={'COMPOSE_PROJECT_NAME': 'openprocessor'})
     assert done.returncode == 0
-    assert '-u COMPOSE_PROJECT_NAME' in done.stdout
+    assert 'env -i ' in done.stdout
+    assert 'COMPOSE_PROJECT_NAME' not in done.stdout.replace('opbench', '')
     assert '-p opbench-a' in done.stdout
 
 
@@ -107,3 +109,42 @@ def test_help_prints_the_header() -> None:
     done = _run('--help')
     assert done.returncode == 0
     assert 'Usage: up.sh' in done.stdout
+
+
+def _compose_lines(stack: str, cmd: str) -> list[str]:
+    done = _run('--dry-run', cmd, stack)
+    assert done.returncode == 0, done.stderr
+    return [x for x in done.stdout.splitlines() if 'docker compose' in x]
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_every_compose_file_argument_is_absolute_and_in_the_stacks_worktree(stack: str) -> None:
+    # Compose opens a relative -f from the process cwd, not --project-directory (Docker Compose CLI reference).
+    for cmd in ('up', 'down', 'ps', 'check', 'images'):
+        for line in _compose_lines(stack, cmd):
+            words = shlex.split(line.removeprefix('RUN:'))
+            files = [words[i + 1] for i, w in enumerate(words) if w == '-f']
+            assert files, line
+            for f in files:
+                assert f.startswith('/'), f'relative -f {f} in: {line}'
+                assert f'/worktrees/bench-{stack}/' in f
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_compose_runs_in_a_clean_environment_so_exported_op_variables_cannot_leak(
+    stack: str,
+) -> None:
+    env = {'OP_SECRETS_DIR': '/main/secrets', 'API_PORT': '1', 'TRITON_GPU_ID': '2'}
+    done = _run('--dry-run', 'up', stack, env=env)
+    line = next(x for x in done.stdout.splitlines() if 'docker compose' in x)
+    words = shlex.split(line.removeprefix('RUN:'))
+    assert words[words.index('timeout') + 3 :][0:2] == ['env', '-i']
+    assert '/main/secrets' not in done.stdout
+    assert not any(
+        w.startswith(('OP_', 'API_PORT', 'TRITON_GPU_ID')) for w in words[: words.index('docker')]
+    )
+
+
+def test_stack_c_builds_its_postgres_image() -> None:
+    line = next(x for x in _compose_lines('c', 'images') if ' build ' in x)
+    assert line.rstrip().endswith('frame-engine api api-py postgres')

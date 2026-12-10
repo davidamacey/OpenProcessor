@@ -96,6 +96,7 @@ stack_services() {
 }
 
 worktree_of() { printf '%s/.claude/worktrees/bench-%s' "$(repo_root)" "$1"; }
+overlay_of() { printf '%s/.claude/tmp/bench.overlay.yml' "$(worktree_of "$1")"; }
 
 # Where a stack's secrets root is: A keeps ./secrets in its own worktree (its compose has no OP_SECRETS_DIR); B and C
 # use a throwaway folder under their worktree's .claude/tmp. The main checkout's secrets are never used.
@@ -123,15 +124,52 @@ stack_tag() {
     esac
 }
 
-# dc STACK COMPOSE_ARGS...: docker compose in the stack's worktree and project, under a timeout.
-dc() {
-    local stack=$1 project wt
-    shift
-    project=$(project_of "$stack")
+# The environment a compose call gets: nothing but what docker itself needs. Compose gives shell variables
+# precedence over --env-file, so an exported OP_SECRETS_DIR, API_PORT or *_GPU_ID (the project CLAUDE.md tells
+# worktree users to export one) would otherwise win over the bed's .env and run a stack on the owner's card or
+# secrets. `env -i` drops them all.
+clean_env() {
+    local v
+    printf 'env\n-i\nPATH=%s\nHOME=%s\n' "$PATH" "$HOME"
+    for v in DOCKER_HOST DOCKER_CONFIG DOCKER_CONTEXT XDG_RUNTIME_DIR; do
+        [[ -n "${!v:-}" ]] && printf '%s=%s\n' "$v" "${!v}"
+    done
+    return 0
+}
+
+# compose_base STACK: the words every compose call of a stack starts with, one per line. `-f` is always an absolute
+# path. A relative `-f` is opened from the process working directory: --project-directory only changes the base of
+# the paths INSIDE the files (Docker Compose CLI reference, https://docs.docker.com/reference/cli/docker/compose/ :
+# "--project-directory: Specify an alternate working directory"; with several -f, paths in the files are relative to
+# the first one). A relative `-f docker-compose.yml` therefore read the compose file of the checkout the script ran
+# from, not the stack's worktree (reproduced with compose v5.8.1 on a toy project, review finding 1).
+compose_base() {
+    local stack=$1 wt
     wt=$(worktree_of "$stack")
-    run timeout --kill-after=30s "$COMPOSE_TIMEOUT_S" \
-        env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
-        docker compose -p "$project" --project-directory "$wt" --env-file "$wt/.env" "$@"
+    clean_env
+    printf '%s\n' docker compose -p "$(project_of "$stack")" --project-directory "$wt" --env-file "$wt/.env"
+}
+
+# dc STACK COMPOSE_ARGS...: docker compose with the stack's project, env file, its compose file and the bed's overlay
+# (absolute paths), in a clean environment, under a timeout.
+dc() {
+    local stack=$1 wt base
+    shift
+    wt=$(worktree_of "$stack")
+    ((DRY_RUN)) || [[ -f "$(overlay_of "$stack")" ]] || die "no overlay for stack $stack: run '$SCRIPT overlay $stack' first"
+    mapfile -t base < <(compose_base "$stack")
+    run timeout --kill-after=30s "$COMPOSE_TIMEOUT_S" "${base[@]}" \
+        -f "$wt/docker-compose.yml" -f "$(overlay_of "$stack")" "$@"
+}
+
+# build_cmd STACK TIMEOUT_S COMPOSE_ARGS...: a compose build with the dev overlay (which holds the build blocks).
+build_cmd() {
+    local stack=$1 limit=$2 wt base
+    shift 2
+    wt=$(worktree_of "$stack")
+    mapfile -t base < <(compose_base "$stack")
+    run timeout --kill-after=30s "$limit" "${base[@]}" \
+        -f "$wt/docker-compose.yml" -f "$wt/docker-compose.dev.yml" "$@"
 }
 
 cmd_worktree() {
@@ -148,6 +186,10 @@ cmd_env() {
     base=$(stack_port "$stack")
     tag=$(stack_tag "$stack")
     secrets=$(secrets_root_of "$stack")/secrets
+    case "$secrets" in
+        "$wt"/*) ;;
+        *) die "secrets path $secrets is not under the stack's worktree $wt: the main checkout's secrets are never used" ;;
+    esac
     lines=(
         "COMPOSE_PROJECT_NAME=$(project_of "$stack")"
         'OP_BIND_ADDRESS=127.0.0.1'
@@ -199,10 +241,10 @@ cmd_secrets() {
 cmd_check() {
     local stack=$1 svc listed
     if ((DRY_RUN)); then
-        dc "$stack" -f docker-compose.yml config --services
+        dc "$stack" config --services
         return 0
     fi
-    listed=$(dc "$stack" -f docker-compose.yml config --services)
+    listed=$(dc "$stack" config --services)
     # shellcheck disable=SC2046  # the service list is words by design
     for svc in $(stack_services "$stack"); do
         grep -qx "$svc" <<< "$listed" || die "stack $stack has no service '$svc' in its compose file"
@@ -228,27 +270,16 @@ pull_b() {
 }
 
 cmd_images() {
-    local stack=$1 wt tag
-    wt=$(worktree_of "$stack")
+    local stack=$1 tag
     tag=$(stack_tag "$stack")
     case "$stack" in
         b)
             pull_b
             # DeepStream's licence: built here from the tag, local only, never pushed or published.
-            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
-                docker compose -p opbench-b --project-directory "$wt" --env-file "$wt/.env" \
-                -f docker-compose.yml -f docker-compose.dev.yml --profile video build video-engine-0
+            build_cmd b "$BUILD_TIMEOUT_S" --profile video build video-engine-0
             ;;
-        a)
-            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
-                docker compose -p opbench-a --project-directory "$wt" --env-file "$wt/.env" \
-                -f docker-compose.yml -f docker-compose.dev.yml build triton-server frame-engine api
-            ;;
-        c)
-            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
-                docker compose -p opbench-c --project-directory "$wt" --env-file "$wt/.env" \
-                -f docker-compose.yml -f docker-compose.dev.yml build frame-engine api api-py
-            ;;
+        a) build_cmd a "$BUILD_TIMEOUT_S" build triton-server frame-engine api ;;
+        c) build_cmd c "$BUILD_TIMEOUT_S" build frame-engine api api-py postgres ;;
     esac
     printf 'images tagged opbench-%s/<service>:%s\n' "$stack" "$tag"
 }
@@ -262,12 +293,18 @@ cmd_up() {
         profile=(--profile video)
     fi
     # shellcheck disable=SC2086  # the service list is words by design
-    dc "$stack" -f docker-compose.yml "${profile[@]}" up -d --wait --wait-timeout 600 $services
+    dc "$stack" "${profile[@]}" up -d --wait --wait-timeout 600 $services
 }
 
-cmd_down() { dc "$1" -f docker-compose.yml --profile video down --remove-orphans; }
-cmd_ps() { dc "$1" -f docker-compose.yml --profile video ps; }
+cmd_down() { dc "$1" --profile video down --remove-orphans; }
+cmd_ps() { dc "$1" --profile video ps; }
 cmd_remove() {
+    # A worktree is bind-mounted into its containers (models, source): removing it under a running stack breaks them.
+    if ((! DRY_RUN)) && [[ -d "$(worktree_of "$1")" && -f "$(worktree_of "$1")/.env" ]]; then
+        local running
+        running=$(dc "$1" --profile video ps --quiet)
+        [[ -z "$running" ]] || die "stack $1 still has containers: run '$SCRIPT down $1' first"
+    fi
     run git -C "$(repo_root)" worktree remove --force "$(worktree_of "$1")"
     run git -C "$(repo_root)" worktree prune
 }
