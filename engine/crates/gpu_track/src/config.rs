@@ -125,6 +125,8 @@ pub struct TargetManagement {
     /// `searchRegionPaddingScale`: the visual tracker's search region is the box grown by this
     /// multiple of `sqrt(w * h)` in each direction of size.
     pub search_region_padding_scale: u32,
+    /// Whether a frame the detector skipped counts toward a target's age (not a file key).
+    pub age_skipped_frames: bool,
 }
 
 /// `visualTrackerType`.
@@ -233,6 +235,7 @@ impl Default for TrackerConfig {
                 max_shadow_tracking_age: 38,
                 early_termination_age: 2,
                 search_region_padding_scale: 1,
+                age_skipped_frames: false,
             },
             association: DataAssociation {
                 matcher: MatcherType::Greedy,
@@ -353,6 +356,7 @@ impl TrackerConfig {
             early_termination_age: self.targets.early_termination_age,
             max_shadow_tracking_age: self.targets.max_shadow_tracking_age,
             min_tracker_confidence: self.targets.min_tracker_confidence,
+            age_skipped_frames: self.targets.age_skipped_frames,
         }
     }
 

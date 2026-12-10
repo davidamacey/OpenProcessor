@@ -35,6 +35,11 @@ impl<T> Alias<T> {
     pub(super) fn view_mut(&mut self) -> CudaViewMut<'_, T> {
         self.0.as_view_mut()
     }
+
+    /// The borrowed memory as a slice of the alias's own stream.
+    pub(super) fn slice(&self) -> &CudaSlice<T> {
+        &self.0
+    }
 }
 
 impl<T> Drop for Alias<T> {
@@ -44,6 +49,36 @@ impl<T> Drop for Alias<T> {
         // `leak` hands back the device pointer without freeing it: the arena owns the memory.
         let _pointer = slice.leak();
     }
+}
+
+/// Aliases on `stream` of device buffers another context object allocated (the weight store's).
+///
+/// Needed, not defensive. cudarc decides whether a slice waits for its write event by the slice's
+/// OWN context object (`DevicePtr::device_ptr`: `self.stream.context()`), and records the slice's read
+/// event on the using stream when the use ends. A weight tensor belongs to the store's context
+/// object, whose event tracking stays on while a session captures on a context of its own, so a
+/// view of the tensor would make the capturing stream wait on the tensor's upload event (a capture
+/// refuses it: `CUDA_ERROR_STREAM_CAPTURE_ISOLATION`; this driver happens to let it pass) and would
+/// record the shared tensor's read event into the capture, an event a later free of the tensor
+/// then waits on. An alias is a slice of the session's own stream at the tensor's address: its
+/// events belong to the session's context, which the capture pauses. The stream waits for the
+/// upload here, once, before any capture. The aliases are dropped before the buffers (the caller
+/// keeps the owners beside them).
+pub(super) fn alias_buffers(
+    stream: &Arc<CudaStream>,
+    buffers: &[&CudaSlice<u8>],
+) -> Vec<Alias<u8>> {
+    buffers
+        .iter()
+        .map(|buffer| {
+            let (base, _guard) = buffer.device_ptr(stream);
+            // SAFETY: `base` is the start of `buffer`, which holds `buffer.len()` bytes; the caller
+            // keeps `buffer` allocated for the life of the alias, and the alias never frees it
+            // (`Alias` hands the pointer back with `leak`). Every `u8` pattern is valid.
+            let slice = unsafe { stream.upgrade_device_ptr::<u8>(base, buffer.len()) };
+            Alias(ManuallyDrop::new(slice))
+        })
+        .collect()
 }
 
 /// The aliases of every span of a launch plan, by pool.

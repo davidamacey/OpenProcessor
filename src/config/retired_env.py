@@ -12,13 +12,25 @@ point (``src/app/lifespan.py``'s lifespan, ``scripts/curation/worker/__main__.py
 The table lists only names retired since the file-and-search-index stack ended (the 0.6.0 names
 were dropped with the 0.6.0 upgrade code, owner decision of 15 Nov 2026).
 
+``python -m src.config.retired_env`` is the same check as a command: it prints the refusal on stderr
+and exits ``EX_CONFIG`` (78), or exits 0. The combined container runs it as the s6 oneshot
+``settings-check`` that every long-running member waits for (``docker/app/s6-rc.d/``).
+
 This module necessarily spells the retired names, so it (and its test)
 are allowlisted from the naming-leak scan.
 """
 
 from __future__ import annotations
 
+import os
+import sys
+from typing import Final
+
 from src.config.env import env_is_set
+
+
+EX_CONFIG: Final = os.EX_CONFIG
+"""The exit status of a refusal to start on a bad setting (sysexits.h, 78)."""
 
 
 # Old name -> new name. A value starting with ``removed:`` marks a setting
@@ -211,3 +223,17 @@ def reject_retired_env() -> None:
     )
     msg = f'retired env var(s) set: {renames}'
     raise RuntimeError(msg)
+
+
+def main() -> int:
+    """The command form of :func:`reject_retired_env`: the refusal on stderr and :data:`EX_CONFIG`, or 0."""
+    try:
+        reject_retired_env()
+    except RuntimeError as exc:
+        sys.stderr.write(f'settings-check: {exc}\n')
+        return EX_CONFIG
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

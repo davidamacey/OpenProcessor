@@ -298,6 +298,8 @@ def test_segmenter_builds_from_its_own_dockerfile_with_the_wire_contract(
     assert engine.endswith('/.')
     assert '--build-context contracts_json=' in engine
     assert api.endswith('/.')
+    # the api image carries the Rust front (stage op-server-build), which embeds the same contract files
+    assert '--build-context contracts_json=' in api
 
 
 def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) -> None:

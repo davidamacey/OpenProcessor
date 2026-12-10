@@ -1,0 +1,3 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+exec op-server health --path / --timeout-s 9

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from compose._helpers import render
+from compose._members import queues as member_queues
 from compose.test_consumers_after_b2 import consumers
 from src.config import footprint as fp
 from src.config.queue import QUEUE_PROFILE, TaskQueues
@@ -38,23 +39,11 @@ BASE = 'docker-compose.yml'
 HOME = 'docker-compose.home.yml'
 GIB = 1024**3
 
-# The Celery members of the combined `api` and the queues each consumes (plan section 3.1). Lane L1
-# puts the members in docker/app/s6-rc.d and replaces this constant with a read of their run scripts;
-# until then this is the one place the compose tests know the `-Q` lists.
-CORE_MEMBER_QUEUES = {
-    'worker': (
-        TaskQueues.JOBS,
-        TaskQueues.LIBRARY,
-        TaskQueues.LIBRARY_SCAN,
-        TaskQueues.OPEN_VOCAB,
-        TaskQueues.MEDIA_ANALYSE,
-        TaskQueues.MEDIA_TRANSCODE,
-    ),
-    'worker-fast': (TaskQueues.INTERACTIVE, TaskQueues.PERIODIC, TaskQueues.MEDIA_REMUX),
-}
-CURATION_MEMBER_QUEUES = {
-    'worker': (TaskQueues.CLUSTER, TaskQueues.AUTOLABEL, TaskQueues.ASSIST_LOOP),
-}
+# The Celery members of the combined `api` and the queues each consumes (plan section 3.1), read from
+# their run scripts in docker/app/s6-rc.d: the `-Q` list, and the queues a script adds when the curation
+# tier is on.
+CORE_MEMBER_QUEUES = {member: member_queues(member)[0] for member in ('worker', 'worker-fast')}
+CURATION_MEMBER_QUEUES = {'worker': member_queues('worker')[1]}
 
 # The services the combined `api` replaces, split by where each now lives.
 SPLIT_APP = ('api-py', 'jobs-beat', 'curation-detection-worker', 'curation-vlm-worker')

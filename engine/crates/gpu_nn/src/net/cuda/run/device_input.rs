@@ -105,15 +105,32 @@ impl Runner {
     /// the parts stay allocated until the queued copies have run, which the part's consumed event
     /// (or the runner's next synchronisation, the output read) ends.
     ///
+    /// On an error the stream is synchronised before it is returned: a copy queued before the
+    /// failure may still be reading a part, and the writer reuses the part's slot once the call has
+    /// ended.
+    ///
     /// # Errors
     ///
     /// [`CudaRunError::Operands`] when the parts do not fit `input`; [`CudaRunError::Driver`] on a
     /// failed copy.
+    pub fn copy_input_from_device(
+        &self,
+        parts: &[DeviceSource],
+        input: &mut DeviceInput,
+    ) -> Result<(), CudaRunError> {
+        let queued = self.queue_input_copies(parts, input);
+        if queued.is_err() {
+            // A failed wait leaves nothing more to do than return the first error.
+            let _ = self.stream.synchronize();
+        }
+        queued
+    }
+
     #[expect(
         unsafe_code,
         reason = "a source is a raw device address of another stage's allocation; it is wrapped for the copy and given back, never freed"
     )]
-    pub fn copy_input_from_device(
+    fn queue_input_copies(
         &self,
         parts: &[DeviceSource],
         input: &mut DeviceInput,
@@ -156,6 +173,46 @@ impl Runner {
             at += part.bytes;
         }
         input.len = total;
+        Ok(())
+    }
+}
+
+impl Runner {
+    /// Copies the `images` (positions in a batch of `per_image` bytes each) of `from`, in that
+    /// order, to the front of `to` on the runner's stream (device to device), and sets `to`'s
+    /// length: the input of an FP32 rerun of the images of a batch that overflowed FP16.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for an image outside what `from` holds or more than `to` holds;
+    /// [`CudaRunError::Driver`] on a failed copy.
+    pub fn gather_images(
+        &self,
+        from: &DeviceInput,
+        (images, per_image): (&[usize], usize),
+        to: &mut DeviceInput,
+    ) -> Result<(), CudaRunError> {
+        let total = images.len() * per_image;
+        if total > to.buffer.len() {
+            return Err(CudaRunError::Operands(format!(
+                "{} images of {per_image} bytes for a buffer of {}",
+                images.len(),
+                to.buffer.len()
+            )));
+        }
+        for (at, image) in images.iter().enumerate() {
+            let range = image * per_image..(image + 1) * per_image;
+            if range.end > from.len {
+                return Err(CudaRunError::Operands(format!(
+                    "image {image} of {per_image} bytes outside the {} bytes uploaded",
+                    from.len
+                )));
+            }
+            let source = from.buffer.slice(range);
+            let mut dst = to.buffer.slice_mut(at * per_image..(at + 1) * per_image);
+            self.stream.memcpy_dtod(&source, &mut dst)?;
+        }
+        to.len = total;
         Ok(())
     }
 }

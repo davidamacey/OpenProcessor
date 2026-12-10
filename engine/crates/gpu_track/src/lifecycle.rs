@@ -10,13 +10,16 @@
 //! (`None`) a miss makes it inactive at once.
 //!
 //! Expiry, ported from `engine/video_engine/src/core/track_state.cpp`: a track not seen for more
-//! than `expiry_frames` frames is ended by the video service as a safety net, and that expiry must
-//! exceed the tracker's `maxShadowTrackingAge`, otherwise a target the tracker still holds in
-//! shadow mode (and may re-associate) is ended by the service and one object becomes two tracks.
+//! than `expiry_frames` detector frames is ended by the video service as a safety net, and that
+//! expiry must exceed the tracker's `maxShadowTrackingAge`, otherwise a target the tracker still
+//! holds in shadow mode (and may re-associate) is ended by the service and one object becomes two
+//! tracks. Both are counted in detector frames, the tracker's own unit: a frame the detector
+//! skipped does not age a target, so counting the expiry in every frame would end a held target
+//! at detector interval 2 and above.
 
 use std::collections::BTreeMap;
 
-/// Frames without a sighting after which the safety net ends a track.
+/// Detector frames without a sighting after which the safety net ends a track.
 pub const TRACK_EXPIRY_FRAMES: u32 = 150;
 
 /// True when an expiry of `expiry_frames` leaves the tracker's shadow tracking intact.
@@ -64,6 +67,10 @@ pub struct LifecycleParams {
     pub max_shadow_tracking_age: u32,
     /// `minTrackerConfidence`.
     pub min_tracker_confidence: f32,
+    /// Whether a frame the detector skipped counts toward a target's age. `probationAge` is
+    /// "length of probationary period in # of frames" (Gst-nvtracker): counted in detector frames
+    /// only, a target at detector interval 1 stays on probation twice as long in frames.
+    pub age_skipped_frames: bool,
 }
 
 /// What happened to a target in one frame.
@@ -143,6 +150,29 @@ impl Lifecycle {
         }
     }
 
+    /// One frame the detector skipped: nothing is associated and nothing ages, but the visual
+    /// tracker's confidence still decides whether the target is reported. Gst-nvtracker (Target
+    /// Management): a target whose tracker confidence is lower than `minTrackerConfidence` on the
+    /// fly is tracked in shadow mode, not reported; it becomes active again when the confidence
+    /// returns. Without a localization (`None`) the state does not change. Nothing ages, unless
+    /// `age_skipped_frames` is set, which counts the frame toward the age. A terminated target
+    /// stays so.
+    pub fn step_skipped(&mut self, tracker_confidence: Option<f32>) -> TargetState {
+        if self.params.age_skipped_frames && self.state != TargetState::Terminated {
+            self.age = self.age.saturating_add(1);
+        }
+        if matches!(self.state, TargetState::Active | TargetState::Inactive)
+            && let Some(c) = tracker_confidence
+        {
+            self.state = if c >= self.params.min_tracker_confidence {
+                TargetState::Active
+            } else {
+                TargetState::Inactive
+            };
+        }
+        self.state
+    }
+
     /// The current state.
     #[must_use]
     pub fn state(&self) -> TargetState {
@@ -162,7 +192,7 @@ impl Lifecycle {
     }
 }
 
-/// The safety net: ends a target not seen for more than the expiry before the current frame.
+/// The safety net: ends a target not seen for more than the expiry before the current detector frame.
 #[derive(Debug)]
 pub struct ExpiryNet {
     expiry_frames: u64,
@@ -195,7 +225,7 @@ impl ExpiryNet {
         })
     }
 
-    /// Records a sighting of `target_id` at request frame `frame_no`. A target the net ended and
+    /// Records a sighting of `target_id` at detector frame `frame_no`. A target the net ended and
     /// that shows again starts a new entry (the tracker's own mistake, per the expiry rule).
     pub fn observe(&mut self, target_id: u64, frame_no: u64) {
         let next_seq = &mut self.next_seq;
@@ -214,7 +244,7 @@ impl ExpiryNet {
         self.live.remove(&target_id).is_some()
     }
 
-    /// Ends every live target not seen for more than the expiry before `frame_no`, in order of
+    /// Ends every live target not seen for more than the expiry before detector frame `frame_no`, in order of
     /// first sight.
     pub fn reap(&mut self, frame_no: u64) -> Vec<u64> {
         let expiry = self.expiry_frames;

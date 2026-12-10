@@ -1,0 +1,27 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The bulk queues (the `backup` queue is the backup-worker container's). The curation queues are
+# consumed when the tier is on.
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_backoff_wait worker
+member_oom_adjust 500
+member_metrics_dir worker
+queues=jobs,library,library_scan,open_vocab,media_analyse,media_transcode
+if [ -n "${OP_HOME_CURATION:-}" ]; then
+    queues=$queues,cluster,autolabel,assist_loop
+fi
+OP_LOG_SOURCE=worker
+OP_WORKER_METRICS_PORT=9808
+REMAP_SIGTERM=SIGQUIT
+# autolabel: the embedding libraries run on a few threads
+OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
+MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}
+OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
+export OP_LOG_SOURCE OP_WORKER_METRICS_PORT REMAP_SIGTERM OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS
+cd /app
+exec celery -A src.tasks.app worker -Q "$queues" \
+    --concurrency="${OP_HOME_BULK_CONCURRENCY:-1}" --prefetch-multiplier=1 \
+    --max-tasks-per-child=20 --max-memory-per-child="${OP_HOME_MAX_MEMORY_PER_CHILD_KB:-1200000}" \
+    --hostname worker@%h -E

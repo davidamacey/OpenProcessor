@@ -259,7 +259,13 @@ def clip_facts(part: te.ClipScore) -> ClipFacts:
 
 
 def arm_clip_facts(
-    dump: Path, result: Path, truth_path: Path, truth_dir: Path, min_px: float
+    dump: Path,
+    result: Path,
+    truth_path: Path,
+    truth_dir: Path,
+    min_px: float,
+    correction: te.ClockCorrection | None = None,
+    arm_on_truth_clock: bool = False,
 ) -> dict[str, ClipFacts]:
     clips, run = te.read_result(result)
     path = str(run['face_path'])
@@ -271,6 +277,7 @@ def arm_clip_facts(
         part = te.score_clip(
             clip, truth, truth_ids.identities.get(clip, {}), truth_ids.ignore.get(clip, {}),
             by_source.get(index, []), path,
+            te.ClipClock(correction.lag(clip), arm_on_truth_clock) if correction else te.NO_CLOCK,
         )  # fmt: skip
         out[clip] = clip_facts(part)
     return out
@@ -327,13 +334,17 @@ def judged_scores(
     truth_path: Path,
     truth_dir: Path,
     min_px: float,
+    correction: te.ClockCorrection | None = None,
 ) -> dict[str, Any]:
-    """Both arms' face tracks on the judged truth at ``min_px``, whole-arm scores and the paired bootstrap."""
-    a = arm_clip_facts(*native, truth_path, truth_dir, min_px)
-    b = arm_clip_facts(*ds, truth_path, truth_dir, min_px)
+    """Both arms' face tracks on the judged truth at ``min_px``, whole-arm scores and the paired bootstrap.
+
+    With a ``correction`` both arms are scored on the container clock: the native arm runs on it, DeepStream's on the
+    truth clock."""
+    a = arm_clip_facts(*native, truth_path, truth_dir, min_px, correction, False)
+    b = arm_clip_facts(*ds, truth_path, truth_dir, min_px, correction, True)
     full = {
-        'native': te.score_arm(*native, truth_path, truth_dir, min_px).as_json(),
-        'deepstream': te.score_arm(*ds, truth_path, truth_dir, min_px).as_json(),
+        'native': te.score_arm(*native, truth_path, truth_dir, min_px, correction, False).as_json(),
+        'deepstream': te.score_arm(*ds, truth_path, truth_dir, min_px, correction, True).as_json(),
     }
     return {'min_face_px': min_px, 'bootstrap': paired_bootstrap(a, b), 'arms': full}
 
@@ -358,6 +369,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in ('native-dump', 'native-result', 'ds-dump', 'ds-result', 'identities', 'truth-dir'):
         j.add_argument(f'--{name}', required=True)
     j.add_argument('--min-face-px', type=float, default=te.MIN_FACE_PX)
+    j.add_argument(
+        '--clock-correction', help='clock_correction.json: score both arms on the container clock'
+    )
     args = parser.parse_args(argv)
     if args.cmd == 'replay':
         out = replay_scores(Path(args.capture), Path(args.native))
@@ -368,6 +382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             (Path(args.native_dump), Path(args.native_result)),
             (Path(args.ds_dump), Path(args.ds_result)),
             Path(args.identities), Path(args.truth_dir), args.min_face_px,
+            te.ClockCorrection.load(Path(args.clock_correction)) if args.clock_correction else None,
         )  # fmt: skip
     sys.stdout.write(json.dumps(out, indent=1) + '\n')
     return 0

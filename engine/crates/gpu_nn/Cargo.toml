@@ -54,6 +54,11 @@ required-features = ["kernels"]
 name = "gpu"
 required-features = ["kernels"]
 
+# The session's per-image overflow rerun, captures and streams on a card (tests/session_streams.rs).
+[[test]]
+name = "session_streams"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The tolerance file and the agreement metrics the numerics tests judge the emulations with.
 gpu_parity = { path = "../gpu_parity" }

@@ -136,6 +136,10 @@ impl Pixels for Stub {
 }
 
 fn config(interval: u32) -> Arc<AnalyserConfig> {
+    config_with(interval, interval)
+}
+
+fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
     let mut tracker = TrackerConfig::default();
     tracker.targets.probation_age = 1;
     Arc::new(AnalyserConfig {
@@ -162,6 +166,7 @@ fn config(interval: u32) -> Arc<AnalyserConfig> {
         },
         labels: vec!["person".into(), "car".into()],
         interval,
+        faces_interval,
         tracker,
         dcf: None,
     })
@@ -629,4 +634,58 @@ fn without_the_visual_tracker_the_unseen_target_goes_to_shadow_mode_and_is_not_r
         reported[7..].iter().all(Option::is_none),
         "the velocity model alone puts the unseen target in shadow mode: {reported:?}"
     );
+}
+
+#[test]
+fn faces_every_frame_with_objects_every_other_frame_runs_each_detector_on_its_own_frames() {
+    let log = Arc::new(Mutex::new(Log::default()));
+    let stub = Stub {
+        log: Arc::clone(&log),
+        objects: vec![PERSON],
+        face_score: 0.9,
+        fail_load: false,
+        frame: None,
+    };
+    let mut a = VideoAnalyser::new(stub, config_with(1, 0), true).expect("an analyser");
+    let g = geometry(0);
+    let mut inferred = Vec::new();
+    for _ in 0..6 {
+        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        inferred.push(o.inferred);
+    }
+    let models = log.lock().expect("log").models.clone();
+    let count = |name: &str| models.iter().filter(|m| m.as_str() == name).count();
+    assert_eq!(count("scrfd"), 6, "faces on every frame");
+    assert_eq!(count("yolo"), 3, "objects on every other frame");
+    assert!(
+        inferred.iter().all(|&i| i),
+        "every frame had a detector on it"
+    );
+}
+
+#[test]
+fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
+    let log = Arc::new(Mutex::new(Log::default()));
+    let stub = Stub {
+        log,
+        objects: vec![PERSON],
+        face_score: 0.9,
+        fail_load: false,
+        frame: None,
+    };
+    let mut cfg = (*config_with(1, 0)).clone();
+    cfg.tracker.targets.max_shadow_tracking_age = 2;
+    let mut a = VideoAnalyser::new(stub, Arc::new(cfg), true).expect("an analyser");
+    let g = geometry(0);
+    let mut person_frames = 0;
+    for _ in 0..40 {
+        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        person_frames += usize::from(
+            o.objects
+                .iter()
+                .any(|b| b.source == Source::Objects && b.target_id == Some(1)),
+        );
+    }
+    // reported on nearly every frame: the odd frames (no object detector) do not count as misses
+    assert!(person_frames >= 36, "{person_frames}");
 }

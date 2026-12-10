@@ -80,6 +80,8 @@ pub struct ModelMetrics {
     pub unloads: Family<ByModel, Counter>,
     /// FP16 batches that overflowed and were rerun in FP32 (`op_frame_engine_model_fp16_fallbacks`).
     pub fp16_fallbacks: Family<ByModel, Counter>,
+    /// Images rerun in FP32 after their FP16 pass overflowed (`op_frame_engine_model_fp16_reruns`).
+    pub fp16_reruns: Family<ByModel, Counter>,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
     pub weight_store_bytes: Gauge,
 }
@@ -98,6 +100,7 @@ impl Default for ModelMetrics {
             loads: Family::default(),
             unloads: Family::default(),
             fp16_fallbacks: Family::default(),
+            fp16_reruns: Family::default(),
             weight_store_bytes: Gauge::default(),
         }
     }
@@ -126,6 +129,11 @@ impl ModelMetrics {
                 "model_fp16_fallbacks",
                 "FP16 batches that overflowed and were rerun in FP32, by model",
                 &self.fp16_fallbacks,
+            ),
+            (
+                "model_fp16_reruns",
+                "Images rerun in FP32 after their FP16 pass overflowed, by model",
+                &self.fp16_reruns,
             ),
             (
                 "model_unloads",

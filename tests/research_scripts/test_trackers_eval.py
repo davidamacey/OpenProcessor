@@ -396,3 +396,74 @@ def test_a_truth_file_of_another_schema_is_refused(tmp_path: Path) -> None:
     old.write_text(json.dumps({'schema': 1, 'faces': []}))
     with pytest.raises(ValueError, match='schema'):
         te.read_truth(old)
+
+
+# ---------------------------------------------------------------------------------------------- clock correction
+
+
+def _clock_arm(tmp_path: Path, offset_frames: int) -> tuple[Path, Path, Path, Path]:
+    """A 30 fps clip judged at 0 s and 2 s (P1 in both). The face is on container frames 0 and 58, the frames the
+    judged moments show once two frame times of lead are taken off; the dump labels them ``offset_frames`` later."""
+    truth_dir = tmp_path / 'truth'
+    truth_dir.mkdir(parents=True)
+    (truth_dir / 'c1.json').write_text(
+        json.dumps({'frames': [{'t_s': 0.0, 'people': ['A']}, {'t_s': 2.0, 'people': ['A']}]})
+    )
+    box = [0.1, 0.1, 0.3, 0.4]
+    letters = _write_truth(
+        tmp_path / 'ids.json',
+        [_truth_rows('c1', 0.0, box, 'P1'), _truth_rows('c1', 2.0, box, 'P1')],
+    )
+    rows = []
+    for f in range(130):
+        o = [[te.FACES_GIE, 5, -1, te.FACE_CLASS, 100, 50, 300, 200, 0.9]] if f in (0, 58) else []
+        rows.append({'s': 0, 'pts': (f + offset_frames) / 30, 'w': 1000, 'h': 500, 'o': o})
+    dump = tmp_path / 'dump.jsonl'
+    dump.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+    result = tmp_path / 'result.jsonl'
+    result.write_text(
+        json.dumps({'type': 'file', 'index': 0, 'path': '/x/c1.mp4'}) + '\n'
+        + json.dumps({'type': 'run', 'face_path': 'F', 'interval': 1, 'media_s': 4.3, 'tracker': 't'}) + '\n'
+    )  # fmt: skip
+    return dump, result, letters, truth_dir
+
+
+def test_a_container_clock_arm_misses_the_second_judged_face_until_the_truth_is_retimed(
+    tmp_path: Path,
+) -> None:
+    dump, result, letters, truth = _clock_arm(tmp_path, 0)
+    plain = te.score_arm(dump, result, letters, truth).as_json()
+    fixed = te.score_arm(
+        dump, result, letters, truth, te.MIN_FACE_PX, te.ClockCorrection(2)
+    ).as_json()
+    assert plain['face_recall'] == pytest.approx(0.5)
+    assert fixed['face_recall'] == 1.0
+
+
+def test_a_truth_clock_arm_loses_the_first_moment_until_its_times_move_back(tmp_path: Path) -> None:
+    dump, result, letters, truth = _clock_arm(tmp_path, 2)
+    plain = te.score_arm(dump, result, letters, truth).as_json()
+    fixed = te.score_arm(
+        dump, result, letters, truth, te.MIN_FACE_PX, te.ClockCorrection(2), arm_on_truth_clock=True
+    ).as_json()
+    assert plain['face_recall'] == pytest.approx(0.5)
+    assert (
+        plain['missing_frames'] == 1
+    )  # the t=0 artifact: the first frame is labelled 2 frame times late
+    assert fixed['face_recall'] == 1.0
+    assert fixed['missing_frames'] == 0
+
+
+def test_the_committed_correction_is_two_frames_for_every_clip() -> None:
+    fix = te.ClockCorrection.load()
+    assert fix.lag('any_clip') == 2
+
+
+def test_a_per_clip_entry_overrides_the_default(tmp_path: Path) -> None:
+    path = tmp_path / 'c.json'
+    path.write_text(json.dumps({'schema': 1, 'truth_lag_frames': 2, 'clips': {'odd': 0}}))
+    fix = te.ClockCorrection.load(path)
+    assert (fix.lag('odd'), fix.lag('other')) == (0, 2)
+    path.write_text(json.dumps({'schema': 9, 'truth_lag_frames': 2}))
+    with pytest.raises(ValueError, match='schema'):
+        te.ClockCorrection.load(path)

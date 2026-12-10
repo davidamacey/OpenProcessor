@@ -1,0 +1,6 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# Records the exit for the back-off of the next start (docker/app/lib/member.sh).
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_finish curation-detection "$1"

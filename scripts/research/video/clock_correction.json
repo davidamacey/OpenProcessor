@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "truth_lag_frames": 2,
+  "clips": {},
+  "why": "The judged moments of run RV6 and the DeepStream dumps run two frame times ahead of the container's presentation clock: the clips are H.264 High with two B-frame reorder frames (ffprobe has_b_frames=2, start_time 0), the DeepStream pipeline labels the first frame 2 frame times late, and the judged JPEG labelled t shows the container frame at t minus two frame times (the squared pixel difference to an ffmpeg decode is about 2 at that frame and above 400 at its neighbours). A judged moment t is therefore read at t - lag * frame_time on the container clock, never before the first frame. Default for every clip of set V (all 91 phone-class clips are 30 fps with two reorder frames); a clip with another reorder depth gets an entry under clips."
+}

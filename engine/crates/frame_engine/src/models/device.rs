@@ -6,13 +6,13 @@
 //! reference) are the wave's (`tests/gpu`). A refused weight stays the governor's refusal
 //! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::PrecisionError;
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
-use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
+use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
 use super::config::FacesPrecision;
@@ -26,12 +26,22 @@ use super::wired::fault;
 use super::yolo::DetectRun;
 
 /// The device sessions of the engine's card.
+///
+/// The sessions that capture graphs (the box detectors and the face networks, the video models)
+/// each run on a kernel runtime of their own, on the card's primary context: one stream per model,
+/// so a hand-off still pending on one of them never stalls another, and a model's graphs are
+/// captured with no other thread using its stream. The other families run eagerly and share
+/// `runtime`, the engine's first one (the card, and the context the weight store shares): a runtime
+/// of their own would add a module table and, for the transformers, a cuBLASLt workspace each, for
+/// no capture to protect.
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
     faces: FacesPrecision,
     tiles: TuneTable,
     metrics: ModelMetrics,
+    /// Every runtime handed to a session; one whose session has gone is the next session's.
+    session_runtimes: Mutex<Vec<Arc<NnRuntime>>>,
 }
 
 impl CudaSessions {
@@ -44,7 +54,33 @@ impl CudaSessions {
             faces: FacesPrecision::default(),
             tiles: TuneTable::new(),
             metrics,
+            session_runtimes: Mutex::new(Vec::new()),
         }
+    }
+
+    /// A kernel runtime for one session that captures graphs, with its own stream: one whose
+    /// session was unloaded when there is one (dropping a runtime waits for every stream of the
+    /// context, so an unload would stall behind another model's pending hand-off, and a reload would
+    /// load the kernel modules again), else a new one. The runtimes live as long as the engine; their
+    /// number is the most capture sessions ever loaded at once.
+    ///
+    /// # Errors
+    ///
+    /// [`LoadError::Failed`] when the card or an area of the runtime cannot be opened.
+    pub fn session_runtime(&self) -> Result<Arc<NnRuntime>, LoadError> {
+        let mut all = self
+            .session_runtimes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(idle) = all.iter().find(|r| Arc::strong_count(r) == 1) {
+            return Ok(Arc::clone(idle));
+        }
+        let card = self.runtime.gpu().context().ordinal();
+        let runtime = NnRuntime::open(card, Options::default())
+            .map(Arc::new)
+            .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))?;
+        all.push(Arc::clone(&runtime));
+        Ok(runtime)
     }
 
     /// The face networks run at `faces` (`auto` until named).
@@ -52,6 +88,94 @@ impl CudaSessions {
     pub fn with_faces_precision(mut self, faces: FacesPrecision) -> Self {
         self.faces = faces;
         self
+    }
+}
+
+/// A failed session build as the load's. A weight the store refused keeps its kind, at the call
+/// sites, so the repository answers it as over budget with the governor's arithmetic.
+fn failed(error: impl std::fmt::Display) -> LoadError {
+    LoadError::Failed(error.to_string())
+}
+
+/// The FP32 reruns of one model: the batches that had one and the images rerun, the series a
+/// silent rerun (slower, other bytes) shows up in.
+struct Reruns {
+    batches: Counter,
+    images: Counter,
+}
+
+impl Reruns {
+    fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
+        let by = ByModel {
+            model: model.as_str().to_owned(),
+        };
+        Self {
+            batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
+            images: metrics.fp16_reruns.get_or_create(&by).clone(),
+        }
+    }
+
+    fn record(&self, fell_back: bool, reran: usize) {
+        if fell_back {
+            self.batches.inc();
+            self.images.inc_by(reran as u64);
+        }
+    }
+}
+
+/// A YOLO device session at one precision, counting the batches that fell back to FP32.
+struct YoloDevice {
+    session: yolors::exec::DeviceSession,
+    precision: Precision,
+    reruns: Reruns,
+}
+
+impl DetectRun for YoloDevice {
+    fn detect(
+        &mut self,
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Vec<Answer>, Fault> {
+        let Outcome {
+            answers,
+            fell_back,
+            reran,
+            ..
+        } = self
+            .session
+            .run_from_device_at(self.precision, batch, parts)
+            .map_err(|e| fault(&e))?;
+        self.reruns.record(fell_back, reran);
+        Ok(answers)
+    }
+}
+
+/// A face network's device session at one precision, counting the batches that fell back to FP32.
+struct FacesDevice {
+    session: faces_rs::exec::DeviceSession,
+    precision: Precision,
+    reruns: Reruns,
+}
+
+impl RowsRun for FacesDevice {
+    fn rows(
+        &mut self,
+        _trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Vec<f32>, Fault> {
+        let out = self
+            .session
+            .run_from_device_at(self.precision, batch, parts)
+            .map_err(|e| fault(&e))?;
+        self.reruns.record(out.fell_back, out.reran);
+        Ok(out.rows)
+    }
+}
+
+impl Sessions<CudaDevice> for CudaSessions {
+    fn yolo_precision(&self) -> Precision {
+        self.precision
     }
 
     /// The precision the face networks load at: FP16 on compute capability 8.0 and newer, where the
@@ -76,66 +200,7 @@ impl CudaSessions {
             }
         }
     }
-}
 
-/// A failed session build as the load's. A weight the store refused keeps its kind, at the call
-/// sites, so the repository answers it as over budget with the governor's arithmetic.
-fn failed(error: impl std::fmt::Display) -> LoadError {
-    LoadError::Failed(error.to_string())
-}
-
-/// A YOLO device session at one precision, counting the batches that fell back to FP32.
-struct YoloDevice {
-    session: yolors::exec::DeviceSession,
-    precision: Precision,
-    fallbacks: Counter,
-}
-
-impl DetectRun for YoloDevice {
-    fn detect(
-        &mut self,
-        batch: usize,
-        parts: &[gpu_nn::net::cuda::DeviceSource],
-    ) -> Result<Vec<Answer>, Fault> {
-        let Outcome {
-            answers, fell_back, ..
-        } = self
-            .session
-            .run_from_device_at(self.precision, batch, parts)
-            .map_err(|e| fault(&e))?;
-        if fell_back {
-            self.fallbacks.inc();
-        }
-        Ok(answers)
-    }
-}
-
-/// A face network's device session at one precision, counting the batches that fell back to FP32.
-struct FacesDevice {
-    session: faces_rs::exec::DeviceSession,
-    precision: Precision,
-    fallbacks: Counter,
-}
-
-impl RowsRun for FacesDevice {
-    fn rows(
-        &mut self,
-        _trailing: &[i64],
-        batch: usize,
-        parts: &[gpu_nn::net::cuda::DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        let out = self
-            .session
-            .run_from_device_at(self.precision, batch, parts)
-            .map_err(|e| fault(&e))?;
-        if out.fell_back {
-            self.fallbacks.inc();
-        }
-        Ok(out.rows)
-    }
-}
-
-impl Sessions<CudaDevice> for CudaSessions {
     fn yolo(
         &self,
         ctx: &LoadContext<'_, CudaDevice>,
@@ -145,7 +210,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         let spec = yolors::arch::Spec::from_manifest(manifest).map_err(failed)?;
         let hw = manifest.input_hw().map_err(failed)?;
         let session = yolors::exec::DeviceSession::with_precision(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             yolors::exec::ModelFiles {
                 folder: &at.dir,
@@ -159,17 +224,11 @@ impl Sessions<CudaDevice> for CudaSessions {
             yolors::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        let fallbacks = self
-            .metrics
-            .fp16_fallbacks
-            .get_or_create(&ByModel {
-                model: ctx.id.as_str().to_owned(),
-            })
-            .clone();
+        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(YoloDevice {
             session,
             precision: self.precision,
-            fallbacks,
+            reruns,
         }))
     }
 
@@ -284,9 +343,9 @@ impl Sessions<CudaDevice> for CudaSessions {
             )
         };
         let ckpt = faces_rs::weights::read(&at.dir, manifest, &plan).map_err(failed)?;
-        let precision = self.faces_precision();
+        let precision = Sessions::<CudaDevice>::faces_precision(self);
         let session = faces_rs::exec::DeviceSession::with_precision(
-            &self.runtime,
+            &self.session_runtime()?,
             (ctx.weights, ctx.id),
             (lowered, &ckpt),
             at.max_batch,
@@ -296,17 +355,11 @@ impl Sessions<CudaDevice> for CudaSessions {
             faces_rs::exec::DeviceError::Session(PrecisionError::Store(w)) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        let fallbacks = self
-            .metrics
-            .fp16_fallbacks
-            .get_or_create(&ByModel {
-                model: ctx.id.as_str().to_owned(),
-            })
-            .clone();
+        let reruns = Reruns::of(&self.metrics, ctx.id);
         Ok(Box::new(FacesDevice {
             session,
             precision,
-            fallbacks,
+            reruns,
         }))
     }
 
@@ -369,5 +422,25 @@ fn vit_failed(error: vit_rs::exec::DeviceError) -> LoadError {
     match error {
         vit_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
         other => failed(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rerun_is_counted_by_batch_and_by_image_and_a_clean_batch_by_neither() {
+        let metrics = ModelMetrics::default();
+        let model = ModelId::new("det");
+        let reruns = Reruns::of(&metrics, &model);
+        reruns.record(false, 0);
+        reruns.record(true, 3);
+        reruns.record(true, 1);
+        let by = ByModel {
+            model: "det".to_owned(),
+        };
+        assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 2);
+        assert_eq!(metrics.fp16_reruns.get_or_create(&by).get(), 4);
     }
 }

@@ -118,6 +118,41 @@ fn refuses_without_an_internal_listener() -> Result<(), Failed> {
     Ok(())
 }
 
+/// The first line the `api` role logs when it refuses to start without an upstream, parsed as JSON.
+fn first_log_line(extra: &[(&str, &str)]) -> Result<Value, Failed> {
+    let output = run(&["api"], extra);
+    let text = stderr(&output);
+    let line = text.lines().next().ok_or("the role logged nothing")?;
+    serde_json::from_str(line).map_err(|e| format!("not JSON ({e}): {line}").into())
+}
+
+/// `OP_LOG_SOURCE` names the member of the combined container on every line, whatever it holds.
+fn log_lines_name_their_member() -> Result<(), Failed> {
+    for name in ["front", "a\"b\\c"] {
+        let line = first_log_line(&[("OP_LOG_SOURCE", name)])?;
+        if line["log_source"] != name
+            || !line["message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("OP_PY_API_URL")
+        {
+            return Err(format!("{name:?}: wrong line {line}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Without a member name the line is the stock one: no field.
+fn log_lines_without_a_member_have_no_field() -> Result<(), Failed> {
+    for settings in [vec![], vec![("OP_LOG_SOURCE", "  ")]] {
+        let line = first_log_line(&settings)?;
+        if line.get("log_source").is_some() || line["level"] != "ERROR" {
+            return Err(format!("unexpected line {line}").into());
+        }
+    }
+    Ok(())
+}
+
 /// A one-answer HTTP server on a free loopback port; returns its address.
 fn answers_once(status_line: &'static str) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -208,6 +243,7 @@ fn serves_logs_with_the_request_id_and_stops_on_sigterm() -> Result<(), Failed> 
             .env_clear()
             .env("OP_PY_API_URL", "http://127.0.0.1:9")
             .env("OP_API_LISTEN", addr.to_string())
+            .env("OP_LOG_SOURCE", "front")
             .envs(front_settings(internal)?)
             .stderr(Stdio::piped())
             .spawn()?,
@@ -217,6 +253,9 @@ fn serves_logs_with_the_request_id_and_stops_on_sigterm() -> Result<(), Failed> 
     let started = lines.next().ok_or("the role logged nothing")??;
     if !started.contains("the front is serving") {
         return Err(format!("expected the ready line first, got {started}").into());
+    }
+    if !started.starts_with("{\"log_source\":\"front\",") {
+        return Err(format!("the line does not name its member first: {started}").into());
     }
     let mut connection = TcpStream::connect(addr)?;
     connection.set_read_timeout(Some(Duration::from_secs(10)))?;
@@ -276,6 +315,14 @@ fn main() {
     trials.push(Trial::test(
         "a_missing_internal_listener_is_refused_by_name",
         refuses_without_an_internal_listener,
+    ));
+    trials.push(Trial::test(
+        "log_lines_name_their_member",
+        log_lines_name_their_member,
+    ));
+    trials.push(Trial::test(
+        "log_lines_without_a_member_have_no_field",
+        log_lines_without_a_member_have_no_field,
     ));
     trials.push(Trial::test(
         "a_bad_setting_is_refused_by_name",

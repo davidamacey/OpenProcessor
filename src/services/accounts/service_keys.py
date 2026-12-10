@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
+from src.config.env import env_path
 from src.db.repos import api_keys as repo
 from src.domain.api_key_secrets import new_secret
 from src.services.accounts import audit
@@ -37,6 +38,16 @@ SERVICE_KEY_SCOPES: Final[dict[str, tuple[str, ...]]] = {
 
 SERVICE_KEY_FILE: Final = Path('/run/secrets/op_service_key')
 """Where a service finds its own key inside its container."""
+
+SERVICE_KEY_FILE_ENV: Final = 'OP_SERVICE_KEY_FILE'
+"""The member of the combined ``api`` container that holds two keys names its own file here (its run
+script sets it); a container with one key leaves it unset and reads :data:`SERVICE_KEY_FILE`."""
+
+
+def key_file() -> Path:
+    """The file this process reads its key from: ``OP_SERVICE_KEY_FILE``, else :data:`SERVICE_KEY_FILE`."""
+    return env_path(SERVICE_KEY_FILE_ENV, SERVICE_KEY_FILE)
+
 
 AUDIT_CONTEXT: Final = audit.AuditContext()
 
@@ -56,9 +67,9 @@ class IssuedServiceKey:
 
 
 def read_key(path: Path | None = None) -> str:
-    """The key in a service's file (default: :data:`SERVICE_KEY_FILE`). Raises
+    """The key in a service's file (default: :func:`key_file`). Raises
     :class:`ServiceKeyUnavailableError` rather than return nothing."""
-    path = path or SERVICE_KEY_FILE
+    path = path or key_file()
     try:
         raw = path.read_text(encoding='ascii').strip()
     except (OSError, UnicodeDecodeError) as exc:

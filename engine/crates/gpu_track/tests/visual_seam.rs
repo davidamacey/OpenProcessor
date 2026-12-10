@@ -225,16 +225,36 @@ fn a_frame_the_detector_skipped_still_moves_a_confidently_tracked_target() {
     let r = result.reports[0];
     assert!(r.bbox.left > 103.0 && r.bbox.top > 101.0, "{:?}", r.bbox);
     assert_eq!(r.detection, None);
-    // No ageing: the target is still on the same life as before.
+    // A doubtful localization on a skipped frame: the target goes inactive and is not reported
+    // (Gst-nvtracker, minTrackerConfidence), but it does not age: once the visual tracker is
+    // confident again the same target is reported again.
     visual.answers.insert(1, ((0.0, 0.0), 0.1));
     let next = tracker
         .step_predict_only_with(&mut visual)
         .expect("infallible");
-    assert_eq!(
-        next.reports.len(),
-        1,
-        "a doubtful frame without detections does not end it"
+    assert!(
+        next.reports.is_empty(),
+        "a lost target is not reported on a frame without detections"
     );
+    visual.answers.insert(1, ((0.0, 0.0), 0.9));
+    let back = tracker
+        .step_predict_only_with(&mut visual)
+        .expect("infallible");
+    assert_eq!(back.reports.len(), 1);
+    assert_eq!(back.reports[0].id, 1);
+}
+
+#[test]
+fn many_skipped_frames_of_doubt_do_not_age_a_target_toward_its_end() {
+    let (mut tracker, mut visual) = active();
+    visual.answers.insert(1, ((0.0, 0.0), 0.1));
+    for _ in 0..200 {
+        let r = tracker
+            .step_predict_only_with(&mut visual)
+            .expect("infallible");
+        assert!(r.reports.is_empty());
+    }
+    assert_eq!(tracker.live(), 1, "shadow age counts detector frames only");
 }
 
 #[test]

@@ -13,6 +13,7 @@ use crate::kernels::NnRuntime;
 use crate::kernels::convmma::{ConvArgs, ConvMma, Geometry, Operand};
 use crate::kernels::convmma_layers::{DwArgs, Layers};
 use crate::net::fp16::Format;
+use crate::shape::MapShape;
 
 /// The `convmma` area's launchers, loaded for one device.
 #[derive(Debug)]
@@ -225,6 +226,8 @@ impl Pass<'_> {
         Ok(())
     }
 
+    /// One launch per image, each on that image's slices and with its own word of `flag`: the
+    /// words tell which images overflowed, so a video's rows never depend on its batch-mates.
     pub(super) fn cast(
         &self,
         table: &mut Table,
@@ -233,34 +236,40 @@ impl Pass<'_> {
     ) -> Result<(), CudaRunError> {
         let flag =
             flag.ok_or_else(|| CudaRunError::Operands("a cast without a flag word".into()))?;
-        let mut flag = flag.as_view_mut();
         let layers = &self.kernels()?.layers;
         let stream = self.runner.stream();
-        match c.to {
-            Format::F32 => {
-                let src = table.u16_read[c.src.slot].view();
-                let mut dst = table.f32_write[c.dst.slot].view_mut();
-                layers.cast_to_f32(
-                    stream,
-                    &c.shape,
-                    Operand {
-                        data: &src,
-                        layout: c.src.layout,
-                    },
-                    (&mut dst, c.dst.layout),
-                    &mut flag,
-                )?;
-            }
-            Format::F16 => {
-                let src = table.f32_read[c.src.slot].view();
-                let mut dst = table.u16_write[c.dst.slot].view_mut();
-                layers.cast_to_f16(
-                    stream,
-                    &c.shape,
-                    (&src, c.src.layout),
-                    (&mut dst, c.dst.layout),
-                    &mut flag,
-                )?;
+        let one = MapShape {
+            batch: 1,
+            ..c.shape
+        };
+        for image in 0..c.shape.batch {
+            let mut word = flag.slice_mut(image..=image);
+            match c.to {
+                Format::F32 => {
+                    let src = table.u16_read[c.src.slot].view();
+                    let mut dst = table.f32_write[c.dst.slot].view_mut();
+                    layers.cast_to_f32(
+                        stream,
+                        &one,
+                        Operand {
+                            data: &src.slice(image * c.src.layout.img..),
+                            layout: c.src.layout,
+                        },
+                        (&mut dst.slice_mut(image * c.dst.layout.img..), c.dst.layout),
+                        &mut word,
+                    )?;
+                }
+                Format::F16 => {
+                    let src = table.f32_read[c.src.slot].view();
+                    let mut dst = table.u16_write[c.dst.slot].view_mut();
+                    layers.cast_to_f16(
+                        stream,
+                        &one,
+                        (&src.slice(image * c.src.layout.img..), c.src.layout),
+                        (&mut dst.slice_mut(image * c.dst.layout.img..), c.dst.layout),
+                        &mut word,
+                    )?;
+                }
             }
         }
         Ok(())
