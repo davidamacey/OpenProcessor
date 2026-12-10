@@ -482,3 +482,86 @@ fn an_interlaced_clip_decodes_to_one_deinterlaced_frame_each() {
         adjacent as f64 / two_apart.max(1) as f64
     );
 }
+
+/// Every frame as (presentation time, hash of the luma plane), in display order.
+#[derive(Default)]
+struct Recording(Vec<(i64, u64)>);
+
+impl FrameSink for Recording {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
+        use std::hash::{Hash, Hasher};
+        let mut luma = vec![0_u8; f.pitch * f.coded_height as usize];
+        // SAFETY: the mapped luma plane holds `pitch * coded_height` bytes until this call returns.
+        unsafe { result::memcpy_dtoh_sync(&mut luma, f.luma_ptr) }.expect("copy luma");
+        let mut hasher = std::hash::DefaultHasher::new();
+        luma.hash(&mut hasher);
+        self.0.push((f.pts_us, hasher.finish()));
+        Ok(())
+    }
+}
+
+fn record(factory: &NvdecFactory, name: &str) -> Vec<(i64, u64)> {
+    let mut source =
+        gpu_video::demux::open(&fixture(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let mut decoder = factory.decoder(source.info().codec).expect("decoder");
+    let mut sink = Recording::default();
+    while let Some(p) = source.next_packet().expect("packet") {
+        decoder.decode(&p, &mut sink).expect("decode");
+    }
+    decoder.flush(&mut sink).expect("flush");
+    sink.0
+}
+
+/// A display delay of 2 shows the same frames (same pixels) at the same presentation times in the
+/// same order as delay 0, on clips with B frames and on a mid-stream sequence change (NVDEC
+/// Programming Guide 4.1.1: the delay only lets the decoder run ahead).
+#[test]
+fn a_display_delay_shows_the_same_frames_in_the_same_order() {
+    let (plain, _ctx) = setup();
+    let delayed = NvdecFactory::open_with_display_delay(0, 2).expect("NVDEC");
+    for name in ["seq_b.mp4", "bf2_30fps.mp4", "card_hevc.mkv", "seq_a.mp4"] {
+        let at0 = record(&plain, name);
+        let at2 = record(&delayed, name);
+        assert!(!at0.is_empty(), "{name}");
+        assert_eq!(at0, at2, "{name}: delay 2 differs from delay 0");
+    }
+}
+
+/// The measuring rows of lane C2 (pending a wave run, plan 06 section 5.3): decode-only rate and
+/// the card's memory with one decoder alive, at delay 0 and 2, on the smallest clip of
+/// `OP_VIDEO_SET_V/<OP_DELAY_ROW_DIR, default derived/phone_h264>`. Correctness only is asserted;
+/// read the `DELAYROW` lines.
+#[test]
+fn decode_rate_and_decoder_memory_at_delay_0_and_2() {
+    let dir = std::env::var("OP_DELAY_ROW_DIR").unwrap_or_else(|_| "derived/phone_h264".into());
+    let path = smallest(&dir);
+    let ctx = CudaContext::new(0).expect("CUDA context");
+    for delay in [0_u32, 2, 0, 2] {
+        let factory = NvdecFactory::open_with_display_delay(0, delay).expect("NVDEC");
+        let base = mem_used(&ctx);
+        let mut demux = Mp4Demuxer::open(&path).expect("open");
+        let mut decoder = factory.decoder(demux.info().codec).expect("decoder");
+        let mut sink = Counting::default();
+        let started = Instant::now();
+        let mut first = true;
+        let mut held = 0;
+        while let Some(p) = demux.next_packet().expect("packet") {
+            decoder.decode(&p, &mut sink).expect("decode");
+            if first {
+                held = mem_used(&ctx) - base;
+                first = false;
+            }
+        }
+        decoder.flush(&mut sink).expect("flush");
+        ctx.bind_to_thread().expect("bind");
+        result::ctx::synchronize().expect("sync");
+        let secs = started.elapsed().as_secs_f64();
+        println!(
+            "DELAYROW delay={delay} frames={} fps={:.1} decoder_mib={}",
+            sink.frames,
+            sink.frames as f64 / secs,
+            held >> 20
+        );
+        assert!(sink.frames > 0);
+    }
+}
