@@ -6,14 +6,15 @@
 //! yolors tune  <model-dir> [--table <file>]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
+//! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50]
 //! ```
 //!
 //! `info` prints the architecture, the tensor check and the memory plan at a precision (`fp16` also
 //! converts the weights and refuses one FP16 cannot hold); `run` runs planar `uint8` pixels
 //! (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with the FP32
 //! reference of `yolors::reference` on a stored input; `tune` lists the tile every dense
-//! convolution layer takes (a measured table overrides the heuristic). `bench` needs the device
-//! executor and refuses with a message until it exists.
+//! convolution layer takes (a measured table overrides the heuristic); `bench` times the captured
+//! graphs on a card (`--help` lists the fields of a row).
 
 #![forbid(unsafe_code)]
 
@@ -26,6 +27,7 @@ use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
 use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
+use yolors::exec::bench::{Request, parse_batches, run as run_bench};
 use yolors::manifest::Manifest;
 use yolors::plan;
 use yolors::reference::{Weights, forward};
@@ -79,8 +81,35 @@ enum Command {
         #[arg(long)]
         prefix: String,
     },
-    /// Timing (needs the device executor).
-    Bench,
+    /// Time a model's captured graphs on a card and print one JSON row per batch size.
+    ///
+    /// Each row holds, per batch: `model`, `sha256` (of the weight file), `precision`, `batch`,
+    /// `device` (name), `compute_capability`, `driver`, `cudakit`, `warmup`, `samples`;
+    /// `replay_median_ms`, `replay_p10_ms`, `replay_p90_ms` and `replay_ms_per_image` (CUDA events
+    /// around the graph launch only, input already on the card); `run_median_ms`, `run_p10_ms`,
+    /// `run_p90_ms` and `run_ms_per_image` (the full run: upload, replay, overflow flag, read-back,
+    /// FP32 rerun; host clock); `fp16_reruns` (images rerun in FP32 over the timed full runs).
+    /// Times are milliseconds per batch, the median and percentiles of `--samples` runs after
+    /// `--warmup` discarded ones. Needs a binary built with the `kernels` feature.
+    Bench {
+        /// The model folder.
+        model: PathBuf,
+        /// Batch sizes, comma separated.
+        #[arg(long, default_value = "1,8,16,32,64")]
+        batches: Batches,
+        /// The precision of the session (`fp16` needs compute capability 8.0 or newer).
+        #[arg(long, value_enum, default_value_t = PrecisionArg::Fp32)]
+        precision: PrecisionArg,
+        /// Discarded runs before the timed ones.
+        #[arg(long, default_value_t = 10)]
+        warmup: usize,
+        /// Timed runs.
+        #[arg(long, default_value_t = 50)]
+        samples: usize,
+        /// The card, as numbered with `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+        #[arg(long, default_value_t = 0)]
+        device: u32,
+    },
     /// The tile of every dense convolution layer of a model: the heuristic's, or a measured table's.
     Tune {
         /// The model folder.
@@ -89,6 +118,18 @@ enum Command {
         #[arg(long)]
         table: Option<PathBuf>,
     },
+}
+
+/// The `--batches` value: whole numbers from 1, each once.
+#[derive(Clone)]
+struct Batches(Vec<usize>);
+
+impl std::str::FromStr for Batches {
+    type Err = yolors::exec::bench::BatchList;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        parse_batches(text).map(Self)
+    }
 }
 
 /// The `--precision` values.
@@ -349,6 +390,16 @@ fn parity(folder: &Path, golden: &Path, prefix: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+fn bench(request: &Request<'_>) -> Result<(), Failure> {
+    run_bench(request, |row| {
+        println!(
+            "{}",
+            serde_json::to_string(row).expect("a row of numbers and strings serialises")
+        );
+    })?;
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match &cli.command {
@@ -369,12 +420,21 @@ fn main() -> ExitCode {
             golden,
             prefix,
         } => parity(model, golden, prefix),
-        Command::Bench => {
-            eprintln!(
-                "yolors: this subcommand needs the device executor (card P2.4); nothing was run"
-            );
-            return ExitCode::from(2);
-        }
+        Command::Bench {
+            model,
+            batches,
+            precision,
+            warmup,
+            samples,
+            device,
+        } => bench(&Request {
+            model,
+            batches: &batches.0,
+            precision: (*precision).into(),
+            warmup: *warmup,
+            samples: *samples,
+            device: *device,
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

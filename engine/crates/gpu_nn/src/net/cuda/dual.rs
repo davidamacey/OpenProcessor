@@ -322,6 +322,25 @@ impl PrecisionSessions {
         }
     }
 
+    /// The device milliseconds of one replay of the graph of `batch` on the staged input
+    /// ([`CapturedSession::time_replay`]); the input is staged by [`Self::stage`].
+    ///
+    /// # Errors
+    ///
+    /// [`PrecisionError::Cuda`] for a batch the session was not built for or a failed replay.
+    pub fn time_replay(&mut self, batch: usize) -> Result<f32, PrecisionError> {
+        Ok(self.captured.time_replay(batch)?)
+    }
+
+    /// Uploads `input` as the session's input without running it, for [`Self::time_replay`].
+    ///
+    /// # Errors
+    ///
+    /// [`PrecisionError::Cuda`] when it does not fit or the copy fails.
+    pub fn stage(&mut self, input: &[u8]) -> Result<(), PrecisionError> {
+        Ok(self.captured.stage(input)?)
+    }
+
     /// The stream the session's graphs and reruns are queued on.
     #[must_use]
     pub fn stream(&self) -> &Arc<cudakit::cudarc::driver::CudaStream> {

@@ -1661,6 +1661,24 @@ Result. Lane B1's one-block radix top-k (`norm_topk_select`) stages only the `k`
 - Bytes saved per session (from the sizes, not measured), YOLO26s at 80 classes, 8400 anchors, `k = 300`, batch 32: decode scratch 10,200 words per image (40,800 B) to 1,200 (4,800 B), so 1,305,600 B to 153,600 B, 1,152,000 B (1.10 MiB) saved. SCRFD at batch 64: 0 B, it has no top-k scratch.
 - Pending wave run: the `exact_kernels` top-k rows and one real-model decode on the GPU.
 
+### L-f yolors bench
+
+**Result** (plan 05 L-f; GPU 0 correctness run only, no timing claim):
+
+- `yolors bench <model> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--warmup 10] [--samples 50] [--device 0]`
+  prints one JSON row per batch; `--help` lists every field (model, sha256 of the weight file, precision, batch, device name,
+  compute capability, driver release, cudakit version, warm-up and sample counts, replay and full-run median/p10/p90 ms per
+  batch and per image, `fp16_reruns`). It needs a build with the `kernels` feature.
+- *Replay* is `CapturedSession::time_replay`: two CUDA events on the session's stream around `graph.launch()` only, input
+  staged beforehand (`stage`), nothing read back. *Run* is `DeviceSession::run_at` on the host clock (upload, replay, overflow
+  flag, read-back, per-image FP32 rerun). `fp16_reruns` sums `Outcome::reran` over the timed runs only.
+- The model is loaded once at the largest batch asked; every batch uses its own captured graph. Pixels are a fixed
+  pseudo-random planar image set, so a rerun count belongs to that input; DW1 should note that a real-photo run may differ.
+- Tests (host): `engine/crates/yolors/tests/bench_cli.rs`, seen red first (the module and the command did not exist; the
+  `Vec<usize>` clap argument panicked on a good list until `Batches` replaced it).
+- Owed to DW1: the timed rows (release build, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, the real models). The `tiny_*` fixtures other
+  than `tiny_detect_v5*` do not open in the CLI (`Spec::from_manifest` does not know their scale `t`).
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.

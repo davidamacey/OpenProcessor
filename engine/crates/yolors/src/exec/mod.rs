@@ -5,6 +5,7 @@
 //! reference path for tests, the CLI and machines without a card. [`DeviceSession`] runs the same
 //! program on a card through `gpu_nn`'s device runner.
 
+pub mod bench;
 mod device;
 
 pub use device::{DeviceError, DeviceSession, ModelFiles};
