@@ -24,9 +24,10 @@ list of files is `compose_file_args` in `scripts/lib/compose_files.sh`; the CLI,
 | File | Added when | What it changes |
 |---|---|---|
 | `docker-compose.dev.yml` | `src/main.py` exists next to the compose file (a checkout) | Local builds and hot-reload mounts of `src/` and `scripts/` |
-| `docker-compose.home.yml` | `OP_FOOTPRINT` is `tiny` or `small` | About 10 containers on one small GPU: one `worker` and one `worker-fast` consume every always-on queue; the one-queue workers move to profile `split-workers`; memory limits per footprint |
-| `docker-compose.data-dir.yml` (+ `home-data-dir`) | `OP_DATA_DIR` is set | PostgreSQL and Valkey data under one host directory on SSD/NVMe instead of a Docker volume |
-| `docker-compose.backup-nas.yml` (+ `home-backup-nas`) | `OP_BACKUP_NAS_DIR` is set | A second backup place; refused unless the folder is a mounted share of its own |
+| `docker-compose.home.yml` | `OP_LAYOUT` is `home` (a fresh install; 0.7.0 `tiny` and `small` installs) | The combined `api` container: image `openprocessor` under s6-overlay (`entrypoint: ["/init"]`) running the front, uvicorn, `worker`, `worker-fast`, `beat` and, with the curation tier, the two stream workers. `api-py`, `jobs-beat` and the stream workers move to profile `split-app`, the one-queue workers to `split-workers`, so none starts. `backup-worker` stays its own container. 8 always-on containers |
+| `docker-compose.home-dev.yml` | the home layout in a checkout | Builds `api` from the root `Dockerfile` target `api` and mounts `src/` and `scripts/`, so `./openprocessor reload <member>` applies an edit |
+| `docker-compose.data-dir.yml` | `OP_DATA_DIR` is set | PostgreSQL and Valkey data under one host directory on SSD/NVMe instead of a Docker volume |
+| `docker-compose.backup-nas.yml` | `OP_BACKUP_NAS_DIR` is set | A second backup place on `backup-worker`; refused unless the folder is a mounted share of its own |
 | `docker-compose.pgbouncer.yml` | `OP_DB_POOLER=pgbouncer` | PgBouncer in transaction mode for pooled connections; the beat lock, migrations and `db-migrate` keep a direct host |
 | `docker-compose.gpu-arbiter.yml` | opt in | `gpu-arbiter-worker`, the only service that mounts the Docker socket |
 | `docker-compose.gpu-clustering.yml` | opt in | A GPU for the auto-label worker so clustering can use cuML |
@@ -37,6 +38,61 @@ The **footprint** (`OP_FOOTPRINT`: `tiny`, `small`, `standard`) is one table of 
 memory, Valkey memory, GPU residency) kept twice, `src/config/footprint.py` and `scripts/lib/footprint.sh`;
 `tests/test_footprint_tables.py` keeps them equal. `./openprocessor footprint set` re-runs the installer's
 checks against the host's floors.
+
+## Layouts: home and scale
+
+The **layout** (`OP_LAYOUT`) is the packaging, a setting of its own beside the footprint. Plan:
+`docs/design/v080_rust/07_deployment_layouts_plan.md`.
+
+| | `home` | `scale` |
+|---|---|---|
+| Files | `docker-compose.yml` + `docker-compose.home.yml` | `docker-compose.yml` |
+| Always on | 8: `postgres`, `valkey`, `backup-verify-db`, `frame-engine`, `api`, `backup-worker`, `cropwright`, `phone-upload` | 19 with the default tiers |
+| Footprints | `tiny`, `small`, `standard` | `standard` only |
+| Default | a fresh install | an install from 0.7.0 that was `standard` |
+
+`resolve_layout` in `setup-openprocessor.sh` picks it: the flag, else the installed `OP_LAYOUT`, else the shape a
+0.7.0 install had (`tiny` and `small` are `home`, `standard` is `scale`), else `home`. `layout_pair_valid` in
+`scripts/lib/footprint.sh` refuses `scale` with a smaller footprint and the installer refuses the PgBouncer
+overlay on `home`. `src/config/footprint.py` is the Python twin of the tables. The footprint cells that exist only
+for home (`OP_HOME_APP_MEM_LIMIT`, the worker slots, `OP_HOME_BACKUP_MEM_LIMIT`) are written only on `home`;
+`OP_HOME_APP_MEM_LIMIT` is one cgroup limit for the whole combined container, the sum of its members.
+
+**Inside the combined container.** Each member is an s6-rc service under `docker/app/s6-rc.d/<member>/` (`type`,
+`run`, `finish`, `timeout-kill`, `timeout-down`, dependencies); the `user` bundle is
+`docker/app/user-bundles.d/user/contents.d/`. `settings-check` is a oneshot that refuses a retired variable: the
+container stops with s6-rc's nonzero exit code (`S6_BEHAVIOUR_IF_STAGE2_FAILS=2`) and the log names the
+variable; Docker's restart policy then applies. Workers start after the front and uvicorn are ready. A
+member's `finish` script records its exit, and the next `run` waits 5 s, then 10, 20, 40 and 60 s when it has exited
+three or more times in 60 s (s6 has no back-off of its own). Each Celery member raises its own `oom_score_adj`
+(+500 for `worker`, +300 for `worker-fast` and the stream workers) so the kernel prefers them to the front and uvicorn. Every member logs to the
+container's stdout with an `OP_LOG_SOURCE` field that Alloy turns into a `member` label. The longest stop chain
+(worker 210 s, then front and uvicorn 35 s) bounds `stop_grace_period: 260s`, which
+`tests/compose/test_graceful_shutdown_grace.py` checks against the `timeout-kill` files.
+
+**Health.** The container's `HEALTHCHECK` is `scripts/healthcheck/app_healthcheck.py`: `front` and `api-py` up
+under s6 and the front's `op-server health --path /` answering. It does not fail for a worker or the beat, because
+plain Docker never restarts an unhealthy container and cropwright, phone upload and the curation workers wait on
+`api: service_healthy`. `app_healthcheck.py --members` prints one line per member (s6 state, the pool check of
+each Celery worker, the age of the beat's schedule file, `off (tier)` for a stream worker whose tier is not
+installed); `./openprocessor status` shows it. `api` does not wait for `frame-engine`, and `frame-engine` does not
+wait for `api-py`.
+
+**Secrets.** The combined container mounts the app's secrets only. `backup-worker` is the one container with the
+database owner and superuser passwords and the backup repository secrets; see
+[SECURITY.md](https://github.com/davidamacey/OpenProcessor/blob/main/SECURITY.md#the-combined-container-of-the-home-layout).
+
+**The CLI follows the layout.** Code in `openprocessor`, `Makefile`, `scripts/lib/`, `scripts/setup.sh`,
+`scripts/release/` and `setup-openprocessor.sh` never names a split service on a command line: it uses
+`compose_python_service`, `dc_py_exec` and `dc_py_run` (on home `dc_py_run` passes `--entrypoint ''` so a one-off job
+does not start a second bundle). `tests/installer/test_no_literal_layout_services.py` fails on a literal unless the
+line ends with `# layout-ok: <reason>`. The Makefile is the scale and checkout path and stops on a home install.
+
+**Changing the layout.** `./openprocessor layout set home|scale` (`scripts/lib/cli_layout.sh`) re-runs the
+installer with `--layout`; the installer calls `compose_stop_inactive` before every `up -d`, which stops and
+removes the containers of services the new file list does not start (an old `api-py` beside the new `api` would
+answer the same DNS name). No data moves. `restart` recreates the container (a changed `.env` key or mount applies);
+`reload MEMBER` runs `s6-svc -r` for one member (code only).
 
 ## Profiles and tiers
 
