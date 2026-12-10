@@ -50,6 +50,16 @@ From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. C
 ./openprocessor gpu plan     # GPU decode on or off, and the engine's memory on the frame engine's card
 ```
 
+## Upgrading from 0.7.0: the layout
+
+0.8.0 adds a layout setting (`OP_LAYOUT`, see [Layouts](../developer-guide/deployment.mdx)). An install from 0.7.0
+keeps its shape: `tiny` and `small` footprints become the `home` layout (the app's processes in one `api`
+container), `standard` becomes `scale` (one container per queue) and is shown a one-line hint about
+`./openprocessor layout set home`. On a `home` upgrade the installer stops and removes the containers the new
+layout replaces (`worker`, `worker-fast`, `api-py`, `jobs-beat`, the stream workers) before it starts `api`, so no
+old container answers beside the new one. Your data, volumes and `.env` are untouched, and `layout set scale`
+reverses the change. `backup-worker` is its own container on both layouts, so backups and restores run as before.
+
 ## Upgrade an installed directory
 
 ```bash
@@ -105,11 +115,13 @@ If the frame engine image changed, fetch the model files again:
 ### If the API will not start after an upgrade
 
 Retired environment variables are rejected at startup, on purpose, so a stale
-name cannot quietly do nothing. Both API services (the front and the Python API behind it) refuse to start, and their logs name the replacement:
+name cannot quietly do nothing. The API refuses to start, and its log names the replacement. On the scale layout the front and the Python API
+behind it are two containers and both refuse. On the home layout the one `api` container stops with a
+nonzero exit code (its log names the variable) and Docker's restart policy retries it:
 
 ```bash
 ./openprocessor logs api
-./openprocessor logs api-py
+./openprocessor logs api-py   # scale layout only
 ```
 
 Rename the variable in `.env` (the log line says to what, and the list is in

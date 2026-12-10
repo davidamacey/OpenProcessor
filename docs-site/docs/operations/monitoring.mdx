@@ -42,10 +42,11 @@ run without authentication, like the API.
 | --- | --- | --- |
 | `frame-engine` | `frame-engine:8002` | The frame engine's `op_frame_engine_*` series: stage timing, requests in flight, shared-memory region use, budget waits, overloads, region registrations, failed model calls, image outcomes and, per model, the rows of each batch (`op_frame_engine_model_batch_rows`, a histogram: its sum over its count is the mean batch) and how long each call waited before its batch started (`op_frame_engine_model_queue_wait_seconds`, a histogram from 0.1 ms to 0.8 s) ([Ingest stage timing](./ingest-stage-timing.mdx)). Two series cover large photos: `op_frame_engine_host_decode_bytes_in_use` (gauge, bytes of the host decode budget `OP_FRAME_ENGINE_HOST_DECODE_MIB` held right now; near the budget means decodes wait) and `op_frame_engine_reduced_decodes_total{container}` (counter, photos decoded reduced because they were above `OP_FRAME_ENGINE_MAX_MEGAPIXELS`). |
 | `video-engine` | `video-engine-0:8002`, `video-engine-1:8002` | The video engines' `op_video_engine_*` series (compose profiles `video` and `video-second-gpu`; a profile that is not started is a down target): frames decoded and inferred, stills, windows, refusals by code, decode errors, slots busy ([the series](#the-video-engines-series)). Published on loopback as ports 4618 and 4619. |
-| `api` | `api-py:4613` | The Python API's `/metrics`: `http_request_duration_seconds` of every request it answers, which is every request except the ones the Rust front answers itself. The API port answers 404 for `/metrics` and everything under it; a script reads these series inside the stack at `http://api-py:4613/metrics`. |
+| `api` | `api-py:4613` (on the home layout the name is an alias of the combined `api` container) | The Python API's `/metrics`: `http_request_duration_seconds` of every request it answers, which is every request except the ones the Rust front answers itself. The API port answers 404 for `/metrics` and everything under it; a script reads these series inside the stack at `http://api-py:4613/metrics`. |
 | `api-front` | `api:8000`, path `/metrics/front` | The Rust front's own registry: the same histogram for the routes it answers itself, `op_api_forward_failures_total` by `reason` (`connect` and `upstream`: the Python API could not answer; `client_aborted`: the client gave up on its upload, which is not a fault of the API) and `op_api_requests_shed_total` (503 at the concurrency limit). |
 | `curation-auto-label-worker` | `curation-auto-label-worker:4611` | The auto-label worker's own `op_*` series. |
-| `celery-workers` | one target per replica of each Celery worker service, port `OP_WORKER_METRICS_PORT` | The workers' merged multiprocess registry: task counts and durations, job gauges. |
+| `celery-workers` | one target per replica of each Celery worker service, port `OP_WORKER_METRICS_PORT` | The workers' merged multiprocess registry: task counts and durations, job gauges. Scale layout; on home these targets are down. |
+| `home-members` | the `api` container on ports 9808 (`worker`), 9809 (`worker-fast`), 4609 (`curation-detection`) and 4610 (`curation-vlm`) | The home layout's counterpart of `celery-workers` and the curation targets: the same series, with a `member` label taken from the port. On the scale layout these targets are down, and no alert selects them. |
 | `valkey` | `valkey-exporter:9121` | Valkey memory, clients and key counts. |
 | `node` | `node-exporter:9100` | Host CPU, memory, load. |
 | `dcgm` | `dcgm-exporter:9400` | Per-GPU `DCGM_FI_DEV_*` series. |
@@ -156,6 +157,8 @@ Docker socket, keeps this project's `frame-engine`, `api` and `api-py` services 
 the detection, VLM and auto-label workers and the segmenter, labels each stream
 with `container`, `stream` and `job` (`frame-engine`, `fastapi` or `worker`), and pushes
 it to Loki. In Grafana's **Explore** view, pick the Loki data source and
+On the home layout the combined `api` container writes every member's lines to one stream; each line carries a
+`member` field (`front`, `api-py`, `worker`, ...) that Alloy turns into a `member` label, so `{member="worker"}` selects one process.
 filter on those labels. Loki keeps its data in the `loki_data` volume.
 
 :::note[Which containers ship logs]
