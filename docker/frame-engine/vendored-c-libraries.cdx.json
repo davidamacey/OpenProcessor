@@ -35,24 +35,10 @@
     },
     {
       "type": "library",
-      "name": "nvrtc",
-      "version": "13.2.86",
-      "purl": "pkg:pypi/nvidia-cuda-nvrtc@13.2.86",
-      "description": "libnvrtc and its builtins from NVIDIA's wheel, copied to /opt/nvidia/lib"
-    },
-    {
-      "type": "library",
-      "name": "cuda-runtime",
-      "version": "13.2.86",
-      "purl": "pkg:pypi/nvidia-cuda-runtime@13.2.86",
-      "description": "libcudart from NVIDIA's wheel, copied to /opt/nvidia/lib"
-    },
-    {
-      "type": "library",
       "name": "cublas",
       "version": "13.11.0.59",
       "purl": "pkg:pypi/nvidia-cublas@13.11.0.59",
-      "description": "libcublas and libcublasLt from NVIDIA's wheel, copied to /opt/nvidia/lib (the model runtime's linear layers; pin in docker/frame-engine/cuda-pins.txt)"
+      "description": "libcublasLt from NVIDIA's wheel, copied to /opt/nvidia/lib (the model runtime's linear layers; pin in docker/frame-engine/cuda-pins.txt)"
     }
   ]
 }

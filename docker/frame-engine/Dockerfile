@@ -10,8 +10,10 @@
 # bump re-reads them):
 #
 #   wheels   the CUDA user-space libraries from NVIDIA's pip wheels, the exact builds the model
-#            server's image carries (docker/frame-engine/cuda-pins.txt): NVRTC, the CUDA runtime
-#            nvJPEG and cuBLAS (the model runtime's linear layers).
+#            server's image carries (docker/frame-engine/cuda-pins.txt): nvJPEG and cuBLASLt (the model
+#            runtime's linear layers), two files only. The engine opens no NVRTC (kernels are prebuilt
+#            cubins; NVRTC is only the offline xtask's), no CUDA runtime (it uses the driver API),
+#            and not libcublas (cudakit prepares only cuBLASLt).
 #   build    libjpeg-turbo 3.1.2 from its release tarball (SHA-256 pinned, SIMD required: nasm),
 #            built static, then `cargo build --release --locked` of the engine. 3.1.2 is the version
 #            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
@@ -38,13 +40,13 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 
 COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    grep -E '^nvidia-(cuda-nvrtc|cuda-runtime|nvjpeg|cublas)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
-    && test "$(wc -l < /tmp/cuda.txt)" -eq 4 \
+    grep -E '^nvidia-(nvjpeg|cublas)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
+    && test "$(wc -l < /tmp/cuda.txt)" -eq 2 \
     && pip download --no-deps --only-binary=:all: -r /tmp/cuda.txt -d /wheels \
     && mkdir /unpacked \
     && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
     && mkdir /cuda-libs \
-    && cp -a /unpacked/nvidia/cu13/lib/. /cuda-libs/
+    && cp -a /unpacked/nvidia/cu13/lib/libnvjpeg.so.13 /unpacked/nvidia/cu13/lib/libcublasLt.so.13 /cuda-libs/
 
 # -- Stage 2: libjpeg-turbo and the engine ------------------------------------------------------
 FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS build
@@ -129,7 +131,7 @@ COPY --from=build /out/op-frame-engine /usr/local/bin/op-frame-engine
 # (`ocr::ctc::DICTIONARY_PATH`) and refuses to start without it.
 COPY models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt /app/ocr/ppocrv6_dict.txt
 
-# The engine opens NVRTC, the CUDA runtime and nvJPEG by name at run time.
+# The engine opens nvJPEG and cuBLASLt by name at run time.
 ENV LD_LIBRARY_PATH=/opt/nvidia/lib \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 

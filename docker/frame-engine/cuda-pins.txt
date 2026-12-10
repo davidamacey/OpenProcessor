@@ -1,7 +1,5 @@
 # The CUDA user-space libraries the engine image copies from NVIDIA's pip wheels (the Dockerfile's
-# first stage reads this file). cuBLAS is what the in-process model runtime loads at run time (cudakit opens
+# first stage reads this file). cuBLASLt is what the in-process model runtime loads at run time (cudakit opens
 # libcublasLt.so.13 for the linear layers); 13.11.0.59 is the build the segmenter image pins (docker/segmenter/cuda-pins.txt).
-nvidia-cuda-nvrtc==13.2.86
-nvidia-cuda-runtime==13.2.86
 nvidia-nvjpeg==13.2.3.58
 nvidia-cublas==13.11.0.59
