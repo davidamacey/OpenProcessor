@@ -63,8 +63,7 @@ entry_points = [
     "norm_softmax_f32",
     "norm_argmax_f16",
     "norm_argmax_f32",
-    "norm_topk_chunks",
-    "norm_topk_merge",
+    "norm_topk_select",
 ]
 
 [[area]]

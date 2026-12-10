@@ -480,8 +480,8 @@ fn the_launch_shapes_share_the_device_constants() {
     // The 3 x 3 path's blocks are whole warps, and a warp's lanes are its channels.
     assert_eq!(conv::FIRST_STRIP_THREADS % 32, 0);
     assert_eq!(conv::FIRST_CHANNELS, 32);
-    assert_eq!(constant(SELECT, "CHUNK"), norm::TOPK_CHUNK);
     assert_eq!(constant(SELECT, "MAX_K"), norm::MAX_K);
+    assert_eq!(constant(SELECT, "MAX_N"), norm::MAX_N);
     // The kernels take their thread count from `ROW_THREADS`; a block must be whole warps.
     assert!(SELECT.contains("pub const THREADS: usize = super::ROW_THREADS;"));
     assert_eq!(norm::ROW_THREADS % 32, 0);

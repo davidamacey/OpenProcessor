@@ -170,10 +170,9 @@ class = "exact"
 [kernels.norm_argmax_f32]
 class = "exact"
 
-[kernels.norm_topk_chunks]
-class = "exact"
-
-[kernels.norm_topk_merge]
+# The top k by exact radix select (plan 06 K2): the same keys and the same output as the two passes it
+# replaced, equal bit for bit to the oracle on ties, NaN, both zeros, padding and k up to 512.
+[kernels.norm_topk_select]
 class = "exact"
 
 # The `conv` area (P2.2). FP32 sums of up to 864 terms (the deepest case measured: 3x3 over 96
