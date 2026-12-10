@@ -359,6 +359,9 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
             'frame_engine': ['tonic', 'axum', 'prost'],
             'op_segment': ['cudarc'],
             'xtask': ['cudakit-build', 'cudakit'],
+            # The crates that open a library at run time (nvJPEG, NVDEC, TensorRT).
+            'gpu_trt': ['libloading', 'thiserror', 'tracing'],
+            'gpu_video': ['libloading', 'cudakit'],
         },
     )
     assert guard.external_violations(metadata) == []
@@ -377,6 +380,11 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
         ('op_media', 'cudakit'),
         ('faces_rs', 'prost'),
         ('ppocr_rs', 'libloading'),
+        # Among the gpu_* crates only those that open a library at run time name libloading.
+        ('gpu_nn', 'libloading'),
+        ('gpu_runtime', 'libloading'),
+        # gpu_trt takes raw stream and device addresses; it never names the CUDA binding.
+        ('gpu_trt', 'cudakit'),
         ('gpu_sched', 'tonic-prost'),
         # The offline kernel toolchain is the xtask's alone.
         ('gpu_nn', 'cudakit-build'),
@@ -462,6 +470,8 @@ def _planned_metadata(crate: str, dependency: str) -> dict:
         ('gpu_runtime', 'gpu_nn'),
         ('gpu_parity', 'gpu_sched'),
         ('yolors', 'gpu_trt'),
+        ('gpu_trt', 'gpu_nn'),
+        ('gpu_trt', 'frame_engine'),
         ('frame_engine', 'op_segment'),
     ],
 )
@@ -478,6 +488,13 @@ def test_the_allowed_edges_between_the_new_crates_pass() -> None:
         ('gpu_nn', 'gpu_kernels_ptx_sm80'),
         ('gpu_nn', 'gpu_runtime'),
         ('frame_engine', 'yolors'),
+        ('gpu_trt', 'gpu_runtime'),
+        ('frame_engine', 'gpu_trt'),
     ]:
         problems = guard.crate_violations(_planned_metadata(crate, dependency))
         assert not any(' -> ' in p and 'not an allowed' in p for p in problems), problems
+
+
+def test_gpu_trt_is_a_workspace_crate_with_its_row() -> None:
+    assert 'gpu_trt' not in guard.PLANNED_CRATES
+    assert guard.CRATE_DEPENDENCIES['gpu_trt'] == frozenset({'gpu_runtime'})
