@@ -63,7 +63,8 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     let card_name = selected.card().name.clone();
     let rust = Arc::new(
         CudaSessions::new(runtime, precision, metrics.models.clone())
-            .with_faces_precision(s.native.faces_precision),
+            .with_faces_precision(s.native.faces_precision)
+            .with_pe_precision(s.native.pe_precision),
     );
     let choices = s.native.executor.clone();
     let trt = Arc::new(TrtSessions::open(

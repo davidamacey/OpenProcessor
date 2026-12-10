@@ -7,7 +7,12 @@
 //! `b` operand, transposed) with the `Bias` epilogue; the residual is `beta = 1` over a `c` that
 //! already holds it, so the residual of a product is its own destination (cuBLASLt reads and
 //! writes the same `c`), and the bias is added after `beta * c`, the order of
-//! [`crate::reference::linear`]. FP32 operands in `Math::Fp32`: no TF32 rounding.
+//! [`crate::reference::linear`]. FP32 operands in `Math::Fp32` (no TF32 rounding) unless the
+//! runner is loaded for TF32 products ([`Linear::load`] with `Math::Tf32`): FP32 storage and
+//! accumulation, the operands rounded to TF32's 10-bit mantissa on the tensor cores
+//! (`CUBLAS_COMPUTE_32F_FAST_TF32`, cuBLAS 13 docs, `cublasComputeType_t`). TF32 keeps FP32's
+//! 8-bit exponent, so a TF32 product overflows only where the FP32 one does: it needs no
+//! rerun guard, unlike FP16 activations.
 //!
 //! Batch invariance (plan section 9.2, BI-1): the algorithm is part of the plan, chosen once per
 //! product key by cuBLASLt's first heuristic result, and the key here is the geometry of one
@@ -19,8 +24,9 @@
 //! docs). Persisting the algorithms (`gpu_runtime::PlanStore`) is wired by the engine, which may
 //! `insert` plans into [`Linear::plans`].
 
+pub use cudakit::Math;
 use cudakit::cudarc::driver::{CudaView, CudaViewMut};
-use cudakit::{Epilogue, Error, Gpu, Library, Math, Matmul, MatmulCache, Operands, Scale};
+use cudakit::{Epilogue, Error, Gpu, Library, Matmul, MatmulCache, Operands, Scale};
 
 use super::attn::{Operand, Target};
 use super::conv::{check_holds, view_len};
@@ -43,10 +49,10 @@ pub struct LinearOperands<'a, 'b> {
 }
 
 /// The cuBLASLt product of one image's tokens: a `Linear` with the bias epilogue and the two row
-/// strides of its views, FP32 without TF32.
+/// strides of its views, FP32 operands multiplied at `math`.
 #[must_use]
-pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize) -> Matmul {
-    Matmul::linear(shape.rows, shape.n, shape.k, Operands::F32(Math::Fp32))
+pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize, math: Math) -> Matmul {
+    Matmul::linear(shape.rows, shape.n, shape.k, Operands::F32(math))
         .with_epilogue(Epilogue::Bias)
         .with_strides(Some(src_pix), None, Some(dst_pix))
 }
@@ -55,20 +61,29 @@ pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize) -> Matmul {
 #[derive(Debug)]
 pub struct Linear {
     plans: MatmulCache,
+    math: Math,
 }
 
 impl Linear {
-    /// Prepares cuBLASLt on `gpu` (its handle and workspace allocate here, never during a launch).
+    /// Prepares cuBLASLt on `gpu` (its handle and workspace allocate here, never during a launch)
+    /// for products multiplied at `math`.
     ///
     /// # Errors
     ///
     /// [`Error::LibraryForbidden`] under a driver-only profile, [`Error::LibraryUnavailable`]
     /// when cuBLASLt cannot be loaded.
-    pub fn load(gpu: &Gpu) -> Result<Self, Error> {
+    pub fn load(gpu: &Gpu, math: Math) -> Result<Self, Error> {
         gpu.prepare(Library::CublasLt)?;
         Ok(Self {
             plans: MatmulCache::new(None),
+            math,
         })
+    }
+
+    /// The precision the products multiply at.
+    #[must_use]
+    pub fn math(&self) -> Math {
+        self.math
     }
 
     /// The plans built so far.
@@ -107,7 +122,9 @@ impl Linear {
         // cuBLASLt checks each buffer for exactly its stored matrix.
         let weight = exact(ops.weight, n * k)?;
         let bias = exact(ops.bias, n)?;
-        let plan = self.plans.plan(gpu, product(shape, src.pix, dst.pix))?;
+        let plan = self
+            .plans
+            .plan(gpu, product(shape, src.pix, dst.pix, self.math))?;
         let scale = if ops.accumulate {
             Scale::ACCUMULATE
         } else {

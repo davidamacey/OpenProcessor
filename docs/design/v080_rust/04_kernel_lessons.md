@@ -346,3 +346,21 @@ fraction of FP32, as MLPerf states it.
 - **A warp-aggregated global atomic needs no shared memory:** `ballot` the keepers, the lowest lane adds the vote
   count to the counter (`fetch_add` on a `&[DeviceAtomicU32]` parameter), `shuffle` the base to the warp and add
   `lanemask_lt` bits below the lane (`norm_rows_above_f32`, 18 registers).
+
+## What the PE precision lane taught (10 Dec, lane v8-pe-tf32)
+
+Measured on GPU 1 (RTX 3080 Ti, sm_86), PE-Core L14 at 224 (257 tokens) and 336 (577 tokens), one image per product.
+
+- **TF32 products are a small win on a GeForce card.** cuBLASLt per block (qkv, proj, fc1, fc2, heuristic's first
+  algorithm): 336 FP32 0.851 ms, TF32 0.592 ms, so the encoder went 42.9 to 34.4 ms per image (1.25x), and 17.1 to
+  13.5 ms at 224 (1.27x). GeForce GA102 runs TF32 at its FP32 rate; measure a professional card before quoting a gain.
+- **TF32 keeps the vectors.** Min cosine against our FP32 0.99996 over 1,000 photos, recall@10 unchanged, and the
+  heuristic's first algorithm per product gives the same bits across batch sizes and processes.
+- **The heuristic's first TF32 algorithm is not always the fastest.** 257 x 1024 x 4096: first 0.173 ms, best of 8
+  0.142 ms (FP32 0.143 ms). A persisted tune (`MatmulCache::insert`) would win this back without changing bits run to run.
+- **FP16 products would be about 2.5x faster than TF32** (e.g. 577 x 1024 x 1024: 0.027 ms against 0.056 ms), but the
+  scalar `attn_sdpa` is no faster in FP16 than in FP32 (577 tokens: 0.875 against 0.862 ms per layer). After TF32 the
+  attention is about 60 % of the encoder at 336. The next speed step for PE is a tensor-core flash attention for key
+  and value dimension 64 (OpenTranscribe's `ot-whisper-kernels/src/wattn/flash.rs` on integration/dec-next is that
+  shape, `HEAD_DIM = 64`), then FP16 linear, norm and GELU steps in the dual machinery, which today covers only the
+  convolution families.
