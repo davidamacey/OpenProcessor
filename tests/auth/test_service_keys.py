@@ -202,6 +202,34 @@ def test_a_service_reads_its_key_and_refuses_a_missing_or_wrong_file(tmp_path: P
             service_keys.authorization_header(path)
 
 
+def test_the_key_file_is_the_default_path_unless_the_member_names_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The combined container mounts two keys on two targets; each member's run script names its own."""
+    monkeypatch.delenv('OP_SERVICE_KEY_FILE', raising=False)
+    assert str(service_keys.key_file()) == '/run/secrets/op_service_key'
+    good = f'op_abcd1234_{"c" * 64}'
+    held = tmp_path / 'vlm-worker'
+    held.write_text(good)
+    monkeypatch.setenv('OP_SERVICE_KEY_FILE', str(held))
+    assert service_keys.key_file() == held
+    assert service_keys.read_key() == good
+    assert service_keys.authorization_header() == {'Authorization': f'Bearer {good}'}
+
+
+def test_a_blank_key_file_setting_is_the_default_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_SERVICE_KEY_FILE', '  ')
+    assert service_keys.key_file() == service_keys.SERVICE_KEY_FILE
+
+
+def test_a_member_whose_named_key_file_is_missing_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv('OP_SERVICE_KEY_FILE', str(tmp_path / 'missing'))
+    with pytest.raises(service_keys.ServiceKeyUnavailableError):
+        service_keys.read_key()
+
+
 def test_the_detection_worker_publishes_with_its_service_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
