@@ -340,3 +340,51 @@ fn a_frame_after_the_first_that_shows_earlier_sets_the_start() {
     let pts: Vec<i64> = all(&mut d).iter().map(|p| p.pts_us).collect();
     assert_eq!(pts, [40_000, 0, 80_000]);
 }
+
+/// `ContentEncodings` with one compression of `algo` (3 is header stripping) whose settings are `settings`.
+fn encodings(algo: u64, settings: &[u8]) -> Vec<u8> {
+    let compression = [uint(&[0x42, 0x54], algo), el(&[0x42, 0x55], settings)].concat();
+    let encoding = [
+        uint(&[0x50, 0x31], 0),
+        uint(&[0x50, 0x32], 1),
+        uint(&[0x50, 0x33], 0),
+        el(&[0x50, 0x34], &compression),
+    ]
+    .concat();
+    el(&[0x6D, 0x80], &el(&[0x62, 0x40], &encoding))
+}
+
+#[test]
+fn header_stripping_gives_every_frame_its_removed_bytes_back() {
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(
+        &video_entry(&encodings(3, &[0xAA, 0xBB])),
+        &[vec![frame(1, 0, true, 1), frame(1, 40, false, 2)]],
+        false,
+        None,
+    );
+    let mut d = built(&dir, &file);
+    let packets = all(&mut d);
+    assert_eq!(packets[0].data, [0xAA, 0xBB, 1, 1, 1]);
+    assert_eq!(packets[1].data, [0xAA, 0xBB, 2, 2, 2]);
+}
+
+#[test]
+fn any_other_content_encoding_is_refused_by_name() {
+    for (algo, name) in [(0, "zlib"), (1, "bzlib"), (2, "lzo1x")] {
+        let dir = tempfile::TempDir::new().expect("dir");
+        let file = mkv(
+            &video_entry(&encodings(algo, &[])),
+            &[vec![frame(1, 0, true, 1)]],
+            false,
+            None,
+        );
+        let path = dir.path().join("enc.mkv");
+        std::fs::write(&path, &file).expect("writes");
+        let err = MatroskaDemuxer::open(&path)
+            .err()
+            .expect("the encoding is refused");
+        assert!(matches!(err, VideoError::Unsupported(_)), "{err}");
+        assert!(err.to_string().contains(name), "{err}");
+    }
+}

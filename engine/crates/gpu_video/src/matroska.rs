@@ -11,6 +11,10 @@
 //! `CodecPrivate` is an `av1C` record whose config OBUs follow a four-byte header); VP8 and every
 //! other codec is [`VideoError::Unsupported`], which the prepared copy cures.
 //!
+//! A track's `ContentEncoding` of header stripping (the one every frame loses the same leading
+//! bytes to, which mkvmerge does for some codecs) is undone: the stripped bytes come back at the
+//! front of each frame. Every other encoding (zlib, bzlib, lzo1x, encryption) is refused by name.
+//!
 //! Presentation time starts where the file's first audio or video frame is shown, the way
 //! FFmpeg's `start_time` takes it (the earliest start over the audio and video tracks): the
 //! earliest block timestamp of each of those tracks among its first frames (the first cluster;
@@ -23,7 +27,10 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use matroska_demuxer::{DemuxError, Frame, MatroskaFile, TrackType};
+use matroska_demuxer::{
+    ContentCompAlgo, ContentEncoding, ContentEncodingValue, DemuxError, Frame, MatroskaFile,
+    TrackType,
+};
 
 use crate::annexb::{length_prefixed_to_annexb, push_parameter_sets};
 use crate::demux::{Packet, PacketSource, StreamInfo, VideoCodec, Wire};
@@ -48,6 +55,8 @@ pub struct MatroskaDemuxer {
     /// The first video frame in file order: the key frame a seek to the start lands on.
     video_first: u64,
     wire: Wire,
+    /// The bytes the file's header stripping removed from the front of every frame.
+    prefix: Vec<u8>,
     info: StreamInfo,
     after_seek: bool,
 }
@@ -86,6 +95,7 @@ impl MatroskaDemuxer {
             .filter(|t| t.track_type() == TrackType::Audio)
             .map(|t| t.track_number().get())
             .collect();
+        let prefix;
         let (track, codec, width, height, wire) = {
             let video = file
                 .tracks()
@@ -101,6 +111,7 @@ impl MatroskaDemuxer {
                 VideoError::Container("the video track has no video settings".into())
             })?;
             let (codec, wire) = codec_of(video.codec_id(), video.codec_private())?;
+            prefix = frame_prefix(video.content_encodings())?;
             (
                 video.track_number().get(),
                 codec,
@@ -127,6 +138,7 @@ impl MatroskaDemuxer {
             origin,
             video_first,
             wire,
+            prefix,
             info,
             after_seek: false,
         })
@@ -213,7 +225,14 @@ impl PacketSource for MatroskaDemuxer {
         let key = frame
             .is_keyframe
             .unwrap_or(frame.timestamp == self.video_first);
-        let mut data = Vec::with_capacity(frame.data.len() + 64);
+        let restored;
+        let body: &[u8] = if self.prefix.is_empty() {
+            &frame.data
+        } else {
+            restored = [self.prefix.as_slice(), &frame.data].concat();
+            &restored
+        };
+        let mut data = Vec::with_capacity(body.len() + 64);
         match &self.wire {
             Wire::Nal {
                 length_size,
@@ -222,13 +241,13 @@ impl PacketSource for MatroskaDemuxer {
                 if key {
                     data.extend_from_slice(parameter_sets);
                 }
-                length_prefixed_to_annexb(&frame.data, *length_size, &mut data)?;
+                length_prefixed_to_annexb(body, *length_size, &mut data)?;
             }
             Wire::Raw { header } => {
                 if key {
                     data.extend_from_slice(header);
                 }
-                data.extend_from_slice(&frame.data);
+                data.extend_from_slice(body);
             }
         }
         Ok(Some(Packet {
@@ -277,6 +296,40 @@ fn find_start(
     let first =
         video_first.ok_or_else(|| VideoError::NoVideo("the video track holds no frame".into()))?;
     Ok((earliest, first))
+}
+
+/// The bytes header stripping removed from every frame of a track (`ContentCompAlgo` 3, Matroska
+/// element specification: the settings hold the stripped bytes), none for a track with no
+/// encoding. Anything else a track says it did to its frames is refused by name.
+fn frame_prefix(encodings: Option<&[ContentEncoding]>) -> Result<Vec<u8>, VideoError> {
+    let Some(list) = encodings.filter(|l| !l.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let [encoding] = list else {
+        return Err(VideoError::Unsupported(format!(
+            "{} Matroska content encodings on the video track",
+            list.len()
+        )));
+    };
+    let unsupported = |what: &str| VideoError::Unsupported(format!("Matroska content {what}"));
+    match encoding.encoding() {
+        ContentEncodingValue::Compression(c) => match c.algo() {
+            // scope bit 1 is the frames, bit 2 the track's private data
+            ContentCompAlgo::Stripping if encoding.scope() & 0b10 != 0 => {
+                Err(unsupported("header stripping of the codec private data"))
+            }
+            ContentCompAlgo::Stripping if encoding.scope() & 0b1 != 0 => {
+                Ok(c.settings().unwrap_or_default().to_vec())
+            }
+            ContentCompAlgo::Stripping => Ok(Vec::new()),
+            ContentCompAlgo::Zlib => Err(unsupported("compression zlib")),
+            ContentCompAlgo::Bzlib => Err(unsupported("compression bzlib")),
+            ContentCompAlgo::Lzo1x => Err(unsupported("compression lzo1x")),
+            ContentCompAlgo::Unknown => Err(unsupported("compression of an unknown kind")),
+        },
+        ContentEncodingValue::Encryption(_) => Err(unsupported("encryption")),
+        ContentEncodingValue::Unknown => Err(unsupported("encoding of an unknown kind")),
+    }
 }
 
 /// The codec of a Matroska `CodecID`, and how its frames become packets.
