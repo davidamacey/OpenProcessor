@@ -171,3 +171,87 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
   FP32 kernels. Return a typed result, never a silent wrong answer.
 - speakrs' FP16 changed the error rate from 7.0125 % to 7.0118 %. Judge by the task metric, not by bitwise
   equality alone.
+
+## FP16 limits (lane v8-fp16-tol, task #166, 9 Dec)
+
+**The problem.** The five `convmma_f16_t*` rows took their limits from the host emulation's figures doubled. The
+tensor cores add in another order, so a few more elements cross an FP16 rounding boundary: 2 ulp, up to 3 elements
+in 1,024, relative L2 2.4e-6 against 2e-8. A limit copied from one machine's order fails another correct machine.
+Making it wider until it passes would not show that the test can still catch a bug.
+
+**What others do.**
+
+| Source (version read) | Reference | Tolerance |
+|---|---|---|
+| Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed. (SIAM 2002), section 3.1 | exact inner product | `\|fl(xᵀy) − xᵀy\| ≤ γ_n \|x\|ᵀ\|y\|`, `γ_n = nu/(1 − nu)`, any order. The error is relative to the terms, not to the result. |
+| Higham and Mary, "A New Approach to Probabilistic Rounding Error Analysis", SIAM J. Sci. Comput. 41(5), A2815–A2835 (2019; MIMS EPrint 2018.33) | the same | Theorem 3.1: if rounding errors are independent with mean zero, `γ_n` becomes `γ̃_n(λ) ≈ λ√n·u`. That holds with probability ≥ `1 − 2n·exp(−λ²(1−u)²/2)` for any order. Lemma 2.3 is Hoeffding's inequality. |
+| Fasi, Higham, Mikaitis, Pranesh, "Numerical behavior of NVIDIA tensor cores", PeerJ Comput. Sci. 7:e330 (2021); "Accurate Models of NVIDIA Tensor Cores", arXiv 2512.07004 | measured hardware | Products are exact. Alignment and normalisation **truncate** (round toward zero). An A100 with FP16 inputs adds 8 products and the accumulator per normalisation, keeping 24 fractional bits. Each step is wrong by less than `2^-23`, with a bias toward zero. |
+| CUTLASS `test/unit/conv/device/conv2d_testbed.h`, `gemm/device/testbed.h` (main, tag v4.9.0) | host `reference::host::Conv2d`/`Gemm` in the kernel's accumulator type | FP16 operands are integers in [−5, 5] (`TensorFillRandomUniform(..., bits = 0)`). The result is compared bit for bit (`TensorEquals`), so on such data there is **zero tolerance**. |
+| PyTorch `torch.testing.assert_close` (docs 2.15) | caller's expected tensor | `\|a − e\| ≤ atol + rtol·\|e\|`: float16 rtol 1e-3, atol 1e-5; bfloat16 1.6e-2, 1e-5; float32 1.3e-6, 1e-5. An rtol of 1e-3 is about one FP16 step (`2^-10`). The page does not say how the defaults were chosen. |
+| Polygraphy `comparator/compare.py` (TensorRT repo main, 2547f7a8) | another runner, usually ONNX Runtime FP32 | atol = rtol = 1e-5 by default. An element fails only when it misses **both**. `check_error_stat` takes `elemwise` (default), `max`, `mean`, `median` or `quantile`. FP16 engines are judged by loosening these per output. |
+| MLPerf Inference rules (`inference_rules.adoc`, master d3eba2f2) | the FP32 reference model | Most models must reach 99 % of FP32 accuracy, and a high-accuracy variant 99.9 %. YOLO11l on COCO: 99 % (yolo-99, 0.5287 mAP) or 95 % (yolo-95, 0.5073). |
+
+**The rule (one helper, `engine/crates/gpu_nn/tests/common/fp16_bound.rs`).** Each FP16 output is compared with the
+f64 oracle computed on the same FP16 values and rounded once. Per element:
+
+```text
+|got − want| ≤ step16(want) + 2·( λ·√n·u_acc·M  +  λ·‖u_t·t‖₂  +  logit terms )
+λ = 8,  u_acc = 2^-23,  n = terms + 8 epilogue roundings,  M = L·(Σ|x·w| + |bias|) + |residual|
+```
+
+- `step16(want)` comes from the two final roundings, device and oracle, half a step each. It is roughly PyTorch's
+  float16 rtol. `gpu_parity::scaled_excess` already subtracts it.
+- The accumulation term is Higham–Mary with `f(K) = √n`. `u_acc` is `2^-23`, not `2^-24`, because tensor cores
+  truncate. `M` is Higham's `|x|ᵀ|y|` carried through the epilogue. `L` is the activation's largest slope: 1.1 for
+  SiLU, 0.25 for sigmoid, 1 for ReLU and none.
+- `λ = 8`: the failure probability is `2n·e^-32`, 2.2e-11 for the deepest case (864 terms).
+- The factor 2 covers results that cross into the next FP16 binade.
+- `‖u_t·t‖₂` (Hoeffding) covers terms rounded on their own before the sum. In the attention, `p` is rounded to FP16
+  before `P·V`: `u_t = 2^-11`, or the subnormal half step over `p`. The logit terms carry the FP32 error of `q·k` and
+  the scale, of the `exp` argument and of `exp` itself (libdevice, 2 ulp) into `p`.
+- The row in `tolerances.toml` is `max_scaled_excess = 1`, with the per-element scale set to that bound. No measured
+  figure appears in it.
+
+The same rule is used for `convmma_f16_t*` (5), `convmma_attn_f16`, `convmma_first_u8_f16`, `convmma_dw_f16` and
+`convmma_maxblur_f16`. Rows that only move bits stay `exact` (vtrans, prelu, maxpool, upsample, both casts).
+
+**Limits of the rule.**
+
+- Truncation is biased, so Model 2.1 (mean zero) holds only approximately. With zero-mean terms (every leg's data)
+  the partial sums wander and the drift stays of order `√n`. With terms of one sign, it grows as about `n/6` FP32
+  steps of `M`. That stays under the bound up to n ≈ 9,000. Deeper same-sign sums need the deterministic `n·u_acc`.
+- The bound allows a one-step flip in every element, so a store that truncates instead of rounding to nearest
+  passes it. The integer case (CUTLASS's method) catches that store: the sums are exact, values above 2,048 need
+  rounding, and ties are included (538 such sums on the host).
+
+**Faults that must miss the bound by at least 2x** (`numerics_convmma.rs`, host; ratio = worst element's excess over
+its bound):
+
+| Fault | Ratio over the five conv cases |
+|---|---|
+| one product dropped (last channel of the centre tap) | 115 to 20,526 |
+| the last 16-wide K slice dropped (tile edge) | 620 to 86,579 |
+| outputs written one pixel off (wrong offset) | 5,479 to 105,410 |
+| FP16 accumulator (HFMA per term) | 13.6 to 70 |
+| 0.5 % gain error (wrong scale) | 15.2 to 353 |
+
+Other rows: depthwise centre tap dropped 35,195 and 58,341, depthwise 0.5 % gain 522 and 505, first layer divisor
+256 for 255 209, first layer wrong centring 83,938, max blur one pixel off 246,248, attention 1 % gain 4.1.
+
+Red proof: with λ raised to 8,000 (a bound 1,000x too loose) four of these tests fail: the conv faults, the
+depthwise, the first layer and the attention. At λ = 8 they pass.
+
+**Device (RTX A6000, GPU 0, 9 Dec).** All five tiles on eight cases: at most 2 ulp, at most 5 differing elements
+(5 of 8,000), relative L2 up to 4.7e-5. The largest share of its bound any element uses is 6.3e-4: the deep case's
+2-ulp element near zero. Bounds per element run from 1.8e-5 (1x1, 16 terms) to 1.3e-2 (3x3, 864 terms of
+magnitude about 200). On integer data all 40 tile and case pairs match the oracle bit for bit. Attention arm B uses
+0.073 of its bound; the first layer, depthwise and max blur use 0. The old rows (2e-8, 2e-6, 8e-4) failed on relative
+L2 in every tile.
+
+**Model level.** FP16 is judged by the task metric against FP32, the MLPerf method. Plan §9.3 sets detection COCO
+mAP 50-95 "not below by more than 0.3 point". On a model near 0.47 mAP that is about 99.4 % of the reference, tighter
+than MLPerf's yolo-99 (99 % of FP32). The precision profile of `scripts/bench/parity_gates.json` (P-box 0.98 of
+images matched at IoU 0.95, no unmatched box at confidence 0.5 or more) adds agreement on top. The bars meet the
+standard. One point is for the coordinator: §9.3 compares against v0.7.0 (TensorRT FP16). MLPerf compares against
+FP32. Comparing the FP16 engine against **our own FP32 run** on the same photos as well would make the 0.3 point a
+fraction of FP32, as MLPerf states it.
