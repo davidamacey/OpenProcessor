@@ -91,6 +91,10 @@ _ALLOWLIST = {
     # handlers. The API image ships scripts/ (Dockerfile COPY) and the router
     # already reads scripts/curation/bakeoff/baselines.json from it.
     'scripts': 'first-party repo package shipped in the API image (bake-off profiles)',
+    # First-party, not a pip package: export/weights/ (the native converters). Only the export job's
+    # code path in src/services/models/model_export.py imports it, inside the function, in the
+    # export image, which puts export/ on the path; the API image never reaches that import.
+    'weights': 'first-party export/weights converters, imported lazily by the export job only',
     # src/db/repos/item_records.py imports DataclassInstance under TYPE_CHECKING to type "any
     # dataclass"; `_typeshed` is the type checkers' stub-only module (typeshed README) and does not
     # exist at run time, so no package provides it.
