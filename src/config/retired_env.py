@@ -167,6 +167,12 @@ RETIRED_ENV: dict[str, str] = {
     'SEGMENTER_DEVICE': (
         f'{_REMOVED} the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it'
     ),
+    # No weights are republished: every default model is the publisher's file, converted at install.
+    'OP_ONNX_ASSET_SOURCE': (
+        f'{_REMOVED} every model is its publisher file, downloaded and converted on the machine; '
+        'the plate detector, which is not published, is supplied as '
+        'pytorch_models/identity_text_detector/identity_text_detector.pt'
+    ),
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
