@@ -292,4 +292,6 @@ pub fn blur_sums(clamped: &[Option<[i64; 4]>], sums: &[[i64; 2]]) -> Result<Tens
 }
 
 #[cfg(test)]
+mod rows_tests;
+#[cfg(test)]
 mod tests;

@@ -50,6 +50,24 @@ impl Dets {
         self.landmarks.push(k);
     }
 
+    /// One anchor's detection at `centre` (input pixels) of a level of stride `s`: `d` its four
+    /// distances, `kps` its ten landmark offsets, in strides.
+    fn push_anchor(
+        &mut self,
+        score: f32,
+        (d, kps): (&[f32], &[f32]),
+        (centre, s): ((f32, f32), f32),
+    ) {
+        let (cx, cy) = centre;
+        let b = [cx - d[0] * s, cy - d[1] * s, cx + d[2] * s, cy + d[3] * s];
+        let mut k = [0f32; 10];
+        for (j, v) in k.iter_mut().enumerate() {
+            let c = if j % 2 == 0 { cx } else { cy };
+            *v = kps[j] * s + c;
+        }
+        self.push(score, b, k);
+    }
+
     fn extend(&mut self, other: &Self) {
         self.scores.extend_from_slice(&other.scores);
         self.boxes.extend_from_slice(&other.boxes);
@@ -117,22 +135,143 @@ pub fn decode(
             if score < threshold || score.is_nan() {
                 continue;
             }
-            let centre = a / NUM_ANCHORS;
-            let (cx, cy) = (
-                ((centre % cols) * stride) as f32,
-                ((centre / cols) * stride) as f32,
+            let centre = anchor_centre(a / NUM_ANCHORS, cols, *stride);
+            out.push_anchor(
+                score,
+                (&o.boxes[a * 4..a * 4 + 4], &o.kps[a * 10..a * 10 + 10]),
+                (centre, s),
             );
-            let d = &o.boxes[a * 4..a * 4 + 4];
-            let b = [cx - d[0] * s, cy - d[1] * s, cx + d[2] * s, cy + d[3] * s];
-            let mut k = [0f32; 10];
-            for (j, v) in k.iter_mut().enumerate() {
-                let c = if j % 2 == 0 { cx } else { cy };
-                *v = o.kps[a * 10 + j] * s + c;
-            }
-            out.push(score, b, k);
         }
     }
     Ok(out)
+}
+
+/// The floats of one cell of the session's output: per anchor a score, then four box distances
+/// and ten landmark offsets, laid out as the scores of both anchors, their boxes, their landmarks.
+pub const CELL_FLOATS: usize = 15 * NUM_ANCHORS;
+
+/// The cells of the three levels of an input of `net_h` x `net_w`: the rows of the session's output.
+pub fn cells_in(net_h: usize, net_w: usize) -> usize {
+    FPN_STRIDES.iter().map(|s| (net_h / s) * (net_w / s)).sum()
+}
+
+/// The centre of the cell `cell` of a level `cols` wide, in input pixels.
+fn anchor_centre(cell: usize, cols: usize, stride: usize) -> (f32, f32) {
+    (
+        ((cell % cols) * stride) as f32,
+        ((cell / cols) * stride) as f32,
+    )
+}
+
+/// `decode` over the cells a compact read kept: `row_ids` are cell indices of the session's output
+/// (levels one after the other, row by row inside a level), strictly ascending, and `values` their
+/// [`CELL_FLOATS`] each. The detections are those `decode` makes of the whole grid, in the same
+/// order, provided every cell with an anchor at or above `threshold` is among the rows: the stride
+/// comes from the row's range and the centre from its index, with the arithmetic of `decode`.
+///
+/// # Errors
+///
+/// An input that is not a multiple of 32, ids that do not ascend or lie outside the grid, or values
+/// of another length than the rows.
+pub fn decode_rows(
+    row_ids: &[u32],
+    values: &[f32],
+    net_h: usize,
+    net_w: usize,
+    threshold: f32,
+) -> Result<Dets, String> {
+    let multiple = FPN_STRIDES[FPN_STRIDES.len() - 1];
+    if net_h == 0
+        || net_w == 0
+        || !net_h.is_multiple_of(multiple)
+        || !net_w.is_multiple_of(multiple)
+    {
+        return Err(format!("a detector input of {net_h}x{net_w}"));
+    }
+    if values.len() != row_ids.len() * CELL_FLOATS {
+        return Err(format!(
+            "{} values for {} rows of {CELL_FLOATS}",
+            values.len(),
+            row_ids.len()
+        ));
+    }
+    let mut out = Dets::default();
+    let mut level = 0;
+    let (mut first, mut end) = (0usize, 0usize);
+    let mut last: Option<usize> = None;
+    for (&id, cell) in row_ids.iter().zip(values.as_chunks::<CELL_FLOATS>().0) {
+        let id = id as usize;
+        if last.is_some_and(|l| id <= l) {
+            return Err(format!(
+                "row {id} does not follow row {}",
+                last.unwrap_or(0)
+            ));
+        }
+        last = Some(id);
+        while id >= end {
+            let Some(stride) = FPN_STRIDES.get(level) else {
+                return Err(format!("row {id} is outside the {net_h}x{net_w} grid"));
+            };
+            first = end;
+            end += (net_h / stride) * (net_w / stride);
+            level += 1;
+        }
+        let stride = FPN_STRIDES[level - 1];
+        let (cols, s) = (net_w / stride, stride as f32);
+        let centre = anchor_centre(id - first, cols, stride);
+        let (scores, rest) = cell.split_at(NUM_ANCHORS);
+        let (boxes, kps) = rest.split_at(4 * NUM_ANCHORS);
+        for (j, &score) in scores.iter().enumerate() {
+            if score < threshold || score.is_nan() {
+                continue;
+            }
+            out.push_anchor(
+                score,
+                (&boxes[j * 4..j * 4 + 4], &kps[j * 10..j * 10 + 10]),
+                (centre, s),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// The rows of a compact read in the order [`decode_rows`] needs: by cell index, a cell the read
+/// kept twice (both anchors' key columns) once. A kernel's rows come in no fixed order.
+///
+/// # Errors
+///
+/// Values of another length than the ids, or two copies of one cell that differ.
+pub fn order_rows(row_ids: &[u32], values: &[f32]) -> Result<(Vec<u32>, Vec<f32>), String> {
+    if values.len() != row_ids.len() * CELL_FLOATS {
+        return Err(format!(
+            "{} values for {} rows of {CELL_FLOATS}",
+            values.len(),
+            row_ids.len()
+        ));
+    }
+    let mut order: Vec<usize> = (0..row_ids.len()).collect();
+    order.sort_by_key(|&i| row_ids[i]);
+    let (mut ids, mut cells) = (Vec::new(), Vec::new());
+    for i in order {
+        let cell = &values[i * CELL_FLOATS..(i + 1) * CELL_FLOATS];
+        if ids.last() == Some(&row_ids[i]) {
+            let kept: &[f32] = &cells[cells.len() - CELL_FLOATS..];
+            if !kept
+                .iter()
+                .zip(cell)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+            {
+                return Err(format!(
+                    "cell {} was read twice with other values",
+                    row_ids[i]
+                ));
+            }
+            continue;
+        }
+        ids.push(row_ids[i]);
+        cells.extend_from_slice(cell);
+    }
+    Ok((ids, cells))
 }
 
 /// Whether a box survives the pass's inner edges (a tile drops what one of them cuts).
