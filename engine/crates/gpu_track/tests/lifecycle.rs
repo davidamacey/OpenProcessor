@@ -178,3 +178,41 @@ fn a_target_that_shows_again_after_the_safety_net_is_a_new_entry() {
     net.observe(7, 42);
     assert_eq!(net.end_all(), vec![8, 7]);
 }
+
+// A frame the detector skipped: nothing is associated and nothing ages, but the visual tracker's
+// doubt still decides whether the target is reported (Gst-nvtracker: a target whose tracker
+// confidence is under `minTrackerConfidence` on the fly is tracked in shadow mode).
+
+#[test]
+fn a_skipped_frame_with_a_doubtful_visual_tracker_makes_an_active_target_inactive_without_ageing() {
+    let mut l = active();
+    let (age, shadow) = (l.age(), l.shadow_age());
+    assert_eq!(l.step_skipped(Some(0.2)), TargetState::Inactive);
+    assert_eq!((l.age(), l.shadow_age()), (age, shadow));
+}
+
+#[test]
+fn a_skipped_frame_with_a_confident_visual_tracker_keeps_or_returns_the_target_active() {
+    let mut l = active();
+    assert_eq!(l.step_skipped(Some(0.9)), TargetState::Active);
+    assert_eq!(l.step_skipped(Some(0.1)), TargetState::Inactive);
+    assert_eq!(l.step_skipped(Some(0.4)), TargetState::Active); // at minTrackerConfidence
+}
+
+#[test]
+fn a_skipped_frame_without_a_localization_changes_nothing() {
+    let mut l = active();
+    assert_eq!(l.step_skipped(None), TargetState::Active);
+    let mut t = Lifecycle::new(P);
+    assert_eq!(t.step_skipped(Some(0.0)), TargetState::Tentative);
+    assert_eq!((t.age(), t.shadow_age()), (1, 0));
+}
+
+#[test]
+fn a_skipped_frame_never_revives_a_terminated_target() {
+    let mut l = Lifecycle::new(P);
+    l.step(Missed, None);
+    l.step(Missed, None);
+    assert_eq!(l.state(), TargetState::Terminated);
+    assert_eq!(l.step_skipped(Some(0.9)), TargetState::Terminated);
+}

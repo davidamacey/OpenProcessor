@@ -171,7 +171,9 @@ impl SortTracker {
     }
 
     /// One frame the detector skipped, with `visual`: every target moves by its velocity and, where
-    /// the visual tracker is confident, by what it saw; nothing is associated and no target ages.
+    /// the visual tracker is confident, by what it saw; nothing is associated and no target ages,
+    /// but a target the visual tracker has lost (confidence under `minTrackerConfidence`) goes
+    /// inactive and is not reported until it is found again.
     ///
     /// # Errors
     /// As [`Self::step_with`].
@@ -191,6 +193,7 @@ impl SortTracker {
                 t.kalman.update(shifted(&t.kalman.bbox(), l), var_trk);
             }
             t.tracker_confidence = loc.as_ref().map(|l| l.confidence);
+            t.lifecycle.step_skipped(t.tracker_confidence);
             t.learn = confident.is_some();
         }
         self.matched_detection = vec![None; self.targets.len()];
