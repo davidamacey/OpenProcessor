@@ -23,6 +23,10 @@ kernels = ["gpu_nn/kernels"]
 name = "device_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "compact_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 safetensors.workspace = true
 tempfile.workspace = true

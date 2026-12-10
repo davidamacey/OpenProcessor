@@ -186,3 +186,99 @@ impl Readback {
         })
     }
 }
+
+/// What [`Readback::download_kept`] copied: the overflowed images, the row counts of every key
+/// and the row lists of every key.
+pub(super) struct KeptBytes {
+    pub flagged: Vec<usize>,
+    pub counts: Vec<Vec<u32>>,
+    pub lists: Vec<Vec<f32>>,
+}
+
+impl Readback {
+    /// Copies the overflow `flags` (when the pass has casts), every key's `counts` and every key's
+    /// row `lists` into the block on `stream` and waits once: the compact read of
+    /// [`super::Bound::read_compact`].
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when the block is smaller than the parts together;
+    /// [`CudaRunError::Driver`] when a copy or the pass failed.
+    #[expect(
+        unsafe_code,
+        reason = "asynchronous copies into the pinned block, which stays borrowed until the stream is synchronised"
+    )]
+    pub(super) fn download_kept(
+        &mut self,
+        stream: &CudaStream,
+        flags: Option<&CudaSlice<u32>>,
+        counts: &[CudaView<'_, u32>],
+        lists: &[CudaView<'_, f32>],
+    ) -> Result<KeptBytes, CudaRunError> {
+        let flag_bytes = flags.map_or(0, |f| f.len() * 4);
+        let count_bytes: Vec<usize> = counts.iter().map(|c| c.len() * 4).collect();
+        let list_bytes: Vec<usize> = lists.iter().map(|l| l.len() * 4).collect();
+        let total =
+            flag_bytes + count_bytes.iter().sum::<usize>() + list_bytes.iter().sum::<usize>();
+        let capacity = self.bytes();
+        let block = self
+            .block
+            .as_mut()
+            .filter(|_| total <= capacity)
+            .ok_or_else(|| {
+                CudaRunError::Operands(format!(
+                    "a compact read of {total} bytes into a pinned block of {capacity}"
+                ))
+            })?;
+        let host = block.as_mut_slice()?;
+        stream.context().bind_to_thread()?;
+        let mut rest = &mut host[..total];
+        let mut take = |bytes: usize| {
+            let (head, tail) = std::mem::take(&mut rest).split_at_mut(bytes);
+            rest = tail;
+            head
+        };
+        let flag_dst = take(flag_bytes);
+        let mut count_dst: Vec<&mut [u8]> = count_bytes.iter().map(|b| take(*b)).collect();
+        let mut list_dst: Vec<&mut [u8]> = list_bytes.iter().map(|b| take(*b)).collect();
+        if let Some(flags) = flags {
+            let (ptr, _guard) = flags.device_ptr(stream);
+            // SAFETY: `ptr` addresses `flag_bytes` bytes of the flag buffer queued on `stream`;
+            // `flag_dst` is exactly that long, pinned, and not read before the synchronise below.
+            unsafe { result::memcpy_dtoh_async(&mut *flag_dst, ptr, stream.cu_stream()) }?;
+        }
+        for (view, dst) in counts.iter().zip(count_dst.iter_mut()) {
+            let (ptr, _guard) = view.device_ptr(stream);
+            // SAFETY: as above, for one key's counts and its slice of the block.
+            unsafe { result::memcpy_dtoh_async(dst, ptr, stream.cu_stream()) }?;
+        }
+        for (view, dst) in lists.iter().zip(list_dst.iter_mut()) {
+            let (ptr, _guard) = view.device_ptr(stream);
+            // SAFETY: as above, for one key's row list.
+            unsafe { result::memcpy_dtoh_async(dst, ptr, stream.cu_stream()) }?;
+        }
+        stream.synchronize()?;
+        self.sink.pinned_copy(Direction::Download, total as u64);
+        let words = |bytes: &[u8]| -> Vec<u32> {
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes(*b))
+                .collect()
+        };
+        Ok(KeptBytes {
+            flagged: words(flag_dst)
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| **w != 0)
+                .map(|(image, _)| image)
+                .collect(),
+            counts: count_dst.iter().map(|b| words(b)).collect(),
+            lists: list_dst
+                .iter()
+                .map(|b| words(b).into_iter().map(f32::from_bits).collect())
+                .collect(),
+        })
+    }
+}

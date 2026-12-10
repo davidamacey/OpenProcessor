@@ -4,10 +4,12 @@
 mod device_input;
 mod handoff;
 mod readback;
+mod rows_read;
 
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
 pub use readback::{Read, Readback};
+pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
 use std::sync::Arc;
 

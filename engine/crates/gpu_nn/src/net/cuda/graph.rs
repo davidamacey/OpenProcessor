@@ -26,7 +26,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use cudakit::Graph;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream};
 
-use super::run::{Bound, CudaRunError, DeviceInput, Read, Readback, Runner};
+use super::run::{
+    Bound, CompactRead, CudaRunError, DeviceInput, Read, Readback, RowsRead, RowsReadSpec, Runner,
+};
 use super::views::{Alias, alias_buffers};
 
 /// One value per batch size `1..=max`, made in size order exactly once.
@@ -120,6 +122,7 @@ pub struct CapturedSession {
     graphs: PerBatch<(Graph, Bound)>,
     input: DeviceInput,
     readback: Readback,
+    rows: Option<RowsRead>,
     // The session's own aliases of the weight buffers, before the owners that keep them alive.
     _aliases: Vec<Alias<u8>>,
     _weights: Box<dyn Any + Send>,
@@ -210,6 +213,7 @@ impl CapturedSession {
             graphs,
             input,
             readback,
+            rows: None,
             _aliases: aliases,
             _weights: keep,
             runner,
@@ -246,6 +250,69 @@ impl CapturedSession {
         }
         self.runner.upload_input(input, &mut self.input)?;
         self.replay(batch)
+    }
+
+    /// Makes the compact read of `spec` available ([`Self::run_compact`]): its device buffers are
+    /// sized for the session's largest batch, and its reads go through the session's pinned block.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a spec [`RowsRead::new`] refuses or a pinned block smaller
+    /// than a compact read; the driver's error for a failed allocation.
+    pub fn with_rows_read(&mut self, spec: RowsReadSpec) -> Result<(), CudaRunError> {
+        let rows = RowsRead::new(&self.runner, spec, self.graphs.max())?;
+        let need = self
+            .graphs
+            .items
+            .iter()
+            .map(|(_, bound)| bound.compact_bytes(&rows))
+            .max()
+            .unwrap_or(0);
+        if need > self.readback.bytes() {
+            return Err(CudaRunError::Operands(format!(
+                "a pinned block of {} bytes for compact reads of {need}",
+                self.readback.bytes()
+            )));
+        }
+        self.rows = Some(rows);
+        Ok(())
+    }
+
+    /// Whether [`Self::with_rows_read`] was called.
+    #[must_use]
+    pub fn has_rows_read(&self) -> bool {
+        self.rows.is_some()
+    }
+
+    /// [`Self::run`] reading the rows the compact read gathers instead of every row.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`]; [`CudaRunError::Operands`] when [`Self::with_rows_read`] was not called.
+    pub fn run_compact(&mut self, batch: usize, input: &[u8]) -> Result<CompactRead, CudaRunError> {
+        let expected = self.input_bytes(batch)?;
+        if input.len() != expected {
+            return Err(CudaRunError::Operands(format!(
+                "{} input bytes for a batch of {batch}, {expected} expected",
+                input.len(),
+            )));
+        }
+        self.runner.upload_input(input, &mut self.input)?;
+        self.replay_compact(batch)
+    }
+
+    /// Replays the graph of `batch` on the input already in the session and reads the compact
+    /// answer.
+    fn replay_compact(&mut self, batch: usize) -> Result<CompactRead, CudaRunError> {
+        let rows = self.rows.as_mut().ok_or_else(|| {
+            CudaRunError::Operands("a compact read asked of a session built without one".into())
+        })?;
+        let (graph, bound) = self
+            .graphs
+            .get(batch)
+            .map_err(|e| CudaRunError::Operands(e.to_string()))?;
+        graph.launch()?;
+        bound.read_compact(&self.runner, &mut self.readback, rows)
     }
 
     /// The bytes of the input of `batch` images.
