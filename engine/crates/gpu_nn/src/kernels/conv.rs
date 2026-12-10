@@ -164,16 +164,6 @@ pub(super) fn check_first_u8(
             "the first layer reads 3 planes with wc >= 3",
         ));
     }
-    // The kernel does its coordinate arithmetic in `i32` (`first::coordinate` says why).
-    let reach = i32::MAX as usize;
-    if shape.h.saturating_add(2 * shape.pad) > reach
-        || shape.w.saturating_add(2 * shape.pad) > reach
-    {
-        return Err(unsupported(
-            context,
-            "the padded input is wider than the kernel's 32-bit coordinates",
-        ));
-    }
     check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
     check_holds(context, shape.c_out * shape.k * shape.k * wc, weight)?;
     check_holds(context, shape.c_out, bias)?;

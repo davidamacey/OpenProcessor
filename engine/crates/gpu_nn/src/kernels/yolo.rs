@@ -16,7 +16,7 @@ pub use task::{MaskDims, RowsDims, YoloTask};
 use super::conv::{Operand, check_holds, scalars_of, view_len};
 use super::launch::{elements, u32_of, unsupported};
 use super::{NnKernels, NnRuntime};
-use crate::shape::{AttnShape, Layout, Levels, MapShape};
+use crate::shape::{AttnShape, Layout, Levels, MapShape, POOL5_PAD};
 
 /// The entry points the host looks up in this area.
 pub const ENTRIES: &[&str] = &[
@@ -591,6 +591,9 @@ fn launch_map(
     if batch * h * w * c == 0 {
         return Err(unsupported(context, "empty map"));
     }
+    shape
+        .check_reach(POOL5_PAD)
+        .map_err(|e| unsupported(context, e))?;
     check_holds(
         context,
         view_len(src.layout, batch, h * w, c),
