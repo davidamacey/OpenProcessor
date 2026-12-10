@@ -6,11 +6,11 @@
 //! kernels from there. The activations live in one arena allocation made when the session loads,
 //! sized for the largest planned batch; each batch size has its own plan and its own launches.
 //! Every batch size is run once and captured as a CUDA graph when the session loads; `run(b)`
-//! uploads the input and replays the graph of `b`. A session built for FP16 holds a second set of
+//! uploads the input and replays the graph of `b`. A session built for FP16 captures only the FP16
 //! graphs, lowered from the FP16 form of the program ([`gpu_nn::net::fp16`]) with the dense weights
-//! uploaded as FP16, beside the FP32 set; both share one arena and the FP32 weights. A pass whose
-//! casts flag a value FP16 cannot hold is rerun in the FP32 graphs ([`Outcome::fell_back`]), as
-//! [`HostSession::run_at`](super::HostSession::run_at) does. All of it is
+//! uploaded as FP16; its arena is planned for FP16. An image whose casts flagged a value FP16 cannot
+//! hold is rerun alone in FP32, eagerly ([`Outcome::fell_back`]), and the other images of the batch
+//! keep their FP16 rows. All of it is
 //! [`gpu_nn::net::cuda::PrecisionSessions`], shared with the face networks. The kernel areas are
 //! checked before anything is allocated, and a binary without them refuses
 //! ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
@@ -109,8 +109,8 @@ impl DeviceSession {
 
     /// [`Self::new`] at `precision`. FP16 also builds the FP16 graphs: the dense convolutions run on
     /// the tensor cores with the tiles of `tiles` (the heuristic where it holds no measured one) and
-    /// the dense weights are uploaded as FP16; the FP32 graphs stay as the rerun of a batch that
-    /// overflows ([`Self::run_at`]).
+    /// the dense weights are uploaded as FP16; only the FP16 graphs are captured, and an image that
+    /// overflows is rerun in FP32 eagerly ([`Self::run_at`]).
     ///
     /// # Errors
     ///
@@ -177,9 +177,9 @@ impl DeviceSession {
         Ok(self.run_at(self.precision, batch, input)?.answers)
     }
 
-    /// [`Self::run`] at `precision`. An FP16 pass whose casts flagged a value FP16 cannot hold is
-    /// rerun in the FP32 graphs and says so in [`Outcome::fell_back`]: a typed result, never an FP16
-    /// answer computed from infinities.
+    /// [`Self::run`] at `precision`. An image whose FP16 casts flagged a value FP16 cannot hold is
+    /// rerun alone in FP32 and the batch says so in [`Outcome::fell_back`]: a typed result, never an
+    /// FP16 answer computed from infinities.
     ///
     /// # Errors
     ///

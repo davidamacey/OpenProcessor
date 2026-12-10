@@ -25,7 +25,8 @@ use std::sync::Arc;
 use cudakit::Graph;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream};
 
-use super::run::{Bound, CudaRunError, DeviceInput, Runner};
+use super::run::{Bound, CudaRunError, DeviceInput, Read, Readback, Runner};
+use super::views::{Alias, alias_buffers};
 
 /// One value per batch size `1..=max`, made in size order exactly once.
 #[derive(Debug)]
@@ -89,14 +90,28 @@ impl<G> PerBatch<G> {
     }
 }
 
+/// What loading a session did: how many eager passes it ran and how many graphs it captured. Every
+/// graph is captured here and nowhere else, so a traffic run changes neither figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadCounts {
+    /// Eager passes run before a capture (one per batch size).
+    pub eager_passes: usize,
+    /// Graphs captured (one per batch size).
+    pub graphs: usize,
+}
+
 /// A session whose forward pass of every batch size is a captured graph.
 pub struct CapturedSession {
     // Field order is drop order: the graphs go before the buffers they replay on, the runner
     // (and with it the device) last.
     graphs: PerBatch<(Graph, Bound)>,
     input: DeviceInput,
+    readback: Readback,
+    // The session's own aliases of the weight buffers, before the owners that keep them alive.
+    _aliases: Vec<Alias<u8>>,
     _weights: Box<dyn Any + Send>,
     runner: Runner,
+    counts: LoadCounts,
 }
 
 impl std::fmt::Debug for CapturedSession {
@@ -111,7 +126,8 @@ impl CapturedSession {
     /// Runs every size of `bounds` (index `batch - 1`) once eagerly, then captures its pass.
     ///
     /// `keep` holds whatever owns `weights` (the weight store's tensors), kept alive for the
-    /// graphs' life.
+    /// graphs' life. The session replays on aliases of `weights` made on the runner's stream, so a
+    /// capture on a context of its own never waits for an event of the store's context.
     ///
     /// # Errors
     ///
@@ -126,36 +142,54 @@ impl CapturedSession {
         mut input: DeviceInput,
         weights: (&[&CudaSlice<u8>], Box<dyn Any + Send>),
     ) -> Result<Self, CudaRunError> {
-        let (views, keep) = weights;
+        let (buffers, keep) = weights;
+        let aliases = alias_buffers(runner.stream(), buffers);
+        // The stream is idle before the first capture, whatever the store's uploads were.
+        runner.stream().synchronize()?;
+        let views: Vec<&CudaSlice<u8>> = aliases.iter().map(Alias::slice).collect();
+        let readback = Readback::new(
+            runner.stream(),
+            bounds.iter().map(Bound::read_bytes).max().unwrap_or(0),
+        )?;
         let mut bounds = bounds.into_iter();
+        let mut counts = LoadCounts {
+            eager_passes: 0,
+            graphs: 0,
+        };
         let graphs = PerBatch::capture(bounds.len(), |_| {
             let mut bound = bounds
                 .next()
                 .ok_or_else(|| CudaRunError::Operands("fewer bound sizes than batches".into()))?;
             // The input length of this size, as a real upload sets it.
             runner.upload_input(&vec![0u8; bound.plan().input_bytes], &mut input)?;
-            bound.run(&runner, &input, views)?;
+            bound.run(&runner, &input, &views)?;
             runner.stream().synchronize()?;
+            counts.eager_passes += 1;
             // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured
             // addresses for every replay, (2) no other thread uses the stream during the capture,
             // (3) a queued replay finishes before the buffers go. (1): the arena is shared by the
-            // `Bound` stored beside the graph, the input and the weights' owner are fields of the
-            // session, none is ever replaced. (2): the session is built on one thread, the
-            // runner's stream is its own. (3): `Drop` synchronizes the stream, and the graphs
-            // drop before the buffers (field order).
+            // `Bound` stored beside the graph, the input, the aliases and the weights' owner are
+            // fields of the session, none is ever replaced. (2): the session is built on one
+            // thread, the runner's stream is its own (one runtime per session). (3): `Drop`
+            // synchronizes the stream, and the graphs drop before the buffers (field order).
             let graph = unsafe {
                 runner
                     .runtime()
                     .gpu()
-                    .capture_nonempty::<CudaRunError>(|| bound.run(&runner, &input, views))
+                    .capture_nonempty::<CudaRunError>(|| bound.run(&runner, &input, &views))
             }?;
+            counts.graphs += 1;
             Ok::<_, CudaRunError>((graph, bound))
         })?;
+        drop(views);
         Ok(Self {
             graphs,
             input,
+            readback,
+            _aliases: aliases,
             _weights: keep,
             runner,
+            counts,
         })
     }
 
@@ -165,33 +199,78 @@ impl CapturedSession {
         self.graphs.max()
     }
 
+    /// What loading did (see [`LoadCounts`]).
+    #[must_use]
+    pub fn load_counts(&self) -> LoadCounts {
+        self.counts
+    }
+
     /// Uploads `input` (`batch` images of the program's input), replays the graph of `batch` and
-    /// returns the output rows.
+    /// returns the output rows and the images whose FP16 pass overflowed.
     ///
     /// # Errors
     ///
     /// [`CudaRunError::Operands`] for a batch the session was not built for or an input of the
-    /// wrong size; [`CudaRunError::Fp16Overflow`] when an FP16 pass flagged a value FP16 cannot hold
-    /// (nothing is returned: the caller reruns the batch in FP32); the driver's error for a failed
-    /// copy, replay or read.
-    pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, CudaRunError> {
+    /// wrong size; the driver's error for a failed copy, replay or read.
+    pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Read, CudaRunError> {
+        let expected = self.input_bytes(batch)?;
+        if input.len() != expected {
+            return Err(CudaRunError::Operands(format!(
+                "{} input bytes for a batch of {batch}, {expected} expected",
+                input.len(),
+            )));
+        }
+        self.runner.upload_input(input, &mut self.input)?;
+        self.replay(batch)
+    }
+
+    /// The bytes of the input of `batch` images.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a batch the session was not built for.
+    pub fn input_bytes(&self, batch: usize) -> Result<usize, CudaRunError> {
+        Ok(self.entry(batch)?.1.plan().input_bytes)
+    }
+
+    /// The output values of `batch` images (`[batch][rows][c]`).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a batch the session was not built for.
+    pub fn output_len(&self, batch: usize) -> Result<usize, CudaRunError> {
+        Ok(self.entry(batch)?.1.plan().output.len)
+    }
+
+    fn entry(&self, batch: usize) -> Result<&(Graph, Bound), CudaRunError> {
+        self.graphs
+            .get(batch)
+            .map_err(|e| CudaRunError::Operands(e.to_string()))
+    }
+
+    /// Replays the graph of `batch` on the input already in the session and reads the answer.
+    fn replay(&mut self, batch: usize) -> Result<Read, CudaRunError> {
         let (graph, bound) = self
             .graphs
             .get(batch)
             .map_err(|e| CudaRunError::Operands(e.to_string()))?;
-        if input.len() != bound.plan().input_bytes {
-            return Err(CudaRunError::Operands(format!(
-                "{} input bytes for a batch of {batch}, {} expected",
-                input.len(),
-                bound.plan().input_bytes
-            )));
-        }
-        self.runner.upload_input(input, &mut self.input)?;
         graph.launch()?;
-        if bound.overflowed(&self.runner)? {
-            return Err(CudaRunError::Fp16Overflow);
-        }
-        bound.read_output(&self.runner)
+        bound.read(&self.runner, &mut self.readback)
+    }
+
+    /// The input of the last upload: the images an FP32 rerun reads again.
+    #[must_use]
+    pub fn staged_input(&self) -> &DeviceInput {
+        &self.input
+    }
+
+    /// Uploads `input` as the session's input without running it.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when it does not fit; the driver's error for a failed copy.
+    pub fn stage(&mut self, input: &[u8]) -> Result<(), CudaRunError> {
+        self.runner.upload_input(input, &mut self.input)
     }
 
     /// The runner the session launches on.

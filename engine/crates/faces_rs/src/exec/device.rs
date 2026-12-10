@@ -3,12 +3,11 @@
 //! The weights are the checkpoint's tensors re-laid for the program ([`crate::recipe::build`]) and
 //! uploaded through the card's [`WeightStore`] (a tensor two models share is resident once; the store
 //! keys a tensor by the digest of the bytes it holds). The activations live in one arena allocation made
-//! when the session loads, sized for the largest planned batch of either precision; each batch size has
-//! its own plan and its own launches, captured as a CUDA graph at load, and an FP16 session holds a
-//! second set of graphs lowered from the FP16 form of the program, with the FP32 set as the rerun of a
-//! batch whose casts flag a value FP16 cannot hold ([`gpu_nn::net::cuda::PrecisionSessions`], shared
-//! with `yolors`). The kernel areas are checked before anything is allocated, and a binary without
-//! them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
+//! when the session loads, sized for the largest planned batch of the session's precision; each batch
+//! size has its own plan and its own launches, captured as a CUDA graph at load, in that precision
+//! only: an FP16 session holds no FP32 graph, and an image whose casts flag a value FP16 cannot hold
+//! is rerun alone in FP32, eagerly ([`gpu_nn::net::cuda::PrecisionSessions`], shared with `yolors`).
+//! The kernel areas are checked before anything is allocated, and a binary without them refuses ([`CudaRunError::AreaNotBuilt`]) instead of falling back to the host path.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
@@ -86,8 +85,8 @@ impl DeviceSession {
 
     /// [`Self::new`] at `precision`. FP16 also builds the FP16 graphs: the dense convolutions run on
     /// the tensor cores with the tiles of `tiles` (the heuristic where it holds no measured one) and
-    /// the dense weights are uploaded as FP16; the FP32 graphs stay as the rerun of a batch that
-    /// overflows ([`Self::run_at`]).
+    /// the dense weights are uploaded as FP16; only the FP16 graphs are captured, and an image that
+    /// overflows is rerun in FP32 eagerly ([`Self::run_at`]).
     ///
     /// # Errors
     ///
@@ -161,9 +160,9 @@ impl DeviceSession {
         Ok(self.run_at(self.precision, batch, input)?.rows)
     }
 
-    /// [`Self::run`] at `precision`. An FP16 pass whose casts flagged a value FP16 cannot hold is
-    /// rerun in the FP32 graphs and says so in [`Outcome::fell_back`]: a typed result, never an FP16
-    /// answer computed from infinities.
+    /// [`Self::run`] at `precision`. An image whose FP16 casts flagged a value FP16 cannot hold is
+    /// rerun alone in FP32 and the batch says so in [`Outcome::fell_back`]: a typed result, never an
+    /// FP16 answer computed from infinities.
     ///
     /// # Errors
     ///

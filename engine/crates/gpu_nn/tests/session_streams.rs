@@ -1,0 +1,406 @@
+//! The device session of plan 06, lane B2, on a real card: a model that overflows FP16 for one
+//! image of a batch reruns that image alone in FP32 and leaves the others their FP16 bytes; only
+//! the session's own precision is captured at load, and nothing after; a hand-off still pending on
+//! one session's stream does not delay a batch of another.
+//!
+//! Pending wave run on the card the wave books: needs `--features kernels` with the `convmma` area
+//! built, a card of compute capability 8.0 or newer and `CUDAKIT_REQUIRE_GPU=1`; without the switch
+//! every test returns at once.
+//! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test session_streams`
+
+use std::ffi::c_void;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use cudakit::cudarc::driver::{DevicePtr, result};
+use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::cuda::{DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::heads::Softmax;
+use gpu_nn::net::tune::{Tiles, TuneTable};
+use gpu_nn::net::{
+    BufferDesc, BufferId, Conv, ConvKind, FirstConv, Pool, Program, ProgramInput, Step, View,
+    WeightDesc, WeightId,
+};
+use gpu_nn::shape::Activation;
+use gpu_runtime::{
+    CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
+    WeightStore,
+};
+
+const MAX_BATCH: usize = 4;
+const IMAGE: usize = 3 * 8 * 8;
+
+/// One primary context serves every test of the process, and the hand-off test holds a stream back
+/// with a blocking host function: the tests of this file run one at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+struct Card {
+    _turn: std::sync::MutexGuard<'static, ()>,
+    /// The runtime whose context the weight store shares, like the engine's.
+    runtime: Arc<NnRuntime>,
+    store: WeightStore<CudaDevice>,
+}
+
+fn card() -> Option<Card> {
+    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
+        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
+        return None;
+    }
+    let turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
+    );
+    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
+    let gov = Arc::new(
+        EvictingGovernor::new(
+            VramBudget {
+                budget_bytes: total / 2,
+                headroom_bytes: 0,
+                reserved_external_bytes: 0,
+            },
+            dev.clone(),
+        )
+        .expect("a governor"),
+    );
+    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
+    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
+    Some(Card {
+        _turn: turn,
+        runtime,
+        store,
+    })
+}
+
+fn view(buf: u32, c: usize) -> View {
+    View {
+        buf: BufferId(buf),
+        c_off: 0,
+        c,
+        row_off: 0,
+    }
+}
+
+fn conv(src: View, dst: View, w: u32) -> Step {
+    Step::Conv(Conv {
+        kind: ConvKind::Dense,
+        src,
+        dst,
+        residual: None,
+        weight: WeightId(w),
+        bias: WeightId(w + 1),
+        wc: src.c.next_multiple_of(8),
+        k: 1,
+        stride: 1,
+        pad: 0,
+        act: Activation::Silu,
+        in_hw: (8, 8),
+    })
+}
+
+/// First layer 3 -> 8, dense 8 -> 16, 5x5 pool, dense 16 -> 8, then an FP32 island: a softmax. Every
+/// image is 8 x 8 pixels; the answer is 64 rows of 8 values.
+fn chain() -> Program {
+    let buf = |c| BufferDesc { rows: 64, c };
+    Program {
+        buffers: vec![buf(8), buf(16), buf(16), buf(8), buf(8)],
+        weights: [64, 8, 128, 16, 128, 8]
+            .map(|len| WeightDesc { len })
+            .to_vec(),
+        steps: vec![
+            Step::First(FirstConv {
+                dst: view(0, 8),
+                weight: WeightId(0),
+                bias: WeightId(1),
+                wc: 8,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                act: Activation::Silu,
+                centred: false,
+                in_hw: (8, 8),
+            }),
+            conv(view(0, 8), view(1, 16), 2),
+            Step::MaxPool5(Pool {
+                src: view(1, 16),
+                dst: view(2, 16),
+                in_hw: (8, 8),
+            }),
+            conv(view(2, 16), view(3, 8), 4),
+            Step::Softmax(Softmax {
+                src: view(3, 8),
+                dst: view(4, 8),
+                rows: 64,
+            }),
+        ],
+        input: ProgramInput::Planes { hw: (8, 8) },
+        output: BufferId(4),
+    }
+}
+
+/// The weights: every weight `scale`, every bias a small ramp, so a flat image of value `v` gives
+/// activations that grow with `v` and with `scale`.
+fn weights(program: &Program, scale: f32) -> Vec<Vec<f32>> {
+    program
+        .weights
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            if i % 2 == 0 {
+                vec![scale; w.len]
+            } else {
+                (0..w.len).map(|j| 0.01 * j as f32).collect()
+            }
+        })
+        .collect()
+}
+
+/// Opens a session on a runtime of its own, as the engine does for every model.
+fn open(card: &Card, name: &str, fp16: bool, scale: f32) -> PrecisionSessions {
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime per session"));
+    open_on(card, &runtime, name, fp16, scale)
+}
+
+fn open_on(
+    card: &Card,
+    runtime: &Arc<NnRuntime>,
+    name: &str,
+    fp16: bool,
+    scale: f32,
+) -> PrecisionSessions {
+    let program = chain();
+    let host = weights(&program, scale);
+    let labels: Vec<String> = (0..program.weights.len())
+        .map(|i| format!("{name}_{i}"))
+        .collect();
+    PrecisionSessions::load(
+        runtime,
+        (&card.store, &ModelId::new(name)),
+        Model {
+            program: &program,
+            labels: labels.iter().map(String::as_str).collect(),
+            weights: host,
+        },
+        (MAX_BATCH, fp16, &Tiles(&TuneTable::new())),
+    )
+    .expect("a session")
+}
+
+fn flat(value: u8) -> Vec<u8> {
+    vec![value; IMAGE]
+}
+
+fn bits(rows: &[f32]) -> Vec<u32> {
+    rows.iter().map(|v| v.to_bits()).collect()
+}
+
+/// The scale at which a flat image of 255 overflows FP16 and one of 2 does not.
+const SCALE: f32 = 6.0;
+
+#[test]
+fn only_the_overflowing_image_is_rerun_in_fp32_and_the_others_keep_their_fp16_bytes() {
+    let Some(card) = card() else { return };
+    let mut fp16 = open(&card, "overflow", true, SCALE);
+    let (dark, other, bright) = (flat(2), flat(9), flat(255));
+
+    // The premise: alone, the dark images fit FP16 and the bright one does not.
+    let dark_alone = fp16.run_at(Precision::Fp16, 1, &dark).expect("dark alone");
+    let other_alone = fp16
+        .run_at(Precision::Fp16, 1, &other)
+        .expect("other alone");
+    let bright_alone = fp16
+        .run_at(Precision::Fp16, 1, &bright)
+        .expect("bright alone");
+    assert_eq!(dark_alone.reran, 0, "the dark image fits FP16");
+    assert_eq!(other_alone.reran, 0, "the other dark image fits FP16");
+    assert_eq!(bright_alone.reran, 1, "the bright image overflows FP16");
+    let bright_fp32 = fp16.run_at(Precision::Fp32, 1, &bright).expect("fp32");
+    assert_eq!(
+        bits(&bright_alone.rows),
+        bits(&bright_fp32.rows),
+        "the rerun image is the FP32 answer"
+    );
+
+    // Together: the bright image in the middle of a batch of three.
+    let batch = [dark.clone(), bright.clone(), other.clone()].concat();
+    let together = fp16.run_at(Precision::Fp16, 3, &batch).expect("a batch");
+    assert!(together.fell_back);
+    assert_eq!(together.reran, 1);
+    let per = together.rows.len() / 3;
+    assert_eq!(bits(&together.rows[..per]), bits(&dark_alone.rows));
+    assert_eq!(bits(&together.rows[per..2 * per]), bits(&bright_fp32.rows));
+    assert_eq!(bits(&together.rows[2 * per..]), bits(&other_alone.rows));
+}
+
+#[test]
+fn a_batch_of_overflowing_images_beyond_the_rerun_chunk_is_all_fp32() {
+    let Some(card) = card() else { return };
+    let mut fp16 = open(&card, "overflow_all", true, SCALE);
+    let bright = flat(255);
+    let alone = fp16
+        .run_at(Precision::Fp32, 1, &bright)
+        .expect("fp32 alone");
+    let batch = bright.repeat(MAX_BATCH);
+    let got = fp16
+        .run_at(Precision::Fp16, MAX_BATCH, &batch)
+        .expect("a full batch");
+    assert_eq!(got.reran, MAX_BATCH);
+    assert_eq!(got.precision, Precision::Fp32);
+    for (i, image) in got.rows.chunks(alone.rows.len()).enumerate() {
+        assert_eq!(bits(image), bits(&alone.rows), "image {i}");
+    }
+}
+
+#[test]
+fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
+    let Some(card) = card() else { return };
+    let mut fp16 = open(&card, "captures16", true, SCALE);
+    let before = fp16.load_report();
+    // One eager pass and one graph per formable size, none for FP32.
+    assert_eq!(before.counts.graphs, MAX_BATCH);
+    assert_eq!(before.counts.eager_passes, MAX_BATCH);
+    assert_eq!(before.shape.captured, MAX_BATCH);
+    assert_eq!(before.shape.precision, Precision::Fp16);
+    assert_eq!(
+        before.shape.arena_bytes as usize,
+        fp16.arena_bytes(),
+        "the arena is the one the plan names"
+    );
+    assert_eq!(
+        before.shape.arena_bytes,
+        session_arena_bytes(&chain(), true, MAX_BATCH).expect("a plan")
+    );
+    // Traffic at every size, an overflow rerun and an FP32 request change nothing.
+    for batch in 1..=MAX_BATCH {
+        fp16.run_at(Precision::Fp16, batch, &flat(2).repeat(batch))
+            .expect("a run");
+    }
+    fp16.run_at(Precision::Fp16, 2, &[flat(255), flat(2)].concat())
+        .expect("an overflowing batch");
+    fp16.run_at(Precision::Fp32, 3, &flat(9).repeat(3))
+        .expect("an FP32 request");
+    assert_eq!(fp16.load_report(), before);
+
+    let fp32 = open(&card, "captures32", false, SCALE);
+    let report = fp32.load_report();
+    assert_eq!(report.counts.graphs, MAX_BATCH);
+    assert_eq!(report.counts.eager_passes, MAX_BATCH);
+    assert_eq!(report.shape.precision, Precision::Fp32);
+    assert_eq!(report.shape.rerun_max, 0);
+}
+
+#[test]
+fn the_fp16_arena_is_planned_for_fp16_not_for_the_larger_of_both() {
+    let fp16 = session_arena_bytes(&chain(), true, MAX_BATCH).expect("fp16 plan");
+    let fp32 = session_arena_bytes(&chain(), false, MAX_BATCH).expect("fp32 plan");
+    assert!(
+        fp16 < fp32,
+        "the FP16 arena ({fp16}) is smaller than the FP32 one ({fp32})"
+    );
+}
+
+struct Gate(Mutex<bool>, Condvar);
+
+unsafe extern "C" fn wait_for_gate(arg: *mut c_void) {
+    // SAFETY: `arg` is the `Arc<Gate>` raw pointer the test made for exactly this call.
+    let gate = unsafe { Arc::from_raw(arg.cast::<Gate>()) };
+    let mut open = gate.0.lock().expect("gate");
+    while !*open {
+        let (next, timeout) = gate
+            .1
+            .wait_timeout(open, Duration::from_secs(60))
+            .expect("gate");
+        open = next;
+        if timeout.timed_out() {
+            break;
+        }
+    }
+}
+
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "a host function that holds a stream back, and the writer's CUevent given as a ReadyEvent"
+)]
+fn a_pending_hand_off_on_one_session_does_not_delay_the_batch_of_another() {
+    let Some(card) = card() else { return };
+    let mut waiting = open(&card, "waits", true, SCALE);
+    let mut free = open(&card, "free", true, SCALE);
+    assert_ne!(
+        waiting.stream().cu_stream() as usize,
+        free.stream().cu_stream() as usize,
+        "two sessions, two streams"
+    );
+    let image = flat(2);
+    let want = free
+        .run_at(Precision::Fp16, 1, &image)
+        .expect("a first run");
+    let image_for_free = image.clone();
+
+    // The writer's stream uploads the input, is held back by a host function, then records the
+    // event the first session's stream will wait for.
+    let writer = card
+        .runtime
+        .gpu()
+        .context()
+        .new_stream()
+        .expect("a writer stream");
+    let on_card = writer.clone_htod(&image).expect("an upload");
+    let gate = Arc::new(Gate(Mutex::new(false), Condvar::new()));
+    // SAFETY: the host function takes back the `Arc` raw pointer made here, once.
+    unsafe {
+        result::stream::launch_host_function(
+            writer.cu_stream(),
+            wait_for_gate,
+            Arc::into_raw(gate.clone()).cast_mut().cast(),
+        )
+    }
+    .expect("hold the writer back");
+    let event = writer.record_event(None).expect("the writer's event");
+    let (addr, _held) = on_card.device_ptr(&writer);
+    // SAFETY: `event` lives to the end of the test, past the first session's run.
+    let ready = unsafe { ReadyEvent::from_raw(event.cu_event() as usize) };
+
+    let (done, finished) = channel();
+    let part = DeviceSource::new(addr, image.len()).after(ready);
+    let held = std::thread::spawn(move || {
+        let out = waiting.run_from_device_at(Precision::Fp16, 1, &[part]);
+        done.send(()).expect("report");
+        out
+    });
+
+    // The other session answers while the first still waits for the hand-off: on a thread, so a
+    // stalled stream fails the test instead of hanging it.
+    std::thread::sleep(Duration::from_millis(300));
+    let (free_done, answered) = channel();
+    let free_run = std::thread::spawn(move || {
+        let out = free.run_at(Precision::Fp16, 1, &image_for_free);
+        free_done.send(()).expect("report");
+        // The session leaves with its result: freeing device memory waits for every stream of the
+        // context, the writer's held-back one included.
+        (out, free)
+    });
+    answered
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the other session answers while the first one's hand-off is pending");
+    let (got, free) = free_run.join().expect("the thread");
+    assert_eq!(bits(&got.expect("the free run").rows), bits(&want.rows));
+    assert!(
+        finished.try_recv().is_err(),
+        "the first session cannot have finished before its hand-off"
+    );
+
+    *gate.0.lock().expect("gate") = true;
+    gate.1.notify_all();
+    finished
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the first session finishes once the hand-off is released");
+    let held = held.join().expect("the thread").expect("the held run");
+    assert_eq!(bits(&held.rows), bits(&want.rows));
+    drop(free);
+}

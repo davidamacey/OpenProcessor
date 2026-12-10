@@ -20,12 +20,14 @@
 //!   `with_obb` (the oriented-box area) or `with_clip` (the CLIP family's `clip` area), which check
 //!   every view against the shape before they launch.
 //!
-//! One stream runs everything (cudakit's `Gpu` stream), so the order of the ops is the order of the
-//! work, whatever the aliasing of the slices; cudarc's per-slice event tracking only orders work
-//! across streams, and the engine uses one. `graph` captures one graph per batch size at load and
-//! replays it (card P2.3). The FP16 programs (the `convmma` kernels) are lowered by `lower16` from an
-//! [`crate::net::fp16::Fp16Program`] and run by the same `Bound` and graphs; a pass whose casts flag a
-//! value FP16 cannot hold ends in [`CudaRunError::Fp16Overflow`] and the caller reruns the batch in FP32.
+//! One stream runs a session (cudakit's `Gpu` stream of the runtime the session was loaded on; the
+//! engine opens one runtime per session, so two models never share a stream), so the order of the
+//! ops is the order of the work, whatever the aliasing of the slices. `graph` captures one graph
+//! per batch size at load and replays it (card P2.3); the weights are replayed through aliases on
+//! the session's own stream. The FP16 programs (the `convmma` kernels) are lowered by `lower16`
+//! from an [`crate::net::fp16::Fp16Program`] and run by the same `Bound` and graphs; the casts set
+//! one overflow word per image, and only the images that flagged a value FP16 cannot hold are
+//! rerun in FP32, eagerly, by [`PrecisionSessions`].
 //!
 //! Docs read: cudarc 0.19.10 `driver::safe::core` (`CudaSlice`, `CudaView`, `CudaStream::
 //! upgrade_device_ptr` ("Useful in conjunction with `CudaSlice::leak()`"), `CudaSlice::leak`,
@@ -61,9 +63,12 @@ mod views;
 
 pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
-pub use dual::{Attempt, Model, Outcome, PrecisionError, PrecisionSessions, at_precision};
+pub use dual::{
+    Attempt, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions, SessionShape,
+    at_precision, session_arena_bytes,
+};
 pub use face_ops::PreluOp;
-pub use graph::{BatchOutOfRange, CapturedSession, PerBatch};
+pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,
@@ -73,7 +78,7 @@ pub use lower::{
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{
-    Bound, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource, ReadyEvent,
-    Runner, expect_total,
+    Bound, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Read,
+    Readback, ReadyEvent, Runner, expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};

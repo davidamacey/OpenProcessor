@@ -35,6 +35,11 @@ impl<T> Alias<T> {
     pub(super) fn view_mut(&mut self) -> CudaViewMut<'_, T> {
         self.0.as_view_mut()
     }
+
+    /// The borrowed memory as a slice of the alias's own stream.
+    pub(super) fn slice(&self) -> &CudaSlice<T> {
+        &self.0
+    }
 }
 
 impl<T> Drop for Alias<T> {
@@ -44,6 +49,31 @@ impl<T> Drop for Alias<T> {
         // `leak` hands back the device pointer without freeing it: the arena owns the memory.
         let _pointer = slice.leak();
     }
+}
+
+/// Aliases on `stream` of device buffers another context object allocated (the weight store's).
+///
+/// A weight tensor belongs to the store's context object, whose event tracking stays on while a
+/// session captures its graphs on a context of its own: a view of the tensor would make the
+/// capturing stream wait on the tensor's upload event, which a capture refuses
+/// (`CUDA_ERROR_STREAM_CAPTURE_ISOLATION`). An alias is a slice of the session's own stream with
+/// no events, at the tensor's address; the stream waits for the upload here, once, before any
+/// capture. The aliases are dropped before the buffers (the caller keeps the owners beside them).
+pub(super) fn alias_buffers(
+    stream: &Arc<CudaStream>,
+    buffers: &[&CudaSlice<u8>],
+) -> Vec<Alias<u8>> {
+    buffers
+        .iter()
+        .map(|buffer| {
+            let (base, _guard) = buffer.device_ptr(stream);
+            // SAFETY: `base` is the start of `buffer`, which holds `buffer.len()` bytes; the caller
+            // keeps `buffer` allocated for the life of the alias, and the alias never frees it
+            // (`Alias` hands the pointer back with `leak`). Every `u8` pattern is valid.
+            let slice = unsafe { stream.upgrade_device_ptr::<u8>(base, buffer.len()) };
+            Alias(ManuallyDrop::new(slice))
+        })
+        .collect()
 }
 
 /// The aliases of every span of a launch plan, by pool.

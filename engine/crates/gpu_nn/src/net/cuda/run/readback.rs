@@ -1,0 +1,126 @@
+//! The read of a finished pass into a pinned host block (plan 06, lane B2).
+//!
+//! A pageable `clone_dtoh` is a synchronous staged copy that the driver may serialise against other
+//! work of the context; a copy into page-locked memory is a plain asynchronous copy on the
+//! session's stream, followed by one wait for that stream and nothing else. A session owns one
+//! block, sized for its largest pass: the overflow words of the images and then the output rows
+//! are copied into it one after the other and read after a single wait.
+//!
+//! Docs read: CUDA Driver API, "Memory management" (`cuMemHostAlloc`, `cuMemcpyDtoHAsync`: a copy
+//! into pinned memory is asynchronous with respect to the host) and "Stream management"; cudarc
+//! 0.19.10 `CudaContext::alloc_pinned_with_flags`, `PinnedHostSlice::as_mut_slice` (waits for the
+//! block's own event first), `result::memcpy_dtoh_async`.
+
+use cudakit::cudarc::driver::{
+    CudaSlice, CudaStream, CudaView, DevicePtr, PinnedHostSlice, result,
+};
+
+use super::CudaRunError;
+
+/// What one pass answered: its output rows and the images that overflowed FP16.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read {
+    /// The output buffer, `[batch][rows][c]`.
+    pub rows: Vec<f32>,
+    /// The images (by position in the batch) whose casts flagged a value FP16 cannot hold: their
+    /// rows are not an answer. Empty for a pass with no casts.
+    pub flagged: Vec<usize>,
+}
+
+/// A pinned host block the passes of one session are read into.
+pub struct Readback {
+    block: PinnedHostSlice<u8>,
+}
+
+impl std::fmt::Debug for Readback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Readback")
+            .field("bytes", &self.block.len())
+            .finish()
+    }
+}
+
+impl Readback {
+    /// A block of `bytes` (at least one) of page-locked memory on `stream`'s context.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] when the allocation fails.
+    #[expect(
+        unsafe_code,
+        reason = "cudarc hands out the pinned block uninitialised; it is zeroed before anything reads it"
+    )]
+    pub fn new(stream: &CudaStream, bytes: usize) -> Result<Self, CudaRunError> {
+        // SAFETY: the block is zero-filled below before it is ever read; flags 0 make it plain
+        // page-locked memory (not write-combined), which the host reads.
+        let mut block = unsafe {
+            stream
+                .context()
+                .alloc_pinned_with_flags::<u8>(bytes.max(1), 0)
+        }?;
+        block.as_mut_slice()?.fill(0);
+        Ok(Self { block })
+    }
+
+    /// The bytes the block holds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.block.len()
+    }
+
+    /// Copies the overflow `flags` (when the pass has casts) and the output `region` into the
+    /// block on `stream`, waits once and splits them.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when the block is smaller than the two parts together;
+    /// [`CudaRunError::Driver`] when a copy or the pass failed.
+    #[expect(
+        unsafe_code,
+        reason = "two asynchronous copies into the pinned block, which stays borrowed until the stream is synchronised"
+    )]
+    pub(super) fn download(
+        &mut self,
+        stream: &CudaStream,
+        flags: Option<&CudaSlice<u32>>,
+        region: &CudaView<'_, u8>,
+    ) -> Result<Read, CudaRunError> {
+        let flag_bytes = flags.map_or(0, |f| f.len() * 4);
+        let total = flag_bytes + region.len();
+        let capacity = self.block.len();
+        if total > capacity {
+            return Err(CudaRunError::Operands(format!(
+                "a read of {total} bytes into a pinned block of {capacity}"
+            )));
+        }
+        let host = self.block.as_mut_slice()?;
+        let (flag_dst, rows_dst) = host[..total].split_at_mut(flag_bytes);
+        stream.context().bind_to_thread()?;
+        if let Some(flags) = flags {
+            let (ptr, _guard) = flags.device_ptr(stream);
+            // SAFETY: `ptr` addresses `flag_bytes` bytes of the flag buffer, queued on `stream`;
+            // `flag_dst` is exactly that long, pinned, and not read before the synchronise below.
+            unsafe { result::memcpy_dtoh_async(flag_dst, ptr, stream.cu_stream()) }?;
+        }
+        let (ptr, _guard) = region.device_ptr(stream);
+        // SAFETY: as above, for the output region and `rows_dst`.
+        unsafe { result::memcpy_dtoh_async(rows_dst, ptr, stream.cu_stream()) }?;
+        stream.synchronize()?;
+        Ok(Read {
+            rows: rows_dst
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect(),
+            flagged: flag_dst
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| u32::from_le_bytes(**w) != 0)
+                .map(|(image, _)| image)
+                .collect(),
+        })
+    }
+}
