@@ -15,7 +15,7 @@ db = ["op_db/db"]
 [dependencies]
 op_config = { path = "../op_config" }
 op_db = { path = "../op_db" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
