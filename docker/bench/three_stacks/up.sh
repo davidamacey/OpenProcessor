@@ -9,6 +9,7 @@
 #   secrets   throwaway secrets by the stack's own scripts/lib/secrets_control_plane.sh
 #   check     every service the bed starts exists in the stack's compose file (docker compose config)
 #   images    A and C: build, B: pull by digest and retag (B's video engine is built locally, never pushed)
+#   overlay   write the bed's compose overlay (loopback engine gRPC ports, read-only dataset mount, A's model list)
 #   up        start the stack's services and wait for health (--video adds B's DeepStream engine)
 #   down      stop the stack (volumes are kept)
 #   ps        what runs in the stack's project
@@ -202,6 +203,7 @@ cmd_env() {
         "TRITON_METRICS_PORT=$((base + 2))"
         "API_PORT=$((base + 3))"
         "FRAME_ENGINE_METRICS_PORT=$((base + 13))"
+        "OPENSEARCH_PORT=$((base + 7))"
         "OP_TRITON_PRELOAD=$BENCH_MODELS"
         "OP_MODEL_PRELOAD=$BENCH_MODELS"
         "OP_TRITON_IMAGE=opbench-$stack/triton:$tag"
@@ -236,6 +238,23 @@ cmd_secrets() {
     [[ -f "$lib" ]] || die "no $lib: run '$SCRIPT worktree $stack' first"
     mkdir -p "$root"
     (cd "$wt" && bash -c 'source "$1" && ensure_control_plane_secrets "$2"' _ "$lib" "$root")
+}
+
+# overlay STACK: the bed's compose overlay (scripts/research/bench3/overlay.py), written under the stack's worktree.
+# Datasets are mounted read-only at /bench-data from BENCH_DATASETS_DIR (default: artifacts_local/datasets of the main
+# checkout), the same path in every stack.
+cmd_overlay() {
+    local stack=$1 wt out datasets py root
+    wt=$(worktree_of "$stack")
+    out=$(overlay_of "$stack")
+    datasets=${BENCH_DATASETS_DIR:-$(repo_root)/artifacts_local/datasets}
+    py="$(repo_root)/.venv/bin/python"
+    root=$(cd "$HERE/../../.." && pwd)
+    ((DRY_RUN)) || [[ -d "$wt" ]] || die "no worktree $wt: run '$SCRIPT worktree $stack' first"
+    ((DRY_RUN)) || [[ -d "$datasets" ]] || die "no datasets folder $datasets"
+    run env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.overlay \
+        --stack "$stack" --base-port "$(stack_port "$stack")" --models "$BENCH_MODELS" \
+        --datasets-dir "$datasets" --out "$out"
 }
 
 cmd_check() {
@@ -336,6 +355,7 @@ main() {
         worktree) cmd_worktree "$stack" ;;
         env) cmd_env "$stack" ;;
         secrets) cmd_secrets "$stack" ;;
+        overlay) cmd_overlay "$stack" ;;
         check) cmd_check "$stack" ;;
         images) cmd_images "$stack" ;;
         up) cmd_up "$stack" "$video" ;;

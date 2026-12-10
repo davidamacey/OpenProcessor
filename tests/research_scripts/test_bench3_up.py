@@ -148,3 +148,31 @@ def test_compose_runs_in_a_clean_environment_so_exported_op_variables_cannot_lea
 def test_stack_c_builds_its_postgres_image() -> None:
     line = next(x for x in _compose_lines('c', 'images') if ' build ' in x)
     assert line.rstrip().endswith('frame-engine api api-py postgres')
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_the_bed_overlay_is_the_last_compose_file_of_every_run_call(stack: str) -> None:
+    for cmd in ('up', 'down', 'ps', 'check'):
+        for line in _compose_lines(stack, cmd):
+            words = shlex.split(line.removeprefix('RUN:'))
+            files = [words[i + 1] for i, w in enumerate(words) if w == '-f']
+            assert files[-1].endswith(f'/worktrees/bench-{stack}/.claude/tmp/bench.overlay.yml')
+
+
+@pytest.mark.parametrize(('stack', 'base'), [('a', 4700), ('b', 4800), ('c', 4900)])
+def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
+    stack: str, base: int
+) -> None:
+    done = _run('--dry-run', 'overlay', stack)
+    assert done.returncode == 0, done.stderr
+    words = shlex.split(done.stdout.removeprefix('RUN:'))
+    assert words[words.index('--stack') + 1] == stack
+    assert words[words.index('--base-port') + 1] == str(base)
+    assert 'yolov11_small_trt_end2end' in words[words.index('--models') + 1]
+    assert words[words.index('--datasets-dir') + 1].endswith('artifacts_local/datasets')
+    assert 'env' in words[:2]
+    assert '-i' in words[:3]
+
+
+def test_stack_a_opensearch_port_is_offset_into_its_block() -> None:
+    assert 'OPENSEARCH_PORT=4707' in _run('--dry-run', 'env', 'a').stdout
