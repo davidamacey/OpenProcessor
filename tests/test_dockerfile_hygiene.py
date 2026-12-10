@@ -453,7 +453,7 @@ def _scripts_modules_imported(roots: list[str]) -> set[str]:
     return needed
 
 
-_SHELL_LIBS = {'scripts/lib/config.sh', 'scripts/lib/download.sh'}
+_SHELL_LIBS = {'scripts/lib/config.sh'}
 # `./openprocessor backup restore --offline` runs it in backup-worker (this image) with `python -m`.
 _OFFLINE_RESTORE = {'scripts/backup/restore.py'}
 _COCO_SAMPLE = {
@@ -1180,3 +1180,30 @@ def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
 @pytest.mark.parametrize('pkg', ['anyio', 'certifi'])
 def test_video_engine_runtime_pins_fixed_python_packages(pkg: str) -> None:
     assert re.search(rf'pip3 install\b[^&|;]*\b{pkg}==', _video_engine_runtime_run())
+
+
+_MOBILECLIP_PIN = re.compile(
+    r'mobileclip @ git\+https://github\.com/apple/ml-mobileclip\.git@(?P<sha>[0-9a-f]{40})'
+)
+
+
+def test_mobileclip_installs_in_the_export_builder_only_at_a_pinned_commit_without_deps() -> None:
+    """The MobileCLIP converter reads Apple's checkpoint through Apple's own `mobileclip` package (MIT,
+    github.com/apple/ml-mobileclip, installed from git as its README says). Its requirements pull
+    benchmark and dataset libraries the image does not want, so it goes in with --no-deps."""
+    holders = {
+        name: [r for k, r in stage if k == 'RUN' and 'mobileclip' in r]
+        for name, stage in _named_stages().items()
+    }
+    assert [n for n, runs in holders.items() if runs] == ['builder-export']
+    (run,) = holders['builder-export']
+    match = _MOBILECLIP_PIN.search(run)
+    assert match, 'the install is not pinned to a commit'
+    assert '--no-deps' in run.split(match.group(0))[0].rsplit('pip install', 1)[-1]
+    pyproject = (REPO_ROOT / 'pyproject.toml').read_text()
+    assert match.group(0) in pyproject, 'pyproject.toml does not carry the same pin'
+
+
+def test_the_export_preflight_checks_that_mobileclip_imports() -> None:
+    text = (REPO_ROOT / 'export' / 'preflight.py').read_text()
+    assert "import_module('mobileclip')" in text

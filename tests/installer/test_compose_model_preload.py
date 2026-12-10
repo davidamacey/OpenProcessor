@@ -150,3 +150,44 @@ def test_the_compose_default_is_parsed_from_the_service_environment() -> None:
     with (REPO_ROOT / 'docker-compose.yml').open() as fh:
         env = yaml.load(fh, Loader=ComposeLoader)['services']['frame-engine']['environment']
     assert sum(e.startswith('OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-') for e in env) == 1
+
+
+def _repository(root: Path, model: str, *, weights: bool) -> None:
+    """A model folder of the install's repository: its config, and a version folder when installed."""
+    folder = root / 'models' / model
+    folder.mkdir(parents=True)
+    (folder / 'config.pbtxt').write_text(f'name: "{model}"\n')
+    if weights:
+        (folder / '1').mkdir()
+        (folder / '1' / 'model.safetensors').write_bytes(b'x')
+
+
+DETECTOR = 'identity_text_detector'
+
+
+def test_the_plate_detector_with_no_weights_is_left_out_so_the_engine_still_starts(
+    tmp_path: Path,
+) -> None:
+    """The detector is not published: an install that supplied none has its config but no weights, and the
+    engine refuses to start with a preloaded model it cannot load."""
+    install = _install(tmp_path, [])
+    _repository(install, DETECTOR, weights=False)
+    done = _bash('compose_model_preload "$1"', str(install))
+    got = done.stdout.strip().split(',')
+    assert DETECTOR not in got
+    assert got == _without(default_model_preload(), MOBILECLIP_MODELS, {DETECTOR})
+
+
+def test_the_plate_detector_with_weights_stays_in_the_list(tmp_path: Path) -> None:
+    install = _install(tmp_path, [])
+    _repository(install, DETECTOR, weights=True)
+    assert DETECTOR in _derived(install, [])
+
+
+def test_a_model_other_than_the_optional_one_is_never_dropped_for_missing_weights(
+    tmp_path: Path,
+) -> None:
+    """Every other default model is published: its weights missing must stop the engine loudly."""
+    install = _install(tmp_path, [])
+    _repository(install, 'pe_image_encoder', weights=False)
+    assert 'pe_image_encoder' in _derived(install, [])

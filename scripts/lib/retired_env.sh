@@ -51,6 +51,7 @@ RETIRED_REMOVED_ENV=(
     "SEGMENTER_COMPILE|the segmenter is native Rust; there is no torch.compile"
     "SEGMENTER_ENABLE_MASKS|the segmenter always produces masks"
     "SEGMENTER_DEVICE|the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it"
+    "OP_ONNX_ASSET_SOURCE|every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -89,6 +90,7 @@ RETIRED_STRIPPED_ENV=(
     OP_FRAME_ENGINE_TRANSPORT
     OP_FRAME_ENGINE_INSTANCE
     OP_FRAME_ENGINE_NATIVE_FAMILIES
+    OP_ONNX_ASSET_SOURCE
 )
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)

@@ -139,23 +139,67 @@ fn rows<T: Host>(runtime: &Rt) -> Result<(), Error> {
     argmax_rows::<T>(runtime, &k)
 }
 
+/// One row of `n` scores of the kind number `kind`: random with ties, NaN and both zeros; one value
+/// throughout; all NaN; both zeros; strictly ascending; strictly descending; minus infinity mixed in.
+fn selection_row(kind: usize, n: usize, seed: u32) -> Vec<f32> {
+    let mut state = seed | 1;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    (0..n)
+        .map(|i| match kind % 7 {
+            0 => match next() % 13 {
+                0 => f32::NAN,
+                1 => f32::NEG_INFINITY,
+                2 => -0.0,
+                3 => 0.0,
+                v => (v % 6) as f32 - 2.0,
+            },
+            1 => 0.75,
+            2 => f32::NAN,
+            3 => {
+                if next().is_multiple_of(2) {
+                    0.0
+                } else {
+                    -0.0
+                }
+            }
+            4 => i as f32,
+            5 => -(i as f32),
+            _ => {
+                if next().is_multiple_of(5) {
+                    f32::NEG_INFINITY
+                } else {
+                    (next() % 1000) as f32 / 7.0 - 70.0
+                }
+            }
+        })
+        .collect()
+}
+
 fn selection(runtime: &Rt) -> Result<(), Error> {
     let stream = runtime.stream();
     let k = Norm::load(runtime)?;
-    // Rows of 5,000 scores (three chunks of 2,048) and of 7, k = 8 and 3.
-    for (n, count, k_best) in [(5000usize, 4usize, 8usize), (7, 5, 3)] {
-        let mut state = 0xdead_beefu32 ^ n as u32;
-        let scores: Vec<f32> = (0..n * count)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 17;
-                state ^= state << 5;
-                if state.is_multiple_of(13) {
-                    f32::NAN
-                } else {
-                    (state % 97) as f32 - 40.0
-                }
-            })
+    // (row length, rows, k): the 5,000-score rows of the first tests and a row of 7; a detector's
+    // 8,400 anchors and its 24,000 candidate scores at k = 300; the largest k; k at and past the
+    // row's length; a row of one score.
+    for (n, count, k_best) in [
+        (5000usize, 4usize, 8usize),
+        (7, 5, 3),
+        (8400, 8, 300),
+        (24_000, 8, 300),
+        (700, 7, 512),
+        (64, 7, 64),
+        (40, 7, 100),
+        (1, 3, 1),
+        (257, 7, 17),
+        (65_536, 3, 300),
+    ] {
+        let scores: Vec<f32> = (0..count)
+            .flat_map(|row| selection_row(row, n, 0xdead_beef ^ (n as u32) ^ (row as u32 * 77)))
             .collect();
         let sizes = TopkSizes::new(count, n, k_best)?;
         let ds = stream.clone_htod(&scores)?;
@@ -175,7 +219,7 @@ fn selection(runtime: &Rt) -> Result<(), Error> {
             .into_iter()
             .map(|(i, v)| (i, v.to_bits()))
             .collect();
-        assert_eq!(got, want, "norm_topk n {n} k {k_best}");
+        assert_eq!(got, want, "norm_topk n {n} rows {count} k {k_best}");
     }
     Ok(())
 }

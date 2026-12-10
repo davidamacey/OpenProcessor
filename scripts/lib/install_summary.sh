@@ -88,8 +88,8 @@ print_summary() {
     unavailable="$(awk -F'\t' '$2 == "unavailable" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$unavailable" ]]; then
         echo ""
-        echo "  UNAVAILABLE model groups (this install has no ONNX asset set to build them from; nothing failed): ${unavailable}"
-        echo "    set OP_ONNX_ASSET_SOURCE in .env to a folder, a file:// URL or an https:// URL of the asset set, then:"
+        echo "  UNAVAILABLE model groups (their model is not published and none was supplied; nothing failed): ${unavailable}"
+        echo "    the plate detector goes at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt (a one-class .pt or ONNX export); plate finding stays off until then. Then:"
         for g in $unavailable; do echo "    ./openprocessor models install --only ${g}"; done
     fi
     degraded="$(awk -F'\t' '$2 == "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"

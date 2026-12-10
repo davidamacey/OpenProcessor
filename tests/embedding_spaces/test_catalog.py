@@ -218,10 +218,14 @@ def test_the_face_weights_are_the_pinned_download() -> None:
     from src.config.faces import FACE_SPACE_ENCODER
 
     face = {(e.model_key, e.version): e for e in load_catalog()}[FACE_SPACE_ENCODER]
-    script = Path('scripts/lib/download.sh').read_text()
-    revision = re.search(r'^FACEFUSION_REVISION="([0-9a-f]{40})"$', script, re.MULTILINE)
-    assert revision, 'download.sh pins the facefusion revision'
-    script = script.replace('${FACEFUSION_REVISION}', revision.group(1))
-    assert f'/resolve/{revision.group(1)}/' in face.weights_ref  # the catalog names the pinned file
-    assert f'["arcface_w600k_r50.onnx"]="{face.weights_ref}"' in script
-    assert re.search(rf'\["arcface_w600k_r50.onnx"\]="{face.weights_sha256}"', script)
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(Path('export').resolve()))
+    sources = importlib.import_module('model_sources')
+    pinned = sources.ARCFACE
+    assert re.search(
+        r'/resolve/[0-9a-f]{40}/', face.weights_ref
+    )  # the catalog names a pinned commit
+    assert pinned.urls == (face.weights_ref,), 'the install downloads the file the catalog names'
+    assert pinned.sha256 == face.weights_sha256

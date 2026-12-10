@@ -279,6 +279,71 @@ pub fn conv_first_u8<R: Real>(
         .collect()
 }
 
+/// The 256 pixel values of the first layer as the device holds them: byte `b` divided by 255, or
+/// with `centred` `(2 b - 255) / 510`, each one correctly rounded FP32 division (`div.rn.f32`).
+#[must_use]
+pub fn first_u8_table(centred: bool) -> [f32; 256] {
+    let mut table = [0.0f32; 256];
+    for (byte, slot) in table.iter_mut().enumerate() {
+        let b = byte as f32;
+        *slot = if centred {
+            (b * 2.0 - 255.0) / 510.0
+        } else {
+            b / 255.0
+        };
+    }
+    table
+}
+
+/// The first layer as the device writes it (`conv_first_u8_f32`, `convmma_first_u8_f16` before the
+/// store): the pixel value from [`first_u8_table`], the 27 products of a tap row added in the
+/// order kernel row, kernel column, channel with one fused multiply-add each (`fma.rn.f32`: the
+/// product is not rounded before the add), a tap outside the image adding nothing at all (not a
+/// product with zero: a NaN or infinite weight there must not reach the sum), then `act(sum + bias)`.
+/// Unlike [`conv_first_u8`], which rounds every product, this matches the device bit for bit for
+/// every activation whose host form is exact (none, `ReLU`, hard sigmoid; `SiLU` and sigmoid call `exp`,
+/// which differs between the host library and the device's). Dense output `[batch][oh][ow][oc]`.
+///
+/// # Panics
+///
+/// As [`conv`]; `shape.c_in` must be 3.
+#[must_use]
+pub fn first_u8_fused(
+    shape: &ConvShape,
+    src: &[u8],
+    (weight, wc): (&[f32], usize),
+    bias: &[f32],
+    (act, centred): (Activation, bool),
+) -> Vec<f32> {
+    assert_eq!(shape.c_in, 3, "the first layer reads 3 planes");
+    let (oh, ow) = shape
+        .out_size()
+        .unwrap_or_else(|e| panic!("conv shape: {e}"));
+    let plane = shape.h * shape.w;
+    let table = first_u8_table(centred);
+    (0..shape.output_len().unwrap_or(0))
+        .map(|i| {
+            let (o, x, y, n) = split(i, shape.c_out, ow, oh);
+            let mut acc = 0.0f32;
+            for (pixel, tap) in taps(shape, y, x) {
+                let w = (o * shape.k * shape.k + tap) * wc;
+                for c in 0..3 {
+                    let v = table[usize::from(src[n * 3 * plane + c * plane + pixel])];
+                    acc = v.mul_add(weight[w + c], acc);
+                }
+            }
+            let sum = acc + bias[o];
+            match act {
+                Activation::HardSigmoid => {
+                    let y = sum.mul_add(HARD_SIGMOID_SLOPE, 0.5);
+                    y.clamp(0.0, 1.0)
+                }
+                other => activate(sum, other),
+            }
+        })
+        .collect()
+}
+
 /// A depthwise convolution (`conv_dw_f32`): output channel `o` reads input channel
 /// `o / (c_out / c_in)`; weights `[k * k][wc]` over the output channels. With equal channel counts
 /// each channel reads itself.

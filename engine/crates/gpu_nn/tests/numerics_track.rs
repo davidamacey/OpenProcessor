@@ -14,7 +14,7 @@ mod common;
 use common::{cmp32, measuring, passes, round32, tolerance, values, wide32};
 use gpu_nn::reference::track::{
     FeatureShape, FilterState, Frame, constants, desired_spectrum, features, fft_lines, fft2,
-    peaks, respond, train, twiddles, update_weights, window,
+    peak_maps, peaks, respond, train, twiddles, update_weights, window,
 };
 use gpu_parity::{Agreement, PLANTED_MARGIN};
 
@@ -481,4 +481,32 @@ fn the_channel_weights_add_a_reliability_in_the_warps_order() {
         (got - want).abs() / want < 1.0e-6,
         "weight {got}, exact {want}"
     );
+}
+
+#[test]
+fn the_maps_behind_the_peaks_are_the_real_halves_in_row_major_order() {
+    let n = 16;
+    let plane = n * n;
+    let targets = 3;
+    // Every sample carries its own number as the real part and a poison as the imaginary part.
+    let resp: Vec<f32> = (0..targets * plane)
+        .flat_map(|i| [i as f32, f32::NAN])
+        .collect();
+    let got: Vec<f32> = peak_maps(&resp, targets, n);
+    let stride = 4 + plane;
+    assert_eq!(got.len(), targets * stride);
+    let peak_only: Vec<f32> = peaks(&resp, targets, n);
+    for t in 0..targets {
+        assert_eq!(got[t * stride..t * stride + 4], peak_only[4 * t..4 * t + 4]);
+        for i in 0..plane {
+            assert_eq!(
+                got[t * stride + 4 + i],
+                (t * plane + i) as f32,
+                "target {t} sample {i}"
+            );
+        }
+    }
+    // A reader that forgot the four peak floats, or kept the complex pairs, reads other numbers.
+    assert_ne!(got[plane + 4], got[plane]);
+    assert!(got.iter().skip(4).take(plane).all(|v| !v.is_nan()));
 }

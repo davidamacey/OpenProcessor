@@ -202,7 +202,9 @@ COPY requirements-export.txt ./
 
 # perception_models (top-level `core`) is installed with --no-deps: its own requirements exact-pin
 # ~30 research packages (timm==1.0.15, numpy==2.1.2, ...) that conflict with open-clip-torch. Only
-# the converters import it; the API tokenizes the PE text tower without it.
+# the converters import it; the API tokenizes the PE text tower without it. The same goes for Apple's
+# `mobileclip` (ml-mobileclip, MIT): its converter reads Apple's checkpoint through it, and its requirements
+# (clip-benchmark, datasets) are not wanted; timm and open-clip-torch come from the ML set.
 RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/site_delta.sh snapshot /root/.local /tmp/pre.sha \
     && pip install --user --no-warn-script-location \
         -c /tmp/ml.freeze \
@@ -210,6 +212,7 @@ RUN --mount=type=cache,target=/root/.cache/pip bash /usr/local/share/op-build/si
         -r requirements-export.txt \
     && pip install --user --no-warn-script-location --no-deps \
         "perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66" \
+        "mobileclip @ git+https://github.com/apple/ml-mobileclip.git@48faa0fea4b08d74188b3841771aca6ff2c92852" \
     && pip freeze --user | LC_ALL=C sort > /tmp/export.freeze \
     && missing="$(LC_ALL=C comm -23 /tmp/ml.freeze /tmp/export.freeze)" \
     && { [ -z "$missing" ] || { echo "runtime or ML packages changed:" "$missing" >&2; exit 1; }; } \
@@ -277,7 +280,7 @@ COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_edited.py scripts/bench/_eval_sets_media.py \
      ./scripts/bench/
 COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
-     scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
+     scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/footprint.sh scripts/lib/host_sizing.sh \
      scripts/lib/ffmpeg_run.py ./scripts/lib/
 # The licence and the third-party notices GET /curation/about/license and /about/notices serve (AGPL-3.0 section 13).
@@ -630,7 +633,7 @@ COPY --from=op-print-build /out/ /
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
 # `docker compose exec api-py python -m scripts.curation...`, the public COCO sample fetcher, and
-# the shell libraries the API container sources (config.sh and what it sources, download.sh).
+# the shell libraries the API container sources (config.sh and what it sources).
 # tests/test_dockerfile_hygiene.py checks this set against the imports.
 COPY --chown=appuser:appuser scripts/curation/ ./scripts/curation/
 # Run by compose services of this image: db-migrate (scripts.db.migrate reads alembic.ini),
@@ -655,7 +658,7 @@ COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/f
 COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.py \
     scripts/purge_identity_text.py ./scripts/
 COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/api_auth_httpx.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
-     scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
+     scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/footprint.sh scripts/lib/host_sizing.sh \
      scripts/lib/ffmpeg_run.py ./scripts/lib/
 # GET /curation/about/license and /about/notices serve these two files (src/services/about.py).

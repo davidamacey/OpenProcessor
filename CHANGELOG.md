@@ -13,6 +13,15 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Triton and TensorRT to a native Rust engine.
 
+### Changed
+
+- Every default model is the publisher's own file, converted on your machine at install: nothing is republished by this project. `./openprocessor models install` downloads each checkpoint from its publisher (Ultralytics, InsightFace mirrors, PaddlePaddle, Meta, Apple, the plate reader's GitHub release), checks it against a pinned SHA-256, converts it into verified weights and keeps the source so a second run downloads nothing. The release bundle carries no weights and the release asset set (`scripts/release/publish_onnx_assets.py`) is gone.
+- `OP_ONNX_ASSET_SOURCE` is retired; the process refuses to start while it is set (the upgrade removes it from an existing `.env`).
+- The plate detector is the project's own and is not published. A public install has no plate detector: plate finding stays off and says why, and the engine starts without it. Supply a one-class detector at `pytorch_models/identity_text_detector/identity_text_detector.pt` (or an ONNX export) and run `./openprocessor models install --only identity_text_detector` to turn it on.
+- The yolo model group also installs `yolo26_small_trt` (loaded on demand). The export image carries Apple's `mobileclip` package (MIT) to read the MobileCLIP2-S2 checkpoint.
+- A model folder that holds only its config (no weights) is no longer counted as installed.
+- `./openprocessor download [all|essential|ocr|<model>]` and `make download-models` fetch the publishers' pinned files through the same downloader the install uses, without converting them; `download status`, `make download-face-models` and `make download-paddleocr` are gone.
+
 ### Added
 
 - Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,

@@ -43,6 +43,9 @@ pub const TRAIN_THREADS: u32 = 256;
 /// crate (`tests/kernel_abi.rs` keeps the two equal).
 pub const PEAK_THREADS: u32 = 256;
 
+/// Floats a target's peak takes in `track_peak_f32`'s output: `[dx, dy, peak, 0]`.
+const PEAK_ONLY: usize = 4;
+
 /// Most channels `track_weights_f32` serves, one warp each: `filter::MAX_CHANNELS` of the device
 /// crate (`tests/kernel_abi.rs` keeps the two equal). The shipped configuration has 10 to 28.
 pub const MAX_CHANNELS: usize = 32;
@@ -76,7 +79,7 @@ pub const ABI: &[(&str, &str)] = &[
     ),
     (
         "track_peak_f32",
-        "resp: &[f32], out: DisjointSlice<f32>, targets: u32, n: u32",
+        "resp: &[f32], out: DisjointSlice<f32>, targets: u32, n: u32, stride: u32",
     ),
 ];
 
@@ -683,9 +686,56 @@ impl Track {
     pub fn peak_at(
         &self,
         stream: &CudaStream,
+        dims: (usize, usize),
+        resp: Span<'_, f32>,
+        out: SpanMut<'_, f32>,
+    ) -> Result<(), Error> {
+        self.peak_stride(stream, dims, resp, out, PEAK_ONLY)
+    }
+
+    /// [`Self::peak_maps_at`] over views, tracked as cudarc does.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::peak_maps_at`].
+    pub fn peak_maps(
+        &self,
+        stream: &CudaStream,
+        dims: (usize, usize),
+        resp: &CudaView<'_, f32>,
+        out: &mut CudaViewMut<'_, f32>,
+    ) -> Result<(), Error> {
+        let (resp, _resp) = spans::read(resp, stream);
+        let (out, _out) = spans::write(out, stream);
+        self.peak_maps_at(stream, dims, resp, out)
+    }
+
+    /// The peaks of [`Self::peak_at`] with the real half of every response map behind its peak:
+    /// `out` is `[target][4 + n * n]`, the target's `[dx, dy, peak, 0]` and then its `n * n` real
+    /// samples in row-major order (the values of `resp`, bit for bit), so one read of `out` brings
+    /// back what the tracker uses of a frame.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::train_at`].
+    pub fn peak_maps_at(
+        &self,
+        stream: &CudaStream,
         (targets, n): (usize, usize),
         resp: Span<'_, f32>,
         out: SpanMut<'_, f32>,
+    ) -> Result<(), Error> {
+        self.peak_stride(stream, (targets, n), resp, out, PEAK_ONLY + n * n)
+    }
+
+    /// The one launch of `track_peak_f32`: `stride` floats of `out` per target.
+    fn peak_stride(
+        &self,
+        stream: &CudaStream,
+        (targets, n): (usize, usize),
+        resp: Span<'_, f32>,
+        out: SpanMut<'_, f32>,
+        stride: usize,
     ) -> Result<(), Error> {
         let context = "track_peak";
         Batch {
@@ -699,8 +749,12 @@ impl Track {
             2 * element_count(context, &[targets, n, n])?,
             resp.len(),
         )?;
-        check_len(context, 4 * targets, out.len())?;
-        let words = scalars_of(context, &[targets, n])?;
+        check_len(
+            context,
+            element_count(context, &[targets, stride])?,
+            out.len(),
+        )?;
+        let words = scalars_of(context, &[targets, n, stride])?;
         let grid = LaunchConfig {
             grid_dim: (u32_of(context, targets)?, 1, 1),
             block_dim: (PEAK_THREADS, 1, 1),
@@ -715,8 +769,9 @@ impl Track {
             launch.arg(word);
         }
         // SAFETY: the kernel is `track_peak_f32` of `ABI`: two slices (pointer, `u64` length) then
-        // `targets` and `n` (`u32`); the buffers are the sizes checked above; one block per
-        // target, whose thread 0 alone writes the target's four floats.
+        // `targets`, `n` and `stride` (`u32`); the buffers are the sizes checked above, `stride`
+        // is 4 or `4 + n * n`; one block per target, whose thread 0 alone writes the target's four
+        // peak floats and whose threads write only the map samples they scan.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

@@ -47,10 +47,17 @@ class ConvertResult:
 
 
 def convert_command(
-    source: Path, out_dir: Path, *, name: str, version: int, source_url: str
+    source: Path,
+    out_dir: Path,
+    *,
+    name: str,
+    version: int,
+    source_url: str,
+    check_images: Path | None = None,
 ) -> list[str]:
-    """The conversion subprocess of one model: convert, then verify against its source."""
-    return [
+    """The conversion subprocess of one model: convert, then verify against its source (on the photos of
+    ``check_images`` when given, else the public ones)."""
+    cmd = [
         sys.executable,
         '-m',
         'weights.yolo',
@@ -65,6 +72,7 @@ def convert_command(
         '--source-url',
         source_url,
     ]
+    return [*cmd, '--check-images', str(check_images)] if check_images else cmd
 
 
 async def run_convert(

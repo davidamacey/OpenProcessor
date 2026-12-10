@@ -265,12 +265,18 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 # ----------------------------------------------------------------------------------------- reference
 
 
-def public_images(size: int) -> dict[str, np.ndarray]:
-    """The two public COCO photos, letterboxed to ``size``: float32 ``[1, 3, S, S]`` RGB."""
+def public_images(size: int, check_dir: Path | None = None) -> dict[str, np.ndarray]:
+    """The two public COCO photos (or the caller's ``check_dir``), letterboxed to ``size``: float32
+    ``[1, 3, S, S]`` RGB."""
     from ultralytics.data.augment import LetterBox
 
     out = {}
-    for key, bgr in public_images_module.load_bgr().items():
+    photos = (
+        public_images_module.load_dir_bgr(check_dir)
+        if check_dir
+        else public_images_module.load_bgr()
+    )
+    for key, bgr in photos.items():
         boxed: Any = LetterBox((size, size), auto=False)(image=bgr)
         rgb = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
         out[key] = rgb[None]
@@ -399,14 +405,21 @@ def _served_rows(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
 
 
 def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str, np.ndarray]:
-    """Per-layer cut points and ``output0`` of the ONNX under the rung-3 session policy (one thread)."""
+    """Per-layer cut points, the pre-selection head tensor and ``output0`` of the ONNX under the rung-3 session
+    policy (one thread). Intermediate tensors are read by adding them to a copy of the graph's outputs (ONNX
+    Runtime 1.30, ``InferenceSession.run``: any named graph value can be an output)."""
     import onnx
     import onnxruntime as ort
 
     proto = onnx.load(str(path))
     cuts = yolo_onnx.cut_points(proto, len(spec['layers']) - 1)
+    head = yolo_onnx.head_tensor(proto, len(spec['layers']) - 1)
+    if head is None and not yolo_onnx.selects_rows(
+        proto
+    ):  # nothing follows the head: output0 is the raw head
+        head = 'output0'
     known = {o.name for o in proto.graph.output}
-    for tensor in cuts.values():
+    for tensor in [*cuts.values(), *([head] if head else [])]:
         if tensor not in known:
             proto.graph.output.append(onnx.helper.make_empty_tensor_value_info(tensor))
     opts = ort.SessionOptions()
@@ -419,7 +432,10 @@ def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str,
     names = [o.name for o in session.get_outputs()]
     values = dict(zip(names, session.run(names, {session.get_inputs()[0].name: x}), strict=True))
     got = {key: values[tensor] for key, tensor in cuts.items()}
-    got['output'] = values['output0']
+    if head:  # the raw head, so a detector that finds nothing on the check photos is still compared
+        got['head.decoded'] = values[head]
+    if head != 'output0':  # a non-end2end export has no served rows: its output is the raw head
+        got['output'] = values['output0']
     return got
 
 
@@ -534,10 +550,22 @@ def _raw_errors(
     """Errors of the raw head outputs (``head.*``, before any selection of rows) on one image.
 
     They need no detection, so a model whose classes are absent from the check photos is verified all the same.
-    An ONNX export fuses the head and gives none: ``{}``, and the final rows alone must then carry the check
+    An ONNX source gives ``head.decoded``, the graph's own pre-selection tensor (``yolo_onnx.head_tensor``); a graph
+    that does not expose it gives none: ``{}``, and the final rows alone must then carry the check
     (``numeric_checks``)."""
     keys = sorted(k for k in ref if k.startswith('head.'))
     return {f'{image}.raw.{k[5:]}': reference.relative_error(ref[k], mine[k]) for k in keys}
+
+
+def _in_layout_of(ref: np.ndarray, mine: np.ndarray) -> np.ndarray:
+    """``mine`` (boxes as corners) with its boxes in the layout the export serves: corners, or centre and size
+    (``xywh``, a non-end2end Ultralytics export). The two differ by a fixed map, so a wrong weight matches
+    neither; the layout whose boxes are nearer ``ref`` is taken."""
+    centre = mine.copy()
+    centre[:, :2] = (mine[:, :2] + mine[:, 2:4]) / 2
+    centre[:, 2:4] = mine[:, 2:4] - mine[:, :2]
+    err = [float(np.abs(ref[:, :4] - m[:, :4]).max()) for m in (mine, centre)]
+    return mine if err[0] <= err[1] else centre
 
 
 def numeric_checks(
@@ -562,6 +590,11 @@ def numeric_checks(
             if src.model is not None
             else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
         )
+        if 'head.decoded' in ref:
+            mine = {
+                **mine,
+                'head.decoded': _in_layout_of(ref['head.decoded'], mine['head.decoded']),
+            }
         cuts = {k: v for k, v in ref.items() if k != 'output'}
         errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
         for key, err in errs.items():
@@ -569,23 +602,28 @@ def numeric_checks(
         head = src.spec['layers'][-1]
         raw = _raw_errors(image, ref, mine)
         outputs.update(raw)
+        rows = ref.get(
+            'output'
+        )  # a non-end2end ONNX export serves the raw head: nothing more to select
         if (
-            not raw and ref['output'].ndim == 3
-        ):  # no raw head to lean on: the rows must be comparable
-            n = _solid_rows(ref['output'])
-            if n == 0 and not _nothing_found(ref['output']):
+            rows is not None and not raw and rows.ndim == 3
+        ):  # no raw head to lean on: rows must compare
+            n = _solid_rows(rows)
+            if n == 0 and not _nothing_found(rows):
                 raise common.ConversionError(
                     'the final rows have no well-separated leading rows to compare'
                 )
             compared_rows += n
-        outputs.update(_output_errors(image, ref['output'], mine['output'], head))
+        if rows is not None:
+            outputs.update(_output_errors(image, rows, mine['output'], head))
         if head['type'] in ('Segment', 'Segment26'):
             outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
     no_raw = not any('.raw.' in k for k in outputs)
     if images and compared_rows == 0 and no_raw and src.spec['layers'][-1]['type'] != 'Classify':
         raise common.ConversionError(
             'the final rows have no well-separated leading rows to compare on any image, '
-            'and the source gives no raw head output (an ONNX export): convert the .pt checkpoint'
+            'and the ONNX graph exposes no raw head tensor: convert the .pt checkpoint, or pass '
+            "--check-images DIR with photos that contain the model's classes"
         )
     return modules, outputs
 
@@ -621,6 +659,11 @@ def _parser() -> argparse.ArgumentParser:
     conv.add_argument('--name', required=True)
     conv.add_argument('--source-url', required=True, help='where the upstream file is published')
     conv.add_argument('--version', type=int, default=1)
+    conv.add_argument(
+        '--check-images',
+        type=Path,
+        help="a folder of photos that show the model's classes, checked instead of the public photos",
+    )
     ver = sub.add_parser('verify', help='verify an existing folder against its source')
     ver.add_argument('folder', type=Path)
     ver.add_argument('source', type=Path)
@@ -634,7 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         src = load_source(args.source, args.source_url)
-        images = public_images(src.imgsz)
+        images = public_images(src.imgsz, getattr(args, 'check_images', None))
         if args.command == 'convert':
             manifest = convert(src, args.out, args.name, args.version)
             folder, name, version = args.out, manifest.name, manifest.version
