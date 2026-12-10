@@ -585,7 +585,9 @@ def _cli_script_modules() -> list[tuple[str, str, str]]:
     """
     services = _service_targets()
     texts = {rel: (REPO_ROOT / rel).read_text(encoding='utf-8') for rel in _CLI_SHELL}
-    wrappers: dict[str, str] = {}
+    # compose_files.sh's Python-service helpers pick `api` (home) or `api-py` (scale) at run time; both run the
+    # Dockerfile's `api` target, so a call through them is a call into api-py's image.
+    wrappers: dict[str, str] = {'dc_py_run': 'api-py', 'dc_py_exec': 'api-py'}
     for text in texts.values():
         for fn, body in re.findall(r'^(\w+)\(\)\s*\{(.*)$', text, re.M):
             for m in _DC_RUN.finditer(body):
