@@ -47,10 +47,12 @@ def last_json_object(text: str, who: str) -> dict[str, Any]:
     return row
 
 
-def run(argv: list[str], timeout_s: float, cwd: str | None = None) -> Captured:
+def run(
+    argv: list[str], timeout_s: float, cwd: str | None = None, env: dict[str, str] | None = None
+) -> Captured:
     try:
         done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell
-            argv, capture_output=True, text=True, timeout=timeout_s, check=False, cwd=cwd
+            argv, capture_output=True, text=True, timeout=timeout_s, check=False, cwd=cwd, env=env
         )
     except subprocess.TimeoutExpired as exc:
         raise ClientError(f'{argv[0]} timed out after {timeout_s:g}s') from exc

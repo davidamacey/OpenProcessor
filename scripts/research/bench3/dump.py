@@ -7,7 +7,7 @@ response is looked up in the names list, never carried on.
 
     python -m scripts.research.bench3.dump detections --api-url http://127.0.0.1:4903 --stack C \\
         --pin pin.json --images-dir imgs --instances instances_val2017.json --set-name coco_val2017_2000 \\
-        --out dets_C.json [--api-key-file KEY]
+        --out dets_C.json [--api-key KEY | $OP_API_KEY]
 
 The engine's own score threshold still applies (embedded-NMS YOLO11 engines bake 0.25, ``src/routers/detect.py``); the
 query asks for confidence 0.0, so the file holds whatever each stack's engine returns.
@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 
+from scripts.lib import api_auth
 from scripts.research.bench3 import gt, paths
 
 
@@ -96,7 +97,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     ap.add_argument('--images-dir', type=Path)
     ap.add_argument('--instances', type=Path)
     ap.add_argument('--set-name', required=True)
-    ap.add_argument('--api-key-file', type=Path, default=None)
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args(argv)
     paths.require_private_dir(args.out)
@@ -107,11 +108,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         args.out.write_text(json.dumps(doc))
         args.out.with_name(args.out.stem + '.names.json').write_text(json.dumps(names))
         return 0
-    headers = (
-        {'Authorization': f'Bearer {args.api_key_file.read_text().strip()}'}
-        if args.api_key_file
-        else {}
-    )
+    headers = api_auth.headers_for(args.api_url, args)
     with httpx.Client(
         base_url=args.api_url, headers=headers, timeout=120.0, transport=transport
     ) as client:

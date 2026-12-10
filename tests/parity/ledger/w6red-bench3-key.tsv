@@ -1,0 +1,1 @@
+tests/research_scripts/test_bench3_clients.py::test_the_ingest_command_names_the_key_file_only_when_given	gone: the bench3 clients take api_auth's --api-key / OP_API_KEY and hand the key to run_baseline through the child environment, never on its command line (test_the_ingest_wrapper_runs_in_the_worktree_and_deletes_the_project and the --api-key assertion of the command test)

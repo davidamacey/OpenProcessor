@@ -140,12 +140,20 @@ def test_main_writes_the_file_with_the_stack_and_the_set_name(tmp_path: Path) ->
     body = {'status': 'success', 'image': {'width': 100, 'height': 50}, 'detections': []}
     out = tmp_path / 'artifacts_local' / 'dets_C.json'
     out.parent.mkdir()
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get('authorization'))
+        return httpx.Response(200, json=body)
+
     code = dump.main(
-        ['detections', '--api-url', 'http://stack', '--stack', 'C', '--pin', str(pin), '--images-dir', str(_images(tmp_path)),
+        ['detections', '--api-url', 'http://127.0.0.1:1', '--api-key', 'sekret', '--stack', 'C', '--pin', str(pin), '--images-dir', str(_images(tmp_path)),
          '--instances', str(inst), '--set-name', 'coco_val2017_2000', '--out', str(out)],
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=body)),
+        transport=httpx.MockTransport(handler),
     )  # fmt: skip
     assert code == 0
+    assert seen
+    assert set(seen) == {'Bearer sekret'}
     doc = json.loads(out.read_text())
     assert (doc['stack'], doc['set_name']) == ('C', 'coco_val2017_2000')
     assert set(doc['detections']) == {'1', '2'}
