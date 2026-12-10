@@ -1,0 +1,312 @@
+#!/bin/bash
+# The three-stack bed: worktrees, env files, secrets, images and compose projects opbench-a, opbench-b and opbench-c
+# (plan docs/design/v080_rust/05_video_and_detector_speed_plan.md section 5.2). A is the Python frame engine plus Triton
+# at the baseline tag, B is v0.7.0, C is the native engine on int/v080.
+#
+# Usage: up.sh [--dry-run] [--project NAME] COMMAND STACK [--video]
+#   worktree  create .claude/worktrees/bench-<stack> detached at the stack's ref
+#   env       write the stack's .env (ports, card, image tags, model subset; no secrets)
+#   secrets   throwaway secrets by the stack's own scripts/lib/secrets_control_plane.sh
+#   check     every service the bed starts exists in the stack's compose file (docker compose config)
+#   images    A and C: build, B: pull by digest and retag (B's video engine is built locally, never pushed)
+#   up        start the stack's services and wait for health (--video adds B's DeepStream engine)
+#   down      stop the stack (volumes are kept)
+#   ps        what runs in the stack's project
+#   remove    remove the stack's worktree
+# STACK is a, b or c. Every compose call carries -p opbench-<stack>; the default project name is refused, so a bed
+# command can never act on the live stack. --dry-run prints each command and runs nothing. Every wait is bounded.
+# The coordinator runs this inside a booked window; the build and the start are not part of any lane.
+
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SCRIPT=$(basename "$0")
+DRY_RUN=0
+PROJECT_OVERRIDE=""
+COMPOSE_TIMEOUT_S=${COMPOSE_TIMEOUT_S:-900}
+PULL_TIMEOUT_S=${PULL_TIMEOUT_S:-1800}
+BUILD_TIMEOUT_S=${BUILD_TIMEOUT_S:-3600}
+
+die() {
+    printf '%s: %s\n' "$SCRIPT" "$*" >&2
+    exit 2
+}
+
+# shellcheck source=config.env
+source "$HERE/config.env"
+
+repo_root() {
+    local common
+    common=$(git -C "$HERE" rev-parse --git-common-dir)
+    [[ "$common" = /* ]] || common="$HERE/$common"
+    dirname "$(cd "$common" && pwd)"
+}
+
+show() {
+    printf 'RUN:'
+    printf ' %q' "$@"
+    printf '\n'
+}
+
+run() {
+    if ((DRY_RUN)); then
+        show "$@"
+        return 0
+    fi
+    "$@"
+}
+
+# The compose project of a stack. Nothing else is accepted: not the default name, not one from the environment.
+project_of() {
+    local stack=$1 want="opbench-$1"
+    [[ -z "$PROJECT_OVERRIDE" || "$PROJECT_OVERRIDE" == "$want" ]] \
+        || die "refusing project '$PROJECT_OVERRIDE': stack $stack runs only as $want, never the default project"
+    printf '%s' "$want"
+}
+
+stack_check() {
+    case "$1" in
+        a | b | c) ;;
+        *) die "STACK must be a, b or c, not '$1'" ;;
+    esac
+}
+
+stack_ref() {
+    case "$1" in
+        a) printf '%s' "$BENCH_REF_A" ;;
+        b) printf '%s' "$BENCH_REF_B" ;;
+        c) printf '%s' "$BENCH_REF_C" ;;
+    esac
+}
+
+stack_port() {
+    case "$1" in
+        a) printf '%s' "$BENCH_PORT_A" ;;
+        b) printf '%s' "$BENCH_PORT_B" ;;
+        c) printf '%s' "$BENCH_PORT_C" ;;
+    esac
+}
+
+stack_services() {
+    case "$1" in
+        a) printf '%s' "$BENCH_SERVICES_A" ;;
+        b) printf '%s' "$BENCH_SERVICES_B" ;;
+        c) printf '%s' "$BENCH_SERVICES_C" ;;
+    esac
+}
+
+worktree_of() { printf '%s/.claude/worktrees/bench-%s' "$(repo_root)" "$1"; }
+
+# Where a stack's secrets root is: A keeps ./secrets in its own worktree (its compose has no OP_SECRETS_DIR); B and C
+# use a throwaway folder under their worktree's .claude/tmp. The main checkout's secrets are never used.
+secrets_root_of() {
+    if [[ "$1" == a ]]; then
+        worktree_of a
+    else
+        printf '%s/.claude/tmp/bench-secrets' "$(worktree_of "$1")"
+    fi
+}
+
+stack_tag() {
+    case "$1" in
+        a) printf 'baseline' ;;
+        b) printf '0.7.0' ;;
+        c)
+            if [[ -d "$(worktree_of c)" ]]; then
+                git -C "$(worktree_of c)" rev-parse --short=12 HEAD
+            elif ((DRY_RUN)); then
+                printf 'SHA'
+            else
+                die "no worktree for stack c: run '$SCRIPT worktree c' first"
+            fi
+            ;;
+    esac
+}
+
+# dc STACK COMPOSE_ARGS...: docker compose in the stack's worktree and project, under a timeout.
+dc() {
+    local stack=$1 project wt
+    shift
+    project=$(project_of "$stack")
+    wt=$(worktree_of "$stack")
+    run timeout --kill-after=30s "$COMPOSE_TIMEOUT_S" \
+        env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+        docker compose -p "$project" --project-directory "$wt" --env-file "$wt/.env" "$@"
+}
+
+cmd_worktree() {
+    local stack=$1 wt ref
+    wt=$(worktree_of "$stack")
+    ref=$(stack_ref "$stack")
+    [[ -e "$wt" ]] && die "$wt exists; remove it first with: $SCRIPT remove $stack"
+    run git -C "$(repo_root)" worktree add --detach "$wt" "$ref"
+}
+
+cmd_env() {
+    local stack=$1 wt base tag lines secrets
+    wt=$(worktree_of "$stack")
+    base=$(stack_port "$stack")
+    tag=$(stack_tag "$stack")
+    secrets=$(secrets_root_of "$stack")/secrets
+    lines=(
+        "COMPOSE_PROJECT_NAME=$(project_of "$stack")"
+        'OP_BIND_ADDRESS=127.0.0.1'
+        'CUDA_DEVICE_ORDER=PCI_BUS_ID'
+        "TRITON_GPU_ID=$BENCH_GPU_INDEX"
+        "FRAME_ENGINE_GPU_ID=$BENCH_GPU_INDEX"
+        "API_GPU_ID=$BENCH_GPU_INDEX"
+        "TRITON_HTTP_PORT=$((base + 0))"
+        "TRITON_GRPC_PORT=$((base + 1))"
+        "TRITON_METRICS_PORT=$((base + 2))"
+        "API_PORT=$((base + 3))"
+        "FRAME_ENGINE_METRICS_PORT=$((base + 13))"
+        "OP_TRITON_PRELOAD=$BENCH_MODELS"
+        "OP_MODEL_PRELOAD=$BENCH_MODELS"
+        "OP_TRITON_IMAGE=opbench-$stack/triton:$tag"
+        "OP_FRAME_ENGINE_IMAGE=opbench-$stack/frame-engine:$tag"
+        "OP_API_IMAGE=opbench-$stack/api:$tag"
+        "OP_UID=$(id -u)"
+        "OP_GID=$(id -g)"
+    )
+    case "$stack" in
+        b | c) lines+=("OP_SECRETS_DIR=$secrets" "OP_SERVER_IMAGE=opbench-$stack/server:$tag" "OP_POSTGRES_IMAGE=opbench-$stack/postgres:$tag") ;;
+    esac
+    [[ "$stack" == b ]] && lines+=("OP_VIDEO_ENGINE_IMAGE=opbench-b/video-engine:$tag" "VIDEO_ENGINE_0_METRICS_PORT=$((base + 18))" "VIDEO_ENGINE_0_GPU_ID=$BENCH_GPU_INDEX")
+    if ((DRY_RUN)); then
+        printf 'WRITE %s/.env:\n' "$wt"
+        printf '  %s\n' "${lines[@]}"
+        return 0
+    fi
+    [[ -d "$wt" ]] || die "no worktree $wt: run '$SCRIPT worktree $stack' first"
+    printf '%s\n' "${lines[@]}" > "$wt/.env"
+}
+
+cmd_secrets() {
+    local stack=$1 wt root lib
+    wt=$(worktree_of "$stack")
+    root=$(secrets_root_of "$stack")
+    lib="$wt/scripts/lib/secrets_control_plane.sh"
+    if ((DRY_RUN)); then
+        show mkdir -p "$root"
+        show bash -c "source $lib && ensure_control_plane_secrets $root"
+        return 0
+    fi
+    [[ -f "$lib" ]] || die "no $lib: run '$SCRIPT worktree $stack' first"
+    mkdir -p "$root"
+    (cd "$wt" && bash -c 'source "$1" && ensure_control_plane_secrets "$2"' _ "$lib" "$root")
+}
+
+cmd_check() {
+    local stack=$1 svc listed
+    if ((DRY_RUN)); then
+        dc "$stack" -f docker-compose.yml config --services
+        return 0
+    fi
+    listed=$(dc "$stack" -f docker-compose.yml config --services)
+    # shellcheck disable=SC2046  # the service list is words by design
+    for svc in $(stack_services "$stack"); do
+        grep -qx "$svc" <<< "$listed" || die "stack $stack has no service '$svc' in its compose file"
+    done
+}
+
+pull_b() {
+    local name var digest ref
+    for name in triton:TRITON frame-engine:FRAME_ENGINE api:API server:SERVER postgres:POSTGRES; do
+        var="BENCH_DIGEST_B_${name#*:}"
+        digest=${!var:-}
+        [[ -n "$digest" || $DRY_RUN -eq 1 ]] || die "$var is empty in config.env: stack B is pulled by digest only"
+        case "${name%%:*}" in
+            triton) ref=davidamacey/openprocessor-triton ;;
+            frame-engine) ref=davidamacey/openprocessor-frame-engine ;;
+            api) ref=davidamacey/openprocessor ;;
+            server) ref=davidamacey/openprocessor-server ;;
+            postgres) ref=davidamacey/openprocessor-postgres ;;
+        esac
+        run timeout --kill-after=30s "$PULL_TIMEOUT_S" docker pull "$ref@${digest:-sha256:DIGEST}"
+        run docker tag "$ref@${digest:-sha256:DIGEST}" "opbench-b/${name%%:*}:0.7.0"
+    done
+}
+
+cmd_images() {
+    local stack=$1 wt tag
+    wt=$(worktree_of "$stack")
+    tag=$(stack_tag "$stack")
+    case "$stack" in
+        b)
+            pull_b
+            # DeepStream's licence: built here from the tag, local only, never pushed or published.
+            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+                docker compose -p opbench-b --project-directory "$wt" --env-file "$wt/.env" \
+                -f docker-compose.yml -f docker-compose.dev.yml --profile video build video-engine-0
+            ;;
+        a)
+            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+                docker compose -p opbench-a --project-directory "$wt" --env-file "$wt/.env" \
+                -f docker-compose.yml -f docker-compose.dev.yml build triton-server frame-engine api
+            ;;
+        c)
+            run timeout --kill-after=30s "$BUILD_TIMEOUT_S" env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+                docker compose -p opbench-c --project-directory "$wt" --env-file "$wt/.env" \
+                -f docker-compose.yml -f docker-compose.dev.yml build frame-engine api api-py
+            ;;
+    esac
+    printf 'images tagged opbench-%s/<service>:%s\n' "$stack" "$tag"
+}
+
+cmd_up() {
+    local stack=$1 video=$2 services profile=()
+    services=$(stack_services "$stack")
+    if ((video)); then
+        [[ "$stack" == b ]] || die "--video is stack B's DeepStream engine (stack C's video service starts with its engine)"
+        services="$services $BENCH_VIDEO_SERVICE_B"
+        profile=(--profile video)
+    fi
+    # shellcheck disable=SC2086  # the service list is words by design
+    dc "$stack" -f docker-compose.yml "${profile[@]}" up -d --wait --wait-timeout 600 $services
+}
+
+cmd_down() { dc "$1" -f docker-compose.yml --profile video down --remove-orphans; }
+cmd_ps() { dc "$1" -f docker-compose.yml --profile video ps; }
+cmd_remove() {
+    run git -C "$(repo_root)" worktree remove --force "$(worktree_of "$1")"
+    run git -C "$(repo_root)" worktree prune
+}
+
+main() {
+    local video=0 positional=()
+    while (($#)); do
+        case "$1" in
+            --dry-run) DRY_RUN=1 ;;
+            --project)
+                (($# >= 2)) || die '--project needs a name'
+                PROJECT_OVERRIDE=$2
+                shift
+                ;;
+            --video) video=1 ;;
+            -h | --help)
+                sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+                return 0
+                ;;
+            *) positional+=("$1") ;;
+        esac
+        shift
+    done
+    ((${#positional[@]} == 2)) || die "usage: $SCRIPT [--dry-run] COMMAND STACK (see --help)"
+    local cmd=${positional[0]} stack=${positional[1]}
+    stack_check "$stack"
+    project_of "$stack" > /dev/null
+    case "$cmd" in
+        worktree) cmd_worktree "$stack" ;;
+        env) cmd_env "$stack" ;;
+        secrets) cmd_secrets "$stack" ;;
+        check) cmd_check "$stack" ;;
+        images) cmd_images "$stack" ;;
+        up) cmd_up "$stack" "$video" ;;
+        down) cmd_down "$stack" ;;
+        ps) cmd_ps "$stack" ;;
+        remove) cmd_remove "$stack" ;;
+        *) die "unknown command '$cmd' (see --help)" ;;
+    esac
+}
+
+main "$@"

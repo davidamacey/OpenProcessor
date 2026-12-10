@@ -1,5 +1,6 @@
 //! The types of a [`Program`] and its validation.
 
+use super::anchor::AnchorDecode;
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::nms::{BoxDecode, Nms};
 use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
@@ -293,6 +294,8 @@ pub enum Step {
     ObbNms(ObbNms),
     /// The box decode of every anchor of an axis-aligned head.
     BoxDecode(BoxDecode),
+    /// The boxes and class scores of the anchor-based head of the original `YOLOv5`.
+    AnchorDecode(AnchorDecode),
     /// Greedy NMS and its rows.
     Nms(Nms),
     /// The prototype head's 2x transposed convolution.
@@ -501,6 +504,7 @@ impl Program {
             | Step::SetRows(_)
             | Step::L2Norm(_) => self.check_vit(step, s),
             Step::BoxDecode(d) => self.check_box_decode(step, d),
+            Step::AnchorDecode(d) => self.check_anchor_decode(step, d),
             Step::Nms(n) => self.check_nms(step, n),
             Step::ConvT2(t) => self.check_convt2(step, t),
             Step::RowsExtra(r) => self.check_rows_extra(step, r),
@@ -819,6 +823,7 @@ impl Step {
                 ]
             }
             Self::BoxDecode(d) => vec![d.dist, d.out],
+            Self::AnchorDecode(d) => vec![d.raw, d.boxes, d.scores],
             Self::Nms(n) => {
                 let b = &n.buffers;
                 let mut ids = vec![

@@ -394,6 +394,20 @@ pub struct Levels {
     pub strides: [f32; 3],
 }
 
+/// The feature levels of the anchor decode of the original `YOLOv5` head (three levels, or four with P6): width,
+/// first pixel and stride of each; entries past `count` are unused.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnchorLevels {
+    /// How many levels are live (at most four).
+    pub count: usize,
+    /// Feature-map widths.
+    pub widths: [usize; 4],
+    /// Index of the first pixel of each level.
+    pub offsets: [usize; 4],
+    /// The stride of each level, in input pixels.
+    pub strides: [f32; 4],
+}
+
 /// What the angle branch of an oriented-box head outputs: Ultralytics 8.4.220 `OBB.forward_head`
 /// (YOLO11) shifts a sigmoid into `[-pi/4, 3pi/4]`, `OBB26.forward_head` (YOLO26) keeps the raw value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

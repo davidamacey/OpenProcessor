@@ -69,6 +69,18 @@ impl Task {
     }
 }
 
+/// The form of a detection head's class branch (`cv3`): YOLO11 and YOLO26 build a depthwise tower, the
+/// families of `legacy = True` in `parse_model` (`YOLOv3`, v5, v8, v9) two 3x3 convolutions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClassTower {
+    /// `Sequential(Sequential(DWConv, Conv 1x1), Sequential(DWConv, Conv 1x1), Conv2d 1x1)`.
+    #[default]
+    Depthwise,
+    /// `Sequential(Conv 3x3, Conv 3x3, Conv2d 1x1)`, the form of the box branch.
+    Plain,
+}
+
 /// A module of the YOLO yaml, with the attributes the build needs after `parse_model`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Module {
@@ -80,6 +92,30 @@ pub enum Module {
         k: usize,
         /// Stride.
         s: usize,
+    },
+    /// `C2f` of `YOLOv8`: a 1x1 convolution to `2 * hidden` channels, `n` bottlenecks (two 3x3 convolutions,
+    /// hidden ratio 1) each reading the one before and a 1x1 convolution over everything.
+    C2f {
+        /// Output channels.
+        c_out: usize,
+        /// Inner blocks.
+        n: usize,
+        /// Hidden channels, `int(c_out * 0.5)`.
+        hidden: usize,
+        /// The bottlenecks add their input (the yaml's `shortcut`).
+        shortcut: bool,
+    },
+    /// `C3` of `YOLOv5`: two 1x1 convolutions to `hidden` channels, `n` bottlenecks (a 1x1 and a 3x3 convolution,
+    /// hidden ratio 1) over one of them, and a 1x1 convolution over the concatenation of the two.
+    C3 {
+        /// Output channels.
+        c_out: usize,
+        /// Inner blocks.
+        n: usize,
+        /// Hidden channels, `int(c_out * 0.5)`.
+        hidden: usize,
+        /// The bottlenecks add their input (the yaml's `shortcut`).
+        shortcut: bool,
     },
     /// `C3k2`: a C2f whose inner blocks are bottlenecks, `C3k`s or bottleneck plus attention.
     C3k2 {
@@ -125,6 +161,11 @@ pub enum Module {
     Concat,
     /// The detection head over the listed layers.
     Detect,
+    /// The anchor-based detection head of the original `YOLOv5` over the listed layers, `na` anchors per level.
+    DetectAnchors {
+        /// Anchors per pixel of every level.
+        na: usize,
+    },
     /// The oriented-box head over the listed layers (`OBB` of YOLO11, `OBB26` of YOLO26).
     Obb {
         /// What its angle branch outputs.
@@ -167,7 +208,7 @@ impl Module {
     #[must_use]
     pub const fn task(&self) -> Option<Task> {
         match self {
-            Self::Detect => Some(Task::Detect),
+            Self::Detect | Self::DetectAnchors { .. } => Some(Task::Detect),
             Self::Obb { .. } => Some(Task::Obb),
             Self::Segment { .. } => Some(Task::Segment),
             Self::Pose { .. } => Some(Task::Pose),
@@ -181,7 +222,11 @@ impl Module {
     pub const fn reads_levels(&self) -> bool {
         matches!(
             self,
-            Self::Detect | Self::Obb { .. } | Self::Segment { .. } | Self::Pose { .. }
+            Self::Detect
+                | Self::DetectAnchors { .. }
+                | Self::Obb { .. }
+                | Self::Segment { .. }
+                | Self::Pose { .. }
         )
     }
 }
@@ -203,6 +248,8 @@ pub struct Template {
     family: String,
     reg_max: usize,
     end2end: bool,
+    #[serde(default)]
+    class_tower: ClassTower,
     scales: std::collections::BTreeMap<String, [f64; 3]>,
     layers: Vec<(Vec<i64>, f64, String, Vec<serde_json::Value>)>,
     heads: std::collections::BTreeMap<String, (Vec<i64>, f64, String, Vec<serde_json::Value>)>,
@@ -221,6 +268,9 @@ impl Template {
         let text = match (architecture, task) {
             ("yolo26" | "yolo11", Task::Classify) => include_str!("templates/cls.json"),
             ("yolo26", _) => include_str!("templates/yolo26.json"),
+            ("yolov8", _) => include_str!("templates/yolov8.json"),
+            ("yolov5u", _) => include_str!("templates/yolov5u.json"),
+            ("yolov5", _) => include_str!("templates/yolov5.json"),
             ("yolo11", _) => include_str!("templates/yolo11.json"),
             (other, _) => return Err(SpecError::UnknownArchitecture(other.to_owned())),
         };
@@ -285,6 +335,8 @@ pub struct Spec {
     /// The hidden width of the head's class towers, which the weights fix (a model given other classes keeps
     /// its tower); `None` for a classifier and for a spec built from a template alone, which knows no weights.
     pub class_hidden: Option<usize>,
+    /// The form of the head's class branch.
+    pub class_tower: ClassTower,
     /// The suppression of a head that needs one (every one-to-many head: YOLO11's detect, segment, pose and
     /// oriented-box heads); `None` for
     /// the NMS-free heads and a template alone, which does not know the recipe.
@@ -343,6 +395,15 @@ impl Spec {
         }
         if self.task != template.task || self.class_names != template.class_names {
             return differ(None, "task or class names".to_owned());
+        }
+        if self.class_tower != template.class_tower {
+            return differ(
+                None,
+                format!(
+                    "class tower {:?} against {:?}",
+                    self.class_tower, template.class_tower
+                ),
+            );
         }
         if (self.reg_max, self.end2end) != (template.reg_max, template.end2end) {
             return differ(
@@ -414,6 +475,7 @@ impl Spec {
             end2end: template.end2end,
             strides: Vec::new(),
             class_hidden: None,
+            class_tower: template.class_tower,
             nms: None,
             layers,
         })
@@ -516,6 +578,73 @@ impl Row<'_> {
         }
     }
 
+    /// `C2f` or `C3`: the width, the repeats and the `shortcut` of the row (`C2f(c1, c2, n, shortcut=False)`,
+    /// `C3(c1, c2, n, shortcut=True)`: the second argument overrides the module's own default).
+    fn csp(&self, repeats: f64) -> Result<(Module, usize), SpecError> {
+        let c = self.scaled(self.int(0)?);
+        let c2f = self.name == "C2f";
+        let (n, hidden, shortcut) = (self.repeats(repeats), c / 2, self.flag(1, !c2f)?);
+        let module = if c2f {
+            Module::C2f {
+                c_out: c,
+                n,
+                hidden,
+                shortcut,
+            }
+        } else {
+            Module::C3 {
+                c_out: c,
+                n,
+                hidden,
+                shortcut,
+            }
+        };
+        Ok((module, c))
+    }
+
+    /// A head row: the module and the class count it writes.
+    fn head(&self, nc: usize) -> Result<(Module, usize), SpecError> {
+        let module = match self.name {
+            "Detect" => (Module::Detect, nc),
+            "DetectAnchors" => (
+                Module::DetectAnchors {
+                    na: self.count_or(0, 3)?,
+                },
+                nc,
+            ),
+            "OBB" | "OBB26" => {
+                let angle = if self.name == "OBB26" {
+                    AngleForm::Raw
+                } else {
+                    AngleForm::SigmoidShifted
+                };
+                (Module::Obb { angle }, nc)
+            }
+            "Segment" | "Segment26" => (
+                Module::Segment {
+                    nm: self.int(1)?,
+                    npr: self.scaled(self.int(2)?),
+                    proto26: self.name == "Segment26",
+                },
+                nc,
+            ),
+            "Pose" | "Pose26" => {
+                let kpt = self
+                    .kpt
+                    .ok_or_else(|| self.bad("the manifest's head names no kpt_shape"))?;
+                let form = if self.name == "Pose26" {
+                    KeypointForm::Plain
+                } else {
+                    KeypointForm::Scaled
+                };
+                (Module::Pose { kpt, form }, nc)
+            }
+            "Classify" => (Module::Classify, nc),
+            _ => return Err(self.bad("not a head")),
+        };
+        Ok(module)
+    }
+
     fn build(
         &self,
         done: &[Layer],
@@ -537,6 +666,7 @@ impl Row<'_> {
                     c,
                 )
             }
+            "C2f" | "C3" => self.csp(repeats)?,
             "C3k2" => {
                 let c = self.scaled(self.int(0)?);
                 let forced = matches!(self.scale, "m" | "l" | "x");
@@ -582,35 +712,8 @@ impl Row<'_> {
                 first,
             ),
             "Concat" => (Module::Concat, from.iter().map(c_in).sum()),
-            "Detect" => (Module::Detect, nc),
-            "OBB" | "OBB26" => {
-                let angle = if self.name == "OBB26" {
-                    AngleForm::Raw
-                } else {
-                    AngleForm::SigmoidShifted
-                };
-                (Module::Obb { angle }, nc)
-            }
-            "Segment" | "Segment26" => (
-                Module::Segment {
-                    nm: self.int(1)?,
-                    npr: self.scaled(self.int(2)?),
-                    proto26: self.name == "Segment26",
-                },
-                nc,
-            ),
-            "Pose" | "Pose26" => {
-                let kpt = self
-                    .kpt
-                    .ok_or_else(|| self.bad("the manifest's head names no kpt_shape"))?;
-                let form = if self.name == "Pose26" {
-                    KeypointForm::Plain
-                } else {
-                    KeypointForm::Scaled
-                };
-                (Module::Pose { kpt, form }, nc)
-            }
-            "Classify" => (Module::Classify, nc),
+            "Detect" | "DetectAnchors" | "OBB" | "OBB26" | "Segment" | "Segment26" | "Pose"
+            | "Pose26" | "Classify" => self.head(nc)?,
             other => {
                 return Err(SpecError::UnknownModule {
                     layer: self.index,

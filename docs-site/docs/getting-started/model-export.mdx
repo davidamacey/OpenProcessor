@@ -108,6 +108,29 @@ public photos, and places a new version of the model under its own name. A file 
 detector, or names a model no upload created is refused with a typed error and leaves nothing behind. Precision
 is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`), not an option of the job.
 
+### Which YOLO versions upload
+
+The native converter reads these detector families, from a `.pt` or (the Ultralytics families only) the
+`.onnx` of an Ultralytics export:
+
+| Family | Upload |
+|---|---|
+| YOLO26, YOLO11 | `.pt` or `.onnx` |
+| YOLOv8 (`yolov8*.pt`) | `.pt` or `.onnx` |
+| YOLOv5u (`yolov5*u.pt`, the anchor-free YOLOv5 of Ultralytics) | `.pt` or `.onnx` |
+| Original YOLOv5 (the `ultralytics/yolov5` repository: `train.py` checkpoints, `Conv`, `C3`, `SPPF` or the older `Focus` and `SPP`, three scales) | `.pt` only |
+
+A custom detector trained with an older YOLO version is a normal upload: pre-label a project with it,
+refine the labels by cluster, then train a new model. The class names are read from the model and kept by
+name; the index never crosses a boundary.
+
+An original YOLOv5 checkpoint is a pickle of the old repository's own classes. The converter reads it
+with `torch.load(weights_only=True)` and a short list of safe classes (PyTorch's restricted unpickler), so
+nothing of that repository, and nothing else in the file, is run. A checkpoint that needs a class outside
+the list, such as a module a fork of the repository added, is refused and the message names the class.
+The ONNX export of the original repository is not converted: upload its `.pt`. Models with a fourth level
+(the `...6` variants, 1280 pixels) are not supported yet.
+
 A training run you promote from the curation subsystem is written into
 the model repository and loaded for you. The model is named for the
 project that trained it (`{slug}__<name>`; `default` has no prefix), and

@@ -11,7 +11,7 @@ pub use graph::{
     Lowered, Lowering, Map, Params, WeightLayout, WeightPlan, expected_tensors, lower,
 };
 pub use live::{LiveFrom, LiveInput, LiveLayer, LiveModule, LivePost, LiveSpec};
-pub use spec::{Layer, Module, Spec, Task, Template};
+pub use spec::{ClassTower, Layer, Module, Spec, Task, Template};
 
 #[cfg(test)]
 mod tests;

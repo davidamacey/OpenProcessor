@@ -172,3 +172,9 @@ entry_points = [
     "track_weights_f32",
     "track_peak_f32",
 ]
+
+[[area]]
+project = "op-nn"
+name = "anchor"
+state = "built"
+entry_points = ["anchor_decode_f32"]

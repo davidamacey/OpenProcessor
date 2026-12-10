@@ -1,0 +1,7 @@
+{
+  "classes": 3,
+  "family": "yolov8",
+  "min_rows_with_detections": 16,
+  "scale": "t",
+  "task": "detect"
+}

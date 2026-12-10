@@ -2728,7 +2728,8 @@ services:
       test: ["CMD", "op-segmenter", "health"]
       interval: 15s
       timeout: 5s
-      # Provisional: measure at Gate 2 (cold load of the 3.4 GB weights and the first kernel JIT).
+      # Measured at Gate 2 (RTX A6000, host load average 31, weights in the page cache): 18.5 s from
+      # `docker run` to `loaded: true`, and the first call 0.19 s. 120 s leaves room for a cold disk read of the 3.4 GB.
       start_period: 120s
       retries: 3
     deploy:

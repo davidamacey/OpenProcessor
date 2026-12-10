@@ -45,7 +45,7 @@ import ultralytics
 import yaml
 from safetensors.torch import save_file
 from torch import nn
-from ultralytics.nn.modules import C2PSA, SPPF, Bottleneck, C2f, C3k2, Conv, Detect, DWConv
+from ultralytics.nn.modules import C2PSA, C3, SPPF, Bottleneck, C2f, C3k2, Conv, Detect, DWConv
 from ultralytics.nn.modules.block import Attention, C3k, PSABlock
 from ultralytics.nn.tasks import DetectionModel
 from ultralytics.utils.tal import dist2bbox, make_anchors
@@ -388,6 +388,55 @@ def blocks(gen: torch.Generator) -> tuple[dict[str, torch.Tensor], dict]:
     return store, meta
 
 
+def legacy_blocks() -> tuple[dict[str, torch.Tensor], dict]:
+    """YOLOv8's `C2f` (the head's blocks carry no shortcut) and YOLOv5's `C3` and 6 x 6 stem, drawn from a generator
+    of their own so the random values of the cases above and of the decode goldens stay what they were."""
+    gen = torch.Generator().manual_seed(SEED + 7)
+    store: dict[str, torch.Tensor] = {}
+    meta: dict = {}
+
+    def build(module):
+        randomise(module, gen)
+        return module.train(False)
+
+    def rnd(*shape):
+        return torch.randn(*shape, generator=gen)
+
+    case(
+        'c2f_noshortcut',
+        build(C2f(8, 16, 2, False)),
+        [rnd(2, 8, 7, 5)],
+        {'kind': 'c2f', 'n': 2, 'c': 8, 'shortcut': False},
+        store,
+        meta,
+    )
+    case(
+        'c3',
+        build(C3(8, 16, 2, True)),
+        [rnd(2, 8, 6, 6)],
+        {'kind': 'c3', 'n': 2, 'shortcut': True},
+        store,
+        meta,
+    )
+    case(
+        'c3_noshortcut',
+        build(C3(8, 16, 1, False)),
+        [rnd(2, 8, 6, 6)],
+        {'kind': 'c3', 'n': 1, 'shortcut': False},
+        store,
+        meta,
+    )
+    case(
+        'conv_6x6_s2',
+        build(Conv(3, 12, 6, 2, 2)),
+        [rnd(2, 3, 12, 14)],
+        {'kind': 'conv', 'k': 6, 's': 2, 'act': 'silu'},
+        store,
+        meta,
+    )
+    return store, meta
+
+
 def decode_cases(gen: torch.Generator) -> dict[str, torch.Tensor]:
     """Raw heads (distances and class probabilities) and the rows `Detect.postprocess` gives them."""
     out: dict[str, torch.Tensor] = {}
@@ -492,9 +541,12 @@ def main() -> None:
         return
     write_model(args.out / 'tiny_detect', model, fused_copy(model))
     store, meta = blocks(gen)
+    dec = decode_cases(gen)
+    more_store, more_meta = legacy_blocks()
+    store.update(more_store)
+    meta.update(more_meta)
     save_file(store, str(args.out / 'blocks.safetensors'))
     (args.out / 'blocks.json').write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
-    dec = decode_cases(gen)
     # The module's own topk agrees with the lower-index rule wherever the input has no ties.
     for name in ('a', 'b'):
         want = ranked_rows(

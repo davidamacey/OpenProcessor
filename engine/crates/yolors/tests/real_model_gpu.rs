@@ -16,6 +16,8 @@
 
 mod common;
 
+use common::{MAX_ROWS, put_row, write_f32 as write};
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +33,6 @@ use yolors::exec::{DeviceSession, ModelFiles};
 use yolors::manifest::Manifest;
 use yolors::{Answer, AnswerShape};
 
-const MAX_ROWS: usize = 300;
 const MAX_MASKS: usize = 16;
 
 /// What one run wrote: the rows, and the masks or key points of a segmentation or pose model.
@@ -48,18 +49,6 @@ impl Outputs {
         self.masks.extend(other.masks);
         self.keypoints.extend(other.keypoints);
     }
-}
-
-fn put_row(out: &mut [f32], index: usize, d: &yolors::Detection) {
-    let at = index * 6;
-    out[at..at + 6].copy_from_slice(&[
-        d.bbox[0],
-        d.bbox[1],
-        d.bbox[2],
-        d.bbox[3],
-        d.score,
-        d.class as f32,
-    ]);
 }
 
 fn flat(answers: &[Answer], shape: &AnswerShape) -> Outputs {
@@ -107,12 +96,6 @@ fn flat(answers: &[Answer], shape: &AnswerShape) -> Outputs {
         }
     }
     out
-}
-
-fn write(path: &str, values: &[f32]) {
-    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-    std::fs::write(path, bytes).expect("an output file");
-    eprintln!("wrote {path}");
 }
 
 fn write_outputs(prefix: &str, outputs: &Outputs) {

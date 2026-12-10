@@ -14,6 +14,7 @@
 //! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
 //! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
 
+use super::anchor::{AnchorOp, anchor_decode};
 use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::face_ops::{PreluOp, map_linear, prelu};
 use super::heads::{
@@ -397,6 +398,8 @@ pub enum Op {
     Prelu(PreluOp),
     /// `yolo_boxes_f32`.
     BoxDecode(BoxDecodeOp),
+    /// `anchor_decode_f32`.
+    Anchor(AnchorOp),
     /// Argmax, `yolo_nms_f32` and `yolo_rows_nms_f32`.
     Nms(NmsOp),
     /// `yolo_convt2_f32`.
@@ -450,6 +453,12 @@ impl Op {
         matches!(self, Self::Linear(_))
     }
 
+    /// Whether the op needs the `anchor` area [`super::Runner::with_anchor`] loads.
+    #[must_use]
+    pub fn needs_anchor(&self) -> bool {
+        matches!(self, Self::Anchor(_))
+    }
+
     /// Whether the op needs the `obb` area [`super::Runner::with_obb`] loads (the one-to-one
     /// oriented rows are written by it too).
     #[must_use]
@@ -493,7 +502,7 @@ impl Op {
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Yolo};
+        use NnKernels::{Anchor, Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -543,6 +552,7 @@ impl Op {
             ],
             Self::Prelu(_) => &[(Conv, "conv_prelu_f32")],
             Self::BoxDecode(_) => &[(Yolo, "yolo_boxes_f32")],
+            Self::Anchor(_) => &[(Anchor, "anchor_decode_f32")],
             Self::Nms(_) => &[
                 (Norm, "norm_argmax_f32"),
                 (Yolo, "yolo_nms_f32"),
@@ -819,6 +829,7 @@ pub(super) fn lower_step(
         Step::Prelu(p) => Op::Prelu(prelu(at, &mut pools.f32_write, p)),
         Step::MapLinear(l) => Op::Linear(map_linear(at, pools, index, l)?),
         Step::BoxDecode(d) => Op::BoxDecode(box_decode(at, pools, d)),
+        Step::AnchorDecode(d) => Op::Anchor(anchor_decode(at, pools, d)),
         Step::Nms(n) => Op::Nms(nms(at, pools, n)),
         Step::ConvT2(t) => Op::ConvT2(convt2(at, pools, t)),
         Step::RowsExtra(r) => Op::RowsExtra(rows_extra(at, pools, r)),

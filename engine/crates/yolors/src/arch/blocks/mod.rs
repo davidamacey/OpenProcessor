@@ -3,6 +3,9 @@
 //! (`<name>.cv1.conv.weight`, ...). Every block that ends in a convolution writes straight into
 //! `out`, so a concatenation costs no copy.
 //!
+//! `C2f` (`YOLOv8`) is that structure with plain bottlenecks and `C3` (`YOLOv5`) the CSP block of [`c3k`] with a
+//! 1x1 and a 3x3 convolution per bottleneck.
+//!
 //! `C3k2` is the C2f structure with a choice of inner block ([`c3k2`]): a bottleneck, a [`c3k`],
 //! or a bottleneck followed by a [`psa_block`] (`attn`).
 
@@ -39,6 +42,32 @@ pub(crate) fn lower(
         Module::Conv { k, s, .. } => {
             conv::conv_to(lw, name, x, out, (*k, *s), Activation::Silu, None);
         }
+        Module::C2f {
+            n,
+            hidden,
+            shortcut,
+            ..
+        } => c2f::lower(lw, name, (x, out), (*hidden, *n), |lw, nm, input, dst| {
+            bottleneck::lower(lw, nm, input, dst, (*hidden, (3, 3), *shortcut));
+            Ok(())
+        })?,
+        Module::C3 {
+            n,
+            hidden,
+            shortcut,
+            ..
+        } => c3k::lower(
+            lw,
+            name,
+            x,
+            out,
+            &c3k::Shape {
+                hidden: *hidden,
+                n: *n,
+                shortcut: *shortcut,
+                kernels: (1, 3),
+            },
+        ),
         Module::C3k2 {
             n,
             c3k,
@@ -71,6 +100,7 @@ pub(crate) fn lower(
         }
         Module::Concat
         | Module::Detect
+        | Module::DetectAnchors { .. }
         | Module::Obb { .. }
         | Module::Segment { .. }
         | Module::Pose { .. }

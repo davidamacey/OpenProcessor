@@ -7,12 +7,13 @@
 )]
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use gpu_runtime::fake::FakeDevice;
 use gpu_runtime::{
-    JobError, LoadError, ModelId, RegistryError, Sha256Digest, SubmitError, Unload, VramError,
-    WeightError,
+    JobError, LoadContext, LoadError, ModelBuilder, ModelId, RegistryError, Sha256Digest,
+    SubmitError, Unload, VramError, WeightError,
 };
 use gpu_sched::ResidencyState;
 
@@ -453,4 +454,57 @@ fn the_status_of_a_model_names_its_state_its_calls_and_why_a_load_failed() {
     let all = s.registry.statuses();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].0, id("m"));
+}
+
+/// A builder that counts how many builds are inside `build` at once.
+struct Counting {
+    inner: TestBuilder,
+    inside: Arc<AtomicUsize>,
+    most: Arc<AtomicUsize>,
+}
+
+impl ModelBuilder<FakeDevice> for Counting {
+    type Model = <TestBuilder as ModelBuilder<FakeDevice>>::Model;
+
+    fn build(&self, ctx: &LoadContext<'_, FakeDevice>) -> Result<Self::Model, LoadError> {
+        let now = self.inside.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(150));
+        let built = self.inner.build(ctx);
+        self.inside.fetch_sub(1, Ordering::SeqCst);
+        built
+    }
+}
+
+#[test]
+fn two_models_loaded_at_once_are_built_one_after_the_other() {
+    // Gate 2 (9 Dec 2026): four models loaded at once through the engine's gRPC front ended the process
+    // with a segmentation fault, and two overlapping loads failed with CUDA stream-capture errors:
+    // a build captures CUDA graphs and loads kernels, which other threads of the process must not do
+    // meanwhile.
+    let s = stack(MIB);
+    let dir = tempfile::tempdir().unwrap();
+    let (inside, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let loads: Vec<_> = ["a", "b", "c"]
+        .into_iter()
+        .map(|name| {
+            let (inner, _) = builder(
+                &s,
+                dir.path(),
+                &format!("{name}.safetensors"),
+                &[tensor(name, 100, 1)],
+            );
+            let builder = Counting {
+                inner,
+                inside: Arc::clone(&inside),
+                most: Arc::clone(&most),
+            };
+            let registry = s.registry.clone();
+            std::thread::spawn(move || registry.load(&id(name), builder, batcher(4, &[])))
+        })
+        .collect();
+    for load in loads {
+        load.join().unwrap().unwrap();
+    }
+    assert_eq!(most.load(Ordering::SeqCst), 1, "no two builds overlapped");
 }
