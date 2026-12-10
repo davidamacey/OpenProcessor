@@ -4857,6 +4857,7 @@ EOF
         # shellcheck disable=SC2034
         MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
         local group_rc=0
+        local -a failed_steps=()
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
             log_info "--skip-models: the model weights are not installed; run ./openprocessor models install later"
         else
@@ -4889,7 +4890,10 @@ EOF
         fi
         log_step "Service keys"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            make_service_keys || log_warn "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+            make_service_keys || {
+                log_error "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+                failed_steps+=("service keys")
+            }
         else
             log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
         fi
@@ -4909,14 +4913,17 @@ EOF
         state_write
         print_summary "$(_health_host)"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            print_owner_setup_link "$(_health_host)"
+            print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi
         if [[ "$OP_DRY_RUN" == 1 ]]; then
             dry_run_report
             log_info "dry-run finished: nothing was written, pulled, started or removed"
             return 0
         fi
-        if ((health_rc != 0 || group_rc != 0)); then
+        if ((${#failed_steps[@]})); then
+            log_error "install failed at: ${failed_steps[*]}"
+        fi
+        if ((health_rc != 0 || group_rc != 0 || ${#failed_steps[@]})); then
             log_error "install finished with failures (see above); fix and run ./setup-openprocessor.sh --repair"
             exit "$EXIT_HEALTH"
         fi

@@ -175,18 +175,18 @@ def test_no_certificate_means_no_local_authority(shimmed: Shimmed) -> None:
     assert env_file(shimmed)['OP_TLS_LOCAL_CA'] == 'false'
 
 
-def _link_step(tmp_path: Path, status: str) -> subprocess.CompletedProcess[str]:
+def _link_step(tmp_path: Path, status: str, *, cli_rc: int = 0) -> subprocess.CompletedProcess[str]:
     """Run print_owner_setup_link with a curl that answers ``status`` and a CLI that prints a marker."""
     shim = tmp_path / 'bin'
     shim.mkdir()
     (shim / 'curl').write_text(f"#!/bin/sh\nprintf '%s' '{status}'\n")
-    (tmp_path / 'openprocessor').write_text('#!/bin/sh\necho "LINK-PRINTED $*"\n')
+    (tmp_path / 'openprocessor').write_text(f'#!/bin/sh\necho "LINK-PRINTED $*"; exit {cli_rc}\n')
     for f in (shim / 'curl', tmp_path / 'openprocessor'):
         f.chmod(0o755)
     (tmp_path / '.env').write_text('API_PORT=4603\n')
     script = (
         f'OP_DIR="{tmp_path}"; ENV_FILE="{tmp_path}/.env"; '
-        'log_info() { echo "$*"; }; log_warn() { echo "$*" >&2; }; log_step() { echo "== $*"; }; '
+        'log_info() { echo "$*"; }; log_warn() { echo "$*" >&2; }; log_error() { echo "$*" >&2; }; log_step() { echo "== $*"; }; '
         f'read_env_var() {{ sed -n "s/^$2=//p" "$1"; }}; source "{LIB}"; '
         'print_owner_setup_link 127.0.0.1'
     )
@@ -211,3 +211,9 @@ def test_no_link_is_printed_for_an_owner_who_has_set_up(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert 'LINK-PRINTED' not in done.stdout
     assert 'reset-link' in done.stdout
+
+
+def test_a_failed_setup_link_fails_the_step(tmp_path: Path) -> None:
+    done = _link_step(tmp_path, '{"setup_required":true}', cli_rc=1)
+    assert done.returncode == 1
+    assert './openprocessor user setup-link' in done.stderr
