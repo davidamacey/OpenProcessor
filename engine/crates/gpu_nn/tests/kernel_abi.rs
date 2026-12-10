@@ -4,7 +4,8 @@
 //! constants the launch shapes share with the device crate agree.
 
 use gpu_nn::kernels::{
-    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, yolo,
+    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, vprep,
+    yolo,
 };
 use gpu_nn::reference::emulate;
 
@@ -46,6 +47,7 @@ const TRACK_FFT: &str = include_str!("../../../kernels/op-nn-kernels/src/track/f
 const TRACK_FILTER: &str = include_str!("../../../kernels/op-nn-kernels/src/track/filter.rs");
 const TRACK_PEAK: &str = include_str!("../../../kernels/op-nn-kernels/src/track/peak.rs");
 
+const VPREP_CONVERT: &str = include_str!("../../../kernels/op-nn-kernels/src/vprep/convert.rs");
 const COMMON: &str = include_str!("../../../kernels/op-nn-kernels/src/common.rs");
 const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/mod.rs");
 const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
@@ -58,7 +60,8 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 40] = [
+const SOURCES: [&str; 41] = [
+    VPREP_CONVERT,
     TRACK_FEATURES,
     TRACK_FFT,
     TRACK_FILTER,
@@ -307,6 +310,15 @@ fn the_track_launch_shapes_share_the_device_constants() {
 #[test]
 fn the_anchor_launchers_follow_the_device_signatures() {
     check(anchor::ENTRIES, &[plain(anchor::ABI)]);
+}
+
+#[test]
+fn the_vprep_launchers_follow_the_device_signatures() {
+    check(vprep::ENTRIES, &[plain(vprep::ABI)]);
+    assert_eq!(
+        constant(VPREP_CONVERT, "BLOCK_THREADS"),
+        vprep::BLOCK_THREADS as usize
+    );
 }
 
 #[test]

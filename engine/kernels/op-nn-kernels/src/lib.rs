@@ -47,5 +47,7 @@ pub mod norm;
 pub mod obb;
 #[cfg(feature = "track")]
 pub mod track;
+#[cfg(feature = "vprep")]
+pub mod vprep;
 #[cfg(feature = "yolo")]
 pub mod yolo;

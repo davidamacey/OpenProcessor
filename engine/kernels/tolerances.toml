@@ -507,3 +507,12 @@ class = "fp32_reduction"
 max_rel_l2 = 1.4e-6
 max_abs = 2.9e-6
 reason = "one division on the parabola's vertex: 7.5e-9 emulated on planted maps; on the device the leg peaks the chained response, so the response's own error (relative L2 6.6e-7, max_abs 1.4e-6) carries through; the device figures x 2"
+
+# The video prep area (plan 06 K4a): a decoded NV12 or P016 frame to RGB bytes. The same bytes as the cubin of
+# `frame_engine/kernels/video.cu` on its 14 golden cases and as the host form on any frame: the chroma blend
+# is exact in FP32, the colours are fused multiply-adds as in that cubin, and the rounding is to nearest even.
+[kernels.vprep_nv12_rgb_u8]
+class = "exact"
+
+[kernels.vprep_p016_rgb_u8]
+class = "exact"

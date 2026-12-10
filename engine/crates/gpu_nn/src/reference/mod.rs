@@ -24,4 +24,5 @@ pub mod segpose;
 pub mod select;
 pub mod storage;
 pub mod track;
+pub mod vprep;
 pub mod yolo;
