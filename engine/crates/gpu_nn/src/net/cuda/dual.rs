@@ -331,8 +331,24 @@ impl PrecisionSessions {
     ///
     /// # Errors
     ///
-    /// As [`Self::run_at`]; parts of another total size are [`PrecisionError::Cuda`].
+    /// As [`Self::run_at`]; parts of another total size are [`PrecisionError::Cuda`]. After an error
+    /// the call does not return before the session's stream is idle: a read of `parts` queued before
+    /// the failure may still be in flight, and the producer reuses the slot once the call has ended.
     pub fn run_from_device_at(
+        &mut self,
+        precision: Precision,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Outcome, PrecisionError> {
+        let outcome = self.run_from_device_unguarded(precision, batch, parts);
+        if outcome.is_err() {
+            // A failed wait leaves nothing more to do than return the first error.
+            let _ = self.captured.stream().synchronize();
+        }
+        outcome
+    }
+
+    fn run_from_device_unguarded(
         &mut self,
         precision: Precision,
         batch: usize,

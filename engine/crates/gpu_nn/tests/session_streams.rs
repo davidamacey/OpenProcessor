@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use cudakit::cudarc::driver::{DevicePtr, result};
 use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_nn::net::cuda::{DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes};
+use gpu_nn::net::cuda::{
+    Consumed, DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes,
+};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::tune::{Tiles, TuneTable};
@@ -504,4 +506,64 @@ fn unloading_a_session_does_not_wait_for_a_stream_held_back() {
         took < Duration::from_secs(5),
         "unloading a session took {took:?} behind a stream held back for 30 s"
     );
+}
+
+/// A model that fails after it queued its read of the producer's slot must not return while that
+/// read is still in flight on its stream: the producer reuses the slot once the call has returned.
+/// The first part waits for a gated event, so its copy is queued but cannot have run; the second
+/// part names a null event to wait for, which the driver refuses, so the call fails after the first
+/// copy was queued.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "a host function that holds a stream back, and the writer's CUevent given as a ReadyEvent"
+)]
+fn a_failed_call_waits_for_the_read_it_queued_before_it_returns() {
+    let Some(card) = card() else { return };
+    let mut session = open(&card, "fails", true, SCALE);
+    let image = flat(2);
+    let writer = card
+        .runtime
+        .gpu()
+        .context()
+        .new_stream()
+        .expect("a writer stream");
+    let on_card = writer.clone_htod(&image).expect("an upload");
+    let gate = hold_back(&writer, Duration::from_secs(60));
+    let event = writer.record_event(None).expect("the writer's event");
+    let (addr, _held) = on_card.device_ptr(&writer);
+    // SAFETY: `event` lives to the end of the test, past the call.
+    let ready = unsafe { ReadyEvent::from_raw(event.cu_event() as usize) };
+    let consumed = Consumed::new();
+    let half = image.len() / 2;
+    let parts = [
+        DeviceSource::new(addr, half)
+            .after(ready)
+            .reporting(consumed.clone()),
+        // SAFETY: a null handle is only given to the driver, which refuses it.
+        DeviceSource::new(addr + half as u64, half).after(unsafe { ReadyEvent::from_raw(0) }),
+    ];
+    let (done, returned) = channel();
+    let call = std::thread::spawn(move || {
+        let out = session.run_from_device_at(Precision::Fp16, 1, &parts);
+        done.send(()).expect("report");
+        (out.is_err(), session)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        returned.try_recv().is_err(),
+        "the call returned while its queued read still waited for the producer's event"
+    );
+    release(&gate);
+    returned
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the call ends once the producer's event completes");
+    let (failed, session) = call.join().expect("the thread");
+    assert!(failed, "the second part waits for a null event");
+    let read = consumed.completion().expect("the read was queued");
+    assert!(
+        read.is_complete(),
+        "the read is complete when the error returns"
+    );
+    drop(session);
 }

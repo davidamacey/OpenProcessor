@@ -105,15 +105,32 @@ impl Runner {
     /// the parts stay allocated until the queued copies have run, which the part's consumed event
     /// (or the runner's next synchronisation, the output read) ends.
     ///
+    /// On an error the stream is synchronised before it is returned: a copy queued before the
+    /// failure may still be reading a part, and the writer reuses the part's slot once the call has
+    /// ended.
+    ///
     /// # Errors
     ///
     /// [`CudaRunError::Operands`] when the parts do not fit `input`; [`CudaRunError::Driver`] on a
     /// failed copy.
+    pub fn copy_input_from_device(
+        &self,
+        parts: &[DeviceSource],
+        input: &mut DeviceInput,
+    ) -> Result<(), CudaRunError> {
+        let queued = self.queue_input_copies(parts, input);
+        if queued.is_err() {
+            // A failed wait leaves nothing more to do than return the first error.
+            let _ = self.stream.synchronize();
+        }
+        queued
+    }
+
     #[expect(
         unsafe_code,
         reason = "a source is a raw device address of another stage's allocation; it is wrapped for the copy and given back, never freed"
     )]
-    pub fn copy_input_from_device(
+    fn queue_input_copies(
         &self,
         parts: &[DeviceSource],
         input: &mut DeviceInput,
