@@ -17,7 +17,6 @@ use std::time::Duration;
 use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use frame_engine::metrics::Metrics;
 use frame_engine::models::device::CudaSessions;
-use frame_engine::models::families::Family;
 use frame_engine::repository::ModelRepository;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::settings::VideoSettings;
@@ -80,7 +79,6 @@ pub fn rig(models: &Path) -> Rig {
         pool_bytes: 2048 * MIB,
         reserve_bytes: 1024 * MIB,
         model_dir: models.to_path_buf(),
-        families: vec![Family::Yolo, Family::Faces],
         call_timeout: Duration::from_secs(30),
         ocr_shapes: default_ocr_shapes(),
         preload: Vec::new(),
