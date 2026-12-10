@@ -661,6 +661,14 @@ async fn a_call_with_its_own_delay_does_not_wait_for_the_models() {
     .await
     .expect("a zero-delay call leaves at once")
     .expect("answers");
+    let text = c.metrics.render();
+    assert!(
+        line_value(
+            &text,
+            "op_frame_engine_model_queue_wait_seconds_count{model=\"det\"}"
+        ) >= 1.0,
+        "{text}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -752,6 +760,40 @@ async fn a_call_with_more_rows_than_a_batch_holds_is_refused_and_one_that_fits_r
 }
 
 #[tokio::test]
+async fn the_batch_histogram_counts_rows_not_calls() {
+    let c = card();
+    load_stub(&c, "det");
+    c.process
+        .call(
+            "det",
+            vec![InputSpan {
+                host: None,
+                name: "images".into(),
+                datatype: "UINT8".into(),
+                shape: vec![3, 3, 2, 2],
+                addr: 0x1000,
+                len: 3 * 12,
+            }],
+            vec!["output0".into()],
+            deadline(),
+            Queueing::default(),
+            None,
+        )
+        .await
+        .expect("answers");
+    let text = c.metrics.render();
+    let series = |name: &str| {
+        line_value(
+            &text,
+            &format!("op_frame_engine_model_{name}{{model=\"det\"}}"),
+        )
+    };
+    assert_eq!(series("inference_count_total"), 1.0, "one call");
+    assert_eq!(series("batch_rows_count"), 1.0, "one batch");
+    assert_eq!(series("batch_rows_sum"), 3.0, "of three rows");
+}
+
+#[tokio::test]
 async fn every_series_counts_what_the_models_did() {
     let c = card();
     load_stub(&c, "det");
@@ -766,6 +808,7 @@ async fn every_series_counts_what_the_models_did() {
     for want in [
         "op_frame_engine_model_inference_count_total{model=\"det\"} 3",
         "op_frame_engine_model_loads_total{model=\"det\"} 1",
+        "op_frame_engine_model_queue_wait_seconds_count{model=\"det\"} 3",
         "op_frame_engine_weight_store_bytes 0",
     ] {
         assert!(text.contains(want), "{want} missing:\n{text}");

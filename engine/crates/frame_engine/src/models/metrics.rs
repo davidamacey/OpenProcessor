@@ -14,6 +14,7 @@ use prometheus_client::encoding::EncodeLabelSet;
 use prometheus_client::metrics::counter::Counter;
 use prometheus_client::metrics::family::Family;
 use prometheus_client::metrics::gauge::Gauge;
+use prometheus_client::metrics::histogram::{Histogram, exponential_buckets};
 use prometheus_client::registry::Registry;
 
 use super::job::{InferJob, Outputs, ShapeKey};
@@ -35,13 +36,35 @@ impl ByModel {
     }
 }
 
+/// Upper bounds of the rows-per-batch histogram: the batch sizes the models are built for.
+const BATCH_ROWS_BUCKETS: [f64; 12] = [
+    1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0,
+];
+
+fn batch_rows_histogram() -> Histogram {
+    Histogram::new(BATCH_ROWS_BUCKETS)
+}
+
+/// From 0.1 ms to 0.8 s: a video's call is meant to wait well under a millisecond, a photo's up to
+/// the model's delay.
+fn queue_wait_histogram() -> Histogram {
+    Histogram::new(exponential_buckets(0.000_1, 2.0, 14))
+}
+
 /// Every series of the in-process models. Cheap to clone: clones share the counts.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ModelMetrics {
     /// Calls answered (`op_frame_engine_model_inference_count`).
     pub inference_count: Family<ByModel, Counter>,
     /// Batches run (`op_frame_engine_model_exec_count`).
     pub exec_count: Family<ByModel, Counter>,
+    /// Rows of each batch run: the analogue of Triton's per-batch-size statistics
+    /// (`op_frame_engine_model_batch_rows`). Its count is the batches run and its sum the rows, so
+    /// sum over count is the mean rows per batch; a call of several images is several rows.
+    pub batch_rows: Family<ByModel, Histogram, fn() -> Histogram>,
+    /// How long each call waited in the batcher, from its submission to the start of its batch
+    /// (`op_frame_engine_model_queue_wait_seconds`).
+    pub queue_wait: Family<ByModel, Histogram, fn() -> Histogram>,
     /// Seconds calls waited in the batcher (`op_frame_engine_model_queue_seconds`).
     pub queue_seconds: Family<ByModel, Seconds>,
     /// Seconds batches ran (`op_frame_engine_model_compute_seconds`).
@@ -59,6 +82,25 @@ pub struct ModelMetrics {
     pub fp16_fallbacks: Family<ByModel, Counter>,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
     pub weight_store_bytes: Gauge,
+}
+
+impl Default for ModelMetrics {
+    fn default() -> Self {
+        Self {
+            inference_count: Family::default(),
+            exec_count: Family::default(),
+            batch_rows: Family::new_with_constructor(batch_rows_histogram),
+            queue_wait: Family::new_with_constructor(queue_wait_histogram),
+            queue_seconds: Family::default(),
+            compute_seconds: Family::default(),
+            device_bytes: Family::default(),
+            load_seconds: Family::default(),
+            loads: Family::default(),
+            unloads: Family::default(),
+            fp16_fallbacks: Family::default(),
+            weight_store_bytes: Gauge::default(),
+        }
+    }
 }
 
 impl ModelMetrics {
@@ -114,6 +156,16 @@ impl ModelMetrics {
         for (name, help, family) in seconds {
             registry.register(format!("op_frame_engine_{name}"), help, family.clone());
         }
+        registry.register(
+            "op_frame_engine_model_batch_rows",
+            "Rows of each batch an in-process model ran; the count is the batches and the sum the rows, by model",
+            self.batch_rows.clone(),
+        );
+        registry.register(
+            "op_frame_engine_model_queue_wait_seconds",
+            "Seconds each call waited in an in-process model's batcher before its batch started, by model",
+            self.queue_wait.clone(),
+        );
         registry.register(
             "op_frame_engine_model_device_bytes",
             "Device bytes of weights leased to an in-process model, by model",
@@ -209,6 +261,13 @@ where
             .get_or_create(&self.model)
             .inc_by(started.elapsed().as_secs_f64());
         m.exec_count.get_or_create(&self.model).inc();
+        m.batch_rows
+            .get_or_create(&self.model)
+            .observe(f64::from(batch.rows()));
+        let waits = m.queue_wait.get_or_create(&self.model);
+        for item in &batch.items {
+            waits.observe(item.queued.as_secs_f64());
+        }
         if ran.is_ok() {
             m.inference_count
                 .get_or_create(&self.model)
