@@ -231,6 +231,24 @@ pub trait TrunkRun: Send {
     ) -> Result<CompactRead, Fault> {
         Err(Fault::Failed("this session has no compact read".to_owned()))
     }
+
+    /// The suppression settings of the next run, one row per image of its batch; the run after it is
+    /// back on the model's own. A session whose tail has no axis-aligned suppression refuses.
+    ///
+    /// # Errors
+    ///
+    /// The session's refusal: no suppression to set, no rows, a row out of bounds.
+    fn set_suppression(&mut self, _rows: Vec<SuppressParams>) -> Result<(), Fault> {
+        Err(Fault::Failed(
+            "this session has no suppression to set".to_owned(),
+        ))
+    }
+
+    /// The model's own suppression settings: `None` for a tail with no axis-aligned suppression (a
+    /// top-k head keeps its best rows).
+    fn suppression_defaults(&self) -> Option<SuppressParams> {
+        None
+    }
 }
 
 impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
@@ -252,6 +270,14 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
     ) -> Result<CompactRead, Fault> {
         self.run_compact_from_device(gpu_nn::net::cuda::ContextKey { shape, batch }, parts)
             .map_err(|e| crate::models::wired::fault(&e))
+    }
+
+    fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), Fault> {
+        Self::set_suppression(self, rows).map_err(|e| crate::models::wired::fault(&e))
+    }
+
+    fn suppression_defaults(&self) -> Option<SuppressParams> {
+        Self::suppression_defaults(self)
     }
 }
 
@@ -323,8 +349,10 @@ impl Reruns {
 
     /// The rows of the `flagged` images of a batch, each rerun alone at `shape` on the FP32 engine
     /// from its own range of `parts` (`per_image` input bytes each) and `each` values long, counted
-    /// once for the batch. A flagged image is never answered from its infinities: an engine with no
-    /// FP32 path, an image outside the batch and an answer that is flagged or of another size fail.
+    /// once for the batch. `suppression` is the batch's row per image (a detector's), and each rerun
+    /// takes its own image's row. A flagged image is never answered from its infinities: an engine
+    /// with no FP32 path, an image outside the batch and an answer that is flagged or of another size
+    /// fail.
     ///
     /// # Errors
     ///
@@ -333,7 +361,7 @@ impl Reruns {
         &mut self,
         (shape, per_image): (usize, usize),
         parts: &[DeviceSource],
-        flagged: &[usize],
+        (flagged, suppression): (&[usize], Option<&[SuppressParams]>),
         each: usize,
     ) -> Result<Vec<Vec<f32>>, Fault> {
         let rerun = self.rerun.as_mut().ok_or_else(|| {
@@ -344,7 +372,14 @@ impl Reruns {
             let source = image_source(parts, image, per_image).ok_or_else(|| {
                 Fault::Failed(format!("image {image} is outside the batch of its parts"))
             })?;
-            let again = rerun.session()?.run(shape, 1, &[source])?;
+            let session = rerun.session()?;
+            if let Some(rows) = suppression {
+                let row = rows.get(image).copied().ok_or_else(|| {
+                    Fault::Failed(format!("no suppression row for image {image}"))
+                })?;
+                session.set_suppression(vec![row])?;
+            }
+            let again = session.run(shape, 1, &[source])?;
             if again.rows.len() != each || !again.flagged.is_empty() {
                 return Err(Fault::Failed(format!(
                     "the FP32 rerun of image {image} answered {} values (flagged {:?}), {each} expected",
@@ -369,14 +404,14 @@ impl Reruns {
         &mut self,
         (shape, batch, per_image): (usize, usize, usize),
         parts: &[DeviceSource],
-        read: TrunkRead,
+        (read, suppression): (TrunkRead, Option<&[SuppressParams]>),
     ) -> Result<Vec<f32>, Fault> {
         let TrunkRead { mut rows, flagged } = read;
         if flagged.is_empty() {
             return Ok(rows);
         }
         let each = rows.len() / batch.max(1);
-        let again = self.rows((shape, per_image), parts, &flagged, each)?;
+        let again = self.rows((shape, per_image), parts, (&flagged, suppression), each)?;
         for (&image, again) in flagged.iter().zip(&again) {
             rows[image * each..(image + 1) * each].copy_from_slice(again);
         }
@@ -400,15 +435,27 @@ impl TrtDetect {
             tails,
         }
     }
+
+    /// The index of the served shape `hw`.
+    fn shape_of(&self, hw: (usize, usize)) -> Result<usize, Fault> {
+        self.tails.hw.iter().position(|s| *s == hw).ok_or_else(|| {
+            Fault::Failed(format!(
+                "no session at the input shape {hw:?}; this model was built for {:?}",
+                self.tails.hw
+            ))
+        })
+    }
 }
 
 impl DetectRun for TrtDetect {
-    /// An engine carries its suppression inside: no setting reaches it.
+    /// The tail's own settings (the session's), `None` for a top-k head, which keeps its best rows
+    /// and has no suppression to set.
     fn suppression_defaults(
         &mut self,
-        _hw: (usize, usize),
+        hw: (usize, usize),
     ) -> Result<Option<SuppressParams>, Fault> {
-        Ok(None)
+        self.shape_of(hw)?;
+        Ok(self.primary.suppression_defaults())
     }
 
     fn detect(
@@ -418,22 +465,17 @@ impl DetectRun for TrtDetect {
         parts: &[DeviceSource],
         suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
-        if suppression.is_some() {
-            return Err(Fault::Failed(
-                "an engine's suppression is inside it and cannot be set per call".to_owned(),
-            ));
+        let shape = self.shape_of(hw)?;
+        if let Some(rows) = suppression {
+            self.primary.set_suppression(rows.to_vec())?;
         }
-        let shape = self.tails.hw.iter().position(|s| *s == hw).ok_or_else(|| {
-            Fault::Failed(format!(
-                "no session at the input shape {hw:?}; this model was built for {:?}",
-                self.tails.hw
-            ))
-        })?;
         let read = self.primary.run(shape, batch, parts)?;
         let (h, w) = self.tails.hw[shape];
-        let rows = self
-            .reruns
-            .settle_rows((shape, batch, CHANNELS * h * w), parts, read)?;
+        let rows = self.reruns.settle_rows(
+            (shape, batch, CHANNELS * h * w),
+            parts,
+            (read, suppression),
+        )?;
         Ok(Answer::split(&self.tails.answers[shape], &rows, batch))
     }
 }

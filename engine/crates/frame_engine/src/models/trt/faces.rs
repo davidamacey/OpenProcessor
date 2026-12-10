@@ -249,7 +249,7 @@ impl RowsRun for TrtFaces {
         let read = self.primary.run(shape, batch, parts)?;
         let (h, w) = self.tails.hw[shape];
         self.reruns
-            .settle_rows((shape, batch, CHANNELS * h * w), parts, read)
+            .settle_rows((shape, batch, CHANNELS * h * w), parts, (read, None))
     }
 
     fn compact_rows(
@@ -269,8 +269,12 @@ impl RowsRun for TrtFaces {
         } else {
             let (h, w) = self.tails.hw[shape];
             let each = self.tails.values_per_image(shape);
-            self.reruns
-                .rows((shape, CHANNELS * h * w), parts, &read.flagged, each)?
+            self.reruns.rows(
+                (shape, CHANNELS * h * w),
+                parts,
+                (&read.flagged, None),
+                each,
+            )?
         };
         // the flagged images, in batch order, take the rerun rows in the same order
         let mut again = again.into_iter();
