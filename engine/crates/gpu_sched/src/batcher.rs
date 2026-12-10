@@ -14,11 +14,18 @@
 //! (`docs/user_guide/batcher.md` and `model_config.proto`, `ModelDynamicBatching` and
 //! `ModelQueuePolicy`):
 //!
+//! - **Rows, not jobs.** An item carries the rows it adds to a batch (the batch dimension of its
+//!   call; Triton counts a request's batch dimension toward the batch). `preferred_batch_sizes`
+//!   and `max_batch` are in rows. An item with more rows than `max_batch` can never run and is
+//!   refused at submit ([`TooManyRows`]). A batch is filled in queue order with the items of its
+//!   key that still fit, so it may hold fewer rows than the size that made it due.
 //! - A batch of the largest `preferred_batch_sizes` entry that can be formed is sent at once; so
 //!   is a batch of `max_batch`.
-//! - Otherwise the batcher waits while no item has waited longer than `max_queue_delay`; when the
-//!   oldest item of a group reaches it, the batch is sent as it is. The timer belongs to the
-//!   oldest queued item and is never extended by a later arrival or a later batch.
+//! - Otherwise the batcher waits while no item has waited longer than its delay; when the oldest
+//!   due time of a group is reached, the batch is sent as it is. An item's delay is its own
+//!   ([`Submission::delay`]) or, when it has none, `max_queue_delay`; a zero delay makes its whole
+//!   group due at once, so the items queued with it leave in its batch. The timer belongs to the
+//!   item that is due first and is never extended by a later arrival or a later batch.
 //! - A full class refuses the submission with a retry hint (`max_queue_size`, rejected at once).
 //! - An item whose deadline has passed is dropped before dispatch and handed back
 //!   (`timeout_action = REJECT`; `DELAY` is not built).
@@ -31,11 +38,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::hash::Hash;
+use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use crate::admission::MAX_RETRY;
 use crate::class::{Class, FairnessKey};
-use crate::queue::{ClassQueue, Queued};
+use crate::queue::{ClassQueue, DEFAULT_TURN_AFTER, Queued};
 
 /// A batcher's settings (Triton's `max_batch_size`, `preferred_batch_size`,
 /// `max_queue_delay_microseconds` and `max_queue_size`).
@@ -105,6 +113,12 @@ pub struct Submission<T, K> {
     pub fairness: FairnessKey,
     /// Compatibility key: items with different keys never share a batch.
     pub key: K,
+    /// Rows the item adds to a batch: the batch dimension of its call.
+    pub rows: NonZeroU32,
+    /// How long this item may wait for a preferred batch, counted from its submission; `None`
+    /// takes the batcher's `max_queue_delay`. A caller that has nothing to gain from waiting
+    /// (a video's frame) passes zero.
+    pub delay: Option<Duration>,
     /// When the caller stops waiting; an item still queued then is dropped, not dispatched.
     pub deadline: Option<Instant>,
     /// The payload.
@@ -127,11 +141,42 @@ impl<T> fmt::Debug for Busy<T> {
     }
 }
 
+/// A submission refused because the item alone has more rows than `max_batch`. Carries the item
+/// back.
+pub struct TooManyRows<T> {
+    /// Rows of the item.
+    pub rows: u32,
+    /// The batcher's `max_batch`.
+    pub max_batch: u32,
+    /// The item that was not queued.
+    pub item: T,
+}
+
+impl<T> fmt::Debug for TooManyRows<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TooManyRows")
+            .field("rows", &self.rows)
+            .field("max_batch", &self.max_batch)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a submission was not queued. Both carry the item back.
+#[derive(Debug)]
+pub enum Refused<T> {
+    /// The item's class is full.
+    Busy(Busy<T>),
+    /// The item has more rows than a batch can hold.
+    TooManyRows(TooManyRows<T>),
+}
+
 /// One item of a batch, with the facts the metrics need.
 #[derive(Debug)]
 pub struct BatchItem<T> {
     /// The payload.
     pub item: T,
+    /// Rows it adds to the batch.
+    pub rows: u32,
     /// Its class (`_queue_seconds{class}`).
     pub class: Class,
     /// How long it waited in the batcher.
@@ -145,6 +190,16 @@ pub struct Batch<T, K> {
     pub key: K,
     /// The items, in queue order.
     pub items: Vec<BatchItem<T>>,
+}
+
+impl<T, K> Batch<T, K> {
+    /// Rows of the whole batch: what the model runs and what a cap bounds.
+    #[must_use]
+    pub fn rows(&self) -> u32 {
+        self.items
+            .iter()
+            .fold(0_u32, |sum, i| sum.saturating_add(i.rows))
+    }
 }
 
 /// What the batcher wants next.
@@ -172,16 +227,43 @@ pub struct Polled<T, K> {
 struct Entry<T, K> {
     key: K,
     seq: u64,
+    rows: u32,
     deadline: Option<Instant>,
     item: T,
+}
+
+/// What a compatibility key has queued.
+#[derive(Debug, Default)]
+struct Group {
+    /// Rows and due time of each queued item, by sequence number.
+    arrivals: BTreeMap<u64, (u32, Instant)>,
+    /// The due times, earliest first.
+    dues: BTreeSet<(Instant, u64)>,
+    /// Rows queued.
+    rows: u32,
+}
+
+impl Group {
+    fn insert(&mut self, seq: u64, rows: u32, due: Instant) {
+        self.arrivals.insert(seq, (rows, due));
+        self.dues.insert((due, seq));
+        self.rows = self.rows.saturating_add(rows);
+    }
+
+    fn remove(&mut self, seq: u64) {
+        if let Some((rows, due)) = self.arrivals.remove(&seq) {
+            self.dues.remove(&(due, seq));
+            self.rows = self.rows.saturating_sub(rows);
+        }
+    }
 }
 
 /// The per-model dynamic batcher (module docs).
 pub struct BatcherCore<T, K> {
     cfg: BatcherConfig,
     queue: ClassQueue<Entry<T, K>>,
-    /// Per compatibility key, the arrival times of its queued items by sequence number.
-    groups: HashMap<K, BTreeMap<u64, Instant>>,
+    /// Per compatibility key, what it has queued.
+    groups: HashMap<K, Group>,
     /// Deadlines of the queued items that have one, earliest first.
     deadlines: BTreeSet<(Instant, u64)>,
     next_seq: u64,
@@ -204,9 +286,22 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
     ///
     /// A [`BatcherConfigError`] when `cfg` breaks a rule of [`BatcherConfig::validate`].
     pub fn new(cfg: BatcherConfig) -> Result<Self, BatcherConfigError> {
+        Self::with_turn_after(cfg, Some(DEFAULT_TURN_AFTER))
+    }
+
+    /// As [`Self::new`], with a lower class served after `turn_after` consecutive higher-class
+    /// dispatches (`None`: strict priority); see [`ClassQueue::with_turn_after`].
+    ///
+    /// # Errors
+    ///
+    /// A [`BatcherConfigError`] when `cfg` breaks a rule of [`BatcherConfig::validate`].
+    pub fn with_turn_after(
+        cfg: BatcherConfig,
+        turn_after: Option<NonZeroU32>,
+    ) -> Result<Self, BatcherConfigError> {
         cfg.validate()?;
         Ok(Self {
-            queue: ClassQueue::new(cfg.max_queue_size),
+            queue: ClassQueue::with_turn_after(cfg.max_queue_size, turn_after),
             cfg,
             groups: HashMap::new(),
             deadlines: BTreeSet::new(),
@@ -230,32 +325,43 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         self.last_exec = took;
     }
 
-    /// Queue a submission at `now`, or refuse it when its class is full.
+    /// Queue a submission at `now`, or refuse it.
     ///
     /// # Errors
     ///
-    /// [`Busy`] with the item and a retry hint.
-    pub fn submit(&mut self, s: Submission<T, K>, now: Instant) -> Result<(), Busy<T>> {
+    /// [`Refused::TooManyRows`] when the item alone cannot fit a batch, [`Refused::Busy`] with
+    /// the item and a retry hint when its class is full.
+    pub fn submit(&mut self, s: Submission<T, K>, now: Instant) -> Result<(), Refused<T>> {
+        let rows = s.rows.get();
+        if rows > self.cfg.max_batch {
+            return Err(Refused::TooManyRows(TooManyRows {
+                rows,
+                max_batch: self.cfg.max_batch,
+                item: s.item,
+            }));
+        }
         let seq = self.next_seq;
+        let due = now + s.delay.unwrap_or(self.cfg.max_queue_delay);
         let entry = Entry {
             key: s.key.clone(),
             seq,
+            rows,
             deadline: s.deadline,
             item: s.item,
         };
         match self.queue.try_push(s.class, s.fairness, now, entry) {
             Ok(()) => {
                 self.next_seq += 1;
-                self.groups.entry(s.key).or_default().insert(seq, now);
+                self.groups.entry(s.key).or_default().insert(seq, rows, due);
                 if let Some(d) = s.deadline {
                     self.deadlines.insert((d, seq));
                 }
                 Ok(())
             }
-            Err(full) => Err(Busy {
+            Err(full) => Err(Refused::Busy(Busy {
                 retry_after: self.retry_hint(),
                 item: full.item.item,
-            }),
+            })),
         }
     }
 
@@ -282,12 +388,7 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         let ready: HashMap<K, u32> = self
             .groups
             .iter()
-            .map(|(k, a)| {
-                (
-                    k.clone(),
-                    u32::try_from(a.len()).unwrap_or(u32::MAX).min(cap),
-                )
-            })
+            .map(|(k, g)| (k.clone(), g.rows.min(cap)))
             .collect();
         let next = self.take(&ready, now).map_or(Poll::Empty, Poll::Ready);
         Polled { expired, next }
@@ -320,18 +421,17 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         out
     }
 
-    /// For every group that can send now, the size to send; and the earliest time a group that
+    /// For every group that can send now, the rows to send; and the earliest time a group that
     /// cannot send yet, or an item that will expire, needs the caller back.
     fn ready_groups(&self, now: Instant) -> (HashMap<K, u32>, Option<Instant>) {
         let cap = self.cfg.max_batch;
         let mut ready: HashMap<K, u32> = HashMap::new();
         let mut next_wake = self.deadlines.first().map(|&(d, _)| d);
-        for (key, arrivals) in &self.groups {
-            let Some(oldest) = arrivals.values().next() else {
+        for (key, group) in &self.groups {
+            let Some(&(due, _)) = group.dues.first() else {
                 continue;
             };
-            let n = u32::try_from(arrivals.len()).unwrap_or(u32::MAX);
-            let due = *oldest + self.cfg.max_queue_delay;
+            let n = group.rows;
             if let Some(size) = self.preferred_or_cap(n, cap) {
                 ready.insert(key.clone(), size);
             } else if due <= now {
@@ -366,18 +466,25 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
             .or_else(|| (n >= cap).then_some(cap))
     }
 
-    /// The queue's next item among the ready groups, then up to its group's size more of the
-    /// same key.
+    /// The queue's next item among the ready groups, then the queue's next items of the same key
+    /// that still fit in the group's rows.
     fn take(&mut self, ready: &HashMap<K, u32>, now: Instant) -> Option<Batch<T, K>> {
         let head = self
             .queue
             .try_pop_where(|q| ready.contains_key(&q.item.key))?;
         let key = head.item.key.clone();
-        let size = ready.get(&key).copied().unwrap_or(1).max(1);
+        let size = ready.get(&key).copied().unwrap_or(1).max(head.item.rows);
+        let mut room = size - head.item.rows;
         let mut items = vec![head];
-        while items.len() < usize::try_from(size).unwrap_or(usize::MAX) {
-            match self.queue.try_pop_where(|q| q.item.key == key) {
-                Some(q) => items.push(q),
+        while room > 0 {
+            match self
+                .queue
+                .try_pop_where(|q| q.item.key == key && q.item.rows <= room)
+            {
+                Some(q) => {
+                    room -= q.item.rows;
+                    items.push(q);
+                }
                 None => break,
             }
         }
@@ -387,6 +494,7 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
                 self.forget(&q);
                 BatchItem {
                     class: q.class,
+                    rows: q.item.rows,
                     queued: now.saturating_duration_since(q.enqueued_at),
                     item: q.item.item,
                 }
@@ -403,9 +511,9 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         if let Some(d) = deadline {
             self.deadlines.remove(&(*d, *seq));
         }
-        if let Some(arrivals) = self.groups.get_mut(key) {
-            arrivals.remove(seq);
-            if arrivals.is_empty() {
+        if let Some(group) = self.groups.get_mut(key) {
+            group.remove(*seq);
+            if group.arrivals.is_empty() {
                 self.groups.remove(key);
             }
         }

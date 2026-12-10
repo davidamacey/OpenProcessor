@@ -1252,6 +1252,29 @@ from being refilled while a copy reads it (every call ends with a stream wait to
 
 Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.
 
+### v8-vp-sched (A1, plan 06 L1 with plan 05 L-a, and a turn for the lower classes)
+
+Result: the batcher counts rows. `gpu_sched::Submission` carries `rows` (the batch dimension of the call) and an
+optional `delay`; `preferred_batch_sizes`, `max_batch` and the out-of-memory shrink are in rows; a batch is filled in
+queue order with the items of its key that still fit; a call with more rows than `max_batch` is refused at submit
+(`Refused::TooManyRows`, `SubmitError::TooManyRows`, `CallError::Model` `InvalidArgument`). A group is due at the earliest
+due time of its items, so a zero-delay call leaves at once with every queued item of its key and releases no other key.
+`gpu_frame::InferCall` gains `turn: CallTurn { owner, delay }`, the seam the video card calls through; the card gives each
+video its own key (a counter per card, never the photos' default key) and a delay of `VIDEO_CALL_DELAY` (zero until the
+wave measures 0 to 1 ms). New series: `op_frame_engine_model_batch_rows` and `..._queue_wait_seconds` (histograms by model).
+`NativeFamilies` now wraps every family's builder in `Metered`, so the real path feeds `inference_count`, `exec_count`,
+`queue_seconds`, `compute_seconds`, `load_seconds` and the two histograms (before, only stubs did); the test goes through the
+wired path of every family.
+`ClassQueue` gives a lower class a turn after 16 consecutive higher-class pops (`DEFAULT_TURN_AFTER`, set per batcher with
+`BatcherCore::with_turn_after`), so the background class cannot starve; interactive still waits for at most one lower batch.
+Stub tests prove photos and videos both keep their turns while the other floods the model.
+**Not done, by decision:** `analysers.rs` is untouched (the key is a card counter, not a hash of `video_ref`, so
+`GpuPixels::open` keeps its signature for the device tests); the event hand-off is not on the `ModelCalls` trait
+(`gpu_frame` cannot name `Handoff`, and the video path has no writer event until the stage lane); the turn count is not an
+`OP_*` setting (`BatcherConfig` literals live in `repository/config.rs`).
+**Owed to the wave (GPU 2):** queue time and rows per batch at 1 and 6 videos from the two new series; a video call's
+mean wait under 0.5 ms at one video; service tests with the video rig.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.

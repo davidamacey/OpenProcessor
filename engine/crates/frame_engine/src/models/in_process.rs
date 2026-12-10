@@ -5,6 +5,12 @@
 //! * **Bounded everywhere.** The queue is the batcher's (a full class answers
 //!   [`CallError::Overload`] with a retry hint at once); the wait for the answer is the smaller of
 //!   the per-call timeout and what is left of the request.
+//! * **Rows.** A call adds the batch dimension of its first input to a batch (Triton counts a
+//!   request's batch dimension, `docs/user_guide/batcher.md`). A call with more rows than the
+//!   model's `max_batch` can never run: it is refused at once as `InvalidArgument`.
+//! * **Whose turn.** A call's [`CallTurn`] names its owner (the batcher's round-robin key) and may
+//!   shorten its wait for company: a video's frame has nothing to gain from the model's delay,
+//!   a photo takes the model's configuration.
 //! * **Input slots.** A job carries the device range of the region slice the writer filled, and
 //!   the model reads it in place. That range is the caller's: the call's future therefore never
 //!   ends while the job could still read it. A future dropped with its job queued removes the job;
@@ -17,12 +23,13 @@
 //!   writer to gate the slot's reuse on.
 
 use std::future::Future;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpu_frame::model_calls::call_timeout;
-use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{CallError, CallTurn, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::{
     EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
     WeightStore,
@@ -30,7 +37,7 @@ use gpu_runtime::{
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::time::Instant;
 
-use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey};
+use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey, rows};
 use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
@@ -43,6 +50,8 @@ pub struct Queueing {
     pub class: Class,
     /// The round-robin key of the call's owner.
     pub fairness: FairnessKey,
+    /// How long the call may wait for a preferred batch; `None` is the model's configured delay.
+    pub delay: Option<Duration>,
 }
 
 impl Default for Queueing {
@@ -50,6 +59,19 @@ impl Default for Queueing {
         Self {
             class: Class::Ingest,
             fairness: FairnessKey::default(),
+            delay: None,
+        }
+    }
+}
+
+impl Queueing {
+    /// This queueing with what a call's own [`CallTurn`] asks for.
+    #[must_use]
+    pub fn with_turn(self, turn: &CallTurn) -> Self {
+        Self {
+            class: self.class,
+            fairness: turn.owner.map_or(self.fairness, FairnessKey),
+            delay: turn.delay.or(self.delay),
         }
     }
 }
@@ -98,7 +120,8 @@ where
         &self.registry
     }
 
-    /// One call, queued as the filling's default, whose input is still being written behind `ready`.
+    /// One call, queued as the filling's default (and its own [`CallTurn`]), whose input is still
+    /// being written behind `ready`.
     ///
     /// # Errors
     ///
@@ -108,7 +131,8 @@ where
         call: InferCall<'_>,
         ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
-        self.infer_with(call, self.queueing, ready).await
+        let queueing = self.queueing.with_turn(&call.turn);
+        self.infer_with(call, queueing, ready).await
     }
 
     /// One call, queued as `queueing`, whose inputs are still being written behind `ready`.
@@ -156,6 +180,14 @@ where
             .map_err(registry_refusal)?;
         let id = self.next_job.fetch_add(1, Ordering::Relaxed);
         let key = ShapeKey::of(&inputs);
+        let batch_rows = rows(&inputs);
+        let call_rows = u32::try_from(batch_rows)
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| CallError::Model {
+                code: "InvalidArgument".into(),
+                message: format!("{model}: a call of {batch_rows} rows"),
+            })?;
         let (job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
         let pending = Pending {
             handle: &handle,
@@ -167,6 +199,8 @@ where
                 class: queueing.class,
                 fairness: queueing.fairness,
                 key,
+                rows: call_rows,
+                delay: queueing.delay,
                 deadline: Some(deadline.into_std()),
                 item: job,
             })
@@ -174,6 +208,13 @@ where
                 SubmitError::Busy(busy) => CallError::Overload {
                     retry_after: busy.retry_after,
                     detail: format!("{model}: the {:?} queue is full", queueing.class),
+                },
+                SubmitError::TooManyRows(refused) => CallError::Model {
+                    code: "InvalidArgument".into(),
+                    message: format!(
+                        "{model}: a call of {} rows does not fit a batch of {}",
+                        refused.rows, refused.max_batch
+                    ),
                 },
                 SubmitError::Closed(_) => {
                     CallError::Unavailable(format!("{model} is shutting down"))
@@ -230,7 +271,8 @@ where
         &'a self,
         call: InferCall<'a>,
     ) -> impl Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a {
-        self.infer_with(call, self.queueing, None)
+        let queueing = self.queueing.with_turn(&call.turn);
+        self.infer_with(call, queueing, None)
     }
 }
 
