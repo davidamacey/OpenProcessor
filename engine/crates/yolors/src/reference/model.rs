@@ -83,6 +83,7 @@ fn layer_block(w: &Weights, module: &Module, name: &str, x: &Tensor) -> Tensor {
         Module::Upsample { .. } => upsample2(x),
         Module::Concat
         | Module::Detect
+        | Module::DetectAnchors { .. }
         | Module::Obb { .. }
         | Module::Segment { .. }
         | Module::Pose { .. }
@@ -186,6 +187,9 @@ pub fn forward(spec: &Spec, w: &Weights, image: &Tensor) -> Forward {
             let name = format!("model.{i}");
             let head = match &layer.module {
                 Module::Classify => classify_head(w, &name, input[0]),
+                Module::DetectAnchors { na } => {
+                    anchor_head(spec, w, (&name, *na), &input, image.dims().2)
+                }
                 module => levels_head(spec, w, (&name, module), &input, image.dims().2),
             };
             return Forward {
@@ -217,6 +221,28 @@ struct HeadOut {
     coeffs: Option<Tensor>,
     protos: Option<Tensor>,
     kpts: Option<Tensor>,
+}
+
+/// The original `YOLOv5` head: the decoded boxes and scores stand where the other heads keep their distances and
+/// logits (`boxes` `[n, A, 4]` xyxy pixels, `logits` `[n, A, nc]` objectness times class).
+fn anchor_head(
+    spec: &Spec,
+    w: &Weights,
+    (name, na): (&str, usize),
+    input: &[&Tensor],
+    net_h: usize,
+) -> HeadOut {
+    let (rule, size) = suppression(spec, net_h).expect("an anchor head has its suppression recipe");
+    let (boxes, scores, rows) = tasks::anchor_head(w, (name, na), input, (rule, size));
+    HeadOut {
+        boxes,
+        logits: scores,
+        rows,
+        angle: None,
+        coeffs: None,
+        protos: None,
+        kpts: None,
+    }
 }
 
 /// `Classify.forward`: the 1x1 `Conv`, the mean over the map, the `Linear`, `softmax(1)`.

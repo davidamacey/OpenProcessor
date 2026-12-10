@@ -326,11 +326,7 @@ pub(super) fn nms_rows(
     (geometry, extra): (&Geometry, Option<(BufferId, usize)>),
     out: View,
 ) -> Result<(), SpecError> {
-    let rule = spec.nms.ok_or_else(|| {
-        SpecError::NotBuilt("a one-to-many head without its suppression recipe".to_owned())
-    })?;
-    let (anchors, nc) = (geometry.anchors(), spec.class_names.len());
-    let k = MAX_DET.min(anchors);
+    let anchors = geometry.anchors();
     let boxes = lw.buffer(anchors, 4);
     lw.step(Step::BoxDecode(BoxDecode {
         dist,
@@ -338,6 +334,27 @@ pub(super) fn nms_rows(
         anchors,
         levels: geometry.levels(lw.input_size()),
     }));
+    suppress_rows(lw, spec, (boxes, cls), (anchors, extra), out)
+}
+
+/// The suppression and the rows of boxes already decoded: `boxes` `[anchors][4]` and class probabilities `cls`
+/// `[anchors][nc]` (see [`nms_rows`] for `extra` and `out`).
+///
+/// # Errors
+///
+/// [`SpecError::NotBuilt`] for a head whose spec records no suppression recipe.
+pub(super) fn suppress_rows(
+    lw: &mut Lowering,
+    spec: &Spec,
+    (boxes, cls): (BufferId, BufferId),
+    (anchors, extra): (usize, Option<(BufferId, usize)>),
+    out: View,
+) -> Result<(), SpecError> {
+    let rule = spec.nms.ok_or_else(|| {
+        SpecError::NotBuilt("a one-to-many head without its suppression recipe".to_owned())
+    })?;
+    let nc = spec.class_names.len();
+    let k = MAX_DET.min(anchors);
     let buffers = NmsBuffers {
         best: lw.buffer(anchors, 1),
         best_index: lw.buffer(anchors, 1),

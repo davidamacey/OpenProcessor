@@ -400,7 +400,7 @@ pub(super) fn build(manifest: &Manifest) -> Result<Spec, SpecError> {
             h.reg_max,
             h.end2end,
             h.strides,
-            Some(h.class_hidden),
+            h.class_hidden,
             h.class_tower,
         ),
         _ => return live_error("the last layer is not a head of the task".to_owned()),
@@ -439,7 +439,11 @@ fn postprocess(
             "topk",
         ) if end2end && post.max_det == MAX_DET && !post.agnostic => Ok(None),
         (
-            Module::Detect | Module::Segment { .. } | Module::Pose { .. } | Module::Obb { .. },
+            Module::Detect
+            | Module::DetectAnchors { .. }
+            | Module::Segment { .. }
+            | Module::Pose { .. }
+            | Module::Obb { .. },
             "nms",
         ) if !end2end
             && post.max_det == MAX_DET
@@ -468,7 +472,7 @@ struct Head {
     reg_max: usize,
     end2end: bool,
     strides: Vec<usize>,
-    class_hidden: usize,
+    class_hidden: Option<usize>,
     class_tower: ClassTower,
 }
 
@@ -539,6 +543,16 @@ fn detect_attrs(
     (module, inputs): (&Module, usize),
     manifest: &Manifest,
 ) -> Result<Head, SpecError> {
+    if matches!(module, Module::DetectAnchors { .. }) {
+        let strides = strides_of(m, inputs, at)?;
+        return Ok(Head {
+            reg_max: 1,
+            end2end: false,
+            strides,
+            class_hidden: None,
+            class_tower: ClassTower::default(),
+        });
+    }
     at.same("the class count", at.count(m, "nc")?, manifest.num_classes)?;
     at.same("the level count", at.count(m, "nl")?, inputs)?;
     let end2end = at.flag(m, "end2end")?;
@@ -561,15 +575,7 @@ fn detect_attrs(
             return Err(at.bad(format!("`{key}` is not `{want}`")));
         }
     }
-    let strides: Vec<usize> = m
-        .attrs
-        .get("strides")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
-        .collect();
-    at.same("the stride count", strides.len(), inputs)?;
+    let strides = strides_of(m, inputs, at)?;
     let (class_hidden, class_tower) = class_hidden(
         at,
         m,
@@ -579,9 +585,23 @@ fn detect_attrs(
         reg_max: at.count(m, "reg_max")?,
         end2end,
         strides,
-        class_hidden,
+        class_hidden: Some(class_hidden),
         class_tower,
     })
+}
+
+/// The head's stride per level, one for each of its `inputs`.
+fn strides_of(m: &LiveModule, inputs: usize, at: &At<'_>) -> Result<Vec<usize>, SpecError> {
+    let strides: Vec<usize> = m
+        .attrs
+        .get("strides")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_u64().and_then(|v| usize::try_from(v).ok()))
+        .collect();
+    at.same("the stride count", strides.len(), inputs)?;
+    Ok(strides)
 }
 
 /// A `C2f` (`YOLOv8`): the two 1x1 convolutions around `n` bottlenecks of hidden width `c`.
@@ -717,6 +737,7 @@ fn module_of(
             Ok((Module::Concat, widths.iter().sum()))
         }
         "Detect" => Ok((Module::Detect, manifest.num_classes)),
+        "DetectV5" => anchor_module(at, m, manifest),
         "OBB" | "OBB26" => obb_module(at, m, manifest),
         "Segment" | "Segment26" => segment_module(at, m, manifest),
         "Pose" | "Pose26" => pose_module(at, m, manifest),
@@ -726,6 +747,28 @@ fn module_of(
             module: other.to_owned(),
         }),
     }
+}
+
+/// The original `YOLOv5` head (`DetectV5`): `nl` plain 1x1 convolutions to `na * (5 + nc)` channels.
+fn anchor_module(
+    at: &At<'_>,
+    m: &LiveModule,
+    manifest: &Manifest,
+) -> Result<(Module, usize), SpecError> {
+    let (nc, na, nl) = (at.count(m, "nc")?, at.count(m, "na")?, at.count(m, "nl")?);
+    at.same("the class count", nc, manifest.num_classes)?;
+    at.same("the outputs per anchor", at.count(m, "no")?, nc + 5)?;
+    let convs = numbered(at, at.child(m, "m")?, nl, "the output convolutions")?;
+    for conv in convs {
+        at.expect(conv, "Conv2d", "an output convolution")?;
+        at.same("an output convolution's kernel", at.square(conv, "k")?, 1)?;
+        at.same(
+            "an output convolution's outputs",
+            at.count(conv, "c2")?,
+            na * (nc + 5),
+        )?;
+    }
+    Ok((Module::DetectAnchors { na }, nc))
 }
 
 /// An `OBB` or `OBB26` head: YOLO11's shifts a sigmoid, YOLO26's keeps the raw value; the class says

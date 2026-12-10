@@ -492,6 +492,32 @@ back to back three times on a loaded host, `conv_speed.rs`): YOLO26 s segment 1,
 channels, 640 x 640) went from 4.7 to 5.5 ms (each tap is one block of 3), and 20 to 30 microsecond layers move by their noise.
 The blocked sum is adopted: 16 and 16 was the only size tried, because the first measurement met the bar.
 
+### YOLOv5 and YOLOv8 detectors (9 Dec 2026, lane v8-yolo-legacy)
+
+RTX A6000 (sm_86), GPU 0 only, `CUDAKIT_REQUIRE_GPU=1`, base `int/v080` 7bb1a522e0, batches of 8. Tools as in wave 1b
+(`real_inputs.py`, `real_oracle.py`, `real_compare.py`, the `real_model_gpu.rs` harness; `real_model_host.rs` runs the same
+files through the host runner). Inputs: the same 64 COCO val2017 photos letterboxed to 640 (`coco_va_200`). Public weights: `yolov8s.pt` and
+`yolov5su.pt` of the Ultralytics assets release v8.3.0, `yolov5s.pt` of the `ultralytics/yolov5` release v7.0. References: Ultralytics 8.4.220
+PyTorch FP32 on the CPU for the first two, the yolov5 repository's own forward and `non_max_suppression` rules (class-agnostic
+`torchvision.ops.nms` at 0.7, floor 0.25, rows `[x1, y1, x2, y2, score, class]`) on the restricted-loaded `yolov5s.pt` for the third. Converter
+checks (`weights.yolo convert`, NumPy forward built from the written file against PyTorch, per layer and on the served rows): worst relative
+error 5.2e-6 (`yolov8s`), 5.2e-6 (`yolov5su`), 2.5e-6 (`yolov5s`).
+
+| Model | Inputs | Measured | Bar (plan section 7) | Verdict |
+|---|---|---|---|---|
+| YOLOv8 s detect, FP32 | 64 photos | rows at score 0.25: 503 of 503 found, none extra, min IoU 0.999992; box max abs 3.1e-4 px; score 3.1e-6; batch of 8 against alone bit-identical | 1e-3 px; 1e-4; identical keep set | pass |
+| YOLOv5u s detect, FP32 | 64 photos | 477 of 477 found, none extra, min IoU 0.999983; box 4.6e-4 px; score 4.0e-6; BI-1 bit-identical | as above | pass |
+| YOLOv8 s detect, FP16 | 64 photos | 501 of 503 found at IoU 0.9 (two rows at the 0.25 floor lost), none extra, min IoU 0.9644; box max 0.69 px; score 2.6e-3 | recorded (no FP16 bar) | recorded |
+| YOLOv5u s detect, FP16 | 64 photos | 476 of 477 found, 1 extra, min IoU 0.913 (a large box: max 18.8 px); score 5.0e-3 | recorded | recorded |
+| Original YOLOv5 s detect, FP32 | 64 photos | 546 of 546 found, none extra, min IoU 0.999982; box max abs 3.1e-4 px; score 2.4e-6; batch of 8 against alone bit-identical | 1e-3 px; 1e-4; identical keep set | pass |
+| Original YOLOv5 s detect, FP16 | 64 photos | 546 of 546 found, 2 extra at the 0.25 floor, min IoU 0.9378; box max 2.9 px (a large box); score 2.1e-3 | recorded | recorded |
+| Original YOLOv5 s detect, host runner FP32 | 4 photos (the CPU emulation takes about 10 s an image) | 48 of 48 found, none extra, min IoU 0.999991; box 9.2e-5 px; score 1.6e-6; BI-1 bit-identical | as above | pass (the host runs the emulation of the same kernels) |
+| Anchor decode kernel `anchor_decode_f32`, emulation against the f64 oracle | 3 seeds, 2 images, 84 pixels, 3 anchors, 5 classes | relative L2 at most 5.4e-8, max abs 6.1e-5 (one ulp at 800 px), class scores equal; planted defects (anchors not scaled by the stride, a cell offset of +0.5, the wrong stride, class probability without objectness, swapped anchor sides) each miss the row by more than the margin | row `anchor_decode_f32`: relative L2 1.1e-7, max abs 1.3e-4 | holds; the device equals the emulation bit for bit (`gpu/anchor.rs`, three seeds) |
+
+The FP16 rows are the engine's FP16 tensor-core path against the FP32 reference; the rows that cross the 0.25 floor (a lost or an extra row) and the
+boxes of large objects are where an FP16 forward differs from FP32, as for YOLO26 s (above). The YOLOv5u large-box figure (18.8 px of a box about
+600 px wide, IoU 0.913) is the largest difference of a matched row, not a missed object.
+
 ### Window WG and family decisions
 
 | Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |

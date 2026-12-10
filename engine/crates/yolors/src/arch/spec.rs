@@ -161,6 +161,11 @@ pub enum Module {
     Concat,
     /// The detection head over the listed layers.
     Detect,
+    /// The anchor-based detection head of the original `YOLOv5` over the listed layers, `na` anchors per level.
+    DetectAnchors {
+        /// Anchors per pixel of every level.
+        na: usize,
+    },
     /// The oriented-box head over the listed layers (`OBB` of YOLO11, `OBB26` of YOLO26).
     Obb {
         /// What its angle branch outputs.
@@ -203,7 +208,7 @@ impl Module {
     #[must_use]
     pub const fn task(&self) -> Option<Task> {
         match self {
-            Self::Detect => Some(Task::Detect),
+            Self::Detect | Self::DetectAnchors { .. } => Some(Task::Detect),
             Self::Obb { .. } => Some(Task::Obb),
             Self::Segment { .. } => Some(Task::Segment),
             Self::Pose { .. } => Some(Task::Pose),
@@ -217,7 +222,11 @@ impl Module {
     pub const fn reads_levels(&self) -> bool {
         matches!(
             self,
-            Self::Detect | Self::Obb { .. } | Self::Segment { .. } | Self::Pose { .. }
+            Self::Detect
+                | Self::DetectAnchors { .. }
+                | Self::Obb { .. }
+                | Self::Segment { .. }
+                | Self::Pose { .. }
         )
     }
 }
@@ -261,6 +270,7 @@ impl Template {
             ("yolo26", _) => include_str!("templates/yolo26.json"),
             ("yolov8", _) => include_str!("templates/yolov8.json"),
             ("yolov5u", _) => include_str!("templates/yolov5u.json"),
+            ("yolov5", _) => include_str!("templates/yolov5.json"),
             ("yolo11", _) => include_str!("templates/yolo11.json"),
             (other, _) => return Err(SpecError::UnknownArchitecture(other.to_owned())),
         };
@@ -592,6 +602,49 @@ impl Row<'_> {
         Ok((module, c))
     }
 
+    /// A head row: the module and the class count it writes.
+    fn head(&self, nc: usize) -> Result<(Module, usize), SpecError> {
+        let module = match self.name {
+            "Detect" => (Module::Detect, nc),
+            "DetectAnchors" => (
+                Module::DetectAnchors {
+                    na: self.count_or(0, 3)?,
+                },
+                nc,
+            ),
+            "OBB" | "OBB26" => {
+                let angle = if self.name == "OBB26" {
+                    AngleForm::Raw
+                } else {
+                    AngleForm::SigmoidShifted
+                };
+                (Module::Obb { angle }, nc)
+            }
+            "Segment" | "Segment26" => (
+                Module::Segment {
+                    nm: self.int(1)?,
+                    npr: self.scaled(self.int(2)?),
+                    proto26: self.name == "Segment26",
+                },
+                nc,
+            ),
+            "Pose" | "Pose26" => {
+                let kpt = self
+                    .kpt
+                    .ok_or_else(|| self.bad("the manifest's head names no kpt_shape"))?;
+                let form = if self.name == "Pose26" {
+                    KeypointForm::Plain
+                } else {
+                    KeypointForm::Scaled
+                };
+                (Module::Pose { kpt, form }, nc)
+            }
+            "Classify" => (Module::Classify, nc),
+            _ => return Err(self.bad("not a head")),
+        };
+        Ok(module)
+    }
+
     fn build(
         &self,
         done: &[Layer],
@@ -659,35 +712,8 @@ impl Row<'_> {
                 first,
             ),
             "Concat" => (Module::Concat, from.iter().map(c_in).sum()),
-            "Detect" => (Module::Detect, nc),
-            "OBB" | "OBB26" => {
-                let angle = if self.name == "OBB26" {
-                    AngleForm::Raw
-                } else {
-                    AngleForm::SigmoidShifted
-                };
-                (Module::Obb { angle }, nc)
-            }
-            "Segment" | "Segment26" => (
-                Module::Segment {
-                    nm: self.int(1)?,
-                    npr: self.scaled(self.int(2)?),
-                    proto26: self.name == "Segment26",
-                },
-                nc,
-            ),
-            "Pose" | "Pose26" => {
-                let kpt = self
-                    .kpt
-                    .ok_or_else(|| self.bad("the manifest's head names no kpt_shape"))?;
-                let form = if self.name == "Pose26" {
-                    KeypointForm::Plain
-                } else {
-                    KeypointForm::Scaled
-                };
-                (Module::Pose { kpt, form }, nc)
-            }
-            "Classify" => (Module::Classify, nc),
+            "Detect" | "DetectAnchors" | "OBB" | "OBB26" | "Segment" | "Segment26" | "Pose"
+            | "Pose26" | "Classify" => self.head(nc)?,
             other => {
                 return Err(SpecError::UnknownModule {
                     layer: self.index,

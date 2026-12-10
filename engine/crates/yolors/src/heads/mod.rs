@@ -13,6 +13,7 @@
 
 mod branches;
 pub mod classify;
+pub mod detect_anchors;
 pub mod detect_dfl;
 pub mod detect_e2e;
 pub mod obb;
@@ -64,6 +65,7 @@ pub(crate) fn lower(
     match layer.module {
         Module::Detect if spec.end2end => detect_e2e::lower(lw, spec, values, (i, layer)),
         Module::Detect => detect_dfl::lower(lw, spec, values, (i, layer)),
+        Module::DetectAnchors { na } => detect_anchors::lower(lw, spec, values, (i, layer, na)),
         Module::Obb { .. } => obb::lower(lw, spec, values, (i, layer)),
         Module::Segment { .. } => segment::lower(lw, spec, values, (i, layer)),
         Module::Pose { .. } => pose::lower(lw, spec, values, (i, layer)),

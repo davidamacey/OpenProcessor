@@ -200,6 +200,13 @@ impl Lowering {
         WeightId(u32::try_from(self.weights.len() - 1).unwrap_or(u32::MAX))
     }
 
+    /// A tensor of the checkpoint the program reads whole and unchanged (`shape` values, FP32), such as the
+    /// anchors of a detection head.
+    pub fn table(&mut self, name: &str, shape: Vec<usize>) -> WeightId {
+        let len = shape.iter().product();
+        self.weight(name.to_owned(), shape, WeightLayout::Bias, len)
+    }
+
     /// Emits the first convolution, reading the `uint8` input planes.
     pub fn first(
         &mut self,

@@ -496,6 +496,26 @@ retried without new evidence.
   wave run): the kernel build in the builder image, the device legs (`tests/gpu/`, `tests/device_gpu.rs`) and the provisional
   `exact` rows of `tolerances.toml`, which the device leg confirms.
 
+- **Result (lane v8-yolo-legacy, GPU 0):** the older YOLO detectors. **YOLOv8** (`C2f` blocks) and **YOLOv5u**, Ultralytics' anchor-free
+  YOLOv5 (`C3` blocks, a 6 x 6 stem with padding 2), convert and run: `yolors` has `Module::{C2f, C3}`, `ClassTower::{Depthwise, Plain}`
+  (both families keep `legacy = True`: two 3 x 3 convolutions per class tower, read from the live module and checked against the template),
+  the templates `yolov8.json` and `yolov5u.json`, padding `(k - 1) / 2` and one CSP block for `C3` and `C3k`; the converter reads a
+  released checkpoint that records no yaml file name, scale or task (the run's `model` argument, the depth and width multiples, the head
+  class). Public weights, 64 COCO val2017 photos, GPU 0: `yolov8s` and `yolov5su` meet the YOLO11 bars in FP32 (numbers in
+  `02_sources.md` section E). **Original YOLOv5** (the `ultralytics/yolov5` repository's `.pt`; anchors, objectness times class):
+  `export/weights/yolov5_pt.py` reads the pickle with `torch.load(weights_only=True)` under `torch.serialization.safe_globals`, binding the
+  repository's dotted names to Ultralytics' own classes of the same layout plus two small stubs, so no class of that repository is vendored or
+  run, and a global outside the list refuses the file by name; `Focus` (v5.0) is written as the exact 6 x 6 stride 2 convolution and `SPP`
+  as `SPPF`. The head is `Module::DetectAnchors`, lowered to a plain 1 x 1 convolution per level with the sigmoid fused, the new step
+  `AnchorDecode` (kernel `anchor_decode_f32`, a new area `anchor`, anchors as a tensor of the checkpoint in input pixels) and the K10 NMS.
+  The upload route validates such a file with the same loader. Findings: Ultralytics' checkpoints keep `yaml_file` as the trainer's path
+  or not at all; a released `yolov8s.pt` has no `task`; the YOLOv5 `SPPF` keeps the `SiLU` of `cv1`. Original `yolov5s.pt` (v7.0) on the
+  card, 64 photos: FP32 546 of 546 rows, box 3.1e-4 px, score 2.4e-6, batch equals alone; FP16 recorded; the anchor kernel built by the
+  coordinator in the pinned image (the lane's own `docker` calls were refused by the permission check), device equal to the emulation bit for
+  bit. **Owed:** the check of the owner's own model (the lane was refused access to its folder; the converter and engine take any original
+  YOLOv5m, so the run is one command); P6 models (four levels: the head, the kernel and the lowering take up to four, there is no P6
+  template, family name or fixture); a Focus or SPP checkpoint on the card (the tiny `tiny_detect_v5_focus` fixture passes on the host)
+
 ### P4.2 Faces (`faces_rs`)
 - **Goal:** SCRFD 10G and ArcFace IResNet-50 forwards on the shared conv blocks; FC on cuBLASLt.
 - **Files:** `engine/crates/faces_rs/**`, `export/weights/{scrfd,arcface}.py`, engine wiring.

@@ -100,6 +100,7 @@ pub(crate) fn lower(
         }
         Module::Concat
         | Module::Detect
+        | Module::DetectAnchors { .. }
         | Module::Obb { .. }
         | Module::Segment { .. }
         | Module::Pose { .. }

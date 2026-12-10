@@ -101,6 +101,24 @@ pub fn assert_close(what: &str, got: &[f32], want: &[f32], rtol: f32) {
     );
 }
 
+/// Asserts `got` is within `atol` of `want`, element by element (pixel coordinates, whose sums cancel to
+/// values a relative bound would not hold to).
+pub fn assert_within(what: &str, got: &[f32], want: &[f32], atol: f32) {
+    assert_eq!(got.len(), want.len(), "{what}: length");
+    let worst = got
+        .iter()
+        .zip(want)
+        .map(|(g, w)| ((g - w).abs(), *g, *w))
+        .fold((0.0, 0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+    assert!(
+        worst.0 <= atol,
+        "{what}: {} against {} (difference {})",
+        worst.1,
+        worst.2,
+        worst.0
+    );
+}
+
 /// Asserts the rows `[x1, y1, x2, y2, score, class]` of `got` and `want` are the same set, each row
 /// matched by class and by coordinates within `1e-3 + 1e-4 * |value|`, and that `got` is ordered by
 /// score. Two scores that `PyTorch`'s f32 and this crate's f64 sums leave equal or a rounding apart may
@@ -203,4 +221,27 @@ pub fn served_rows(rows: &Tensor, image: usize) -> Vec<Vec<f32>> {
         .filter(|r| r[4] > 0.0)
         .map(<[f32]>::to_vec)
         .collect()
+}
+
+/// Rows kept per image by the detection heads.
+pub const MAX_ROWS: usize = 300;
+
+/// Writes one detection as the row `[x1, y1, x2, y2, score, class]` at `index` of `out`.
+pub fn put_row(out: &mut [f32], index: usize, d: &yolors::Detection) {
+    let at = index * 6;
+    out[at..at + 6].copy_from_slice(&[
+        d.bbox[0],
+        d.bbox[1],
+        d.bbox[2],
+        d.bbox[3],
+        d.score,
+        d.class as f32,
+    ]);
+}
+
+/// Writes `values` as little-endian `f32`s to `path`.
+pub fn write_f32(path: &str, values: &[f32]) {
+    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(path, bytes).expect("an output file");
+    eprintln!("wrote {path}");
 }
