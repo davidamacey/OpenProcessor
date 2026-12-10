@@ -211,6 +211,16 @@ struct Core {
     error: Option<VideoError>,
     /// Pictures of the running call the decoder reported as failed, handed to the sink when it ends.
     pending_errors: u32,
+    /// Pictures the decoder may work ahead of the display (the parser's `ulMaxDisplayDelay`); the
+    /// decoder holds that many more surfaces.
+    display_delay: u32,
+}
+
+/// Decode surfaces for a sequence: what the stream needs (`min_num_decode_surfaces`) and one more
+/// for each picture of display delay, because the decoder holds delayed pictures until they are shown
+/// (NVDEC Programming Guide, 4.1.1: with a display delay the application allocates extra surfaces).
+fn decode_surfaces(min: u8, display_delay: u32) -> u32 {
+    u32::from(min).max(1) + display_delay
 }
 
 impl Core {
@@ -263,7 +273,7 @@ impl Core {
         } else {
             (PixelFormat::P016, SURFACE_P016)
         };
-        let surfaces = u32::from(format.min_num_decode_surfaces).max(1);
+        let surfaces = decode_surfaces(format.min_num_decode_surfaces, self.display_delay);
         let key = SequenceKey {
             codec: format.codec,
             width: format.coded_width,
@@ -400,6 +410,7 @@ impl ParserEvents for Events {
 pub struct NvdecFactory {
     lib: Arc<Nvcuvid>,
     context: Arc<CudaContext>,
+    display_delay: u32,
 }
 
 impl NvdecFactory {
@@ -411,9 +422,26 @@ impl NvdecFactory {
     /// [`VideoError::LibraryMissing`] when there is no `libnvcuvid`, [`VideoError::Context`] when the
     /// context cannot be made.
     pub fn open(ordinal: usize) -> Result<Self, VideoError> {
+        Self::open_with_display_delay(ordinal, 0)
+    }
+
+    /// As [`Self::open`], with decoders that work `display_delay` pictures ahead of the display
+    /// (the parser's `ulMaxDisplayDelay` and that many more decode surfaces, NVDEC Programming
+    /// Guide 4.1.1). 0 is [`Self::open`]: a picture is shown as soon as it is decoded. Frames come out
+    /// in the same order either way; a delay costs the surfaces' memory and lets the next pictures
+    /// decode while a shown one is still read.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open`].
+    pub fn open_with_display_delay(ordinal: usize, display_delay: u32) -> Result<Self, VideoError> {
         let lib = Nvcuvid::open()?;
         let context = CudaContext::new(ordinal).map_err(|e| VideoError::Context(e.to_string()))?;
-        Ok(Self { lib, context })
+        Ok(Self {
+            lib,
+            context,
+            display_delay,
+        })
     }
 
     /// A decoder for one video of `codec`.
@@ -422,7 +450,12 @@ impl NvdecFactory {
     ///
     /// As [`NvdecDecoder::new`].
     pub fn decoder(&self, codec: VideoCodec) -> Result<NvdecDecoder, VideoError> {
-        NvdecDecoder::new(&self.lib, Arc::clone(&self.context), codec)
+        NvdecDecoder::new(
+            &self.lib,
+            Arc::clone(&self.context),
+            codec,
+            self.display_delay,
+        )
     }
 }
 
@@ -445,6 +478,7 @@ impl NvdecDecoder {
         lib: &Arc<Nvcuvid>,
         context: Arc<CudaContext>,
         codec: VideoCodec,
+        display_delay: u32,
     ) -> Result<Self, VideoError> {
         bind(&context)?;
         let stream = context
@@ -459,11 +493,13 @@ impl NvdecDecoder {
             format: None,
             error: None,
             pending_errors: 0,
+            display_delay,
         }));
         let parser = Parser::new(
             lib,
             nvdec_codec(codec),
             CLOCK_RATE_HZ,
+            display_delay,
             Box::new(Events(Arc::clone(&core))),
         )?;
         Ok(Self {
@@ -625,6 +661,22 @@ mod tests {
         assert_eq!(key(4, false), key(4, false));
         assert_ne!(key(4, false), key(6, false));
         assert_ne!(key(4, false), key(4, true));
+    }
+
+    #[test]
+    fn the_decode_surfaces_follow_the_display_delay() {
+        assert_eq!(
+            decode_surfaces(4, 0),
+            4,
+            "delay 0 is the stream's own count"
+        );
+        assert_eq!(decode_surfaces(0, 0), 1);
+        assert_eq!(decode_surfaces(4, 2), 6);
+        // a delay changes the count, so the sequence key makes a new decoder
+        assert_ne!(
+            key(decode_surfaces(4, 0), false),
+            key(decode_surfaces(4, 2), false)
+        );
     }
 
     #[test]
