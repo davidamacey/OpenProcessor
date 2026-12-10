@@ -27,5 +27,5 @@ pub use batcher::{
 };
 pub use class::{Class, FairnessKey, WorkUnits};
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use queue::{ClassQueue, QueueFull, Queued};
+pub use queue::{ClassQueue, DEFAULT_TURN_AFTER, QueueFull, Queued};
 pub use residency::{DrainStatus, Lease, Residency, ResidencyError, ResidencyState};
