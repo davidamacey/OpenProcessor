@@ -274,6 +274,14 @@ fn the_attn_launchers_follow_the_device_signatures() {
 #[test]
 fn the_attention_launch_shape_shares_the_vit_device_constants() {
     assert_eq!(constant(ATTN_MOD, "SDPA_WARPS"), attn::SDPA_WARPS as usize);
+    assert_eq!(
+        constant(ATTN_MOD, "SDPA_QUERIES"),
+        attn::SDPA_QUERIES as usize
+    );
+    assert_eq!(
+        constant(ATTN_MOD, "SDPA_TILE_FLOATS"),
+        attn::SDPA_TILE_FLOATS
+    );
     assert_eq!(constant(ATTN_MOD, "MAX_HEAD_DIM"), attn::MAX_HEAD_DIM);
     // The lane layout of the kernel and of its host emulation is one warp of 32 lanes per row.
     assert_eq!(attn::MAX_HEAD_DIM % 32, 0);
