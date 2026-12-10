@@ -18,8 +18,10 @@ use super::contract::contract;
 use super::json::{Json, parse};
 
 mod line_reader;
+mod suppression;
 
 pub use self::line_reader::LineReaderSpec;
+pub use self::suppression::SuppressionSpec;
 
 /// The fault names of the contract (`plan.faults`).
 pub mod fault {
@@ -87,7 +89,7 @@ impl std::error::Error for PlanError {}
 type Parsed<T> = Result<T, PlanError>;
 
 /// The detector model and its network input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DetectorSpec {
     /// Detector model name on the model server.
     pub model: String,
@@ -95,6 +97,9 @@ pub struct DetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
+    /// What the call asks the detector's suppression to use; absent is the model's own.
+    #[serde(skip_serializing_if = "suppression::absent")]
+    pub suppression: Option<SuppressionSpec>,
 }
 
 /// A detector after the main one: its own letterbox. Its rows are boxes ready to use, decoded as the
@@ -107,6 +112,9 @@ pub struct ExtraDetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
+    /// What the call asks the detector's suppression to use; absent is the model's own.
+    #[serde(skip_serializing_if = "suppression::absent")]
+    pub suppression: Option<SuppressionSpec>,
     /// That detector's class ids that get a crop vector; `None` means every box it keeps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_classes: Option<BTreeSet<u32>>,
@@ -123,6 +131,9 @@ pub struct RegionDetectorSpec {
     pub letterbox_fill: u32,
     /// A box is kept when its score is at least this, 0 to 1.
     pub confidence_floor: f64,
+    /// What the call asks the detector's suppression to use; absent is the model's own.
+    #[serde(skip_serializing_if = "suppression::absent")]
+    pub suppression: Option<SuppressionSpec>,
 }
 
 /// The whole-frame embedding model.
@@ -378,7 +389,11 @@ fn or<'a>(object: Object<'a>, key: &str, default: &'a Json) -> &'a Json {
 }
 
 fn detector(raw: &Json) -> Parsed<DetectorSpec> {
-    let d = as_object(raw, "detector", &["model", "input_size", "letterbox_fill"])?;
+    let d = as_object(
+        raw,
+        "detector",
+        &["model", "input_size", "letterbox_fill", "suppression"],
+    )?;
     Ok(DetectorSpec {
         model: string(need(d, "model", "detector.model")?, "detector.model", None)?,
         input_size: int(
@@ -393,11 +408,24 @@ fn detector(raw: &Json) -> Parsed<DetectorSpec> {
             0,
             255,
         )?,
+        suppression: suppression::parse(d, "detector")?,
     })
 }
 
-const EXTRA_FIELDS: [&str; 4] = ["model", "input_size", "letterbox_fill", "embed_classes"];
-const REGION_FIELDS: [&str; 4] = ["model", "input_size", "letterbox_fill", "confidence_floor"];
+const EXTRA_FIELDS: [&str; 5] = [
+    "model",
+    "input_size",
+    "letterbox_fill",
+    "embed_classes",
+    "suppression",
+];
+const REGION_FIELDS: [&str; 5] = [
+    "model",
+    "input_size",
+    "letterbox_fill",
+    "confidence_floor",
+    "suppression",
+];
 
 /// The three fields a later detector and the region detector share, checked in the order written.
 fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32)> {
@@ -442,6 +470,7 @@ fn more_detectors(raw: &Json) -> Parsed<Vec<ExtraDetectorSpec>> {
                 model,
                 input_size,
                 letterbox_fill,
+                suppression: suppression::parse(e, &at)?,
                 embed_classes: classes
                     .map(|raw| {
                         class_ids(raw, &format!("{at}.embed_classes"))
@@ -462,6 +491,7 @@ fn region_detector(raw: &Json) -> Parsed<RegionDetectorSpec> {
         input_size,
         letterbox_fill,
         confidence_floor: float(need(r, "confidence_floor", floor)?, floor, 0.0, 1.0)?,
+        suppression: suppression::parse(r, "region_detector")?,
     })
 }
 

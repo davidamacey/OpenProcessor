@@ -17,12 +17,17 @@ import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.settings import TritonModelConfig
+from src.core.db_session import DbSessionDep
 from src.core.exceptions import EngineUnavailableError
+from src.domain.suppression import MAX_DET, SuppressionRefusedError, SuppressionSettings
 from src.routers._errors import server_error
+from src.routers._suppression import REFUSED, head_refusal, settings_refusal
 from src.schemas.detection import BatchInferenceResult, InferenceResult
 from src.services import engine_inference
+from src.services.models import suppression as suppression_service
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -38,14 +43,60 @@ router = APIRouter(
 DEFAULT_MODEL = TritonModelConfig.YOLO_MODEL
 MAX_BATCH_SIZE = 64
 
+Confidence = Annotated[
+    float | None,
+    Query(
+        ge=0.0,
+        le=1.0,
+        description="Rows score strictly above this. Default: the model's own (settable per model "
+        'with PUT /models/{model_name}/suppression).',
+    ),
+]
+Iou = Annotated[
+    float | None,
+    Query(
+        ge=0.0,
+        le=1.0,
+        description='A box is dropped when a better one overlaps it above this. Refused (422) for a '
+        'model whose head keeps its top rows with no suppression.',
+    ),
+]
+Agnostic = Annotated[
+    bool | None,
+    Query(
+        description='True: classes share one set of boxes; false: each class suppresses alone. '
+        'Refused (422) for a model whose head keeps its top rows with no suppression.'
+    ),
+]
+MaxDet = Annotated[int | None, Query(ge=1, le=MAX_DET, description='Rows kept at most per image.')]
 
-@router.post('', response_model=InferenceResult)
+
+async def _asked(
+    session: AsyncSession, model_name: str, request: SuppressionSettings
+) -> SuppressionSettings:
+    """What the engine is asked for: the request over the stored settings over the model's own.
+
+    Raises:
+        HTTPException: 404, 409 or 422 for a model that cannot be asked, 422 for a value its head
+            cannot take.
+    """
+    try:
+        return await suppression_service.for_request(session, model_name, request)
+    except suppression_service.ModelHeadError as exc:
+        raise head_refusal(exc) from exc
+    except SuppressionRefusedError as exc:
+        raise settings_refusal(exc, model_name) from exc
+
+
+@router.post('', response_model=InferenceResult, responses=REFUSED)
 async def detect_single(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
+    session: DbSessionDep,
     model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
-    confidence: Annotated[
-        float, Query(ge=0.0, le=1.0, description='Minimum confidence threshold')
-    ] = 0.25,
+    confidence: Confidence = None,
+    iou: Iou = None,
+    agnostic: Agnostic = None,
+    max_det: MaxDet = None,
 ) -> dict[str, Any]:
     """
     Single image object detection (frame engine + Triton TRT).
@@ -58,12 +109,15 @@ async def detect_single(
     Args:
         image: Image file (JPEG, PNG)
         model_name: Triton model name (default: settings YOLO_MODEL)
-        confidence: Minimum detection confidence (default: 0.25)
+        confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:
         Detection results with normalized coordinates and metadata
     """
     filename = image.filename or 'uploaded_image'
+    asked = await _asked(
+        session, model_name, SuppressionSettings(confidence, iou, agnostic, max_det)
+    )
 
     try:
         image_bytes = await image.read()
@@ -71,18 +125,7 @@ async def detect_single(
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        # Use CPU preprocessing + fused TensorRT detector
-        result = await engine_inference.detect(image_bytes, model_name)
-
-        # Always filter by confidence: embedded-NMS YOLO11 engines bake a 0.25
-        # floor at export, but NMS-free YOLO26 engines emit all top-K
-        # candidates (including near-zero scores) and rely on this filter.
-        result['detections'] = [
-            det for det in result['detections'] if det['confidence'] >= confidence
-        ]
-        result['num_detections'] = len(result['detections'])
-
-        return result
+        return await engine_inference.detect(image_bytes, model_name, asked)
 
     except ValueError as e:
         logger.warning(f'Invalid image {filename}: {e}')
@@ -95,13 +138,15 @@ async def detect_single(
         raise server_error(500, 'Detection failed', e) from e
 
 
-@router.post('/batch', response_model=BatchInferenceResult)
+@router.post('/batch', response_model=BatchInferenceResult, responses=REFUSED)
 async def detect_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 64')],
+    session: DbSessionDep,
     model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
-    confidence: Annotated[
-        float, Query(ge=0.0, le=1.0, description='Minimum confidence threshold')
-    ] = 0.25,
+    confidence: Confidence = None,
+    iou: Iou = None,
+    agnostic: Agnostic = None,
+    max_det: MaxDet = None,
 ) -> BatchInferenceResult:
     """
     Batch object detection (frame engine + Triton TRT).
@@ -112,7 +157,7 @@ async def detect_batch(
     Args:
         images: List of image files (max 64)
         model_name: Triton model name (default: settings YOLO_MODEL)
-        confidence: Minimum detection confidence (default: 0.25)
+        confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:
         Batch results with per-image detections and summary statistics
@@ -132,6 +177,9 @@ async def detect_batch(
             status='success',
         )
 
+    asked = await _asked(
+        session, model_name, SuppressionSettings(confidence, iou, agnostic, max_det)
+    )
     all_results = []
     failed_images = []
 
@@ -175,20 +223,14 @@ async def detect_batch(
         # Process each image through the engine and the fused TensorRT detector
         for image_bytes, filename, idx in images_data:
             try:
-                result = await engine_inference.detect(image_bytes, model_name)
-
-                # Always filter by confidence (NMS-free engines emit all
-                # top-K candidates; see detect_single)
-                detections = [
-                    det for det in result['detections'] if det['confidence'] >= confidence
-                ]
+                result = await engine_inference.detect(image_bytes, model_name, asked)
 
                 all_results.append(
                     {
                         'filename': filename,
                         'image_index': idx,
-                        'detections': detections,
-                        'num_detections': len(detections),
+                        'detections': result['detections'],
+                        'num_detections': result['num_detections'],
                         'status': 'success',
                         'track': 'C',
                         'image': result['image'],

@@ -538,7 +538,8 @@ where
             s.window,
             s.slab_wait,
             tokio::time::Instant::from_std(request.clock.deadline),
-        );
+        )
+        .asking(calls::asked_by(plan));
         let mut work = Work {
             clock,
             calls,

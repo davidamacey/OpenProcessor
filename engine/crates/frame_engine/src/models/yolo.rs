@@ -8,9 +8,11 @@
 //! `output0`, `[rows, 300, 6]` rows of `[x1, y1, x2, y2, score, class]` in input pixels, zero padded,
 //! which is what `branches::detect` reads.
 
+use gpu_frame::CallSuppression;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{DeviceSource, shared_arena_bytes};
 use gpu_nn::net::fp16::Precision;
+use gpu_nn::shape::{Suppress, SuppressParams};
 use gpu_runtime::{DeviceBackend, Fault};
 use yolors::arch::{Spec, Task, lower};
 use yolors::manifest::Manifest;
@@ -162,7 +164,17 @@ impl<D: DeviceBackend> YoloBuilder<D> {
 /// A detector's session as the forward pass reads it: `batch` images of the shape `hw` (`(height,
 /// width)`, one of the shapes the session was built for) from device ranges.
 pub trait DetectRun: Send + 'static {
-    /// Each image's answer.
+    /// The model's own suppression at `hw`; `None` when the session has no suppression of its own
+    /// to set (an end-to-end head keeps its top rows, an engine carries its suppression inside).
+    ///
+    /// # Errors
+    ///
+    /// A shape the session was not built for, as the runtime's [`Fault`].
+    fn suppression_defaults(&mut self, hw: (usize, usize))
+    -> Result<Option<SuppressParams>, Fault>;
+
+    /// Each image's answer; `suppression` is one row per image of the batch for a session that has
+    /// suppression of its own, `None` for the model's own settings.
     ///
     /// # Errors
     ///
@@ -172,18 +184,61 @@ pub trait DetectRun: Send + 'static {
         hw: (usize, usize),
         batch: usize,
         parts: &[DeviceSource],
+        suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault>;
 }
 
 impl DetectRun for Box<dyn DetectRun> {
+    fn suppression_defaults(
+        &mut self,
+        hw: (usize, usize),
+    ) -> Result<Option<SuppressParams>, Fault> {
+        (**self).suppression_defaults(hw)
+    }
+
     fn detect(
         &mut self,
         hw: (usize, usize),
         batch: usize,
         parts: &[DeviceSource],
+        suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
-        (**self).detect(hw, batch, parts)
+        (**self).detect(hw, batch, parts, suppression)
     }
+}
+
+/// How a batch's suppression is settled: the model's own, a row per image for the session's
+/// suppression, or (a session with none to set) a floor and a row limit applied to its answers.
+enum Setting {
+    Own,
+    Device(Vec<SuppressParams>),
+    Narrow(Vec<CallSuppression>),
+}
+
+/// `ask` over the model's own `defaults`.
+fn resolved(defaults: SuppressParams, ask: &CallSuppression) -> SuppressParams {
+    SuppressParams {
+        rule: Suppress {
+            conf: ask.conf.unwrap_or(defaults.rule.conf),
+            iou: ask.iou.unwrap_or(defaults.rule.iou),
+            agnostic: ask.agnostic.unwrap_or(defaults.rule.agnostic),
+        },
+        max_det: ask.max_det.unwrap_or(defaults.max_det),
+    }
+}
+
+/// `answer` with the rows at or below `conf` dropped and at most `max_det` kept (rows are best
+/// first, and greedy suppression keeps the same boxes whatever floor is applied after it).
+fn narrowed(mut answer: Answer, ask: &CallSuppression) -> Answer {
+    if let Answer::Detections(d) = &mut answer {
+        if let Some(conf) = ask.conf {
+            d.rows.retain(|r| r.score > conf);
+        }
+        if let Some(max) = ask.max_det {
+            d.rows.truncate(max as usize);
+        }
+    }
+    answer
 }
 
 /// The forward pass of a detector: calls batched into one run, answered as `output0`.
@@ -196,6 +251,42 @@ impl<R: DetectRun> YoloForward<R> {
     pub fn new(run: R) -> Self {
         Self { run }
     }
+
+    /// The setting of the batch `jobs` make: their asks, each over the model's own for its images.
+    fn setting(
+        &mut self,
+        hw: (usize, usize),
+        jobs: &[&InferJob],
+        rows: &[usize],
+    ) -> Result<Setting, Fault> {
+        if jobs.iter().all(|j| j.suppression == CallSuppression::NONE) {
+            return Ok(Setting::Own);
+        }
+        let per_image = |n: usize, ask: CallSuppression| std::iter::repeat_n(ask, n);
+        let asks: Vec<CallSuppression> = jobs
+            .iter()
+            .zip(rows)
+            .flat_map(|(j, &n)| per_image(n, j.suppression))
+            .collect();
+        let Some(defaults) = self.run.suppression_defaults(hw)? else {
+            if let Some(ask) = asks
+                .iter()
+                .find(|a| a.iou.is_some() || a.agnostic.is_some())
+            {
+                let field = if ask.iou.is_some() { "iou" } else { "agnostic" };
+                return Err(Fault::Failed(format!(
+                    "this model has no suppression of its own to set: {field} is refused (conf and max_det apply)"
+                )));
+            }
+            return Ok(Setting::Narrow(asks));
+        };
+        let settings: Vec<SuppressParams> = asks.iter().map(|a| resolved(defaults, a)).collect();
+        for (image, s) in settings.iter().enumerate() {
+            s.check()
+                .map_err(|why| Fault::Failed(format!("suppression of image {image}: {why}")))?;
+        }
+        Ok(Setting::Device(settings))
+    }
 }
 
 impl<R: DetectRun> Forward for YoloForward<R> {
@@ -203,12 +294,24 @@ impl<R: DetectRun> Forward for YoloForward<R> {
         let (parts, rows) = first_inputs(jobs)?;
         let hw = first_input_hw(jobs)?;
         let batch: usize = rows.iter().sum();
-        let answers = self.run.detect(hw, batch, &parts)?;
+        let setting = self.setting(hw, jobs, &rows)?;
+        let device = match &setting {
+            Setting::Device(rows) => Some(rows.as_slice()),
+            _ => None,
+        };
+        let mut answers = self.run.detect(hw, batch, &parts, device)?;
         if answers.len() != batch {
             return Err(Fault::Failed(format!(
                 "a detector answered {} images of {batch}",
                 answers.len()
             )));
+        }
+        if let Setting::Narrow(asks) = &setting {
+            answers = answers
+                .into_iter()
+                .zip(asks)
+                .map(|(a, ask)| narrowed(a, ask))
+                .collect();
         }
         let mut at = 0;
         rows.iter()
@@ -348,11 +451,19 @@ mod tests {
     struct Recording(Seen);
 
     impl DetectRun for Recording {
+        fn suppression_defaults(
+            &mut self,
+            _hw: (usize, usize),
+        ) -> Result<Option<SuppressParams>, Fault> {
+            Ok(None)
+        }
+
         fn detect(
             &mut self,
             hw: (usize, usize),
             batch: usize,
             _parts: &[DeviceSource],
+            _suppression: Option<&[SuppressParams]>,
         ) -> Result<Vec<Answer>, Fault> {
             self.0.lock().expect("lock").push((hw, batch));
             Ok(vec![answer(&[]); batch])
@@ -438,5 +549,200 @@ mod tests {
         assert!(pack(&[many]).is_err());
         let other = Answer::Classes(yolors::Classification::from_padded(&[0.5, 0.5], 2));
         assert!(pack(&[other]).is_err());
+    }
+
+    /// What a session with suppression of its own was asked to run with, per run; or the rows an
+    /// end-to-end head gives (best first) when it has none.
+    struct Settable {
+        own: Option<SuppressParams>,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<Option<Vec<SuppressParams>>>>>,
+    }
+
+    impl DetectRun for Settable {
+        fn suppression_defaults(
+            &mut self,
+            _hw: (usize, usize),
+        ) -> Result<Option<SuppressParams>, Fault> {
+            Ok(self.own)
+        }
+
+        fn detect(
+            &mut self,
+            _hw: (usize, usize),
+            batch: usize,
+            _parts: &[DeviceSource],
+            suppression: Option<&[SuppressParams]>,
+        ) -> Result<Vec<Answer>, Fault> {
+            self.seen
+                .lock()
+                .expect("lock")
+                .push(suppression.map(<[SuppressParams]>::to_vec));
+            let rows = [([0.0; 4], 0.9, 1), ([1.0; 4], 0.5, 1), ([2.0; 4], 0.2, 1)];
+            Ok(vec![answer(&rows); batch])
+        }
+    }
+
+    fn own() -> SuppressParams {
+        SuppressParams {
+            rule: Suppress {
+                conf: 0.25,
+                iou: 0.7,
+                agnostic: false,
+            },
+            max_det: 300,
+        }
+    }
+
+    fn asking(mut job: InferJob, ask: CallSuppression) -> InferJob {
+        job.suppression = ask;
+        job
+    }
+
+    fn settable(own: Option<SuppressParams>) -> (YoloForward<Settable>, Seen2) {
+        let seen = Seen2::default();
+        let run = Settable {
+            own,
+            seen: std::sync::Arc::clone(&seen),
+        };
+        (YoloForward::new(run), seen)
+    }
+
+    type Seen2 = std::sync::Arc<std::sync::Mutex<Vec<Option<Vec<SuppressParams>>>>>;
+
+    #[test]
+    fn a_call_that_asks_nothing_leaves_the_models_own_settings() {
+        let (mut forward, seen) = settable(Some(own()));
+        forward.forward(&[&call(1, &[2, 3, 64, 64])]).expect("runs");
+        assert_eq!(*seen.lock().expect("lock"), [None]);
+    }
+
+    #[test]
+    fn each_image_of_a_batch_gets_its_own_calls_values_over_the_models_own() {
+        let (mut forward, seen) = settable(Some(own()));
+        let strict = asking(
+            call(1, &[2, 3, 64, 64]),
+            CallSuppression {
+                iou: Some(0.3),
+                agnostic: Some(true),
+                ..CallSuppression::NONE
+            },
+        );
+        let plain = call(2, &[1, 3, 64, 64]);
+        let capped = asking(
+            call(3, &[1, 3, 64, 64]),
+            CallSuppression {
+                conf: Some(0.6),
+                max_det: Some(5),
+                ..CallSuppression::NONE
+            },
+        );
+        forward.forward(&[&strict, &plain, &capped]).expect("runs");
+        let rule = |conf, iou, agnostic| Suppress {
+            conf,
+            iou,
+            agnostic,
+        };
+        let rows = seen.lock().expect("lock")[0].clone().expect("rows given");
+        assert_eq!(
+            rows,
+            [
+                SuppressParams {
+                    rule: rule(0.25, 0.3, true),
+                    max_det: 300
+                },
+                SuppressParams {
+                    rule: rule(0.25, 0.3, true),
+                    max_det: 300
+                },
+                own(),
+                SuppressParams {
+                    rule: rule(0.6, 0.7, false),
+                    max_det: 5
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_out_of_bounds_is_refused_naming_it_and_runs_nothing() {
+        let (mut forward, seen) = settable(Some(own()));
+        let bad = asking(
+            call(1, &[1, 3, 64, 64]),
+            CallSuppression {
+                iou: Some(1.5),
+                ..CallSuppression::NONE
+            },
+        );
+        let refused = forward.forward(&[&bad]);
+        assert!(matches!(refused, Err(Fault::Failed(m)) if m.contains("iou 1.5")));
+        assert!(seen.lock().expect("lock").is_empty(), "nothing ran");
+    }
+
+    fn scores(outputs: &[Outputs]) -> Vec<f32> {
+        let out = &outputs[0][0];
+        out.data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .skip(4)
+            .step_by(6)
+            .take(3)
+            .collect()
+    }
+
+    #[test]
+    fn an_end_to_end_head_takes_a_floor_and_a_row_limit_on_its_rows() {
+        let (mut forward, _) = settable(None);
+        let floor = asking(
+            call(1, &[1, 3, 64, 64]),
+            CallSuppression {
+                conf: Some(0.2),
+                ..CallSuppression::NONE
+            },
+        );
+        // strictly above the floor: 0.2 is out
+        assert_eq!(
+            scores(&forward.forward(&[&floor]).expect("runs")),
+            [0.9, 0.5, 0.0]
+        );
+        let limit = asking(
+            call(2, &[1, 3, 64, 64]),
+            CallSuppression {
+                max_det: Some(1),
+                ..CallSuppression::NONE
+            },
+        );
+        assert_eq!(
+            scores(&forward.forward(&[&limit]).expect("runs")),
+            [0.9, 0.0, 0.0]
+        );
+    }
+
+    #[test]
+    fn an_end_to_end_head_refuses_iou_and_agnostic_naming_the_field() {
+        let (mut forward, _) = settable(None);
+        for (ask, field) in [
+            (
+                CallSuppression {
+                    iou: Some(0.5),
+                    ..CallSuppression::NONE
+                },
+                "iou",
+            ),
+            (
+                CallSuppression {
+                    agnostic: Some(true),
+                    ..CallSuppression::NONE
+                },
+                "agnostic",
+            ),
+        ] {
+            let refused = forward.forward(&[&asking(call(1, &[1, 3, 64, 64]), ask)]);
+            assert!(
+                matches!(&refused, Err(Fault::Failed(m)) if m.contains(&format!("{field} is refused"))),
+                "{field}: {refused:?}"
+            );
+        }
     }
 }

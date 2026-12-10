@@ -98,6 +98,7 @@ def build_plan(
             detect=SimpleNamespace(classes=None, exclude_classes=()),
         ),
         later_profiles=(),
+        suppression={},
         recipe=curation_recipe(),
     )
     built: Any = ingest_engine_plan(service)  # type: ignore[arg-type]

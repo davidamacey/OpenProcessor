@@ -46,8 +46,10 @@ from src.domain.frame_engine_branch_status import (
 )
 from src.domain.frame_engine_detectors import MAX_DETECTORS, ExtraDetectorSpec, RegionDetectorSpec
 from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
+from src.domain.frame_engine_suppression import parse_suppression
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
+from src.domain.suppression import SuppressionSettings
 
 
 if TYPE_CHECKING:
@@ -411,6 +413,7 @@ class DetectorSpec:
     model: str
     input_size: int
     letterbox_fill: int
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
 
 
 @dataclass(frozen=True)
@@ -502,6 +505,7 @@ class EnginePlan:
                 'model': d.model,
                 'input_size': d.input_size,
                 'letterbox_fill': d.letterbox_fill,
+                **({'suppression': d.suppression.to_json()} if not d.suppression.is_empty else {}),
             }
         if self.embed is not None:
             e = self.embed
@@ -609,7 +613,7 @@ def _renditions(raw: list[Any]) -> tuple[RenditionSpec, ...]:
 
 
 def _detector(raw: Any) -> DetectorSpec:
-    d = _obj(raw, 'detector', frozenset({'model', 'input_size', 'letterbox_fill'}))
+    d = _obj(raw, 'detector', frozenset({'model', 'input_size', 'letterbox_fill', 'suppression'}))
     return DetectorSpec(
         model=_str(_need(d, 'model', 'detector.model'), 'detector.model'),
         input_size=_int(
@@ -618,11 +622,20 @@ def _detector(raw: Any) -> DetectorSpec:
         letterbox_fill=_int(
             _need(d, 'letterbox_fill', 'detector.letterbox_fill'), 'detector.letterbox_fill', 0, 255
         ),
+        suppression=_suppression(d, 'detector'),
     )
 
 
-_EXTRA_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'embed_classes'})
-_REGION_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'confidence_floor'})
+_EXTRA_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'embed_classes', 'suppression'})
+_REGION_FIELDS = frozenset(
+    {'model', 'input_size', 'letterbox_fill', 'confidence_floor', 'suppression'}
+)
+
+
+def _suppression(d: dict[str, Any], where: str) -> SuppressionSettings:
+    if 'suppression' not in d:
+        return SuppressionSettings()
+    return parse_suppression(d['suppression'], where, EnginePlanError)
 
 
 def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int]:
@@ -660,6 +673,7 @@ def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
                     if classes is None
                     else frozenset(_class_ids(classes, f'{where}.embed_classes'))
                 ),
+                suppression=_suppression(e, where),
             )
         )
     return tuple(specs)
@@ -674,7 +688,7 @@ def _region_detector(raw: Any) -> RegionDetectorSpec:
         0.0,
         1.0,
     )
-    return RegionDetectorSpec(model, size, fill, floor)
+    return RegionDetectorSpec(model, size, fill, floor, _suppression(r, 'region_detector'))
 
 
 def _embed(raw: Any) -> EmbedSpec:

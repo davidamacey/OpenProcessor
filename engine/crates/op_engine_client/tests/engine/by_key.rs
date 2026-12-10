@@ -27,6 +27,7 @@ fn plan() -> EnginePlan {
                 model: "det".into(),
                 input_size: 640,
                 letterbox_fill: 114,
+                suppression: None,
             },
             crop_vectors: CropVectors::Every,
         },

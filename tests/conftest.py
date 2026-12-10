@@ -116,6 +116,20 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_stored_suppression(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Docker-free suite has no table of per-model suppression settings: a service that reads them
+    finds none (the model's own values). A `db` test reads the real table."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+    from src.services.models import suppression
+
+    async def none(_models: object) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(suppression, 'stored_for', none)
+
+
+@pytest.fixture(autouse=True)
 def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     """Every test starts with a fresh process snapshot of the revision counters and empty revision-keyed caches.
 

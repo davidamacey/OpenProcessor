@@ -22,7 +22,7 @@ pub use self::build::{CropVectors, EncoderModels, IngestPlan};
 pub use self::spec::{
     CROP_FILL, CropEmbedSpec, CropRecipe, DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec,
     EmbedSpec, FaceSpec, FrameRecipe, LineReaderSpec, OCR_MAX_DET_SIDE, OcrSpec, RenditionFormat,
-    RenditionSpec,
+    RenditionSpec, SuppressionSpec,
 };
 
 /// The protocol version a plan names: `1`, written and read as the integer.
@@ -116,6 +116,9 @@ pub struct ExtraDetectorSpec {
     pub input_size: u32,
     /// The grey of the letterbox's pad.
     pub letterbox_fill: u8,
+    /// What the call asks the detector's suppression to use; `None` is the model's own.
+    #[serde(default, skip_serializing_if = "spec::suppression_absent")]
+    pub suppression: Option<SuppressionSpec>,
     /// That detector's class ids that get a crop vector; `None` is every box it keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed_classes: Option<BTreeSet<u32>>,
@@ -133,6 +136,9 @@ pub struct RegionDetectorSpec {
     pub letterbox_fill: u8,
     /// A box is kept when its score is at least this.
     pub confidence_floor: f64,
+    /// What the call asks the detector's suppression to use; `None` is the model's own.
+    #[serde(default, skip_serializing_if = "spec::suppression_absent")]
+    pub suppression: Option<SuppressionSpec>,
 }
 
 /// Whether the answer carries the crop JPEGs (`CropsMode`).

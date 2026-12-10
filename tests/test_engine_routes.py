@@ -18,6 +18,7 @@ from src.clients import frame_engine
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
+from src.domain.suppression import SuppressionSettings
 from src.services import engine_inference
 from tests._engine_fake import (
     HEIGHT,
@@ -29,9 +30,11 @@ from tests._engine_fake import (
     ocr_outputs,
     unit,
 )
+from tests._suppression_fake import NMS, TOPK, install_store, no_session
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -48,10 +51,18 @@ def jpeg() -> bytes:
 
 
 @pytest.fixture
-def client() -> TestClient:
+def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, SuppressionSettings]:
+    """The detectors the routes name and the stored suppression settings, in place of the table."""
+    served = {TritonModelConfig.YOLO_MODEL: NMS, 'one_to_one': TOPK}
+    return install_store(monkeypatch, tmp_path / 'models', served)
+
+
+@pytest.fixture
+def client(store: dict[str, SuppressionSettings]) -> Iterator[TestClient]:
     from src.main import app
 
-    return TestClient(app, raise_server_exceptions=False)
+    with no_session():
+        yield TestClient(app, raise_server_exceptions=False)
 
 
 def _image(jpeg: bytes) -> dict[str, Any]:
@@ -73,7 +84,8 @@ def test_detect_maps_the_engine_rows_to_normalized_boxes(
     )
     body = client.post('/detect', files=_image(jpeg)).json()
     assert body['image'] == {'height': HEIGHT, 'width': WIDTH}
-    assert body['num_detections'] == 1  # the 0.1 score is below the default 0.25
+    # the engine applies the floor, so the rows it answers are the answer
+    assert body['num_detections'] == 2
     det = body['detections'][0]
     assert [round(det[k], 3) for k in ('x1', 'y1', 'x2', 'y2')] == [0.1, 0.2, 0.5, 0.8]
     assert (det['class'], det['class_name'], round(det['confidence'], 2)) == (0, 'cat', 0.9)
@@ -82,6 +94,91 @@ def test_detect_maps_the_engine_rows_to_normalized_boxes(
     assert plan.branches == ('detect',)
     assert plan.detector is not None
     assert plan.detector.model == TritonModelConfig.YOLO_MODEL
+    assert plan.detector.suppression == SuppressionSettings(0.25, 0.7, True, 300)
+
+
+@pytest.fixture
+def one_cat(engine: FakeEngine) -> FakeEngine:
+    engine.outputs = detect_outputs([[0.1, 0.2, 0.5, 0.8]], [0.9], [0])
+    return engine
+
+
+def _asked(engine: FakeEngine) -> SuppressionSettings:
+    detector = engine.calls[-1][1].detector
+    assert detector is not None
+    return detector.suppression
+
+
+@pytest.mark.usefixtures('one_cat')
+def test_a_request_value_wins_over_the_stored_one_over_the_models_own(
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    store: dict[str, SuppressionSettings],
+) -> None:
+    store[TritonModelConfig.YOLO_MODEL] = SuppressionSettings(conf=0.4, iou=0.5)
+    assert client.post('/detect', files=_image(jpeg)).status_code == 200
+    assert _asked(engine) == SuppressionSettings(0.4, 0.5, True, 300)
+    url = '/detect?confidence=0.6&agnostic=false&max_det=10'
+    assert client.post(url, files=_image(jpeg)).status_code == 200
+    assert _asked(engine) == SuppressionSettings(0.6, 0.5, False, 10)
+    assert client.post('/detect?iou=0.2', files=_image(jpeg)).status_code == 200
+    assert _asked(engine) == SuppressionSettings(0.4, 0.2, True, 300)
+
+
+@pytest.mark.usefixtures('one_cat')
+def test_the_batch_route_asks_the_engine_the_same_for_every_image(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    files = [('images', ('a.jpg', jpeg, 'image/jpeg')), ('images', ('b.jpg', jpeg, 'image/jpeg'))]
+    resp = client.post('/detect/batch?iou=0.3&confidence=0.5', files=files)
+    assert resp.status_code == 200, resp.text
+    assert [_.detector.suppression for _ in (c[1] for c in engine.calls)] == [  # type: ignore[union-attr]
+        SuppressionSettings(0.5, 0.3, True, 300)
+    ] * 2
+
+
+@pytest.mark.parametrize(
+    'query',
+    ['confidence=1.5', 'confidence=-0.1', 'iou=1.01', 'iou=-1', 'max_det=0', 'max_det=301'],
+)
+def test_a_request_value_out_of_bounds_answers_422_and_runs_nothing(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, query: str
+) -> None:
+    assert client.post(f'/detect?{query}', files=_image(jpeg)).status_code == 422
+    assert (
+        client.post(f'/detect/batch?{query}', files=[('images', ('a.jpg', jpeg))]).status_code
+        == 422
+    )
+    assert engine.calls == []
+
+
+@pytest.mark.usefixtures('one_cat')
+def test_a_head_with_no_suppression_takes_a_floor_and_refuses_iou_and_agnostic_by_name(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    ok = client.post('/detect?model_name=one_to_one&max_det=20', files=_image(jpeg))
+    assert ok.status_code == 200, ok.text
+    assert _asked(engine) == SuppressionSettings(conf=0.25, max_det=20)
+    engine.calls.clear()
+    for query, field in (('iou=0.5', 'iou'), ('agnostic=true', 'agnostic')):
+        resp = client.post(f'/detect?model_name=one_to_one&{query}', files=_image(jpeg))
+        assert resp.status_code == 422, query
+        detail = resp.json()['detail']
+        assert (detail['error'], detail['model'], detail['field']) == (
+            'suppression_not_supported',
+            'one_to_one',
+            field,
+        )
+    assert engine.calls == [], 'a refused request reaches no engine'
+
+
+def test_a_model_the_repository_does_not_hold_is_a_404_not_a_guess(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    resp = client.post('/detect?model_name=absent', files=_image(jpeg))
+    assert resp.status_code == 404
+    assert engine.calls == []
 
 
 def test_a_busy_engine_is_a_503_with_retry_after(

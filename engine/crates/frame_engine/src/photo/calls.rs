@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_frame::input_arena::free_list::aligned;
-use gpu_frame::{CallError, OutputTensor, SlabState, SliceError};
+use gpu_frame::{CallError, CallSuppression, OutputTensor, SlabState, SliceError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -33,8 +33,11 @@ use super::clock::StageClock;
 use super::device::{Device, ModelCall};
 use crate::admission::Overload;
 use crate::branches::InputSpec;
+use crate::branches::detect;
 use crate::metrics::{ByModelCall, Metrics};
 use crate::pipeline::PipelineError;
+use crate::wire::EnginePlan;
+use crate::wire::plan::SuppressionSpec;
 
 /// A call's answer as the branches see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +87,8 @@ pub struct PhotoCalls<D: Device> {
     held_region: usize,
     open: VecDeque<usize>,
     slots: Vec<Slot<D::Input>>,
+    /// What the plan asks each detector's suppression to use, by the owner of its calls.
+    suppression: Vec<(&'static str, CallSuppression)>,
 }
 
 /// `bytes` as the region counts them in use: rounded up to its alignment (a slice it gave never
@@ -123,7 +128,16 @@ impl<D: Device> PhotoCalls<D> {
             held_region: 0,
             open: VecDeque::new(),
             slots: Vec::new(),
+            suppression: Vec::new(),
         }
+    }
+
+    /// These calls with what each owner's detector is asked ([`asked_by`]): the call of an owner
+    /// listed here carries it.
+    #[must_use]
+    pub fn asking(mut self, suppression: Vec<(&'static str, CallSuppression)>) -> Self {
+        self.suppression = suppression;
+        self
     }
 
     /// Whether `bytes` more may be staged now: always when no call is in flight, else within
@@ -280,12 +294,18 @@ impl<D: Device> PhotoCalls<D> {
         outputs: Vec<&'static str>,
     ) -> CallId {
         let bytes = input.bytes();
+        let suppression = self
+            .suppression
+            .iter()
+            .find(|(asked, _)| *asked == owner)
+            .map_or(CallSuppression::NONE, |(_, s)| *s);
         let call = ModelCall {
             model: model.to_owned(),
             input,
             slice,
             outputs,
             deadline: self.deadline,
+            suppression,
         };
         let running = Running(tokio::spawn(Arc::clone(&self.device).infer(call)));
         self.slots.push(Slot::Open {
@@ -421,9 +441,80 @@ impl<D: Device> PhotoCalls<D> {
     }
 }
 
+fn asked(spec: &SuppressionSpec) -> CallSuppression {
+    CallSuppression {
+        conf: spec.conf.map(|v| v as f32),
+        iou: spec.iou.map(|v| v as f32),
+        agnostic: spec.agnostic,
+        max_det: spec.max_det,
+    }
+}
+
+/// What `plan` asks each detector's suppression to use, by the owner of the detector's calls: the
+/// main detector (`detect`), each later one ([`detect::later_owner`]) and the region detector.
+/// A detector the plan asks nothing of is not listed.
+pub fn asked_by(plan: &EnginePlan) -> Vec<(&'static str, CallSuppression)> {
+    let mut out = Vec::new();
+    if let Some(s) = plan.detector.as_ref().and_then(|d| d.suppression.as_ref()) {
+        out.push(("detect", asked(s)));
+    }
+    for (i, d) in plan.more_detectors.iter().enumerate() {
+        if let (Some(owner), Some(s)) = (detect::later_owner(i), d.suppression.as_ref()) {
+            out.push((owner, asked(s)));
+        }
+    }
+    if let Some(s) = plan
+        .region_detector
+        .as_ref()
+        .and_then(|d| d.suppression.as_ref())
+    {
+        out.push(("region", asked(s)));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::status_code;
+    use super::{asked_by, status_code};
+    use crate::wire::parse_plan;
+    use gpu_frame::CallSuppression;
+
+    const MAIN_AND_LATER: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"],
+        "detector": {"model": "det", "input_size": 640, "letterbox_fill": 114,
+                     "suppression": {"iou": 0.4, "agnostic": true}},
+        "crops": "inline",
+        "more_detectors": [{"model": "b", "input_size": 640, "letterbox_fill": 114},
+                           {"model": "c", "input_size": 640, "letterbox_fill": 114,
+                            "suppression": {"conf": 0.5, "max_det": 7}}],
+        "embed": {"model": "pe", "size": 336},
+        "crop_embed": {"model": "pe_crop", "size": 224, "batch": 32}}"#;
+
+    #[test]
+    fn a_plans_suppression_is_asked_of_the_calls_of_its_detector_alone() {
+        let plan = parse_plan(MAIN_AND_LATER.as_bytes(), false, false).expect("a plan");
+        assert_eq!(
+            asked_by(&plan),
+            [
+                (
+                    "detect",
+                    CallSuppression {
+                        iou: Some(0.4),
+                        agnostic: Some(true),
+                        ..CallSuppression::NONE
+                    }
+                ),
+                (
+                    "detect_2",
+                    CallSuppression {
+                        conf: Some(0.5),
+                        max_det: Some(7),
+                        ..CallSuppression::NONE
+                    }
+                ),
+            ],
+            "the later detector that asks nothing is not listed"
+        );
+    }
 
     #[test]
     fn codes_are_named_as_the_python_transport_labels_them() {

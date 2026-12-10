@@ -68,7 +68,7 @@ _USER = {
         '/docs/oauth2-redirect',
         '/openapi.json',
         '/redoc',
-        *_v1('/models/', '/models/{model_name}/status'),
+        *_v1('/models/', '/models/{model_name}/status', '/models/{model_name}/suppression'),
     ),
     **_routes(
         'user',
@@ -133,6 +133,7 @@ _ADMIN = {
     **_routes(
         'admin',
         'PUT',
+        *_v1('/models/{model_name}/suppression'),
         '/curation/admin/users/{user_id}/source_roots',
         '/curation/serving_profiles/{name}',
         '/curation/vlm/endpoints/{name}',

@@ -175,6 +175,7 @@ def _ingest(
                     service = SimpleNamespace(
                         profile=profile,
                         later_profiles=(),
+                        suppression={},
                         policy=policy,
                         recipe=curation_recipe(),
                     )

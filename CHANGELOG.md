@@ -25,6 +25,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Added
 
+- A detector's score floor, overlap threshold, class rule (per class or agnostic) and maximum detections are settings, not constants. `GET` and `PUT /models/{model_name}/suppression` (and the `/v1` twins) read and store them per model (the table `model_suppression_settings`); ingest, the library and the region cascade use the stored values, and `/detect` and `/detect/batch` take `confidence`, `iou`, `agnostic` and `max_det` per request, each either side of the model's own value. The suppression runs on the GPU for every detector from one kernel whose per-image parameters are written to a device buffer before each replay, so one captured graph serves every setting; the Python post-filter on `confidence` is gone (the engine's comparison is strictly above the floor). A head with no suppression (YOLO26) takes only `confidence` and `max_det` and refuses the other two with 422 naming the model and the field.
+
 - Two deployment layouts, chosen with `--layout auto|home|scale` (`OP_LAYOUT`). **home**, the default on a fresh
   install, runs the front, the Python API, two Celery workers and the beat (and, with the curation tier, the two
   stream workers) as members of one `api` container under s6-overlay: 8 containers always on, for one machine of any

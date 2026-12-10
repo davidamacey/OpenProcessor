@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::{DeviceRange, Gate, OutputTensor};
+use gpu_frame::{CallSuppression, DeviceRange, Gate, OutputTensor};
 use gpu_nn::net::cuda::{Consumed, ReadyEvent};
 use gpu_runtime::{Job, JobError};
 use tokio::sync::oneshot;
@@ -265,6 +265,9 @@ pub struct InferJob {
     /// The writer's hand-off, when the writer's kernels may still be running: the model's stream
     /// waits for its event on the device before it reads.
     pub ready: Option<Arc<Handoff>>,
+    /// What the call asks a detector's suppression to use ([`CallSuppression::NONE`]: the
+    /// model's own); every image of the call gets it.
+    pub suppression: CallSuppression,
     reply: oneshot::Sender<Result<Outputs, JobError>>,
     // before `_settle`: a caller whose flight is over finds the job already gone from the hand-off
     // while the job lives its unit may still queue a read of the slot, so the slot is not free
@@ -302,6 +305,7 @@ impl InferJob {
             inputs,
             outputs,
             ready,
+            suppression: CallSuppression::NONE,
             reply,
             _attached: attached,
             _settle: Settle(Arc::clone(&flight)),

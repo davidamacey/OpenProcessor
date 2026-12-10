@@ -47,6 +47,7 @@ MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
     'src/domain/frame_engine_detectors.py',
+    'src/domain/frame_engine_suppression.py',
     'src/domain/derived_keys.py',
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
@@ -315,6 +316,7 @@ def render_protocol() -> dict[str, Any]:
     from src.domain import decode_route, derived_keys, frame_engine_wire as wire
     from src.domain.image_geometry import CROP_FILL
     from src.domain.processing_plan import CONDITIONAL
+    from src.domain.suppression import MAX_DET
 
     model_version = str(wire.PROTOCOL_VERSION)
     input_tensors = _tensors(wire.INPUT_DATATYPES)
@@ -400,6 +402,7 @@ def render_protocol() -> dict[str, Any]:
             'ocr_max_batch': wire.OCR_MAX_BATCH,
             'ocr_max_det_side': wire.OCR_MAX_DET_SIDE,
             'max_detectors': wire.MAX_DETECTORS,
+            'suppression_max_det': MAX_DET,
             'conditional_branches': sorted(CONDITIONAL),
             'json_rules': {
                 'version_is_the_integer': wire.PROTOCOL_VERSION,

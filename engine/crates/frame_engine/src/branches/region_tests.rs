@@ -12,6 +12,7 @@ fn spec(net: u32, floor: f64) -> RegionDetectorSpec {
         input_size: net,
         letterbox_fill: 114,
         confidence_floor: floor,
+        suppression: None,
     }
 }
 

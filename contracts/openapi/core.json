@@ -4658,6 +4658,53 @@
         "title": "ModelStatusResponse",
         "type": "object"
       },
+      "ModelSuppression": {
+        "description": "What a detector suppresses with, and where each value comes from.",
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/SuppressionValues",
+            "description": "The values in the model file."
+          },
+          "effective": {
+            "$ref": "#/components/schemas/SuppressionValues",
+            "description": "What a request that gives nothing runs with."
+          },
+          "has_nms": {
+            "description": "False: the head keeps its top rows; only conf and max_det apply.",
+            "title": "Has Nms",
+            "type": "boolean"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SuppressionValues",
+            "description": "The values stored for this model; null is the default."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "model_name",
+          "has_nms",
+          "defaults",
+          "settings",
+          "effective"
+        ],
+        "title": "ModelSuppression",
+        "type": "object"
+      },
       "ModelUsageInstructions": {
         "description": "Usage instructions for models.",
         "properties": {
@@ -5609,6 +5656,68 @@
         "title": "StoredImageMetadata",
         "type": "object"
       },
+      "SuppressionValues": {
+        "additionalProperties": false,
+        "description": "Any of the four suppression fields; ``null`` or absent is the model's own value.\n\n``iou`` and ``agnostic`` are refused (422 ``suppression_not_supported``) for a model whose head keeps its\ntop rows with no suppression.",
+        "properties": {
+          "agnostic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True: classes share one set of boxes; false: each class suppresses alone.",
+            "title": "Agnostic"
+          },
+          "conf": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rows score strictly above this.",
+            "title": "Conf"
+          },
+          "iou": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A box is dropped when a better one overlaps it above this.",
+            "title": "Iou"
+          },
+          "max_det": {
+            "anyOf": [
+              {
+                "maximum": 300.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rows kept at most.",
+            "title": "Max Det"
+          }
+        },
+        "title": "SuppressionValues",
+        "type": "object"
+      },
       "TestInferenceResponse": {
         "description": "Response for test inference.",
         "properties": {
@@ -6239,7 +6348,7 @@
     },
     "/detect": {
       "post": {
-        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
+        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Detection results with normalized coordinates and metadata",
         "operationId": "detect_single_detect_post",
         "parameters": [
           {
@@ -6255,17 +6364,81 @@
             }
           },
           {
-            "description": "Minimum confidence threshold",
+            "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
             "in": "query",
             "name": "confidence",
             "required": false,
             "schema": {
-              "default": 0.25,
-              "description": "Minimum confidence threshold",
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Confidence",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
+              "title": "Confidence"
+            }
+          },
+          {
+            "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Iou"
+            }
+          },
+          {
+            "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "agnostic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Agnostic"
+            }
+          },
+          {
+            "description": "Rows kept at most per image.",
+            "in": "query",
+            "name": "max_det",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows kept at most per image.",
+              "title": "Max Det"
             }
           }
         ],
@@ -6290,15 +6463,14 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A value is out of bounds, or the model cannot take it."
           }
         },
         "summary": "Detect Single",
@@ -6309,7 +6481,7 @@
     },
     "/detect/batch": {
       "post": {
-        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
+        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Batch results with per-image detections and summary statistics",
         "operationId": "detect_batch_detect_batch_post",
         "parameters": [
           {
@@ -6325,17 +6497,81 @@
             }
           },
           {
-            "description": "Minimum confidence threshold",
+            "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
             "in": "query",
             "name": "confidence",
             "required": false,
             "schema": {
-              "default": 0.25,
-              "description": "Minimum confidence threshold",
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Confidence",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
+              "title": "Confidence"
+            }
+          },
+          {
+            "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Iou"
+            }
+          },
+          {
+            "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "agnostic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Agnostic"
+            }
+          },
+          {
+            "description": "Rows kept at most per image.",
+            "in": "query",
+            "name": "max_det",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows kept at most per image.",
+              "title": "Max Det"
             }
           }
         ],
@@ -6360,15 +6596,14 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A value is out of bounds, or the model cannot take it."
           }
         },
         "summary": "Detect Batch",
@@ -7783,6 +8018,98 @@
           }
         },
         "summary": "Get Model Status",
+        "tags": [
+          "Model Management"
+        ]
+      }
+    },
+    "/models/{model_name}/suppression": {
+      "get": {
+        "description": "The model's defaults, the stored settings and what a request that gives nothing runs with.",
+        "operationId": "get_suppression_models__model_name__suppression_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_name",
+            "required": true,
+            "schema": {
+              "title": "Model Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSuppression"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
+          "422": {
+            "description": "A value is out of bounds, or the model cannot take it."
+          }
+        },
+        "summary": "Get Suppression",
+        "tags": [
+          "Model Management"
+        ]
+      },
+      "put": {
+        "description": "Replace the model's settings. A field left out or null is the model's own value again.\n\nA model whose head keeps its top rows with no suppression takes only `conf` and `max_det`: `iou` and\n`agnostic` answer 422 `suppression_not_supported`, naming the model and the field.",
+        "operationId": "put_suppression_models__model_name__suppression_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_name",
+            "required": true,
+            "schema": {
+              "title": "Model Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuppressionValues"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSuppression"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
+          "422": {
+            "description": "A value is out of bounds, or the model cannot take it."
+          }
+        },
+        "summary": "Put Suppression",
         "tags": [
           "Model Management"
         ]
@@ -9532,7 +9859,7 @@
     },
     "/v1/detect": {
       "post": {
-        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
+        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Detection results with normalized coordinates and metadata",
         "operationId": "detect_single_v1_detect_post",
         "parameters": [
           {
@@ -9548,17 +9875,81 @@
             }
           },
           {
-            "description": "Minimum confidence threshold",
+            "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
             "in": "query",
             "name": "confidence",
             "required": false,
             "schema": {
-              "default": 0.25,
-              "description": "Minimum confidence threshold",
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Confidence",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
+              "title": "Confidence"
+            }
+          },
+          {
+            "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Iou"
+            }
+          },
+          {
+            "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "agnostic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Agnostic"
+            }
+          },
+          {
+            "description": "Rows kept at most per image.",
+            "in": "query",
+            "name": "max_det",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows kept at most per image.",
+              "title": "Max Det"
             }
           }
         ],
@@ -9583,15 +9974,14 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A value is out of bounds, or the model cannot take it."
           }
         },
         "summary": "Detect Single",
@@ -9603,7 +9993,7 @@
     },
     "/v1/detect/batch": {
       "post": {
-        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
+        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Batch results with per-image detections and summary statistics",
         "operationId": "detect_batch_v1_detect_batch_post",
         "parameters": [
           {
@@ -9619,17 +10009,81 @@
             }
           },
           {
-            "description": "Minimum confidence threshold",
+            "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
             "in": "query",
             "name": "confidence",
             "required": false,
             "schema": {
-              "default": 0.25,
-              "description": "Minimum confidence threshold",
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Confidence",
-              "type": "number"
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows score strictly above this. Default: the model's own (settable per model with PUT /models/{model_name}/suppression).",
+              "title": "Confidence"
+            }
+          },
+          {
+            "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A box is dropped when a better one overlaps it above this. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Iou"
+            }
+          },
+          {
+            "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+            "in": "query",
+            "name": "agnostic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True: classes share one set of boxes; false: each class suppresses alone. Refused (422) for a model whose head keeps its top rows with no suppression.",
+              "title": "Agnostic"
+            }
+          },
+          {
+            "description": "Rows kept at most per image.",
+            "in": "query",
+            "name": "max_det",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Rows kept at most per image.",
+              "title": "Max Det"
             }
           }
         ],
@@ -9654,15 +10108,14 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A value is out of bounds, or the model cannot take it."
           }
         },
         "summary": "Detect Batch",
@@ -10905,6 +11358,100 @@
           }
         },
         "summary": "Get Model Status",
+        "tags": [
+          "API v1",
+          "Model Management"
+        ]
+      }
+    },
+    "/v1/models/{model_name}/suppression": {
+      "get": {
+        "description": "The model's defaults, the stored settings and what a request that gives nothing runs with.",
+        "operationId": "get_suppression_v1_models__model_name__suppression_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_name",
+            "required": true,
+            "schema": {
+              "title": "Model Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSuppression"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
+          "422": {
+            "description": "A value is out of bounds, or the model cannot take it."
+          }
+        },
+        "summary": "Get Suppression",
+        "tags": [
+          "API v1",
+          "Model Management"
+        ]
+      },
+      "put": {
+        "description": "Replace the model's settings. A field left out or null is the model's own value again.\n\nA model whose head keeps its top rows with no suppression takes only `conf` and `max_det`: `iou` and\n`agnostic` answer 422 `suppression_not_supported`, naming the model and the field.",
+        "operationId": "put_suppression_v1_models__model_name__suppression_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_name",
+            "required": true,
+            "schema": {
+              "title": "Model Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuppressionValues"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSuppression"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The model is not in the repository."
+          },
+          "409": {
+            "description": "The model has no manifest the engine serves."
+          },
+          "422": {
+            "description": "A value is out of bounds, or the model cannot take it."
+          }
+        },
+        "summary": "Put Suppression",
         "tags": [
           "API v1",
           "Model Management"

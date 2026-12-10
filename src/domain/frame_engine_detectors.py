@@ -6,8 +6,10 @@ dataclasses, standard library only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from src.domain.suppression import SuppressionSettings
 
 
 #: Detectors in one plan, the main one included (more is the fault ``too_many_detectors``).
@@ -24,6 +26,7 @@ class ExtraDetectorSpec:
     input_size: int
     letterbox_fill: int
     embed_classes: frozenset[int] | None = None
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
 
     def to_json(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -33,6 +36,8 @@ class ExtraDetectorSpec:
         }
         if self.embed_classes is not None:
             body['embed_classes'] = sorted(self.embed_classes)
+        if not self.suppression.is_empty:
+            body['suppression'] = self.suppression.to_json()
         return body
 
 
@@ -44,11 +49,15 @@ class RegionDetectorSpec:
     input_size: int
     letterbox_fill: int
     confidence_floor: float
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             'model': self.model,
             'input_size': self.input_size,
             'letterbox_fill': self.letterbox_fill,
             'confidence_floor': self.confidence_floor,
         }
+        if not self.suppression.is_empty:
+            body['suppression'] = self.suppression.to_json()
+        return body

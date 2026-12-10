@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0069_retire_detector_output'
+HEAD: Final = '0070_model_suppression_settings'

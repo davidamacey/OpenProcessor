@@ -158,21 +158,33 @@ struct YoloDevice {
 }
 
 impl DetectRun for YoloDevice {
+    fn suppression_defaults(
+        &mut self,
+        hw: (usize, usize),
+    ) -> Result<Option<gpu_nn::shape::SuppressParams>, Fault> {
+        Ok(self.set.at(hw)?.suppression_defaults())
+    }
+
     fn detect(
         &mut self,
         hw: (usize, usize),
         batch: usize,
         parts: &[gpu_nn::net::cuda::DeviceSource],
+        suppression: Option<&[gpu_nn::shape::SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         let precision = self.precision;
+        let session = self.set.at(hw)?;
+        if let Some(rows) = suppression {
+            session
+                .set_suppression(rows.to_vec())
+                .map_err(|e| fault(&e))?;
+        }
         let Outcome {
             answers,
             fell_back,
             reran,
             ..
-        } = self
-            .set
-            .at(hw)?
+        } = session
             .run_from_device_at(precision, batch, parts)
             .map_err(|e| fault(&e))?;
         self.reruns.record(fell_back, reran);

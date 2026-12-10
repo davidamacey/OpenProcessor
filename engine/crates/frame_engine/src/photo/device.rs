@@ -14,7 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use gpu_frame::{CallError, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError};
+use gpu_frame::{
+    CallError, CallSuppression, CancelToken, JobError, JobHandle, OutputTensor, Refused, SliceError,
+};
 use tokio::time::Instant;
 
 use crate::branches::InputSpec;
@@ -167,6 +169,9 @@ pub struct ModelCall<I> {
     pub outputs: Vec<&'static str>,
     /// The request's deadline; the call's own bound is the smaller of it and the per-call timeout.
     pub deadline: Instant,
+    /// What the call asks a detector's suppression to use ([`CallSuppression::NONE`] for the
+    /// model's own).
+    pub suppression: CallSuppression,
 }
 
 /// What a pool job returns: a handle to wait on, or why it was not accepted; inside, the job's result or the GPU fault.

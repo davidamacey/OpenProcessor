@@ -42,6 +42,6 @@ pub use plan::{
     Branch, CROP_FILL, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
     DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec, EmbedSpec, EncoderModels, EnginePlan,
     ExtraDetectorSpec, FaceSpec, FrameRecipe, IngestPlan, LineReaderSpec, OcrSpec, ProtocolVersion,
-    RegionDetectorSpec, RenditionFormat, RenditionSpec,
+    RegionDetectorSpec, RenditionFormat, RenditionSpec, SuppressionSpec,
 };
 pub use settings::{EngineSettings, ModelServerSettings};

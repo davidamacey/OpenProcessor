@@ -23,6 +23,7 @@ use yolors::{Answer, AnswerShape};
 use super::engine_json::EngineRecord;
 use super::trunk::{CHANNELS, PlannedTrunk, RoleMaps, TrunkTails};
 use crate::models::yolo::DetectRun;
+use gpu_nn::shape::SuppressParams;
 
 /// The tails of a detector at each shape it serves, and the maps its engine's roles fill.
 #[derive(Debug, Clone, PartialEq)]
@@ -402,12 +403,26 @@ impl TrtDetect {
 }
 
 impl DetectRun for TrtDetect {
+    /// An engine carries its suppression inside: no setting reaches it.
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<SuppressParams>, Fault> {
+        Ok(None)
+    }
+
     fn detect(
         &mut self,
         hw: (usize, usize),
         batch: usize,
         parts: &[DeviceSource],
+        suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
+        if suppression.is_some() {
+            return Err(Fault::Failed(
+                "an engine's suppression is inside it and cannot be set per call".to_owned(),
+            ));
+        }
         let shape = self.tails.hw.iter().position(|s| *s == hw).ok_or_else(|| {
             Fault::Failed(format!(
                 "no session at the input shape {hw:?}; this model was built for {:?}",

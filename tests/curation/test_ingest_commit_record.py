@@ -66,6 +66,7 @@ def _service(*, later: tuple[DetectionProfile, ...] = (), mode: str = 'all') -> 
     return SimpleNamespace(
         profile=_profile(A, 'primary'),
         later_profiles=later,
+        suppression={},
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode=mode)),
         recipe=bound_recipe(),
         location_policy=location_policy,
@@ -532,7 +533,7 @@ def test_a_detectors_settings_are_json_for_the_analysers_hash() -> None:
         detector_version=A[1],
         parent_classes=frozenset({'truck', 'car'}),
     )
-    service = SimpleNamespace(profile=profile, later_profiles=())
+    service = SimpleNamespace(profile=profile, later_profiles=(), suppression={})
 
     settings = ingest_objects.profile_settings(cast('Any', service))[A]
 

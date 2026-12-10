@@ -59,6 +59,7 @@ class WorkerIngest:
         from src.services.curation.ingest_library_settings import with_library_settings
         from src.services.curation.ingest_policy_store import get_ingest_policy
         from src.services.curation.location_policy_store import get_location_policy
+        from src.services.models import suppression as model_suppression
         from src.services.serving_router import open_routed_pool, sync_router
 
         if self._pool is None:
@@ -87,6 +88,9 @@ class WorkerIngest:
             class_ensurer=ensure_detector_classes,
             frame_engine=self._engine,
             recipe=await with_library_settings(None),
+            suppression=await model_suppression.stored_for(
+                [p.detector_model for p in profiles.detectors]
+            ),
         )
 
     async def aclose(self) -> None:

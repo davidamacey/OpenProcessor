@@ -404,7 +404,7 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
         DeviceSource::new(0x2000_0000, per_image),
     ];
     for _ in 0..2 {
-        let answers = detect.detect(HW, 3, &parts).expect("answers");
+        let answers = detect.detect(HW, 3, &parts, None).expect("answers");
         let scores: Vec<f32> = answers
             .iter()
             .map(|a| a.detections().expect("boxes").rows[0].score)
@@ -458,9 +458,12 @@ fn a_clean_batch_opens_no_fp32_engine_and_an_unknown_shape_is_refused() {
     let path = Reruns::new(Some(Rerun::new(open)), counts);
     let mut detect = TrtDetect::new(Box::new(primary), path, tails);
     let parts = [DeviceSource::new(0x1000_0000, 3 * HW.0 * HW.1)];
-    assert_eq!(detect.detect(HW, 1, &parts).expect("answers").len(), 1);
+    assert_eq!(
+        detect.detect(HW, 1, &parts, None).expect("answers").len(),
+        1
+    );
     assert!(matches!(
-        detect.detect((32, 32), 1, &parts),
+        detect.detect((32, 32), 1, &parts, None),
         Err(Fault::Failed(m)) if m.contains("no session at the input shape")
     ));
     assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 0);

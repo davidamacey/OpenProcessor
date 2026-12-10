@@ -10,6 +10,7 @@ import pytest
 from src.config import DetectionProfile
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
+from src.domain.suppression import SuppressionSettings
 from src.services.curation.ingest_gpu_decode import (
     BRANCH_FAILED,
     CALL_FAILED,
@@ -18,6 +19,7 @@ from src.services.curation.ingest_gpu_decode import (
 )
 from src.services.detection.cascade_detect import region_detector as module
 from src.services.detection.cascade_detect.region_detector import RegionDetector
+from src.services.models import suppression as model_suppression
 
 
 def _profile(**kw: Any) -> DetectionProfile:
@@ -69,6 +71,19 @@ async def test_one_engine_call_with_the_objects_box_and_the_branch_region(
     assert cand.bbox_norm == (0.1, 0.2, 0.5, 0.6)
     assert cand.score == 0.9
     assert cand.source == 'box_det'
+
+
+@pytest.mark.asyncio
+async def test_the_region_plan_carries_what_the_user_stored_for_its_model(
+    engine: _Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stored(models: list[str]) -> dict[str, SuppressionSettings]:
+        return {'box_det': SuppressionSettings(iou=0.3, max_det=40)}
+
+    monkeypatch.setattr(model_suppression, 'stored_for', stored)
+    await RegionDetector(_profile()).detect_batch_multi(b'photo', [(0.2, 0.2, 0.6, 0.8)])
+    [call] = engine.calls
+    assert call['plan'].region_detector.suppression == SuppressionSettings(iou=0.3, max_det=40)
 
 
 @pytest.mark.asyncio

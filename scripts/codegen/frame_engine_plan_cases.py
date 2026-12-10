@@ -912,5 +912,58 @@ def plan_cases() -> list[tuple[str, str, bool, bool]]:
     return cases
 
 
+def _suppression_plan(site: str, value: Any) -> tuple[str, bool]:
+    """A plan whose detector at ``site`` carries ``suppression`` ``value``, and whether it has boxes."""
+    if site == 'detector':
+        return _plan(detector={**DETECTOR, 'suppression': value}), False
+    if site == 'more_detectors':
+        return _plan(more_detectors=[{**EXTRA, 'suppression': value}]), False
+    return _plan(**_region({**REGION, 'suppression': value})), True
+
+
+#: Values of ``suppression`` the plan accepts, and values it refuses (the bounds of
+#: ``src/domain/suppression.py``: 0 to 1 for the floor and the threshold, 1 to 300 rows).
+_SUPPRESSION_VALID: dict[str, Any] = {
+    'full': {'conf': 0.4, 'iou': 0.5, 'agnostic': False, 'max_det': 100},
+    'empty': {},
+    'conf_only': {'conf': 0.9},
+    'integers_for_the_fractions': {'conf': 0, 'iou': 1},
+    'bounds': {'conf': 1.0, 'iou': 0.0, 'max_det': 300},
+    'one_row': {'max_det': 1},
+}
+_SUPPRESSION_REFUSED: dict[str, Any] = {
+    'conf_above_one': {'conf': 1.5},
+    'conf_below_zero': {'conf': -0.1},
+    'conf_a_bool': {'conf': True},
+    'conf_a_string': {'conf': '0.5'},
+    'conf_null': {'conf': None},
+    'iou_above_one': {'iou': 1.01},
+    'iou_below_zero': {'iou': -1},
+    'agnostic_an_integer': {'agnostic': 1},
+    'agnostic_a_string': {'agnostic': 'yes'},
+    'agnostic_null': {'agnostic': None},
+    'max_det_zero': {'max_det': 0},
+    'max_det_over_the_rows': {'max_det': 301},
+    'max_det_a_float': {'max_det': 1.5},
+    'max_det_a_bool': {'max_det': True},
+    'max_det_a_string': {'max_det': '5'},
+    'unknown_field': {'nms': 0.5},
+    'not_an_object': [0.5],
+    'null': None,
+}
+
+
+def _suppression_cases() -> list[tuple[str, str, bool]]:
+    cases: list[tuple[str, str, bool]] = []
+    for site in ('detector', 'more_detectors', 'region_detector'):
+        for name, value in _SUPPRESSION_VALID.items():
+            text, has_boxes = _suppression_plan(site, value)
+            cases.append((f'suppression_{site}_{name}', text, has_boxes))
+        for name, value in _SUPPRESSION_REFUSED.items():
+            text, has_boxes = _suppression_plan(site, value)
+            cases.append((f'suppression_{site}_refused_{name}', text, has_boxes))
+    return cases
+
+
 def _plain_cases() -> list[tuple[str, str, bool]]:
-    return [*_valid(), *_faults(), *_boundaries(), *_quirks()]
+    return [*_valid(), *_faults(), *_boundaries(), *_quirks(), *_suppression_cases()]
