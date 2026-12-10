@@ -6,12 +6,13 @@
 //! [`crate::models::InProcess`] never lets a call's future end while its job could still read it.
 
 use std::fmt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
 use gpu_frame::{DeviceRange, Gate, OutputTensor};
-use gpu_nn::net::cuda::{Completion, Consumed, ReadyEvent};
+use gpu_nn::net::cuda::{Consumed, ReadyEvent};
 use gpu_runtime::{Job, JobError};
 use tokio::sync::oneshot;
 
@@ -113,18 +114,25 @@ pub fn rows(inputs: &[InputSpan]) -> i64 {
 /// "device-to-device hand-off by event"): the event it recorded on its stream after the writes, for
 /// the model's stream to wait on, and the place the model leaves the event of its read in. Nothing
 /// here waits on the host: the model orders its stream after the writer's, and the writer gates the
-/// slot's reuse on the model's read ([`Self::slot_gate`]).
+/// slot's reuse on its own event and on the model's read ([`Self::slot_gate`]).
 pub struct Handoff {
     event: ReadyEvent,
     consumed: Arc<Consumed>,
-    // keeps what the raw handle names alive for as long as the model call can use it
-    _keep: Arc<dyn EventHandle>,
+    /// Jobs built over this hand-off that are not yet dropped: each may still queue its read.
+    jobs: AtomicUsize,
+    // the writer's event: keeps what the raw handle names alive for as long as the model call can
+    // use it, and says whether the writer's kernels are done
+    writer: Arc<dyn EventHandle>,
 }
 
 /// A device event whose raw handle another stage's stream can wait on.
 pub trait EventHandle: Send + Sync + 'static {
     /// The `CUevent` handle, valid while this value lives.
     fn raw_handle(&self) -> usize;
+
+    /// Whether every command recorded before the event has completed, asked without waiting
+    /// (`cuEventQuery`).
+    fn is_complete(&self) -> bool;
 }
 
 impl Handoff {
@@ -141,7 +149,8 @@ impl Handoff {
         Arc::new(Self {
             event: ready,
             consumed: Consumed::new(),
-            _keep: event,
+            jobs: AtomicUsize::new(0),
+            writer: event,
         })
     }
 
@@ -155,21 +164,51 @@ impl Handoff {
         &self.consumed
     }
 
-    /// The gate to release the slot behind, once the call ended: the model's read of it, when it
-    /// queued one. `None` when it never did (the call failed first), so nothing reads the slot.
-    pub fn slot_gate(&self) -> Option<Arc<dyn Gate>> {
-        self.consumed
-            .completion()
-            .map(|read| Arc::new(ReadGate(read)) as Arc<dyn Gate>)
+    /// The gate to give the slot back behind, whatever way the call ended (answered, failed,
+    /// panicked, dropped in the queue or abandoned while its unit ran). The slot is free only when
+    /// all of these hold:
+    ///
+    /// * the writer's event is complete: its memset and resample kernels may still be running on
+    ///   the prep stream even though no model ever read the slot, and a request that leased the
+    ///   slot meanwhile would have its input overwritten;
+    /// * no job over this hand-off is alive: a unit that still runs may queue its read yet;
+    /// * the model's read, when it queued one, is complete.
+    ///
+    /// Asked with `cuEventQuery`, which does not block (CUDA Driver API, "Event Management");
+    /// the arena's slab looks again every [`gpu_frame::GATE_POLL`] while a gate is pending.
+    pub fn slot_gate(self: &Arc<Self>) -> Arc<dyn Gate> {
+        Arc::new(SlotGate(Arc::clone(self)))
+    }
+
+    /// A job built over this hand-off that holds it until dropped.
+    fn attach(self: &Arc<Self>) -> Attached {
+        self.jobs.fetch_add(1, Ordering::AcqRel);
+        Attached(Arc::clone(self))
     }
 }
 
-/// A model's read of a slot as the gate of the slot.
-struct ReadGate(Arc<dyn Completion>);
+/// Keeps a hand-off's job count while a job lives.
+struct Attached(Arc<Handoff>);
 
-impl Gate for ReadGate {
+impl Drop for Attached {
+    fn drop(&mut self) {
+        self.0.jobs.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The device's work on a slot as the gate of the slot: its writer and its readers.
+struct SlotGate(Arc<Handoff>);
+
+impl Gate for SlotGate {
     fn is_complete(&self) -> bool {
-        self.0.is_complete()
+        let h = &*self.0;
+        // order: the read is looked up after the job count, since a job queues its read before it
+        // is dropped
+        h.writer.is_complete()
+            && h.jobs.load(Ordering::Acquire) == 0
+            && h.consumed
+                .completion()
+                .is_none_or(|read| read.is_complete())
     }
 }
 
@@ -227,6 +266,9 @@ pub struct InferJob {
     /// waits for its event on the device before it reads.
     pub ready: Option<Arc<Handoff>>,
     reply: oneshot::Sender<Result<Outputs, JobError>>,
+    // before `_settle`: a caller whose flight is over finds the job already gone from the hand-off
+    // while the job lives its unit may still queue a read of the slot, so the slot is not free
+    _attached: Option<Attached>,
     _settle: Settle,
 }
 
@@ -254,12 +296,14 @@ impl InferJob {
     ) {
         let (reply, answer) = oneshot::channel();
         let flight = Arc::new(Flight::default());
+        let attached = ready.as_ref().map(Handoff::attach);
         let job = Self {
             id,
             inputs,
             outputs,
             ready,
             reply,
+            _attached: attached,
             _settle: Settle(Arc::clone(&flight)),
         };
         (job, answer, flight)
@@ -277,6 +321,8 @@ impl Job for InferJob {
 
 #[cfg(test)]
 mod tests {
+    use gpu_nn::net::cuda::Completion;
+
     use super::*;
 
     struct Range(u64, usize);
@@ -346,11 +392,32 @@ mod tests {
         );
     }
 
-    struct Fake(usize);
+    /// A writer's event the test completes by hand.
+    struct Fake {
+        raw: usize,
+        done: std::sync::atomic::AtomicBool,
+    }
+
+    impl Fake {
+        fn pending(raw: usize) -> Arc<Self> {
+            Arc::new(Self {
+                raw,
+                done: std::sync::atomic::AtomicBool::new(false),
+            })
+        }
+
+        fn complete(&self) {
+            self.done.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
 
     impl EventHandle for Fake {
         fn raw_handle(&self) -> usize {
-            self.0
+            self.raw
+        }
+
+        fn is_complete(&self) -> bool {
+            self.done.load(std::sync::atomic::Ordering::SeqCst)
         }
     }
 
@@ -363,18 +430,47 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_is_gated_on_the_models_read_only_once_the_model_queued_one() {
-        let handoff = Handoff::of(Arc::new(Fake(0x40)));
+    fn a_slot_is_free_only_once_its_writer_is_done_whether_or_not_the_model_read_it() {
+        let writer = Fake::pending(0x40);
+        let handoff = Handoff::of(Arc::clone(&writer));
         assert_eq!(handoff.event().raw(), 0x40);
+        let gate = handoff.slot_gate();
         assert!(
-            handoff.slot_gate().is_none(),
-            "nothing read the slot: it is free to go"
+            !gate.is_complete(),
+            "no model ever read the slot, but the writer's kernels are still running on it"
         );
+        writer.complete();
+        assert!(gate.is_complete(), "no reader, no writer: free");
+    }
+
+    #[test]
+    fn a_slot_a_model_read_is_free_only_after_the_read_too() {
+        let writer = Fake::pending(0x41);
+        let handoff = Handoff::of(Arc::clone(&writer));
         let read = Arc::new(Done(std::sync::atomic::AtomicBool::new(false)));
         handoff.consumed().queued(read.clone());
-        let gate = handoff.slot_gate().expect("a read is queued");
+        let gate = handoff.slot_gate();
+        writer.complete();
         assert!(!gate.is_complete(), "the read has not finished");
         read.0.store(true, std::sync::atomic::Ordering::SeqCst);
         assert!(gate.is_complete());
+    }
+
+    #[test]
+    fn a_slot_is_not_free_while_a_job_that_may_still_queue_its_read_holds_the_hand_off() {
+        let writer = Fake::pending(0x42);
+        let handoff = Handoff::of(Arc::clone(&writer));
+        writer.complete();
+        let (job, _answer, _flight) = InferJob::new(1, vec![], vec![], Some(Arc::clone(&handoff)));
+        let gate = handoff.slot_gate();
+        assert!(
+            !gate.is_complete(),
+            "the unit has not let go of the job: its read may come yet"
+        );
+        drop(job);
+        assert!(
+            gate.is_complete(),
+            "the job is gone and never read the slot"
+        );
     }
 }

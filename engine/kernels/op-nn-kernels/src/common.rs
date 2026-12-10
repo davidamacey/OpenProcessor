@@ -236,49 +236,6 @@ pub struct Taps {
     pub pad: usize,
 }
 
-/// The sum of the first layer at output `(y, x)` of image `n`, channel `o`: planar `uint8` input of
-/// 3 channels, each value divided by 255 (one correctly rounded FP32 division; with `centred`,
-/// `(2 v - 255) / 510` = `(v - 127.5) / 255`, also one division), weights
-/// `[oc][ky][kx][wc]` in either storage, FP32 products added in the order kernel row, kernel column,
-/// channel. Shared by `conv_first_u8_f32` and `convmma_first_u8_f16`, so the two cannot drift.
-#[inline(always)]
-pub fn first_u8_sum<W: Act>(
-    src: &[u8],
-    weight: &[W],
-    t: Taps,
-    (o, x, y, n): (usize, usize, usize, usize),
-    centred: bool,
-) -> f32 {
-    let plane = t.h * t.width;
-    let base = o * t.k * t.k * t.wc;
-    let mut acc = 0.0f32;
-    let mut ky = 0;
-    while ky < t.k {
-        let mut kx = 0;
-        while kx < t.k {
-            let (iy, ix) = (tap(y, ky, t.stride, t.pad), tap(x, kx, t.stride, t.pad));
-            if inside(iy, t.h) && inside(ix, t.width) {
-                let s = n * 3 * plane + iy as usize * t.width + ix as usize;
-                let wt = base + (ky * t.k + kx) * t.wc;
-                let mut c = 0;
-                while c < 3 {
-                    let byte = src[s + c * plane] as f32;
-                    let v = if centred {
-                        (byte * 2.0 - 255.0) / 510.0
-                    } else {
-                        byte / 255.0
-                    };
-                    acc += v * weight[wt + c].load();
-                    c += 1;
-                }
-            }
-            kx += 1;
-        }
-        ky += 1;
-    }
-    acc
-}
-
 /// The sum of a depthwise convolution at output `(y, x)` of image `n`, channel `ch` (reading input
 /// channel `ch / mult`): activations in either storage, FP32 weights `[k * k][wc]`, products added in
 /// the order kernel row, kernel column. `pix` and `img` are the input view's strides.
@@ -309,14 +266,14 @@ pub fn dw_sum<A: Act>(
 }
 
 /// Defines a first-layer kernel (`conv_first_u8_f32`, `convmma_first_u8_f16`): planar `uint8` input
-/// of 3 channels over 1 / 255 (or centred, see [`first_u8_sum`]), weights of storage `$w`, output
-/// of storage `$out`, `act(sum + bias)`.
-/// One signature for both precisions, so they cannot drift; the call site imports `kernel` and
-/// `DisjointSlice`. See [`first_u8_sum`].
+/// of 3 channels over 255 (or centred), weights of storage `$w`, output of storage `$out`,
+/// `act(sum + bias)`. One signature for both precisions, so they cannot drift; the body is
+/// [`crate::first::run`], which also says how the launch is shaped. The call site imports `kernel`
+/// and `DisjointSlice`.
 #[cfg(any(feature = "conv", feature = "convmma"))]
 macro_rules! first_u8_entry {
     ($name:ident, $w:ty, $out:ty) => {
-        /// The first layer from `uint8` planes. Launch: one thread per output element.
+        /// The first layer from `uint8` planes. Launch: [`crate::first`].
         #[kernel]
         #[expect(
             clippy::too_many_arguments,
@@ -342,29 +299,41 @@ macro_rules! first_u8_entry {
             act: u32,
             centred: u32,
         ) {
-            let i = cuda_device::thread::index_1d().get();
-            let (oc, ow, oh) = (oc as usize, ow as usize, oh as usize);
-            if i >= batch as usize * oh * ow * oc {
-                return;
-            }
-            let (o, x, y, n) = $crate::common::split(i, oc, ow, oh);
-            let taps = $crate::common::Taps {
-                h: h as usize,
-                width: width as usize,
-                wc: wc as usize,
-                k: k as usize,
-                stride: stride as usize,
-                pad: pad as usize,
+            static mut TABLE: cuda_device::SharedArray<f32, { $crate::first::TABLE }> =
+                cuda_device::SharedArray::UNINIT;
+            static mut TILE: cuda_device::SharedArray<f32, { $crate::first::TILE }> =
+                cuda_device::SharedArray::UNINIT;
+            // SAFETY: raw pointers to this block's two shared arrays, which `first::run` fills and
+            // reads behind its barriers.
+            let shared = unsafe {
+                (
+                    cuda_device::SharedArray::as_raw_mut_ptr(&raw mut TABLE),
+                    cuda_device::SharedArray::as_raw_mut_ptr(&raw mut TILE),
+                )
             };
-            let acc = $crate::common::first_u8_sum(src, weight, taps, (o, x, y, n), centred != 0);
-            let value = $crate::common::activate(acc + bias[o], act);
-            // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns
-            // the element `(n, y, x, o)` of the view.
-            unsafe {
-                *dst.as_mut_ptr()
-                    .add(n * dst_img as usize + (y * ow + x) * dst_pix as usize + o) =
-                    <$out as $crate::common::Act>::store(value);
-            }
+            $crate::first::run(
+                src,
+                weight,
+                bias,
+                &mut dst,
+                $crate::first::First {
+                    batch,
+                    h,
+                    width,
+                    wc,
+                    oh,
+                    ow,
+                    oc,
+                    k,
+                    stride,
+                    pad,
+                    dst_pix,
+                    dst_img,
+                    act,
+                    centred,
+                },
+                shared,
+            );
         }
     };
 }

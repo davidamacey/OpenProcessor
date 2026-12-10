@@ -124,10 +124,11 @@ collect_images() {
 # first image path; reads all of collect_images so it never dies of SIGPIPE
 first_image() { collect_images | sed -n 1p; }
 
-# ingest_images_into PROJECT_API: upload the walk's images (10 per request) and wait until the project's
-# ingest status shows them all; sets the `ingested` state to the number sent.
+# ingest_images_into PROJECT_API [async]: upload the walk's images (10 per request) and wait until the
+# project's ingest status shows them all (async: return after the upload); sets the `ingested` state to
+# the number sent.
 ingest_images_into() {
-    local api_base="$1"
+    local api_base="$1" mode="${2:-}"
     local -a imgs=() args=()
     local f sent=0 base_total listing
     # not `< <(collect_images)`: its `fail` would end only the process substitution
@@ -148,6 +149,7 @@ ingest_images_into() {
     done
     st_set ingested "$sent"
     ev "uploaded ${sent} images to ${api_base}"
+    [[ "$mode" == async ]] && return 0
     _ingest_drained() {
         api GET "${api_base}/ingest/status"
         [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') - base_total >= sent))
@@ -683,7 +685,7 @@ ph_installer_rerun() {
     need_install_dir
     local before after
     before="$(stack_ids)"
-    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
+    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "re-run failed: $(tail -c 300 "$WORKDIR/installer.log")"
     after="$(stack_ids)"
     [[ "$before" == "$after" ]] || fail "re-run recreated containers (before: ${before} after: ${after})"
@@ -692,7 +694,7 @@ ph_installer_rerun() {
 
 ph_installer_repair() {
     need_install_dir
-    op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
+    op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "repair failed: $(tail -c 300 "$WORKDIR/installer.log")"
     api GET /health
     expect 200
@@ -753,7 +755,7 @@ ph_installer_upgrade() {
     snapshot_before="$SNAPSHOT"
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "$state" | head -n1)"
     [[ -n "$recorded" ]] || fail "no recorded version in ${state}"
-    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
+    op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "upgrade to the recorded version ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
     api GET /health
     expect 200

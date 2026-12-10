@@ -1,42 +1,54 @@
 # Footprint bars (plan docs/design/deployment_profiles_plan.md section 11.1). Every value below is a PROPOSAL until lane 10
 # measures it and the coordinator confirms it (status proposed -> measured). status report: printed, never fails.
+# layout: home (the combined container), scale (one container per queue) or - for both. always_on_containers counts the
+# running containers including backup-verify-db: 8 on home (7 without phone-upload), 19 on scale (plan v080_rust/07 section 7).
 # Not here (checked by their own tests or by hand): /ready across an idle unload, engine build time, capability rows for off features.
-footprint	card	metric	op	value	status
-tiny	-	always_on_containers	le	10	proposed
-tiny	-	stack_rest_gib	le	4.5	proposed
-tiny	-	stack_peak_gib	le	6.0	proposed
-tiny	-	vm_floor_min_mem_available_mib	ge	1024	proposed
-tiny	-	library_photos	ge	10000	proposed
-tiny	-	timeline_photos_p95_ms	le	500	proposed
-tiny	-	search_p95_ms	le	1500	proposed
-tiny	-	people_p95_ms	le	500	proposed
-tiny	-	periodic_wait_p95_s	le	30	proposed
-tiny	-	valkey_peak_pct_of_max	le	50	proposed
-tiny	-	failed_photos	le	0	proposed
-small	-	always_on_containers	le	10	proposed
-small	-	stack_rest_gib	le	6.5	proposed
-small	-	stack_peak_gib	le	10	proposed
-small	-	vm_floor_min_mem_available_mib	ge	1024	proposed
-small	-	library_photos	ge	50000	proposed
-small	-	timeline_photos_p95_ms	le	300	proposed
-small	-	search_p95_ms	le	800	proposed
-small	-	people_p95_ms	le	300	proposed
-small	-	periodic_wait_p95_s	le	30	proposed
-small	-	valkey_peak_pct_of_max	le	50	proposed
-small	-	failed_photos	le	0	proposed
-tiny	3.2	vram_peak_gib	le	3.2	proposed
-tiny	3.2	photos_per_min	ge	0	report
-small	12	vram_peak_gib	le	10.5	proposed
-small	8	vram_peak_gib	le	7.0	proposed
-small	12	photos_per_min	ge	60	proposed
-small	8	photos_per_min	ge	40	proposed
-standard	-	stack_rest_gib	le	12	proposed
-standard	-	always_on_containers	le	0	report
-standard	-	stack_peak_gib	le	0	report
-standard	-	vm_floor_min_mem_available_mib	ge	0	report
-standard	-	vram_peak_gib	le	0	report
-standard	-	photos_per_min	ge	0	report
-standard	-	timeline_photos_p95_ms	le	0	report
-standard	-	search_p95_ms	le	0	report
-standard	-	people_p95_ms	le	0	report
-standard	-	failed_photos	le	0	proposed
+footprint	layout	card	metric	op	value	status
+tiny	home	-	always_on_containers	le	8	proposed
+tiny	home	-	stack_rest_gib	le	4.5	proposed
+tiny	home	-	stack_peak_gib	le	6.0	proposed
+tiny	home	-	vm_floor_min_mem_available_mib	ge	1024	proposed
+tiny	home	-	library_photos	ge	10000	proposed
+tiny	home	-	timeline_photos_p95_ms	le	500	proposed
+tiny	home	-	search_p95_ms	le	1500	proposed
+tiny	home	-	people_p95_ms	le	500	proposed
+tiny	home	-	periodic_wait_p95_s	le	30	proposed
+tiny	home	-	valkey_peak_pct_of_max	le	50	proposed
+tiny	home	-	failed_photos	le	0	proposed
+small	home	-	always_on_containers	le	8	proposed
+small	home	-	stack_rest_gib	le	6.5	proposed
+small	home	-	stack_peak_gib	le	10	proposed
+small	home	-	vm_floor_min_mem_available_mib	ge	1024	proposed
+small	home	-	library_photos	ge	50000	proposed
+small	home	-	timeline_photos_p95_ms	le	300	proposed
+small	home	-	search_p95_ms	le	800	proposed
+small	home	-	people_p95_ms	le	300	proposed
+small	home	-	periodic_wait_p95_s	le	30	proposed
+small	home	-	valkey_peak_pct_of_max	le	50	proposed
+small	home	-	failed_photos	le	0	proposed
+tiny	home	3.2	vram_peak_gib	le	3.2	proposed
+tiny	home	3.2	photos_per_min	ge	0	report
+small	home	12	vram_peak_gib	le	10.5	proposed
+small	home	8	vram_peak_gib	le	7.0	proposed
+small	home	12	photos_per_min	ge	60	proposed
+small	home	8	photos_per_min	ge	40	proposed
+standard	home	-	stack_rest_gib	le	12	proposed
+standard	home	-	always_on_containers	le	8	proposed
+standard	home	-	stack_peak_gib	le	0	report
+standard	home	-	vm_floor_min_mem_available_mib	ge	0	report
+standard	home	-	vram_peak_gib	le	0	report
+standard	home	-	photos_per_min	ge	0	report
+standard	home	-	timeline_photos_p95_ms	le	0	report
+standard	home	-	search_p95_ms	le	0	report
+standard	home	-	people_p95_ms	le	0	report
+standard	home	-	failed_photos	le	0	proposed
+standard	scale	-	stack_rest_gib	le	0	report
+standard	scale	-	always_on_containers	le	19	proposed
+standard	scale	-	stack_peak_gib	le	0	report
+standard	scale	-	vm_floor_min_mem_available_mib	ge	0	report
+standard	scale	-	vram_peak_gib	le	0	report
+standard	scale	-	photos_per_min	ge	0	report
+standard	scale	-	timeline_photos_p95_ms	le	0	report
+standard	scale	-	search_p95_ms	le	0	report
+standard	scale	-	people_p95_ms	le	0	report
+standard	scale	-	failed_photos	le	0	proposed

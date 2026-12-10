@@ -126,8 +126,52 @@ def test_no_dashboard_query_selects_by_container_or_instance() -> None:
     assert not offenders, offenders
 
 
-def test_the_home_layouts_merged_workers_are_scraped_and_logged() -> None:
+# The metrics ports of the members of the combined `api` (plan section 3.1; lane L1's run scripts set
+# them and add a test that they are unique), by the `member` label the home job gives each.
+HOME_MEMBER_PORTS = {
+    'worker': 9808,
+    'worker-fast': 9809,
+    'curation-detection': 4609,
+    'curation-vlm': 4610,
+}
+
+
+def test_the_home_layouts_members_are_scraped_one_port_each_with_a_member_label() -> None:
+    job = _prometheus_jobs()['home-members']
+    entries = {(tuple(c['names']), c['type'], c['port']) for c in job['dns_sd_configs']}
+    assert entries == {(('api',), 'A', port) for port in HOME_MEMBER_PORTS.values()}
+    assert len(job['dns_sd_configs']) == len(HOME_MEMBER_PORTS)
+    labels = {
+        rule['replacement']: int(rule['regex'].rsplit(':', 1)[1])
+        for rule in job['relabel_configs']
+        if rule.get('target_label') == 'member'
+    }
+    assert labels == HOME_MEMBER_PORTS
+    assert all(
+        rule['source_labels'] == ['__address__']
+        for rule in job['relabel_configs']
+        if rule.get('target_label') == 'member'
+    )
+    assert any(rule.get('target_label') == 'service' for rule in job['relabel_configs'])
+
+
+def test_the_services_the_home_layout_removed_are_not_scraped_or_logged_by_name() -> None:
     names = _prometheus_jobs()['celery-workers']['dns_sd_configs'][0]['names']
-    for worker in ('worker', 'worker-fast'):
-        assert worker in names
-        assert worker in _logged_services()
+    for gone in ('worker', 'worker-fast'):
+        assert gone not in names
+        assert gone not in _logged_services()
+
+
+def test_the_combined_api_logs_are_shipped_with_a_member_label() -> None:
+    alloy = (MONITORING / 'alloy-config.alloy').read_text()
+    assert 'api' in _logged_services()
+    assert 'stage.json' in alloy
+    assert 'log_source' in alloy
+    assert 'member' in alloy
+
+
+def test_no_alert_selects_the_home_members_by_up() -> None:
+    """The member targets are down on the scale layout by design: an `up == 0` rule on them would fire there."""
+    for path in (MONITORING / 'alerts').glob('*.yml'):
+        assert 'home-members' not in path.read_text(), path.name
+    assert 'home-members' not in (MONITORING / 'grafana-alerting.yml').read_text()

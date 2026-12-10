@@ -1261,6 +1261,17 @@ from the Python service instead (ask the owner).
   plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
   Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
 
+- **Result (lane v8-bench3-fix, review of the bed: 36 findings, 10 blocking):** every compose call passes absolute `-f`
+  files under `env -i`; a bed overlay (`overlay.py`) restricts stack A to the plan's models, publishes the engine gRPC on
+  loopback and mounts the datasets read-only; stack C builds its postgres image; `up.sh models` pins one ONNX set and
+  records every hash (A and B build from it, C converts it), `digests` fills `BENCH_DIGEST_B_*`, `purge` removes a stack's
+  volumes. Throttling is judged by clock-event counter deltas over each pass, the load at its start, and foreign GPU
+  processes; privacy is an allowlist recomputed in `report.py`; the accuracy gate is per pair and fails closed;
+  statistics are medians with order-statistic intervals and paired block ratios with a bootstrap interval; client
+  wrappers (`clients/`), `dump.py`, `gt.py` and `evidence.py` exist; `trt_arm.py` verifies its precision and takes real
+  inputs. Tests are pure Python with fakes (no stack, GPU or docker up). **Still the window's:** `up.sh check`, the
+  builds, the model installs, the 20-photo compatibility check (section 5.3 of plan 05), and BL-1.
+
 ## Plan 06
 
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
@@ -1327,6 +1338,34 @@ export serves) at the existing 1e-4, so a detector that finds nothing on the che
 top-k and fused-NMS exports. A graph without that tensor still needs comparable rows and otherwise refuses naming
 `--check-images DIR` (the converter CLI and `convert_run.convert_command(check_images=)`); the HTTP upload route
 does not expose that option yet.
+
+### v8-vp-kernels (B1: the two hot kernels, the `vprep` area, the row compaction, the tracker's maps)
+
+**Result.** Five kernel changes, each with its oracle or golden bytes committed before the kernel and each built in the
+pinned image by the coordinator (ptxas, sm_75 / sm_80 / sm_86): K1 first layer `conv_first_u8_f32` and
+`convmma_first_u8_f16` (lane per output channel, a warp per strip of 32 pixels, 27 `shuffle` plus `mul_add` in the old
+order; 64 regs, 4,480 B smem, no spills), K2 `norm_topk_select` (exact 4-pass radix select, no atomics; 60 / 38 / 38
+regs, 25,612 B static smem, 0 spills; shared memory limits it to 3 resident blocks per SM on sm_86's 100 KB, 768 threads, and 2 on sm_75's 64 KB), K4a `vprep_{nv12,p016}_rgb_u8` (29 and 26 regs on sm_75, 0 spills), K4b
+`vprep_letterbox_u8` (up to eight canvases per launch; 61 / 48 / 46 regs, no smem), K3 `norm_rows_above_f32` (18
+regs), K5 `track_peak_f32` with a stride (32 regs, 256 B smem). New area `vprep` (13 areas). **Exactness:** the first
+layer equals 14 golden cases of the old kernels (695,244 B and 347,622 B) byte for byte, both paths (3 x 3 per pixel,
+other k per element); the top-k equals the oracle on ties, NaN and zeros up to n = 65,536 and k = 512; K4a equals the
+old `video.cu` cubin on 14 golden cases (210,921 B; the old cubin equals `to_rgb_host` with 0 differences, so the
+reference is one) and K4b the old `prep.cu` cubin on 8 golden canvases (118,464 B), the host forms
+(`reference::vprep`, `first_u8_fused`, `topk_radix`, `rows_above`, `peak_maps`) reproduce the goldens before any
+kernel ran; tolerance rows are all `exact`, none widened. **Red first:** the 3 x 3 first layer without padding
+came out all zero on the first build (golden case "3x3 s2 p0 oc8 odd"); the golden test caught it, the cause is a
+ptxas `sub.s64` of two zero-extended `u32` that left the high word at -1 (evidence in the lane report: PTX lines,
+the Rust expression and SASS shape), and the fix is 32-bit coordinate arithmetic with a launcher reach check and a
+permanent test (`a_layer_without_padding_sees_every_tap`). **Lessons** (04_kernel_lessons.md): cudakit-build's PTX lint
+refuses shared atomics, so the top-k histogram uses `match_any_sync`; the PTX of a committed kernel can be loaded
+and probed with injected stores. **Owed to the wave (GPU 0 or 2, booked window):** kernel time per frame (design
+targets: first layer 0.32 to at most 0.03 ms, top-k 0.17 to at most 0.02 ms, both top-k calls under 60 us at batch 8),
+the 64-photo YOLO rows identical, and the end-to-end callers: none of K3, K4a, K4b and K5 has a caller yet (E1 reads
+K5's buffer; F1 and E2 switch the prep; the detector decode adopts K3). **Wart left for a later lane:** the top-k
+launcher still sizes a `partial` buffer of `rows * ceil(n / 2048) * k` keys although the kernel stages only
+`rows * k`; dropping it needs the program IR (`Decode.buffers.scratch`, the heads of `yolors` and `faces_rs`),
+which is outside B1's files, so the argument stays as real staging.
 
 ## Release
 

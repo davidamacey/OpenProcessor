@@ -304,6 +304,9 @@ def test_the_api_image_owns_the_store_and_the_projects_folder_for_a_first_mount(
     assert 'chown -R appuser:appuser /var/lib/openprocessor /data/store' in base
 
 
-def test_the_engine_starts_after_python_has_populated_the_state_volume() -> None:
+def test_the_engine_waits_for_volumes_init_and_not_for_the_python_api() -> None:
+    """volumes-init makes the `projects` folder the engine's subpath mount reads, so the engine needs
+    nothing from `api-py`: a combined `api` of the home layout holds `api-py` and the engine would
+    wait for a container that depends on it (docs/design/v080_rust/07_deployment_layouts_plan.md 3.3)."""
     depends = _services()['frame-engine']['depends_on']
-    assert depends['api-py'] == {'condition': 'service_healthy'}
+    assert depends == {'volumes-init': {'condition': 'service_completed_successfully'}}

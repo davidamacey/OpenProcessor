@@ -5,7 +5,8 @@
 //! A convolution reads and writes *views* of NHWC buffers ([`Layout`]): the caller slices the
 //! device buffer at the view's first channel and row, and the launcher checks that every element
 //! the shape touches is inside the slice, because the kernels index unchecked. One thread per
-//! output element; an empty batch launches nothing.
+//! output element, except the first layer of a 3 x 3 kernel (a lane per channel, see
+//! [`FIRST_STRIP`]); an empty batch launches nothing.
 
 use cudakit::cudarc::driver::{
     CudaFunction, CudaStream, CudaView, CudaViewMut, DeviceRepr, LaunchConfig, PushKernelArg,
@@ -114,6 +115,40 @@ pub(super) fn check_holds(context: &'static str, need: usize, have: usize) -> Re
     Ok(())
 }
 
+/// Threads per block of the first layer's 3 x 3 path: four warps (`first::STRIP_THREADS` of the
+/// device crate; `tests/kernel_abi.rs` keeps the two equal).
+pub const FIRST_STRIP_THREADS: u32 = 128;
+/// Pixels one warp of that path takes in a row (`first::STRIP`).
+pub const FIRST_STRIP: usize = 32;
+/// Output channels one block of that path covers, one per lane (`first::CHANNELS`).
+pub const FIRST_CHANNELS: usize = 32;
+/// The kernel side served by the 3 x 3 path (`first`'s `g.k == 3`).
+const FIRST_STRIP_KERNEL: usize = 3;
+
+/// The launch shape of a first layer: for a 3 x 3 kernel one warp per [`FIRST_STRIP`] output pixels
+/// of [`FIRST_CHANNELS`] channels (a lane per channel), four warps to a block, with the channel
+/// groups on the y axis; for any other kernel one thread per output element.
+fn first_u8_grid(
+    context: &'static str,
+    shape: &ConvShape,
+    (oh, ow): (usize, usize),
+) -> Result<LaunchConfig, Error> {
+    if shape.k != FIRST_STRIP_KERNEL {
+        return elements(context, shape.batch * oh * ow * shape.c_out);
+    }
+    let warps = (shape.batch * oh * ow).div_ceil(FIRST_STRIP);
+    let blocks = warps.div_ceil(FIRST_STRIP_THREADS as usize / 32).max(1);
+    Ok(LaunchConfig {
+        grid_dim: (
+            u32_of(context, blocks)?,
+            u32_of(context, shape.c_out.div_ceil(FIRST_CHANNELS))?,
+            1,
+        ),
+        block_dim: (FIRST_STRIP_THREADS, 1, 1),
+        shared_mem_bytes: 0,
+    })
+}
+
 /// Checks a first-layer launch (`conv_first_u8_f32`, `convmma_first_u8_f16`): 3 planes, and the
 /// source, weights, bias and destination lengths (in that order) against the shape; the output size.
 pub(super) fn check_first_u8(
@@ -127,6 +162,16 @@ pub(super) fn check_first_u8(
         return Err(unsupported(
             context,
             "the first layer reads 3 planes with wc >= 3",
+        ));
+    }
+    // The kernel does its coordinate arithmetic in `i32` (`first::coordinate` says why).
+    let reach = i32::MAX as usize;
+    if shape.h.saturating_add(2 * shape.pad) > reach
+        || shape.w.saturating_add(2 * shape.pad) > reach
+    {
+        return Err(unsupported(
+            context,
+            "the padded input is wider than the kernel's 32-bit coordinates",
         ));
     }
     check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
@@ -176,7 +221,7 @@ pub(super) fn launch_first_u8<W: DeviceRepr, D: DeviceRepr>(
         usize::from(centred),
     ];
     let words = scalars_of(context, &scalars)?;
-    let grid = elements(context, shape.batch * oh * ow * shape.c_out)?;
+    let grid = first_u8_grid(context, shape, (oh, ow))?;
     let lens = [
         src.len() as u64,
         weight.len() as u64,
@@ -198,7 +243,7 @@ pub(super) fn launch_first_u8<W: DeviceRepr, D: DeviceRepr>(
     }
     // SAFETY: the kernel is a first-layer entry of `ABI`: four slices (pointer, `u64` length) then
     // fourteen `u32` in the order of `scalars`. `src` is exactly `batch * 3 * h * w` bytes and the
-    // other views were checked against the shape; one thread per output element.
+    // other views were checked against the shape; the grid is the shape `first_u8_grid` names.
     unsafe { launch.launch(grid) }?;
     Ok(())
 }
