@@ -33,7 +33,7 @@ use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::anchor::Anchor;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
-use crate::kernels::linear::Linear;
+use crate::kernels::linear::{Linear, Math};
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
 use crate::kernels::yolo::{Target, Yolo, YoloNms, YoloTask};
@@ -260,9 +260,20 @@ impl Runner {
     /// # Errors
     ///
     /// cudakit's error when cuBLASLt cannot be prepared.
-    pub fn with_linear(mut self) -> Result<Self, CudaRunError> {
-        if self.linear.is_none() {
-            self.linear = Some(Linear::load(self.runtime.gpu())?);
+    pub fn with_linear(self) -> Result<Self, CudaRunError> {
+        self.with_linear_at(Math::Fp32)
+    }
+
+    /// [`Self::with_linear`] with the products multiplied at `math`: `Math::Fp32` is the exact
+    /// reference, `Math::Tf32` runs them on the TF32 tensor cores of compute capability 8.0 and
+    /// newer. A runner already holding products at another precision is given new ones.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when cuBLASLt cannot be prepared.
+    pub fn with_linear_at(mut self, math: Math) -> Result<Self, CudaRunError> {
+        if self.linear.as_ref().is_none_or(|l| l.math() != math) {
+            self.linear = Some(Linear::load(self.runtime.gpu(), math)?);
         }
         Ok(self)
     }
@@ -275,9 +286,19 @@ impl Runner {
     ///
     /// [`CudaRunError::AreaNotBuilt`] naming the first of the two areas the binary does not embed;
     /// cudakit's error when cuBLASLt cannot be prepared or an area is not built for this device.
-    pub fn with_transformer(mut self) -> Result<Self, CudaRunError> {
+    pub fn with_transformer(self) -> Result<Self, CudaRunError> {
+        self.with_transformer_at(Math::Fp32)
+    }
+
+    /// [`Self::with_transformer`] with the linear layers multiplied at `math`
+    /// ([`Self::with_linear_at`]); the other transformer steps are FP32 whatever `math` is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_transformer`].
+    pub fn with_transformer_at(mut self, math: Math) -> Result<Self, CudaRunError> {
         self.transformer = Some(Transformer::load(&self.runtime)?);
-        self.with_linear()
+        self.with_linear_at(math)
     }
 
     /// [`Self::check_built`] for the area [`Self::with_clip`] adds (`clip`).
