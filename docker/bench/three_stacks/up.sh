@@ -13,7 +13,12 @@
 #   up        start the stack's services and wait for health (--video adds B's DeepStream engine)
 #   down      stop the stack (volumes are kept)
 #   ps        what runs in the stack's project
-#   remove    remove the stack's worktree
+#   models    A and B: place the pinned ONNX set, run the stack's own `models install --only yolo|faces`, record the
+#             models manifest (ONNX and plan SHA-256, TensorRT version); C: record its converted models. `up` refuses
+#             without a manifest that equals the pinned set.
+#   purge     down -v: remove the stack's containers AND volumes (ingest data lives in named volumes on the Docker root)
+#   remove    remove the stack's worktree (refused while containers exist)
+#   digests   (no STACK) fill config.env's BENCH_DIGEST_B_* from `docker buildx imagetools inspect` of the 0.7.0 images
 # STACK is a, b or c. Every compose call carries -p opbench-<stack>; the default project name is refused, so a bed
 # command can never act on the live stack. --dry-run prints each command and runs nothing. Every wait is bounded.
 # The coordinator runs this inside a booked window; the build and the start are not part of any lane.
@@ -209,6 +214,7 @@ cmd_env() {
         "OP_TRITON_IMAGE=opbench-$stack/triton:$tag"
         "OP_FRAME_ENGINE_IMAGE=opbench-$stack/frame-engine:$tag"
         "OP_API_IMAGE=opbench-$stack/api:$tag"
+        "OP_EXPORT_IMAGE=opbench-$stack/export:$tag"
         "OP_UID=$(id -u)"
         "OP_GID=$(id -g)"
     )
@@ -272,7 +278,7 @@ cmd_check() {
 
 pull_b() {
     local name var digest ref
-    for name in triton:TRITON frame-engine:FRAME_ENGINE api:API server:SERVER postgres:POSTGRES; do
+    for name in triton:TRITON frame-engine:FRAME_ENGINE api:API server:SERVER postgres:POSTGRES export:EXPORT; do
         var="BENCH_DIGEST_B_${name#*:}"
         digest=${!var:-}
         [[ -n "$digest" || $DRY_RUN -eq 1 ]] || die "$var is empty in config.env: stack B is pulled by digest only"
@@ -282,6 +288,7 @@ pull_b() {
             api) ref=davidamacey/openprocessor ;;
             server) ref=davidamacey/openprocessor-server ;;
             postgres) ref=davidamacey/openprocessor-postgres ;;
+            export) ref=davidamacey/openprocessor-export ;;
         esac
         run timeout --kill-after=30s "$PULL_TIMEOUT_S" docker pull "$ref@${digest:-sha256:DIGEST}"
         run docker tag "$ref@${digest:-sha256:DIGEST}" "opbench-b/${name%%:*}:0.7.0"
@@ -297,14 +304,97 @@ cmd_images() {
             # DeepStream's licence: built here from the tag, local only, never pushed or published.
             build_cmd b "$BUILD_TIMEOUT_S" --profile video build video-engine-0
             ;;
-        a) build_cmd a "$BUILD_TIMEOUT_S" build triton-server frame-engine api ;;
+        a) build_cmd a "$BUILD_TIMEOUT_S" build triton-server frame-engine api model-export ;;
         c) build_cmd c "$BUILD_TIMEOUT_S" build frame-engine api api-py postgres ;;
     esac
     printf 'images tagged opbench-%s/<service>:%s\n' "$stack" "$tag"
 }
 
+# B's published repositories and the config.env variable that pins each by digest.
+B_IMAGES=(
+    "TRITON davidamacey/openprocessor-triton"
+    "FRAME_ENGINE davidamacey/openprocessor-frame-engine"
+    "API davidamacey/openprocessor"
+    "SERVER davidamacey/openprocessor-server"
+    "POSTGRES davidamacey/openprocessor-postgres"
+    "EXPORT davidamacey/openprocessor-export"
+)
+
+# digests: the digest of each repository's 0.7.0 index, from the registry, written into config.env.
+cmd_digests() {
+    local entry var repo py root
+    py="$(repo_root)/.venv/bin/python"
+    root=$(cd "$HERE/../../.." && pwd)
+    for entry in "${B_IMAGES[@]}"; do
+        var="BENCH_DIGEST_B_${entry%% *}"
+        repo=${entry#* }
+        if ((DRY_RUN)); then
+            show timeout --kill-after=30s "$PULL_TIMEOUT_S" docker buildx imagetools inspect "$repo:0.7.0"
+            show env PYTHONPATH="$root" "$py" -m scripts.research.bench3.digests set --config "$HERE/config.env" --var "$var"
+            continue
+        fi
+        timeout --kill-after=30s "$PULL_TIMEOUT_S" docker buildx imagetools inspect "$repo:0.7.0" \
+            | env PYTHONPATH="$root" "$py" -m scripts.research.bench3.digests set --config "$HERE/config.env" --var "$var"
+    done
+}
+
+# models_py ARGS...: scripts/research/bench3/models.py in a clean environment.
+models_py() {
+    local py root
+    py="$(repo_root)/.venv/bin/python"
+    root=$(cd "$HERE/../../.." && pwd)
+    run env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.models "$@"
+}
+
+onnx_dir() { printf '%s' "${BENCH_ONNX_DIR:-$(repo_root)/artifacts_local/onnx_assets_0.7.0}"; }
+manifest_of() { printf '%s/.claude/tmp/models_manifest.json' "$(worktree_of "$1")"; }
+
+# models STACK: the same weights in every stack (plan 05 section 5.2). The pinned ONNX set is checked against its
+# own manifest.json, placed where the stack's export step reads it (B reads ./onnx_assets of its install folder, A's tag
+# has no such variable, so the files go where its export looks), the stack's OWN model install builds the plans, and the
+# manifest records what was really built from. C converts through its own tools; its model.json hashes are recorded.
+cmd_models() {
+    local stack=$1 wt onnx trt group cenv
+    wt=$(worktree_of "$stack")
+    mapfile -t cenv < <(clean_env)
+    onnx=$(onnx_dir)
+    models_py verify --onnx-dir "$onnx"
+    case "$stack" in
+        a | b)
+            models_py seed --stack "$stack" --onnx-dir "$onnx" --worktree "$wt"
+            for group in yolo faces; do
+                run timeout --kill-after=30s "$BUILD_TIMEOUT_S" "${cenv[@]}" "$wt/openprocessor" models install --only "$group"
+            done
+            if ((DRY_RUN)); then
+                trt=DRY-RUN
+            else
+                trt=$(docker run --rm "opbench-$stack/export:$(stack_tag "$stack")" python -c 'import tensorrt; print(tensorrt.__version__)')
+            fi
+            ;;
+        c) trt=none ;;
+    esac
+    models_py record --stack "$stack" --worktree "$wt" --onnx-dir "$onnx" --trt-version "$trt" --out "$(manifest_of "$stack")"
+}
+
+# require_models STACK: `up` refuses without a manifest that proves the stack holds the pinned weights.
+require_models() {
+    ((DRY_RUN)) && return 0
+    [[ -f "$(manifest_of "$1")" ]] || die "no models manifest for stack $1: run '$SCRIPT models $1' first"
+    models_py check "$(manifest_of "$1")" || die "stack $1 does not hold the pinned models (see above)"
+}
+
+# purge STACK: containers and named volumes of the stack's project only (-p), after listing the volumes. Ingest data
+# lands in Docker named volumes on the Docker data root, which is usually the root disk.
+cmd_purge() {
+    local stack=$1
+    run docker volume ls --filter "label=com.docker.compose.project=$(project_of "$stack")" --format '{{.Name}}'
+    run docker info --format 'Docker data root: {{.DockerRootDir}}'
+    dc "$stack" --profile video down --volumes --remove-orphans
+}
+
 cmd_up() {
     local stack=$1 video=$2 services profile=()
+    require_models "$stack"
     services=$(stack_services "$stack")
     if ((video)); then
         [[ "$stack" == b ]] || die "--video is stack B's DeepStream engine (stack C's video service starts with its engine)"
@@ -347,6 +437,10 @@ main() {
         esac
         shift
     done
+    if [[ "${positional[0]:-}" == digests && ${#positional[@]} == 1 ]]; then
+        cmd_digests
+        return 0
+    fi
     ((${#positional[@]} == 2)) || die "usage: $SCRIPT [--dry-run] COMMAND STACK (see --help)"
     local cmd=${positional[0]} stack=${positional[1]}
     stack_check "$stack"
@@ -362,6 +456,8 @@ main() {
         down) cmd_down "$stack" ;;
         ps) cmd_ps "$stack" ;;
         remove) cmd_remove "$stack" ;;
+        models) cmd_models "$stack" ;;
+        purge) cmd_purge "$stack" ;;
         *) die "unknown command '$cmd' (see --help)" ;;
     esac
 }

@@ -176,3 +176,71 @@ def test_the_overlay_command_renders_with_the_stacks_port_block_and_models(
 
 def test_stack_a_opensearch_port_is_offset_into_its_block() -> None:
     assert 'OPENSEARCH_PORT=4707' in _run('--dry-run', 'env', 'a').stdout
+
+
+def test_digests_inspects_every_published_repository_and_fills_the_config() -> None:
+    done = _run('--dry-run', 'digests')
+    assert done.returncode == 0, done.stderr
+    for repo in ('triton', 'frame-engine', 'server', 'postgres', 'export'):
+        assert f'davidamacey/openprocessor-{repo}:0.7.0' in done.stdout
+    assert 'davidamacey/openprocessor:0.7.0' in done.stdout
+    assert done.stdout.count('imagetools inspect') == 6
+    assert 'BENCH_DIGEST_B_EXPORT' in done.stdout
+    assert 'timeout --kill-after=30s' in done.stdout
+
+
+def test_the_config_has_a_digest_line_for_every_pulled_image() -> None:
+    text = CONFIG.read_text()
+    for name in ('TRITON', 'FRAME_ENGINE', 'API', 'SERVER', 'POSTGRES', 'EXPORT'):
+        assert f'\nBENCH_DIGEST_B_{name}=' in text
+
+
+def test_stack_b_pulls_and_retags_the_export_image_too() -> None:
+    out = _run('--dry-run', 'images', 'b').stdout
+    assert 'davidamacey/openprocessor-export@' in out
+    assert 'opbench-b/export:0.7.0' in out
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_purge_removes_only_the_stacks_project_and_its_volumes(stack: str) -> None:
+    lines = _compose_lines(stack, 'purge')
+    assert len(lines) == 1
+    assert f'-p opbench-{stack}' in lines[0]
+    assert ' down ' in lines[0]
+    assert '--volumes' in lines[0]
+    assert (
+        f'label=com.docker.compose.project=opbench-{stack}'
+        in _run('--dry-run', 'purge', stack).stdout
+    )
+
+
+@pytest.mark.parametrize('stack', ['a', 'b'])
+def test_models_seed_the_pinned_set_and_run_the_stacks_own_install(stack: str) -> None:
+    out = _run('--dry-run', 'models', stack).stdout
+    assert 'scripts.research.bench3.models verify' in out
+    assert f'seed --stack {stack}' in out
+    assert 'models install --only' in out
+    assert out.count('models install --only') == 2
+    assert 'record --stack ' + stack in out
+
+
+def test_stack_c_only_records_its_models() -> None:
+    out = _run('--dry-run', 'models', 'c').stdout
+    assert 'models install' not in out
+    assert 'record --stack c' in out
+
+
+def test_up_refuses_without_a_models_manifest() -> None:
+    done = _run('up', 'a')
+    assert done.returncode == 2
+    assert 'models manifest' in done.stderr
+
+
+def test_the_env_names_every_stacks_export_image() -> None:
+    for stack in 'abc':
+        assert f'OP_EXPORT_IMAGE=opbench-{stack}/export:' in _run('--dry-run', 'env', stack).stdout
+
+
+def test_stack_a_builds_its_own_export_image() -> None:
+    line = next(x for x in _compose_lines('a', 'images') if ' build ' in x)
+    assert line.rstrip().endswith('triton-server frame-engine api model-export')
