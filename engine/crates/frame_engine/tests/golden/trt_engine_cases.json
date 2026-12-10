@@ -1,0 +1,2781 @@
+{
+ "canonical": "sorted keys, no white space, ASCII only, integers only; digest = SHA-256 of the UTF-8 text; key = first 16 hex digits",
+ "cases": [
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "current",
+   "refusal": null
+  },
+  {
+   "expected": {
+    "card_name": "Test \"quoted\" \\ card",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "Test \"quoted\" \\ card"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "bc5ba4f30019282b",
+   "name": "current_with_escaped_characters",
+   "refusal": null
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "no_engine_json",
+   "refusal": {
+    "expected": "a file",
+    "field": "engine.json",
+    "found": "absent",
+    "status": "missing"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    }
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "no_engine_plan",
+   "refusal": {
+    "expected": "a file",
+    "field": "engine.plan",
+    "found": "absent",
+    "status": "missing"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": "{no",
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "engine_json_not_json",
+   "refusal": {
+    "expected": "a JSON document",
+    "field": "engine.json",
+    "found": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+    "status": "corrupt"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "engine_json_missing_field",
+   "refusal": {
+    "expected": "schema 1",
+    "field": "engine.json",
+    "found": "card: Field required",
+    "status": "corrupt"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 2,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_schema",
+   "refusal": {
+    "expected": "1",
+    "field": "schema_version",
+    "found": "2",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases "
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "plan_bytes_changed",
+   "refusal": {
+    "expected": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+    "field": "plan_sha256",
+    "found": "b38ba85db5969f5ca3030537ddac14d32ff7acc8a7c9fb61dcb80251055dd91f",
+    "status": "corrupt"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.6.0.1",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.6.0.1"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "tampered_trt_version_under_the_old_key",
+   "refusal": {
+    "expected": "4ee22e37791455f1",
+    "field": "key",
+    "found": "2910a13076ea7a70",
+    "status": "corrupt"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "ffffffffffffffff",
+   "name": "folder_renamed",
+   "refusal": {
+    "expected": "2910a13076ea7a70",
+    "field": "key",
+    "found": "ffffffffffffffff",
+    "status": "corrupt"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolov11_small_trt_end2end",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_model",
+   "refusal": {
+    "expected": "yolov11_small_trt_end2end",
+    "field": "model",
+    "found": "yolo26_small_trt",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 2
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_version",
+   "refusal": {
+    "expected": "2",
+    "field": "version",
+    "found": "1",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "model_json_changed",
+   "refusal": {
+    "expected": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "field": "model_json_sha256",
+    "found": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "safetensors_changed",
+   "refusal": {
+    "expected": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "field": "safetensors_sha256",
+    "found": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "source_changed",
+   "refusal": {
+    "expected": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "field": "source_sha256",
+    "found": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.64",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_trt_version",
+   "refusal": {
+    "expected": "11.5.0.64",
+    "field": "trt.version",
+    "found": "11.5.0.63",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.9",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_compute_capability",
+   "refusal": {
+    "expected": "8.9",
+    "field": "card.compute_capability",
+    "found": "8.6",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA GeForce RTX 3080 Ti",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_card_same_capability",
+   "refusal": {
+    "expected": "NVIDIA GeForce RTX 3080 Ti",
+    "field": "card.name",
+    "found": "NVIDIA RTX A6000",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp32",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "other_precision",
+   "refusal": {
+    "expected": "fp32",
+    "field": "build.precision",
+    "found": "fp16",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": false,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "strict_fp32_asked_for_tf32_engine",
+   "refusal": {
+    "expected": "false",
+    "field": "build.tf32",
+    "found": "true",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 32,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      640,
+      384
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "shape_without_a_profile",
+   "refusal": {
+    "expected": "640x384 batch 1..=32",
+    "field": "profiles",
+    "found": "640x640 batch 1..=32; 384x640 batch 1..=32",
+    "status": "stale"
+   }
+  },
+  {
+   "expected": {
+    "card_name": "NVIDIA RTX A6000",
+    "compute_capability": "8.6",
+    "max_batch": 64,
+    "model": "yolo26_small_trt",
+    "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+    "precision": "fp16",
+    "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+    "shapes": [
+     [
+      640,
+      640
+     ],
+     [
+      384,
+      640
+     ]
+    ],
+    "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+    "tf32": true,
+    "trt_version": "11.5.0.63",
+    "version": 1
+   },
+   "files": {
+    "engine.json": {
+     "build": {
+      "autocast": {
+       "data_max": 512,
+       "init_max": 65504,
+       "nodes_to_exclude": [],
+       "reason": "default"
+      },
+      "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+      "optimization_level": 3,
+      "precision": "fp16",
+      "tf32": true,
+      "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+     },
+     "card": {
+      "compute_capability": "8.6",
+      "name": "NVIDIA RTX A6000"
+     },
+     "cut": [
+      {
+       "buffer": "box.0",
+       "dtype": "float32",
+       "shape": [
+        -1,
+        64,
+        -1,
+        -1
+       ],
+       "tensor": "box0"
+      }
+     ],
+     "family": "yolo",
+     "io": {
+      "inputs": [
+       {
+        "dtype": "uint8",
+        "name": "images",
+        "shape": [
+         -1,
+         3,
+         -1,
+         -1
+        ]
+       }
+      ],
+      "outputs": [
+       {
+        "dtype": "float32",
+        "name": "box0",
+        "shape": [
+         -1,
+         64,
+         -1,
+         -1
+        ]
+       }
+      ]
+     },
+     "model": "yolo26_small_trt",
+     "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+     "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+     "plan_bytes": 37,
+     "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+     "profiles": [
+      {
+       "device_memory_bytes": 1000000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        640,
+        640
+       ]
+      },
+      {
+       "device_memory_bytes": 700000,
+       "max": 32,
+       "min": 1,
+       "opt": 16,
+       "shape": [
+        384,
+        640
+       ]
+      }
+     ],
+     "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+     "schema_version": 1,
+     "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+     "trt": {
+      "version": "11.5.0.63"
+     },
+     "version": 1,
+     "weights_bytes": 23000000
+    },
+    "engine.plan": "engine plan bytes of the golden cases"
+   },
+   "folder": "2910a13076ea7a70",
+   "name": "batch_above_the_profile_maximum",
+   "refusal": {
+    "expected": "640x640 batch 1..=64",
+    "field": "profiles",
+    "found": "640x640 batch 1..=32; 384x640 batch 1..=32",
+    "status": "stale"
+   }
+  }
+ ],
+ "check_order": [
+  "engine.json",
+  "engine.plan",
+  "schema_version",
+  "plan_sha256",
+  "key",
+  "model",
+  "version",
+  "model_json_sha256",
+  "safetensors_sha256",
+  "source_sha256",
+  "trt.version",
+  "card.compute_capability",
+  "card.name",
+  "build.precision",
+  "build.tf32",
+  "profiles"
+ ],
+ "generated_by": "scripts/codegen/frame_engine_trt_goldens.py (from export/trt/engine_key.py); do not edit",
+ "key_example": {
+  "canonical_text": "{\"build\":{\"autocast\":{\"data_max\":512,\"init_max\":65504,\"nodes_to_exclude\":[],\"reason\":\"default\"},\"calibration_sha256\":\"e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee\",\"optimization_level\":3,\"precision\":\"fp16\",\"tf32\":true,\"tool\":\"7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d\"},\"card\":{\"compute_capability\":\"8.6\",\"name\":\"NVIDIA RTX A6000\"},\"onnx_sha256\":\"87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43\",\"profiles\":[{\"device_memory_bytes\":1000000,\"max\":32,\"min\":1,\"opt\":16,\"shape\":[640,640]},{\"device_memory_bytes\":700000,\"max\":32,\"min\":1,\"opt\":16,\"shape\":[384,640]}],\"safetensors_sha256\":\"9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2\",\"source_sha256\":\"41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d\",\"trt\":{\"version\":\"11.5.0.63\"}}",
+  "digest": "2910a13076ea7a70d423e3d81e20d7fa2493a5e225b21ddeceb293d59ab1efcd",
+  "engine": {
+   "build": {
+    "autocast": {
+     "data_max": 512,
+     "init_max": 65504,
+     "nodes_to_exclude": [],
+     "reason": "default"
+    },
+    "calibration_sha256": "e152337e4e85aa3e81482f0ce329aec7bfad531413fe53fef84f1f0d4165caee",
+    "optimization_level": 3,
+    "precision": "fp16",
+    "tf32": true,
+    "tool": "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+   },
+   "card": {
+    "compute_capability": "8.6",
+    "name": "NVIDIA RTX A6000"
+   },
+   "cut": [
+    {
+     "buffer": "box.0",
+     "dtype": "float32",
+     "shape": [
+      -1,
+      64,
+      -1,
+      -1
+     ],
+     "tensor": "box0"
+    }
+   ],
+   "family": "yolo",
+   "io": {
+    "inputs": [
+     {
+      "dtype": "uint8",
+      "name": "images",
+      "shape": [
+       -1,
+       3,
+       -1,
+       -1
+      ]
+     }
+    ],
+    "outputs": [
+     {
+      "dtype": "float32",
+      "name": "box0",
+      "shape": [
+       -1,
+       64,
+       -1,
+       -1
+      ]
+     }
+    ]
+   },
+   "model": "yolo26_small_trt",
+   "model_json_sha256": "08449dfe8b6c265b9ec864ad13b8d86e7503428f935b9f3d01edab200f0eabd6",
+   "onnx_sha256": "87e93f89f2be0db364e8be052f79f389e6c2da239831922e24513288af522a43",
+   "plan_bytes": 37,
+   "plan_sha256": "680e905d9e06f46dae792719c784d335b37d87b23897c52e5441b4dc9aea7ff8",
+   "profiles": [
+    {
+     "device_memory_bytes": 1000000,
+     "max": 32,
+     "min": 1,
+     "opt": 16,
+     "shape": [
+      640,
+      640
+     ]
+    },
+    {
+     "device_memory_bytes": 700000,
+     "max": 32,
+     "min": 1,
+     "opt": 16,
+     "shape": [
+      384,
+      640
+     ]
+    }
+   ],
+   "safetensors_sha256": "9d75c1098fc54a1f7bd270f148884f599765d894639c9c4ee891396968c60df2",
+   "schema_version": 1,
+   "source_sha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+   "trt": {
+    "version": "11.5.0.63"
+   },
+   "version": 1,
+   "weights_bytes": 23000000
+  },
+  "key": "2910a13076ea7a70"
+ }
+}
