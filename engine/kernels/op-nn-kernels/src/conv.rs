@@ -334,6 +334,15 @@ pub fn conv_nhwc_f32(
         ky += 1;
     }
 
+    // The totals in an array of their own, filled at constant indices: the store loop below is
+    // not unrolled (its epilogue is long), and indexing `acc` and `group` there at run time would
+    // move them, and every fold above, into local memory.
+    let mut sums = [0.0f32; THREAD_CHANNELS * THREAD_PIXELS];
+    let mut at = 0;
+    while at < THREAD_CHANNELS * THREAD_PIXELS {
+        sums[at] = acc[at] + group[at];
+        at += 1;
+    }
     let mut q = 0;
     while q < THREAD_PIXELS {
         let p = p0 + tp + PIXEL_LANES * q;
@@ -349,7 +358,7 @@ pub fn conv_nhwc_f32(
                     } else {
                         0.0
                     };
-                    let value = epilogue(acc[at] + group[at] + bias[o], act, res, has_res != 0);
+                    let value = epilogue(sums[at] + bias[o], act, res, has_res != 0);
                     // SAFETY: `p < total` and `o < oc`, so `(n, pixel, o)` is an output element the
                     // launcher sized `dst` for, and this thread is the only one of the grid that owns it.
                     unsafe {
