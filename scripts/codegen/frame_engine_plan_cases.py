@@ -94,8 +94,7 @@ def _valid() -> list[tuple[str, str, bool]]:
     boxes_only = {'branches': ['embed_frame', 'embed_crops'], 'detector': None, 'crops': 'none'}
     faces_only = {'branches': ['faces', 'face_embed'], 'detector': None, 'embed': None,
                   'crops': 'none', 'faces': FACES}  # fmt: skip
-    region_only = {'branches': ['region'], 'detector': None, 'crops': 'none',
-                   'region_detector': REGION}  # fmt: skip
+    region_only = _region(REGION)
     return [
         ('ingest_plan_as_the_api_sends_it', INGEST_TEXT, False),
         ('ingest_plan_built_here', _plan(), False),

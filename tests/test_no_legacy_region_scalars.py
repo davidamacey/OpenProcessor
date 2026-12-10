@@ -39,7 +39,7 @@ number of occurrences so a new one in the same file fails):
 - ``src/domain/frame_engine_wire.py`` and ``scripts/codegen/frame_engine_plan_cases.py``:
   ``region_detector`` is the key of the frame-engine plan's settings object for the
   ``region`` branch (``INTERFACE.md`` section 8), a wire name of the engine plan and not the
-  retired item-level scalar; ten spellings in the first file and eight in the second.
+  retired item-level scalar; six spellings in the first file and seven in the second.
 """
 
 from __future__ import annotations
@@ -139,8 +139,8 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     'src/services/curation/model_choices.py': {'region_detector': 1},
     # The `region_detector` settings object of the engine plan's `region` branch: the
     # engine plan wire and the cases that pin it, not the retired item-level scalar.
-    'src/domain/frame_engine_wire.py': {'region_detector': 10},
-    'scripts/codegen/frame_engine_plan_cases.py': {'region_detector': 8},
+    'src/domain/frame_engine_wire.py': {'region_detector': 6},
+    'scripts/codegen/frame_engine_plan_cases.py': {'region_detector': 7},
 }
 # Files whose prompt prose may repeat the VLM reply keys without a count.
 UNCOUNTED_ALLOWLIST: dict[str, frozenset[str]] = {

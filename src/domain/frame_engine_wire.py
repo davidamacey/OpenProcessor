@@ -680,15 +680,12 @@ def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
 
 
 def _region_detector(raw: Any) -> RegionDetectorSpec:
-    r = _obj(raw, 'region_detector', _REGION_FIELDS)
-    model, size, fill = _detector_fields(r, 'region_detector')
-    floor = _float(
-        _need(r, 'confidence_floor', 'region_detector.confidence_floor'),
-        'region_detector.confidence_floor',
-        0.0,
-        1.0,
-    )
-    return RegionDetectorSpec(model, size, fill, floor, _suppression(r, 'region_detector'))
+    where = 'region_detector'
+    r = _obj(raw, where, _REGION_FIELDS)
+    model, size, fill = _detector_fields(r, where)
+    floor_at = f'{where}.confidence_floor'
+    floor = _float(_need(r, 'confidence_floor', floor_at), floor_at, 0.0, 1.0)
+    return RegionDetectorSpec(model, size, fill, floor, _suppression(r, where))
 
 
 def _embed(raw: Any) -> EmbedSpec:
