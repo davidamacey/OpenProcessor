@@ -20,6 +20,7 @@ const OBJECT_MODEL: &str = "OP_VIDEO_OBJECT_MODEL";
 const FACE_MODEL: &str = "OP_VIDEO_FACE_MODEL";
 const OBJECT_INTERVAL: &str = "OP_VIDEO_OBJECT_INTERVAL";
 const TRACKER: &str = "OP_VIDEO_TRACKER";
+const TRACKING_RULES: &str = "OP_VIDEO_FACE_TRACKING";
 const FEATURE_LEVEL: &str = "OP_VIDEO_TRACKER_FEATURE_LEVEL";
 
 /// The read-only mounts the engine image carried.
@@ -49,6 +50,16 @@ pub enum TrackerKind {
     Sort,
 }
 
+/// The tracking rules over the tracker file's keys (`OP_VIDEO_FACE_TRACKING`; plan 05 section 3.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackingRules {
+    /// Arm Y3: skipped frames count toward a target's age and the recovery stage runs (by
+    /// overlap and where last seen, within its age bound). The default.
+    Adopted,
+    /// Arm B0: the tracker file's keys alone, as before the video gate.
+    Previous,
+}
+
 /// What the service is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoSettings {
@@ -68,6 +79,8 @@ pub struct VideoSettings {
     pub object_interval: u32,
     /// The tracker.
     pub tracker: TrackerKind,
+    /// The tracking rules over the file's keys.
+    pub tracking_rules: TrackingRules,
     /// The visual tracker's `featureImgSizeLevel` (1 to 5); `None` keeps the tracker file's.
     pub feature_level: Option<u32>,
 }
@@ -110,6 +123,7 @@ impl VideoSettings {
                 MAX_OBJECT_INTERVAL,
             )?,
             tracker,
+            tracking_rules: read_tracking_rules(&env)?,
             feature_level,
         })
     }
@@ -137,6 +151,18 @@ fn read_tracker(env: &Env<'_>) -> Result<(TrackerKind, Option<u32>), SettingsErr
         ));
     }
     Ok((tracker, feature_level))
+}
+
+fn read_tracking_rules(env: &Env<'_>) -> Result<TrackingRules, SettingsError> {
+    let raw = env.raw(TRACKING_RULES);
+    match raw.as_deref().map(str::to_lowercase).as_deref() {
+        None | Some("adopted") => Ok(TrackingRules::Adopted),
+        Some("previous") => Ok(TrackingRules::Previous),
+        Some(_) => refuse(format!(
+            "{TRACKING_RULES}={}: expected adopted or previous",
+            repr_str(raw.as_deref().unwrap_or_default())
+        )),
+    }
 }
 
 fn read_roots(raw: &str) -> Result<Vec<String>, SettingsError> {

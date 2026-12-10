@@ -166,3 +166,29 @@ fn the_feature_level_reads_the_documented_range_and_needs_the_visual_tracker() {
         "{err}"
     );
 }
+
+#[test]
+fn the_tracking_rules_default_to_the_adopted_ones_and_previous_is_a_choice() {
+    assert_eq!(
+        read(&[]).expect("default").tracking_rules,
+        TrackingRules::Adopted
+    );
+    for (text, want) in [
+        ("adopted", TrackingRules::Adopted),
+        ("PREVIOUS", TrackingRules::Previous),
+    ] {
+        let s = read(&[("OP_VIDEO_FACE_TRACKING", text)]).expect(text);
+        assert_eq!(s.tracking_rules, want);
+    }
+}
+
+#[test]
+fn an_unknown_tracking_rule_is_refused_and_names_the_allowed_values() {
+    let err = read(&[("OP_VIDEO_FACE_TRACKING", "y3")]).expect_err("y3");
+    let text = err.to_string();
+    assert!(text.contains("OP_VIDEO_FACE_TRACKING"), "{text}");
+    assert!(
+        text.contains("adopted") && text.contains("previous"),
+        "{text}"
+    );
+}
