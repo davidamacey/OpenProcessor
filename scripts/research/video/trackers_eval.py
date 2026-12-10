@@ -23,6 +23,13 @@ Definitions fixed at registration (never changed after a score is seen):
   It is *covered* when at least half of its judged frames with a judged face box have an arm box with IoU of at least
   0.5 to it. Tracks per appearance: the distinct arm tracks among the boxes covering it, averaged over covered
   appearances.
+* *Clock correction* (``clock_correction.json``): the judged moments and the DeepStream dumps run on a clock that is
+  ``lag`` frame times ahead of the container's presentation clock (the H.264 clips carry two B-frame reorder frames and
+  the DeepStream pipeline labels each frame two frame times late; the judged JPEG labelled ``t`` shows the container
+  frame at ``t`` minus two frame times, checked pixel by pixel against ffmpeg). With a correction a judged moment is
+  read at ``t - lag * frame_time`` (never before the clip's first frame), an arm on the truth clock (DeepStream) has
+  its frame times moved back by the same, and an arm on the container clock (the native engine) is read as is. Without
+  one the moment is matched by time as it stands, as registered.
 * Rank: purity bar first, then identity recall (IDR), then the detector cost, a count of frames inferred per second
   of media (never a timing).
 
@@ -93,6 +100,62 @@ METRICS: Final = (
     'idf1', 'idp', 'idr', 'recall', 'precision', 'num_switches', 'num_fragmentations', 'num_false_positives',
     'num_misses', 'num_objects', 'num_predictions', 'mota', 'motp',
 )  # fmt: skip
+
+
+# ---------------------------------------------------------------------------------------------- clock correction
+
+CLOCK_CORRECTION_FILE: Final = Path(__file__).with_name('clock_correction.json')
+CLOCK_SCHEMA: Final = 1
+
+
+@dataclass(frozen=True)
+class ClockCorrection:
+    """Frames by which the truth's clock runs ahead of the container's, a default and per-clip overrides."""
+
+    default_lag_frames: int = 0
+    per_clip: Mapping[str, int] = field(default_factory=dict)
+
+    def lag(self, clip: str) -> int:
+        return int(self.per_clip.get(clip, self.default_lag_frames))
+
+    @classmethod
+    def load(cls, path: Path = CLOCK_CORRECTION_FILE) -> ClockCorrection:
+        doc = json.loads(path.read_text())
+        if doc.get('schema') != CLOCK_SCHEMA:
+            raise ValueError(
+                f'{path}: clock schema {doc.get("schema")!r}, this scorer reads {CLOCK_SCHEMA}'
+            )
+        return cls(
+            int(doc['truth_lag_frames']), {str(k): int(v) for k, v in doc.get('clips', {}).items()}
+        )
+
+
+@dataclass(frozen=True)
+class ClipClock:
+    """One clip's clock correction: the lag in frames and which clock the arm's frame times are on."""
+
+    lag_frames: int = 0
+    arm_on_truth_clock: bool = False
+
+    def frames(self, rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        """The arm's frames on the container clock: an arm on the truth clock has its times moved back."""
+        if not (self.lag_frames and self.arm_on_truth_clock):
+            return list(rows)
+        shift = self.lag_frames * _frame_time(rows)
+        return [{**r, 'pts': r['pts'] - shift} for r in rows]
+
+    def moment(self, t_s: float, rows: Sequence[Mapping[str, Any]]) -> float:
+        """The container-clock time at which the judged moment ``t_s`` is read (``rows`` on the container clock)."""
+        if not self.lag_frames or not rows:
+            return t_s
+        return float(max(t_s - self.lag_frames * _frame_time(rows), rows[0]['pts']))
+
+
+NO_CLOCK: Final = ClipClock()
+
+
+def _frame_time(rows: Sequence[Mapping[str, Any]]) -> float:
+    return (rows[-1]['pts'] - rows[0]['pts']) / (len(rows) - 1) if len(rows) > 1 else 0.0
 
 
 # ---------------------------------------------------------------------------------------------- geometry
@@ -437,12 +500,15 @@ def judged_frames_of_clip(
     ignore: Mapping[float, Sequence[Box]],
     frames: Sequence[Mapping[str, Any]],
     path: str,
+    clock: ClipClock = NO_CLOCK,
 ) -> list[JudgedFrame]:
-    """The judged moments of one clip with the judged faces and the arm's face boxes of the nearest dumped frame."""
+    """The judged moments of one clip with the judged faces and the arm's face boxes of the nearest dumped frame.
+
+    ``frames`` are on the container clock (``ClipClock.frames``); the judged moment is read at ``clock.moment``."""
     out: list[JudgedFrame] = []
     for jf in truth['frames']:
         t = float(jf['t_s'])
-        frame = nearest_frame(frames, t)
+        frame = nearest_frame(frames, clock.moment(t, frames))
         judged = dict(identities.get(t, {}))
         regions = tuple(ignore.get(t, ()))
         hyps = drop_ignored(face_boxes(frame, path), judged, regions) if frame else {}
@@ -528,9 +594,11 @@ def score_clip(
     ignore: Mapping[float, Sequence[Box]],
     frames: Sequence[Mapping[str, Any]],
     path: str,
+    clock: ClipClock = NO_CLOCK,
 ) -> ClipScore:
     """Score one clip of an arm against its judged moments and identities."""
-    jframes = judged_frames_of_clip(clip, truth, identities, ignore, frames, path)
+    frames = clock.frames(frames)
+    jframes = judged_frames_of_clip(clip, truth, identities, ignore, frames, path, clock)
     purity_boxes: list[tuple[tuple[str, int], str | None]] = []
     appearances: dict[tuple[str, str], list[int | None]] = defaultdict(list)
     matched = total = 0
@@ -543,12 +611,18 @@ def score_clip(
             hit = best[1] if best[0] >= BARS['iou_min'] else None
             matched += hit is not None
             appearances[(clip, name)].append(hit)
-    missing = sum(1 for f in jframes if nearest_frame(frames, f.t_s) is None)
+    missing = sum(1 for f in jframes if nearest_frame(frames, clock.moment(f.t_s, frames)) is None)
     return ClipScore(accumulate_clip(jframes), purity_boxes, appearances, matched, total, missing)
 
 
 def score_arm(
-    dump: Path, result: Path, truth_path: Path, truth_dir: Path, min_px: float = MIN_FACE_PX
+    dump: Path,
+    result: Path,
+    truth_path: Path,
+    truth_dir: Path,
+    min_px: float = MIN_FACE_PX,
+    correction: ClockCorrection | None = None,
+    arm_on_truth_clock: bool = False,
 ) -> ArmScore:
     """Score one arm's dump against the judged moments and the DV14c round 2 identities."""
     clips, run = read_result(result)
@@ -568,6 +642,7 @@ def score_arm(
             truth_ids.ignore.get(clip, {}),
             by_source.get(index, []),
             path,
+            ClipClock(correction.lag(clip), arm_on_truth_clock) if correction else NO_CLOCK,
         )
         accs.append(part.acc)
         purity_boxes += part.purity_boxes
@@ -628,6 +703,8 @@ def _cmd_score(args: argparse.Namespace) -> int:
         Path(args.identities),
         Path(args.truth_dir),
         args.min_face_px,
+        ClockCorrection.load(Path(args.clock_correction)) if args.clock_correction else None,
+        args.arm_clock == 'truth',
     )
     Path(args.out).write_text(json.dumps(arm.as_json(), indent=1) + '\n')
     return 0
@@ -672,6 +749,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in ('dump', 'result', 'identities', 'truth-dir', 'out'):
         s.add_argument(f'--{name}', required=True)
     s.add_argument('--min-face-px', type=float, default=MIN_FACE_PX)
+    s.add_argument(
+        '--clock-correction',
+        help=f'clock_correction.json ({CLOCK_CORRECTION_FILE.name}): score on the container clock',
+    )
+    s.add_argument(
+        '--arm-clock',
+        choices=('container', 'truth'),
+        default='truth',
+        help='the clock the dump runs on: truth (DeepStream) or container (the native engine)',
+    )
     s.set_defaults(func=_cmd_score)
     c = sub.add_parser('coco', help='object recall of a one-frame-per-photo COCO dump')
     for name in ('dump', 'result', 'annotations', 'labels', 'out'):

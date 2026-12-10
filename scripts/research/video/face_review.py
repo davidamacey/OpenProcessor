@@ -241,6 +241,7 @@ class Inputs:
     truth_dir: Path
     proposals: Path
     frames_dir: Path
+    clock_correction: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -250,7 +251,6 @@ class Settings:
     match_iou: float
     seed: int
     crops: bool
-    native_lag_frames: int
 
 
 @dataclass(frozen=True)
@@ -321,8 +321,9 @@ def run(inp: Inputs, out: Path, settings: Settings) -> dict[str, Any]:
     truth_by_clip = {
         c: json.loads((inp.truth_dir / f'{c}.json').read_text()) for c in clips.values()
     }
-    native_arm = fm.ArmDump.load(inp.native_dump, inp.native_result, settings.native_lag_frames)
-    ref_arm = fm.ArmDump.load(inp.ref_dump, inp.ref_result)
+    correction = te.ClockCorrection.load(inp.clock_correction) if inp.clock_correction else None
+    native_arm = fm.ArmDump.load(inp.native_dump, inp.native_result, correction)
+    ref_arm = fm.ArmDump.load(inp.ref_dump, inp.ref_result, correction, arm_on_truth_clock=True)
     native, ref = (
         fm.attribute_arm(
             arm,
@@ -357,7 +358,7 @@ def run(inp: Inputs, out: Path, settings: Settings) -> dict[str, Any]:
 
     summary: dict[str, Any] = {
         'totals': {
-            'native': native.totals, 'reference': ref.totals, 'native_lag_frames': settings.native_lag_frames,
+            'native': native.totals, 'reference': ref.totals, 'clock_correction': str(inp.clock_correction) if inp.clock_correction else None,
             'native_candidates_B': len(nat_cands), 'reference_candidates_C': len(ref_cands),
             'reference_duplicates_of_native': len(dup), **counts,
             'sheets': {s.name: [s.shown, s.total, s.missing_frames] for s in sheets},
@@ -419,10 +420,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument('--match-iou', type=float, default=0.3)
     p.add_argument('--seed', type=int, default=14)
     p.add_argument(
-        '--native-lag-frames',
-        type=int,
-        default=0,
-        help='move the native frame times later by N frames (a scoring-side alignment)',
+        '--clock-correction',
+        help='clock_correction.json: score on the container clock (the native arm as is, the reference arm moved back)',
     )
     p.add_argument(
         '--crops', action='store_true', help='write each candidate crop as a JPEG for the judges'
@@ -432,9 +431,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         Inputs(
             Path(a.native_dump), Path(a.native_result), Path(a.ref_dump), Path(a.ref_result),
             Path(a.identities), Path(a.truth_dir), Path(a.proposals), Path(a.frames_dir),
+            Path(a.clock_correction) if a.clock_correction else None,
         ),
         Path(a.out),
-        Settings(a.min_face_px, a.scrfd_input, a.match_iou, a.seed, a.crops, a.native_lag_frames),
+        Settings(a.min_face_px, a.scrfd_input, a.match_iou, a.seed, a.crops),
     )  # fmt: skip
     sys.stdout.write(json.dumps(summary['totals'], indent=1) + '\n')
     return 0

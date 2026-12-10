@@ -245,23 +245,37 @@ class ArmReport:
 
 @dataclass(frozen=True)
 class ArmDump:
-    """One arm's dump: the run line and each clip's frames sorted by time.
+    """One arm's dump on the container clock: the run line, each clip's frames sorted by time and the clip clocks.
 
-    ``lag_frames`` is a scoring-side alignment, never a change to the data: the truth's judged moments come from a
-    clock that runs ``lag_frames`` frame times ahead of this arm's, so a moment ``t`` is read at ``t`` minus that many
-    frame times, and not before the clip's first frame (the first judged moment reads the first frame).
-    """
+    With a ``correction`` (``trackers_eval.ClockCorrection``) the judged moments are read at the container time, as
+    the scorer does; an arm on the truth clock (``arm_on_truth_clock``) has its frame times moved back first."""
 
     run: Mapping[str, Any]
-    frames: Mapping[str, list[dict[str, Any]]]
-    lag_frames: int = 0
+    frames: Mapping[str, list[Mapping[str, Any]]]
+    clocks: Mapping[str, te.ClipClock]
 
     @classmethod
-    def load(cls, dump: Path, result: Path, lag_frames: int = 0) -> ArmDump:
+    def load(
+        cls,
+        dump: Path,
+        result: Path,
+        correction: te.ClockCorrection | None = None,
+        *,
+        arm_on_truth_clock: bool = False,
+    ) -> ArmDump:
         clips, run = te.read_result(result)
         by_source = te.load_dump(dump)
-        frames = {clip: by_source.get(index, []) for index, clip in sorted(clips.items())}
-        return cls(run, frames, lag_frames)
+        clocks = {
+            clip: te.ClipClock(correction.lag(clip), arm_on_truth_clock)
+            if correction
+            else te.NO_CLOCK
+            for clip in clips.values()
+        }
+        frames = {
+            clip: clocks[clip].frames(by_source.get(index, []))
+            for index, clip in sorted(clips.items())
+        }
+        return cls(run, frames, clocks)
 
     @property
     def step(self) -> int:
@@ -269,12 +283,8 @@ class ArmDump:
         return max(int(self.run.get('interval', 0)), 0) + 1
 
     def when(self, clip: str, t_s: float) -> float:
-        """The time of this arm's clock at which the judged moment ``t_s`` is read."""
-        rows = self.frames.get(clip, [])
-        if not self.lag_frames or len(rows) < 2:
-            return t_s
-        dt = (rows[-1]['pts'] - rows[0]['pts']) / (len(rows) - 1)
-        return float(max(t_s - self.lag_frames * dt, rows[0]['pts']))
+        """The container time at which the judged moment ``t_s`` is read."""
+        return self.clocks[clip].moment(t_s, self.frames[clip])
 
     def frame_at(self, clip: str, t_s: float) -> Mapping[str, Any] | None:
         """The dumped frame of the judged moment ``t_s`` (``trackers_eval.nearest_frame`` of the aligned time)."""

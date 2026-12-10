@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.research.video import face_misses as fm
+from scripts.research.video import face_misses as fm, trackers_eval as te
 
 
 if TYPE_CHECKING:
@@ -161,7 +161,7 @@ def test_a_clock_lag_moves_the_frame_a_judged_moment_reads(tmp_path: Path) -> No
     ids = {'cv_x': {t_s: {'P1': TRUTH}}}
     unshifted = fm.attribute_arm(fm.ArmDump.load(dump, result), truth_by_clip=truth, identities=ids)
     shifted = fm.attribute_arm(
-        fm.ArmDump.load(dump, result, lag_frames=2), truth_by_clip=truth, identities=ids
+        fm.ArmDump.load(dump, result, te.ClockCorrection(2)), truth_by_clip=truth, identities=ids
     )
     assert unshifted.totals['hit'] == 0
     assert shifted.totals['hit'] == 1
@@ -169,7 +169,7 @@ def test_a_clock_lag_moves_the_frame_a_judged_moment_reads(tmp_path: Path) -> No
 
 def test_a_lag_never_reads_before_the_first_frame(tmp_path: Path) -> None:
     dump, result = _write_arm(tmp_path, [[_face(TRUTH, track=3)], [], [], []])
-    arm = fm.ArmDump.load(dump, result, lag_frames=2)
+    arm = fm.ArmDump.load(dump, result, te.ClockCorrection(2))
     assert arm.when('cv_x', 0.0) == 0.0
     assert arm.when('cv_x', 3 / 30) == pytest.approx(1 / 30)
     truth = {'cv_x': {'frames': [{'t_s': 0.0}]}}

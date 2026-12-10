@@ -75,9 +75,7 @@ def test_the_review_writes_sheets_manifest_crops_and_numbers(tmp_path: Path) -> 
             native[0], native[1], ref[0], ref[1], identities, truth_dir, proposals, frames_dir
         ),
         out,
-        fr.Settings(
-            min_px=40.0, scrfd_input=640, match_iou=0.3, seed=14, crops=True, native_lag_frames=0
-        ),
+        fr.Settings(min_px=40.0, scrfd_input=640, match_iou=0.3, seed=14, crops=True),
     )
 
     assert summary['totals']['native'] == {'faces': 1, 'hit': 1, 'miss': 0}
