@@ -988,7 +988,7 @@ retried without new evidence.
     `both_detectors_see_the_frame_resampled_as_they_were_trained` (red, then green).
   - *For the coordinator:* the photo path's detector canvas (`branches::detect::canvas`) is antialiased, not the resize the detector was
     trained with; antialias and `INTER_LINEAR` tie on COCO val, so it was left as it is.
-  - *Owed:* row 4a timed in one quiet window after v8-track-speed (`.claude/tmp/v8-video-perf/ab.sh`, kept until then); the device legs on
+  - *Owed:* row 4a timed in one quiet window after v8-track-speed (the private harness in `artifacts_local/native_runtime/video_gate/perf_harness/`); the device legs on
     the wave's merged tree; row 1 is unchanged (the bar compares against another tracker's own output).
 
 ### P7.3 `gpu_track` core and NvSORT-equivalent
