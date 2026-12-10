@@ -174,23 +174,30 @@ mod layout {
         }
     }
 
+    /// The profile of the shape with `rows` rows (its input is 16 x 16 pixels for 16 rows, else
+    /// 32 x 32): the two maps are of one size, `cls` fills buffer 0 and `box` buffer 1.
     fn profile(rows: usize, max_batch: usize) -> ShapeProfile {
         let bytes = (rows * C * 4) as u64;
         ShapeProfile {
+            min_batch: 1,
             max_batch,
-            outputs: ["cls", "box"]
-                .map(|name| TrunkOutput {
+            input_bytes_per_image: if rows == 16 { 3 * 16 * 16 } else { 3 * 32 * 32 },
+            outputs: [("cls", 0), ("box", 1)]
+                .map(|(name, map)| TrunkOutput {
                     name: name.to_owned(),
+                    map: BufferId(map),
                     bytes_per_image: bytes,
                 })
                 .to_vec(),
         }
     }
 
+    const STREAM: u64 = 0x5eed;
+
     /// Records every call; the scratch it asks for is not a multiple of 256.
     struct Fake {
         shapes: Vec<ShapeProfile>,
-        bound: Vec<(ContextKey, Bindings)>,
+        bound: Vec<(ContextKey, Bindings, u64)>,
         refuse: Option<ContextKey>,
     }
 
@@ -213,14 +220,14 @@ mod layout {
             1000
         }
 
-        fn bind(&mut self, key: ContextKey, at: &Bindings) -> Result<(), TrunkError> {
+        fn bind(&mut self, key: ContextKey, at: &Bindings, stream: u64) -> Result<(), TrunkError> {
             if self.refuse == Some(key) {
                 return Err(TrunkError::Bind {
                     key,
                     reason: "refused".to_owned(),
                 });
             }
-            self.bound.push((key, at.clone()));
+            self.bound.push((key, at.clone(), stream));
             Ok(())
         }
 
@@ -271,11 +278,15 @@ mod layout {
         let (a, b) = (tail(16), tail(40));
         let mut fake = Fake::new(vec![profile(16, 3), profile(40, 3)]);
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 3).expect("a layout");
-        bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000)).expect("binds");
-        let keys: Vec<(usize, usize)> =
-            fake.bound.iter().map(|(k, _)| (k.shape, k.batch)).collect();
+        bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM).expect("binds");
+        let keys: Vec<(usize, usize)> = fake
+            .bound
+            .iter()
+            .map(|(k, ..)| (k.shape, k.batch))
+            .collect();
         assert_eq!(keys, [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)]);
-        for (key, at) in &fake.bound {
+        for (key, at, stream) in &fake.bound {
+            assert_eq!(*stream, STREAM);
             let c = layout.context(*key).expect("a context");
             assert_eq!(at.input, 0x90_0000);
             assert_eq!(at.scratch, 0x10_0000 + c.scratch);
@@ -292,7 +303,8 @@ mod layout {
         let mut fake = Fake::new(vec![profile(16, 2), profile(40, 2)]);
         fake.refuse = Some(ContextKey { shape: 1, batch: 2 });
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 2).expect("a layout");
-        let error = bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000)).expect_err("refused");
+        let error =
+            bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM).expect_err("refused");
         assert!(error.to_string().contains("1x2"), "{error}");
         assert_eq!(fake.bound.len(), 3);
     }
@@ -366,5 +378,112 @@ mod layout {
             TrunkLayout::plan(&specs(&a, &b), &fake, 0),
             Err(LayoutError::Empty)
         );
+    }
+
+    #[test]
+    fn outputs_are_bound_by_the_map_they_declare_not_by_position() {
+        let (a, b) = (tail(16), tail(40));
+        // The engine lists `box` before `cls`: each address still follows its own map.
+        let mut swapped = profile(16, 2);
+        swapped.outputs.reverse();
+        let mut fake = Fake::new(vec![swapped, profile(40, 2)]);
+        let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 2).expect("a layout");
+        let straight = Fake::new(vec![profile(16, 2), profile(40, 2)]);
+        let reference = TrunkLayout::plan(&specs(&a, &b), &straight, 2).expect("a layout");
+        for (c, r) in layout.contexts().iter().zip(reference.contexts()) {
+            if c.key.shape == 0 {
+                assert_eq!(c.outputs, [r.outputs[1], r.outputs[0]], "{:?}", c.key);
+            } else {
+                assert_eq!(c.outputs, r.outputs, "{:?}", c.key);
+            }
+        }
+        bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM).expect("binds");
+    }
+
+    #[test]
+    fn outputs_of_one_size_that_name_the_wrong_map_are_refused() {
+        let (a, b) = (tail(16), tail(40));
+        // `box` says it fills buffer 5, which the tail does not read as a map.
+        let mut unknown = profile(16, 2);
+        unknown.outputs[1].map = BufferId(5);
+        let fake = Fake::new(vec![unknown, profile(40, 2)]);
+        let error = TrunkLayout::plan(&specs(&a, &b), &fake, 2).expect_err("refused");
+        assert!(matches!(
+            error,
+            LayoutError::OutputMap {
+                shape: 0,
+                output: 1,
+                map: 5,
+                ..
+            }
+        ));
+        let text = error.to_string();
+        assert!(
+            text.contains("box") && text.contains('5') && text.contains("[0, 1]"),
+            "{text}"
+        );
+        // Both outputs say they fill buffer 0: the two maps would swap, or one would stay unfilled.
+        let mut twice = profile(16, 2);
+        twice.outputs[1].map = BufferId(0);
+        let fake = Fake::new(vec![twice, profile(40, 2)]);
+        assert_eq!(
+            TrunkLayout::plan(&specs(&a, &b), &fake, 2),
+            Err(LayoutError::OutputTwice {
+                shape: 0,
+                first: 0,
+                second: 1,
+                map: 0
+            })
+        );
+    }
+
+    #[test]
+    fn an_input_of_another_size_or_a_profile_above_one_image_is_refused() {
+        let (a, b) = (tail(16), tail(40));
+        let mut input = profile(40, 2);
+        input.input_bytes_per_image += 3;
+        let fake = Fake::new(vec![profile(16, 2), input]);
+        assert_eq!(
+            TrunkLayout::plan(&specs(&a, &b), &fake, 2),
+            Err(LayoutError::InputSize {
+                shape: 1,
+                engine: 3 * 32 * 32 + 3,
+                spec: 3 * 32 * 32
+            })
+        );
+        let mut min = profile(16, 2);
+        min.min_batch = 2;
+        let fake = Fake::new(vec![min, profile(40, 2)]);
+        assert_eq!(
+            TrunkLayout::plan(&specs(&a, &b), &fake, 2),
+            Err(LayoutError::MinBatch { shape: 0, min: 2 })
+        );
+    }
+
+    #[test]
+    fn a_base_address_off_256_or_one_that_overflows_is_refused_naming_it() {
+        let (a, b) = (tail(16), tail(40));
+        let mut fake = Fake::new(vec![profile(16, 1), profile(40, 1)]);
+        let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 1).expect("a layout");
+        for (arena, input, want) in [
+            (0x10_0010, 0x90_0000, "0x100010"),
+            (0x10_0000, 0x90_0008, "0x900008"),
+            (u64::MAX - 255, 0x90_0000, "overflows"),
+        ] {
+            let error =
+                bind_contexts(&layout, &mut fake, (arena, input), STREAM).expect_err("refused");
+            assert!(error.to_string().contains(want), "{error}");
+        }
+        assert!(fake.bound.is_empty(), "nothing is bound at a bad address");
+    }
+
+    #[test]
+    fn the_device_bytes_are_the_arena_the_input_the_empty_input_and_the_flags() {
+        let (a, b) = (tail(16), tail(40));
+        let fake = Fake::new(vec![profile(16, 3), profile(40, 3)]);
+        let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 3).expect("a layout");
+        let base = layout.arena_bytes() + layout.input_bytes() as u64 + 1;
+        assert_eq!(layout.device_bytes(false), base);
+        assert_eq!(layout.device_bytes(true), base + 12);
     }
 }

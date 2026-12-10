@@ -84,7 +84,7 @@ impl Trunk for Copier {
         4096
     }
 
-    fn bind(&mut self, key: ContextKey, at: &Bindings) -> Result<(), TrunkError> {
+    fn bind(&mut self, key: ContextKey, at: &Bindings, _stream: u64) -> Result<(), TrunkError> {
         self.bound.insert((key.shape, key.batch), at.clone());
         Ok(())
     }
@@ -128,16 +128,19 @@ fn session(nan_in: Option<usize>, guard: bool) -> Result<Option<Loaded>, cudakit
         .iter()
         .map(|m| stream.clone_htod(m).expect("a source"))
         .collect();
-    let outputs = ["a", "b"]
-        .map(|name| TrunkOutput {
+    let outputs = [("a", 0), ("b", 1)]
+        .map(|(name, map)| TrunkOutput {
             name: name.to_owned(),
+            map: BufferId(map),
             bytes_per_image: (PER_IMAGE * 4) as u64,
         })
         .to_vec();
     let engine = Copier {
         stream,
         shapes: vec![ShapeProfile {
+            min_batch: 1,
             max_batch: MAX_BATCH,
+            input_bytes_per_image: 12,
             outputs,
         }],
         sources,

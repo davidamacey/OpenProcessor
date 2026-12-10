@@ -2,7 +2,7 @@
 //! captures `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph per
 //! `(shape, batch)`, then replays them.
 //!
-//! The capture follows `TensorRT` 11.5 "Optimizing `TensorRT` Performance", "CUDA Graphs": the engine's
+//! The capture follows `TensorRT` 11.5 "Inference with CUDA Graphs": the engine's
 //! enqueue is called once eagerly for a context before its capture (`TensorRT` does its deferred
 //! shape and resource updates on the first call), a graph is bound to its context's addresses
 //! (fixed by [`bind_contexts`] before any pass), and a capture that fails is an error of the load:
@@ -149,9 +149,7 @@ impl Pass<'_> {
                 .memset_zeros(&mut g.flags)
                 .map_err(CudaRunError::from)?;
         }
-        let raw = u64::try_from(stream.cu_stream().addr()).map_err(|_| {
-            TrunkSessionError::Operands("a stream handle outside 64 bits".to_owned())
-        })?;
+        let raw = raw_stream(stream)?;
         if let Err(error) = trunk.enqueue(self.key, raw) {
             // The slot-release rule: nothing queued on the stream may outlive the failed call.
             let _ = stream.synchronize();
@@ -211,6 +209,7 @@ impl TrunkSession {
             &layout,
             trunk.as_mut(),
             (arena.base_address(&stream), input.base_address(&stream)),
+            raw_stream(&stream)?,
         )?;
         let mut guard = guard
             .then(|| stream.alloc_zeros::<u32>(max_batch))
@@ -379,6 +378,12 @@ impl TrunkSession {
             flagged,
         })
     }
+}
+
+/// The raw `CUstream` of `stream`, as the engine takes it.
+fn raw_stream(stream: &cudakit::cudarc::driver::CudaStream) -> Result<u64, TrunkSessionError> {
+    u64::try_from(stream.cu_stream().addr())
+        .map_err(|_| TrunkSessionError::Operands("a stream handle outside 64 bits".to_owned()))
 }
 
 impl Drop for TrunkSession {

@@ -8,7 +8,7 @@
 //! eagerly and captures `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph
 //! per context, then replays them.
 //!
-//! Docs read: `TensorRT` 11.5 "Optimizing `TensorRT` Performance", section "CUDA Graphs" (`enqueueV3`
+//! Docs read: `TensorRT` 11.5 "Inference with CUDA Graphs" (`enqueueV3`
 //! is capturable when the network has no CPU work in the pipeline; call it once after a shape
 //! change before capturing; a graph is bound to the addresses of its context's tensors and device
 //! memory; one execution context per captured graph) and `IExecutionContext::setTensorAddress`
@@ -16,6 +16,8 @@
 
 mod layout;
 mod session;
+
+use crate::net::BufferId;
 
 pub use layout::{ContextLayout, LayoutError, ShapeSpec, TrunkLayout, bind_contexts};
 pub use session::{TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights};
@@ -36,23 +38,31 @@ impl std::fmt::Display for ContextKey {
     }
 }
 
-/// What one output tensor of the engine holds per image: the map it fills is a buffer of the tail
-/// program, NHWC `f32`.
+/// What one output tensor of the engine is: the map it fills, a buffer of the tail program, NHWC
+/// `f32`. The identity comes from the engine's own record (the cut tensor name the build wrote to
+/// `engine.json`, mapped to a buffer id by the same lowering that made the tail), so two maps of
+/// one size are never told apart by position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrunkOutput {
-    /// The engine's name for the tensor, for messages.
+    /// The engine's name for the tensor.
     pub name: String,
+    /// The buffer of the tail it fills.
+    pub map: BufferId,
     /// Bytes of one image of it.
     pub bytes_per_image: u64,
 }
 
-/// One input shape of the engine: its optimisation profile and its outputs, in the order of the
-/// tail's maps.
+/// One input shape of the engine: its optimisation profile, its input and its outputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShapeProfile {
-    /// The largest batch the profile covers (the smallest is 1).
+    /// The smallest batch the profile covers; the session serves from 1, so a profile above 1 is
+    /// refused.
+    pub min_batch: usize,
+    /// The largest batch the profile covers.
     pub max_batch: usize,
-    /// The output tensors.
+    /// Bytes of one image of the engine's `uint8` input.
+    pub input_bytes_per_image: usize,
+    /// The output tensors, in the engine's order.
     pub outputs: Vec<TrunkOutput>,
 }
 
@@ -63,7 +73,7 @@ pub struct ShapeProfile {
 pub struct Bindings {
     /// The engine's `uint8` input: the session's input buffer.
     pub input: u64,
-    /// Each output, in output order.
+    /// Each output, in the engine's output order, at the offset of the map it declares.
     pub outputs: Vec<u64>,
     /// The engine's scratch (device memory the engine's context uses while it runs).
     pub scratch: u64,
@@ -96,6 +106,12 @@ pub enum TrunkError {
 /// The session calls [`Self::bind`] once per context before anything runs, then [`Self::enqueue`]
 /// for a context once eagerly, again inside its stream capture, and no more: replays are graph
 /// launches that never come back here.
+///
+/// For the `TensorRT` implementation: a captured graph must hold every launch of the pass on the
+/// session's one stream, so the engine must not use auxiliary streams while it is captured. Build the
+/// contexts so that `setMaxAuxStreams(0)` holds for them (and `setAuxStreams` is not called with
+/// streams of its own), or the capture fails or the graph forks work the session does not
+/// wait for.
 pub trait Trunk: Send {
     /// The input shapes, in the order of the session's tail programs.
     fn shapes(&self) -> &[ShapeProfile];
@@ -103,12 +119,14 @@ pub trait Trunk: Send {
     /// Bytes of scratch the largest context needs.
     fn scratch_bytes(&self) -> u64;
 
-    /// Fixes the addresses of `key`'s context.
+    /// Fixes the addresses of `key`'s context. `stream` is the raw `CUstream` the session runs on:
+    /// an engine that queues its optimisation-profile switch (`setOptimizationProfileAsync`) does
+    /// it on that stream, so the switch is ordered with the enqueue and never races it.
     ///
     /// # Errors
     ///
     /// [`TrunkError::Bind`] when the engine refuses.
-    fn bind(&mut self, key: ContextKey, at: &Bindings) -> Result<(), TrunkError>;
+    fn bind(&mut self, key: ContextKey, at: &Bindings, stream: u64) -> Result<(), TrunkError>;
 
     /// Queues the trunk of `key` on `stream` (a raw `CUstream`): reads the bound input, writes the
     /// bound outputs.
