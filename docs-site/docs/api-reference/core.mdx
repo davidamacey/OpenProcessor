@@ -14,15 +14,22 @@ schemas, open the running API's `/docs`.
 
 | Method | Path | Inputs | Returns |
 |---|---|---|---|
-| POST | `/detect` | `image`; query `model_name`, `confidence` | `detections[]` (normalized box, `confidence`, `class_id`, `class_name`), `image` size, timing |
+| POST | `/detect` | `image`; query `model_name`, `confidence`, `iou`, `agnostic`, `max_det` | `detections[]` (normalized box, `confidence`, `class_id`, `class_name`), `image` size, timing |
 | POST | `/detect/batch` | `images` (up to 64); same query | One result per image |
 
 `model_name` selects any loaded detector, YOLO11 end2end or YOLO26 alike:
 the output format is resolved from the model's metadata.
 
 ```bash
-curl -X POST "http://localhost:4603/detect?confidence=0.3" -F "image=@photo.jpg"
+curl -X POST "http://localhost:4603/detect?confidence=0.3&iou=0.5" -F "image=@photo.jpg"
 ```
+
+`confidence` (rows score strictly above it), `iou` (a box is dropped when a better one overlaps it above this),
+`agnostic` (`true`: classes share one set of boxes; `false`: each class suppresses alone) and `max_det` (rows kept
+per image, 1 to 300) run on the GPU, and each may go either side of the model's own value. A value you leave out is
+the model's stored setting, else the one in its model file. Out-of-bounds values answer 422. A model whose head keeps
+its top rows with no suppression (YOLO26) takes `confidence` and `max_det` only: `iou` or `agnostic` answer 422
+`suppression_not_supported` naming the model and the field.
 
 ## Faces and persons
 
@@ -109,6 +116,7 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 | POST | `/models/{model_name}/load`, `/models/{model_name}/unload` | Runtime load / unload (a load of a loaded model unloads it first and waits, so it answers unavailable for a second or two) |
 | DELETE | `/models/{model_name}` | Remove from the repository. Refused (403, even with `force`) for the configured detector and OCR models, and 409 for other core pipeline models unless `?force=true`; nothing is deleted when refused |
 | POST | `/models/{model_name}/test` | Run a test image through a model |
+| GET, PUT | `/models/{model_name}/suppression` | The detector's `conf`, `iou`, `agnostic` and `max_det`: its defaults from the model file, the settings stored for it (they apply to every project and to ingest) and the effective values. PUT replaces the stored settings whole; a field left out or null is the default again |
 
 ## Response shapes
 

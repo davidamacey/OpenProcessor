@@ -4,7 +4,7 @@ use super::anchor::AnchorDecode;
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::nms::{BoxDecode, Nms};
 use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
-use crate::shape::{Activation, Levels, WindowMode, WindowShape};
+use crate::shape::{Activation, Levels, SuppressParams, WindowMode, WindowShape};
 
 /// A buffer of a program: an index into [`Program::buffers`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -802,6 +802,20 @@ impl Program {
         self.buffers
             .get(id.0 as usize)
             .map_or(0, |b| (batch * b.rows * b.c * 4) as u64)
+    }
+
+    /// The suppression settings the program was built with (the model's own floor, overlap threshold,
+    /// class rule and all the rows it keeps), from its axis-aligned NMS step; `None` when it has
+    /// none (an end-to-end head keeps its top rows with no suppression, a classifier none at all).
+    #[must_use]
+    pub fn suppression(&self) -> Option<SuppressParams> {
+        self.steps.iter().find_map(|step| match step {
+            Step::Nms(n) => Some(SuppressParams {
+                rule: n.rule,
+                max_det: u32::try_from(n.k).unwrap_or(u32::MAX),
+            }),
+            _ => None,
+        })
     }
 
     /// For each buffer its size in bytes for `batch` images and the first and last step that

@@ -12,7 +12,7 @@ pub use handoff::{Completion, Consumed, ReadyEvent};
 pub use readback::{Read, Readback};
 pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DevicePtr, DriverError};
 use cudakit::{Error, KernelArea};
@@ -40,6 +40,7 @@ use crate::kernels::yolo::{Target, Yolo, YoloNms, YoloTask};
 use crate::net::Program;
 use crate::net::fp16::Format;
 use crate::net::host::Arena;
+use crate::shape::SuppressParams;
 
 /// Why the device runner refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -134,6 +135,10 @@ pub struct Runner {
     anchor: Option<Anchor>,
     clip: Option<ClipKernels>,
     convmma: Option<Fp16Kernels>,
+    /// The words the axis-aligned suppression reads per image ([`SuppressParams::words`]), at a
+    /// fixed address every captured graph points at; written before a replay by
+    /// [`Self::set_suppression`].
+    pub(super) suppression: Mutex<CudaSlice<f32>>,
 }
 
 impl Runner {
@@ -181,6 +186,11 @@ impl Runner {
             anchor: None,
             clip: None,
             convmma: None,
+            suppression: Mutex::new(
+                runtime
+                    .stream()
+                    .alloc_zeros::<f32>(SuppressParams::MAX_IMAGES * SuppressParams::WORDS)?,
+            ),
         })
     }
 
@@ -543,6 +553,15 @@ impl Bound {
         }
         if plan.ops.iter().any(Op::needs_convmma) {
             runner.convmma()?;
+        }
+        if plan.batch > SuppressParams::MAX_IMAGES
+            && plan.ops.iter().any(|op| matches!(op, Op::Nms(_)))
+        {
+            return Err(CudaRunError::Operands(format!(
+                "a suppression over {} images, the runner's buffer holds {}",
+                plan.batch,
+                SuppressParams::MAX_IMAGES
+            )));
         }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(

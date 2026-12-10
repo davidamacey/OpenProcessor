@@ -67,6 +67,17 @@ impl Readiness {
     }
 }
 
+/// What the readiness of a detector is kept by: its model and the shape it is asked at (what it
+/// is asked to suppress with changes no model's readiness).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Shape(String, u32, u8);
+
+impl Shape {
+    fn of(d: &DetectorSpec) -> Self {
+        Self(d.model.clone(), d.input_size, d.letterbox_fill)
+    }
+}
+
 /// The client of one engine.
 pub struct EngineClient {
     channels: Vec<Client>,
@@ -74,7 +85,7 @@ pub struct EngineClient {
     permits: Semaphore,
     call_timeout: Duration,
     deadline: Duration,
-    ready: Mutex<HashMap<DetectorSpec, Instant>>,
+    ready: Mutex<HashMap<Shape, Instant>>,
     observer: Option<Arc<dyn CallObserver>>,
 }
 
@@ -332,7 +343,8 @@ impl EngineClient {
         server: &ModelServer,
     ) -> bool {
         let fresh = |at: &Instant| at.elapsed() < READY_TTL;
-        if self.verdicts().get(detector).is_some_and(fresh) {
+        let detector = Shape::of(detector);
+        if self.verdicts().get(&detector).is_some_and(fresh) {
             return true;
         }
         let readiness = self.probe_ready(MODEL).await;
@@ -341,7 +353,7 @@ impl EngineClient {
         }
         log_probe(&readiness);
         if !readiness.ready() {
-            self.verdicts().remove(detector);
+            self.verdicts().remove(&detector);
             return false;
         }
         for model in models {
@@ -350,15 +362,15 @@ impl EngineClient {
             }
             if let Err(error) = server.load_model(model).await {
                 tracing::warn!(%error, "ingest_engine_unavailable");
-                self.verdicts().remove(detector);
+                self.verdicts().remove(&detector);
                 return false;
             }
         }
-        self.verdicts().insert(detector.clone(), Instant::now());
+        self.verdicts().insert(detector, Instant::now());
         true
     }
 
-    fn verdicts(&self) -> std::sync::MutexGuard<'_, HashMap<DetectorSpec, Instant>> {
+    fn verdicts(&self) -> std::sync::MutexGuard<'_, HashMap<Shape, Instant>> {
         self.ready.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

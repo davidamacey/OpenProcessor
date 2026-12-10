@@ -42,6 +42,32 @@ pub struct CallTurn {
     pub delay: Option<Duration>,
 }
 
+/// What a call asks a detector's suppression to use in place of the model's own: any of the score
+/// floor, the overlap threshold, the class rule and the row limit. `None` is the model's own value,
+/// so a call that asks for nothing is [`Self::NONE`]. A model with no suppression of its own (an
+/// end-to-end head) takes only `conf` and `max_det` and refuses the other two.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CallSuppression {
+    /// Rows score strictly above this, 0 to 1.
+    pub conf: Option<f32>,
+    /// A box is dropped when a better one overlaps it above this, 0 to 1.
+    pub iou: Option<f32>,
+    /// `true`: classes share one set of boxes; `false`: each class suppresses alone.
+    pub agnostic: Option<bool>,
+    /// Rows kept at most.
+    pub max_det: Option<u32>,
+}
+
+impl CallSuppression {
+    /// Asks for nothing: every value the model's own.
+    pub const NONE: Self = Self {
+        conf: None,
+        iou: None,
+        agnostic: None,
+        max_det: None,
+    };
+}
+
 /// One model call.
 #[derive(Debug)]
 pub struct InferCall<'a> {
@@ -56,6 +82,8 @@ pub struct InferCall<'a> {
     pub deadline: Instant,
     /// How the call is queued ([`CallTurn::default`] for the filling's own choice).
     pub turn: CallTurn,
+    /// The suppression the call asks a detector for ([`CallSuppression::NONE`] for the model's own).
+    pub suppression: CallSuppression,
 }
 
 /// One output tensor: its raw little-endian bytes.
@@ -216,6 +244,7 @@ mod tests {
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_secs(5),
             turn: CallTurn::default(),
+            suppression: CallSuppression::NONE,
         };
         let got = echo.infer(call).await.unwrap();
         assert_eq!(
@@ -228,6 +257,7 @@ mod tests {
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_secs(5),
             turn: CallTurn::default(),
+            suppression: CallSuppression::NONE,
         };
         let raced = tokio::time::timeout(Duration::from_millis(100), echo.infer(call)).await;
         assert!(
@@ -240,6 +270,7 @@ mod tests {
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_millis(200),
             turn: CallTurn::default(),
+            suppression: CallSuppression::NONE,
         };
         assert_eq!(echo.infer(call).await, Err(CallError::Deadline));
     }

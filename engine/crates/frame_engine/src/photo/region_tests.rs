@@ -7,7 +7,7 @@ use super::*;
 use crate::branches::region as arithmetic;
 use crate::wire::plan::fault::REGION_DETECTOR_NEEDS_BOXES;
 
-const REGION: &str = r#"{"version": 1, "branches": ["region"], "crops": "none", "region_detector": {"model": "region_det", "input_size": 640, "letterbox_fill": 114, "confidence_floor": 0.4, "output": "fused"}}"#;
+const REGION: &str = r#"{"version": 1, "branches": ["region"], "crops": "none", "region_detector": {"model": "region_det", "input_size": 640, "letterbox_fill": 114, "confidence_floor": 0.4}}"#;
 
 /// Three boxes of different shape on the 1000 x 750 photo, normalised.
 const GIVEN: [[f64; 4]; 3] = [

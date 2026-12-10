@@ -63,6 +63,7 @@ def _service() -> Any:
     return SimpleNamespace(
         profile=profile,
         later_profiles=(),
+        suppression={},
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
         location_policy=location_policy,
         recipe=bound_recipe(),

@@ -6,40 +6,38 @@ dataclasses, standard library only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+from src.domain.suppression import SuppressionSettings
 
 
 #: Detectors in one plan, the main one included (more is the fault ``too_many_detectors``).
 MAX_DETECTORS = 8
-#: How a detector's rows reach the boxes: ``fused`` rows are boxes ready to use, ``raw`` output
-#: needs the engine's own suppression.
-DETECTOR_OUTPUTS = ('fused', 'raw')
 
 
 @dataclass(frozen=True)
 class ExtraDetectorSpec:
-    """A detector after the main one: its own letterbox, ``confidence_floor`` and ``output``
-    (:data:`DETECTOR_OUTPUTS`). ``embed_classes`` are that detector's own class ids that get a crop
-    vector; ``None`` means every box it keeps."""
+    """A detector after the main one: its own letterbox. Its rows are boxes ready to use, as the main
+    detector's. ``embed_classes`` are that detector's own class ids that get a crop vector; ``None``
+    means every box it keeps."""
 
     model: str
     input_size: int
     letterbox_fill: int
-    confidence_floor: float
-    output: str
     embed_classes: frozenset[int] | None = None
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
 
     def to_json(self) -> dict[str, Any]:
         body: dict[str, Any] = {
             'model': self.model,
             'input_size': self.input_size,
             'letterbox_fill': self.letterbox_fill,
-            'confidence_floor': self.confidence_floor,
-            'output': self.output,
         }
         if self.embed_classes is not None:
             body['embed_classes'] = sorted(self.embed_classes)
+        if not self.suppression.is_empty:
+            body['suppression'] = self.suppression.to_json()
         return body
 
 
@@ -51,13 +49,15 @@ class RegionDetectorSpec:
     input_size: int
     letterbox_fill: int
     confidence_floor: float
-    output: str
+    suppression: SuppressionSettings = field(default_factory=SuppressionSettings)
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             'model': self.model,
             'input_size': self.input_size,
             'letterbox_fill': self.letterbox_fill,
             'confidence_floor': self.confidence_floor,
-            'output': self.output,
         }
+        if not self.suppression.is_empty:
+            body['suppression'] = self.suppression.to_json()
+        return body

@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant as StdInstant};
 
-use gpu_frame::{CallError, CallTurn, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, JobError, LoadContext, LoadError, Model, ModelBuilder, ModelId,
@@ -15,7 +15,7 @@ use gpu_runtime::{
 use gpu_sched::{Batch, BatcherConfig, Class, FairnessKey, SystemClock};
 use tokio::time::Instant;
 
-use super::in_process::{Queueing, job_refusal};
+use super::in_process::{CallBody, Queueing, job_refusal};
 use super::job::{EventHandle, Handoff, InferJob, InputSpan, Outputs, ShapeKey, rows};
 use super::stub::{StubBuilder, StubOutput, StubSpec, answer};
 use super::wired::{Forward, SessionPlan, WiredBuilder, Wiring, first_inputs, fp32};
@@ -142,6 +142,7 @@ async fn infer<C: ModelCalls>(
         outputs,
         deadline: deadline(),
         turn: CallTurn::default(),
+        suppression: CallSuppression::NONE,
     })
     .await
 }
@@ -162,11 +163,9 @@ async fn a_batch_of_rows_is_answered_by_rows() {
         .process
         .call(
             "det",
-            vec![input(3)],
-            vec!["output0".into()],
+            CallBody::of(vec![input(3)], vec!["output0".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect("answers");
@@ -180,11 +179,9 @@ async fn a_batch_of_rows_is_answered_by_rows() {
         .process
         .call(
             "det",
-            vec![short],
-            vec!["output0".into()],
+            CallBody::of(vec![short], vec!["output0".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect_err("short input");
@@ -206,6 +203,7 @@ async fn a_call_with_nothing_left_of_its_deadline_is_not_queued() {
             outputs: &["output0"],
             deadline: Instant::now(),
             turn: CallTurn::default(),
+            suppression: CallSuppression::NONE,
         })
         .await;
     assert_eq!(late, Err(CallError::Deadline));
@@ -441,11 +439,13 @@ async fn a_handed_off_call_dropped_while_its_unit_runs_lets_go_at_once_and_its_s
         Duration::from_millis(40),
         c.process.call(
             "gate",
-            vec![image_input()],
-            vec!["output0".into()],
+            CallBody::of(
+                vec![image_input()],
+                vec!["output0".into()],
+                Some(Arc::clone(&handoff)),
+            ),
             deadline(),
             Queueing::default(),
-            Some(Arc::clone(&handoff)),
         ),
     )
     .await;
@@ -615,11 +615,13 @@ async fn the_model_orders_its_stream_after_the_writers_event_and_the_host_waits_
     c.process
         .call(
             "det",
-            vec![image_input()],
-            vec!["out".into()],
+            CallBody::of(
+                vec![image_input()],
+                vec!["out".into()],
+                Some(Arc::clone(&handoff)),
+            ),
             deadline(),
             Queueing::default(),
-            Some(Arc::clone(&handoff)),
         )
         .await
         .expect("answers");
@@ -645,11 +647,9 @@ async fn a_call_with_no_writer_pending_waits_for_nothing_and_leaves_no_read_to_g
     c.process
         .call(
             "det",
-            vec![image_input()],
-            vec!["out".into()],
+            CallBody::of(vec![image_input()], vec!["out".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect("answers");
@@ -705,6 +705,7 @@ fn call_with(turn: CallTurn, outputs: &'static [&'static str]) -> InferCall<'sta
         outputs,
         deadline: deadline(),
         turn,
+        suppression: CallSuppression::NONE,
     }
 }
 
@@ -756,6 +757,7 @@ async fn two_owners_in_one_class_take_turns_in_a_models_queue() {
                         owner: Some([owner; 16]),
                         delay: None,
                     },
+                    suppression: CallSuppression::NONE,
                 })
                 .await
         })
@@ -805,11 +807,9 @@ async fn a_call_with_more_rows_than_a_batch_holds_is_refused_and_one_that_fits_r
     let call = |rows: i64| {
         c.process.call(
             "det",
-            vec![rows_of(rows)],
-            vec!["output0".into()],
+            CallBody::of(vec![rows_of(rows)], vec!["output0".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
     };
     let refused = call(5)
@@ -834,18 +834,20 @@ async fn the_batch_histogram_counts_rows_not_calls() {
     c.process
         .call(
             "det",
-            vec![InputSpan {
-                host: None,
-                name: "images".into(),
-                datatype: "UINT8".into(),
-                shape: vec![3, 3, 2, 2],
-                addr: 0x1000,
-                len: 3 * 12,
-            }],
-            vec!["output0".into()],
+            CallBody::of(
+                vec![InputSpan {
+                    host: None,
+                    name: "images".into(),
+                    datatype: "UINT8".into(),
+                    shape: vec![3, 3, 2, 2],
+                    addr: 0x1000,
+                    len: 3 * 12,
+                }],
+                vec!["output0".into()],
+                None,
+            ),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect("answers");

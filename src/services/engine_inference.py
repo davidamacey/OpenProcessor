@@ -48,6 +48,7 @@ from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
 from src.domain.quality_signals import face_sharpness
+from src.domain.suppression import SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
 from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
 from src.services.models.model_control import ModelControlService
@@ -305,9 +306,12 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-async def detector_spec(model_name: str) -> wire.DetectorSpec:
+async def detector_spec(
+    model_name: str, suppression: SuppressionSettings | None = None
+) -> wire.DetectorSpec:
     """``model_name`` at the square input size it was exported at (read from the engine, kept for
-    :data:`DETECTOR_SIZE_TTL_S`; a dynamic or absent shape is :data:`DEFAULT_DETECTOR_SIZE`).
+    :data:`DETECTOR_SIZE_TTL_S`; a dynamic or absent shape is :data:`DEFAULT_DETECTOR_SIZE`), asking
+    the engine for ``suppression`` (``None``: the model's own).
 
     Raises:
         UpstreamError: the engine cannot say what the model's input is.
@@ -316,7 +320,9 @@ async def detector_spec(model_name: str) -> wire.DetectorSpec:
     if served is None:
         await ensure_loaded(model_name)
         served = await _read_served(model_name)
-    return wire.DetectorSpec(model_name, served.input_size, DETECTOR_FILL)
+    return wire.DetectorSpec(
+        model_name, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
+    )
 
 
 def _kept(model_name: str) -> _Served | None:
@@ -702,10 +708,14 @@ def build_response(
     }
 
 
-async def detect(data: Photo, model_name: str | None = None) -> dict[str, Any]:
-    """``/detect``, ``/detect/batch`` and ``POST /models/{name}/test``: the detector alone."""
+async def detect(
+    data: Photo, model_name: str | None = None, suppression: SuppressionSettings | None = None
+) -> dict[str, Any]:
+    """``/detect``, ``/detect/batch`` and ``POST /models/{name}/test``: the detector alone, with
+    ``suppression`` for its floor, overlap threshold, class rule and row limit (``None``: the model's
+    own). The engine applies them; the rows that come back are the answer."""
     model = model_name or TritonModelConfig.YOLO_MODEL
-    plan = engine_plan(['detect'], detector=await detector_spec(model))
+    plan = engine_plan(['detect'], detector=await detector_spec(model, suppression))
     eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
     return build_response(detections(eng, model), (eng.height, eng.width), model)
 

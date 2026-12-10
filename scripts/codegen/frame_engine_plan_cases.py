@@ -17,20 +17,13 @@ if TYPE_CHECKING:
 
 
 DETECTOR = {'model': 'det', 'input_size': 640, 'letterbox_fill': 114}
-#: A later detector (``more_detectors``) and the region detector: model, input size, fill, floor, output.
-EXTRA = {
-    'model': 'det_b',
-    'input_size': 640,
-    'letterbox_fill': 114,
-    'confidence_floor': 0.25,
-    'output': 'raw',
-}
+#: A later detector (``more_detectors``): model, input size, fill. The region detector adds its floor.
+EXTRA = {'model': 'det_b', 'input_size': 640, 'letterbox_fill': 114}
 REGION = {
     'model': 'det_region',
     'input_size': 320,
     'letterbox_fill': 114,
     'confidence_floor': 0.3,
-    'output': 'fused',
 }
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
@@ -101,8 +94,7 @@ def _valid() -> list[tuple[str, str, bool]]:
     boxes_only = {'branches': ['embed_frame', 'embed_crops'], 'detector': None, 'crops': 'none'}
     faces_only = {'branches': ['faces', 'face_embed'], 'detector': None, 'embed': None,
                   'crops': 'none', 'faces': FACES}  # fmt: skip
-    region_only = {'branches': ['region'], 'detector': None, 'crops': 'none',
-                   'region_detector': REGION}  # fmt: skip
+    region_only = _region(REGION)
     return [
         ('ingest_plan_as_the_api_sends_it', INGEST_TEXT, False),
         ('ingest_plan_built_here', _plan(), False),
@@ -244,18 +236,13 @@ def _valid() -> list[tuple[str, str, bool]]:
             ),
             False,
         ),
-        ('more_detectors_one_raw', _plan(more_detectors=[EXTRA]), False),
-        (
-            'more_detectors_one_fused_with_an_integer_floor',
-            _plan(more_detectors=[{**EXTRA, 'output': 'fused', 'confidence_floor': 0}]),
-            False,
-        ),
+        ('more_detectors_one', _plan(more_detectors=[EXTRA]), False),
         (
             'more_detectors_three_with_own_class_ids',
             _plan(
                 more_detectors=[
                     {**EXTRA, 'embed_classes': [5, 1]},
-                    {**EXTRA, 'model': 'det_c', 'input_size': 1280, 'output': 'fused'},
+                    {**EXTRA, 'model': 'det_c', 'input_size': 1280},
                     {**EXTRA, 'model': 'det_d', 'embed_classes': []},
                 ],
             ),
@@ -287,7 +274,7 @@ def _valid() -> list[tuple[str, str, bool]]:
             True,
         ),
         (
-            'region_raw_detector',
+            'region_detector_retired_raw_output',
             _plan(**{**region_only, 'region_detector': {**REGION, 'output': 'raw'}}),
             True,
         ),
@@ -317,7 +304,8 @@ def _missing_field_cases(
             _plan(**make({k: v for k, v in settings.items() if k != key})),
             has_boxes,
         )
-        for key in ('model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output')
+        for key in ('model', 'input_size', 'letterbox_fill', 'confidence_floor')
+        if key in settings
     ]
 
 
@@ -623,18 +611,18 @@ def _faults() -> list[tuple[str, str, bool]]:
             False,
         ),
         (
-            'more_detectors_floor_above_one',
-            _plan(more_detectors=[{**EXTRA, 'confidence_floor': 1.5}]),
+            'more_detectors_retired_floor_field',
+            _plan(more_detectors=[{**EXTRA, 'confidence_floor': 0.25}]),
             False,
         ),
         (
-            'more_detectors_floor_is_a_bool',
-            _plan(more_detectors=[{**EXTRA, 'confidence_floor': True}]),
+            'more_detectors_retired_raw_output',
+            _plan(more_detectors=[{**EXTRA, 'output': 'raw'}]),
             False,
         ),
         (
-            'more_detectors_output_unknown',
-            _plan(more_detectors=[{**EXTRA, 'output': 'nms'}]),
+            'more_detectors_retired_fused_output',
+            _plan(more_detectors=[{**EXTRA, 'output': 'fused'}]),
             False,
         ),
         (
@@ -644,7 +632,7 @@ def _faults() -> list[tuple[str, str, bool]]:
         ),
         (
             'more_detectors_second_entry_is_named',
-            _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'output': 'fast'}]),
+            _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'output': 'raw'}]),
             False,
         ),
         (
@@ -703,7 +691,7 @@ def _faults() -> list[tuple[str, str, bool]]:
             True,
         ),
         ('region_detector_not_an_object', _plan(**_region('det')), True),
-        ('region_detector_output_unknown', _plan(**_region({**REGION, 'output': 'x'})), True),
+        ('region_detector_retired_output', _plan(**_region({**REGION, 'output': 'fused'})), True),
         ('region_detector_size_over_range', _plan(**_region({**REGION, 'input_size': 4097})), True),
         (
             'region_detector_floor_below_zero',
@@ -778,7 +766,6 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('ocr_thresh', ocr, ('ocr', 'thresh'), 0.0, 1.0),
         ('ocr_box_thresh', ocr, ('ocr', 'box_thresh'), 0.0, 1.0),
         ('ocr_unclip', ocr, ('ocr', 'unclip_ratio'), 0.0, 10.0),
-        ('more_floor', extra, ('more_detectors', 0, 'confidence_floor'), 0.0, 1.0),
         ('region_floor', region, ('region_detector', 'confidence_floor'), 0.0, 1.0),
     ]
     cases: list[tuple[str, str, bool]] = []
@@ -924,5 +911,58 @@ def plan_cases() -> list[tuple[str, str, bool, bool]]:
     return cases
 
 
+def _suppression_plan(site: str, value: Any) -> tuple[str, bool]:
+    """A plan whose detector at ``site`` carries ``suppression`` ``value``, and whether it has boxes."""
+    if site == 'detector':
+        return _plan(detector={**DETECTOR, 'suppression': value}), False
+    if site == 'more_detectors':
+        return _plan(more_detectors=[{**EXTRA, 'suppression': value}]), False
+    return _plan(**_region({**REGION, 'suppression': value})), True
+
+
+#: Values of ``suppression`` the plan accepts, and values it refuses (the bounds of
+#: ``src/domain/suppression.py``: 0 to 1 for the floor and the threshold, 1 to 300 rows).
+_SUPPRESSION_VALID: dict[str, Any] = {
+    'full': {'conf': 0.4, 'iou': 0.5, 'agnostic': False, 'max_det': 100},
+    'empty': {},
+    'conf_only': {'conf': 0.9},
+    'integers_for_the_fractions': {'conf': 0, 'iou': 1},
+    'bounds': {'conf': 1.0, 'iou': 0.0, 'max_det': 300},
+    'one_row': {'max_det': 1},
+}
+_SUPPRESSION_REFUSED: dict[str, Any] = {
+    'conf_above_one': {'conf': 1.5},
+    'conf_below_zero': {'conf': -0.1},
+    'conf_a_bool': {'conf': True},
+    'conf_a_string': {'conf': '0.5'},
+    'conf_null': {'conf': None},
+    'iou_above_one': {'iou': 1.01},
+    'iou_below_zero': {'iou': -1},
+    'agnostic_an_integer': {'agnostic': 1},
+    'agnostic_a_string': {'agnostic': 'yes'},
+    'agnostic_null': {'agnostic': None},
+    'max_det_zero': {'max_det': 0},
+    'max_det_over_the_rows': {'max_det': 301},
+    'max_det_a_float': {'max_det': 1.5},
+    'max_det_a_bool': {'max_det': True},
+    'max_det_a_string': {'max_det': '5'},
+    'unknown_field': {'nms': 0.5},
+    'not_an_object': [0.5],
+    'null': None,
+}
+
+
+def _suppression_cases() -> list[tuple[str, str, bool]]:
+    cases: list[tuple[str, str, bool]] = []
+    for site in ('detector', 'more_detectors', 'region_detector'):
+        for name, value in _SUPPRESSION_VALID.items():
+            text, has_boxes = _suppression_plan(site, value)
+            cases.append((f'suppression_{site}_{name}', text, has_boxes))
+        for name, value in _SUPPRESSION_REFUSED.items():
+            text, has_boxes = _suppression_plan(site, value)
+            cases.append((f'suppression_{site}_refused_{name}', text, has_boxes))
+    return cases
+
+
 def _plain_cases() -> list[tuple[str, str, bool]]:
-    return [*_valid(), *_faults(), *_boundaries(), *_quirks()]
+    return [*_valid(), *_faults(), *_boundaries(), *_quirks(), *_suppression_cases()]

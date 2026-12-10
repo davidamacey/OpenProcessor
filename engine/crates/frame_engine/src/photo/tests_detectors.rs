@@ -22,13 +22,7 @@ fn plan_with(more: &str, main_classes: &str) -> String {
 }
 
 fn fused(model: &str, size: u32, classes: &str) -> String {
-    format!(
-        r#"{{"model": "{model}", "input_size": {size}, "letterbox_fill": 114, "confidence_floor": 0.3, "output": "fused"{classes}}}"#
-    )
-}
-
-fn raw(model: &str, size: u32, classes: &str) -> String {
-    fused(model, size, classes).replace(r#""fused""#, r#""raw""#)
+    format!(r#"{{"model": "{model}", "input_size": {size}, "letterbox_fill": 114{classes}}}"#)
 }
 
 /// Rows of one detector for source rectangles `(x1, y1, x2, y2, score, class)` in the frame,
@@ -98,33 +92,6 @@ const CAR: [f64; 4] = [200.0, 150.0, 500.0, 450.0];
 const DOG: [f64; 4] = [600.0, 300.0, 900.0, 600.0];
 const CUP: [f64; 4] = [50.0, 500.0, 150.0, 600.0];
 
-/// A raw model's `output0`: two classes, three candidates, two of them one object.
-fn raw_rows(size: u32) -> (Vec<i64>, Vec<f32>) {
-    let lb = letterbox_geometry(1000, 750, i64::from(size)).expect("geometry");
-    let at = |[x1, y1, x2, y2]: [f64; 4], obj: f32, a: f32, c: f32| {
-        let (cx, cy) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
-        [
-            (cx * lb.scale + lb.pad_w) as f32,
-            (cy * lb.scale + lb.pad_h) as f32,
-            ((x2 - x1) * lb.scale) as f32,
-            ((y2 - y1) * lb.scale) as f32,
-            obj,
-            a,
-            c,
-        ]
-    };
-    let values: Vec<f32> = [
-        at(CUP, 0.9, 0.1, 0.9),
-        at([52.0, 502.0, 152.0, 602.0], 0.8, 0.1, 0.9),
-        at(DOG, 0.9, 0.8, 0.1),
-    ]
-    .iter()
-    .flatten()
-    .copied()
-    .collect();
-    (vec![1, 3, 7], values)
-}
-
 /// What a plan with only `model` as its main detector answers for `rows`.
 async fn alone(model: &str, size: u32, rows: &[[f32; 6]]) -> PhotoAnswer {
     let b = bed();
@@ -139,6 +106,7 @@ async fn alone(model: &str, size: u32, rows: &[[f32; 6]]) -> PhotoAnswer {
 async fn one_two_and_three_detectors_make_as_many_calls_and_keep_every_box_in_list_order() {
     let main_rows = rows(640, &[(CAR, 0.9, 2.0), (DOG, 0.8, 16.0)]);
     let second_rows = rows(320, &[(CAR, 0.7, 2.0), (CUP, 0.6, 41.0)]);
+    let third_rows = rows(640, &[(CUP, 0.9, 1.0), (DOG, 0.8, 0.0)]);
     let alone_main = alone(MAIN, 640, &main_rows).await;
     let alone_second = alone("det2", 320, &second_rows).await;
     let expected_main = fp32(out(&alone_main, "det_boxes"));
@@ -148,8 +116,8 @@ async fn one_two_and_three_detectors_make_as_many_calls_and_keep_every_box_in_li
         let b = bed();
         script_output(&b, MAIN, fused_output(&main_rows));
         script_output(&b, "det2", fused_output(&second_rows));
-        script_output(&b, "det3", raw_rows(640));
-        let all = [fused("det2", 320, ""), raw("det3", 640, "")];
+        script_output(&b, "det3", fused_output(&third_rows));
+        let all = [fused("det2", 320, ""), fused("det3", 640, "")];
         let plan = plan_with(&all[..count - 1].join(","), "");
         let plan = if count == 1 {
             plan.replace(r#", "more_detectors": []"#, "")
@@ -176,7 +144,7 @@ async fn one_two_and_three_detectors_make_as_many_calls_and_keep_every_box_in_li
             sources.extend([1, 1]);
         }
         if count > 2 {
-            // the raw detector's cup is found twice and suppressed to one, plus the dog
+            // the third detector's cup and dog
             sources.extend([2, 2]);
         }
         assert_eq!(boxes.len(), 4 * sources.len(), "{count} detectors");
@@ -341,11 +309,11 @@ async fn the_second_of_three_failing_names_the_failure_and_answers_the_others() 
 async fn a_later_detector_whose_answer_cannot_be_read_is_a_named_failure_not_a_failed_photo() {
     let b = bed();
     script_output(&b, MAIN, fused_output(&rows(640, &[(CAR, 0.9, 2.0)])));
-    // a raw answer with no class column
+    // an answer whose rows have no class column
     script_output(&b, "det2", (vec![1, 1, 5], vec![0.0; 5]));
     let answer = b
         .flow
-        .process(photo(&plan_with(&raw("det2", 640, ""), "")))
+        .process(photo(&plan_with(&fused("det2", 640, ""), "")))
         .await
         .expect("answer");
     assert_eq!(answer.status, "ok");
@@ -378,41 +346,6 @@ async fn a_failed_main_detector_ends_detect_and_cancels_the_later_calls() {
     assert!(output(&answer, "det_boxes").is_none());
     assert!(output(&answer, "detector_errors").is_none());
     assert_released(&b).await;
-}
-
-#[tokio::test]
-async fn the_raw_detectors_boxes_equal_the_suppression_of_its_own_answer() {
-    let b = bed();
-    script_output(&b, MAIN, fused_output(&[]));
-    script_output(&b, "det2", raw_rows(640));
-    let answer = b
-        .flow
-        .process(photo(&plan_with(&raw("det2", 640, ""), "")))
-        .await
-        .expect("answer");
-    let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
-    let (shape, values) = raw_rows(640);
-    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let alone = detect::settle_raw(
-        &[gpu_frame::OutputTensor {
-            name: "output0".into(),
-            datatype: "FP32".into(),
-            shape,
-            data: bytes::Bytes::from(bytes),
-        }],
-        &lb,
-        1000,
-        750,
-        0.3,
-    )
-    .expect("settle");
-    assert_eq!(alone.boxes.len(), 2, "the cup's twin is suppressed");
-    assert_eq!(
-        fp32(out(&answer, "det_boxes")),
-        alone.boxes.iter().flatten().copied().collect::<Vec<f32>>()
-    );
-    assert_eq!(ints(out(&answer, "det_source")), [1, 1]);
-    assert_eq!(ints(out(&answer, "det_classes")), alone.classes);
 }
 
 #[tokio::test]

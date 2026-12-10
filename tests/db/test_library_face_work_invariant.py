@@ -87,6 +87,7 @@ def _service() -> Any:
             confidence_floor=0.25,
         ),
         later_profiles=(),
+        suppression={},
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
         location_policy=location_policy,
         recipe=bound_recipe(),

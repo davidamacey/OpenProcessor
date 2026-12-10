@@ -6,13 +6,13 @@ use bytes::Bytes;
 
 use super::*;
 
-fn spec(net: u32, floor: f64, output: &str) -> RegionDetectorSpec {
+fn spec(net: u32, floor: f64) -> RegionDetectorSpec {
     RegionDetectorSpec {
         model: "region_det".into(),
         input_size: net,
         letterbox_fill: 114,
         confidence_floor: floor,
-        output: output.into(),
+        suppression: None,
     }
 }
 
@@ -75,7 +75,7 @@ const GEOMETRY: [Geometry; 50] = [
 #[test]
 fn the_letterbox_of_a_given_box_equals_the_python_geometry_on_fifty_sizes() {
     for (w, h, target, new_w, new_h, left, top, scale) in GEOMETRY {
-        let c = canvas(&spec(target, 0.4, "fused"), [10, 20, 10 + w, 20 + h]).expect("canvas");
+        let c = canvas(&spec(target, 0.4), [10, 20, 10 + w, 20 + h]).expect("canvas");
         let t = i64::from(target);
         let lb = c.letterbox;
         assert_eq!(
@@ -94,7 +94,7 @@ fn the_letterbox_of_a_given_box_equals_the_python_geometry_on_fifty_sizes() {
 
 #[test]
 fn a_rectangle_with_no_area_has_no_canvas() {
-    assert!(canvas(&spec(640, 0.4, "fused"), [5, 5, 5, 9]).is_err());
+    assert!(canvas(&spec(640, 0.4), [5, 5, 5, 9]).is_err());
 }
 
 fn answer(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
@@ -122,7 +122,7 @@ fn close(a: &[f64], b: &[f64]) {
 
 /// A 400 x 300 box into 640: scale 1.6, padding (0, 80).
 fn crop_400_by_300() -> (RegionDetectorSpec, BoxCanvas) {
-    let s = spec(640, 0.4, "fused");
+    let s = spec(640, 0.4);
     let c = canvas(&s, [0, 0, 400, 300]).expect("canvas");
     (s, c)
 }
@@ -173,7 +173,7 @@ fn a_fused_answer_is_decoded_relative_to_the_box_as_the_python_decode_does() {
 
 #[test]
 fn a_score_equal_to_the_floor_is_kept_as_the_python_decode_keeps_it() {
-    let s = spec(640, 0.5, "fused");
+    let s = spec(640, 0.5);
     let c = canvas(&s, [0, 0, 400, 300]).expect("canvas");
     let rows = [
         [100.0, 120.0, 300.0, 400.0, 0.5, 0.0],
@@ -202,7 +202,7 @@ fn a_box_with_no_hit_is_an_empty_found_and_a_malformed_answer_is_an_error() {
         settle(&answer(&[]), &s, &c).expect("decode"),
         Found::default()
     );
-    let high = spec(640, 0.95, "fused");
+    let high = spec(640, 0.95);
     assert_eq!(
         settle(&answer(&[[1.0, 1.0, 200.0, 200.0, 0.9, 0.0]]), &high, &c).expect("decode"),
         Found::default(),
@@ -212,109 +212,6 @@ fn a_box_with_no_hit_is_an_empty_found_and_a_malformed_answer_is_an_error() {
     bad[0].shape = vec![1, 300, 5];
     assert!(settle(&bad, &s, &c).is_err());
     assert!(settle(&[], &s, &c).is_err());
-}
-
-/// A raw answer: `[1, rows, cols]` float32, the rows one after another.
-fn raw_answer(values: &[f32], cols: usize) -> Vec<OutputTensor> {
-    vec![OutputTensor {
-        name: OUTPUT.into(),
-        datatype: "FP32".into(),
-        shape: vec![1, (values.len() / cols) as i64, cols as i64],
-        data: Bytes::from(
-            values
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<u8>>(),
-        ),
-    }]
-}
-
-const SUPPRESSION_CASES: &str = include_str!("../../tests/golden/raw_suppression_cases.json");
-
-fn floats(v: &serde_json::Value) -> Vec<f64> {
-    v.as_array()
-        .expect("an array")
-        .iter()
-        .map(|x| x.as_f64().expect("a number"))
-        .collect()
-}
-
-#[test]
-fn a_raw_answer_keeps_the_boxes_apply_ensemble_nms_kept_relative_to_the_box() {
-    // an 800 x 800 box into 800: scale 1 and no padding, so a kept box in network pixels is the
-    // box's own pixels and the relative box is that over 800, clamped, a collapsed one dropped
-    let doc: serde_json::Value = serde_json::from_str(SUPPRESSION_CASES).expect("fixture");
-    let cases = doc["cases"].as_array().expect("cases");
-    assert!(cases.len() >= 100);
-    let mut hits = 0;
-    for case in cases {
-        let name = case["name"].as_str().expect("name");
-        let rows = case["raw"].as_array().expect("raw");
-        let cols = rows.first().map_or(7, |r| r.as_array().expect("row").len());
-        let values: Vec<f32> = rows
-            .iter()
-            .flat_map(|r| floats(r).into_iter().map(|v| v as f32))
-            .collect();
-        let s = spec(800, case["conf_thres"].as_f64().expect("floor"), "raw");
-        let c = canvas(&s, [0, 0, 800, 800]).expect("canvas");
-        let found =
-            settle(&raw_answer(&values, cols), &s, &c).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let (mut boxes, mut scores, mut classes) = (Vec::new(), Vec::new(), Vec::new());
-        for kept in case["kept"].as_array().expect("kept") {
-            let b: Vec<f64> = floats(&kept["box"])
-                .iter()
-                .map(|v| (v / 800.0).clamp(0.0, 1.0))
-                .collect();
-            if b[2] <= b[0] || b[3] <= b[1] {
-                continue;
-            }
-            boxes.extend(b);
-            scores.push(kept["score"].as_f64().expect("score"));
-            classes.push(kept["class_id"].as_i64().expect("class") as i32);
-        }
-        hits += scores.len();
-        assert_eq!(found.classes, classes, "{name}: classes");
-        assert_eq!(found.scores.len(), scores.len(), "{name}: number of boxes");
-        for (a, b) in found.boxes.concat().iter().zip(&boxes) {
-            assert!((a - b).abs() < 1e-6, "{name}: box {a} against {b}");
-        }
-        for (a, b) in found.scores.iter().zip(&scores) {
-            assert!((a - b).abs() < 1e-4, "{name}: score {a} against {b}");
-        }
-    }
-    assert!(hits > 100, "the cases keep boxes: {hits}");
-}
-
-#[test]
-fn a_raw_answer_is_mapped_under_the_letterbox_of_the_given_box() {
-    // 400 x 300 into 640: scale 1.6, padding (0, 80); one row, centre (320, 320), 200 x 160
-    let (_, c) = crop_400_by_300();
-    let s = spec(640, 0.25, "raw");
-    let found = settle(
-        &raw_answer(&[320.0, 320.0, 200.0, 160.0, 0.9, 0.8, 0.1], 7),
-        &s,
-        &c,
-    )
-    .expect("decode");
-    close(
-        &found.boxes.concat(),
-        &[0.34375, 1.0 / 3.0, 0.65625, 2.0 / 3.0],
-    );
-    close(&found.scores, &[f64::from(0.8_f32 * 0.9_f32)]);
-    assert_eq!(found.classes, [0]);
-}
-
-#[test]
-fn a_badly_shaped_raw_answer_is_an_error_and_an_unknown_output_is_named_and_refused() {
-    let (_, c) = crop_400_by_300();
-    let raw = spec(640, 0.4, "raw");
-    assert!(
-        settle(&raw_answer(&[0.0; 5], 5), &raw, &c).is_err(),
-        "no class column"
-    );
-    assert!(settle(&[], &raw, &c).is_err());
-    let why = settle(&answer(&[]), &spec(640, 0.4, "weird"), &c).expect_err("unknown output");
-    assert!(why.contains("weird"), "{why}");
 }
 
 fn hit(x: f64, score: f64, class: i32) -> Found {

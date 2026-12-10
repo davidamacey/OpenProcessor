@@ -27,8 +27,10 @@ use crate::net::cuda::run::{
     Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, RowsRead,
     RowsReadSpec, Runner, expect_total,
 };
+use crate::net::cuda::suppression::SuppressionSlot;
 use crate::net::cuda::views::{Alias, alias_buffers};
 use crate::net::{Program, ProgramInput};
+use crate::shape::SuppressParams;
 
 /// Why a trunk session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -113,6 +115,7 @@ pub struct TrunkSession {
     _weights: Box<dyn Any + Send>,
     _trunk: Box<dyn Trunk>,
     arena: DeviceArena,
+    suppression: SuppressionSlot,
     runner: Runner,
 }
 
@@ -209,7 +212,9 @@ impl TrunkSession {
         } = params;
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
+        let suppression = suppression_of(&tails)?;
         let runner = runner_for(runtime, &tails, false)?;
+        suppression.prime(&runner)?;
         let stream = Arc::clone(runner.stream());
         let arena = runner.alloc_arena(layout.arena_bytes())?;
         let input = runner.alloc_input(layout.input_bytes())?;
@@ -295,8 +300,35 @@ impl TrunkSession {
             _weights: weights.keep,
             _trunk: trunk,
             arena,
+            suppression,
             runner,
         })
+    }
+
+    /// The suppression settings of the next run, one row per image of its batch; the run after it is
+    /// back on the model's own. The tails' kernel reads them from a buffer the run writes first, so
+    /// the captured graphs are not touched.
+    ///
+    /// # Errors
+    ///
+    /// [`TrunkSessionError::Cuda`] for a model with no axis-aligned suppression, no rows, or a row
+    /// with a value out of bounds.
+    pub fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), TrunkSessionError> {
+        Ok(self.suppression.set(rows)?)
+    }
+
+    /// The model's own suppression settings: `None` for a model with no axis-aligned suppression.
+    #[must_use]
+    pub fn suppression_defaults(&self) -> Option<SuppressParams> {
+        self.suppression.defaults()
+    }
+
+    /// Writes the settings of a run of `batch` images, given or the defaults.
+    fn write_suppression(&mut self, batch: usize) -> Result<(), TrunkSessionError> {
+        if let Some(rows) = self.suppression.take(batch)? {
+            self.runner.set_suppression(&rows)?;
+        }
+        Ok(())
     }
 
     /// The bytes of the input of `key`: `batch` images of the shape's planar `uint8`.
@@ -389,6 +421,7 @@ impl TrunkSession {
         }
         expect_total(parts, self.input_bytes(key)?)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
+        self.write_suppression(key.batch)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
         let Some(rows) = self.rows.as_mut() else {
@@ -529,6 +562,7 @@ impl TrunkSession {
     }
 
     fn replay(&mut self, key: ContextKey) -> Result<TrunkRead, TrunkSessionError> {
+        self.write_suppression(key.batch)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
         // The guard's flags come down with the rows in one pinned copy and one wait.
@@ -579,6 +613,22 @@ impl Drop for TrunkSession {
         // A queued replay would write buffers freed next. A failure here leaves nothing to do.
         let _ = self.runner.stream().synchronize();
     }
+}
+
+/// The suppression slot of a session over `tails`: every tail of one model has the same settings.
+fn suppression_of(tails: &[&Program]) -> Result<SuppressionSlot, TrunkSessionError> {
+    let first = tails.first().map(|t| SuppressionSlot::of(t));
+    let Some(slot) = first else {
+        return Err(TrunkSessionError::Operands(
+            "a session of no tail".to_owned(),
+        ));
+    };
+    if tails.iter().any(|t| t.suppression() != slot.defaults()) {
+        return Err(TrunkSessionError::Operands(
+            "the tails of one model disagree on their suppression settings".to_owned(),
+        ));
+    }
+    Ok(slot)
 }
 
 /// The floats of one image of each of the tail's maps, in map order.

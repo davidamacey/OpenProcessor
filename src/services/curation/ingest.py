@@ -77,7 +77,7 @@ from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from src.clients.model_pool import AsyncModelPool
     from src.clients.pe_encoder import PEEncoder
@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.class_registry import ClassRegistryFile
     from src.domain.content_ref import ContentRef, PhotoFile
+    from src.domain.suppression import SuppressionSettings
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer
     from src.services.curation.ingest_recipe import IngestRecipe
@@ -144,12 +145,16 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         class_ensurer: ClassEnsurer | None = None,
         frame_engine: AsyncModelPool | Any | None = None,
         recipe: IngestRecipe | None = None,
+        suppression: Mapping[str, SuppressionSettings] | None = None,
     ) -> None:
         self.triton_pool = triton_pool
         # Which branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
         self.recipe = recipe or curation_recipe()
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.
         self.frame_engine = frame_engine
+        # What the user stored for each detector's suppression, by model name; a detector with none runs
+        # with its model's own values (src/services/models/suppression.py).
+        self.suppression = dict(suppression or {})
         self.registry = registry
         self.profile = profile
         # The detectors after the main one, in plan order; each decodes its own boxes.

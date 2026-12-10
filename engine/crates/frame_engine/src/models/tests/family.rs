@@ -59,11 +59,19 @@ impl FakeSessions {
 struct FakeDetect;
 
 impl DetectRun for FakeDetect {
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<gpu_nn::shape::SuppressParams>, Fault> {
+        Ok(None)
+    }
+
     fn detect(
         &mut self,
         _hw: (usize, usize),
         batch: usize,
         _parts: &[DeviceSource],
+        _suppression: Option<&[gpu_nn::shape::SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         Ok((0..batch)
             .map(|i| {
@@ -413,11 +421,13 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
             .process
             .call(
                 case.model,
-                vec![span_of(case, 0x10_000 * (k as u64 + 1))],
-                outputs.clone(),
+                CallBody::of(
+                    vec![span_of(case, 0x10_000 * (k as u64 + 1))],
+                    outputs.clone(),
+                    None,
+                ),
                 deadline(),
                 Queueing::default(),
-                None,
             )
             .await
             .unwrap_or_else(|e| panic!("{}: {e}", case.model));
@@ -630,11 +640,9 @@ async fn a_call_with_input_bytes_that_do_not_match_its_shape_is_refused() {
         .process
         .call(
             case.model,
-            vec![span],
-            vec!["image_embeddings".into()],
+            CallBody::of(vec![span], vec!["image_embeddings".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect_err("refused");
@@ -687,11 +695,9 @@ async fn a_detector_loads_through_the_registry_and_answers_the_servers_padded_ro
         .process
         .call(
             "det",
-            vec![span],
-            vec!["output0".into()],
+            CallBody::of(vec![span], vec!["output0".into()], None),
             deadline(),
             Queueing::default(),
-            None,
         )
         .await
         .expect("answers");

@@ -65,11 +65,19 @@ struct FakeTrtSide {
 struct NoBoxes;
 
 impl DetectRun for NoBoxes {
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<gpu_nn::shape::SuppressParams>, Fault> {
+        Ok(None)
+    }
+
     fn detect(
         &mut self,
         _hw: (usize, usize),
         batch: usize,
         _parts: &[DeviceSource],
+        _suppression: Option<&[gpu_nn::shape::SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         Ok(vec![
             Answer::Detections(yolors::Detections {

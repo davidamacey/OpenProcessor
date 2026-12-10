@@ -9,7 +9,7 @@ Two :class:`~src.config.DetectionProfile` instances drive ingest:
   ``{name}_proposal`` class_source, and the proposer's own label (from
   ``labels_path``) kept as the proposal name.
 * **Secondary** (``OP_INGEST_SECONDARY_<FIELD>``, default name
-  ``secondary``) — an optional raw-output classifier; off unless
+  ``secondary``) — an optional second detector; off unless
   ``OP_INGEST_SECONDARY_DETECTOR_MODEL`` is set. It writes
   ``{name}_model`` on the boxes it classifies.
 
@@ -20,7 +20,6 @@ Lives in config (not the router) so services and workers can derive the
 
 from __future__ import annotations
 
-from dataclasses import replace
 from functools import lru_cache
 
 from src.config.detection_profile import DetectionProfile, reject_legacy_detection_env
@@ -53,9 +52,9 @@ def ingest_primary_profile() -> DetectionProfile:
 
 
 def ingest_secondary_profile() -> DetectionProfile | None:
-    """The deployment's second detector profile (always ``raw`` output), or ``None`` when not configured."""
+    """The deployment's second detector profile, or ``None`` when not configured."""
     profile = DetectionProfile.from_env(INGEST_SECONDARY_ENV_PREFIX, name='secondary')
-    return replace(profile, detector_output='raw') if profile.detector_model else None
+    return profile if profile.detector_model else None
 
 
 def ingest_primary_name() -> str:

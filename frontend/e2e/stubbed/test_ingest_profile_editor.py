@@ -1,8 +1,8 @@
 """The ingest profile editor (`/settings/ingest-profiles/[name]`) against stubbed routes.
 
-1. `test_add_choose_output_reorder_and_save` -- add a second detector from the served list,
-   give it the raw output, save (the PUT carries the list and `expected_revision`), then move
-   it first: it takes the main output and the first entry has no output choice.
+1. `test_add_reorder_and_save` -- add a second detector from the served list, save (the PUT
+   carries the list and `expected_revision`), then move it first: it becomes the main detector and
+   no row offers an output choice (every detector answers fused rows).
 2. `test_the_served_cost_and_main_change_sentences_follow_the_draft`.
 3. `test_at_the_served_cap_add_is_disabled_and_says_why`.
 4. `test_a_conflict_offers_reload_and_keep_my_edits`.
@@ -27,7 +27,7 @@ from test_ingest_policy import ACTIVE_PROFILE, POLICY, PREVIEW, _ingest_config
 CLEAN = {'ok': True, 'errors': [], 'warnings': [], 'force_allowed': False}
 
 
-def spec(model: str, output: str = 'fused') -> dict[str, Any]:
+def spec(model: str) -> dict[str, Any]:
     return {
         'model': model,
         'version': '1',
@@ -35,7 +35,6 @@ def spec(model: str, output: str = 'fused') -> dict[str, Any]:
         'labels_path': '',
         'confidence_floor': None,
         'batch_limit': None,
-        'output': output,
     }
 
 
@@ -57,14 +56,6 @@ def rows(scope: str) -> list[dict[str, Any]]:
     return [
         row('model'),
         row('version', default='1'),
-        row(
-            'output',
-            default='fused',
-            choices=['fused', 'raw'],
-            help='The main detector serves fused boxes only.'
-            if scope == 'main'
-            else 'Fused: boxes ready to use. Raw: boxes that need suppression.',
-        ),
         row('labels_path', default=''),
         row('input_size', type='int'),
         row('confidence_floor', type='float'),
@@ -150,12 +141,11 @@ def add(page, model: str) -> None:
         page.get_by_test_id('detector-add-button').click()
 
 
-def test_add_choose_output_reorder_and_save(stub, page, app_url):
+def test_add_reorder_and_save(stub, page, app_url):
     state = {'doc': doc()}
     stub_editor(stub, state)
     open_editor(page, app_url)
     expect(page.get_by_test_id('detector-row')).to_have_count(1)
-    expect(page.get_by_test_id('detector-output-fixed')).to_have_text('Fused')
 
     add(page, 'face_scrfd')
     expect(page.get_by_test_id('detector-row')).to_have_count(2)
@@ -163,21 +153,21 @@ def test_add_choose_output_reorder_and_save(stub, page, app_url):
         page.get_by_test_id('detector-row').nth(1).get_by_test_id('detector-model')
     ).to_have_text('face_scrfd')
     second = page.get_by_test_id('detector-row').nth(1)
-    second.get_by_test_id('detector-output').select_option('raw')
+    expect(page.get_by_test_id('detector-row').locator('select')).to_have_count(0)
 
     with expect_handled(page, lambda r: r.method == 'PUT') as saved:
         page.get_by_test_id('config-save').click()
     assert saved.value.post_data_json == {
         'expected_revision': 3,
         'description': None,
-        'body': {'detectors': [spec('yolo11_small_trt'), spec('face_scrfd', 'raw')]},
+        'body': {'detectors': [spec('yolo11_small_trt'), spec('face_scrfd')]},
     }
     expect(page.get_by_test_id('detector-save-state')).to_have_text('Saved')
 
     second.locator('[data-move="up"]').click()
     first = page.get_by_test_id('detector-row').first
     expect(first.get_by_test_id('detector-model')).to_have_text('face_scrfd')
-    expect(first.get_by_test_id('detector-output-fixed')).to_have_text('Fused')
+    expect(first).to_have_attribute('data-main', 'true')
     expect(first.locator('select')).to_have_count(0)
     # the moved row's own button keeps the focus, so a key press moves it on
     assert page.evaluate("document.activeElement.getAttribute('data-move')") == 'down'
@@ -196,7 +186,7 @@ def test_the_served_cost_and_main_change_sentences_follow_the_draft(stub, page, 
 
 
 def test_at_the_served_cap_add_is_disabled_and_says_why(stub, page, app_url):
-    state = {'doc': doc(detectors=[spec('yolo11_small_trt'), spec('face_scrfd', 'raw')])}
+    state = {'doc': doc(detectors=[spec('yolo11_small_trt'), spec('face_scrfd')])}
     stub_editor(stub, state, cap=2)
     open_editor(page, app_url)
     expect(page.get_by_test_id('detector-add-button')).to_be_disabled()
@@ -268,7 +258,7 @@ def look(page, name: str) -> None:
 def test_every_state_at_two_widths(stub, page, app_url):
     # full, with two detectors and a served main-change warning
     sentence = 'The first detector keeps the object ids photos already have.'
-    state = {'doc': doc(detectors=[spec('yolo11_small_trt'), spec('face_scrfd', 'raw')])}
+    state = {'doc': doc(detectors=[spec('yolo11_small_trt'), spec('face_scrfd')])}
     state['doc'].update(cost(state['doc']['body'], sentence))
     stub_editor(stub, state, main_change=sentence)
     open_editor(page, app_url)

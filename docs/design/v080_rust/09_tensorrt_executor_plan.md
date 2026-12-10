@@ -715,6 +715,23 @@ Model and effort per card; "after" lists merges that must land first. No two car
   - out-of-bounds values answer 422.
 - **Done when:** offline and native tests are green, the GPU leg passes on the lane's assigned card, and the contracts are
   regenerated.
+- **As built (lane `v8-nms-params`).** The `raw` output mode is deleted rather than ported (a stored profile naming it is
+  refused at load, by field; migration 0069), so `raw_suppress.rs` has no GPU twin to be tested against. The kernel reads
+  four floats per image (floor, overlap, class rule, row limit) from a device buffer that `Runner::set_suppression`
+  writes on the stream before each replay (CUDA C++ Programming Guide, "CUDA Graphs": a replay reuses the arguments of
+  its capture, a buffer's contents are free to change), so no graph is recaptured. A model's own values come from its
+  program; the plan's per-detector `suppression` object overrides them per call (`InferJob.suppression`), and an FP32
+  rerun of a flagged image writes the row of just that image. A TensorRT engine ends at the head's box and class maps; the
+  tail lowered from the same program (`lower_tail`) runs decode, top-k and suppression on our kernels inside the same
+  `TrunkSession`, so a YOLO11 engine takes all four values per call exactly as the `rust` executor does
+  (`TrunkRun::set_suppression`, `TrtDetect`). Only a head with no suppression of its own (YOLO26's top-k) filters `conf`
+  (strictly above) and `max_det` on the answer and refuses `iou` and `agnostic`, in the PUT route too.
+- **Open items.**
+  - Oriented-box (OBB) NMS is out of this card: it keeps its own recipe and takes no per-call values until a later card
+    gives it the same buffer.
+  - Pending the wave (no GPU, database or Docker in a lane): the device legs of `gpu_nn/tests/net_nms.rs`,
+    `yolors/tests/device_gpu.rs`, the query-plan test `tests/db/test_model_suppression_plans.py` and a live `/detect`
+    run with two thresholds against the same photo.
 
 **Order.** T1, T2 now (disjoint from every running lane). T3a when v8-yolo-p6 merges. T3b when T1, T2, T3a and L-p have
 merged. T5 when T1 has merged (it runs beside T2 and T3a, so the wave's images carry TensorRT by the time T3b merges).

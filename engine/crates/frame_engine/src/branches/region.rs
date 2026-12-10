@@ -7,13 +7,17 @@
 //! `_decode_yolo_output_multi`: rows with a score above 0 and a box wider than zero, boxes in
 //! 0 to 1 scaled up to network pixels when no value passes 1.5, the confidence floor kept with
 //! `>=`, the letterbox undone, divided by the box's size, clamped to 0 to 1, and a collapsed box
-//! dropped. A `raw` output (`[batch, N, 5 + classes]`) goes through the engine's one suppression
-//! (`raw_suppress`) and the same mapping.
+//! dropped.
+//!
+//! The region profile's `confidence_floor` is a floor of its own and stays `>=` on purpose: a score
+//! exactly at it is kept, as the Python region stage always did. It is not the detector's NMS floor,
+//! which is strictly above (`>`, the suppression kernel's rule and the plan's `suppression.conf`);
+//! the two apply one after the other and must not be merged into one comparison.
 
 use gpu_frame::OutputTensor;
 
 use super::detect::{INPUT, OUTPUT};
-use super::{InputSpec, first_batch_rows, raw_suppress};
+use super::{InputSpec, first_batch_rows};
 use crate::geometry::{GeometryError, Letterbox, letterbox_geometry, undo_letterbox};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
@@ -121,7 +125,7 @@ fn push_relative(
 /// # Errors
 ///
 /// The answer has no `output0` or it is not `[batch, rows, 6]` float32.
-pub fn settle_fused(
+pub fn settle(
     outputs: &[OutputTensor],
     spec: &RegionDetectorSpec,
     canvas: &BoxCanvas,
@@ -156,52 +160,6 @@ pub fn settle_fused(
         );
     }
     Ok(found)
-}
-
-/// Decode one raw answer: `[batch, N, 5 + classes]` rows suppressed by
-/// [`raw_suppress::suppress`] (the one suppression every raw detector of the engine uses) with
-/// the plan's confidence floor, the kept boxes in input pixels mapped as the fused ones are.
-///
-/// # Errors
-///
-/// The answer has no `output0`, it is not float32 `[batch, N, 5 + classes]`, or the floor is not
-/// within 0 to 1.
-pub fn settle_raw(
-    outputs: &[OutputTensor],
-    spec: &RegionDetectorSpec,
-    canvas: &BoxCanvas,
-) -> Result<Found, String> {
-    let (cols, values) = first_batch_rows(outputs, OUTPUT, "[batch, rows, 5 + classes]")?;
-    let mut found = Found::default();
-    for kept in raw_suppress::suppress(&values, cols, spec.confidence_floor)? {
-        let network = kept.rect.map(f64::from);
-        push_relative(
-            &mut found,
-            canvas,
-            network,
-            (f64::from(kept.score), kept.class),
-        );
-    }
-    Ok(found)
-}
-
-/// Decode one answer by the plan's `output`.
-///
-/// # Errors
-///
-/// The answer is not what `output` says, or `output` is neither `fused` nor `raw`.
-pub fn settle(
-    outputs: &[OutputTensor],
-    spec: &RegionDetectorSpec,
-    canvas: &BoxCanvas,
-) -> Result<Found, String> {
-    match spec.output.as_str() {
-        "fused" => settle_fused(outputs, spec, canvas),
-        "raw" => settle_raw(outputs, spec, canvas),
-        other => Err(format!(
-            "region_detector output {other:?} is neither fused nor raw"
-        )),
-    }
 }
 
 /// `region_boxes`, `region_scores`, `region_classes`, `region_counts`: every given box's hits

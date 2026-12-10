@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gpu_nn::net::cuda::{ContextKey, Trunk, TrunkLayout, bind_contexts};
+use gpu_nn::shape::Suppress;
 use gpu_runtime::fake::FakeProbe;
 use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeTensor, FakeTrt};
@@ -329,11 +330,16 @@ fn every_context_binds_its_profile_shape_scratch_and_each_output_by_its_role() {
 type Asked = Arc<Mutex<Vec<(usize, usize, Vec<(u64, usize)>)>>>;
 
 /// A session that answers fixed rows (the whole batch's), flagging some images, and records what
-/// it was asked.
+/// it was asked and the suppression it was given.
+#[derive(Default)]
 struct Canned {
     rows: Vec<f32>,
     flagged: Vec<usize>,
     asked: Asked,
+    /// The model's own settings; `None` is a tail with no suppression to set.
+    defaults: Option<SuppressParams>,
+    /// Each call of `set_suppression`.
+    given: Arc<Mutex<Vec<Vec<SuppressParams>>>>,
 }
 
 impl TrunkRun for Canned {
@@ -352,6 +358,18 @@ impl TrunkRun for Canned {
             rows: self.rows.clone(),
             flagged: self.flagged.clone(),
         })
+    }
+
+    fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), Fault> {
+        if self.defaults.is_none() {
+            return Err(Fault::Failed("no suppression to set".to_owned()));
+        }
+        self.given.lock().expect("lock").push(rows);
+        Ok(())
+    }
+
+    fn suppression_defaults(&self) -> Option<SuppressParams> {
+        self.defaults
     }
 }
 
@@ -375,6 +393,7 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
         rows: [clean.clone(), clean, poisoned].concat(),
         flagged: vec![2],
         asked: Arc::clone(&asked),
+        ..Canned::default()
     };
     let reruns = Arc::<Mutex<Vec<_>>>::default();
     let opened = Arc::new(Mutex::new(0));
@@ -385,6 +404,7 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
             rows: image_rows(&tails_of(), 0.9),
             flagged: Vec::new(),
             asked: Arc::clone(&r),
+            ..Canned::default()
         }) as Box<dyn TrunkRun>)
     });
     let metrics = crate::models::ModelMetrics::default();
@@ -404,7 +424,7 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
         DeviceSource::new(0x2000_0000, per_image),
     ];
     for _ in 0..2 {
-        let answers = detect.detect(HW, 3, &parts).expect("answers");
+        let answers = detect.detect(HW, 3, &parts, None).expect("answers");
         let scores: Vec<f32> = answers
             .iter()
             .map(|a| a.detections().expect("boxes").rows[0].score)
@@ -445,6 +465,7 @@ fn a_clean_batch_opens_no_fp32_engine_and_an_unknown_shape_is_refused() {
         rows: clean,
         flagged: Vec::new(),
         asked: Arc::default(),
+        ..Canned::default()
     };
     let open: OpenRerun = Box::new(|| Err(Fault::Failed("must not open".to_owned())));
     let metrics = crate::models::ModelMetrics::default();
@@ -458,10 +479,102 @@ fn a_clean_batch_opens_no_fp32_engine_and_an_unknown_shape_is_refused() {
     let path = Reruns::new(Some(Rerun::new(open)), counts);
     let mut detect = TrtDetect::new(Box::new(primary), path, tails);
     let parts = [DeviceSource::new(0x1000_0000, 3 * HW.0 * HW.1)];
-    assert_eq!(detect.detect(HW, 1, &parts).expect("answers").len(), 1);
+    assert_eq!(
+        detect.detect(HW, 1, &parts, None).expect("answers").len(),
+        1
+    );
     assert!(matches!(
-        detect.detect((32, 32), 1, &parts),
+        detect.detect((32, 32), 1, &parts, None),
         Err(Fault::Failed(m)) if m.contains("no session at the input shape")
     ));
     assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 0);
+}
+
+fn settings(iou: f32, max_det: u32) -> SuppressParams {
+    SuppressParams {
+        rule: Suppress {
+            conf: 0.25,
+            iou,
+            agnostic: false,
+        },
+        max_det,
+    }
+}
+
+/// A detector over `primary` and an FP32 rerun path that answers `rerun`'s rows.
+fn detector(primary: Canned, rerun: Canned) -> TrtDetect {
+    let mut rerun = Some(rerun);
+    let open: OpenRerun = Box::new(move || {
+        let session = rerun
+            .take()
+            .ok_or_else(|| Fault::Failed("opened twice".to_owned()))?;
+        Ok(Box::new(session) as Box<dyn TrunkRun>)
+    });
+    let metrics = crate::models::ModelMetrics::default();
+    let by = crate::models::metrics::ByModel {
+        model: "det".to_owned(),
+    };
+    let counts = RerunCounts {
+        batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
+        images: metrics.fp16_reruns.get_or_create(&by).clone(),
+    };
+    let reruns = Reruns::new(Some(Rerun::new(open)), counts);
+    TrtDetect::new(Box::new(primary), reruns, tails_of())
+}
+
+#[test]
+fn the_per_call_settings_reach_the_tails_suppression_and_the_rerun_of_a_flagged_image() {
+    let tails = tails_of();
+    let clean = image_rows(&tails, 0.5);
+    let mut poisoned = clean.clone();
+    poisoned[4] = f32::NAN;
+    let (given, rerun_given) = (Arc::default(), Arc::default());
+    let own = settings(0.7, 300);
+    let primary = Canned {
+        rows: [clean.clone(), poisoned].concat(),
+        flagged: vec![1],
+        defaults: Some(own),
+        given: Arc::clone(&given),
+        ..Canned::default()
+    };
+    let rerun = Canned {
+        rows: clean,
+        defaults: Some(own),
+        given: Arc::clone(&rerun_given),
+        ..Canned::default()
+    };
+    let mut detect = detector(primary, rerun);
+    assert_eq!(
+        detect.suppression_defaults(HW).expect("defaults"),
+        Some(own),
+        "the tail's own settings are what a call's are laid over"
+    );
+    let asked = [settings(0.5, 10), settings(0.9, 20)];
+    let parts = [DeviceSource::new(0x1000_0000, 2 * 3 * HW.0 * HW.1)];
+    detect
+        .detect(HW, 2, &parts, Some(&asked))
+        .expect("a call with settings is served");
+    assert_eq!(*given.lock().expect("lock"), [asked.to_vec()]);
+    assert_eq!(
+        *rerun_given.lock().expect("lock"),
+        [vec![asked[1]]],
+        "the rerun of image 1 takes image 1's row"
+    );
+}
+
+#[test]
+fn a_tail_with_no_suppression_has_no_defaults_and_refuses_rows() {
+    let tails = tails_of();
+    let primary = Canned {
+        rows: image_rows(&tails, 0.5),
+        ..Canned::default()
+    };
+    let mut detect = detector(primary, Canned::default());
+    assert_eq!(detect.suppression_defaults(HW).expect("defaults"), None);
+    let parts = [DeviceSource::new(0x1000_0000, 3 * HW.0 * HW.1)];
+    assert!(
+        detect
+            .detect(HW, 1, &parts, Some(&[settings(0.5, 10)]))
+            .is_err()
+    );
 }

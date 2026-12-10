@@ -87,6 +87,7 @@ async def _import_service(runtime: IngestRuntime, *, need_detector: bool) -> Any
     from src.services.curation.ingest_library_settings import with_library_settings
     from src.services.curation.ingest_policy_store import get_ingest_policy
     from src.services.curation.location_policy_store import get_location_policy
+    from src.services.models import suppression as model_suppression
 
     profile, *later = (await refreshed_ingest_profiles()).detectors
     if need_detector and not profile.detector_model:
@@ -102,6 +103,9 @@ async def _import_service(runtime: IngestRuntime, *, need_detector: bool) -> Any
         location_policy=get_location_policy,
         class_ensurer=ensure_detector_classes,
         recipe=await with_library_settings(None),
+        suppression=await model_suppression.stored_for(
+            [profile.detector_model, *(p.detector_model for p in later)]
+        ),
     )
 
 

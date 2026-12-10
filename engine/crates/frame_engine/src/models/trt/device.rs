@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpu_nn::net::cuda::{TrunkLoad, TrunkSession, TrunkWeights};
+use gpu_nn::shape::SuppressParams;
 use gpu_runtime::{
     CudaDevice, DeviceBackend, EvictingGovernor, Fault, GpuError, Lease, LoadContext, LoadError,
     ModelId,
@@ -195,6 +196,14 @@ impl TrunkRun for Leased {
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<gpu_nn::net::cuda::TrunkRead, Fault> {
         TrunkRun::run(&mut self.session, shape, batch, parts)
+    }
+
+    fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), Fault> {
+        TrunkRun::set_suppression(&mut self.session, rows)
+    }
+
+    fn suppression_defaults(&self) -> Option<SuppressParams> {
+        TrunkRun::suppression_defaults(&self.session)
     }
 }
 

@@ -117,6 +117,7 @@ fn model_names_are_escaped_as_python_escapes_them() {
                 model: model.to_owned(),
                 input_size: 640,
                 letterbox_fill: 114,
+                suppression: None,
             }),
             ..EnginePlan::default()
         };

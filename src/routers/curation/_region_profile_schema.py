@@ -176,7 +176,6 @@ def _default(f: dataclasses.Field[Any]) -> Any:
 def build_region_profile_schema() -> RegionProfileSchema:
     rows: list[RegionProfileFieldSchema] = []
     for f in dataclasses.fields(DetectionProfile):
-        # ``detector_output`` belongs to the ingest detectors; a region profile does not set it
         if f.name == 'name' or f.name not in RegionProfileBody.model_fields:
             continue
         choices_from, empty_choice = _CHOICES.get(f.name, (None, None))

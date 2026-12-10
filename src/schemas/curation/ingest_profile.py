@@ -9,8 +9,6 @@ its detections are proposals, or are resolved by name through the ingest policy.
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.utils.class_names import confine_labels_path
@@ -27,9 +25,6 @@ class IngestDetectorSpec(BaseModel):
     labels_path: str = ''
     confidence_floor: float | None = Field(default=None, ge=0.0, le=1.0)
     batch_limit: int | None = Field(default=None, ge=1, le=256)
-    # ``fused``: the model serves boxes ready to use (the [300, 6] ``output0``);
-    # ``raw``: boxes that need suppression. The first entry is always ``fused``.
-    output: Literal['fused', 'raw'] = 'fused'
 
     @field_validator('labels_path')
     @classmethod

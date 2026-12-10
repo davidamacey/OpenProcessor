@@ -423,6 +423,7 @@ def _service() -> Any:
             confidence_floor=0.25,
         ),
         later_profiles=(),
+        suppression={},
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
         recipe=bound_recipe(),
         location_policy=location_policy,
@@ -434,6 +435,7 @@ def _library_answer(**kw: Any) -> LibraryAnswer:
         SimpleNamespace(
             profile=_service().profile,
             later_profiles=(),
+            suppression={},
             policy=IngestPolicy(),
             recipe=bound_recipe(),
         ),  # type: ignore[arg-type]
@@ -651,6 +653,7 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_ro
         SimpleNamespace(
             profile=_service().profile,
             later_profiles=(),
+            suppression={},
             policy=IngestPolicy(),
             recipe=bound_recipe(),
         ),  # type: ignore[arg-type]

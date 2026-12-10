@@ -83,11 +83,13 @@ async fn a_failed_call_does_not_free_the_slot_while_the_writers_kernels_still_ru
         .process
         .call(
             "det",
-            vec![image_input()],
-            vec!["out".into()],
+            CallBody::of(
+                vec![image_input()],
+                vec!["out".into()],
+                Some(Arc::clone(&handoff)),
+            ),
             deadline(),
             Queueing::default(),
-            Some(Arc::clone(&handoff)),
         )
         .await
         .expect_err("the model failed before it read the slot");
@@ -114,11 +116,13 @@ async fn a_call_whose_unit_panicked_does_not_free_the_slot_while_the_writers_ker
     c.process
         .call(
             "det",
-            vec![image_input()],
-            vec!["out".into()],
+            CallBody::of(
+                vec![image_input()],
+                vec!["out".into()],
+                Some(Arc::clone(&handoff)),
+            ),
             deadline(),
             Queueing::default(),
-            Some(Arc::clone(&handoff)),
         )
         .await
         .expect_err("the unit panicked");
@@ -146,11 +150,9 @@ async fn a_call_dropped_in_the_queue_does_not_free_its_slot_while_the_writers_ke
             process
                 .call(
                     "gate",
-                    vec![image_input()],
-                    vec!["output0".into()],
+                    CallBody::of(vec![image_input()], vec!["output0".into()], Some(handoff)),
                     deadline(),
                     Queueing::default(),
-                    Some(handoff),
                 )
                 .await
         })
@@ -183,11 +185,9 @@ async fn a_slot_is_not_free_while_the_unit_that_may_still_read_it_runs() {
             process
                 .call(
                     "gate",
-                    vec![image_input()],
-                    vec!["output0".into()],
+                    CallBody::of(vec![image_input()], vec!["output0".into()], Some(handoff)),
                     deadline(),
                     Queueing::default(),
-                    Some(handoff),
                 )
                 .await
         })

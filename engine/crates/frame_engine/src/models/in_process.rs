@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpu_frame::model_calls::call_timeout;
-use gpu_frame::{CallError, CallTurn, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::{
     EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
     WeightStore,
@@ -49,6 +49,35 @@ use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
 pub const DRAIN_BOUND: Duration = Duration::from_secs(5);
+
+/// What a call carries besides its model, its deadline and its place in the queue.
+pub(crate) struct CallBody {
+    /// The input tensors as device ranges.
+    pub inputs: Vec<InputSpan>,
+    /// The outputs to give, in this order.
+    pub outputs: Vec<String>,
+    /// The writer's hand-off, when the writer's kernels may still be running.
+    pub ready: Option<Arc<Handoff>>,
+    /// What the call asks a detector's suppression to use.
+    pub suppression: CallSuppression,
+}
+
+impl CallBody {
+    /// A call that asks the model for nothing of its own.
+    #[cfg(test)]
+    pub(crate) fn of(
+        inputs: Vec<InputSpan>,
+        outputs: Vec<String>,
+        ready: Option<Arc<Handoff>>,
+    ) -> Self {
+        Self {
+            inputs,
+            outputs,
+            ready,
+            suppression: CallSuppression::NONE,
+        }
+    }
+}
 
 /// Where a call's queue entry stands in the scheduler: who is waiting and whose turn it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,27 +205,29 @@ where
             .iter()
             .map(|t| InputSpan::of(t.name, t.datatype, t.shape, t.slice).with_host(t.body.cloned()))
             .collect();
-        self.call(
-            call.model,
+        let body = CallBody {
             inputs,
-            call.outputs.iter().map(|o| (*o).to_owned()).collect(),
-            call.deadline,
-            queueing,
+            outputs: call.outputs.iter().map(|o| (*o).to_owned()).collect(),
             ready,
-        )
-        .await
+            suppression: call.suppression,
+        };
+        self.call(call.model, body, call.deadline, queueing).await
     }
 
     /// The call with its inputs already as device ranges.
     pub(crate) async fn call(
         &self,
         model: &str,
-        inputs: Vec<InputSpan>,
-        outputs: Vec<String>,
+        body: CallBody,
         deadline: Instant,
         queueing: Queueing,
-        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
+        let CallBody {
+            inputs,
+            outputs,
+            ready,
+            suppression,
+        } = body;
         let bound =
             call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
         let handle = self
@@ -214,7 +245,8 @@ where
                 message: format!("{model}: a call of {batch_rows} rows"),
             })?;
         let gated = ready.is_some();
-        let (job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
+        let (mut job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
+        job.suppression = suppression;
         let pending = Pending {
             handle: &handle,
             id,

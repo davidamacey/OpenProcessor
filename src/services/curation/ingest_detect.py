@@ -25,9 +25,6 @@ if TYPE_CHECKING:
     from src.domain.class_registry import ClassRegistryFile
 
 
-RAW_OUTPUT = 'output0'
-
-
 class WholeImageDetector:
     """One detector profile's decoding of the engine's rows into items."""
 

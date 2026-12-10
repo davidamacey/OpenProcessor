@@ -37,6 +37,10 @@ EX_CONFIG: Final = os.EX_CONFIG
 # with no one-to-one replacement and says what to use instead.
 _REMOVED = 'removed:'
 _FEATURE_OUTPUT_REMOVED = f'{_REMOVED} the profile feature_output field was removed'
+_DETECTOR_OUTPUT_REMOVED = (
+    f'{_REMOVED} every detector answers fused rows; the suppression is set per model on the '
+    'model routes'
+)
 RETIRED_ENV: dict[str, str] = {
     'OP_DB_BACKUP_INTERVAL_H': (
         f'{_REMOVED} the schedule is set per backup target on the Backup page'
@@ -73,6 +77,8 @@ RETIRED_ENV: dict[str, str] = {
     # DetectionProfile.feature_output went with the backbone embedding.
     'OP_INGEST_PRIMARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
+    'OP_INGEST_PRIMARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
+    'OP_INGEST_SECONDARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_REGION_DETECTION_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     # The open_vocab_drain job is exclusive per project, so no drain's pending stamp is ever reclaimed.
     'OP_OPEN_VOCAB_STALE_S': f'{_REMOVED} one exclusive open_vocab_drain job takes every pending image',

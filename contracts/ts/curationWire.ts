@@ -177,7 +177,6 @@ export interface IngestDetectorSpec {
   labels_path: string;
   confidence_floor: number | null;
   batch_limit: number | null;
-  output: 'fused' | 'raw';
 }
 
 export interface IngestImageRequest {

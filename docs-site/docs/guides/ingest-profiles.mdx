@@ -7,9 +7,10 @@ title: Ingest profiles
 
 An ingest profile lists the detectors a project's ingest runs: `detectors`, 1 to
 `OP_INGEST_MAX_DETECTORS` entries (default 4, at most 8). The first is the main detector and
-serves fused `[300, 6]` boxes; each later entry serves fused boxes or a raw `output0`
-tensor, as its `output` says. Every detector adds its objects and costs one more model call
-per photo. Profiles are revisioned config documents like prompt packs and region
+serves fused `[300, 6]` boxes, and so does each later entry: every detector answers boxes that
+are ready to use, with the suppression inside the model's own program. A profile that still has
+an `output` field on an entry is refused, naming the field. Every detector adds its objects and
+costs one more model call per photo. Profiles are revisioned config documents like prompt packs and region
 profiles: save as often as you like, activate a revision, roll back.
 
 With no profile active, the deployment's `OP_INGEST_PRIMARY_*` / `OP_INGEST_SECONDARY_*`
@@ -27,7 +28,6 @@ curl -s -X POST $B/coco/activate -H 'content-type: application/json' -d '{}'
 | Field | Meaning |
 |---|---|
 | `detectors[].model` | A model name. A served model name appears once in the list and contains no `@`. |
-| `output` | `fused` (default): the model serves the end2end outputs. `raw`: it serves the raw `output0` tensor and its boxes are suppressed by the engine. The first entry must be `fused`. |
 | `version` | Model version, default `1`. |
 | `input_size` | Letterbox size, 32 to 4096. Empty inherits the deployment value. |
 | `labels_path` | A `labels.txt` inside the model repository; empty reads the one in the model's own directory. |

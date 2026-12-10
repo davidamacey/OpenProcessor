@@ -8,9 +8,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.domain import frame_engine_wire as wire
+from src.domain.suppression import SuppressionSettings
 from src.services.curation.ingest_gpu_decode import EngineFailure, call_engine, engine_failure_kind
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.detection.cascade_detect.candidate import RegionCandidate
+from src.services.models import suppression as model_suppression
 
 
 if TYPE_CHECKING:
@@ -54,8 +56,17 @@ class RegionDetector:
             confidence_floor if confidence_floor is not None else profile.confidence_floor
         )
         self.model_name = model_name or profile.detector_model
+        self._planned: wire.EnginePlan | None = None
 
-    def _plan(self) -> wire.EnginePlan:
+    async def _plan(self) -> wire.EnginePlan:
+        """The plan every call of this detector sends: its stored suppression settings are read once
+        (one database read per detector, not one per photo); a caller that wants a change built a
+        new detector, which every page of work does."""
+        if self._planned is None:
+            self._planned = await self._build_plan()
+        return self._planned
+
+    async def _build_plan(self) -> wire.EnginePlan:
         fills = set(self.profile.letterbox_fill)
         if len(fills) != 1:
             raise ValueError(
@@ -67,7 +78,9 @@ class RegionDetector:
             input_size=self.profile.input_size,
             letterbox_fill=fills.pop(),
             confidence_floor=self.confidence_floor,
-            output='fused',
+            suppression=(await model_suppression.stored_for([self.model_name])).get(
+                self.model_name, SuppressionSettings()
+            ),
         )
         return wire.EnginePlan(branches=('region',), region_detector=spec)
 
@@ -89,7 +102,7 @@ class RegionDetector:
 
         rows = np.asarray(boxes, np.float64).reshape(-1, 4)
         answer = await call_engine(
-            get_frame_engine_pool(), photo, self._plan(), rows, caller='region_stage'
+            get_frame_engine_pool(), photo, await self._plan(), rows, caller='region_stage'
         )
         if isinstance(answer, EngineFailure):
             if engine_failure_kind(answer) == ERROR_KIND_ENGINE_UNAVAILABLE:

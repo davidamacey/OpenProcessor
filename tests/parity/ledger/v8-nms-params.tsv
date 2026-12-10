@@ -1,0 +1,4 @@
+# Lane v8-nms-params (plan 09 card T11): the detector output mode (fused or raw) is gone; tests that pinned it are renamed to the current rule or deleted
+tests/bench/test_detector_profiles.py::test_first_detector_is_always_fused	gone: the bench script sends model names only; a detector has no output mode, so no first-detector-must-be-fused rule exists (tests/bench/test_detector_profiles.py::test_creates_and_activates_one_profile_per_count pins that no output key is sent)
+tests/curation/test_ingest_profiles_router.py::test_the_cap_a_duplicate_a_raw_first_entry_and_an_at_sign_are_refused	python: tests/curation/test_ingest_profiles_router.py::test_the_cap_a_duplicate_and_an_at_sign_are_refused
+tests/curation/test_ingest_profiles_router.py::test_the_secondary_is_checked_against_the_raw_output_contract	python: tests/curation/test_ingest_profiles_router.py::test_a_later_detector_is_checked_against_the_same_output_contract_as_the_main

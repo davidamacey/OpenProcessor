@@ -27,6 +27,7 @@ def _service(recipe: Any) -> Any:
             confidence_floor=0.25,
         ),
         later_profiles=(),
+        suppression={},
         policy=IngestPolicy(),
         recipe=recipe,
     )

@@ -21,6 +21,7 @@ from curation.ingest_fakes import _jpeg_bytes
 from curation.test_class_resolution_by_name import _Registry
 from src.config import DetectionProfile
 from src.domain import frame_engine_wire as wire
+from src.domain.suppression import SuppressionSettings
 from src.routers.curation._common_models import batch_response
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.engine_detect import detect_file
@@ -73,7 +74,6 @@ def _later(model: str, *, version: str = '2', input_size: int = 320, **fields: A
         detector_model=model,
         detector_version=version,
         input_size=input_size,
-        detector_output='raw',
         **fields,
     )
 
@@ -96,10 +96,31 @@ def test_one_detector_gives_today_plan_and_three_give_two_later_entries(tmp_path
     )
     plan = ingest_gpu_decode.ingest_engine_plan(three)
     assert plan.more_detectors == (
-        wire.ExtraDetectorSpec('later_a', 640, 114, 0.3, 'raw'),
-        wire.ExtraDetectorSpec('later_b', 320, 114, 0.4, 'raw'),
+        wire.ExtraDetectorSpec('later_a', 640, 114),
+        wire.ExtraDetectorSpec('later_b', 320, 114),
     )
     assert plan.detector == wire.DetectorSpec('primary_end2end', 320, 114)
+
+
+def test_each_detectors_stored_suppression_goes_into_the_plan_and_the_rest_ask_nothing(
+    tmp_path: Path,
+) -> None:
+    svc, *_ = engine_service(tmp_path, later_profiles=(_later('later_a'), _later('later_b')))
+    svc.suppression = {
+        'primary_end2end': SuppressionSettings(conf=0.4, agnostic=True),
+        'later_b': SuppressionSettings(iou=0.5, max_det=20),
+    }
+    plan = ingest_gpu_decode.ingest_engine_plan(svc)
+    assert plan.detector is not None
+    assert plan.detector.suppression == SuppressionSettings(conf=0.4, agnostic=True)
+    assert [d.suppression for d in plan.more_detectors] == [
+        SuppressionSettings(),
+        SuppressionSettings(iou=0.5, max_det=20),
+    ]
+    sent = json.loads(plan.to_json())
+    assert sent['detector']['suppression'] == {'conf': 0.4, 'agnostic': True}
+    assert 'suppression' not in sent['more_detectors'][0]
+    assert sent['more_detectors'][1]['suppression'] == {'iou': 0.5, 'max_det': 20}
 
 
 def test_a_later_entry_carries_its_own_class_ids_for_the_policy_class_names(

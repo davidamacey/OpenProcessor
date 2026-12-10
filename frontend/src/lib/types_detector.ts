@@ -196,9 +196,6 @@ export interface IngestProfileCost {
   main_change_sentence: string | null;
 }
 
-/** How a detector's boxes reach the engine: `fused` boxes are ready to use, `raw` ones need suppression. */
-export type IngestDetectorOutput = 'fused' | 'raw';
-
 /** `IngestDetectorSpec`: one entry of a profile's detector list. A null knob inherits the deployment value. */
 export interface IngestDetectorSpec {
   model: string;
@@ -207,7 +204,6 @@ export interface IngestDetectorSpec {
   labels_path: string;
   confidence_floor: number | null;
   batch_limit: number | null;
-  output: IngestDetectorOutput;
 }
 
 /** `IngestProfileBody`: the detectors an ingest runs, main detector first. */

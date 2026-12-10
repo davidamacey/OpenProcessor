@@ -21,7 +21,8 @@ use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use gpu_frame::{
-    CallError, CallTurn, Event, Gate, InferCall, InputSlot, InputTensor, OutputTensor,
+    CallError, CallSuppression, CallTurn, Event, Gate, InferCall, InputSlot, InputTensor,
+    OutputTensor,
 };
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -633,6 +634,7 @@ where
                             outputs: call.outputs,
                             deadline: tokio::time::Instant::now() + CALL_TIMEOUT,
                             turn: call.turn,
+                            suppression: CallSuppression::NONE,
                         },
                         Some(handoff),
                     )

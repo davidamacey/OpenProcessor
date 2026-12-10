@@ -200,8 +200,8 @@ pub struct PlanRules {
     pub conditional_branches: Vec<String>,
     /// Detectors in one plan, the main one included.
     pub max_detectors: i64,
-    /// Accepted detector `output` values.
-    pub detector_outputs: Vec<String>,
+    /// The largest `max_det` a detector's `suppression` may ask for.
+    pub suppression_max_det: i64,
 }
 
 impl Contract {
