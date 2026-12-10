@@ -439,6 +439,10 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         self.submit_all(&card, from.buf(), calls, halt)
     }
 
+    fn detector_floor(&self, model: &str) -> Option<f32> {
+        self.card.parts.calls.detector_floor(model)
+    }
+
     fn encode_still(
         &mut self,
         from: &Lease<GpuSlots>,

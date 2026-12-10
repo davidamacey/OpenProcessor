@@ -116,6 +116,13 @@ pub trait FrontCard: Send + 'static {
         halt: &Halt,
     ) -> Result<Vec<Answer>, StageError>;
 
+    /// The lowest score a compact read of the face detector `model` may drop, when it is loaded
+    /// with one (the photo path's [`crate::photo::device::Device::detector_floor`]); `None` reads
+    /// every anchor.
+    fn detector_floor(&self, _model: &str) -> Option<f32> {
+        None
+    }
+
     /// The JPEG of the shown frame `from`; host-complete on return (the encoder's stream was
     /// waited for). An encoder the card has none free of is waited for, looking at `halt`.
     ///
@@ -528,6 +535,13 @@ impl<F: FrontCard> DecodeHalf<F> {
             .then(|| faces::detector_calls(spec, shown.width, shown.height))
             .transpose()
             .map_err(StageError::Fault)?;
+        // cells only when the detector offers a floor the threshold is at or above (the photo
+        // path's rule, photo/faces.rs): a lower threshold reads every anchor, as does no floor
+        let face_outputs: &'static [&'static str] = match self.front.detector_floor(&spec.detector)
+        {
+            Some(floor) if floor <= spec.score_min as f32 => &faces::cells::NAMES,
+            _ => &faces::scrfd::OUTPUT_NAMES,
+        };
         let mut calls = Vec::new();
         if let Some(canvas) = &objects {
             calls.push(DeviceCall {
@@ -544,7 +558,7 @@ impl<F: FrontCard> DecodeHalf<F> {
                 input: &call.input,
                 fill: 0,
                 resamples: &call.resamples,
-                outputs: &faces::scrfd::OUTPUT_NAMES,
+                outputs: face_outputs,
             });
         }
         let mut answers = self.front.submit(from, &calls, &self.halt)?.into_iter();
