@@ -244,3 +244,58 @@ def test_the_gpu_id_is_carried_over_only_when_the_engine_has_none(tmp_path: Path
     set_already.write_text('TRITON_GPU_ID=2\nFRAME_ENGINE_GPU_ID=0\n')
     assert _sh('migrate_retired_env "$1"', str(set_already)).returncode == 0
     assert _keys(set_already) == {'FRAME_ENGINE_GPU_ID': '0'}
+
+
+# What a v0.7.0 installer wrote for a tiny or small footprint: the two merged workers and api-py had a
+# memory limit and a stop grace each, and the compose side read the curation queues from the shell.
+SPLIT_HOME_KEYS = (
+    'OP_STOP_GRACE_HOME',
+    'OP_HOME_BULK_MEM_LIMIT',
+    'OP_HOME_FAST_MEM_LIMIT',
+    'OP_HOME_API_MEM_LIMIT',
+    'OP_HOME_CURATION_QUEUES',
+)
+V070_TINY_ENV = """\
+OP_FOOTPRINT=tiny
+OP_HOME_BULK_CONCURRENCY=1
+OP_HOME_FAST_CONCURRENCY=3
+OP_HOME_MAX_MEMORY_PER_CHILD_KB=1200000
+OP_STOP_GRACE_HOME=210
+OP_HOME_BULK_MEM_LIMIT=1536m
+OP_HOME_FAST_MEM_LIMIT=1g
+OP_HOME_API_MEM_LIMIT=1g
+OP_HOME_ENGINE_MEM_RESERVATION=1g
+OP_HOME_CURATION_QUEUES=cluster,autolabel,assist_loop
+"""
+
+
+@pytest.mark.parametrize('name', SPLIT_HOME_KEYS)
+def test_a_split_home_key_that_v070_shipped_is_retired_in_every_list(name: str) -> None:
+    """The combined container has one memory limit and one stop grace; the keys of the replaced
+    services shipped in 0.7.0, so a leftover value is refused with words that say what replaced it."""
+    import json
+
+    from src.config.retired_env import RETIRED_ENV
+
+    assert name in RETIRED_ENV
+    contract = {
+        e['name']: e['was']
+        for e in json.loads((REPO_ROOT / 'contracts/json/retired_env.json').read_text())['retired']
+    }
+    assert contract[name] == RETIRED_ENV[name]
+    assert f'"{name}|' in (REPO_ROOT / 'scripts/lib/retired_env.sh').read_text()
+
+
+def test_the_upgrade_strips_the_split_home_keys_and_keeps_the_ones_that_stay(
+    tmp_path: Path,
+) -> None:
+    env = tmp_path / '.env'
+    env.write_text(V070_TINY_ENV)
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    keys = _keys(env)
+    for gone in SPLIT_HOME_KEYS:
+        assert gone not in keys
+    assert keys['OP_HOME_BULK_CONCURRENCY'] == '1'
+    assert keys['OP_HOME_ENGINE_MEM_RESERVATION'] == '1g'
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0

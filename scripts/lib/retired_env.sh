@@ -52,6 +52,11 @@ RETIRED_REMOVED_ENV=(
     "SEGMENTER_ENABLE_MASKS|the segmenter always produces masks"
     "SEGMENTER_DEVICE|the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it"
     "OP_ONNX_ASSET_SOURCE|every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
+    "OP_STOP_GRACE_HOME|the combined container stops its members in order within the grace its image sets"
+    "OP_HOME_BULK_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    "OP_HOME_FAST_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    "OP_HOME_API_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    "OP_HOME_CURATION_QUEUES|the curation tier is derived from COMPOSE_PROFILES as OP_HOME_CURATION; set the tier with the installer"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -91,6 +96,11 @@ RETIRED_STRIPPED_ENV=(
     OP_FRAME_ENGINE_INSTANCE
     OP_FRAME_ENGINE_NATIVE_FAMILIES
     OP_ONNX_ASSET_SOURCE
+    OP_STOP_GRACE_HOME
+    OP_HOME_BULK_MEM_LIMIT
+    OP_HOME_FAST_MEM_LIMIT
+    OP_HOME_API_MEM_LIMIT
+    OP_HOME_CURATION_QUEUES
 )
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)

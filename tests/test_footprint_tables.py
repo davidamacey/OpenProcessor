@@ -176,3 +176,108 @@ def test_floors_rise_with_the_footprint() -> None:
 def test_footprint_sh_ships_wherever_host_sizing_sh_does(listing: str) -> None:
     text = (REPO_ROOT / listing).read_text()
     assert text.count('scripts/lib/footprint.sh') == text.count('scripts/lib/host_sizing.sh') > 0
+
+
+# --- the layout (plan 07, section 5): packaging is its own setting, beside the footprint -------------------
+
+HOME_SIZING_KEYS = (
+    'OP_HOME_BULK_CONCURRENCY',
+    'OP_HOME_FAST_CONCURRENCY',
+    'OP_HOME_MAX_MEMORY_PER_CHILD_KB',
+    'OP_HOME_APP_MEM_LIMIT',
+    'OP_HOME_BACKUP_MEM_LIMIT',
+)
+
+
+@pytest.mark.parametrize('key', HOME_SIZING_KEYS)
+def test_every_home_sizing_key_has_a_cell_for_every_footprint(key: str) -> None:
+    """A `home` install on a `standard` host is otherwise sized as `tiny` (plan 07 section 5)."""
+    assert all(fp.value(f, key) for f in fp.FOOTPRINTS), key
+
+
+def test_the_home_cells_are_the_plan_values_and_the_backup_runner_keeps_its_two_gib_above_tiny() -> (
+    None
+):
+    assert [fp.value(f, 'OP_HOME_APP_MEM_LIMIT') for f in fp.FOOTPRINTS] == [
+        '4352m',
+        '6400m',
+        '12g',
+    ]
+    assert [fp.value(f, 'OP_HOME_BULK_CONCURRENCY') for f in fp.FOOTPRINTS] == ['1', '3', '4']
+    assert [fp.value(f, 'OP_HOME_BACKUP_MEM_LIMIT') for f in fp.FOOTPRINTS] == ['1g', '2g', '2g']
+    assert [fp.value(f, 'API_WORKERS_CAP_HOME') for f in fp.FOOTPRINTS] == ['1', '2', '8']
+
+
+@pytest.mark.parametrize(
+    'key',
+    [
+        'OP_STOP_GRACE_HOME',
+        'OP_HOME_BULK_MEM_LIMIT',
+        'OP_HOME_FAST_MEM_LIMIT',
+        'OP_HOME_API_MEM_LIMIT',
+    ],
+)
+def test_the_per_member_keys_of_the_split_home_workers_are_gone(key: str) -> None:
+    assert key not in fp.TABLE
+    assert f'{key})' not in FOOT_SH.read_text()
+
+
+def test_the_layouts_and_the_valid_pairs_are_equal_in_bash_and_python() -> None:
+    assert fp.LAYOUTS == ('home', 'scale')
+    assert _shell('echo "${LAYOUTS[*]}"').stdout.split() == list(fp.LAYOUTS)
+    for name in fp.FOOTPRINTS:
+        assert _shell(f'layout_for_footprint {name}').stdout.strip() == fp.layout_for(name), name
+    assert _shell('layout_valid home').returncode == 0
+    assert _shell('layout_valid split').returncode != 0
+
+
+def test_scale_needs_standard_and_home_works_with_all_three() -> None:
+    def ok(layout: str, footprint: str) -> bool:
+        return _shell(f'layout_pair_valid {layout} {footprint}').returncode == 0
+
+    assert [ok('home', f) for f in fp.FOOTPRINTS] == [True, True, True]
+    assert [ok('scale', f) for f in fp.FOOTPRINTS] == [False, False, True]
+    assert not ok('split', 'standard')
+    assert not ok('home', 'huge')
+
+
+def test_a_v070_install_keeps_its_shape() -> None:
+    """tiny and small become home, standard becomes scale (decision D2)."""
+    assert [fp.layout_for(f) for f in fp.FOOTPRINTS] == ['home', 'home', 'scale']
+
+
+def test_the_layout_is_read_from_the_environment_unknown_is_refused_and_unset_follows_the_footprint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('OP_LAYOUT', raising=False)
+    monkeypatch.delenv('OP_FOOTPRINT', raising=False)
+    assert fp.layout() == 'scale'
+    monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
+    assert fp.layout() == 'home'
+    monkeypatch.setenv('OP_FOOTPRINT', 'standard')
+    monkeypatch.setenv('OP_LAYOUT', 'Home')
+    assert fp.layout() == 'home'
+    monkeypatch.setenv('OP_LAYOUT', 'split')
+    with pytest.raises(EnvError, match='OP_LAYOUT'):
+        fp.layout()
+
+
+@pytest.mark.parametrize('footprint', fp.FOOTPRINTS)
+@pytest.mark.parametrize('nproc', [2, 96])
+def test_api_workers_on_home_use_the_home_cap_and_on_scale_the_scale_cap(
+    footprint: str, nproc: int
+) -> None:
+    for lay, key in (('home', 'API_WORKERS_CAP_HOME'), ('scale', 'API_WORKERS_CAP')):
+        if lay == 'scale' and footprint != 'standard':
+            continue
+        done = _bash(
+            f'source "{SIZING_SH}"; api_workers_for_host',
+            OP_NPROC=str(nproc),
+            OP_FOOTPRINT=footprint,
+            OP_LAYOUT=lay,
+        )
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.strip() == str(min(nproc, int(fp.value(footprint, key)))), (
+            lay,
+            footprint,
+        )

@@ -106,6 +106,22 @@
       "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
     },
     {
+      "name": "OP_HOME_API_MEM_LIMIT",
+      "was": "removed: the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    },
+    {
+      "name": "OP_HOME_BULK_MEM_LIMIT",
+      "was": "removed: the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    },
+    {
+      "name": "OP_HOME_CURATION_QUEUES",
+      "was": "removed: the curation tier is derived from COMPOSE_PROFILES as OP_HOME_CURATION; set the tier with the installer"
+    },
+    {
+      "name": "OP_HOME_FAST_MEM_LIMIT",
+      "was": "removed: the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
+    },
+    {
       "name": "OP_HOME_TRITON_MEM_RESERVATION",
       "was": "renamed to OP_HOME_ENGINE_MEM_RESERVATION"
     },
@@ -172,6 +188,10 @@
     {
       "name": "OP_SEARCH_IMAGE_MAX_PIXELS",
       "was": "removed: the engine's size limit answers the 413"
+    },
+    {
+      "name": "OP_STOP_GRACE_HOME",
+      "was": "removed: the combined container stops its members in order within the grace its image sets"
     },
     {
       "name": "OP_TRITON_HTTP_URL",

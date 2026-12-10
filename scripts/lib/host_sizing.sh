@@ -9,11 +9,12 @@
 source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
 
 # api_workers_for_host -> API_WORKERS default: min(nproc, cap of the footprint) with the cap from
-# footprint.sh (`standard` 8, `small` 2, `tiny` 1); OP_FOOTPRINT picks the footprint, `standard` when unset.
+# footprint.sh (`standard` 32 on scale and 8 on home, `small` 2, `tiny` 1); OP_FOOTPRINT picks the footprint,
+# `standard` when unset, and OP_LAYOUT the layout (the footprint's own when unset).
 # uvicorn reads it as WEB_CONCURRENCY; the database, thread and engine-call pool shares per process shrink as it
 # grows (src/config/api_pools.py).
 api_workers_for_host() {
-    footprint_api_workers "${OP_FOOTPRINT:-standard}"
+    footprint_api_workers "${OP_FOOTPRINT:-standard}" "${OP_LAYOUT:-}"
 }
 
 # host_memory_mb -> this host's memory in MB (OP_HOST_MEM_MB overrides; else MemTotal of

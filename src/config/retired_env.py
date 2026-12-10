@@ -173,6 +173,18 @@ RETIRED_ENV: dict[str, str] = {
         'the plate detector, which is not published, is supplied as '
         'pytorch_models/identity_text_detector/identity_text_detector.pt'
     ),
+    # The home layout runs the app's processes in one combined container: one memory limit, one stop grace.
+    'OP_STOP_GRACE_HOME': (
+        f'{_REMOVED} the combined container stops its members in order within the grace its image sets'
+    ),
+    **dict.fromkeys(
+        ('OP_HOME_BULK_MEM_LIMIT', 'OP_HOME_FAST_MEM_LIMIT', 'OP_HOME_API_MEM_LIMIT'),
+        f'{_REMOVED} the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT',
+    ),
+    'OP_HOME_CURATION_QUEUES': (
+        f'{_REMOVED} the curation tier is derived from COMPOSE_PROFILES as OP_HOME_CURATION; set the tier '
+        'with the installer'
+    ),
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),

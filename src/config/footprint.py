@@ -1,9 +1,10 @@
-"""The footprint of this deployment (``OP_FOOTPRINT``) and the value table per footprint.
+"""The footprint of this deployment (``OP_FOOTPRINT``), its layout (``OP_LAYOUT``) and the value table per footprint.
 
 Python twin of ``scripts/lib/footprint.sh``, which holds the same table for the installer and the CLI;
 ``tests/test_footprint_tables.py`` keeps the two equal. Every number is a proposal until the
-measurement wave replaces it (docs/design/deployment_profiles_plan.md sections 5.3, 5.4, 6.3, 7.1, 7.2).
-An empty cell means the footprint does not set the key.
+measurement wave replaces it (docs/design/deployment_profiles_plan.md sections 5.3, 5.4, 6.3, 7.1, 7.2;
+docs/design/v080_rust/07_deployment_layouts_plan.md section 5). An empty cell means the footprint does not
+set the key.
 """
 
 from __future__ import annotations
@@ -17,19 +18,24 @@ FOOTPRINTS: Final = ('tiny', 'small', 'standard')
 DEFAULT_FOOTPRINT: Final = 'standard'
 HOME_FOOTPRINTS: Final = ('tiny', 'small')
 """The footprints that share one small card: they use the home GPU sequencer, never the Docker-socket arbiter."""
+LAYOUTS: Final = ('home', 'scale')
+"""The packaging: ``home`` runs the app's processes in one combined container, ``scale`` one container per queue."""
 
 # key -> (tiny, small, standard)
 TABLE: Final[dict[str, tuple[str, str, str]]] = {
     # standard stays at today's installer value (32) until lane 10's 8-versus-32 UI latency check
     # decides the cap (plan section 5.3); the compose default and env.template still say 8.
     'API_WORKERS_CAP': ('1', '2', '32'),
-    'OP_HOME_BULK_CONCURRENCY': ('1', '3', ''),
-    'OP_HOME_FAST_CONCURRENCY': ('3', '3', ''),
-    'OP_HOME_MAX_MEMORY_PER_CHILD_KB': ('1200000', '1000000', ''),
-    'OP_STOP_GRACE_HOME': ('210', '210', ''),
-    'OP_HOME_BULK_MEM_LIMIT': ('1536m', '3g', ''),
-    'OP_HOME_FAST_MEM_LIMIT': ('1g', '1g', ''),
-    'OP_HOME_API_MEM_LIMIT': ('1g', '1536m', ''),
+    # The compose default is 8; on home the one container holds the workers' memory too.
+    'API_WORKERS_CAP_HOME': ('1', '2', '8'),
+    'OP_HOME_BULK_CONCURRENCY': ('1', '3', '4'),
+    'OP_HOME_FAST_CONCURRENCY': ('3', '3', '3'),
+    'OP_HOME_MAX_MEMORY_PER_CHILD_KB': ('1200000', '1000000', '1200000'),
+    # tiny: front 256, uvicorn 1024, worker 1536, worker-fast 1024, beat 512. small: 256, 1536, 3072, 1024, 512.
+    # standard: front 256, 8 uvicorn processes at about 0.4 GiB, 4 bulk slots at the 1.2 GB child cap, 3 fast
+    # slots, beat. The curation tier's two stream workers add 512m in the overlay.
+    'OP_HOME_APP_MEM_LIMIT': ('4352m', '6400m', '12g'),
+    'OP_HOME_BACKUP_MEM_LIMIT': ('1g', '2g', '2g'),
     'OP_HOME_ENGINE_MEM_RESERVATION': ('1g', '1536m', ''),
     'OP_PG_SHARED_BUFFERS': ('256MB', '512MB', '1GB'),
     'OP_PG_MAX_CONNECTIONS': ('60', '100', '400'),
@@ -53,6 +59,20 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
 def footprint() -> str:
     """``OP_FOOTPRINT``; ``standard`` when unset. An unknown value raises ``EnvError`` naming the variable."""
     return env_choice('OP_FOOTPRINT', FOOTPRINTS, DEFAULT_FOOTPRINT)
+
+
+def layout_for(name: str) -> str:
+    """The layout an install of footprint ``name`` has when it records none: ``tiny`` and ``small`` are ``home``,
+    ``standard`` is ``scale`` (an install made before layouts existed keeps its shape)."""
+    if name not in FOOTPRINTS:
+        msg = f'unknown footprint {name!r} (known: {", ".join(FOOTPRINTS)})'
+        raise ValueError(msg)
+    return 'home' if name in HOME_FOOTPRINTS else 'scale'
+
+
+def layout() -> str:
+    """``OP_LAYOUT``; the layout of the footprint when unset. An unknown value raises ``EnvError`` naming the variable."""
+    return env_choice('OP_LAYOUT', LAYOUTS, layout_for(footprint()))
 
 
 def value(name: str, key: str) -> str:
