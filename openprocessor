@@ -243,6 +243,9 @@ cmd_start() {
     if [[ -n "$(_env_value OP_SOURCE_EXTRA_ROOTS)" || -f "$PROJECT_DIR/$SOURCE_ROOTS_OVERLAY" ]]; then
         source_roots_write "$PROJECT_DIR" || exit 1
     fi
+    # Before any compose call under this project name: a live stack of another directory is not touched, not even to list it.
+    assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"
+    compose_stop_inactive "$PROJECT_DIR" || exit 1
     dc up -d --remove-orphans
     log_success "Services started"
     # The containers are up once they answer /live; the engine loads its models after that. Waiting for

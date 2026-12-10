@@ -487,7 +487,8 @@ __op_define() {
     # files, .env and profiles (dc reads them from the install) start the services this run stopped, from the
     # images that are already there. A start that fails says the command to run.
     restart_stopped_services() {
-        if dc up -d --no-build --remove-orphans; then
+        if compose_stop_inactive "$OP_DIR" \
+            && dc up -d --no-build --remove-orphans; then
             log_info "the services of ${1} were started again"
         else
             log_error "the services of ${1} were stopped for the GPU plan and could not be started again: run ./openprocessor start"
@@ -3186,7 +3187,10 @@ sys.exit(1)
         verify_image_digests
         if [[ "$OP_NO_START" == 1 ]]; then
             log_info "--no-start: nothing was restarted"
-        else dc up -d --remove-orphans || die "compose up failed after restoring $(basename "$newest")"; fi
+        else
+            compose_stop_inactive "$OP_DIR" || die "could not stop the services the restored layout does not start"
+            dc up -d --remove-orphans || die "compose up failed after restoring $(basename "$newest")"
+        fi
         log_success "rolled back to $(basename "$newest"); run ./openprocessor health (run ./openprocessor models install if the model files changed)"
     }
 
@@ -4768,6 +4772,7 @@ EOF
             gate+=(--scale video-engine-0=0)
             log_warn "the video engine is not started: its detector models are missing (the video model group did not run or failed). Run ./openprocessor models install --only video, then ./openprocessor start"
         fi
+        compose_stop_inactive "$OP_DIR" || die "could not stop the services this layout does not start (an old container would answer beside the new one)"
         dc up -d --remove-orphans ${gate[@]+"${gate[@]}"} || die "compose up failed"
         _has_tier video && log_info "video engine: it builds its TensorRT models on the first start (a few minutes); ./openprocessor status shows it healthy when it is ready"
         local health_rc=0

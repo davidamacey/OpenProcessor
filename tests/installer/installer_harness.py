@@ -154,7 +154,7 @@ class Shimmed:
         else:
             f.write_text(csv)
 
-    def containers(self, rows: list[tuple[str, str, str, str]]) -> None:
+    def containers(self, rows: list[tuple[str, ...]]) -> None:
         (self.state / 'containers.tsv').write_text(''.join('|'.join(r) + '\n' for r in rows))
 
     def flag(self, name: str, content: str = '') -> None:
@@ -186,8 +186,10 @@ class Shimmed:
             'OP_ARTIFACT_BASE_URL': 'https://release.test/assets',
             'OP_RAW_BASE_URL': 'https://release.test/raw',
             # The tests that are not about footprints run the standard layout on a roomy host; the
-            # footprint tests pass OP_FOOTPRINT='' (auto) or their own host size.
+            # footprint tests pass OP_FOOTPRINT='' (auto) or their own host size. A fresh install is `home`
+            # whatever its footprint (plan 07, D1), so the same tests pin the split layout they were written for.
             'OP_FOOTPRINT': 'standard',
+            'OP_LAYOUT': 'scale',
             'OP_HOST_MEM_MB': '65536',
         }
         env.update(extra)
