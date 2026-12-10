@@ -1252,6 +1252,18 @@ from being refilled while a copy reads it (every call ends with a stream wait to
 
 Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.
 
+### v8-convert-check (a custom detector must verify)
+
+Result: the YOLO converter's self-check no longer needs a detection. `export/weights/yolo.py` compares the raw head
+outputs (`head.boxes`, `head.scores` and a task's extras, before any row selection) of the NumPy forward against the
+source framework on the check photos at the existing 1e-4, per image, as final outputs `<image>.raw.*` (the same
+tensors were already in the module errors; they now are the final-output check too). The final-row comparison stays
+for well-separated rows; tied rows are skipped, an image with nothing found still must find nothing. Red first: a
+synthetic detector with class biases at -30 (nothing fires on the photos) failed with "no well-separated leading
+rows"; it now converts and verifies (YOLO26, YOLO11), and a corrupted weight on it still fails above rtol. Covers
+`.pt` of every family incl. original YOLOv5 and seg/pose/obb. Limit: an ONNX export fuses the head and gives no raw
+tensor, so it keeps the old rule (rows must be comparable); the error says to convert the `.pt`.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.

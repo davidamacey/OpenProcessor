@@ -583,9 +583,47 @@ def test_a_detection_over_the_floor_is_still_compared_row_by_row() -> None:
     assert yolo._output_errors('street', ref, off, head)['street.scores'] > 1e-2
 
 
-def test_rows_that_are_all_tied_are_still_refused() -> None:
-    with pytest.raises(common.ConversionError, match='well-separated'):
-        yolo._solid_rows(_served([0.9, 0.9, 0.9]))
+def test_rows_that_are_all_tied_are_not_compared_one_by_one_and_not_refused() -> None:
+    """Tied rows have no order to compare; the raw head outputs carry the check instead."""
+    head = {'type': 'Detect', 'attrs': {}}
+    tied = _served([0.9, 0.9, 0.9])
+    assert yolo._solid_rows(tied) == 0
+    assert yolo._output_errors('street', tied, tied, head) == {}
+
+
+def _silenced(model: Any) -> Any:
+    """A detector whose class scores never reach the detection floor on any photo."""
+    for name, p in model.model[-1].named_parameters():
+        if 'cv3' in name and name.endswith('.2.bias'):
+            p.data.fill_(-30.0)
+    return model
+
+
+@pytest.fixture(scope='module', params=['yolo26n', 'yolo11n'])
+def silent_pt(request: pytest.FixtureRequest, work: Path) -> Path:
+    return _save(
+        _silenced(_synthetic(f'{request.param}.yaml')), work / f'silent_{request.param}.pt'
+    )
+
+
+def test_a_model_that_detects_nothing_on_the_check_photos_converts_and_verifies(
+    silent_pt: Path, tmp_path: Path
+) -> None:
+    """A custom detector whose classes are not in the public photos (a plate or vehicle model) must convert."""
+    src = yolo.load_pt(silent_pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert any('head.scores' in key or 'raw' in key for key in done.verification.outputs)
+
+
+def test_a_corrupted_weight_still_fails_on_a_model_that_detects_nothing(
+    silent_pt: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_pt(silent_pt, URL)
+    name = 'model.0.conv.weight'
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
 
 
 def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
