@@ -306,8 +306,11 @@ Native, extended truth, 40 px, corrected clock: coverage 0.937, purity 0.985, tr
 default before it: 0.856, 0.989, 1.322). Against the other arm: coverage better or not worse, purity better, tracks per
 appearance not worse, on both truths at 40 and 96 px. FR4 adds nothing over it. The splits came from the first stage's
 visual-similarity floor refusing a detection that overlaps a target well (a second target started on the same face)
-and from shadow predictions running off the face (rebirths). Open: purity is 0.005 below today's default (paired,
-significant); rebirths after cuts and re-entries elsewhere need appearance re-identification. Detail:
+and from shadow predictions running off the face (rebirths). **Known trade, put to the owner:** purity is 0.005 below
+today's default (paired, significant at 96 px on both truths; a recovery age bound of 8 or 11 detector frames clears it
+at 40 px only, so the bound stays 15), with seven of the impure tracks likely truth-label cases (continuously matched
+tracks whose judged identity changes between two moments in every arm); it is above the other arm's purity on every
+row. Rebirths after cuts and re-entries elsewhere need appearance re-identification. Detail:
 [01_lane_cards.md](01_lane_cards.md) C1.
 
 Coverage at 40 px is 0.763; judged-face detection recall is 0.85 with every resize filter [E Video perf]. Every option

@@ -1367,10 +1367,17 @@ from the Python service instead (ask the owner).
 - *Adopted* (`wiring::tracker_config`, `2da2e3da2e`): Y3, the
   cheapest arm that meets the other arm on coverage, purity and tracks per appearance (plan 05 section 3.5); it costs no
   detector call (FR4 adds nothing). Against today's default (B0), paired: coverage +0.08, tracks per appearance -0.077,
-  purity -0.005 (significant, small): the coordinator's call whether section 3.5's "purity first" reads against the other
-  arm (met) or against today's default. Of the impure tracks (21 against 16), seven are continuously matched tracks whose
-  judged identity changes between two moments in every arm (truth labels); the rest are recoveries after 8 to 22 missed
-  detector frames, so a bound of 8 is the next arm if the owner wants purity back.
+  purity -0.005 (significant, small). Of the impure tracks (21 against 16), seven are continuously matched tracks whose
+  judged identity changes between two moments in every arm (truth labels); the rest are recoveries after a few to 22
+  missed detector frames.
+- *The age bound, arms Y3b11 and Y3b8* (the coordinator's rule: the smallest bound whose purity is not significantly
+  worse than B0 and that still meets the other arm). Both still meet the other arm on all three rows (purity better);
+  coverage is unchanged and tracks per appearance rises by at most 0.004 (ext 40 px: 1.247 and 1.250 against Y3's
+  1.246). Paired against B0, purity at 40 px is no longer significantly worse (ext: -0.0041 with bound 11 and -0.0047 with
+  8, intervals touching zero), but at 96 px it still is (-0.006 on both truths, for every bound): no bound gives both, so
+  **the default stays Y3, bound 15**. **Known trade, for the owner:** purity 0.005 below today's default (significant at
+  96 px on both truths and at 40 px with bound 15), with seven of the impure tracks likely truth-label cases, against
+  coverage +0.08 and tracks per appearance -0.077, and purity above the other arm's on every row.
 - *Objects* (no object truth in this harness; the rules act on objects too): Y3 against B0, object tracks 15,579 to 14,135,
   tracked boxes 1,035,153 to 982,514, boxes per track 66 to 70; the crossing and interval replays are unchanged by the
   recovery stage (FR5 alone moves the interval scene's first report from frame 4 to 2).
