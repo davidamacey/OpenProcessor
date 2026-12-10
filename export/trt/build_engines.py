@@ -77,14 +77,19 @@ from trt import engine_key as ek, uint8_input
 from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
 from trt.calibration import CalibrationError, calibration_files, calibration_sha256, load_bgr
 from trt.onnx_cut import CutError
-from trt.sources import yolo as yolo_source
+from trt.sources import (
+    mobileclip as mobileclip_source,
+    pe as pe_source,
+    plate as reader_source,
+    ppocr as ppocr_source,
+    yolo as yolo_source,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from types import ModuleType
 
-    from trt.onnx_cut import CutTensor
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +110,11 @@ AUTOCAST_DATA_MAX = (
 )
 AUTOCAST_INIT_MAX = 65504
 PRECISIONS = ('fp16', 'fp32')
-#: A family's module: ``prepare(folder, checkpoint, work)`` and ``calibration_input(photos, size)``.
-SOURCES: dict[str, ModuleType] = {yolo_source.FAMILY: yolo_source}
+#: A family's module: ``prepare(folder, checkpoint, work, shapes)``, ``calibration_input(photos, prepared)`` (the photos as ``v / 255`` planes in the network's channel order),
+#: ``output_rows(prepared, output, shape)`` (the rows an engine output has at an input shape).
+SOURCES: dict[str, ModuleType] = {
+    m.FAMILY: m for m in (yolo_source, pe_source, mobileclip_source, ppocr_source, reader_source)
+}
 
 
 @dataclass(frozen=True)
@@ -390,15 +398,19 @@ def build_one(
     try:
         scratch = work / 'scratch'
         scratch.mkdir()
-        prepared = own.get(needed, trt_dir, lambda root: source.prepare(folder, checkpoint, root))
+        prepared = own.get(
+            needed, trt_dir, lambda root: source.prepare(folder, checkpoint, root, needed.shapes)
+        )
         typed, calibration = prepared.onnx_path, None
         if needed.precision == 'fp16':
             files = calibration_files(ctx.calibration_dir)
             calibration = want.calibration_sha256
             typed = scratch / 'cut.fp16.onnx'
-            data = source.calibration_input(load_bgr(files), prepared.size)
+            data = calibration_data(source, prepared, load_bgr(files))
             backend.bake_fp16(prepared.onnx_path, typed, {prepared.input_name: data}, ctx.autocast)
-        engine_onnx = uint8_input.add_prefix(typed, scratch / 'engine.onnx')
+        engine_onnx = uint8_input.add_prefix(
+            typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std
+        )
         timing = ctx.cache_dir / TIMING_DIR / f'{want.compute_capability}_{want.trt_version}.cache'
         built = backend.build(
             engine_onnx,
@@ -418,19 +430,38 @@ def build_one(
             own.close()
 
 
+def calibration_data(source: ModuleType, prepared: Any, photos: Sequence[Any]) -> Any:
+    """The calibration photos as the cut graph's own input: the family's ``v / 255`` planes, then the same
+    ``(x - mean) / std`` the engine's ``uint8`` prefix applies (``prepared.mean``, ``prepared.std``)."""
+    import numpy as np
+
+    data = source.calibration_input(photos, prepared)
+    if prepared.mean is None:
+        return data
+    shape = (1, len(prepared.mean), 1, 1)
+    mean = np.asarray(prepared.mean, dtype=np.float32).reshape(shape)
+    std = np.asarray(prepared.std, dtype=np.float32).reshape(shape)
+    return ((data - mean) / std).astype(np.float32)
+
+
 def _profile_outputs(
-    needed: Needed, built: Built, outputs: Sequence[ek.OutputTensor], cuts: Sequence[CutTensor]
+    needed: Needed,
+    built: Built,
+    prepared: Any,
+    outputs: Sequence[ek.OutputTensor],
 ) -> list[list[ek.OutputShape]]:
     """Each profile's resolved output shapes, after checking that TensorRT resolves every output at every profile
-    to ``[max batch, rows, C]``, ``rows`` being the anchors of the levels it holds at that profile's input shape
-    (``H / stride * W / stride`` per level). A size baked into the graph, a wrong level or a missing level shows
-    here, whatever the sizes of the other outputs."""
+    to ``[max batch, rows, C]``, ``rows`` being what the family's ``output_rows`` says an output of that role has at
+    that profile's input shape (for a detector the anchors of its levels, ``H / stride * W / stride`` each). A size
+    baked into the graph, a wrong level or a missing level shows here, whatever the sizes of the other outputs."""
+    cuts = prepared.cut
+    rows_of = SOURCES[needed.family].output_rows
     per_profile = []
     for (height, width), resolved in zip(needed.shapes, built.resolved, strict=True):
         shapes = []
         for out, cut in zip(outputs, cuts, strict=True):
             shape = resolved[out.name]
-            anchors = sum((height // s) * (width // s) for s in out.levels)
+            anchors = rows_of(prepared, cut, (height, width))
             if (
                 height % min(out.levels)
                 or width % min(out.levels)
@@ -480,7 +511,7 @@ def _engine_json(
         ek.InputTensor(name=i.name, dtype=i.dtype, shape=i.shape, layout='nchw')
         for i in built.inputs
     ]
-    profile_outputs = _profile_outputs(needed, built, outputs, prepared.cut)
+    profile_outputs = _profile_outputs(needed, built, prepared, outputs)
     fp16 = needed.precision == 'fp16'
     return ek.EngineJson(
         model=needed.model,

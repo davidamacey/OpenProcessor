@@ -49,6 +49,21 @@ class CutTensor:
     sources: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Prepared:
+    """A model ready for the build: the float-input cut graph, its input's name, the tensors it ends in, the
+    graph's SHA-256, the side the FP16 calibration photos are laid out at and the per-channel ``mean`` and ``std`` the
+    ``uint8`` prefix applies to ``v / 255`` (``None``: nothing beyond the division)."""
+
+    onnx_path: Path
+    input_name: str
+    cut: tuple[CutTensor, ...]
+    onnx_sha256: str
+    size: int
+    mean: tuple[float, float, float] | None = None
+    std: tuple[float, float, float] | None = None
+
+
 def _producers_and_consumers(
     model: onnx.ModelProto,
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
