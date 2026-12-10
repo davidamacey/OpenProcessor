@@ -167,6 +167,42 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         self.yolo(ctx, at, manifest, shapes)
     }
 
+    /// The executor face network `name` (the folder `at`, the manifest `manifest`, served at
+    /// `shapes`) loads on, decided once per load and before its arena is leased from `governor`
+    /// (plan 09 section 4.4). Sessions with one executor place every network on it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a network set to an executor that cannot run it.
+    fn place_faces(
+        &self,
+        name: &str,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<Placement, LoadError> {
+        let _ = (name, at, manifest, shapes, governor);
+        Ok(Placement::rust())
+    }
+
+    /// [`Self::faces`] on the executor `placement` chose.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::yolo`].
+    fn faces_on(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        placement: &Placement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let _ = placement;
+        self.faces(ctx, at, manifest, shapes)
+    }
+
     /// The executor a one-output network (an encoder, a PP-OCR network, the line reader: `kind`
     /// says which rows, `shapes` the inputs it serves) loads on, decided once per load and before
     /// its arena is leased from `governor` (plan 09 section 4.4). Sessions with one executor place
@@ -583,6 +619,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         let own = faces::manifest_hw(&manifest).map_err(|e| refused(self.name, e))?;
         let detector = self.architecture == "scrfd";
         let shapes = detector_shapes(own, self.rect_shapes && detector);
+        let placement = self
+            .sessions
+            .place_faces(self.name, &self.at, &manifest, &shapes, &self.governor)
+            .map_err(|e| refused(self.name, e))?;
+        let lease = placement.lease();
         let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
@@ -596,24 +637,31 @@ impl<D: DeviceBackend> Job<'_, D> {
             open(move |ctx| {
                 let offer = floors.offer(ctx.id.as_str(), m.decode_score_floor);
                 Ok(Box::new(
-                    ScrfdForward::new(sessions.faces(ctx, &at, &m, &set)?, spec.clone())
-                        .offering(offer),
+                    ScrfdForward::new(
+                        sessions.faces_on(ctx, &at, &m, &set, &placement)?,
+                        spec.clone(),
+                    )
+                    .offering(offer),
                 ))
             })
         } else {
             open(move |ctx| {
                 Ok(Box::new(EmbedForward::new(
-                    sessions.faces(ctx, &at, &m, &set)?,
+                    sessions.faces_on(ctx, &at, &m, &set, &placement)?,
                     "output",
                 )))
             })
         };
-        let builder = FacesBuilder::with_shapes(
-            &manifest,
-            self.wiring(make),
-            self.sessions.faces_precision(),
-            &shapes,
-        );
+        let wiring = self.wiring(make);
+        if let Some(bytes) = lease {
+            // the TensorRT session's lease, planned from its engine's record
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder =
+            FacesBuilder::with_shapes(&manifest, wiring, self.sessions.faces_precision(), &shapes);
         self.finish(builder)
     }
 

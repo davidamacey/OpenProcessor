@@ -449,7 +449,7 @@ def test_an_engine_whose_outputs_are_not_the_cut_is_refused(ctx: be.Context) -> 
         json.dumps({**need().__dict__, 'shapes': []}),
         json.dumps({**need().__dict__, 'shapes': [[64, 64], [64, 64]]}),
         json.dumps({**need().__dict__, 'opt_batch': 99, 'shapes': [[64, 64]]}),
-        json.dumps({**need().__dict__, 'family': 'faces', 'shapes': [[64, 64]]}),
+        json.dumps({**need().__dict__, 'family': 'nonesuch', 'shapes': [[64, 64]]}),
     ],
 )
 def test_a_request_that_is_not_an_engine_is_refused(line: str) -> None:

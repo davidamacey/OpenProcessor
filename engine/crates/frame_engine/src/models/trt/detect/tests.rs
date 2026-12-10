@@ -395,7 +395,8 @@ fn a_flagged_image_alone_is_rerun_on_the_fp32_engine_opened_once_and_counted() {
         batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
         images: metrics.fp16_reruns.get_or_create(&by).clone(),
     };
-    let mut detect = TrtDetect::new(Box::new(primary), Some(Rerun::new(open)), tails, counts);
+    let path = Reruns::new(Some(Rerun::new(open)), counts);
+    let mut detect = TrtDetect::new(Box::new(primary), path, tails);
     let per_image = 3 * HW.0 * HW.1;
     // two calls: one of two images, one of one image
     let parts = [
@@ -454,7 +455,8 @@ fn a_clean_batch_opens_no_fp32_engine_and_an_unknown_shape_is_refused() {
         batches: metrics.fp16_fallbacks.get_or_create(&by).clone(),
         images: metrics.fp16_reruns.get_or_create(&by).clone(),
     };
-    let mut detect = TrtDetect::new(Box::new(primary), Some(Rerun::new(open)), tails, counts);
+    let path = Reruns::new(Some(Rerun::new(open)), counts);
+    let mut detect = TrtDetect::new(Box::new(primary), path, tails);
     let parts = [DeviceSource::new(0x1000_0000, 3 * HW.0 * HW.1)];
     assert_eq!(detect.detect(HW, 1, &parts).expect("answers").len(), 1);
     assert!(matches!(

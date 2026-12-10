@@ -21,8 +21,9 @@ use super::{SERVED, TrtHost, expected_of, precision_name};
 use crate::engine::native::default_ocr_shapes;
 use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
+use crate::models::faces::manifest_hw;
 use crate::models::families::{Family, Folder, detector_shapes};
-use crate::repository::{read_config, versions};
+use crate::repository::{ServingConfig, read_config, versions};
 
 /// One engine the settings need.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +85,45 @@ fn architecture(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} names no architecture", path.display()))
 }
 
+/// What the TensorRT executor serves of a model: its input shapes and the setting that chooses the
+/// precisions of its engines.
+type Served = (Vec<(usize, usize)>, PrecisionChoice);
+
+/// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
+/// `architecture`, `config` its serving config) is served at, one profile each, and the precision
+/// setting that chooses its engines: photos and video share the detectors' shape set, the
+/// recogniser serves its one. The encoders and OCR networks are built FP32 (TF32 allowed). `None`
+/// for a model the executor builds no engine of (a text tower).
+fn served_shapes(
+    family: Family,
+    (architecture, manifest): (&str, &str),
+    config: &ServingConfig,
+    settings: &NativeSettings,
+) -> Result<Option<Served>, String> {
+    match family {
+        Family::Yolo => {
+            let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = m.input_hw().map_err(|e| e.to_string())?;
+            Ok(Some((detector_shapes(own, true), settings.yolo_precision)))
+        }
+        Family::Faces => {
+            let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = manifest_hw(&m).map_err(|e| e.to_string())?;
+            let detector = m.architecture == "scrfd";
+            Ok(Some((
+                detector_shapes(own, detector),
+                settings.faces_precision,
+            )))
+        }
+        Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
+            Ok(
+                embed::serving(family, architecture, config, &default_ocr_shapes())?
+                    .map(|(_, shapes)| (shapes, PrecisionChoice::Fp32)),
+            )
+        }
+    }
+}
+
 /// The engines model `name` of the repository at `root` needs under `settings`; none for a family
 /// the TensorRT executor does not serve or the settings keep on `rust`.
 ///
@@ -113,6 +153,13 @@ pub fn needed_for(
     if skipped || !SERVED.contains(&family) {
         return Ok(Vec::new());
     }
+    let text =
+        fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
+    let Some((shapes, setting)) = served_shapes(family, (&architecture, &text), &config, settings)
+        .map_err(|e| format!("{name}: {e}"))?
+    else {
+        return Ok(Vec::new());
+    };
     let max_batch = batcher.max_batch as usize;
     let opt_batch = batcher
         .preferred_batch_sizes
@@ -121,27 +168,7 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    let (shapes, precisions): (Vec<(usize, usize)>, &[Precision]) = if family == Family::Yolo {
-        let text = fs::read_to_string(version_dir.join("model.json"))
-            .map_err(|e| format!("{name}: {e}"))?;
-        let manifest =
-            yolors::manifest::Manifest::parse(&text).map_err(|e| format!("{name}: {e}"))?;
-        let own = manifest.input_hw().map_err(|e| format!("{name}: {e}"))?;
-        // photos and video: the detector's shape set (lane v8-vp-rect), one profile each
-        (
-            detector_shapes(own, true),
-            precisions(settings.yolo_precision),
-        )
-    } else {
-        // the encoders and OCR networks are built FP32 (TF32 allowed); a text tower has no engine
-        match embed::serving(family, &architecture, &config, &default_ocr_shapes())
-            .map_err(|e| format!("{name}: {e}"))?
-        {
-            Some((_, shapes)) => (shapes, &[Precision::Fp32]),
-            None => return Ok(Vec::new()),
-        }
-    };
-    Ok(precisions
+    Ok(precisions(setting)
         .iter()
         .map(|&precision| Needed {
             model: name.to_owned(),

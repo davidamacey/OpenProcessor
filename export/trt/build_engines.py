@@ -78,6 +78,7 @@ from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, se
 from trt.calibration import CalibrationError, calibration_files, calibration_sha256, load_bgr
 from trt.onnx_cut import CutError
 from trt.sources import (
+    faces as faces_source,
     mobileclip as mobileclip_source,
     pe as pe_source,
     plate as reader_source,
@@ -110,10 +111,20 @@ AUTOCAST_DATA_MAX = (
 )
 AUTOCAST_INIT_MAX = 65504
 PRECISIONS = ('fp16', 'fp32')
-#: A family's module: ``prepare(folder, checkpoint, work, shapes)``, ``calibration_input(photos, prepared)`` (the photos as ``v / 255`` planes in the network's channel order),
-#: ``output_rows(prepared, output, shape)`` (the rows an engine output has at an input shape).
+#: A family's module: ``prepare(folder, checkpoint, work, shapes)``, ``calibration_input(photos, prepared)`` (the
+#: photos as ``v / 255`` planes in the network's channel order; absent for a family whose ``prepare`` returns a
+#: ``calibrate``, which makes the data in the graph's own input domain) and ``output_rows(prepared, output, shape)``
+#: (the rows an engine output has at an input shape).
 SOURCES: dict[str, ModuleType] = {
-    m.FAMILY: m for m in (yolo_source, pe_source, mobileclip_source, ppocr_source, reader_source)
+    m.FAMILY: m
+    for m in (
+        yolo_source,
+        faces_source,
+        pe_source,
+        mobileclip_source,
+        ppocr_source,
+        reader_source,
+    )
 }
 
 
@@ -406,7 +417,12 @@ def build_one(
             files = calibration_files(ctx.calibration_dir)
             calibration = want.calibration_sha256
             typed = scratch / 'cut.fp16.onnx'
-            data = calibration_data(source, prepared, load_bgr(files))
+            photos = load_bgr(files)
+            data = (
+                prepared.calibrate(photos, prepared.size)
+                if prepared.calibrate
+                else calibration_data(source, prepared, photos)
+            )
             backend.bake_fp16(prepared.onnx_path, typed, {prepared.input_name: data}, ctx.autocast)
         engine_onnx = uint8_input.add_prefix(
             typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std

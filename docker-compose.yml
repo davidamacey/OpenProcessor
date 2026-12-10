@@ -2033,6 +2033,47 @@ services:
       - op_net
 
   # ===================================================================
+  # engine-build: builds the TensorRT engines the frame engine's settings need (plan 09 section
+  # 4.3), on the frame engine's card so the engine is tuned for it. One-shot, like model-export and
+  # the same image: the model-setup step `engines` and `openprocessor models engines` run
+  # `op-frame-engine engines needed | build_engines.py --needed /dev/stdin` with
+  # `docker compose run --rm --no-deps -T engine-build ...`; `up` never starts it (profile
+  # `setup`). The repository is read-write (an engine is written to
+  # models/<name>/<version>/trt/<key>/); the builder's timing caches live in the model cache.
+  # ===================================================================
+  engine-build:
+    init: true
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
+    logging: *default-logging
+    profiles:
+      - setup
+    restart: "no"
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - CUDA_DEVICE_ORDER=PCI_BUS_ID
+    volumes:
+      - ./models:/app/models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+    shm_size: 8g
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    deploy:
+      resources:
+        reservations:
+          memory: 2g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${FRAME_ENGINE_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    networks:
+      - op_net
+
+  # ===================================================================
   # model-export-worker: the consumer of queue `gpu_export`: runs the engine builds the API
   # queues for POST /models/upload and POST /models/{model_name}/export, and the promote of a
   # trained run (its TensorRT engine). Opt in with

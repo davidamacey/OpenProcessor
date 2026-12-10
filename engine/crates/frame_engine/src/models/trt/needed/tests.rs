@@ -92,7 +92,49 @@ fn settings(executor: ExecutorChoices, yolo: PrecisionChoice) -> NativeSettings 
 }
 
 #[test]
-fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set_and_other_families_none() {
+fn a_face_network_needs_the_engines_its_precision_setting_asks_for_at_its_own_shapes() {
+    let repo = repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let got = needed_for(repo.path(), "arcface_w600k_r50_uint8", &auto).expect("reads");
+    let precisions: Vec<Precision> = got.iter().map(|n| n.precision).collect();
+    assert_eq!(precisions, [Precision::Fp16, Precision::Fp32]);
+    assert_eq!(got[0].family, Family::Faces);
+    assert_eq!(got[0].shapes, [(32, 32)], "the recogniser serves one shape");
+    assert!(got[0].line().contains("\"family\": \"faces\""));
+    // the faces precision setting chooses, not the detectors'
+    let fixed = NativeSettings {
+        faces_precision: PrecisionChoice::Fp32,
+        ..auto.clone()
+    };
+    assert_eq!(
+        needed_for(repo.path(), "arcface_w600k_r50_uint8", &fixed)
+            .expect("reads")
+            .len(),
+        1
+    );
+    // a face family set to `rust` needs none, whatever the detectors do
+    let faces_rust = NativeSettings {
+        executor: ExecutorChoices {
+            default: ExecutorChoice::Auto,
+            families: vec![(Family::Faces, ExecutorChoice::Rust)],
+        },
+        ..auto
+    };
+    assert!(
+        needed_for(repo.path(), "arcface_w600k_r50_uint8", &faces_rust)
+            .expect("reads")
+            .is_empty()
+    );
+    assert_eq!(
+        needed_for(repo.path(), "yolo26_small_trt", &faces_rust)
+            .expect("reads")
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set() {
     let repo = repository();
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let got = needed_for(repo.path(), "yolo26_small_trt", &auto).expect("reads");
@@ -102,7 +144,7 @@ fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set_and_other_familie
     assert_eq!((n.version, n.family), (1, Family::Yolo));
     assert_eq!(n.shapes, detector_shapes((64, 64), true));
     assert!(n.opt_batch >= 1 && n.opt_batch <= n.max_batch);
-    // a fixed FP32 needs one engine; `rust` and the families TensorRT does not serve need none
+    // a fixed FP32 needs one engine; `rust` needs none
     let fp32 = settings(ExecutorChoices::default(), PrecisionChoice::Fp32);
     assert_eq!(
         needed_for(repo.path(), "yolo26_small_trt", &fp32)
@@ -119,11 +161,6 @@ fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set_and_other_familie
     );
     assert!(
         needed_for(repo.path(), "yolo26_small_trt", &rust)
-            .expect("reads")
-            .is_empty()
-    );
-    assert!(
-        needed_for(repo.path(), "arcface_w600k_r50_uint8", &auto)
             .expect("reads")
             .is_empty()
     );
@@ -145,7 +182,8 @@ fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set_and_other_familie
     );
     assert_eq!(
         needed(repo.path(), &auto, true).expect("every model").len(),
-        2
+        4,
+        "two engines of the detector, two of the recogniser"
     );
 }
 

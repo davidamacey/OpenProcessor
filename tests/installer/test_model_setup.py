@@ -197,6 +197,7 @@ def test_groups_follow_the_tiers(bash) -> None:
         'identity_text_detector',
         'identity_text',
         'pe',
+        'engines',
     ]
     cur = bash(_source('model_setup_groups_for_tiers "core curation"')).stdout.split()
     assert cur == core
@@ -216,6 +217,7 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
         'ocr',
         'identity_text_detector',
         'identity_text',
+        'engines',
     ]
     explicit = bash(
         _source('OP_CORE_ENCODER=pe model_setup_groups_for_tiers "core"')
@@ -275,6 +277,7 @@ def test_faces_off_skips_the_faces_group(bash) -> None:
         'identity_text_detector',
         'identity_text',
         'pe',
+        'engines',
     ]
 
 

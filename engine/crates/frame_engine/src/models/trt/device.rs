@@ -20,20 +20,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpu_nn::net::cuda::{ShapeSpec, TrunkLoad, TrunkSession, TrunkWeights};
+use gpu_nn::net::cuda::{TrunkLoad, TrunkSession, TrunkWeights};
 use gpu_runtime::{
     CudaDevice, DeviceBackend, EvictingGovernor, Fault, GpuError, Lease, LoadContext, LoadError,
     ModelId,
 };
 
-use crate::models::executor::TrtPlacement;
+use crate::models::executor::{PlacedTails, TrtPlacement};
 use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Logger, Runtime, TrtVersion};
 use sha2::{Digest, Sha256};
 
-use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, TrtDetect, TrunkRun};
-use super::embed::{RowsTails, TrtRows, TrtRowsPlacement};
+use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, Reruns, TrtDetect, TrunkRun};
+use super::embed::{TrtRows, TrtRowsPlacement};
 use super::engine_dir::{CurrentEngine, verdict};
-use super::trunk::{RoleMaps, TrtTrunk};
+use super::faces::{FaceTails, TrtFaces};
+use super::trunk::{TrtTrunk, TrunkTails};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
@@ -80,32 +81,6 @@ impl DeviceMemory for CardMemory {
             drop(unsafe { stream.upgrade_device_ptr::<u8>(address, len) });
         };
         Ok(DeviceBlock::new(address, OnDrop(Some(Box::new(free)))))
-    }
-}
-
-/// The shapes a session serves, from whichever family's tails: the input sizes, the map each role
-/// of the engine's outputs fills, and the tail of each.
-struct TrunkShapes<'a> {
-    hw: &'a [(usize, usize)],
-    roles: &'a [RoleMaps],
-    specs: Vec<ShapeSpec<'a>>,
-}
-
-impl<'a> TrunkShapes<'a> {
-    fn detector(tails: &'a DetectorTails) -> Self {
-        Self {
-            hw: &tails.hw,
-            roles: &tails.roles,
-            specs: tails.specs(),
-        }
-    }
-
-    fn rows(tails: &'a RowsTails) -> Self {
-        Self {
-            hw: &tails.hw,
-            roles: &tails.roles,
-            specs: tails.specs(),
-        }
     }
 }
 
@@ -158,7 +133,7 @@ impl TrtSessions {
         ),
         governor: &Arc<EvictingGovernor>,
         engine: &CurrentEngine,
-        shapes: &TrunkShapes<'_>,
+        tails: &impl TrunkTails,
         (max_batch, guard): (usize, bool),
     ) -> Result<TrunkSession, LoadError> {
         let library = self
@@ -185,14 +160,14 @@ impl TrtSessions {
         );
         let runtime = Runtime::new(library, allocator, Logger::tracing(id.clone()))?;
         let deserialized = Engine::deserialize(&runtime, &plan)?;
-        let trunk = TrtTrunk::new(deserialized, &engine.record, shapes.hw, shapes.roles)
+        let trunk = TrtTrunk::new(deserialized, &engine.record, tails.hw(), tails.roles())
             .map_err(|e| LoadError::Failed(e.to_string()))?;
         let session_runtime = self.cuda.session_runtime()?;
         TrunkSession::load(
             &session_runtime,
             Box::new(trunk),
             TrunkLoad {
-                shapes: shapes.specs.clone(),
+                shapes: tails.specs(),
                 max_batch,
                 guard,
                 weights: TrunkWeights {
@@ -253,58 +228,35 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
         at: &Folder,
         placement: &TrtPlacement,
     ) -> Result<Box<dyn DetectRun>, LoadError> {
-        let (engine, tails, governor) = (&placement.engine, &placement.tails, &placement.governor);
-        let sink = Arc::clone(ctx.weights.sink());
-        let parts = (ctx.id, ctx.device, Arc::clone(&sink));
-        let guard = placement.rerun.is_some();
-        let primary = self.session(
-            parts,
-            governor,
-            engine,
-            &TrunkShapes::detector(tails),
-            (at.max_batch, guard),
-        )?;
-        let by = ByModel {
-            model: ctx.id.as_str().to_owned(),
+        let PlacedTails::Detector(tails) = &placement.tails else {
+            return Err(LoadError::Failed(
+                "a detector was placed on another family's tails".to_owned(),
+            ));
         };
-        let counts = RerunCounts {
-            batches: self.metrics.fp16_fallbacks.get_or_create(&by).clone(),
-            images: self.metrics.fp16_reruns.get_or_create(&by).clone(),
-        };
-        let rerun = placement.rerun.clone().map(|expected| {
-            let (me, id, device) = (Self::clone(self), ctx.id.clone(), Arc::clone(ctx.device));
-            let governor = Arc::clone(governor);
-            let (dir, tails) = (at.dir.clone(), Arc::clone(tails));
-            let open: OpenRerun = Box::new(move || {
-                let fp32 = verdict(&dir.join(super::engine_dir::TRT_DIR), &expected)
-                    .map_err(|r| Fault::Failed(format!("no FP32 engine to rerun on: {r}")))?;
-                let bytes = super::detect::detector_lease(&fp32.record, &tails, 1, false)
-                    .map_err(Fault::Failed)?;
-                let lease = governor
-                    .lease_workspace(&id, bytes)
-                    .map_err(|_| Fault::OutOfMemory)?;
-                let session = me
-                    .session(
-                        (&id, &device, Arc::clone(&sink)),
-                        &governor,
-                        &fp32,
-                        &TrunkShapes::detector(&tails),
-                        (1, false),
-                    )
-                    .map_err(rerun_fault)?;
-                tracing::warn!(model = %id, "an FP16 image overflowed: its FP32 engine is loaded");
-                Ok(Box::new(Leased {
-                    session,
-                    _lease: lease,
-                }) as Box<dyn TrunkRun>)
-            });
-            Rerun::new(open)
-        });
+        let (primary, reruns) = TrtSessions::primary_and_reruns(self, ctx, at, placement)?;
         Ok(Box::new(TrtDetect::new(
             Box::new(primary),
-            rerun,
+            reruns,
             DetectorTails::clone(tails),
-            counts,
+        )))
+    }
+
+    fn faces(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        placement: &TrtPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let PlacedTails::Faces(tails) = &placement.tails else {
+            return Err(LoadError::Failed(
+                "a face network was placed on another family's tails".to_owned(),
+            ));
+        };
+        let (primary, reruns) = TrtSessions::primary_and_reruns(self, ctx, at, placement)?;
+        Ok(Box::new(TrtFaces::new(
+            Box::new(primary),
+            reruns,
+            FaceTails::clone(tails),
         )))
     }
 
@@ -319,9 +271,62 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
             (ctx.id, ctx.device, sink),
             &placement.governor,
             &placement.engine,
-            &TrunkShapes::rows(&placement.tails),
+            &*placement.tails,
             (at.max_batch, false),
         )?;
         Ok(Box::new(TrtRows::new(Box::new(session), &placement.tails)))
+    }
+}
+
+impl TrtSessions {
+    /// The session of `placement`'s engine and, for an FP16 engine, the path to its FP32 engine
+    /// (opened on the first flagged image, at a batch of one, with a lease of its own).
+    fn primary_and_reruns(
+        this: &Arc<Self>,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        placement: &TrtPlacement,
+    ) -> Result<(TrunkSession, Reruns), LoadError> {
+        let (engine, tails, governor) = (&placement.engine, &placement.tails, &placement.governor);
+        let sink = Arc::clone(ctx.weights.sink());
+        let parts = (ctx.id, ctx.device, Arc::clone(&sink));
+        let guard = placement.rerun.is_some();
+        let primary = this.session(parts, governor, engine, tails, (at.max_batch, guard))?;
+        let by = ByModel {
+            model: ctx.id.as_str().to_owned(),
+        };
+        let counts = RerunCounts {
+            batches: this.metrics.fp16_fallbacks.get_or_create(&by).clone(),
+            images: this.metrics.fp16_reruns.get_or_create(&by).clone(),
+        };
+        let rerun = placement.rerun.clone().map(|expected| {
+            let (me, id, device) = (Arc::clone(this), ctx.id.clone(), Arc::clone(ctx.device));
+            let governor = Arc::clone(governor);
+            let (dir, tails) = (at.dir.clone(), tails.clone());
+            let open: OpenRerun = Box::new(move || {
+                let fp32 = verdict(&dir.join(super::engine_dir::TRT_DIR), &expected)
+                    .map_err(|r| Fault::Failed(format!("no FP32 engine to rerun on: {r}")))?;
+                let bytes = tails.lease(&fp32.record, 1, false).map_err(Fault::Failed)?;
+                let lease = governor
+                    .lease_workspace(&id, bytes)
+                    .map_err(|_| Fault::OutOfMemory)?;
+                let session = me
+                    .session(
+                        (&id, &device, Arc::clone(&sink)),
+                        &governor,
+                        &fp32,
+                        &tails,
+                        (1, false),
+                    )
+                    .map_err(rerun_fault)?;
+                tracing::warn!(model = %id, "an FP16 image overflowed: its FP32 engine is loaded");
+                Ok(Box::new(Leased {
+                    session,
+                    _lease: lease,
+                }) as Box<dyn TrunkRun>)
+            });
+            Rerun::new(open)
+        });
+        Ok((primary, Reruns::new(rerun, counts)))
     }
 }

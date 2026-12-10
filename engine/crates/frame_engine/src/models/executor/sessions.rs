@@ -8,15 +8,17 @@ use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, EvictingGovernor, LoadContext, LoadError, ModelId};
 
 use super::{
-    EngineState, Executor, ExecutorChoice, ExecutorChoices, Placement, Resolution, TrtPlacement,
-    resolve, verdict,
+    EngineState, Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Resolution,
+    TrtPlacement, resolve, verdict,
 };
 use crate::models::clip::TextRun;
 use crate::models::families::{Family, Folder, Sessions};
 use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
-use crate::models::trt::detect::{DetectorTails, detector_lease};
+use crate::models::trt::detect::DetectorTails;
 use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement, rows_lease};
+use crate::models::trt::engine_dir::Expected;
+use crate::models::trt::faces::FaceTails;
 use crate::models::trt::{TrtSide, find_engine};
 use crate::models::yolo::DetectRun;
 
@@ -87,6 +89,56 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     }
 }
 
+impl<D: DeviceBackend> ExecutorSessions<D> {
+    /// Where model `name` of `family` loads: the engine it needs is looked for (`shapes` at
+    /// `precision`), the setting resolved against it (plan 09 section 4.4) and, for TensorRT, the
+    /// family's `tails` and the lease of the session planned from the engine's record before
+    /// anything is allocated.
+    fn place(
+        &self,
+        (family, name): (Family, &str),
+        (at, shapes, precision): (&Folder, &[(usize, usize)], Precision),
+        governor: &Arc<EvictingGovernor>,
+        tails: impl FnOnce() -> Result<PlacedTails, String>,
+    ) -> Result<Placement, LoadError> {
+        let choice = self.choices.of(family);
+        if choice == ExecutorChoice::Rust {
+            return Ok(Placement::rust());
+        }
+        let found = find_engine(self.trt.host(), name, at, precision, shapes);
+        let resolution =
+            resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
+        if resolution.executor == Executor::Rust {
+            return Ok(Placement {
+                resolution,
+                trt: None,
+            });
+        }
+        let (Some(engine), Some(expected)) = (found.current, found.expected) else {
+            return Err(failed(format!("{name}: a current engine was not kept")));
+        };
+        let tails = tails().map_err(failed)?;
+        let guard = precision == Precision::Fp16;
+        let lease = tails
+            .lease(&engine.record, at.max_batch, guard)
+            .map_err(|e| failed(format!("{name}: {}: {e}", engine.dir.display())))?;
+        let rerun = guard.then(|| Expected {
+            precision: "fp32".to_owned(),
+            ..expected
+        });
+        Ok(Placement {
+            resolution,
+            trt: Some(Arc::new(TrtPlacement {
+                engine,
+                tails,
+                lease,
+                rerun,
+                governor: Arc::clone(governor),
+            })),
+        })
+    }
+}
+
 /// A refused placement as the load's failure.
 fn failed(error: impl std::fmt::Display) -> LoadError {
     LoadError::Failed(error.to_string())
@@ -109,47 +161,30 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         shapes: &[(usize, usize)],
         governor: &Arc<EvictingGovernor>,
     ) -> Result<Placement, LoadError> {
-        let choice = self.choices.of(Family::Yolo);
-        if choice == ExecutorChoice::Rust {
-            return Ok(Placement::rust());
-        }
-        let precision = self.rust.yolo_precision();
-        let found = find_engine(self.trt.host(), name, at, precision, shapes);
-        let resolution = resolve(
-            Family::Yolo,
-            name,
-            choice,
-            verdict(Family::Yolo),
-            &found.state,
+        let tails = || DetectorTails::of(spec, shapes).map(|t| PlacedTails::Detector(Arc::new(t)));
+        self.place(
+            (Family::Yolo, name),
+            (at, shapes, self.rust.yolo_precision()),
+            governor,
+            tails,
         )
-        .map_err(failed)?;
-        if resolution.executor == Executor::Rust {
-            return Ok(Placement {
-                resolution,
-                trt: None,
-            });
-        }
-        let (Some(engine), Some(expected)) = (found.current, found.expected) else {
-            return Err(failed(format!("{name}: a current engine was not kept")));
-        };
-        let tails = DetectorTails::of(spec, shapes).map_err(failed)?;
-        let guard = precision == Precision::Fp16;
-        let lease = detector_lease(&engine.record, &tails, at.max_batch, guard)
-            .map_err(|e| failed(format!("{name}: {}: {e}", engine.dir.display())))?;
-        let rerun = guard.then(|| super::super::trt::engine_dir::Expected {
-            precision: "fp32".to_owned(),
-            ..expected
-        });
-        Ok(Placement {
-            resolution,
-            trt: Some(Arc::new(TrtPlacement {
-                engine,
-                tails: Arc::new(tails),
-                lease,
-                rerun,
-                governor: Arc::clone(governor),
-            })),
-        })
+    }
+
+    fn place_faces(
+        &self,
+        name: &str,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<Placement, LoadError> {
+        let tails = || FaceTails::of(manifest, shapes).map(|t| PlacedTails::Faces(Arc::new(t)));
+        self.place(
+            (Family::Faces, name),
+            (at, shapes, self.rust.faces_precision()),
+            governor,
+            tails,
+        )
     }
 
     fn yolo_on(
@@ -267,6 +302,22 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         self.rust.plate(ctx, at, manifest)
     }
 
+    fn faces_on(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        placement: &Placement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let run = match &placement.trt {
+            Some(p) => self.trt.faces(ctx, at, p)?,
+            None => self.rust.faces(ctx, at, manifest, shapes)?,
+        };
+        self.record(ctx.id.as_str(), &placement.resolution);
+        Ok(run)
+    }
+
     fn faces(
         &self,
         ctx: &LoadContext<'_, D>,
@@ -274,8 +325,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         manifest: &faces_rs::manifest::Manifest,
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Faces)?;
-        self.rust.faces(ctx, at, manifest, shapes)
+        self.faces_on(ctx, at, manifest, shapes, &Placement::rust())
     }
 
     fn ocr(

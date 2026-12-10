@@ -7,6 +7,7 @@
 //! - [`trunk`]: a deserialized engine as the trunk of a `gpu_nn` trunk session, checked against its
 //!   record and bound by role.
 //! - [`detect`]: the box detectors: their tails, their lease, their run and the FP32 rerun.
+//! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
 //!   tails, lease, run and placement.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
@@ -15,13 +16,14 @@
 //!   is tested on the fake card.
 //!
 //! The families the TensorRT executor serves in this build are [`SERVED`]; the others run on `rust`
-//! (the faces' engines come with plan 09 card T6; the text towers have none).
+//! (the text towers have no engine).
 
 pub mod detect;
 pub mod device;
 pub mod embed;
 pub mod engine_dir;
 pub mod engine_json;
+pub mod faces;
 pub mod needed;
 pub mod ocr;
 pub(crate) mod strict_json;
@@ -44,8 +46,9 @@ use super::yolo::DetectRun;
 pub const TRT_CUDA: &str = "cu13";
 
 /// The families the TensorRT executor runs in this build.
-pub const SERVED: [Family; 5] = [
+pub const SERVED: [Family; 6] = [
     Family::Yolo,
+    Family::Faces,
     Family::Pe,
     Family::Clip,
     Family::Ocr,
@@ -89,6 +92,19 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
         at: &Folder,
         placement: &TrtPlacement,
     ) -> Result<Box<dyn DetectRun>, LoadError>;
+
+    /// SCRFD or ArcFace on the engine `placement` names, serving its tails; an FP16 engine's
+    /// flagged images rerun on an engine that is `placement.rerun`.
+    ///
+    /// # Errors
+    ///
+    /// The load refusal: an over-budget lease, an engine that does not match its record.
+    fn faces(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        placement: &TrtPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError>;
 
     /// A one-output network (an encoder, a PP-OCR network, the line reader) on the engine
     /// `placement` names.

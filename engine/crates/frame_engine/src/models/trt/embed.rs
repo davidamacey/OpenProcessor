@@ -16,22 +16,19 @@
 use std::fmt;
 use std::sync::Arc;
 
-use gpu_nn::net::cuda::{DeviceSource, ShapeSpec, TrunkLayout};
+use gpu_nn::net::cuda::DeviceSource;
 use gpu_nn::net::vit::L2Norm;
 use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
 use gpu_runtime::{EvictingGovernor, Fault};
 
-use super::detect::TrunkRun;
+use super::detect::{TrunkRun, trunk_lease};
 use super::engine_dir::CurrentEngine;
 use super::engine_json::EngineRecord;
-use super::trunk::{PlannedTrunk, RoleMaps};
+use super::trunk::{RoleMaps, TrunkTails};
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
 use crate::models::rows::RowsRun;
 use crate::repository::ServingConfig;
-
-/// Channels of the planar `uint8` input of every network here.
-const CHANNELS: usize = 3;
 
 /// The floor of the norm, the one the `rust` executor's programs carry (`vit_rs` graphs).
 const NORM_EPS: f32 = 1e-12;
@@ -237,18 +234,19 @@ impl RowsTails {
     pub fn channels(&self) -> usize {
         self.sizes.first().map_or(0, |s| s.1)
     }
+}
 
-    /// The shapes of a trunk session over these tails.
-    #[must_use]
-    pub fn specs(&self) -> Vec<ShapeSpec<'_>> {
-        self.tails
-            .iter()
-            .zip(&self.hw)
-            .map(|(tail, (h, w))| ShapeSpec {
-                tail,
-                input_bytes: CHANNELS * h * w,
-            })
-            .collect()
+impl TrunkTails for RowsTails {
+    fn hw(&self) -> &[(usize, usize)] {
+        &self.hw
+    }
+
+    fn roles(&self) -> &[RoleMaps] {
+        &self.roles
+    }
+
+    fn programs(&self) -> &[Program] {
+        &self.tails
     }
 }
 
@@ -264,10 +262,7 @@ pub fn rows_lease(
     tails: &RowsTails,
     max_batch: usize,
 ) -> Result<u64, String> {
-    let planned = PlannedTrunk::of(record, &tails.hw, &tails.roles).map_err(|e| e.to_string())?;
-    let layout =
-        TrunkLayout::plan(&tails.specs(), &planned, max_batch).map_err(|e| e.to_string())?;
-    Ok(layout.device_bytes(false))
+    trunk_lease(record, tails, max_batch, false)
 }
 
 /// A one-output network's TensorRT session as the family's rows run reads it.
