@@ -233,6 +233,16 @@ def test_the_allow_list_is_the_installers_base_models() -> None:
     out = subprocess.run(
         ['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=30
     ).stdout
+    # a model a frame-engine service loads itself (the video service's detector) is installed but is not
+    # the idle unload's to take: the service does not load it again
+    self_loaded = subprocess.run(
+        ['bash', '-c', 'source scripts/lib/model_groups.sh; model_setup_service_loaded_models'],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    ).stdout
     # the FP32 face pair is built but loaded only on demand (``make load-face-models``): idle unload still lets it go
     on_demand = {TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL}
-    assert set(out.split()) | on_demand == set(BASE_MODELS)
+    assert (set(out.split()) - set(self_loaded.split())) | on_demand == set(BASE_MODELS)
