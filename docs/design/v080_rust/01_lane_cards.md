@@ -1279,6 +1279,35 @@ cuEventSynchronize calls per round remain: cudarc's `PinnedHostSlice` accessors 
 recorded, so they return at once. **Owed:** lane E1 removes the learn sync and must then keep the pinned upload block
 from being refilled while a copy reads it (every call ends with a stream wait today and the code comment says so).
 
+### v8-vp-sessions (B2, plan 06 L2: a stream per session, per-image FP16 overflow, FP16-only captures)
+
+**Result.** The ~175 s engine load was the eager FP32 warm-up pass before each FP32 graph capture (W0: 166 of 175 s;
+all 192 captures and instantiates cost 0.24 s), and those FP32 graphs existed only as the rerun of an FP16 overflow.
+`gpu_nn::net::cuda::PrecisionSessions` now captures its own precision only (an FP16 session: FP16 graphs for sizes 1 to
+`max_batch`, no FP32 graph, no FP32 warm-up), plans the arena for that precision (`SessionShape`, `session_arena_bytes`:
+the largest FP16 plan, or one FP32 image when larger) and reports `load_report()` (eager passes, graphs; unchanged by
+traffic, nothing captures after load). The casts set one overflow word per image (`run16.rs`: one launch per image on its
+slices, no kernel change); only the flagged images run again in FP32, eagerly, in chunks that fit the arena, on a small
+input gathered on the card (`dual/rerun.rs`), so the other images keep their FP16 bytes and a video's rows no longer depend
+on its batch-mates. An FP32 request on an FP16 session takes the same eager path. Outputs and overflow words are read
+into a pinned block with one wait (`run/readback.rs`). The session replays on aliases of the weight buffers made on its
+own stream (cudakit's capture contract; the capture also passes without them on this driver, kept for the contract).
+`CudaSessions::session_runtime` opens a kernel runtime per session (one stream per model; the engine's first runtime
+stays the weight store's context) and the governor lease of a detector is the session's own plan (`Sessions::
+yolo_precision`, `faces_precision`). Tests: `gpu_nn/tests/session_streams.rs` (GPU 2; red first: with the whole batch rerun
+the per-image test fails, reran 3 against 1; two sessions on one shared runtime fail "two streams"), `SessionShape` unit
+tests, `faces.rs` lease test, `frame_engine/tests/session_streams_device.rs`. Measured (UNTIMED, host load 60 to 100, GPU 2
+shared with another tenant at 90 %, real YOLO26 small FP16 max 32 and SCRFD 10G FP16 max 64, release not used): arena
+900 to 450 MiB and 2,200 to 1,100 MiB; session load 8.2 s (YOLO) and 11.3 s (SCRFD) against W0's 47.7 and 126 s; VRAM
+after the load +576 and +1,248 MiB per session (W0's parts: about 1,090 and 2,430 MiB), so the base falls by about 1.7 GiB
+(estimate, the whole engine not re-run). A per-session runtime added no measurable module memory (+576 own against +622
+shared, the shared one loaded first). **Owed (wave):** the real-engine load and base VRAM on GPU 0 (the permission system
+refused a run on GPU 0 for this lane), the 12-clip dumps equal (a lane that only reorders must give identical output; B2
+changes overflow batches only), overlap of the two detectors in an nsys profile, and the photo rows. **Hazard seen
+in the test:** dropping a session while another stream's hand-off was pending blocked until the hand-off completed
+(probably the free of its pinned host block, which waits for the context's streams), so an unload stalls for as
+long as a hand-off of another model is pending.
+
 ### v8-vp-convref (A3, e2e item 27)
 
 Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.
