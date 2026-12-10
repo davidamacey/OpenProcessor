@@ -95,6 +95,20 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - An uploaded `.pt` is read with PyTorch's restricted loader (`weights_only`, plus a short allow-list of classes for original YOLOv5);
   nothing else in the file runs, and the upload is refused when it needs more.
 
+### Upgrade notes
+
+- **An ingest profile that still says `"output": "raw"` on a detector must be saved again.** Who: an install of 0.7.0 whose profile
+  has a later detector set to the Raw output in the editor, or one that migration `0010b` made from an older main-plus-second profile
+  (it wrote `"output": "raw"` on the second detector). The 0.8.0 upgrade (migration `0069`) removes `"output": "fused"` and leaves
+  `"raw"` alone on purpose: no model serves raw rows any more, so it cannot say what the detector should do now. What you see: ingest
+  with that profile is refused with a message that names `detectors.<n>.output` ("Extra inputs are not permitted"), and the profile
+  cannot be read back, so the profile list and the editor page fail to load it, until a new revision without the field is saved. What
+  to do: read the revision (`GET /curation/projects/{project}/ingest_profiles/{name}/revisions`), then
+  `PUT /curation/projects/{project}/ingest_profiles/{name}` with that `expected_revision` and the same `detectors` without `output`
+  (or create a new profile the same way, activate it and delete the old one). Activation checks that each model serves the fused
+  `[300, 6]` rows and refuses a model that does not, naming it. A profile that never had a second detector, or whose second detector
+  kept the default, is not affected.
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights
