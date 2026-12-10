@@ -49,10 +49,9 @@ def _convert(path: Path, folder: Path) -> common.ModelManifest:
     return yolo.verify(folder, src, 'tiny_v5', 1, _images())
 
 
-@pytest.fixture(scope='module', params=['plain', 'focus_spp'])
+@pytest.fixture(scope='module', params=['plain', 'v5'])
 def checkpoint(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    focus = request.param == 'focus_spp'
-    _, ckpt = synthetic(focus=focus, spp=focus)
+    _, ckpt = synthetic(v5=request.param == 'v5')
     return save(ckpt, tmp_path_factory.mktemp(request.param) / 'yolov5n.pt')
 
 
@@ -61,12 +60,18 @@ def test_an_original_checkpoint_is_recognised_and_converts_and_verifies(
 ) -> None:
     assert is_original_yolov5(checkpoint)
     done = _convert(checkpoint, tmp_path)
-    assert (done.architecture, done.scale, done.task) == ('yolov5', 'n', 'detect')
+    v5 = checkpoint.parent.name.startswith('v5')
+    # the v5.0 graph (Focus stem, SPP, repeats 3/9/9) is its own family: it is not the yaml of the later releases
+    assert (done.architecture, done.scale, done.task) == (
+        'yolov5-v5' if v5 else 'yolov5',
+        'n',
+        'detect',
+    )
     assert done.verification.passed
     assert done.class_names == ['class_0', 'class_1', 'class_2']
     assert done.spec['layers'][-1]['type'] == 'DetectV5'
     assert done.spec['layers'][0]['attrs']['k'] == [6, 6]  # the stem, or Focus written as it
-    assert done.spec['layers'][9]['type'] == 'SPPF'
+    assert done.spec['layers'][8 if v5 else 9]['type'] == 'SPPF'  # SPP is written as SPPF
     assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
     assert common.require_loadable(tmp_path) == done
 
@@ -92,12 +97,9 @@ def test_the_anchors_are_stored_in_input_pixels(checkpoint: Path) -> None:
     np.testing.assert_allclose(anchors[2, 2], [373, 326], rtol=2e-3)
 
 
-@pytest.mark.parametrize('focus_spp', [False, True], ids=['plain', 'focus_spp'])
-def test_a_p6_checkpoint_has_four_levels_and_anchors_of_each(
-    focus_spp: bool, tmp_path: Path
-) -> None:
+def test_a_p6_checkpoint_has_four_levels_and_anchors_of_each(tmp_path: Path) -> None:
     """``yolov5s6.pt`` of the repository: a fourth level at stride 64 (``models/hub/yolov5s6.yaml``)."""
-    _, ckpt = synthetic(p6=True, focus=focus_spp, spp=focus_spp)
+    _, ckpt = synthetic(p6=True)
     path = save(ckpt, tmp_path / 'yolov5n6.pt')
     done = _convert(path, tmp_path / 'out')
     assert done.verification.passed

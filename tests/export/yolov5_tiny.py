@@ -35,6 +35,20 @@ ANCHORS = (  # pixels, P3 to P5: yolov5 v7.0 models/yolov5s.yaml
     ((30, 61), (62, 45), (59, 119)),
     ((116, 90), (156, 198), (373, 326)),
 )
+# ultralytics/yolov5 v5.0 models/yolov5s.yaml backbone: Focus (space to depth, then a 3 x 3 convolution), repeats 3, 9, 9
+# and SPP (pools 5, 9, 13) before the last C3; its head is the one of the later yamls
+V5_BACKBONE = [
+    [-1, 1, 'Focus', [64, 3]],
+    [-1, 1, 'Conv', [128, 3, 2]],
+    [-1, 3, 'C3', [128]],
+    [-1, 1, 'Conv', [256, 3, 2]],
+    [-1, 9, 'C3', [256]],
+    [-1, 1, 'Conv', [512, 3, 2]],
+    [-1, 9, 'C3', [512]],
+    [-1, 1, 'Conv', [1024, 3, 2]],
+    [-1, 1, 'SPP', [1024, [5, 9, 13]]],
+    [-1, 3, 'C3', [1024, False]],
+]
 ANCHORS_P6 = (  # pixels, P3 to P6: yolov5 v7.0 models/hub/yolov5s6.yaml
     ((19, 27), (44, 40), (38, 94)),
     ((96, 68), (86, 152), (180, 137)),
@@ -88,15 +102,14 @@ def _randomise(module: nn.Module, gen: torch.Generator) -> None:
 
 def synthetic(
     *,
-    focus: bool = False,
-    spp: bool = False,
+    v5: bool = False,
     p6: bool = False,
     seed: int = 1,
     nc: int = NC,
     scale: str = 'n',
 ) -> tuple[Any, dict[str, Any]]:
-    """``(model, checkpoint)``: an ``n``-scale model of the YOLOv5 yaml (``focus``: the v5.0 stem, ``spp``: the v5.0
-    pyramid pooling, ``p6``: the four-level ``yolov5-p6.yaml`` graph; ``scale`` ``t`` is a still smaller width, depth 0.5 and
+    """``(model, checkpoint)``: an ``n``-scale model of the YOLOv5 yaml (``v5``: the v5.0 graph of ``models/yolov5s.yaml``,
+    with the ``Focus`` stem, ``SPP`` and repeats 3/9/9; ``p6``: the four-level ``yolov5-p6.yaml`` graph; ``scale`` ``t`` is a still smaller width, depth 0.5 and
     width 1/32, which keeps a committed P6 fixture small) in the repository's pickle layout."""
     subs = _register()
     gen = torch.Generator().manual_seed(seed)
@@ -104,19 +117,13 @@ def synthetic(
     cfg = 'v5/yolov5-p6.yaml' if p6 else 'v5/yolov5.yaml'
     with (Path(ultralytics.__file__).parent / 'cfg/models' / cfg).open() as handle:
         yaml_cfg = yaml.safe_load(handle)
+    if v5:
+        yaml_cfg['backbone'] = V5_BACKBONE
     yaml_cfg['scales']['t'] = TINY
     yaml_cfg['scale'], yaml_cfg['nc'] = scale, nc
     base: Any = DetectionModel(yaml_cfg, ch=3, nc=nc, verbose=False)
     taps: list[int] = list(base.model[-1].f)
     layers: list[Any] = list(base.model[:-1])
-    if (
-        focus
-    ):  # Focus(3, 16, 3): space to depth then a 3 x 3 convolution, in place of the 6 x 6 stem
-        layers[0] = Focus(3, layers[0].conv.out_channels, 3)
-    if spp:
-        sppf = 11 if p6 else 9
-        old = layers[sppf]
-        layers[sppf] = SPP(old.cv1.conv.in_channels, old.cv2.conv.out_channels, (5, 9, 13))
     for i, m in enumerate(layers):
         for sub in m.modules():
             if type(sub) in _NAMES:

@@ -48,6 +48,7 @@ Desc = dict[str, Any]
 Tensors = dict[str, np.ndarray]
 
 FAMILY = 'yolov5'
+FAMILY_V5 = 'yolov5-v5'  # `models/yolov5s.yaml` of v5.0: the `Focus` stem, `SPP`, repeats 3/9/9
 FAMILY_P6 = 'yolov5-p6'  # `yolov5s6.yaml`: a fourth level at stride 64 (four anchor sets)
 HEAD = 'DetectV5'
 _MODEL_NAMES = ('models.yolo.Model', 'models.yolo.DetectionModel')
@@ -294,8 +295,13 @@ def describe(model: Any, imgsz: int) -> tuple[Desc, Tensors]:
         raise ConversionError(
             f'the head reads {levels} levels; the engine takes three or four (P6)'
         )
+    focus = isinstance(model.model[0], Focus)
+    if focus and levels == 4:
+        raise ConversionError(
+            'a Focus stem over four levels is no graph of the repository (v5.0 has no P6 model)'
+        )
     spec: Desc = {
-        'family': FAMILY_P6 if levels == 4 else FAMILY,
+        'family': FAMILY_P6 if levels == 4 else FAMILY_V5 if focus else FAMILY,
         'scale': scale_of(model),
         'input': {'size': [imgsz, imgsz], 'channels': int(model.yaml.get('ch', 3))},
         'postprocess': {
