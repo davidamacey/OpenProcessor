@@ -316,7 +316,7 @@ switch between "this computer only" and "my network" with no file edit:
 ```
 
 `network lan` and `network local` write `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreate
-`cropwright`, `api` and `api-py` (a restart does not apply a changed publish address) and run the installer's health
+`cropwright`, `api` and, on the scale layout, `api-py` (a restart does not apply a changed publish address) and run the installer's health
 checks of the web app. They never change `OP_BIND_ADDRESS`. At install time `--lan` does the same for an existing
 `--local-only` install and `--local-only` switches a LAN install back; a plain re-run keeps what is installed.
 
@@ -439,7 +439,7 @@ Since 0.7.0 the stack has a control plane. Every service requires PostgreSQL and
 | `valkey` | The Celery broker and event wake-ups. Internal only, password required |
 | `volumes-init` | One-shot: creates the folders in the state and store volumes before any service mounts them (a fresh install's parallel first mounts raced on the copy into an empty volume); every service that mounts either volume waits for it |
 | `db-migrate` | One-shot: applies the Alembic revisions, then makes the built-in `core` library and its vector tables; the API and the workers wait for it and exit at another schema revision |
-| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica) |
+| `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica). Scale layout; on the home layout they are processes of the combined `api` container (see [Layouts](#layouts-home-and-scale)) |
 | `cluster-worker` and the stream and auto-label workers | profile `curation` |
 | `flower` | Celery monitor on port 4615 (profile `monitoring`, bound to `OP_BIND_ADDRESS`) |
 
@@ -550,6 +550,60 @@ with a release, through `backup now` and `backup restore`.
 reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. A user of the GPU-arbiter overlay
 must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker`.
 
+### Layouts: home and scale
+
+The footprint sets sizes. The **layout** (`OP_LAYOUT`, `--layout auto|home|scale`) sets how the app's
+processes are packaged into containers. Both layouts run the same images, the same task routes and the same
+database; only the packaging differs.
+
+| Layout | Containers | For |
+|---|---|---|
+| `home` | 8 always on | one machine of any size. A fresh install gets this (`--layout auto` is `home`) |
+| `scale` | 19 always on with the default tiers, about 30 with the common ones | an operator who wants each kind of work to scale on its own. Needs the `standard` footprint |
+
+**Home.** The eight containers are `postgres`, `valkey`, `frame-engine`, `api`, `backup-worker`, `cropwright`,
+`phone-upload` and `backup-verify-db`. The combined `api` container runs the front (the Rust server on port 4603), the
+Python API (uvicorn), two Celery workers (`worker` for the bulk queues, `worker-fast` for `interactive`,
+`periodic` and `media_remux`) and the beat scheduler, under s6-overlay. With the `curation` tier it also runs the
+two stream workers (`curation-detection` and `curation-vlm`). The container keeps the name `api` and the port,
+and answers to the name `api-py` on the compose network. `backup-worker` stays its own container so the
+database owner and superuser passwords and the backup repository secrets are never mounted into the combined one
+([SECURITY.md](SECURITY.md#the-combined-container-of-the-home-layout)).
+Merging containers saves per-container overhead and an image pull, not memory: the processes are the same.
+
+**Scale.** One container per queue, as in 0.7.0: `api` (the front), `api-py`, one worker per queue, `jobs-beat`, and
+the curation workers with their tier. This is the layout for several workers per queue and for the Helm chart
+(`deploy/helm/openprocessor`, the multi-node form of it; the installer does not install the chart).
+
+**Throughput.** A home install on a large host runs two Celery workers where scale runs one container per queue, so
+bulk work such as thumbnails, library scans and clustering finishes more slowly than on scale. The `standard` home
+sizing is proposed and not yet measured; the measurement wave records the photos-per-minute difference. A
+service operator who needs the throughput chooses `scale`.
+
+**Choosing and changing.**
+
+- A fresh install is `home`. `--layout scale` needs `--footprint standard` and is refused (exit 2) with `tiny` or
+  `small`. On the home layout `MEDIA_GPU_ID` follows `API_GPU_ID`: the combined container uses one card.
+- A re-run keeps the installed layout. An install from 0.7.0 keeps its shape (`tiny` and `small` become `home`,
+  `standard` becomes `scale`); a `scale` install is shown a one-line hint about `layout set home`.
+- `./openprocessor layout` shows the layout. `./openprocessor layout set home|scale [--wait] [--timeout SECONDS]`
+  re-runs this install's installer with the layout, which stops the containers the new layout does not run, starts
+  the new set and waits until the API answers. No data moves: volumes, the database and the queue are the same.
+  It is refused while a training, probe or bake-off run holds the GPUs and while any job runs, unless `--wait`
+  (bounded by `--timeout`, default 1800 s). Going back is `layout set` again.
+- The PgBouncer overlay is for scale: the installer refuses it on `home` (the combined container talks to PostgreSQL
+  directly, and the beat's lock needs the direct host).
+
+**Restart and reload on home.** `./openprocessor restart api` (or `restart` with any member name) recreates the
+container: all members stop in order, which takes up to 260 s, and the web app is down meanwhile. It applies a
+changed `.env` key or mount. `./openprocessor reload MEMBER` (`front`, `api-py`, `worker`, `worker-fast`, `beat`,
+`curation-detection`, `curation-vlm`) restarts one process inside the container and applies code edits only.
+`./openprocessor status` prints one line per member, and `./openprocessor logs api` carries every member's lines,
+each tagged with a `member` field.
+
+**If the combined container will not start.** A retired setting in `.env` stops it with a nonzero exit code, and its
+log names the variable. Fix `.env`, then `./openprocessor restart api`.
+
 ### Footprint: tiny, small or standard
 
 The footprint is the host-wide size of the install: how many containers run, how much memory the database,
@@ -557,9 +611,9 @@ the queue and the API may take, and which models the frame engine keeps loaded. 
 
 | Footprint | For | Needs at least | Layout |
 |---|---|---|---|
-| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout: two merged workers, models loaded on demand, staged ingest |
+| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout; models loaded on demand, staged ingest |
 | `small` | a homelab or a small cloud box | 14 GiB of RAM, 7 GiB free VRAM | home layout |
-| `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | one container per queue (the layout before footprints) |
+| `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | the home or the scale layout (see [Layouts](#layouts-home-and-scale)) |
 
 `--footprint auto`, the default on a fresh install, picks the largest one the host holds: the RAM Docker gets
 (`MemTotal`, which under WSL2 is the WSL VM's limit, not the laptop's) and the free VRAM of the frame engine's card. A host
@@ -568,7 +622,7 @@ An explicit `--footprint` below its floors is refused the same way. On WSL2 the 
 line that gives the VM the memory. The install prints a `FOOT` line with the choice, and the `OFF` line names what
 the footprint leaves out. A card with too little memory for PE-Core still needs `--encoder mobileclip`, your
 acceptance of Apple's license, as on any install. A re-run or an upgrade keeps the installed footprint; an install
-made before footprints existed stays `standard`. A home footprint cannot be combined with the Docker-socket GPU
+made before footprints existed stays `standard`. A `tiny` or `small` footprint cannot be combined with the Docker-socket GPU
 arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
 
 The footprint's values (worker counts, PostgreSQL and Valkey memory, model preload list) are written into
@@ -687,6 +741,8 @@ directory created. Run `./openprocessor help` for the list.
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print the `footprint:`, `storage:` and `upload:` lines, then `.env` with every token, key, secret and password redacted |
 | `footprint [show]` | the footprint of this install, its layout, the tiers that are off and the values in force |
+| `layout [show]` / `layout set home\|scale [--wait] [--timeout SECONDS]` | show the layout, or change it: runs this install's installer with `--layout`, stops what the new layout does not run and starts the new set; no data moves (see [Layouts](#layouts-home-and-scale)) |
+| `reload MEMBER` | home layout: restart one process of the `api` container (code edits only; a changed `.env` needs `restart`). Scale: restarts that service |
 | `footprint set auto\|tiny\|small\|standard` | change the footprint: runs this install's installer with `--footprint` (it checks the host, rewrites the values and restarts the services; refused while a training, probe or bake-off run holds the GPUs) |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
