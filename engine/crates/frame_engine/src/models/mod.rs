@@ -20,6 +20,7 @@ pub mod ocr;
 pub mod pe;
 pub mod rows;
 pub mod stub;
+pub mod trt;
 pub mod wired;
 pub mod yolo;
 
