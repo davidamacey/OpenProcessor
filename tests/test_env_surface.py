@@ -90,6 +90,7 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # and log source.
     'OP_SERVICE_KEY_FILE': 'a member run script of the combined api container names its own key file',
     'OP_LOG_SOURCE': 'a member run script of the combined api container names itself in its log lines',
+    'OP_HOME_CURATION': 'compose derives it from the installed tiers for the combined api container',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
