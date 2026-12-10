@@ -30,6 +30,18 @@ pub struct InputTensor<'a> {
     pub body: Option<&'a Bytes>,
 }
 
+/// How a call asks to be queued: who it belongs to and how long it may wait for company. The
+/// filling turns it into its scheduler's terms, so the interface stays free of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CallTurn {
+    /// The round-robin key of the call's owner: calls of different owners take turns in the model's
+    /// queue. `None` is the filling's default owner, which every photo shares.
+    pub owner: Option<[u8; 16]>,
+    /// How long the call may wait for a preferred batch to fill, from its submission; `None` is the
+    /// model's configured delay. A caller that has nothing to gain from waiting passes zero.
+    pub delay: Option<Duration>,
+}
+
 /// One model call.
 #[derive(Debug)]
 pub struct InferCall<'a> {
@@ -42,6 +54,8 @@ pub struct InferCall<'a> {
     /// The photo's request deadline; the call's own bound is the smaller of this and the
     /// filling's per-call timeout.
     pub deadline: Instant,
+    /// How the call is queued ([`CallTurn::default`] for the filling's own choice).
+    pub turn: CallTurn,
 }
 
 /// One output tensor: its raw little-endian bytes.
@@ -201,6 +215,7 @@ mod tests {
             inputs: &[],
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_secs(5),
+            turn: CallTurn::default(),
         };
         let got = echo.infer(call).await.unwrap();
         assert_eq!(
@@ -212,6 +227,7 @@ mod tests {
             inputs: &[],
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_secs(5),
+            turn: CallTurn::default(),
         };
         let raced = tokio::time::timeout(Duration::from_millis(100), echo.infer(call)).await;
         assert!(
@@ -223,6 +239,7 @@ mod tests {
             inputs: &[],
             outputs: &outputs,
             deadline: Instant::now() + Duration::from_millis(200),
+            turn: CallTurn::default(),
         };
         assert_eq!(echo.infer(call).await, Err(CallError::Deadline));
     }

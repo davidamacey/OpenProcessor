@@ -1,65 +1,76 @@
 # Face Detection & Recognition Implementation
 
-Production face pipeline using **SCRFD-10G** for detection with 5-point landmarks, **Umeyama affine alignment**, and **ArcFace w600k_r50** for 512-dim face embeddings.
+Face pipeline of the native frame engine: **SCRFD 10G** detection with 5-point landmarks, **Umeyama
+similarity alignment**, and **ArcFace w600k_r50** for 512-dim face embeddings. Both networks run in-process
+on the GPU (no model server); the API only builds the plan and reads the result.
 
 ## Pipeline Overview
 
 ```text
-FastAPI Client (fast_face_client.py)
-├── Step 1: Preprocess image (letterbox 640x640, normalize)
-├── Step 2: SCRFD-10G face detection via Triton gRPC
-│   └── Outputs: face boxes, 5-point landmarks, confidence scores
-├── Step 3: CPU post-processing
-│   ├── Anchor-based decode (3 strides: 8, 16, 32)
-│   ├── NMS (IoU 0.4 threshold)
-│   └── Umeyama affine alignment → 112x112 face crops
-└── Step 4: ArcFace embedding via Triton gRPC
-    └── Outputs: 512-dim L2-normalized face embeddings
+API route (/faces/recognize, ingest, analyze)
+└── frame engine, one decode of the photo on the GPU
+    ├── `faces` branch: SCRFD passes cut from the frame (whole frame, optional coarse square, tiles)
+    │   └── anchors, box and landmark decode, one NMS over all passes (host)
+    └── `face_embed` branch: each face warped to 112x112 by its landmarks straight from the
+        full-resolution frame, ArcFace, L2 normalisation
 ```
+
+The API never decodes the photo. Sources: `engine/crates/frame_engine/src/branches/faces/` (`scrfd.rs`,
+`passes.rs`, `align.rs`, `warp.rs`, `embed.rs`, `region.rs`) and the network crate
+`engine/crates/faces_rs` (it answers the raw SCRFD heads and the raw embedding; anchors, NMS, alignment and
+normalisation stay in the frame engine).
 
 ---
 
 ## Models
 
-### SCRFD-10G (Face Detection)
+| | SCRFD 10G (`scrfd_10g_bnkps`) | ArcFace (`arcface_w600k_r50`) |
+|---|---|---|
+| Role | detection, boxes and 5 landmarks | 512-d identity embedding |
+| Input | 640x640 RGB (`FACE_INPUT_SIZE` in `src/services/engine_inference.py`) | 112x112 aligned crop |
+| Output | 9 head tensors (3 strides x scores, boxes, landmarks) | 512 floats, L2-normalized |
+| Served as | `scrfd_10g_bnkps_uint8` | `arcface_w600k_r50_uint8` |
 
-| Property | Value |
-|----------|-------|
-| Model | `scrfd_10g_bnkps` (Batch Normalization, with Keypoints) |
-| Input | `[B, 3, 640, 640]` FP32, RGB, normalized |
-| Outputs | 9 tensors: 3 strides × (scores, boxes, landmarks) |
-| Triton settings | FP16 build; batch size, instances and queue in `models/scrfd_10g_bnkps/config.pbtxt` (the installer profile sets them) |
-| WiderFace | 95.2% Easy / 93.9% Medium / 83.1% Hard |
+The served builds take uint8 pixels; the normalization is folded into the first convolution at conversion.
+Landmark order: left eye, right eye, nose tip, left mouth corner, right mouth corner.
 
-**Landmark Order (5 points):**
+**Precision.** `OP_FRAME_ENGINE_FACES_PRECISION` is `auto` (the default), `fp32` or `fp16`. `auto` runs FP16
+on a card of compute capability 8.0 or newer and FP32 on an older one; `fp16` on an older card refuses the
+model; an FP16 batch that overflows is rerun in FP32 and counted. Read in
+`engine/crates/frame_engine/src/models/config.rs`.
 
-1. Left eye center
-2. Right eye center
-3. Nose tip
-4. Left mouth corner
-5. Right mouth corner
+**Weights.** Nothing is built into an engine file. `./openprocessor models install --only faces` fetches the
+publisher's ONNX files and `export/weights/scrfd.py` and `export/weights/arcface.py` convert them on the
+machine to FP32 `model.safetensors` plus `model.json`. Each converter verifies the result (a NumPy forward
+against ONNX Runtime at 1e-4 relative) and refuses a graph it does not recognize. The frame engine loads the
+files from `OP_FRAME_ENGINE_MODEL_DIR`.
 
-### ArcFace w600k_r50 (Face Recognition)
+---
 
-| Property | Value |
-|----------|-------|
-| Model | `arcface_w600k_r50` (WebFace600K trained ResNet-50) |
-| Input | `[B, 3, 112, 112]` FP32, RGB, `(x - 127.5) / 128` |
-| Output | `[B, 512]` FP32, L2-normalized |
-| Triton settings | FP16 build; batch size, instances and queue in `models/arcface_w600k_r50/config.pbtxt` (the installer profile sets them) |
-| LFW Accuracy | 99.8% |
+## Passes for large photos
 
-**ArcFace Reference Landmarks (112x112 aligned face):**
+The plan's `FaceSpec` (`engine/crates/frame_engine/src/wire/plan.rs`) carries `score_min`, `nms` (0.4),
+`max_faces` (128, the rest counted in `face_overflow`) and the pass options:
 
-```python
-ARCFACE_REF_LANDMARKS = [
-    [38.2946, 51.6963],   # Left eye
-    [73.5318, 51.5014],   # Right eye
-    [56.0252, 71.7366],   # Nose
-    [41.5493, 92.3655],   # Left mouth
-    [70.7299, 92.2041],   # Right mouth
-]
-```
+| Field | Meaning (0 = off) |
+|---|---|
+| `coarse` | an extra pass of the whole frame in this square |
+| `tile_side` | the frame scaled to this longer side and cut into detector-sized tiles |
+| `overlap` | input pixels neighboring tiles share (must be below the detector size) |
+| `regions` | boxes a person drew; each adds a pass over itself and always ends with one face to embed |
+
+The whole-frame pass always runs. Tile starts and the letterbox arithmetic are in `passes.rs`. The routes
+above send the whole-frame pass only (and `regions` when a person drew boxes); `coarse`, `tile_side` and
+`overlap` are for plans that ask for them.
+
+---
+
+## Response shape
+
+`/faces/recognize` answers `FaceRecognizeResponse` (`src/schemas/visual_search.py`): `num_faces`, `faces`
+(each a flat `box` `[x1, y1, x2, y2]`, flat 10-float `landmarks`, `score`, `quality`), `embeddings` (one
+512-float list per face, same order), `status`, `image`, `model` and `total_time_ms`. Coordinates are
+normalized 0.0-1.0.
 
 ---
 
@@ -67,14 +78,12 @@ ARCFACE_REF_LANDMARKS = [
 
 | File | Purpose |
 |------|---------|
-| `src/clients/fast_face_client.py` | Primary face client: SCRFD detect → align → ArcFace embed |
-| `src/clients/model_client.py` | Triton gRPC inference for SCRFD and ArcFace |
-| `src/utils/scrfd_decode.py` | Anchor generation, bbox decode, NMS |
-| `src/utils/face_align.py` | Umeyama similarity transform, ArcFace alignment |
 | `src/routers/faces.py` | API endpoints: /faces/detect, /recognize, /verify, /search, /identify |
-| `src/services/inference.py` | Orchestrates detection + recognition pipeline |
-| `export/weights/scrfd.py` | SCRFD ONNX to the engine's verified weight pair |
-| `export/weights/arcface.py` | ArcFace ONNX to the engine's verified weight pair |
+| `src/services/engine_inference.py` | Builds the engine plan (`face_spec`) for the routes |
+| `src/config/faces.py` | Served model names, `OP_FACES_ENABLED` |
+| `engine/crates/frame_engine/src/branches/faces/` | Passes, decode, alignment, warp, embedding |
+| `engine/crates/faces_rs/` | The SCRFD and ArcFace networks and their host reference |
+| `export/weights/scrfd.py`, `export/weights/arcface.py` | ONNX to the verified weight pair |
 
 ---
 
@@ -84,7 +93,9 @@ A face is a row of `faces` in the record of its project (the core project for `/
 landmarks, the detection score and the quality, with its 512-d ArcFace embedding in the face space's vector table.
 The tables are described in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
-**Persons.** `POST /persons/cluster` gives every face a person and keeps ids stable across re-runs. A person
+**Persons.** Grouping faces into people is a separate step on the stored embeddings, not part of the
+engine call; see [Library people](../docs-site/docs/guides/library-people.mdx) and [CURATION.md](CURATION.md).
+`POST /persons/cluster` gives every face a person and keeps ids stable across re-runs. A person
 that was named or merged is locked: the clusterer never moves its faces. The routes are under `/persons`.
 
 **Switching faces off.** `OP_FACES_ENABLED=false` (installer flag `--no-faces`) turns the face models off
@@ -102,7 +113,7 @@ POST /faces/detect
 POST /v1/faces/detect
 ```
 
-Detect faces using SCRFD-10G. Returns face boxes, 5-point landmarks, and confidence scores.
+Detect faces with SCRFD 10G. Returns face boxes, 5-point landmarks, and confidence scores.
 
 ### Face Recognition
 
@@ -145,7 +156,8 @@ Identify all people in image against the face database.
 ## Setup
 
 ```bash
-# Install the verified SCRFD and ArcFace weights; the frame engine loads them at start
+# Fetch the publisher's SCRFD and ArcFace files and convert them on this machine
+# (export/weights/scrfd.py and arcface.py); the frame engine loads the result at start
 ./openprocessor models install --only faces
 ```
 
@@ -174,5 +186,4 @@ make test-faces
 - [InsightFace GitHub](https://github.com/deepinsight/insightface)
 - [SCRFD Paper (ICLR 2022)](https://github.com/deepinsight/insightface/tree/master/detection/scrfd)
 - [InsightFace Model Zoo](https://github.com/deepinsight/insightface/blob/master/model_zoo/README.md)
-- [InsightFace-REST (TensorRT deployment)](https://github.com/SthPhoenix/InsightFace-REST)
 - [LFW Dataset](https://vis-www.cs.umass.edu/lfw/)

@@ -20,13 +20,25 @@ Usage (from the repository root, with the project interpreter):
     OP_SEGMENTER_URL=http://127.0.0.1:8000 .venv/bin/python scripts/validation/segmenter_gate2.py \\
         cascade --image crop.jpg --prompt wheel
     ... open-vocab --image street.jpg --prompts "traffic cone,wheel" --absent "unicorn,submarine"
-    ... parity --images DIR --reference <the frozen arm-B reference .json> [--ap-measured 41.2]
+    ... parity --images DIR [--reference FILE] [--ap-measured 41.2]
+    ... parity --images DIR --write-reference --reference-url URL --prompts "wheel,traffic cone" \\
+        [--absent "unicorn"] [--coco-mask-ap 41.2] [--force]
+
+The reference is the answer of the arm-B service (the Python segmenter, run from a build of the
+commit before its deletion, ``c0e8353357^``) to the same public inputs: ``--write-reference`` sends
+every image of ``--images`` (public COCO photos only), in file-name order, with the same prompts and
+floors, to ``--reference-url`` and writes the answers with sorted keys and rounded numbers, so the
+same service and inputs give the same bytes. It refuses to overwrite a file without ``--force``.
+The default file is ``artifacts_local/segmenter/arm_b_reference.json`` (git-ignored: up to 5 MB of
+polygons next to COCO photos whose licences are per image). Without the file ``parity`` fails and
+says how to write it.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import sys
@@ -65,6 +77,11 @@ HEALTH_KEYS: Final = (
     'default_min_score',
 )
 MAX_POLYGON_POINTS: Final = 256
+DEFAULT_REFERENCE: Final = ROOT / 'artifacts_local' / 'segmenter' / 'arm_b_reference.json'
+IMAGE_SUFFIXES: Final = frozenset({'.jpg', '.jpeg'})
+REFERENCE_DECIMALS: Final = 6
+REFERENCE_MAX_CANDIDATES: Final = 20
+REFERENCE_MIN_SCORE: Final = 0.5
 SCORE_TOLERANCE: Final = 1e-3
 """Two answers of one prompt (alone and inside a call with other prompts) must agree this closely:
 the image is encoded once either way, and the card's determinism row asks for the same numbers."""
@@ -169,9 +186,80 @@ async def run_open_vocab(url: str, image: Path, present: list[str], absent: list
     return _report('open-vocab', problems)
 
 
+def _wire(cand: SegmentCandidateData) -> dict[str, Any]:
+    def rounded(value: float) -> float:
+        return round(float(value), REFERENCE_DECIMALS)
+
+    return {
+        'bbox_norm': [rounded(v) for v in cand.bbox_norm],
+        'score': rounded(cand.score),
+        'mask_polygon': (
+            [[rounded(x), rounded(y)] for x, y in cand.mask_polygon] if cand.mask_polygon else None
+        ),
+    }
+
+
+async def write_reference(
+    url: str,
+    images: Path,
+    reference: Path,
+    prompts: Sequence[str],
+    *,
+    coco_mask_ap: float | None,
+    force: bool,
+) -> int:
+    """Write the arm-B reference: every image of ``images`` (by file name) through ``url`` with the
+    same prompts and floors; the file is a pure function of the service's answers (sorted keys,
+    rounded numbers), so a rerun on the same service and inputs is byte-identical."""
+    if reference.exists() and not force:
+        print(f'FAIL write-reference: {reference} exists; pass --force to replace it')
+        return 1
+    files = sorted(p for p in images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+    if not files or not prompts:
+        print('FAIL write-reference: needs at least one .jpg image and one prompt')
+        return 1
+    sent = [SegmentPrompt(t, REFERENCE_MAX_CANDIDATES, REFERENCE_MIN_SCORE) for t in prompts]
+    entries = []
+    for path in files:
+        jpeg = path.read_bytes()
+        answered = await segment_prompts_once(url, jpeg, sent, return_masks=True)
+        for prompt, result in zip(sent, answered, strict=True):
+            if result.error:
+                msg = f'{path.name} / {prompt.text!r}: {result.error}'
+                raise SegmenterCallError(msg)
+        entries.append(
+            {
+                'image': path.name,
+                'sha256': hashlib.sha256(jpeg).hexdigest(),
+                'prompts': [
+                    {
+                        'prompt': prompt.text,
+                        'max_candidates': REFERENCE_MAX_CANDIDATES,
+                        'min_score': REFERENCE_MIN_SCORE,
+                        'candidates': [_wire(c) for c in result.candidates],
+                    }
+                    for prompt, result in zip(sent, answered, strict=True)
+                ],
+            }
+        )
+    body: dict[str, Any] = {'images': entries}
+    if coco_mask_ap is not None:
+        body['coco_mask_ap'] = coco_mask_ap
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_text(json.dumps(body, sort_keys=True, indent=1) + '\n')
+    print(f'write-reference: {len(entries)} images x {len(sent)} prompts -> {reference}')
+    return 0
+
+
 async def run_parity(
     url: str, images: Path, reference: Path, ap_measured: float | None, report: Path | None
 ) -> int:
+    if not reference.is_file():
+        print(
+            f'FAIL parity: no arm-B reference at {reference}; write it from the reference service '
+            'with `parity --write-reference --reference-url URL --prompts ...` (see --help)'
+        )
+        return 1
     entries = parity.load_reference(reference)
     ref_sets: list[list[parity.Cand]] = []
     got_sets: list[list[parity.Cand]] = []
@@ -244,7 +332,19 @@ def build_parser() -> argparse.ArgumentParser:
     ov.add_argument('--absent', default='', help='comma-separated, absent from the picture')
     par = sub.add_parser('parity')
     par.add_argument('--images', type=Path, required=True)
-    par.add_argument('--reference', type=Path, required=True)
+    par.add_argument(
+        '--reference', type=Path, default=DEFAULT_REFERENCE, help='default %(default)s'
+    )
+    par.add_argument(
+        '--write-reference', action='store_true', help='write the reference, no compare'
+    )
+    par.add_argument(
+        '--reference-url', default='', help='the arm-B service (with --write-reference)'
+    )
+    par.add_argument('--prompts', default='', help='comma-separated (with --write-reference)')
+    par.add_argument('--absent', default='', help='comma-separated absent prompts (same)')
+    par.add_argument('--coco-mask-ap', type=float, help='arm-B COCO mask AP to store (same)')
+    par.add_argument('--force', action='store_true', help='replace an existing reference')
     par.add_argument(
         '--ap-measured', type=float, help='COCO mask AP of this service, from the harness'
     )
@@ -252,8 +352,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _main_write_reference(args: argparse.Namespace) -> int:
+    url = args.reference_url.split(',')[0].strip()
+    if not url:
+        print('no reference service: pass --reference-url', file=sys.stderr)
+        return 2
+    try:
+        return asyncio.run(
+            write_reference(
+                url,
+                args.images,
+                args.reference,
+                [*_split(args.prompts), *_split(args.absent)],
+                coco_mask_ap=args.coco_mask_ap,
+                force=args.force,
+            )
+        )
+    except (SegmenterCallError, OSError, ValueError) as exc:
+        print(f'FAIL write-reference: {exc}')
+        return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.step == 'parity' and args.write_reference:
+        return _main_write_reference(args)
     url = args.url.split(',')[0].strip()
     if not url:
         print('no segmenter: pass --url or set OP_SEGMENTER_URL', file=sys.stderr)

@@ -53,6 +53,8 @@ pub const SURFACE_NV12: c_int = 0;
 pub const SURFACE_P016: c_int = 1;
 /// `cudaVideoDeinterlaceMode_Weave`: progressive content, and interlaced content shown as coded.
 const DEINTERLACE_WEAVE: c_int = 0;
+/// `cudaVideoDeinterlaceMode_Adaptive`: the decoder's own deinterlacing, motion adaptive.
+const DEINTERLACE_ADAPTIVE: c_int = 2;
 /// `cudaVideoCreate_PreferCUVID`: the fixed-function decoder, never the CUDA-core fallback.
 const CREATE_PREFER_CUVID: c_ulong = 0x04;
 
@@ -212,7 +214,7 @@ pub struct CreateInfo {
 }
 
 impl CreateInfo {
-    /// The decoder of a sequence: output at the coded size (no scaling, the consumer crops to
+    /// The decoder of a sequence (deinterlacing it when it is interlaced): output at the coded size (no scaling, the consumer crops to
     /// the display area), `surfaces` decode surfaces and one output surface: a picture is
     /// unmapped before the next is mapped (`NvdecDecoder` shows one at a time and the sink has
     /// finished with it when it returns), so a second would be a surface held for nothing.
@@ -233,7 +235,13 @@ impl CreateInfo {
             reserved1: 0,
             display_area: [0; 4],
             output_format,
-            deinterlace_mode: DEINTERLACE_WEAVE,
+            // the NVDEC guide's sample decoder does the same: an interlaced sequence
+            // (`progressive_sequence` 0) is deinterlaced, a progressive one is left alone
+            deinterlace_mode: if format.progressive_sequence == 0 {
+                DEINTERLACE_ADAPTIVE
+            } else {
+                DEINTERLACE_WEAVE
+            },
             target_width: wide(format.coded_width),
             target_height: wide(format.coded_height),
             num_output_surfaces: 1,
@@ -241,6 +249,38 @@ impl CreateInfo {
             target_rect: [0; 4],
             enable_histogram: 0,
             reserved2: [0; 4],
+        }
+    }
+}
+
+/// `CUVIDGETDECODESTATUS`: what the decoder says of one picture (`cuviddec.h`).
+#[repr(C)]
+struct DecodeStatus {
+    /// `decodeStatus`, a `cuvidDecodeStatus`.
+    status: c_int,
+    reserved: [c_uint; 31],
+    reserved2: [*mut c_void; 8],
+}
+
+/// What the decoder says of a decoded picture (`cuvidDecodeStatus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureStatus {
+    /// Decoded, or no verdict (`Invalid`, `InProgress`, `Success`): the picture is shown.
+    Fine,
+    /// `cuvidDecodeStatus_Error_Concealed` (9): decoded with an error the decoder concealed; the
+    /// picture is shown and the error counted.
+    Concealed,
+    /// `cuvidDecodeStatus_Error` (8): decoded with an error that is not concealed; the surface
+    /// holds no usable picture.
+    Failed,
+}
+
+impl PictureStatus {
+    fn from_raw(raw: c_int) -> Self {
+        match raw {
+            8 => Self::Failed,
+            9 => Self::Concealed,
+            _ => Self::Fine,
         }
     }
 }
@@ -298,6 +338,7 @@ fn_table!(Fns {
     cuvidCreateDecoder: fn(*mut Handle, *mut CreateInfo) -> CuResult;
     cuvidDestroyDecoder: fn(Handle) -> CuResult;
     cuvidDecodePicture: fn(Handle, *mut PicParams) -> CuResult;
+    cuvidGetDecodeStatus: fn(Handle, c_int, *mut DecodeStatus) -> CuResult;
     cuvidMapVideoFrame64: fn(Handle, c_int, *mut c_ulonglong, *mut c_uint, *mut ProcParams) -> CuResult;
     cuvidUnmapVideoFrame64: fn(Handle, c_ulonglong) -> CuResult;
 });
@@ -380,6 +421,10 @@ impl Nvcuvid {
 /// The three parser callbacks. Each returns what the parser expects: the sequence callback the
 /// number of decode surfaces (one or less is a failure), the other two 1, or 0 to stop.
 pub trait ParserEvents: Send {
+    /// A callback panicked (`what` is the panic's message). The trampoline stops the parser with
+    /// the callback's failure code; this records why, so the failure is not read as a damaged
+    /// stream.
+    fn panicked(&mut self, what: &str);
     /// A new sequence (the first, or one that changes the coded size, codec or chroma format).
     fn sequence(&mut self, format: &VideoFormat) -> c_int;
     /// A picture to decode.
@@ -519,47 +564,57 @@ impl Drop for Parser {
     }
 }
 
-/// Runs a callback body; a panic must not unwind into C, so it counts as the callback's failure.
-fn guarded(body: impl FnOnce() -> c_int) -> c_int {
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or(0)
+/// Runs a callback body on the parser's events. A panic must not unwind into C: it stops the
+/// parser (the callback's failure code, 0) and is handed to the events, which keep it as the cause.
+///
+/// # Safety
+///
+/// `user` is the pointer [`Parser::new`] leaked, alive until the parser is dropped; the parser
+/// calls its callbacks one at a time on the thread inside `parse`.
+unsafe fn guarded(user: *mut c_void, body: impl FnOnce(&mut dyn ParserEvents) -> c_int) -> c_int {
+    // SAFETY: the caller's contract above.
+    let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
+    match catch_unwind(AssertUnwindSafe(|| body(&mut *events))) {
+        Ok(code) => code,
+        Err(payload) => {
+            let what = crate::error::panic_message(&*payload);
+            // a second panic out of the handler would unwind into C: it is the same failure
+            let _ = catch_unwind(AssertUnwindSafe(|| events.panicked(&what)));
+            0
+        }
+    }
 }
 
 unsafe extern "C" fn sequence_trampoline(user: *mut c_void, format: *mut VideoFormat) -> c_int {
-    guarded(|| {
-        // SAFETY: `user` is the pointer `Parser::new` leaked, alive until the parser is dropped,
-        // and the parser calls its callbacks one at a time on the thread inside `parse`;
-        // `format` is valid for the call.
-        let (events, format) = unsafe { (&mut **user.cast::<Box<dyn ParserEvents>>(), &*format) };
-        events.sequence(format)
-    })
+    // SAFETY: see `guarded`; `format` is valid for the call.
+    unsafe { guarded(user, |events| events.sequence(&*format)) }
 }
 
 unsafe extern "C" fn decode_trampoline(user: *mut c_void, picture: *mut PicParams) -> c_int {
-    guarded(|| {
-        let Some(ptr) = NonNull::new(picture) else {
-            return 0;
-        };
-        // SAFETY: as in `sequence_trampoline`; the picture is valid only for this call, and
-        // `PicRef` borrows it for no longer.
-        let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
-        events.decode(PicRef {
-            ptr,
-            _scope: PhantomData,
+    // SAFETY: see `guarded`; the picture is valid only for this call, and `PicRef` borrows it for
+    // no longer.
+    unsafe {
+        guarded(user, |events| {
+            let Some(ptr) = NonNull::new(picture) else {
+                return 0;
+            };
+            events.decode(PicRef {
+                ptr,
+                _scope: PhantomData,
+            })
         })
-    })
+    }
 }
 
 unsafe extern "C" fn display_trampoline(user: *mut c_void, info: *mut DispInfo) -> c_int {
-    guarded(|| {
-        // SAFETY: as in `sequence_trampoline`. A null `info` is the end-of-stream notice
-        // (`CUVID_PKT_NOTIFY_EOS`, which this crate does not ask for): nothing to show.
-        let Some(info) = (unsafe { info.as_ref() }) else {
-            return 1;
-        };
-        // SAFETY: as above.
-        let events = unsafe { &mut **user.cast::<Box<dyn ParserEvents>>() };
-        events.display(info)
-    })
+    // SAFETY: see `guarded`. A null `info` is the end-of-stream notice (`CUVID_PKT_NOTIFY_EOS`,
+    // which this crate does not ask for): nothing to show.
+    unsafe {
+        guarded(user, |events| match info.as_ref() {
+            Some(info) => events.display(info),
+            None => 1,
+        })
+    }
 }
 
 /// The hardware decoder of one sequence.
@@ -599,6 +654,25 @@ impl Decoder {
         // SAFETY: the picture is the parser's, valid inside the callback this runs in.
         let code = unsafe { (self.lib.fns.cuvidDecodePicture)(self.handle, picture.ptr.as_ptr()) };
         check("cuvidDecodePicture", code)
+    }
+
+    /// What the decoder says of picture `picture_index`, after the parser handed it over. The
+    /// verdict is advisory (not every codec reports one): a call that fails reads as no verdict.
+    pub fn status(&self, picture_index: i32) -> PictureStatus {
+        let mut status = DecodeStatus {
+            status: 0,
+            reserved: [0; 31],
+            reserved2: [ptr::null_mut(); 8],
+        };
+        // SAFETY: the handle is live and `status` is a live `CUVIDGETDECODESTATUS`.
+        let code = unsafe {
+            (self.lib.fns.cuvidGetDecodeStatus)(self.handle, picture_index, &raw mut status)
+        };
+        if code == CUDA_SUCCESS {
+            PictureStatus::from_raw(status.status)
+        } else {
+            PictureStatus::Fine
+        }
     }
 
     /// Maps a decoded picture into device memory until the returned guard drops. The decoder's
@@ -698,7 +772,8 @@ mod layout {
     use std::mem::size_of;
 
     use super::{
-        CreateInfo, DecodeCaps, DispInfo, ParserParams, ProcParams, SourceDataPacket, VideoFormat,
+        CreateInfo, DecodeCaps, DecodeStatus, DispInfo, ParserParams, ProcParams, SourceDataPacket,
+        VideoFormat,
     };
 
     /// The sizes bindgen derived from the SDK 12.1 headers (`nvidia-video-codec-sdk` 0.4.0,
@@ -712,5 +787,95 @@ mod layout {
         assert_eq!(size_of::<DecodeCaps>(), 88);
         assert_eq!(size_of::<CreateInfo>(), 176);
         assert_eq!(size_of::<ProcParams>(), 264);
+        // `CUVIDGETDECODESTATUS`: an int, 31 reserved ints, 8 reserved pointers (cuviddec.h)
+        assert_eq!(size_of::<DecodeStatus>(), 192);
+    }
+}
+
+#[cfg(test)]
+mod callbacks {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    struct Panicky {
+        saw: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ParserEvents for Panicky {
+        fn panicked(&mut self, what: &str) {
+            self.saw.lock().expect("lock").push(what.to_owned());
+        }
+        fn sequence(&mut self, _format: &VideoFormat) -> c_int {
+            panic!("a tracker bug");
+        }
+        fn decode(&mut self, _picture: PicRef<'_>) -> c_int {
+            1
+        }
+        fn display(&mut self, _info: &DispInfo) -> c_int {
+            1
+        }
+    }
+
+    pub(super) fn format() -> VideoFormat {
+        VideoFormat {
+            codec: CudaVideoCodec::H264 as c_int,
+            frame_rate_num: 30,
+            frame_rate_den: 1,
+            progressive_sequence: 1,
+            bit_depth_luma_minus8: 0,
+            bit_depth_chroma_minus8: 0,
+            min_num_decode_surfaces: 4,
+            coded_width: 64,
+            coded_height: 48,
+            display_area: [0, 0, 64, 48],
+            chroma_format: CHROMA_420,
+            bitrate: 0,
+            display_aspect_ratio: [4, 3],
+            video_signal: [0; 4],
+            seqhdr_data_length: 0,
+        }
+    }
+
+    #[test]
+    fn an_interlaced_sequence_is_deinterlaced_and_a_progressive_one_is_not() {
+        let mut f = format();
+        f.progressive_sequence = 0;
+        let mode = |f: &VideoFormat| CreateInfo::for_sequence(f, 4, SURFACE_NV12).deinterlace_mode;
+        assert_eq!(mode(&f), DEINTERLACE_ADAPTIVE);
+        f.progressive_sequence = 1;
+        assert_eq!(mode(&f), DEINTERLACE_WEAVE);
+    }
+
+    #[test]
+    fn a_panic_in_a_callback_stops_the_parser_and_reaches_the_events() {
+        let saw = Arc::new(Mutex::new(Vec::new()));
+        let events: Box<dyn ParserEvents> = Box::new(Panicky {
+            saw: Arc::clone(&saw),
+        });
+        let user = Box::into_raw(Box::new(events));
+        let mut format = format();
+        // SAFETY: `user` is a live leaked box of the kind `Parser::new` makes, freed just below;
+        // `format` is valid for the call.
+        let code = unsafe { sequence_trampoline(user.cast(), &raw mut format) };
+        // SAFETY: made by `Box::into_raw` above and not used again.
+        drop(unsafe { Box::from_raw(user) });
+        assert_eq!(code, 0, "the parser is stopped, not unwound through");
+        assert_eq!(*saw.lock().expect("lock"), ["a tracker bug"]);
+    }
+}
+
+#[cfg(test)]
+mod status {
+    use super::PictureStatus;
+
+    #[test]
+    fn only_the_error_statuses_are_errors() {
+        // cuvidDecodeStatus: Invalid 0, InProgress 1, Success 2, Error 8, Error_Concealed 9
+        for fine in [0, 1, 2, 3] {
+            assert_eq!(PictureStatus::from_raw(fine), PictureStatus::Fine, "{fine}");
+        }
+        assert_eq!(PictureStatus::from_raw(8), PictureStatus::Failed);
+        assert_eq!(PictureStatus::from_raw(9), PictureStatus::Concealed);
     }
 }

@@ -182,6 +182,7 @@ fn families(c: &Card, sessions: &Arc<FakeSessions>) -> NativeFamilies<FakeDevice
         Arc::clone(sessions) as Arc<dyn Sessions<FakeDevice>>,
         Arc::clone(&c.governor),
         shapes,
+        c.metrics.models.clone(),
     )
 }
 
@@ -404,6 +405,19 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
             .await
             .unwrap_or_else(|e| panic!("{}: {e}", case.model));
         declared(case, &outputs, &got);
+        // the real path feeds the series of the model it ran, not only the stub's
+        let text = c.metrics.render();
+        let rows: i64 = case.input.2[0];
+        for (series, want) in [
+            ("inference_count_total", 1.0),
+            ("exec_count_total", 1.0),
+            ("batch_rows_count", 1.0),
+            ("batch_rows_sum", rows as f64),
+            ("queue_wait_seconds_count", 1.0),
+        ] {
+            let name = format!("op_frame_engine_model_{series}{{model=\"{}\"}}", case.model);
+            assert_eq!(super::line_value(&text, &name), want, "{name}");
+        }
         c.registry
             .unload(&id, Duration::from_secs(5))
             .unwrap_or_else(|e| panic!("{}: {e}", case.model));
