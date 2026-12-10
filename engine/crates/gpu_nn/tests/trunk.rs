@@ -125,6 +125,31 @@ fn a_first_layer_in_a_program_fed_maps_is_refused() {
 }
 
 #[test]
+fn the_host_runner_refuses_a_maps_program_whose_maps_are_not_all_fed() {
+    use gpu_nn::net::host::{self, Feed};
+    let p = tail();
+    let plan = arena(&p, 1).expect("a plan");
+    let map = vec![0.5f32; ROWS * C];
+    let fed = |ids: &[u32]| {
+        let feeds: Vec<Feed<'_>> = ids
+            .iter()
+            .map(|id| Feed {
+                buffer: BufferId(*id),
+                data: &map,
+            })
+            .collect();
+        host::run_with(&p, &[], &plan, 1, &[], &feeds)
+    };
+    assert!(fed(&[0, 2]).is_ok());
+    let Err(error) = fed(&[0]) else {
+        panic!("a map nobody fed ran as zeros");
+    };
+    let text = error.to_string();
+    assert!(text.contains("map 2") && text.contains("1 feeds"), "{text}");
+    assert!(fed(&[]).is_err());
+}
+
+#[test]
 fn the_ids_come_back_in_the_order_given() {
     let m = Maps::new(&[BufferId(7), BufferId(3), BufferId(5)]).expect("three");
     assert_eq!(

@@ -359,6 +359,19 @@ fn check_feeds(program: &Program, batch: usize, feeds: &[Feed<'_>]) -> Result<()
             )));
         }
     }
+    if let ProgramInput::Maps(maps) = program.input {
+        // A map nobody fed would run as zeros and look like an answer.
+        if let Some(missing) = maps
+            .ids()
+            .find(|id| !feeds.iter().any(|feed| feed.buffer == *id))
+        {
+            return Err(HostError::Operands(format!(
+                "map {} of a program fed maps has no feed ({} feeds given)",
+                missing.0,
+                feeds.len()
+            )));
+        }
+    }
     Ok(())
 }
 
