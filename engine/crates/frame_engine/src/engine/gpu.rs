@@ -740,6 +740,10 @@ impl Device for Gpu {
         self.ctx.is_lost()
     }
 
+    fn detector_floor(&self, model: &str) -> Option<f32> {
+        self.calls.detector_floor(model)
+    }
+
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Input, SliceError> {
         let slice = self.arena.slice(bytes, wait).await?;
         Ok(Input::new(slice))

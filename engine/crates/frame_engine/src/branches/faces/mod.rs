@@ -20,6 +20,7 @@
 //! Both models are the uint8-input builds (input `images`, the normalisation in the graph).
 
 pub mod align;
+pub mod cells;
 pub mod embed;
 pub mod passes;
 pub mod region;
@@ -155,6 +156,47 @@ fn call_outputs(outputs: &[OutputTensor]) -> Result<Vec<Fp32Output>, String> {
         .collect()
 }
 
+/// What one call's answer holds: the nine head tensors of every anchor, or the cells a compact
+/// read kept ([`cells`]).
+enum Source {
+    Grid(Vec<Fp32Output>),
+    Cells(Vec<cells::CellImage>),
+}
+
+/// Pass `i` of `call` decoded at `threshold`. A compact answer made at a floor above the
+/// threshold lacks anchors the threshold would keep: it is refused, never decoded.
+fn decode_pass(
+    source: &Source,
+    (i, call): (usize, &DetCall),
+    threshold: f32,
+) -> Result<Dets, String> {
+    let (net_w, net_h) = (call.net_w as usize, call.net_h as usize);
+    match source {
+        Source::Grid(outs) => {
+            let part = |k: usize| element(&outs[k].0, &outs[k].1, i);
+            let strides = [0, 1, 2].map(|level| {
+                Ok::<_, String>(StrideOut {
+                    scores: part(level)?,
+                    boxes: part(3 + level)?,
+                    kps: part(6 + level)?,
+                })
+            });
+            let [a, b, c] = strides;
+            scrfd::decode(&[a?, b?, c?], net_w, net_h, threshold)
+        }
+        Source::Cells(images) => {
+            let image = &images[i];
+            if image.floor > threshold {
+                return Err(format!(
+                    "cells gathered at the floor {} cannot serve the threshold {threshold}",
+                    image.floor
+                ));
+            }
+            scrfd::decode_rows(&image.ids, &image.values, net_h, net_w, threshold)
+        }
+    }
+}
+
 /// `Faces.settle`: every pass of every call decoded at `score_min`, mapped to source pixels,
 /// merged by one NMS at `nms` and capped at `max_faces`, then one template face per region. `answers` holds one answer per call of
 /// `calls`, in order. Runs on the finish pool.
@@ -180,32 +222,22 @@ pub fn settle(
     let threshold = spec.score_min as f32;
     let mut parts = Vec::new();
     for (call, answer) in calls.iter().zip(answers) {
-        let outs = call_outputs(answer)?;
+        let source = if cells::is_compact(answer) {
+            Source::Cells(cells::read(answer)?)
+        } else {
+            Source::Grid(call_outputs(answer)?)
+        };
+        if let Source::Cells(images) = &source
+            && images.len() != call.passes.len()
+        {
+            return Err(format!(
+                "{} images of cells for {} passes",
+                images.len(),
+                call.passes.len()
+            ));
+        }
         for (i, p) in call.passes.iter().enumerate() {
-            let part = |k: usize| element(&outs[k].0, &outs[k].1, i);
-            let strides = [
-                StrideOut {
-                    scores: part(0)?,
-                    boxes: part(3)?,
-                    kps: part(6)?,
-                },
-                StrideOut {
-                    scores: part(1)?,
-                    boxes: part(4)?,
-                    kps: part(7)?,
-                },
-                StrideOut {
-                    scores: part(2)?,
-                    boxes: part(5)?,
-                    kps: part(8)?,
-                },
-            ];
-            let found = scrfd::decode(
-                &strides,
-                call.net_w as usize,
-                call.net_h as usize,
-                threshold,
-            )?;
+            let found = decode_pass(&source, (i, call), threshold)?;
             parts.push(scrfd::to_source(p, i64::from(w), i64::from(h), &found));
         }
     }

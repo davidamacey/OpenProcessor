@@ -23,7 +23,8 @@ use super::source::Origin;
 use crate::branches::colour_names;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
-use crate::branches::faces::scrfd::{FPN_STRIDES, OUTPUT_NAMES};
+use crate::branches::faces::cells::{self, CellImage};
+use crate::branches::faces::scrfd::{CELL_FLOATS, FPN_STRIDES, OUTPUT_NAMES};
 use crate::branches::signals::Signals;
 use crate::fault::GpuFault;
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
@@ -56,6 +57,8 @@ pub struct Script {
     /// Face detector anchors that fire in the first input of every detector call: stride-8
     /// anchor, score, distances (in strides) and landmark offsets (in strides).
     pub face_fires: Vec<(usize, f32, [f32; 4], [f32; 10])>,
+    /// The floor the fake detector offers for a compact read (`None`: it offers none).
+    pub detector_floor: Option<f32>,
     /// Bright bars `x0, x1, y0, y1, value` in the text detector's probability map.
     pub text_bars: Vec<(usize, usize, usize, usize, f32)>,
 }
@@ -144,6 +147,8 @@ pub struct Fake {
     /// The `signals` pictures asked of the device, in order: their size and whether a resample
     /// makes them.
     pub pictures: Mutex<Vec<((u32, u32), bool)>>,
+    /// The output names each model call asked for, in order.
+    pub requested: Mutex<Vec<(String, Vec<&'static str>)>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -164,6 +169,7 @@ impl Fake {
             log: Mutex::new(Vec::new()),
             cuts: Mutex::new(Vec::new()),
             pictures: Mutex::new(Vec::new()),
+            requested: Mutex::new(Vec::new()),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -261,6 +267,37 @@ fn rec_answer(n: usize) -> Vec<OutputTensor> {
     ]
 }
 
+/// The compact SCRFD answer for `batch` inputs of `net` with the same `fires` as [`scrfd_answer`]:
+/// each image's cells with an anchor at or above `floor`.
+fn scrfd_cells_answer(
+    batch: usize,
+    net: usize,
+    fires: &[(usize, f32, [f32; 4], [f32; 10])],
+    floor: f32,
+) -> Vec<OutputTensor> {
+    let cells: usize = FPN_STRIDES.iter().map(|s| (net / s) * (net / s)).sum();
+    let images: Vec<CellImage> = (0..batch)
+        .map(|image| {
+            let mut rows = vec![0f32; cells * CELL_FLOATS];
+            for (anchor, score, ltrb, kps) in fires.iter().filter(|_| image == 0) {
+                let (at, j) = ((anchor / 2) * CELL_FLOATS, anchor % 2);
+                rows[at + j] = *score;
+                rows[at + 2 + 4 * j..at + 6 + 4 * j].copy_from_slice(ltrb);
+                rows[at + 10 + 10 * j..at + 20 + 10 * j].copy_from_slice(kps);
+            }
+            let (mut ids, mut values) = (Vec::new(), Vec::new());
+            for (id, cell) in rows.chunks(CELL_FLOATS).enumerate() {
+                if cell[..2].iter().any(|s| *s >= floor) {
+                    ids.push(u32::try_from(id).expect("a cell"));
+                    values.extend_from_slice(cell);
+                }
+            }
+            CellImage { floor, ids, values }
+        })
+        .collect();
+    cells::tensors(&images)
+}
+
 /// The nine SCRFD outputs for `batch` inputs of `net`: zeros, except `fires` at stride 8 of the
 /// first input.
 fn scrfd_answer(
@@ -295,6 +332,10 @@ impl Device for Fake {
 
     fn lost(&self) -> bool {
         self.lost.load(Ordering::SeqCst)
+    }
+
+    fn detector_floor(&self, _model: &str) -> Option<f32> {
+        self.script.lock().expect("script").detector_floor
     }
 
     async fn slice(&self, bytes: usize, wait: Duration) -> Result<Slice, SliceError> {
@@ -530,6 +571,10 @@ impl Device for Fake {
         self: Arc<Self>,
         call: ModelCall<Slice>,
     ) -> impl Future<Output = (Result<Vec<OutputTensor>, CallError>, Slice)> + Send + 'static {
+        self.requested
+            .lock()
+            .expect("requested")
+            .push((call.model.clone(), call.outputs.clone()));
         self.note(Event::Call {
             model: call.model.clone(),
             shape: call.input.shape,
@@ -537,7 +582,7 @@ impl Device for Fake {
             region_in_use: self.slab.usage().in_use,
         });
         async move {
-            let (fail, hold, rows, fires, bars, own) = {
+            let (fail, hold, rows, fires, bars, own, floor) = {
                 let script = self.script.lock().expect("script");
                 (
                     script.fail.get(&call.model).cloned(),
@@ -546,6 +591,7 @@ impl Device for Fake {
                     script.face_fires.clone(),
                     script.text_bars.clone(),
                     script.outputs_by_model.get(&call.model).cloned(),
+                    script.detector_floor,
                 )
             };
             if let Some(hold) = hold {
@@ -555,6 +601,10 @@ impl Device for Fake {
                 return (Err(e), call.slice);
             }
             let n = usize::try_from(call.input.shape[0]).unwrap_or(0);
+            if let (true, Some(floor)) = (call.outputs == cells::NAMES, floor) {
+                let net = usize::try_from(call.input.shape[2]).unwrap_or(0);
+                return (Ok(scrfd_cells_answer(n, net, &fires, floor)), call.slice);
+            }
             if call.outputs.first() == Some(&"score_8") {
                 let net = usize::try_from(call.input.shape[2]).unwrap_or(0);
                 return (Ok(scrfd_answer(n, net, &fires)), call.slice);

@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_nn::net::cuda::PrecisionError;
+use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
@@ -24,6 +24,11 @@ use super::metrics::{ByModel, ModelMetrics};
 use super::rows::RowsRun;
 use super::wired::fault;
 use super::yolo::DetectRun;
+
+/// The most cells of one score column a compact face read gathers per image: a few faces' worth
+/// of cells (a face covers a handful of anchors over its pyramid levels), 3 % of the 8,400 cells
+/// of a 640 x 640 input. An image with more is read whole.
+const COMPACT_CELL_CAP: usize = 256;
 
 /// The device sessions of the engine's card.
 ///
@@ -183,18 +188,41 @@ struct FacesDevice {
     reruns: Reruns,
 }
 
+/// The `(height, width)` of a face call's trailing input shape `[c, h, w]`.
+fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
+    match trailing {
+        [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
+        _ => None,
+    }
+    .ok_or_else(|| Fault::Failed(format!("input shape {trailing:?} is not [c, h, w]")))
+}
+
 impl RowsRun for FacesDevice {
+    fn compact_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+    ) -> Result<Option<(f32, Vec<ImageRows>)>, Fault> {
+        let precision = self.precision;
+        let session = self.set.at(face_hw(trailing)?)?;
+        let Some(floor) = session.compact_floor() else {
+            return Ok(None);
+        };
+        let out = session
+            .run_compact_from_device_at(precision, batch, parts)
+            .map_err(|e| fault(&e))?;
+        self.reruns.record(out.fell_back, out.reran);
+        Ok(Some((floor, out.images)))
+    }
+
     fn rows(
         &mut self,
         trailing: &[i64],
         batch: usize,
         parts: &[gpu_nn::net::cuda::DeviceSource],
     ) -> Result<Vec<f32>, Fault> {
-        let hw = match trailing {
-            [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
-            _ => None,
-        }
-        .ok_or_else(|| Fault::Failed(format!("input shape {trailing:?} is not [c, h, w]")))?;
+        let hw = face_hw(trailing)?;
         let precision = self.precision;
         let out = self
             .set
@@ -405,6 +433,19 @@ impl Sessions<CudaDevice> for CudaSessions {
             (at.max_batch, precision),
         )
         .map_err(store_error)?;
+        // the detector gathers the cells above its manifest's floor on the card; the recogniser,
+        // and a detector whose manifest offers no floor, are read in full
+        let compact = match (manifest.architecture.as_str(), manifest.decode_score_floor) {
+            ("scrfd", Some(floor)) => Some(faces_rs::exec::CompactRows {
+                anchors: faces_rs::scrfd::ScrfdSpec::from_manifest(manifest)
+                    .map_err(failed)?
+                    .head
+                    .anchors,
+                floor,
+                cap: COMPACT_CELL_CAP,
+            }),
+            _ => None,
+        };
         let sessions = shapes
             .iter()
             .zip(lowered)
@@ -418,6 +459,10 @@ impl Sessions<CudaDevice> for CudaSessions {
                     &arena,
                 )
                 .map_err(store_error)?;
+                let session = match compact {
+                    Some(rows) => session.with_compact_rows(rows).map_err(store_error)?,
+                    None => session,
+                };
                 Ok((hw, session))
             })
             .collect::<Result<Vec<_>, LoadError>>()?;

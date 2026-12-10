@@ -234,6 +234,73 @@ fn the_settle_reads_each_pass_from_its_batch_element_and_maps_it_to_source_pixel
     assert_eq!(none.overflow, 0);
 }
 
+/// The compact answer for `batch` inputs of 64 with the same `fire` as [`answer`], the cells
+/// with an anchor at or above `floor` of every image.
+fn cells_answer(
+    batch: usize,
+    fire: Option<(usize, usize, f32, [f32; 4])>,
+    floor: f32,
+) -> Vec<OutputTensor> {
+    let cell_count = 8 * 8 + 4 * 4 + 2 * 2;
+    let images: Vec<cells::CellImage> = (0..batch)
+        .map(|image| {
+            let mut rows = vec![0f32; cell_count * scrfd::CELL_FLOATS];
+            if let Some((input, anchor, score, ltrb)) = fire.filter(|f| f.0 == image) {
+                let _ = input;
+                let (at, j) = ((anchor / 2) * scrfd::CELL_FLOATS, anchor % 2);
+                rows[at + j] = score;
+                rows[at + 2 + 4 * j..at + 6 + 4 * j].copy_from_slice(&ltrb);
+            }
+            let (mut ids, mut values) = (Vec::new(), Vec::new());
+            for (id, cell) in rows.chunks(scrfd::CELL_FLOATS).enumerate() {
+                if cell[..2].iter().any(|s| *s >= floor) {
+                    ids.push(id as u32);
+                    values.extend_from_slice(cell);
+                }
+            }
+            cells::CellImage { floor, ids, values }
+        })
+        .collect();
+    cells::tensors(&images)
+}
+
+#[test]
+fn a_compact_answer_settles_to_the_faces_of_the_grid_answer() {
+    let spec = spec(32, 0, 0);
+    let calls = detector_calls(&spec, 128, 64).expect("calls");
+    for fire in [
+        Some((1, 2, 0.9, [1.0, 0.0, 1.0, 1.0])),
+        // the second anchor of its cell
+        Some((1, 3, 0.7, [0.5, 0.25, 1.5, 1.0])),
+        None,
+    ] {
+        let grid = settle(&spec, 128, 64, &calls, &[answer(2, fire)]).expect("settle");
+        let compact =
+            settle(&spec, 128, 64, &calls, &[cells_answer(2, fire, 0.3)]).expect("settle");
+        assert_eq!(compact, grid, "{fire:?}");
+        assert_eq!(compact.dets.len(), usize::from(fire.is_some()));
+    }
+}
+
+#[test]
+fn a_compact_answer_gathered_above_the_threshold_is_refused_not_decoded() {
+    let spec = spec(0, 0, 0); // threshold 0.5
+    let calls = detector_calls(&spec, 64, 64).expect("calls");
+    let fire = Some((0, 2, 0.9, [1.0; 4]));
+    assert!(settle(&spec, 64, 64, &calls, &[cells_answer(1, fire, 0.5)]).is_ok());
+    assert!(
+        settle(&spec, 64, 64, &calls, &[cells_answer(1, fire, 0.6)]).is_err(),
+        "cells at the floor 0.6 may lack an anchor at 0.55"
+    );
+    // an image that holds every cell serves any threshold
+    let mut whole = cells_answer(1, fire, 0.0);
+    whole[1] =
+        cells::tensors(&[cells::CellImage::whole(vec![0.0; 84 * scrfd::CELL_FLOATS])]).remove(1);
+    assert!(settle(&spec, 64, 64, &calls, &[whole]).is_ok());
+    // images and passes must agree
+    assert!(settle(&spec, 64, 64, &calls, &[cells_answer(2, fire, 0.3)]).is_err());
+}
+
 #[test]
 fn a_detector_answer_that_does_not_fit_its_calls_is_an_error_not_a_guess() {
     let spec = spec(0, 0, 0);

@@ -17,6 +17,7 @@ use super::device::{Device, LaunchJob, Warp, WarpKind};
 use super::late::LateCall;
 use super::rounds::Work;
 use super::{Runs, Stop, engine, job_failed};
+use crate::branches::faces::cells;
 use crate::branches::faces::embed::{self as face_vectors, Chunk};
 use crate::branches::faces::scrfd::{Faces, OUTPUT_NAMES};
 use crate::branches::faces::{self, DetCall};
@@ -43,6 +44,12 @@ impl<D: Device> Work<'_, D> {
     ) -> Result<(Vec<LateCall<'p>>, Vec<DetCall>), Stop> {
         let (w, h) = self.size;
         let calls = faces::detector_calls(spec, w, h).map_err(engine)?;
+        // cells only when the detector offers a floor the threshold is at or above: a threshold
+        // below it reads every anchor, as does a detector that offers none
+        let outputs: &'static [&'static str] = match self.device.detector_floor(&spec.detector) {
+            Some(floor) if floor <= spec.score_min as f32 => &cells::NAMES,
+            _ => &OUTPUT_NAMES,
+        };
         let entries = calls
             .iter()
             .map(|c| LateCall {
@@ -51,7 +58,7 @@ impl<D: Device> Work<'_, D> {
                     FACE_DETECT,
                     spec.detector.as_str(),
                     c.input.clone(),
-                    &OUTPUT_NAMES,
+                    outputs,
                 ),
                 fill: Some(0),
                 resamples: c.resamples.clone(),

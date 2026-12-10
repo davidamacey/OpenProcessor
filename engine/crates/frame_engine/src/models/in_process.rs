@@ -40,6 +40,7 @@ use gpu_runtime::{
 use gpu_sched::{Class, FairnessKey, Submission};
 use tokio::time::Instant;
 
+use super::floors::DetectorFloors;
 use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey, rows};
 use super::metrics::{ByModel, ModelMetrics};
 
@@ -94,6 +95,7 @@ pub struct InProcess<D: gpu_runtime::DeviceBackend> {
     per_call: Duration,
     queueing: Queueing,
     next_job: AtomicU64,
+    floors: Arc<DetectorFloors>,
 }
 
 impl<D> InProcess<D>
@@ -115,7 +117,24 @@ where
             per_call,
             queueing,
             next_job: AtomicU64::new(1),
+            floors: Arc::default(),
         }
+    }
+
+    /// This filling answering [`Self::detector_floor`] from `floors`, the table the engine's
+    /// families fill as they load detectors.
+    #[must_use]
+    pub fn with_floors(mut self, floors: Arc<DetectorFloors>) -> Self {
+        self.floors = floors;
+        self
+    }
+
+    /// The lowest score a compact read of `model`'s output may drop, when `model` is a loaded
+    /// detector that offers one: a caller whose threshold is at or above it may ask for the
+    /// compact answer ([`crate::branches::faces::cells`]). `None`: read every anchor.
+    #[must_use]
+    pub fn detector_floor(&self, model: &str) -> Option<f32> {
+        self.floors.get(model)
     }
 
     /// The registry the models are loaded into.

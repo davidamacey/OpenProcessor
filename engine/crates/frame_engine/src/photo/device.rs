@@ -182,6 +182,13 @@ pub trait Device: Send + Sync + 'static {
     /// Whether the context is lost (every photo is then refused).
     fn lost(&self) -> bool;
 
+    /// The lowest score a compact read of the face detector `model` may drop, when it is loaded
+    /// with one. A photo whose threshold is at or above it asks for the compact answer
+    /// ([`crate::branches::faces::cells`]); `None` (the default) reads every anchor.
+    fn detector_floor(&self, _model: &str) -> Option<f32> {
+        None
+    }
+
     /// A slice of the input region, waiting at most `wait` for room.
     fn slice(
         &self,

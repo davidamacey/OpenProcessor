@@ -10,6 +10,7 @@ pub mod config;
 pub mod device;
 pub mod faces;
 pub mod families;
+pub mod floors;
 pub mod identity_text;
 pub mod in_process;
 pub mod job;

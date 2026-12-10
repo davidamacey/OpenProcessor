@@ -27,6 +27,7 @@ use gpu_sched::SystemClock;
 use ppocr_rs::buckets::Shape;
 
 use crate::models::families::{Family, NativeFamilies, Sessions};
+use crate::models::floors::DetectorFloors;
 use crate::models::ledger::{FramePool, lease_frame_pool};
 use crate::models::stub::StubFamilies;
 use crate::models::{InProcess, ModelEvents, ModelMetrics, Queueing, Residents};
@@ -142,12 +143,14 @@ where
         })?;
         let (registry, weights) = registry_over(&dev, &governor)?;
         let names = native_models(&cfg.model_dir)?;
+        let floors = Arc::new(DetectorFloors::default());
         let families = NativeFamilies::new(
             sessions,
             Arc::clone(&governor),
             cfg.ocr_shapes.clone(),
             metrics.clone(),
-        );
+        )
+        .with_floors(Arc::clone(&floors));
         let repository = NativeRepository::new(
             cfg.model_dir.clone(),
             registry.clone(),
@@ -158,12 +161,15 @@ where
         repository
             .preload(&cfg.preload)
             .map_err(StartError::Preload)?;
-        let process = Arc::new(InProcess::new(
-            registry,
-            Residents { governor, weights },
-            cfg.call_timeout,
-            Queueing::default(),
-        ));
+        let process = Arc::new(
+            InProcess::new(
+                registry,
+                Residents { governor, weights },
+                cfg.call_timeout,
+                Queueing::default(),
+            )
+            .with_floors(floors),
+        );
         Ok(Self {
             process,
             repository,
