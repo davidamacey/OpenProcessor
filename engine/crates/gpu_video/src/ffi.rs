@@ -53,6 +53,8 @@ pub const SURFACE_NV12: c_int = 0;
 pub const SURFACE_P016: c_int = 1;
 /// `cudaVideoDeinterlaceMode_Weave`: progressive content, and interlaced content shown as coded.
 const DEINTERLACE_WEAVE: c_int = 0;
+/// `cudaVideoDeinterlaceMode_Adaptive`: the decoder's own deinterlacing, motion adaptive.
+const DEINTERLACE_ADAPTIVE: c_int = 2;
 /// `cudaVideoCreate_PreferCUVID`: the fixed-function decoder, never the CUDA-core fallback.
 const CREATE_PREFER_CUVID: c_ulong = 0x04;
 
@@ -212,7 +214,7 @@ pub struct CreateInfo {
 }
 
 impl CreateInfo {
-    /// The decoder of a sequence: output at the coded size (no scaling, the consumer crops to
+    /// The decoder of a sequence (deinterlacing it when it is interlaced): output at the coded size (no scaling, the consumer crops to
     /// the display area), `surfaces` decode surfaces and one output surface: a picture is
     /// unmapped before the next is mapped (`NvdecDecoder` shows one at a time and the sink has
     /// finished with it when it returns), so a second would be a surface held for nothing.
@@ -233,7 +235,13 @@ impl CreateInfo {
             reserved1: 0,
             display_area: [0; 4],
             output_format,
-            deinterlace_mode: DEINTERLACE_WEAVE,
+            // the NVDEC guide's sample decoder does the same: an interlaced sequence
+            // (`progressive_sequence` 0) is deinterlaced, a progressive one is left alone
+            deinterlace_mode: if format.progressive_sequence == 0 {
+                DEINTERLACE_ADAPTIVE
+            } else {
+                DEINTERLACE_WEAVE
+            },
             target_width: wide(format.coded_width),
             target_height: wide(format.coded_height),
             num_output_surfaces: 1,
@@ -827,6 +835,16 @@ mod callbacks {
             video_signal: [0; 4],
             seqhdr_data_length: 0,
         }
+    }
+
+    #[test]
+    fn an_interlaced_sequence_is_deinterlaced_and_a_progressive_one_is_not() {
+        let mut f = format();
+        f.progressive_sequence = 0;
+        let mode = |f: &VideoFormat| CreateInfo::for_sequence(f, 4, SURFACE_NV12).deinterlace_mode;
+        assert_eq!(mode(&f), DEINTERLACE_ADAPTIVE);
+        f.progressive_sequence = 1;
+        assert_eq!(mode(&f), DEINTERLACE_WEAVE);
     }
 
     #[test]
