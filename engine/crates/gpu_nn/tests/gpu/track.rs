@@ -6,8 +6,8 @@ use cudakit::Error;
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::track::{Batch, DeviceFrame, StateMut, StateRef, Track};
 use gpu_nn::reference::track::{
-    FeatureShape, FilterState, Frame, constants, desired_spectrum, features, fft2, peaks, respond,
-    train, twiddles, update_weights, window,
+    FeatureShape, FilterState, Frame, constants, desired_spectrum, features, fft2, peak_maps,
+    peaks, respond, train, twiddles, update_weights, window,
 };
 
 use crate::common::{cmp32, passes, round32, values};
@@ -380,6 +380,35 @@ fn the_train_and_weights_sums_recover_the_ones_after_a_big_term_on_the_device() 
     Ok(())
 }
 
+/// Seven maps of side `n` with planted maxima: the first maximum in row-major order on a tie, a
+/// maximum in the last sample or a late warp, an origin that nobody beats, and an all-equal map.
+fn planted_maps(n: usize) -> Vec<f32> {
+    let targets = 7;
+    let plane = n * n;
+    let mut resp = vec![0.0f32; targets * plane * 2];
+    for (i, v) in values(targets * plane, 61 + n as u32, -1.0, 0.9)
+        .iter()
+        .enumerate()
+    {
+        resp[2 * i] = *v;
+    }
+    let at = |t: usize, y: usize, x: usize| (t * plane + y * n + x) * 2;
+    resp[at(0, 5, 7)] = 1.0;
+    resp[at(1, 3, 9)] = 1.0;
+    resp[at(1, 3, 2)] = 1.0;
+    resp[at(2, n - 1, n - 1)] = 1.0;
+    resp[at(3, n - 2, 4)] = 1.0;
+    resp[at(4, 0, 0)] = 1.0;
+    resp[at(4, 6, 6)] = 1.0;
+    for i in 0..plane {
+        resp[(5 * plane + i) * 2] = 0.25;
+    }
+    for i in 0..plane {
+        resp[(6 * plane + i) * 2] = -(i as f32);
+    }
+    resp
+}
+
 /// The peak search of a block per target finds what a sequential scan finds: the first maximum in
 /// row-major order on a tie, a maximum in the last sample or a late warp, an origin that nobody
 /// beats, and an all-equal map; on both sides (32 holds four samples per thread).
@@ -391,29 +420,8 @@ fn the_peak_block_search_agrees_with_the_sequential_scan_on_the_device() -> Resu
     let k = Track::load(&rt)?;
     let stream = rt.stream();
     for n in [16usize, 32] {
-        let plane = n * n;
         let targets = 7;
-        let mut resp = vec![0.0f32; targets * plane * 2];
-        for (i, v) in values(targets * plane, 61 + n as u32, -1.0, 0.9)
-            .iter()
-            .enumerate()
-        {
-            resp[2 * i] = *v;
-        }
-        let at = |t: usize, y: usize, x: usize| (t * plane + y * n + x) * 2;
-        resp[at(0, 5, 7)] = 1.0;
-        resp[at(1, 3, 9)] = 1.0;
-        resp[at(1, 3, 2)] = 1.0;
-        resp[at(2, n - 1, n - 1)] = 1.0;
-        resp[at(3, n - 2, 4)] = 1.0;
-        resp[at(4, 0, 0)] = 1.0;
-        resp[at(4, 6, 6)] = 1.0;
-        for i in 0..plane {
-            resp[(5 * plane + i) * 2] = 0.25;
-        }
-        for i in 0..plane {
-            resp[(6 * plane + i) * 2] = -(i as f32);
-        }
+        let resp = planted_maps(n);
         let dresp = stream.clone_htod(&resp)?;
         let mut dout = stream.alloc_zeros::<f32>(4 * targets)?;
         k.peak(
@@ -436,6 +444,69 @@ fn the_peak_block_search_agrees_with_the_sequential_scan_on_the_device() -> Resu
                 "side {n} value {i}: device {g}, host {h}"
             );
         }
+    }
+    Ok(())
+}
+
+/// The maps behind the peaks (`peak_maps`, stride `4 + n * n`) are the response's real halves bit
+/// for bit, and the peaks in front of them are the bits the peaks-only launch writes.
+#[test]
+fn the_maps_behind_the_peaks_are_the_responses_real_halves_on_the_device() -> Result<(), Error> {
+    let Some(rt) = open()? else {
+        return Ok(());
+    };
+    let k = Track::load(&rt)?;
+    let stream = rt.stream();
+    for n in [16usize, 32] {
+        let (targets, plane) = (7, n * n);
+        let resp = planted_maps(n);
+        let dresp = stream.clone_htod(&resp)?;
+        let mut peaks_only = stream.alloc_zeros::<f32>(4 * targets)?;
+        k.peak(
+            stream,
+            (targets, n),
+            &dresp.as_view(),
+            &mut peaks_only.as_view_mut(),
+        )?;
+        // Poisoned, to show that every float of the buffer is written.
+        let mut with_maps =
+            stream.clone_htod(&vec![f32::from_bits(0xDEAD_BEEF); targets * (4 + plane)])?;
+        k.peak_maps(
+            stream,
+            (targets, n),
+            &dresp.as_view(),
+            &mut with_maps.as_view_mut(),
+        )?;
+        let (peaks_only, got) = (
+            stream.clone_dtoh(&peaks_only)?,
+            stream.clone_dtoh(&with_maps)?,
+        );
+        let want: Vec<f32> = peak_maps(&resp, targets, n);
+        for t in 0..targets {
+            let at = t * (4 + plane);
+            let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(
+                bits(&got[at..at + 4]),
+                bits(&peaks_only[4 * t..4 * t + 4]),
+                "side {n} target {t}: peaks"
+            );
+            assert_eq!(
+                bits(&got[at + 4..at + 4 + plane]),
+                bits(&want[at + 4..at + 4 + plane]),
+                "side {n} target {t}: map"
+            );
+        }
+        // Too small for the maps: refused, not written past.
+        let mut short = stream.alloc_zeros::<f32>(4 * targets)?;
+        assert!(
+            k.peak_maps(
+                stream,
+                (targets, n),
+                &dresp.as_view(),
+                &mut short.as_view_mut()
+            )
+            .is_err()
+        );
     }
     Ok(())
 }

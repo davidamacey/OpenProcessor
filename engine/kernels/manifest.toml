@@ -63,8 +63,8 @@ entry_points = [
     "norm_softmax_f32",
     "norm_argmax_f16",
     "norm_argmax_f32",
-    "norm_topk_chunks",
-    "norm_topk_merge",
+    "norm_topk_select",
+    "norm_rows_above_f32",
 ]
 
 [[area]]
@@ -178,3 +178,13 @@ project = "op-nn"
 name = "anchor"
 state = "built"
 entry_points = ["anchor_decode_f32"]
+
+[[area]]
+project = "op-nn"
+name = "vprep"
+state = "built"
+entry_points = [
+    "vprep_nv12_rgb_u8",
+    "vprep_p016_rgb_u8",
+    "vprep_letterbox_u8",
+]

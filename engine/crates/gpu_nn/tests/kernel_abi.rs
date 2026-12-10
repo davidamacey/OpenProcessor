@@ -4,7 +4,8 @@
 //! constants the launch shapes share with the device crate agree.
 
 use gpu_nn::kernels::{
-    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, yolo,
+    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, vprep,
+    yolo,
 };
 use gpu_nn::reference::emulate;
 
@@ -18,9 +19,11 @@ const LAYERNORM: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/la
 const L2: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/l2.rs");
 const SOFTMAX: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/softmax.rs");
 const SELECT: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/select.rs");
+const ROWS_ABOVE: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/rows.rs");
 const NORM_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/norm/mod.rs");
 
 const CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/conv.rs");
+const FIRST: &str = include_str!("../../../kernels/op-nn-kernels/src/first.rs");
 const POOL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/pool.rs");
 const ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/attn.rs");
 const DFL: &str = include_str!("../../../kernels/op-nn-kernels/src/yolo/dfl.rs");
@@ -45,6 +48,8 @@ const TRACK_FFT: &str = include_str!("../../../kernels/op-nn-kernels/src/track/f
 const TRACK_FILTER: &str = include_str!("../../../kernels/op-nn-kernels/src/track/filter.rs");
 const TRACK_PEAK: &str = include_str!("../../../kernels/op-nn-kernels/src/track/peak.rs");
 
+const VPREP_CONVERT: &str = include_str!("../../../kernels/op-nn-kernels/src/vprep/convert.rs");
+const VPREP_LETTERBOX: &str = include_str!("../../../kernels/op-nn-kernels/src/vprep/letterbox.rs");
 const COMMON: &str = include_str!("../../../kernels/op-nn-kernels/src/common.rs");
 const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/mod.rs");
 const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
@@ -57,7 +62,10 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 40] = [
+const SOURCES: [&str; 43] = [
+    ROWS_ABOVE,
+    VPREP_CONVERT,
+    VPREP_LETTERBOX,
     TRACK_FEATURES,
     TRACK_FFT,
     TRACK_FILTER,
@@ -309,6 +317,23 @@ fn the_anchor_launchers_follow_the_device_signatures() {
 }
 
 #[test]
+fn the_vprep_launchers_follow_the_device_signatures() {
+    check(vprep::ENTRIES, &[plain(vprep::ABI)]);
+    assert_eq!(
+        constant(VPREP_CONVERT, "BLOCK_THREADS"),
+        vprep::BLOCK_THREADS as usize
+    );
+    assert_eq!(
+        constant(VPREP_LETTERBOX, "BLOCK_THREADS"),
+        vprep::BLOCK_THREADS as usize
+    );
+    assert_eq!(
+        constant(VPREP_LETTERBOX, "CANVAS_WORDS"),
+        vprep::CANVAS_WORDS
+    );
+}
+
+#[test]
 fn the_clip_launchers_follow_the_device_signatures() {
     check(clip::ENTRIES, &[plain(clip::ABI)]);
 }
@@ -470,9 +495,19 @@ fn the_launch_shapes_share_the_device_constants() {
         norm::ROW_THREADS as usize
     );
     assert_eq!(norm::ROW_THREADS as usize, emulate::ROW_THREADS);
-    assert_eq!(constant(SELECT, "CHUNK"), norm::TOPK_CHUNK);
+    assert_eq!(
+        constant(FIRST, "STRIP_THREADS"),
+        conv::FIRST_STRIP_THREADS as usize
+    );
+    assert_eq!(constant(FIRST, "STRIP"), conv::FIRST_STRIP);
+    assert_eq!(constant(FIRST, "CHANNELS"), conv::FIRST_CHANNELS);
+    // The 3 x 3 path's blocks are whole warps, and a warp's lanes are its channels.
+    assert_eq!(conv::FIRST_STRIP_THREADS % 32, 0);
+    assert_eq!(conv::FIRST_CHANNELS, 32);
     assert_eq!(constant(SELECT, "MAX_K"), norm::MAX_K);
+    assert_eq!(constant(SELECT, "MAX_N"), norm::MAX_N);
     // The kernels take their thread count from `ROW_THREADS`; a block must be whole warps.
     assert!(SELECT.contains("pub const THREADS: usize = super::ROW_THREADS;"));
+    assert!(ROWS_ABOVE.contains("pub const THREADS: usize = super::ROW_THREADS;"));
     assert_eq!(norm::ROW_THREADS % 32, 0);
 }
