@@ -11,7 +11,7 @@ use tonic::Code;
 
 use super::*;
 use crate::video::proto::{StatusRequest, Still, WindowEnd};
-use crate::video::sampling::Source;
+use crate::video::sampling::{Source, StillSchedule};
 
 const ROOT: &str = "/data/store";
 
@@ -202,11 +202,13 @@ impl Decoders for StubDecoders {
     }
 }
 
-/// A person who stays in the middle of the displayed frame and is tracked as target 7.
+/// A person who stays in the middle of the displayed frame and is tracked as target 7; a still on
+/// the request's schedule.
 struct StubAnalyser {
     frames: Arc<AtomicUsize>,
     /// Panics on the first frame, as a bug in the tracker or a model would.
     panics: bool,
+    schedule: StillSchedule,
 }
 
 impl Analyser for StubAnalyser {
@@ -214,12 +216,12 @@ impl Analyser for StubAnalyser {
         &mut self,
         _frame: &DecodedFrame,
         geometry: &Geometry,
-        _t_s: f64,
-    ) -> Result<Observation, AnalyseError> {
+        t_s: f64,
+    ) -> Result<Seen, AnalyseError> {
         assert!(!self.panics, "the stub analyser's bug");
         self.frames.fetch_add(1, Ordering::SeqCst);
         let (w, h) = (geometry.shown.width as f32, geometry.shown.height as f32);
-        Ok(Observation {
+        let obs = Observation {
             inferred: true,
             objects: vec![ObjectObs {
                 target_id: Some(7),
@@ -233,11 +235,16 @@ impl Analyser for StubAnalyser {
                 confidence: 0.9,
             }],
             terminated: Vec::new(),
+        };
+        if !self.schedule.due(t_s, true) {
+            return Ok(Seen::without_still(obs));
+        }
+        self.schedule.taken(t_s);
+        Ok(Seen {
+            obs,
+            still: StillOutcome::Encoded,
+            jpeg: vec![0xFF, 0xD8, 0xFF, 0xD9],
         })
-    }
-
-    fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        Ok(vec![0xFF, 0xD8, 0xFF, 0xD9])
     }
 }
 
@@ -251,6 +258,7 @@ impl Analysers for StubAnalysers {
         Ok(Box::new(StubAnalyser {
             frames: Arc::clone(&self.frames),
             panics: request.path.ends_with("panics.mp4"),
+            schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
         }))
     }
 

@@ -29,10 +29,13 @@ use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::session::DecodedFrame;
 
+use super::proto::AnalyseRequest;
 use super::ring::{HostContract, Lease, Progress, Release, Releaser, Ring, SlotMemory};
 use super::sampling::{FrameSize, Geometry, ObjectObs, Source};
-use super::service::{AnalyseError, Analyser, Observation};
+use super::sampling::{StillOutcome, StillSchedule};
+use super::service::{AnalyseError, Analyser, Observation, Seen};
 use super::stage::{Answer, Answered, Answers, BASE_SLOTS, BUSY_BOUND, CALL_TIMEOUT, Halt};
+use super::stills;
 use crate::branches::{InputSpec, detect, faces};
 use crate::kernels::{Filter, Resample};
 use crate::wire::plan::FaceSpec;
@@ -203,13 +206,14 @@ pub struct VideoAnalyser<P: Pixels> {
     frame_no: u64,
     /// The video's ring of shown frames, made at the first frame that needs a slot.
     ring: Option<RingHalves<P::Memory>>,
-    /// The frame last observed, held for its still until the next frame.
-    last: Option<Lease<P::Memory>>,
+    /// Which frames get a still: decided here, on the frame's own slot, before tracking.
+    schedule: StillSchedule,
     halt: Halt,
 }
 
 impl<P: Pixels> VideoAnalyser<P> {
-    /// An analyser for one request; `want_faces` is the request's.
+    /// An analyser for one request: its faces flag and its still schedule (`sample_every_s`,
+    /// `max_stills`).
     ///
     /// # Errors
     ///
@@ -217,8 +221,9 @@ impl<P: Pixels> VideoAnalyser<P> {
     pub fn new(
         mut pixels: P,
         config: Arc<AnalyserConfig>,
-        want_faces: bool,
+        request: &AnalyseRequest,
     ) -> Result<Self, AnalyseError> {
+        let want_faces = request.want_faces;
         let tracker = SortTracker::new(config.tracker.clone());
         let visual = config
             .dcf
@@ -233,9 +238,29 @@ impl<P: Pixels> VideoAnalyser<P> {
             visual,
             frame_no: 0,
             ring: None,
-            last: None,
+            schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
             halt: Halt::new(Box::new(|| None)),
         })
+    }
+
+    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify):
+    /// encoded from the frame's slot, and the schedule told the outcome at once.
+    fn still(
+        &mut self,
+        slot: &mut Lease<P::Memory>,
+        t_s: f64,
+        run: bool,
+    ) -> (StillOutcome, Vec<u8>) {
+        if !self.schedule.due(t_s, run) {
+            return (StillOutcome::None, Vec::new());
+        }
+        let settled = stills::settle(self.pixels.encode_still(slot));
+        slot.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
+        match settled.0 {
+            StillOutcome::Encoded => self.schedule.taken(t_s),
+            StillOutcome::Skipped | StillOutcome::None => self.schedule.skipped(t_s),
+        }
+        settled
     }
 
     /// A slot of the ring holding the shown frame of `frame`.
@@ -523,8 +548,8 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         &mut self,
         frame: &DecodedFrame,
         geometry: &Geometry,
-        _t_s: f64,
-    ) -> Result<Observation, AnalyseError> {
+        t_s: f64,
+    ) -> Result<Seen, AnalyseError> {
         let shown = geometry.shown;
         let ran = Ran {
             objects: self
@@ -537,35 +562,32 @@ impl<P: Pixels> Analyser for VideoAnalyser<P> {
         };
         let run = ran.objects || ran.faces;
         self.frame_no += 1;
-        if let Some(last) = self.last.take() {
-            last.release();
-        }
         if !run && self.visual.is_none() {
             let result = self.tracker.step_predict_only();
-            return Ok(self.observation(&[], result, shown, false));
+            return Ok(Seen::without_still(self.observation(
+                &[],
+                result,
+                shown,
+                false,
+            )));
         }
         let mut slot = self.shown(frame, geometry)?;
-        let found = if run {
-            let answered = self
-                .submit(&slot, shown, ran)?
-                .wait_all(CALL_TIMEOUT + BUSY_BOUND)
-                .map_err(fault)?;
-            self.settle(&answered, shown)?
-        } else {
-            Vec::new()
+        let answers = run.then(|| self.submit(&slot, shown, ran)).transpose()?;
+        let (still, jpeg) = self.still(&mut slot, t_s, run);
+        let found = match answers {
+            Some(answers) => {
+                let answered = answers.wait_all(CALL_TIMEOUT + BUSY_BOUND).map_err(fault)?;
+                self.settle(&answered, shown)?
+            }
+            None => Vec::new(),
         };
         let result = self.step(Some(&mut slot), &found, ran)?;
-        self.last = Some(slot);
-        Ok(self.observation(&found, result, shown, run))
-    }
-
-    fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        let Some(last) = self.last.as_mut() else {
-            return Err(AnalyseError("no frame was loaded for the still".into()));
-        };
-        let jpeg = self.pixels.encode_still(last);
-        last.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
-        jpeg
+        slot.release();
+        Ok(Seen {
+            obs: self.observation(&found, result, shown, run),
+            still,
+            jpeg,
+        })
     }
 }
 

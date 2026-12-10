@@ -64,6 +64,14 @@ use video_rig::detections::{Cuda, native_detections, write_detections};
 use video_rig::shown::Shown;
 use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
 
+/// A request with faces and no still: the gate's runs read the boxes only.
+fn faces_only() -> AnalyseRequest {
+    AnalyseRequest {
+        want_faces: true,
+        ..AnalyseRequest::default()
+    }
+}
+
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("OP_GATE_OUT").expect("OP_GATE_OUT"));
     std::fs::create_dir_all(&dir).expect("the output folder");
@@ -631,8 +639,8 @@ fn vram_per_slot_parts() {
     let list = vec![(path.clone(), rotation); slots];
     run_pool(&list, slots, |_, path, rotation| {
         let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let mut analyser =
-            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
+        let mut analyser = VideoAnalyser::new(pixels, Arc::new(s.config.clone()), &faces_only())
+            .expect("analyser");
         let mut source = FileSources.open(path).expect("demux");
         let mut decoder = NvdecDecoders(factory.clone())
             .create(source.info())
@@ -668,8 +676,8 @@ fn analyse_clips_to_a_dump() {
     let started = Instant::now();
     let per_clip = run_pool(&list, slots, |i, path, rotation| {
         let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let analyser =
-            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
+        let analyser = VideoAnalyser::new(pixels, Arc::new(s.config.clone()), &faces_only())
+            .expect("analyser");
         let mut d = Dumper {
             analyser: Box::new(analyser),
             clip: i,
@@ -684,7 +692,8 @@ fn analyse_clips_to_a_dump() {
             let seen = d
                 .analyser
                 .observe(frame, geometry, t)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
+                .map_err(|e| VideoError::Sink(e.to_string()))?
+                .obs;
             d.inferred += u64::from(seen.inferred);
             d.media_end = t;
             d.first_pts.get_or_insert(t);

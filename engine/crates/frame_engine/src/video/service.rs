@@ -33,7 +33,6 @@ use super::sampling::{
     Event, FrameObs, FrameSize, Geometry, ObjectObs, StillOutcome, WindowBuilder, frame_geometry,
 };
 use super::slots::{Admission, AdmissionRequest, Admit, CancelWhere, SlotGuard};
-use super::stills;
 
 /// What an analyser made of one frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -51,10 +50,36 @@ pub struct Observation {
 #[error("{0}")]
 pub struct AnalyseError(pub String);
 
+/// What an analyser made of one frame and its still.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    /// The frame's boxes.
+    pub obs: Observation,
+    /// What the still step did: the analyser decides the still of each frame (the request's
+    /// schedule) and encodes it from the frame's own slot.
+    pub still: StillOutcome,
+    /// The still's JPEG when it was encoded.
+    pub jpeg: Vec<u8>,
+}
+
+impl Seen {
+    /// A frame with no still.
+    #[must_use]
+    pub fn without_still(obs: Observation) -> Self {
+        Self {
+            obs,
+            still: StillOutcome::None,
+            jpeg: Vec::new(),
+        }
+    }
+}
+
 /// One video's analysis: turns a decoded frame upright, runs the detectors and the tracker on it,
-/// and encodes a still of it when asked. Made per request by [`Analysers::create`].
+/// and takes its still when the request's schedule asks for one. Made per request by
+/// [`Analysers::create`].
 pub trait Analyser: Send {
-    /// Crops the frame to `geometry`, turns it, detects and tracks.
+    /// Crops the frame to `geometry`, turns it, detects, takes its still when one is due, and
+    /// tracks.
     ///
     /// # Errors
     ///
@@ -64,14 +89,7 @@ pub trait Analyser: Send {
         frame: &DecodedFrame,
         geometry: &Geometry,
         t_s: f64,
-    ) -> Result<Observation, AnalyseError>;
-
-    /// The JPEG of the frame last observed (a frame whose still was asked for before the next one).
-    ///
-    /// # Errors
-    ///
-    /// [`AnalyseError`] when the encode fails; the still is then skipped and counted.
-    fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError>;
+    ) -> Result<Seen, AnalyseError>;
 }
 
 /// Opens a file as packets.
@@ -337,24 +355,19 @@ impl Run<'_> {
             self.container,
             self.rotation,
         );
-        let seen = self
+        let Seen { obs, still, jpeg } = self
             .analyser
             .observe(frame, &geometry, t_s)
             .map_err(|e| Stop::Fault(e.to_string()))?;
         let obs = FrameObs {
             t_s,
             size: geometry.shown,
-            inferred: seen.inferred,
-            objects: seen.objects,
-            terminated: seen.terminated,
+            inferred: obs.inferred,
+            objects: obs.objects,
+            terminated: obs.terminated,
             decode_errors: std::mem::take(&mut self.pending_errors),
         };
-        let (outcome, jpeg) = if self.builder.wants_still(&obs) {
-            stills::settle(self.analyser.encode_still())
-        } else {
-            (StillOutcome::None, Vec::new())
-        };
-        for event in self.builder.add_frame(&obs, outcome, jpeg) {
+        for event in self.builder.add_frame(&obs, still, jpeg) {
             self.send(event)?;
         }
         Ok(())

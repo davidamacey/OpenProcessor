@@ -547,7 +547,7 @@ fn decoded(p: &Pic) -> DecodedFrame {
 
 /// Every observation of the clip, one line each, from the analyser on its own.
 fn observations(clip: &Clip) -> Vec<String> {
-    let mut a = VideoAnalyser::new(GoldenCard, Arc::new(config(clip)), clip.want_faces)
+    let mut a = VideoAnalyser::new(GoldenCard, Arc::new(config(clip)), &request(clip))
         .expect("an analyser");
     let mut lines = Vec::new();
     for p in clip.calls.iter().flat_map(|c| &c.shows) {
@@ -558,7 +558,7 @@ fn observations(clip: &Clip) -> Vec<String> {
         let o = a
             .observe(&decoded(p), &g, p.pts_us as f64 / 1e6)
             .expect("observes");
-        lines.push(format!("{} {:?}", p.pts_us, o));
+        lines.push(format!("{} {:?}", p.pts_us, o.obs));
     }
     lines
 }

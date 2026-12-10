@@ -26,8 +26,9 @@ use frame_engine::video::card::{Card, GpuPixels};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, StatusRequest, analyse_event};
+use frame_engine::video::sampling::StillOutcome;
 use frame_engine::video::sampling::{FrameSize, frame_geometry};
-use frame_engine::video::service::{Analyser, Decoders, Sources};
+use frame_engine::video::service::{Analyser, Decoders, Seen, Sources};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::CudaDevice;
@@ -52,6 +53,7 @@ struct Recorder<'a> {
     clip_no: usize,
     frames: u64,
     inferred: u64,
+    stills_taken: u64,
     still_bytes: usize,
 }
 
@@ -67,24 +69,23 @@ impl FrameSink for Recorder<'_> {
             self.rotation,
         );
         let t = frame.pts_us as f64 / 1e6;
-        let seen = self
+        let Seen {
+            obs: seen,
+            still,
+            jpeg,
+        } = self
             .analyser
             .observe(frame, &geometry, t)
             .map_err(|e| VideoError::Sink(e.to_string()))?;
         self.frames += 1;
-        if seen.inferred {
-            self.inferred += 1;
-            if self.inferred == 1 || self.inferred.is_multiple_of(25) {
-                let jpeg = self
-                    .analyser
-                    .encode_still()
+        self.inferred += u64::from(seen.inferred);
+        if still == StillOutcome::Encoded {
+            assert!(jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
+            self.still_bytes += jpeg.len();
+            self.stills_taken += 1;
+            if let (Some(dir), 1) = (&self.stills, self.stills_taken) {
+                std::fs::write(dir.join(format!("clip{}.jpg", self.clip_no)), &jpeg)
                     .map_err(|e| VideoError::Sink(e.to_string()))?;
-                assert!(jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
-                self.still_bytes += jpeg.len();
-                if let (Some(dir), 1) = (&self.stills, self.inferred) {
-                    std::fs::write(dir.join(format!("clip{}.jpg", self.clip_no)), &jpeg)
-                        .map_err(|e| VideoError::Sink(e.to_string()))?;
-                }
             }
         }
         let objects: Vec<_> = seen
@@ -129,7 +130,14 @@ fn run_clip(
     let factory = NvdecFactory::open(0).expect("NVDEC");
     let mut decoder = NvdecDecoders(factory).create(&info).expect("decoder");
     let pixels = GpuPixels::open(card, rotation).expect("card side");
-    let analyser = VideoAnalyser::new(pixels, Arc::new(config.clone()), true).expect("an analyser");
+    // a still a second, as the service's requests ask
+    let request = AnalyseRequest {
+        want_faces: true,
+        sample_every_s: 1.0,
+        ..AnalyseRequest::default()
+    };
+    let analyser =
+        VideoAnalyser::new(pixels, Arc::new(config.clone()), &request).expect("an analyser");
     let mut rec = Recorder {
         analyser: Box::new(analyser),
         container: FrameSize {
@@ -143,6 +151,7 @@ fn run_clip(
         clip_no,
         frames: 0,
         inferred: 0,
+        stills_taken: 0,
         still_bytes: 0,
     };
     let started = Instant::now();

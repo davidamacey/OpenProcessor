@@ -6,7 +6,9 @@ use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 
 use super::*;
 use crate::kernels::Filter;
+use crate::video::proto::AnalyseRequest;
 use crate::video::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory};
+use crate::video::sampling::StillOutcome;
 use crate::video::sampling::frame_geometry;
 use crate::video::stage::Answer;
 use gpu_frame::OutputTensor;
@@ -95,6 +97,10 @@ struct Stub {
     objects: Vec<[f32; 6]>,
     face_score: f32,
     fail_load: bool,
+    /// Frames (numbered by `pts_us / 100_000`) whose still encode fails.
+    fail_stills: Vec<i64>,
+    /// The number of the frame last converted.
+    step: i64,
 }
 
 /// Slots on the host: a shown frame is an RGB frame, and a host reader needs no fence.
@@ -145,7 +151,7 @@ impl Pixels for Stub {
 
     fn convert(
         &mut self,
-        _: &DecodedFrame,
+        frame: &DecodedFrame,
         _: &Geometry,
         into: &mut Option<RgbFrame>,
     ) -> Result<(), AnalyseError> {
@@ -153,6 +159,7 @@ impl Pixels for Stub {
             return Err(AnalyseError("the card is gone".into()));
         }
         self.log.lock().expect("log").loads += 1;
+        self.step = frame.pts_us / 100_000;
         *into = Some(blank());
         Ok(())
     }
@@ -189,8 +196,19 @@ impl Pixels for Stub {
     }
 
     fn encode_still(&mut self, _from: &Lease<HostSlots>) -> Result<Vec<u8>, AnalyseError> {
+        if self.fail_stills.contains(&self.step) {
+            return Err(AnalyseError("the stub encoder failed".into()));
+        }
         self.log.lock().expect("log").encodes += 1;
         Ok(vec![0xFF, 0xD8])
+    }
+}
+
+/// A request that asks for faces or not and no still.
+fn faces(want_faces: bool) -> AnalyseRequest {
+    AnalyseRequest {
+        want_faces,
+        ..AnalyseRequest::default()
     }
 }
 
@@ -243,9 +261,11 @@ fn analyser(
         objects,
         face_score,
         fail_load: false,
+        fail_stills: Vec::new(),
+        step: 0,
     };
     (
-        VideoAnalyser::new(stub, config(interval), want_faces).expect("an analyser"),
+        VideoAnalyser::new(stub, config(interval), &faces(want_faces)).expect("an analyser"),
         log,
     )
 }
@@ -290,7 +310,7 @@ fn a_detection_becomes_a_tracked_box_in_frame_pixels() {
     let g = geometry(0);
     let mut seen = None;
     for _ in 0..4 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
         assert!(o.inferred);
         if let Some(b) = o.objects.iter().find(|b| b.target_id.is_some()) {
             seen = Some(*b);
@@ -316,7 +336,7 @@ fn a_detection_becomes_a_tracked_box_in_frame_pixels() {
 fn a_detection_no_target_took_is_a_box_with_no_track_on_a_detector_frame_only() {
     let (mut a, _) = analyser(vec![PERSON], 0.0, 1, false);
     let g = geometry(0);
-    let first = a.observe(&frame(), &g, 0.0).expect("observes");
+    let first = a.observe(&frame(), &g, 0.0).expect("observes").obs;
     assert!(first.inferred);
     assert_eq!(first.objects.len(), 1, "the detection shows at once");
     let b = first.objects[0];
@@ -326,7 +346,7 @@ fn a_detection_no_target_took_is_a_box_with_no_track_on_a_detector_frame_only() 
         "{b:?}"
     );
     assert!((b.confidence - 0.9).abs() < 1e-6);
-    let skipped = a.observe(&frame(), &g, 0.0).expect("observes");
+    let skipped = a.observe(&frame(), &g, 0.0).expect("observes").obs;
     assert!(!skipped.inferred);
     assert!(
         skipped.objects.is_empty(),
@@ -340,7 +360,7 @@ fn a_confirmed_target_sits_on_the_box_of_its_detection_not_the_filters() {
     let g = geometry(0);
     let mut tracked = None;
     for _ in 0..5 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
         assert_eq!(o.objects.len(), 1, "one detection, one box: {o:?}");
         tracked = Some(o.objects[0])
             .filter(|b| b.target_id.is_some())
@@ -361,6 +381,7 @@ fn the_same_object_keeps_its_target_id_from_frame_to_frame() {
         .filter_map(|_| {
             a.observe(&frame(), &g, 0.0)
                 .expect("observes")
+                .obs
                 .objects
                 .iter()
                 .find(|o| o.target_id.is_some())
@@ -376,7 +397,7 @@ fn the_detectors_run_on_every_other_frame_and_the_tracker_carries_the_rest() {
     let (mut a, log) = analyser(vec![PERSON], 0.0, 1, false);
     let g = geometry(0);
     let inferred: Vec<bool> = (0..6)
-        .map(|_| a.observe(&frame(), &g, 0.0).expect("observes").inferred)
+        .map(|_| a.observe(&frame(), &g, 0.0).expect("observes").obs.inferred)
         .collect();
     assert_eq!(inferred, [true, false, true, false, true, false]);
     let log = log.lock().expect("log");
@@ -413,7 +434,10 @@ fn a_detection_under_the_threshold_or_of_an_unknown_class_is_dropped() {
     let unknown = [10.0, 100.0, 60.0, 160.0, 0.9, 7.0];
     let (mut a, _) = analyser(vec![weak, unknown], 0.0, 0, false);
     for _ in 0..4 {
-        let o = a.observe(&frame(), &geometry(0), 0.0).expect("observes");
+        let o = a
+            .observe(&frame(), &geometry(0), 0.0)
+            .expect("observes")
+            .obs;
         assert!(o.objects.is_empty(), "{o:?}");
     }
 }
@@ -427,7 +451,10 @@ fn faces_are_detected_only_when_asked_and_tracked_as_their_own_class() {
     let (mut on, log) = analyser(vec![], 0.9, 0, true);
     let mut face = None;
     for _ in 0..4 {
-        let o = on.observe(&frame(), &geometry(0), 0.0).expect("observes");
+        let o = on
+            .observe(&frame(), &geometry(0), 0.0)
+            .expect("observes")
+            .obs;
         face = face.or_else(|| o.objects.iter().find(|b| b.target_id.is_some()).copied());
     }
     let f = face.expect("the face is tracked");
@@ -447,7 +474,10 @@ fn faces_are_detected_only_when_asked_and_tracked_as_their_own_class() {
 fn a_face_under_the_score_floor_is_not_tracked() {
     let (mut a, _) = analyser(vec![], 0.4, 0, true);
     for _ in 0..4 {
-        let o = a.observe(&frame(), &geometry(0), 0.0).expect("observes");
+        let o = a
+            .observe(&frame(), &geometry(0), 0.0)
+            .expect("observes")
+            .obs;
         assert!(o.objects.is_empty());
     }
 }
@@ -463,21 +493,14 @@ fn a_target_that_stops_being_seen_is_ended_by_the_tracker() {
     a.pixels.objects.clear();
     let mut ended = Vec::new();
     for _ in 0..80 {
-        ended.extend(a.observe(&frame(), &g, 0.0).expect("observes").terminated);
+        ended.extend(
+            a.observe(&frame(), &g, 0.0)
+                .expect("observes")
+                .obs
+                .terminated,
+        );
     }
     assert_eq!(ended, [1]);
-}
-
-#[test]
-fn a_still_is_the_resident_frame_and_only_after_a_run() {
-    let (mut a, log) = analyser(vec![], 0.0, 1, false);
-    let g = geometry(0);
-    a.observe(&frame(), &g, 0.0).expect("observes");
-    assert_eq!(a.encode_still().expect("encodes"), [0xFF, 0xD8]);
-    a.observe(&frame(), &g, 0.0).expect("a skipped frame");
-    let err = a.encode_still().expect_err("nothing was loaded for it");
-    assert!(err.0.contains("no frame"), "{err}");
-    assert_eq!(log.lock().expect("log").encodes, 1);
 }
 
 #[test]
@@ -488,8 +511,10 @@ fn a_fault_of_the_card_comes_back_as_an_analysis_error() {
         objects: vec![],
         face_score: 0.0,
         fail_load: true,
+        fail_stills: Vec::new(),
+        step: 0,
     };
-    let mut a = VideoAnalyser::new(stub, config(0), false).expect("an analyser");
+    let mut a = VideoAnalyser::new(stub, config(0), &faces(false)).expect("an analyser");
     let err = a
         .observe(&frame(), &geometry(0), 0.0)
         .expect_err("the load fails");
@@ -648,7 +673,7 @@ fn moving(config: Arc<AnalyserConfig>, last_seen: i64) -> VideoAnalyser<Moving> 
         last_seen,
         loads: 0,
     };
-    VideoAnalyser::new(pixels, config, false).expect("an analyser")
+    VideoAnalyser::new(pixels, config, &faces(false)).expect("an analyser")
 }
 
 /// The left edge of the reported target on each of `frames` frames (`None` when it is not
@@ -661,7 +686,7 @@ fn lefts(a: &mut VideoAnalyser<Moving>, frames: usize) -> Vec<Option<f32>> {
                 pts_us: i as i64,
                 ..frame()
             };
-            let o = a.observe(&numbered, &g, 0.0).expect("observes");
+            let o = a.observe(&numbered, &g, 0.0).expect("observes").obs;
             o.objects
                 .iter()
                 .find(|b| b.target_id.is_some())
@@ -678,11 +703,6 @@ fn with_the_visual_tracker_every_frame_is_converted_and_the_detector_still_runs_
         a.observe(&frame(), &g, 0.0).expect("observes");
     }
     assert_eq!(a.pixels.loads, 6);
-    // a skipped frame is resident too, so it can have a still
-    assert_eq!(
-        a.encode_still().expect("a still of a skipped frame"),
-        [0xFF, 0xD8]
-    );
 
     let (mut plain, log) = analyser(vec![PERSON], 0.0, 1, false);
     for _ in 0..6 {
@@ -726,12 +746,14 @@ fn faces_every_frame_with_objects_every_other_frame_runs_each_detector_on_its_ow
         objects: vec![PERSON],
         face_score: 0.9,
         fail_load: false,
+        fail_stills: Vec::new(),
+        step: 0,
     };
-    let mut a = VideoAnalyser::new(stub, config_with(1, 0), true).expect("an analyser");
+    let mut a = VideoAnalyser::new(stub, config_with(1, 0), &faces(true)).expect("an analyser");
     let g = geometry(0);
     let mut inferred = Vec::new();
     for _ in 0..6 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
         inferred.push(o.inferred);
     }
     let models = log.lock().expect("log").models.clone();
@@ -752,14 +774,16 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
         objects: vec![PERSON],
         face_score: 0.9,
         fail_load: false,
+        fail_stills: Vec::new(),
+        step: 0,
     };
     let mut cfg = (*config_with(1, 0)).clone();
     cfg.tracker.targets.max_shadow_tracking_age = 2;
-    let mut a = VideoAnalyser::new(stub, Arc::new(cfg), true).expect("an analyser");
+    let mut a = VideoAnalyser::new(stub, Arc::new(cfg), &faces(true)).expect("an analyser");
     let g = geometry(0);
     let mut person_frames = 0;
     for _ in 0..40 {
-        let o = a.observe(&frame(), &g, 0.0).expect("observes");
+        let o = a.observe(&frame(), &g, 0.0).expect("observes").obs;
         person_frames += usize::from(
             o.objects
                 .iter()
@@ -768,6 +792,57 @@ fn a_person_survives_the_frames_only_the_face_detector_ran_on() {
     }
     // reported on nearly every frame: the odd frames (no object detector) do not count as misses
     assert!(person_frames >= 36, "{person_frames}");
+}
+
+/// A stub whose still encode fails on the frames whose number is in `fail_stills`.
+fn still_analyser(fail_stills: &[i64], every_s: f64, max_stills: u32) -> VideoAnalyser<Stub> {
+    let stub = Stub {
+        log: Arc::new(Mutex::new(Log::default())),
+        objects: vec![PERSON],
+        face_score: 0.0,
+        fail_load: false,
+        fail_stills: fail_stills.to_vec(),
+        step: 0,
+    };
+    let request = AnalyseRequest {
+        sample_every_s: every_s,
+        max_stills,
+        ..AnalyseRequest::default()
+    };
+    VideoAnalyser::new(stub, config(0), &request).expect("an analyser")
+}
+
+/// The still outcome of each of `frames` frames 0.1 s apart.
+fn outcomes(a: &mut VideoAnalyser<Stub>, frames: i64) -> Vec<StillOutcome> {
+    let g = geometry(0);
+    (0..frames)
+        .map(|n| {
+            let numbered = DecodedFrame {
+                pts_us: n * 100_000,
+                ..frame()
+            };
+            a.observe(&numbered, &g, n as f64 * 0.1)
+                .expect("observes")
+                .still
+        })
+        .collect()
+}
+
+#[test]
+fn a_skipped_still_waits_for_the_next_mark_and_the_cap_counts_only_encoded_ones() {
+    use StillOutcome::{Encoded as E, None as N, Skipped as S};
+    // a still every 0.3 s: frames 0, 3, 6, 9 are due; the encode of frame 3 fails, so frame 4
+    // (inside the same mark) gets none, and the cap of two is reached at frame 6
+    let mut a = still_analyser(&[3], 0.3, 2);
+    assert_eq!(outcomes(&mut a, 10), [E, N, N, S, N, N, E, N, N, N]);
+}
+
+#[test]
+fn the_last_frame_gets_its_still_when_it_is_due() {
+    use StillOutcome::{Encoded as E, None as N};
+    let mut a = still_analyser(&[], 0.4, 0);
+    // the stream ends on frame 4, a mark: its still is decided with the frame, before the end
+    assert_eq!(outcomes(&mut a, 5), [E, N, N, N, E]);
 }
 
 mod golden;

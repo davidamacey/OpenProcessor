@@ -43,7 +43,7 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
         Ok(Box::new(VideoAnalyser::new(
             pixels,
             Arc::clone(&self.config),
-            request.want_faces,
+            request,
         )?))
     }
 
