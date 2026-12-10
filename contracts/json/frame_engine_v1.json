@@ -688,10 +688,6 @@
       "inline",
       "none"
     ],
-    "detector_outputs": [
-      "fused",
-      "raw"
-    ],
     "faults": [
       "bad_json",
       "bad_version",

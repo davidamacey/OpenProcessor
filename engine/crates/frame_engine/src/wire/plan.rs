@@ -97,7 +97,8 @@ pub struct DetectorSpec {
     pub letterbox_fill: u32,
 }
 
-/// A detector after the main one: its own letterbox, confidence floor and kind of output.
+/// A detector after the main one: its own letterbox. Its rows are boxes ready to use, decoded as the
+/// main detector's.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ExtraDetectorSpec {
     /// Detector model name on the model server; served once in a plan.
@@ -106,12 +107,6 @@ pub struct ExtraDetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
-    /// For a `raw` output, a box is kept when its score is above this (strictly, as
-    /// `apply_ensemble_nms` does); a `fused` output is decoded as the main detector's and has no
-    /// floor. 0 to 1.
-    pub confidence_floor: f64,
-    /// `fused` rows are boxes ready to use; `raw` output is suppressed by the engine.
-    pub output: String,
     /// That detector's class ids that get a crop vector; `None` means every box it keeps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_classes: Option<BTreeSet<u32>>,
@@ -128,8 +123,6 @@ pub struct RegionDetectorSpec {
     pub letterbox_fill: u32,
     /// A box is kept when its score is at least this, 0 to 1.
     pub confidence_floor: f64,
-    /// `fused` or `raw`, as for the later detectors.
-    pub output: String,
 }
 
 /// The whole-frame embedding model.
@@ -403,17 +396,11 @@ fn detector(raw: &Json) -> Parsed<DetectorSpec> {
     })
 }
 
-const DETECTOR_FIELDS: [&str; 5] = [
-    "model",
-    "input_size",
-    "letterbox_fill",
-    "confidence_floor",
-    "output",
-];
+const EXTRA_FIELDS: [&str; 4] = ["model", "input_size", "letterbox_fill", "embed_classes"];
+const REGION_FIELDS: [&str; 4] = ["model", "input_size", "letterbox_fill", "confidence_floor"];
 
-/// The five fields a later detector and the region detector share, checked in the order written.
-fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32, f64, String)> {
-    let outputs = &contract().plan.detector_outputs;
+/// The three fields a later detector and the region detector share, checked in the order written.
+fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32)> {
     let name = |field: &str| format!("{at}.{field}");
     Ok((
         string(need(d, "model", &name("model"))?, &name("model"), None)?,
@@ -429,17 +416,6 @@ fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32, f64, St
             0,
             255,
         )?,
-        float(
-            need(d, "confidence_floor", &name("confidence_floor"))?,
-            &name("confidence_floor"),
-            0.0,
-            1.0,
-        )?,
-        string(
-            need(d, "output", &name("output"))?,
-            &name("output"),
-            Some(outputs),
-        )?,
     ))
 }
 
@@ -454,26 +430,18 @@ fn more_detectors(raw: &Json) -> Parsed<Vec<ExtraDetectorSpec>> {
     if items.len() >= cap {
         return Err(PlanError::new(fault::TOO_MANY_DETECTORS, "more_detectors"));
     }
-    let keys: Vec<&str> = DETECTOR_FIELDS
-        .iter()
-        .copied()
-        .chain(["embed_classes"])
-        .collect();
     items
         .iter()
         .enumerate()
         .map(|(i, entry)| {
             let at = format!("more_detectors[{i}]");
-            let e = as_object(entry, &at, &keys)?;
-            let (model, input_size, letterbox_fill, confidence_floor, output) =
-                detector_fields(e, &at)?;
+            let e = as_object(entry, &at, &EXTRA_FIELDS)?;
+            let (model, input_size, letterbox_fill) = detector_fields(e, &at)?;
             let classes = get(e, "embed_classes").filter(|v| **v != Json::Null);
             Ok(ExtraDetectorSpec {
                 model,
                 input_size,
                 letterbox_fill,
-                confidence_floor,
-                output,
                 embed_classes: classes
                     .map(|raw| {
                         class_ids(raw, &format!("{at}.embed_classes"))
@@ -486,15 +454,14 @@ fn more_detectors(raw: &Json) -> Parsed<Vec<ExtraDetectorSpec>> {
 }
 
 fn region_detector(raw: &Json) -> Parsed<RegionDetectorSpec> {
-    let r = as_object(raw, "region_detector", &DETECTOR_FIELDS)?;
-    let (model, input_size, letterbox_fill, confidence_floor, output) =
-        detector_fields(r, "region_detector")?;
+    let r = as_object(raw, "region_detector", &REGION_FIELDS)?;
+    let (model, input_size, letterbox_fill) = detector_fields(r, "region_detector")?;
+    let floor = "region_detector.confidence_floor";
     Ok(RegionDetectorSpec {
         model,
         input_size,
         letterbox_fill,
-        confidence_floor,
-        output,
+        confidence_floor: float(need(r, "confidence_floor", floor)?, floor, 0.0, 1.0)?,
     })
 }
 

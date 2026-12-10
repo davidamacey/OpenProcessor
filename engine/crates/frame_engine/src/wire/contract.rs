@@ -200,8 +200,6 @@ pub struct PlanRules {
     pub conditional_branches: Vec<String>,
     /// Detectors in one plan, the main one included.
     pub max_detectors: i64,
-    /// Accepted detector `output` values.
-    pub detector_outputs: Vec<String>,
 }
 
 impl Contract {

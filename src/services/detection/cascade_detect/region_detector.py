@@ -67,7 +67,6 @@ class RegionDetector:
             input_size=self.profile.input_size,
             letterbox_fill=fills.pop(),
             confidence_floor=self.confidence_floor,
-            output='fused',
         )
         return wire.EnginePlan(branches=('region',), region_detector=spec)
 

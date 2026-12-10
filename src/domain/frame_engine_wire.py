@@ -44,12 +44,7 @@ from src.domain.frame_engine_branch_status import (
     decode_branch_status,
     encode_branch_status,
 )
-from src.domain.frame_engine_detectors import (
-    DETECTOR_OUTPUTS,
-    MAX_DETECTORS,
-    ExtraDetectorSpec,
-    RegionDetectorSpec,
-)
+from src.domain.frame_engine_detectors import MAX_DETECTORS, ExtraDetectorSpec, RegionDetectorSpec
 from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
@@ -626,13 +621,12 @@ def _detector(raw: Any) -> DetectorSpec:
     )
 
 
-_DETECTOR_FIELDS = frozenset(
-    {'model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output'}
-)
+_EXTRA_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'embed_classes'})
+_REGION_FIELDS = frozenset({'model', 'input_size', 'letterbox_fill', 'confidence_floor'})
 
 
-def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int, float, str]:
-    """The five fields a later or a region detector shares, checked in the order they are written."""
+def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int]:
+    """The three fields a later or a region detector shares, checked in the order they are written."""
     return (
         _str(_need(d, 'model', f'{where}.model'), f'{where}.model'),
         _int(_need(d, 'input_size', f'{where}.input_size'), f'{where}.input_size', 32, 4096),
@@ -642,13 +636,6 @@ def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int, floa
             0,
             255,
         ),
-        _float(
-            _need(d, 'confidence_floor', f'{where}.confidence_floor'),
-            f'{where}.confidence_floor',
-            0.0,
-            1.0,
-        ),
-        _str(_need(d, 'output', f'{where}.output'), f'{where}.output', DETECTOR_OUTPUTS),
     )
 
 
@@ -660,16 +647,14 @@ def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
     specs: list[ExtraDetectorSpec] = []
     for i, entry in enumerate(raw):
         where = f'more_detectors[{i}]'
-        e = _obj(entry, where, _DETECTOR_FIELDS | {'embed_classes'})
-        model, size, fill, floor, output = _detector_fields(e, where)
+        e = _obj(entry, where, _EXTRA_FIELDS)
+        model, size, fill = _detector_fields(e, where)
         classes = e.get('embed_classes')
         specs.append(
             ExtraDetectorSpec(
                 model=model,
                 input_size=size,
                 letterbox_fill=fill,
-                confidence_floor=floor,
-                output=output,
                 embed_classes=(
                     None
                     if classes is None
@@ -681,9 +666,15 @@ def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
 
 
 def _region_detector(raw: Any) -> RegionDetectorSpec:
-    r = _obj(raw, 'region_detector', _DETECTOR_FIELDS)
-    model, size, fill, floor, output = _detector_fields(r, 'region_detector')
-    return RegionDetectorSpec(model, size, fill, floor, output)
+    r = _obj(raw, 'region_detector', _REGION_FIELDS)
+    model, size, fill = _detector_fields(r, 'region_detector')
+    floor = _float(
+        _need(r, 'confidence_floor', 'region_detector.confidence_floor'),
+        'region_detector.confidence_floor',
+        0.0,
+        1.0,
+    )
+    return RegionDetectorSpec(model, size, fill, floor)
 
 
 def _embed(raw: Any) -> EmbedSpec:
@@ -968,7 +959,6 @@ __all__ = [
     'BOXES_CROPS_OUTPUTS',
     'BUILT_BRANCHES',
     'DERIVED_FAULTS',
-    'DETECTOR_OUTPUTS',
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
     'MAX_DETECTORS',

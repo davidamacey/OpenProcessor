@@ -126,19 +126,6 @@ def _schema_rows() -> list[IngestProfileFieldSchema]:
                 ),
                 IngestProfileFieldSchema(
                     scope=scope,
-                    field='output',
-                    label='Output',
-                    type='string',
-                    default='fused',
-                    choices=['fused', 'raw'],
-                    help=(
-                        'The main detector serves fused boxes only.'
-                        if scope == 'main'
-                        else 'Fused: boxes ready to use. Raw: boxes that need suppression.'
-                    ),
-                ),
-                IngestProfileFieldSchema(
-                    scope=scope,
                     field='input_size',
                     label='Input size',
                     type='int',

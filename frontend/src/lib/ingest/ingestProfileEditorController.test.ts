@@ -20,7 +20,7 @@ import {
 
 const CLEAN = { ok: true, errors: [], warnings: [], force_allowed: false };
 
-function spec(model: string, output: 'fused' | 'raw' = 'fused'): IngestDetectorSpec {
+function spec(model: string): IngestDetectorSpec {
   return {
     model,
     version: '1',
@@ -28,7 +28,6 @@ function spec(model: string, output: 'fused' | 'raw' = 'fused'): IngestDetectorS
     labels_path: '',
     confidence_floor: null,
     batch_limit: null,
-    output,
   };
 }
 
@@ -53,7 +52,6 @@ const SCHEMA: IngestProfileSchema = {
     ...(['main', 'later'] as const).flatMap((scope) => [
       row(scope, 'model'),
       row(scope, 'version', { default: '1' }),
-      row(scope, 'output', { default: 'fused', choices: ['fused', 'raw'] }),
       row(scope, 'labels_path', { default: '' }),
       row(scope, 'input_size', { type: 'int' }),
       row(scope, 'confidence_floor', { type: 'float' }),
@@ -187,23 +185,19 @@ describe('IngestProfileEditor', () => {
     expect(ed.detectors).toHaveLength(3);
   });
 
-  it('moving a later entry first gives it the served main output', async () => {
+  it('moving a later entry first makes it the main detector', async () => {
     const { ed } = setup();
     await ed.load();
     ed.addDetector('face_scrfd');
-    ed.setOutput(1, 'raw');
-    expect(ed.detectors[1]!.output).toBe('raw');
     ed.moveDetector(1, 0);
     expect(ed.detectors.map((d) => d.model)).toEqual(['face_scrfd', 'yolo11_small_trt']);
-    expect(ed.detectors[0]!.output).toBe('fused');
   });
 
-  it('the first entry takes no output choice', async () => {
+  it('an entry has no output field: the engine serves one kind of row', async () => {
     const { ed } = setup();
     await ed.load();
-    ed.setOutput(0, 'raw');
-    expect(ed.detectors[0]!.output).toBe('fused');
-    expect(ed.dirty).toBe(false);
+    ed.addDetector('face_scrfd');
+    expect(ed.detectors.every((d) => !('output' in d))).toBe(true);
   });
 
   it('removes an entry', async () => {

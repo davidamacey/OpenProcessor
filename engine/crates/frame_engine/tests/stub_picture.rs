@@ -20,7 +20,7 @@ use image::{ImageEncoder, codecs::png::PngEncoder};
 
 const PLAN: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"], "crops": "inline", "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}, "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
 const BOXES_PLAN: &str = r#"{"version": 1, "branches": ["embed_crops"], "crops": "inline", "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
-const REGION_PLAN: &str = r#"{"version": 1, "branches": ["region"], "crops": "none", "region_detector": {"model": "region_det", "input_size": 640, "letterbox_fill": 114, "confidence_floor": 0.4, "output": "fused"}}"#;
+const REGION_PLAN: &str = r#"{"version": 1, "branches": ["region"], "crops": "none", "region_detector": {"model": "region_det", "input_size": 640, "letterbox_fill": 114, "confidence_floor": 0.4}}"#;
 const SIZE: (usize, usize) = (160, 120);
 
 /// A colour block on a grey ground, packed RGB.

@@ -17,20 +17,13 @@ if TYPE_CHECKING:
 
 
 DETECTOR = {'model': 'det', 'input_size': 640, 'letterbox_fill': 114}
-#: A later detector (``more_detectors``) and the region detector: model, input size, fill, floor, output.
-EXTRA = {
-    'model': 'det_b',
-    'input_size': 640,
-    'letterbox_fill': 114,
-    'confidence_floor': 0.25,
-    'output': 'raw',
-}
+#: A later detector (``more_detectors``): model, input size, fill. The region detector adds its floor.
+EXTRA = {'model': 'det_b', 'input_size': 640, 'letterbox_fill': 114}
 REGION = {
     'model': 'det_region',
     'input_size': 320,
     'letterbox_fill': 114,
     'confidence_floor': 0.3,
-    'output': 'fused',
 }
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
@@ -244,18 +237,13 @@ def _valid() -> list[tuple[str, str, bool]]:
             ),
             False,
         ),
-        ('more_detectors_one_raw', _plan(more_detectors=[EXTRA]), False),
-        (
-            'more_detectors_one_fused_with_an_integer_floor',
-            _plan(more_detectors=[{**EXTRA, 'output': 'fused', 'confidence_floor': 0}]),
-            False,
-        ),
+        ('more_detectors_one', _plan(more_detectors=[EXTRA]), False),
         (
             'more_detectors_three_with_own_class_ids',
             _plan(
                 more_detectors=[
                     {**EXTRA, 'embed_classes': [5, 1]},
-                    {**EXTRA, 'model': 'det_c', 'input_size': 1280, 'output': 'fused'},
+                    {**EXTRA, 'model': 'det_c', 'input_size': 1280},
                     {**EXTRA, 'model': 'det_d', 'embed_classes': []},
                 ],
             ),
@@ -287,7 +275,7 @@ def _valid() -> list[tuple[str, str, bool]]:
             True,
         ),
         (
-            'region_raw_detector',
+            'region_detector_retired_raw_output',
             _plan(**{**region_only, 'region_detector': {**REGION, 'output': 'raw'}}),
             True,
         ),
@@ -317,7 +305,8 @@ def _missing_field_cases(
             _plan(**make({k: v for k, v in settings.items() if k != key})),
             has_boxes,
         )
-        for key in ('model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output')
+        for key in ('model', 'input_size', 'letterbox_fill', 'confidence_floor')
+        if key in settings
     ]
 
 
@@ -623,18 +612,18 @@ def _faults() -> list[tuple[str, str, bool]]:
             False,
         ),
         (
-            'more_detectors_floor_above_one',
-            _plan(more_detectors=[{**EXTRA, 'confidence_floor': 1.5}]),
+            'more_detectors_retired_floor_field',
+            _plan(more_detectors=[{**EXTRA, 'confidence_floor': 0.25}]),
             False,
         ),
         (
-            'more_detectors_floor_is_a_bool',
-            _plan(more_detectors=[{**EXTRA, 'confidence_floor': True}]),
+            'more_detectors_retired_raw_output',
+            _plan(more_detectors=[{**EXTRA, 'output': 'raw'}]),
             False,
         ),
         (
-            'more_detectors_output_unknown',
-            _plan(more_detectors=[{**EXTRA, 'output': 'nms'}]),
+            'more_detectors_retired_fused_output',
+            _plan(more_detectors=[{**EXTRA, 'output': 'fused'}]),
             False,
         ),
         (
@@ -644,7 +633,7 @@ def _faults() -> list[tuple[str, str, bool]]:
         ),
         (
             'more_detectors_second_entry_is_named',
-            _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'output': 'fast'}]),
+            _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'output': 'raw'}]),
             False,
         ),
         (
@@ -703,7 +692,7 @@ def _faults() -> list[tuple[str, str, bool]]:
             True,
         ),
         ('region_detector_not_an_object', _plan(**_region('det')), True),
-        ('region_detector_output_unknown', _plan(**_region({**REGION, 'output': 'x'})), True),
+        ('region_detector_retired_output', _plan(**_region({**REGION, 'output': 'fused'})), True),
         ('region_detector_size_over_range', _plan(**_region({**REGION, 'input_size': 4097})), True),
         (
             'region_detector_floor_below_zero',
@@ -778,7 +767,6 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('ocr_thresh', ocr, ('ocr', 'thresh'), 0.0, 1.0),
         ('ocr_box_thresh', ocr, ('ocr', 'box_thresh'), 0.0, 1.0),
         ('ocr_unclip', ocr, ('ocr', 'unclip_ratio'), 0.0, 10.0),
-        ('more_floor', extra, ('more_detectors', 0, 'confidence_floor'), 0.0, 1.0),
         ('region_floor', region, ('region_detector', 'confidence_floor'), 0.0, 1.0),
     ]
     cases: list[tuple[str, str, bool]] = []

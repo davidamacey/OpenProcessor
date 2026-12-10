@@ -256,7 +256,7 @@ impl<D: Device> Work<'_, D> {
         Ok(Some(found))
     }
 
-    /// One later detector's answer, decoded as its `output` says.
+    /// One later detector's answer.
     async fn settle_later(
         &mut self,
         spec: &ExtraDetectorSpec,
@@ -267,12 +267,7 @@ impl<D: Device> Work<'_, D> {
         Ok(match self.calls.result(self.clock, id).await? {
             Answer::Outputs(out) => self
                 .clock
-                .time(DETECT, || match spec.output.as_str() {
-                    "raw" => {
-                        detect::settle_raw(&out, &canvas.letterbox, w, h, spec.confidence_floor)
-                    }
-                    _ => detect::settle(&out, &canvas.letterbox, w, h),
-                })
+                .time(DETECT, || detect::settle(&out, &canvas.letterbox, w, h))
                 .map_err(|e| format!("{}: {e}", spec.model)),
             Answer::Rejected(why) => Err(format!("{}: {why}", spec.model)),
         })

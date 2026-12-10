@@ -16,7 +16,7 @@ from curation._ingest_profile_world import Pool, body
 
 URL = '/curation/projects/default/ingest/policy'
 PROFILES = '/curation/projects/default/ingest_profiles'
-DUAL = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}]}
+DUAL = {'detectors': [{'model': 'birds'}, {'model': 'cls'}]}
 
 
 @pytest.fixture(autouse=True)
@@ -153,8 +153,8 @@ def test_every_later_entry_lays_over_the_secondary_settings(
     monkeypatch.setenv('OP_INGEST_SECONDARY_BATCH_LIMIT', '5')
     monkeypatch.setenv('OP_INGEST_SECONDARY_INPUT_SIZE', '320')
     pool.outputs['cls'] = ['output0']
-    third = {'model': 'cars', 'output': 'fused', 'input_size': 1024}
-    listed = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}, third]}
+    third = {'model': 'cars', 'input_size': 1024}
+    listed = {'detectors': [{'model': 'birds'}, {'model': 'cls'}, third]}
     assert client.post(PROFILES, json={'name': 'trio', 'body': listed}).status_code == 201
     pool.shapes['cars'] = (300, 6)
     active = client.get(f'{PROFILES}/active').json()['active']
@@ -166,11 +166,9 @@ def test_every_later_entry_lays_over_the_secondary_settings(
     resolved = project_ingest_profiles()
     first, second, last = resolved.detectors
     assert [d.detector_model for d in resolved.detectors] == ['birds', 'cls', 'cars']
-    assert (first.name, first.batch_limit, first.detector_output) == ('item', 7, 'fused')
+    assert (first.name, first.batch_limit) == ('item', 7)
     assert (second.name, second.batch_limit, second.input_size) == ('secondary', 5, 320)
-    assert second.detector_output == 'raw'
     assert (last.name, last.batch_limit, last.input_size) == ('secondary', 5, 1024)
-    assert last.detector_output == 'fused'
 
 
 def test_with_no_active_profile_the_deployment_list_is_the_primary_and_a_raw_secondary(
@@ -182,12 +180,9 @@ def test_with_no_active_profile_the_deployment_list_is_the_primary_and_a_raw_sec
     client.get(f'{PROFILES}/active')
     alone = project_ingest_profiles()
     assert [d.detector_model for d in alone.detectors] == ['env_model']
-    assert alone.detectors[0].detector_output == 'fused'
     monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'env_secondary')
-    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_OUTPUT', 'fused')
     both = project_ingest_profiles()
     assert [d.detector_model for d in both.detectors] == ['env_model', 'env_secondary']
-    assert both.detectors[1].detector_output == 'raw'
 
 
 def test_the_cap_setting_defaults_to_four_and_stops_the_start_above_eight(
@@ -528,3 +523,37 @@ def test_the_readers_see_every_detector_of_the_list(
     assert [m for m in proposer if m in expected] == expected
     roster = [name for name, *_ in _core_models() if name in expected]
     assert roster == expected
+
+
+@pytest.mark.parametrize('value', ['raw', 'fused'])
+def test_a_detector_that_names_the_retired_output_field_is_refused_naming_it(
+    world: Any, value: str
+) -> None:
+    """Every detector answers fused rows, so the field is gone: a value is refused, never mapped."""
+    client, *_ = world
+    refused = client.post(
+        PROFILES,
+        json={
+            'name': 'old',
+            'body': {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': value}]},
+        },
+    )
+    assert refused.status_code == 422
+    assert 'output' in refused.text
+
+
+def test_a_stored_profile_that_still_says_raw_is_refused_when_it_is_read_naming_the_field() -> None:
+    from types import SimpleNamespace
+
+    from src.services.curation.ingest_detector import IngestProfileUnresolvedError, _decode
+
+    stored = SimpleNamespace(
+        name='old',
+        revision=3,
+        body={'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}]},
+    )
+    with pytest.raises(
+        IngestProfileUnresolvedError,
+        match=r'(?s)old.*revision 3.*detectors\.1\.output.*not permitted',
+    ):
+        _decode(stored)  # type: ignore[arg-type]

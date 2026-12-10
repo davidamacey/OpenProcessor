@@ -30694,15 +30694,6 @@
             "title": "Model",
             "type": "string"
           },
-          "output": {
-            "default": "fused",
-            "enum": [
-              "fused",
-              "raw"
-            ],
-            "title": "Output",
-            "type": "string"
-          },
           "version": {
             "default": "1",
             "title": "Version",

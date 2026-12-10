@@ -329,8 +329,6 @@ def later_detector_specs(
                 model=profile.detector_model,
                 input_size=profile.input_size,
                 letterbox_fill=profile.letterbox_fill[0],
-                confidence_floor=profile.confidence_floor,
-                output=profile.detector_output,
                 embed_classes=_embed_class_ids(service, profile) if embed_crops else None,
             )
         )

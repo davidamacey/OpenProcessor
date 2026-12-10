@@ -73,7 +73,6 @@ def _later(model: str, *, version: str = '2', input_size: int = 320, **fields: A
         detector_model=model,
         detector_version=version,
         input_size=input_size,
-        detector_output='raw',
         **fields,
     )
 
@@ -96,8 +95,8 @@ def test_one_detector_gives_today_plan_and_three_give_two_later_entries(tmp_path
     )
     plan = ingest_gpu_decode.ingest_engine_plan(three)
     assert plan.more_detectors == (
-        wire.ExtraDetectorSpec('later_a', 640, 114, 0.3, 'raw'),
-        wire.ExtraDetectorSpec('later_b', 320, 114, 0.4, 'raw'),
+        wire.ExtraDetectorSpec('later_a', 640, 114),
+        wire.ExtraDetectorSpec('later_b', 320, 114),
     )
     assert plan.detector == wire.DetectorSpec('primary_end2end', 320, 114)
 

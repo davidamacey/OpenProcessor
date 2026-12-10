@@ -63,7 +63,7 @@ async def test_one_engine_call_with_the_objects_box_and_the_branch_region(
     assert call['plan'].branches == ('region',)
     spec = call['plan'].region_detector
     assert (spec.model, spec.input_size, spec.letterbox_fill) == ('box_det', 320, 114)
-    assert (spec.confidence_floor, spec.output) == (0.3, 'fused')
+    assert spec.confidence_floor == 0.3
     assert call['boxes'].tolist() == [[0.2, 0.2, 0.6, 0.8]]
     [[cand]] = found
     assert cand.bbox_norm == (0.1, 0.2, 0.5, 0.6)

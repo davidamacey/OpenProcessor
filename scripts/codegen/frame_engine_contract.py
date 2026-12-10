@@ -400,7 +400,6 @@ def render_protocol() -> dict[str, Any]:
             'ocr_max_batch': wire.OCR_MAX_BATCH,
             'ocr_max_det_side': wire.OCR_MAX_DET_SIDE,
             'max_detectors': wire.MAX_DETECTORS,
-            'detector_outputs': list(wire.DETECTOR_OUTPUTS),
             'conditional_branches': sorted(CONDITIONAL),
             'json_rules': {
                 'version_is_the_integer': wire.PROTOCOL_VERSION,
