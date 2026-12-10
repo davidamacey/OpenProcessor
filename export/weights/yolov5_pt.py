@@ -47,6 +47,7 @@ Desc = dict[str, Any]
 Tensors = dict[str, np.ndarray]
 
 FAMILY = 'yolov5'
+FAMILY_P6 = 'yolov5-p6'  # `yolov5s6.yaml`: a fourth level at stride 64 (four anchor sets)
 HEAD = 'DetectV5'
 _MODEL_NAMES = ('models.yolo.Model', 'models.yolo.DetectionModel')
 # the scales of the yaml's `depth_multiple` and `width_multiple` (yolov5 v7.0 models/yolov5{n,s,m,l,x}.yaml)
@@ -276,8 +277,13 @@ def describe(model: Any, imgsz: int) -> tuple[Desc, Tensors]:
         else:
             desc = yolo_spec.describe_module(m, path, tensors)
         layers.append({'index': index, 'from': m.f, **desc})
+    levels = len(layers[-1]['from'])
+    if levels not in (3, 4):
+        raise ConversionError(
+            f'the head reads {levels} levels; the engine takes three or four (P6)'
+        )
     spec: Desc = {
-        'family': FAMILY,
+        'family': FAMILY_P6 if levels == 4 else FAMILY,
         'scale': scale_of(model),
         'input': {'size': [imgsz, imgsz], 'channels': int(model.yaml.get('ch', 3))},
         'postprocess': {

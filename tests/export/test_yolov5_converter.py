@@ -101,6 +101,7 @@ def test_a_p6_checkpoint_has_four_levels_and_anchors_of_each(
     path = save(ckpt, tmp_path / 'yolov5n6.pt')
     done = _convert(path, tmp_path / 'out')
     assert done.verification.passed
+    assert done.architecture == 'yolov5-p6'
     head = done.spec['layers'][-1]
     assert head['type'] == 'DetectV5'
     assert head['attrs']['nl'] == 4
