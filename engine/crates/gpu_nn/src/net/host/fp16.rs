@@ -18,22 +18,29 @@
 use half::f16;
 
 use super::{
-    Attn, ConvKind, ConvShape, FirstConv, HostError, Layout, MapShape, Memory, Pool, Residual,
-    Step, View,
+    Attn, ConvKind, ConvShape, FirstConv, HostError, Layout, MapShape, MaxBlur, Memory, Pool,
+    Residual, Step, View,
 };
+use crate::net::faces::Prelu;
 use crate::net::fp16::{AttnForm, attention_form};
 use crate::net::{Conv, WeightId};
 use crate::reference::convmma;
 use crate::reference::storage::Storage;
 use crate::reference::yolo::attn_emulate;
-use crate::shape::{Activation, AttnShape};
+use crate::shape::AttnShape;
 
 /// Whether a step runs in FP16 (the others are the FP32 island).
 pub(super) fn is_fp16_step(step: &Step) -> bool {
     matches!(
         step,
-        Step::First(_) | Step::MaxPool5(_) | Step::Upsample2(_) | Step::Attn(_)
-    ) || matches!(step, Step::Conv(_))
+        Step::First(_)
+            | Step::MaxPool5(_)
+            | Step::Upsample2(_)
+            | Step::Attn(_)
+            | Step::MaxBlur(_)
+            | Step::Prelu(_)
+            | Step::Conv(_)
+    )
 }
 
 /// The weights `id` as FP16 values.
@@ -104,12 +111,6 @@ pub(super) fn convolve(
     let bias = &weights[c.bias.0 as usize];
     let out = match c.kind {
         ConvKind::Dense => {
-            if c.act == Activation::ReluAfterResidual {
-                return Err(HostError::Operands(
-                    "the FP16 tensor-core convolution has no ReLU after the residual; use FP32"
-                        .to_owned(),
-                ));
-            }
             if !c.src.c.is_multiple_of(8) {
                 return Err(HostError::Operands(format!(
                     "an FP16 convolution reads a multiple of 8 channels, not {}",
@@ -190,4 +191,38 @@ pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
     };
     write(mem, a.ctx, shape.tokens, &out.ctx);
     write(mem, a.v_out, shape.tokens, &out.v);
+}
+
+pub(super) fn max_blur(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: m.in_hw.0,
+        w: m.in_hw.1,
+        c: m.src.c,
+    };
+    let (src, base) = read(mem, m.src);
+    let out = convmma::max_blur(
+        &shape,
+        &src[base..],
+        mem.layout(m.src.buf),
+        &weights[m.weight.0 as usize],
+    );
+    let (oh, ow) = shape.max_blur_size().unwrap_or((0, 0));
+    write(mem, m.dst, oh * ow, &out);
+}
+
+pub(super) fn prelu(mem: &mut Memory<'_>, weights: &[Vec<f32>], p: &Prelu) {
+    let shape = MapShape {
+        batch: mem.batch,
+        h: p.hw.0,
+        w: p.hw.1,
+        c: p.x.c,
+    };
+    let (x, base) = read(mem, p.x);
+    let out = convmma::prelu(
+        &shape,
+        (&x[base..], mem.layout(p.x.buf)),
+        &weights[p.slope.0 as usize],
+    );
+    write(mem, p.x, p.hw.0 * p.hw.1, &out);
 }

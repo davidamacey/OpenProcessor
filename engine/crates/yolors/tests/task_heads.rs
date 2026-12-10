@@ -14,6 +14,7 @@ mod common;
 
 use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model};
 use gpu_nn::net::cuda::launches;
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::shape::AngleForm;
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
 use yolors::exec::HostSession;
@@ -289,7 +290,7 @@ fn the_programs_lower_on_the_device_with_the_logits_padded_for_cublaslt() {
     for name in OBB.into_iter().chain(CLS) {
         let (_, spec) = task_model(name);
         let lowered = lower(&spec, (64, 64)).expect("lowers");
-        let arena = plan::arena(&lowered.program, 2, plan::Precision::Fp32).expect("a plan");
+        let arena = plan::arena(&lowered.program, 2, Precision::Fp32).expect("a plan");
         let ops = launches(&lowered.program, &arena, 2).expect("the device lowering");
         let entries: Vec<&str> = ops
             .ops

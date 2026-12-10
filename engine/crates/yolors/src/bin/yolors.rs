@@ -21,12 +21,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
 use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::manifest::Manifest;
-use yolors::plan::tune::{TuneTable, choose, layer_keys};
-use yolors::plan::{self, Precision};
+use yolors::plan;
 use yolors::reference::{Weights, forward};
 use yolors::weights;
 

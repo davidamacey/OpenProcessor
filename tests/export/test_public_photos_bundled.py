@@ -19,7 +19,12 @@ def test_both_photos_are_bundled_with_their_licence_notice() -> None:
         assert (public_images.PHOTO_DIR / name).is_file(), name
     notice = (public_images.PHOTO_DIR / 'README.md').read_text(encoding='utf-8')
     assert 'CC BY 4.0' in notice
-    assert all(name in notice for name in public_images.NAMES.values())
+    for name in public_images.NAMES.values():
+        row = next((ln for ln in notice.splitlines() if ln.startswith(f'| `{name}`')), None)
+        assert row is not None, f'{name} has no row in the notice'
+        assert 'creativecommons.org/licenses/' in row, f'{name}: no license'
+        assert 'staticflickr.com' in row, f'{name}: no Flickr URL'
+        assert row.rstrip('| ').rsplit('|', 1)[-1].strip(), f'{name}: no author column'
 
 
 def test_loading_them_makes_no_network_call(monkeypatch: object) -> None:

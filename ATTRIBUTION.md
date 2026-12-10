@@ -116,7 +116,7 @@ models exported to ONNX/TensorRT.
 
 ### Usage in This Project
 
-- `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
+- `export/weights/ppocr.py`: converts the detection/recognition ONNX models to the engine's verified weight pair
 - `export/download_paddleocr.py`: fetches the ONNX source models
 - No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by the frame engine
 - The frame engine's `ocr` branch re-implements, in `engine/crates/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
@@ -126,8 +126,8 @@ models exported to ONNX/TensorRT.
 ## Meta Perception Encoder (PE-Core)
 
 PE-Core powers the curation subsystem's semantic (text-to-image) search
-(`src/clients/pe_encoder.py`, `export/export_pe_image_encoder.py`,
-`export/export_pe_text_encoder.py`).
+(`src/clients/pe_encoder.py`, `export/weights/pe.py`,
+`export/weights/pe_text.py`).
 
 ### Repository Information
 
@@ -140,7 +140,7 @@ PE-Core powers the curation subsystem's semantic (text-to-image) search
 
 - `export/download_pe_weights.py`: downloads and SHA-256-verifies the
   pinned `PE-Core-L14-336.pt` checkpoint
-- `export/export_pe_image_encoder.py` / `export/export_pe_text_encoder.py`: export the vision/text towers to ONNX/TensorRT
+- `export/weights/pe.py` / `export/weights/pe_text.py`: convert the vision/text towers to the engine's verified weight pair
 - `src/clients/pe_encoder.py`: runtime client (the frame engine, ONNX Runtime, or
   an in-process PyTorch fallback via the upstream `perception_models` package)
 - No PE-Core source code is vendored into this repository; the
@@ -700,12 +700,11 @@ beside them).
 
 ### COCO 2017 converter check photos
 
-- **What:** two val2017 photos (ids 1584 and 11051) committed unchanged in `export/weights/public_photos/` and copied into
+- **What:** two val2017 photos (ids 206487 and 286553) committed unchanged in `export/weights/public_photos/` and copied into
   the export image, the inputs of the converters' numerical reference checks (`export/weights/public_images.py`).
   They are bundled so a promote or a conversion needs no network.
-- **Images:** Flickr uploads, each under its own Creative Commons licence (the `license` id of its entry in
-  `instances_val2017.json`); the notice that travels with them is `export/weights/public_photos/README.md`. The per-image
-  author, licence and Flickr URL are still to be copied from the annotation file into that notice.
+- **Images:** Flickr uploads, both CC BY 2.0 (COCO license id 4; uploader not recorded by COCO); kept unchanged. The per-image licence, Flickr
+  URL and author are in the notice that travels with them, `export/weights/public_photos/README.md`.
 - **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
 
 ### COCO 2017 car subset (wheel example)
@@ -779,8 +778,7 @@ beside them).
 
 ### Usage in This Project
 
-- `export/export_identity_text_detector.py` fetches the released ONNX (pinned by SHA-256) and builds the engine;
-  install group `identity_text_detector`, in the default install.
+- `export/install_weights.py` fetches the released weight pair (pinned by SHA-256); install group `identity_text_detector`, in the default install.
 
 ---
 

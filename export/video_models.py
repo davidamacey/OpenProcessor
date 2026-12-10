@@ -34,13 +34,12 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import ultralytics_export
+import fused_onnx
 from hub_pins import sha256_file
 from scrfd_constants import DOWNLOAD_PINS, ONNX_FILENAME
 from scrfd_end2end import FACE_CLASS_NAMES, build_end2end
 from scrfd_onnx import download_onnx, make_batch_dynamic
 from video_quantize import CALIBRATION_COUNT, calibration_photos, photos_with_class, quantize_int8
-from yolo_model_config import extract_class_names, save_labels_file
 
 from src.domain.model_families import ONE2ONE
 
@@ -220,28 +219,26 @@ def _yolo_source(pt_file: Path) -> str:
 def export_yolo26(out: Path, *, model: Any = None) -> list[dict[str, Any]]:
     """Export YOLO26 small as ``<out>/yolo26_small/model.fp32.onnx`` with its labels.
 
-    The graph is the photo stack's own export (``ultralytics_export.export_fused_onnx``, which
-    refuses any output but ``[batch, 300, 6]``), written under ``<out>/.export`` so the photo
-    stack's ``yolo26_small_end2end`` is never touched. ``model`` is the loaded Ultralytics model
+    The graph is ``fused_onnx.export_fused_onnx``'s, which refuses any output but
+    ``[batch, 300, 6]``, written under ``<out>/.export``. ``model`` is the loaded Ultralytics model
     (loaded from the pinned weights file when ``None``).
 
     Raises:
         RuntimeError: The weights are not a usable file, the export has no class names, or the
             graph is not the one-to-one head's ``[batch, 300, 6]``.
     """
-    config = ultralytics_export.DEFAULT_MODELS['yolo26_small']
-    pt_file = Path(config['pt_file'])
-    problem = ultralytics_export.validate_pt_file(str(pt_file))
+    pt_file = Path(fused_onnx.YOLO26_SMALL_PT)
+    problem = fused_onnx.validate_pt_file(str(pt_file))
     if problem is not None:
         raise RuntimeError(problem)
-    yolo = model if model is not None else ultralytics_export.load_model(str(pt_file))
-    class_names = extract_class_names(yolo)
+    yolo = model if model is not None else fused_onnx.load_model(str(pt_file))
+    class_names = fused_onnx.extract_class_names(yolo)
     if not class_names:
         raise RuntimeError('the YOLO26 export has no class names (model.names is empty)')
     staging = out / '.export'
     try:
-        staged, kind, _ = ultralytics_export.export_fused_onnx(
-            yolo, config['triton_name'], EXPORT_BATCH, out_dir=staging
+        staged, kind, _ = fused_onnx.export_fused_onnx(
+            yolo, fused_onnx.YOLO26_SMALL_NAME, EXPORT_BATCH, staging
         )
         if kind != ONE2ONE:
             raise RuntimeError(f'{YOLO_SOURCE_PT} has the {kind} head, not the one-to-one head')
@@ -251,7 +248,7 @@ def export_yolo26(out: Path, *, model: Any = None) -> list[dict[str, Any]]:
         shutil.move(staged, onnx_path)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    labels = save_labels_file(class_names, folder)
+    labels = fused_onnx.save_labels_file(class_names, folder)
     assert labels is not None  # class_names is not empty  # nosec B101
     return [
         make_entry(
@@ -269,7 +266,7 @@ def export_scrfd(out: Path) -> list[dict[str, Any]]:
     """Export SCRFD 10G as ``<out>/scrfd_10g/model.fp32.onnx`` with its decode and NMS in the graph.
 
     The pinned download (``scrfd_onnx.download_onnx``, SHA-256 checked) is batch-patched by the
-    photo stack's own ``make_batch_dynamic`` and ``scrfd_end2end`` appends the decode, the score
+    ``make_batch_dynamic`` and ``scrfd_end2end`` appends the decode, the score
     threshold, NMS and the padding to ``[batch, 300, 6]`` (class 0 = ``face``).
 
     Raises:
@@ -284,11 +281,11 @@ def export_scrfd(out: Path) -> list[dict[str, Any]]:
         batched = make_batch_dynamic(raw, staging / 'scrfd_batched.onnx')
         folder.mkdir(parents=True, exist_ok=True)
         onnx_path = build_end2end(batched, folder / 'model.fp32.onnx')
-        ultralytics_export.inspect_fused_output(onnx_path)
+        fused_onnx.inspect_fused_output(onnx_path)
         source_sha = sha256_file(raw)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    labels = save_labels_file(FACE_CLASS_NAMES, folder)
+    labels = fused_onnx.save_labels_file(FACE_CLASS_NAMES, folder)
     assert labels is not None  # one class name  # nosec B101
     pin = DOWNLOAD_PINS[0]
     return [

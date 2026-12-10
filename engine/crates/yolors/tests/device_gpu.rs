@@ -15,6 +15,8 @@ use common::{
     assert_same_fp16_rows, assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir,
 };
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -22,8 +24,6 @@ use gpu_runtime::{
 use yolors::Answer;
 use yolors::arch::lower;
 use yolors::exec::{DeviceSession, HostSession, ModelFiles};
-use yolors::plan::Precision;
-use yolors::plan::tune::TuneTable;
 use yolors::weights;
 
 struct Card {

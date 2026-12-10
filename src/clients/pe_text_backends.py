@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 PE_TEXT_CHECKPOINT = 'PE-Core-L14-336'
 
-# Text-tower graph contract — shared with export/export_pe_text_encoder.py.
+# Text-tower graph contract — shared with export/weights/pe_text.py.
 PE_TEXT_TRITON_MODEL = TritonModelConfig.PE_TEXT_MODEL
 PE_TEXT_INPUT = 'text_tokens'
 PE_TEXT_OUTPUT = 'text_embeddings'

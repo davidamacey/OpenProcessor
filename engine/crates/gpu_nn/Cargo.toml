@@ -20,6 +20,8 @@ cudakit = { workspace = true, features = ["libraries"] }
 # Host references and emulations of the kernels (`reference`): FP16 values and `erf`.
 gpu_runtime = { path = "../gpu_runtime" }
 half.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 libm.workspace = true
 thiserror.workspace = true
 gpu_kernels_ptx_sm75 = { path = "../gpu_kernels_ptx_sm75", optional = true }

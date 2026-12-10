@@ -10,10 +10,11 @@
 
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::DeviceSource;
+use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, Fault};
 use yolors::arch::{Spec, Task, lower};
 use yolors::manifest::Manifest;
-use yolors::plan::{self, Precision};
+use yolors::plan;
 use yolors::{Answer, AnswerShape, SpecError};
 
 use super::job::{InferJob, Outputs};

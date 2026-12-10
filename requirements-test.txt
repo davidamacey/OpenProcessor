@@ -34,9 +34,6 @@ python-multipart==0.0.34
 orjson==3.13.0
 pydantic-settings==2.16.3
 
-# tests/test_pe_rearrange_shim.py compares the shim with einops.rearrange (it skips without it)
-einops==0.8.2
-
 # torch import site: src/routers/health.py; ultralytics: src/clients/model_client.py
 torch==2.15.0
 torchvision==0.29.1

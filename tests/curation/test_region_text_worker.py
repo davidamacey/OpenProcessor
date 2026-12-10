@@ -76,9 +76,8 @@ async def _drive(
         # re-reads the active profile sees the same one.
         register_profile(dataclasses.replace(_profile(), **profile_overrides), default=True)
 
-    pool = MagicMock(
-        initialize=AsyncMock(), close=AsyncMock(), is_model_ready=AsyncMock(return_value=False)
-    )
+    pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
+    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

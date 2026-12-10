@@ -10,10 +10,13 @@
 # artifacts_local/reports/chS/w34f.md section 2): server 183190000 -> 187584512, frame_engine 254350000 ->
 # 258697216, cropwright 82150000 -> 83211264, postgres 495000000 -> 499979264. The growth is features, not a slimming
 # regression (no Python or CUDA layer is in any of them); the values go down from here.
+# export = 396000000: measured 9 Dec 2026 on a local build of the export target without TensorRT (359,484,928 bytes of layers
+# on top of the ml-base layers it shares with ml: the ModelOpt and ONNX tool delta 307,078,656, src, export/ and the model-repo
+# seed; the whole image is 8,452,595,371 bytes by `docker image inspect`, 13.2 GB as 0.7.0) plus about 10 %.
 # key	parent	max_bytes
 api	-	3109992960
 ml	api	6500000000
-export	ml	5200000000
+export	ml	396000000
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000

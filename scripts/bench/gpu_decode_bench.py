@@ -10,9 +10,7 @@ Subcommands, each writing one JSON file:
 ``gpu``      images/s, host CPU-s per image, GPU busy share, memory and PCIe bytes of GPU
              decoders (nvImageCodec, torchvision/nvJPEG, DALI) and of a GPU preprocessing arm
              that also builds the detector letterbox, the PE whole-frame square and the blur
-             sums. Run it in the Triton image (it ships DALI and nvImageCodec).
-``pe-load``  drives the PE encoder in a Triton at saturation for a fixed time (uint8 batch 32)
-             and reports inferences/s, to measure what decoding on the same card takes from PE.
+             sums. Run it in an environment that ships DALI and nvImageCodec.
 ``formats``  which decoder accepts which file: progressive, CMYK, greyscale, 12-bit, PNG, WebP,
              corrupt, huge, every EXIF orientation; output equality against Pillow.
 
@@ -49,7 +47,6 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import gpu_decode_lib as lib
-from src.config.settings import TritonModelConfig
 
 
 def load_images(dirs: list[str], limit: int) -> list[tuple[str, bytes]]:
@@ -179,8 +176,8 @@ def run_cpu(args: argparse.Namespace) -> dict[str, Any]:
 
 
 class GpuSampler:
-    """10 Hz samples of one card's utilisation and memory from ``nvidia-smi`` (the Triton image
-    has no NVML binding). PCIe bytes come from a host-side ``nvidia-smi dmon -s t`` log."""
+    """10 Hz samples of one card's utilisation and memory from ``nvidia-smi`` (the decode environment
+    may have no NVML binding). PCIe bytes come from a host-side ``nvidia-smi dmon -s t`` log."""
 
     def __init__(self, index: int = 0) -> None:
         self._cmd = [
@@ -381,41 +378,6 @@ def run_gpu(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-# ------------------------------------------------------------------------------ PE load
-
-
-def run_pe_load(args: argparse.Namespace) -> dict[str, Any]:
-    import tritonclient.grpc as grpcclient
-
-    stop = time.perf_counter() + args.seconds
-    counts = [0] * args.concurrency
-    x = np.random.default_rng(0).integers(0, 256, size=(args.batch, 3, 336, 336), dtype=np.uint8)
-
-    def worker(k: int) -> None:
-        client = grpcclient.InferenceServerClient(args.url)
-        inp = grpcclient.InferInput(args.input, list(x.shape), 'UINT8')
-        inp.set_data_from_numpy(x)
-        while time.perf_counter() < stop:
-            client.infer(args.model, [inp])
-            counts[k] += args.batch
-
-    threads = [threading.Thread(target=worker, args=(k,)) for k in range(args.concurrency)]
-    series: list[tuple[float, int]] = []
-    t0 = time.perf_counter()
-    for t in threads:
-        t.start()
-    while any(t.is_alive() for t in threads):
-        series.append((time.time(), sum(counts)))
-        time.sleep(0.5)
-    for t in threads:
-        t.join()
-    wall = time.perf_counter() - t0
-    out = {'model': args.model, 'batch': args.batch, 'wall_s': wall, 'series': series}
-    out['inferences_per_s'] = sum(counts) / wall
-    print(json.dumps(out), flush=True)
-    return out
-
-
 # ------------------------------------------------------------------------------ formats
 
 
@@ -529,24 +491,17 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument('--arms', type=lambda s: s.split(','), required=True, help='arm:batch,...')
     g.add_argument('--threads', type=int, default=8)
     g.add_argument('--seconds', type=float, default=20.0)
-    pe = sub.add_parser('pe-load')
-    pe.add_argument('--url', required=True)
-    pe.add_argument('--model', default=TritonModelConfig.PE_IMAGE_MODEL)
-    pe.add_argument('--input', default='images')
-    pe.add_argument('--batch', type=int, default=32)
-    pe.add_argument('--concurrency', type=int, default=6)
-    pe.add_argument('--seconds', type=float, default=30.0)
     f = sub.add_parser('formats')
     f.add_argument('--images', action='append', required=True)
     mf = sub.add_parser('make-formats')
     mf.add_argument('--source', required=True, help='one public JPEG to derive the set from')
-    for sp in (c, g, pe, f, mf):
+    for sp in (c, g, f, mf):
         sp.add_argument('--out', required=True)
     args = p.parse_args(argv)
     if args.cmd == 'make-formats':
         print(make_formats(Path(args.source), Path(args.out)))
         return 0
-    run = {'cpu': run_cpu, 'gpu': run_gpu, 'pe-load': run_pe_load, 'formats': run_formats}[args.cmd]
+    run = {'cpu': run_cpu, 'gpu': run_gpu, 'formats': run_formats}[args.cmd]
     result = run(args)
     result['host'] = {'cpu_count': os.cpu_count(), 'load_avg': os.getloadavg()}
     Path(args.out).write_text(json.dumps(result, indent=1, default=str))

@@ -1,8 +1,8 @@
 """Machine probes for the ingest sweep suite: host CPU share, GPU clocks and power, per-GPU
-attribution, Triton model reconfiguration, and py-spy sampling of the API container.
+attribution, and py-spy sampling of the API container.
 
 The arithmetic is in ``ingest_sweep_lib.py``; these classes only read ``/proc``, ``nvidia-smi``,
-``docker`` and Triton's HTTP control API.
+and ``docker``.
 """
 
 from __future__ import annotations
@@ -12,13 +12,9 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-
-if TYPE_CHECKING:
-    import httpx
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -29,12 +25,9 @@ from scripts.bench.ingest_sweep_lib import (
     host_busy_pct,
     parse_clock_line,
     parse_proc_stat,
-    rewrite_batching,
-    rewrite_instance_group,
 )
 from scripts.bench.suite_lib import foreign_gpu_summary
 from scripts.bench.suite_probes import Gauges, PmonSampler, own_pids, run_cmd
-from src.config.settings import TritonModelConfig
 
 
 class ClockSampler:
@@ -112,73 +105,6 @@ class SweepGauges(Gauges):
             'host_busy_pct': host_busy_pct(self._stat0, self._stat1),
             'load_average': list(os.getloadavg()),
         }
-
-
-# ---------------------------------------------------------------- Triton reconfiguration
-
-MODEL_KEYS = {
-    'pe': TritonModelConfig.PE_IMAGE_MODEL,
-    'det': TritonModelConfig.YOLO_MODEL,
-    'face': TritonModelConfig.FACE_DETECT_MODEL,
-    'arc': TritonModelConfig.ARCFACE_MODEL,
-    'clip': TritonModelConfig.CLIP_IMAGE_MODEL,
-    'ocrdet': TritonModelConfig.OCR_DET_MODEL,
-    'ocrrec': TritonModelConfig.OCR_REC_MODEL,
-}
-
-
-class TritonModels:
-    """Edits model configs on the host (``models_dir`` is the stack's mounted model store) and
-    reloads the model through Triton's explicit-model-control API; restores the originals."""
-
-    def __init__(self, client: httpx.Client, triton_url: str, models_dir: Path) -> None:
-        self.client, self.url, self.dir = client, triton_url, models_dir
-        self.originals: dict[str, str] = {}
-
-    def _path(self, model: str) -> Path:
-        return self.dir / model / 'config.pbtxt'
-
-    def reload(self, model: str) -> None:
-        self.client.post(f'{self.url}/v2/repository/models/{model}/unload').raise_for_status()
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:  # unload is asynchronous
-            ready = self.client.get(f'{self.url}/v2/models/{model}/ready').status_code == 200
-            if not ready:
-                break
-            time.sleep(1)
-        self.client.post(
-            f'{self.url}/v2/repository/models/{model}/load', timeout=600
-        ).raise_for_status()
-        if self.client.get(f'{self.url}/v2/models/{model}/ready').status_code != 200:
-            msg = f'{model} not ready after reload'
-            raise RuntimeError(msg)
-
-    def apply(
-        self,
-        model: str,
-        *,
-        count: int | None = None,
-        gpus: list[int] | None = None,
-        queue_delay_us: int | None = None,
-        drop_preferred: bool = False,
-    ) -> None:
-        path = self._path(model)
-        text = path.read_text()
-        self.originals.setdefault(model, text)
-        path.write_text(
-            rewrite_batching(
-                rewrite_instance_group(text, count=count, gpus=gpus),
-                queue_delay_us=queue_delay_us,
-                drop_preferred=drop_preferred,
-            )
-        )
-        self.reload(model)
-
-    def restore(self) -> None:
-        for model, text in self.originals.items():
-            self._path(model).write_text(text)
-            self.reload(model)
-        self.originals.clear()
 
 
 # ---------------------------------------------------------------- py-spy

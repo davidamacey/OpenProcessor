@@ -8,13 +8,14 @@ mod common;
 
 use common::tiny_w8;
 use gpu_nn::net::cuda::{LaunchPlan, Op, Spans, launches_fp16};
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::fp16::{Format, Fp16Program};
 use gpu_nn::net::host::Arena;
+use gpu_nn::net::tune::{ConvKey, Tiles, TuneTable};
 use gpu_nn::net::{ConvKind, Step};
 use gpu_nn::shape::ConvShape;
 use yolors::arch::{WeightPlan, lower};
-use yolors::plan::tune::{ConvKey, Tiles, TuneTable};
-use yolors::plan::{self, Precision};
+use yolors::plan;
 use yolors::weights::fp16::{HalfError, Stored, for_program};
 use yolors::weights::{self};
 
@@ -167,25 +168,18 @@ fn a_weight_fp16_cannot_hold_is_refused_by_its_tensor_name() {
 }
 
 #[test]
-fn a_weight_the_program_reads_in_the_other_format_is_refused_by_its_tensor_name() {
+fn a_list_of_the_wrong_length_is_refused_by_the_program_and_the_plan() {
     let mut m = model();
-    let bias =
-        m.fp.weight_formats
-            .iter()
-            .position(|f| *f == Format::F32)
-            .expect("a bias");
-    m.fp.weight_formats[bias] = Format::F16;
-    match for_program(&m.fp, &m.weights, m.host.clone()) {
-        Err(HalfError::Format { name, want }) => {
-            assert_eq!(name, m.weights[bias].name);
-            assert_eq!(want, Format::F16);
-        }
-        other => panic!("expected a format refusal, got {other:?}"),
-    }
+    let mut host = m.host.clone();
+    host.pop();
+    assert!(matches!(
+        for_program(&m.fp, &m.weights, host),
+        Err(HalfError::Count { .. })
+    ));
     m.fp.weight_formats.pop();
     assert!(matches!(
         for_program(&m.fp, &m.weights, m.host.clone()),
-        Err(HalfError::Count(..))
+        Err(HalfError::Count { .. })
     ));
 }
 

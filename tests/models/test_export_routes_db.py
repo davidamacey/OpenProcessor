@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from fixtures.job_rows import sql
+from fixtures.job_rows import deployment_session, sql
 
+from src.db.engine import get_sync_engine
+from src.db.repos import model_uploads
 from src.routers import models_export
 from src.services.models import model_export, model_export_jobs
 
@@ -106,7 +108,7 @@ def test_the_export_route_refuses_stored_weights_without_the_structure(
 
 def test_export_route_starts_the_job_for_stored_weights(client, weights, pg, producer) -> None:
     (weights / 'exproute.pt').write_bytes(_checkpoint(b'w'))
-    resp = client.post('/models/exproute/export', json={'formats': ['onnx']})
+    resp = client.post('/models/exproute/export', json={'max_batch': 4})
     assert resp.status_code == 200, resp.text
     task_id = resp.json()['task_id']
     assert producer.sent() == [task_id]
@@ -137,3 +139,57 @@ def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
     assert (weights / 'racename.pt').read_bytes() == _checkpoint(b'o')
     assert _staged(weights) == [first_staged], 'only the running job keeps its staged file'
     assert producer.sent() == [first.json()['task_id']]
+
+
+def test_an_onnx_upload_is_staged_with_its_own_type_and_starts_the_job(
+    client, weights, pg, producer
+) -> None:
+    content = b'o' * 3000
+    resp = client.post(
+        '/models/upload',
+        files={'file': ('van.onnx', content, 'application/octet-stream')},
+        data={'triton_name': 'upvan'},
+    )
+    assert resp.status_code == 200, resp.text
+    [staged] = sorted(weights.glob('.upload-*.onnx'))
+    assert staged.read_bytes() == content
+    [(params,)] = sql(pg, 'SELECT params FROM jobs WHERE id = %s', resp.json()['task_id'])
+    assert params['source_file'] == str(weights / 'upvan.onnx')
+    assert 'formats' not in params
+
+
+def test_a_name_that_is_a_model_no_upload_created_is_a_409_and_stages_nothing(
+    client, weights, pg, producer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repository = tmp_path / 'repository'
+    (repository / 'shipped_model' / '1').mkdir(parents=True)
+    monkeypatch.setenv('OP_MODEL_REPO', str(repository))
+    resp = client.post(
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'shipped_model'}
+    )
+    assert resp.status_code == 409, resp.text
+    assert 'no upload created' in resp.json()['detail']
+    assert list(weights.iterdir()) == []
+    assert producer.sent() == []
+    assert sql(pg, "SELECT count(*) FROM models WHERE name = 'shipped_model'") == [(0,)]
+
+
+def test_an_uploaded_model_may_be_uploaded_again_over_its_own_folder(
+    client, weights, pg, producer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repository = tmp_path / 'repository'
+    (repository / 'again' / '1').mkdir(parents=True)
+    monkeypatch.setenv('OP_MODEL_REPO', str(repository))
+    with deployment_session(get_sync_engine()) as session:
+        model_uploads.add_model_version(
+            session,
+            name='again',
+            labels=['car'],
+            family='yolo',
+            artifact_storage_key='models/pytorch_models/again.pt',
+            created_by='test',
+        )
+    resp = client.post(
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'again'}
+    )
+    assert resp.status_code == 200, resp.text

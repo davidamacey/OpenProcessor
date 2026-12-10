@@ -73,7 +73,7 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', tiny_checkpoint)},
-        data={'triton_name': name, 'formats': 'onnx', 'auto_load': 'false'},
+        data={'triton_name': name, 'auto_load': 'false'},
     )
     assert resp.status_code == 200, resp.text
     started = resp.json()
@@ -89,7 +89,7 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     assert started['task_id'] in {t['task_id'] for t in api.get('/models/exports').json()}
 
     # A re-export of the stored weights is another job on the same worker.
-    again = api.post(f'/models/{name}/export', json={'formats': ['onnx'], 'auto_load': False})
+    again = api.post(f'/models/{name}/export', json={'auto_load': False})
     assert again.status_code == 200, again.text
     assert again.json()['task_id'] != started['task_id']
     assert _export(api, again.json()['task_id'])['status'] == 'completed'

@@ -9,13 +9,13 @@ still works end to end via the segmenter (SAM 3) + OCR text-hint path (see
 `region_dependency_health.stall_reason`'s "a ready segmenter means a down
 detector isn't a stall" semantics), but `/models/status` showed a flat red
 `not_ready` for a model that was never installed in the first place --
-indistinguishable from a real regression (present in Triton's repository
-index but failed to load).
+indistinguishable from a real regression (present in the frame engine's
+repository index but failed to load).
 
 Fix: `_build_triton_entry` gains an `optional` flag; `models_status()` sets
 it True only for the active profile's region detector when a segmenter is
-also configured. When optional and the model is entirely absent from
-Triton's `/v2/repository/index`, status is the new `not_installed` value
+also configured. When optional and the model is entirely absent from the
+engine's repository index, status is the new `not_installed` value
 rather than `not_ready`. Present-but-unloaded/failed stays `not_ready`
 unchanged, and every other roster entry's `optional` is always False.
 """
@@ -26,6 +26,7 @@ import httpx
 import pytest
 
 from src.services.detection import profile_registry
+from src.services.models.server_status import ServerProbe
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('no_other_projects')]
@@ -48,13 +49,22 @@ def _patch_async_client(monkeypatch: pytest.MonkeyPatch, models_mod, handler) ->
     monkeypatch.setattr(httpx, 'AsyncClient', _FakeAsyncClient)
 
 
+def _engine_index(monkeypatch: pytest.MonkeyPatch, models_mod, rows: list[dict[str, str]]) -> None:
+    """The frame engine answers with ``rows`` as its repository index."""
+
+    async def probe() -> ServerProbe:
+        return ServerProbe('frame-engine:8001', True, {row['name']: row for row in rows})
+
+    monkeypatch.setattr(models_mod, 'probe_engine', probe)
+
+
 @pytest.mark.usefixtures('vlm_env_active')
 async def test_detector_missing_from_index_with_segmenter_is_optional_not_installed(
     monkeypatch: pytest.MonkeyPatch,
     reference_region_profile: None,
 ) -> None:
     """license_plate.json: detector_model='license_plate_detector' never
-    appears in Triton's repository index; segmenter_name='sam3' is
+    appears in the engine's repository index; segmenter_name='sam3' is
     configured as the fallback. The detector entry must be `optional=True`,
     `status='not_installed'` -- not the generic red `not_ready`.
     """
@@ -65,21 +75,19 @@ async def test_detector_missing_from_index_with_segmenter_is_optional_not_instal
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == 'segmenter':
             return httpx.Response(200, json={'status': 'healthy', 'model': 'sam3', 'loaded': True})
-        if request.url.path == '/v2/repository/index':
-            # Repository index lists everything except the never-shipped
-            # detector -- OCR det/rec, CLIP, PE encoder are all present.
-            return httpx.Response(
-                200,
-                json=[
-                    {'name': 'paddleocr_det_trt_uint8', 'version': '1', 'state': 'READY'},
-                    {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
-                ],
-            )
-        if 'metrics' in request.url.path:
-            return httpx.Response(200, text='')
         raise httpx.ConnectError('unexpected host', request=request)
 
     _patch_async_client(monkeypatch, models_mod, handler)
+    # Repository index lists everything except the never-shipped
+    # detector -- OCR det/rec, CLIP, PE encoder are all present.
+    _engine_index(
+        monkeypatch,
+        models_mod,
+        [
+            {'name': 'paddleocr_det_trt_uint8', 'version': '1', 'state': 'READY'},
+            {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
+        ],
+    )
 
     result = await models_mod.models_status(None)  # type: ignore[arg-type]
     models_by_name = {m['name']: m for m in result['models']}
@@ -117,18 +125,14 @@ async def test_detector_present_but_unloaded_stays_not_ready(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == 'segmenter':
             return httpx.Response(200, json={'status': 'healthy', 'model': 'sam3', 'loaded': True})
-        if request.url.path == '/v2/repository/index':
-            return httpx.Response(
-                200,
-                json=[
-                    {'name': 'license_plate_detector', 'version': '1', 'state': 'UNAVAILABLE'},
-                ],
-            )
-        if 'metrics' in request.url.path:
-            return httpx.Response(200, text='')
         raise httpx.ConnectError('unexpected host', request=request)
 
     _patch_async_client(monkeypatch, models_mod, handler)
+    _engine_index(
+        monkeypatch,
+        models_mod,
+        [{'name': 'license_plate_detector', 'version': '1', 'state': 'UNAVAILABLE'}],
+    )
 
     result = await models_mod.models_status(None)  # type: ignore[arg-type]
     models_by_name = {m['name']: m for m in result['models']}
@@ -162,14 +166,7 @@ async def test_no_segmenter_configured_detector_not_optional(
     no_segmenter_profile = dataclasses.replace(profile, segmenter_name='')
     monkeypatch.setattr(models_mod, 'get_active_region_profile', lambda: no_segmenter_profile)
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == '/v2/repository/index':
-            return httpx.Response(200, json=[])
-        if 'metrics' in request.url.path:
-            return httpx.Response(200, text='')
-        raise httpx.ConnectError('unexpected host', request=request)
-
-    _patch_async_client(monkeypatch, models_mod, handler)
+    _engine_index(monkeypatch, models_mod, [])
 
     result = await models_mod.models_status(None)  # type: ignore[arg-type]
     models_by_name = {m['name']: m for m in result['models']}

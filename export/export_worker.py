@@ -1,66 +1,61 @@
-"""What an export job runs: the export subprocess command and the engines it produces.
+"""What an export job runs: the restricted load, the conversion and the placement of the model.
 
-The Celery handler of the ``gpu_export`` queue is ``export/export_tasks.py``. Every head kind goes
-through the one script ``export/ultralytics_export.py``; the head kind only decides the name of the
-engine it builds (``src/domain/model_families.py::engine_name``).
+The Celery handler of the ``gpu_export`` queue is ``export/export_tasks.py``; this module is its part
+with no database in it, so it runs (and is tested) on its own. ``POST /models/upload`` and
+``POST /models/{name}/export`` start the job; the worker converts the weights with the native
+converter of the family (``weights.yolo``: verified FP32 safetensors plus ``model.json``, the
+numbers checked against PyTorch or ONNX Runtime on two public photos) and places the result in the
+model repository the frame engine serves (``src/services/models/native_export.py``). Nothing is
+built for a particular GPU: the engine reads the weights itself.
 """
 
 from __future__ import annotations
 
-import sys
+import asyncio
+import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from weights import common
 
 from src.domain.job_failure import JobFailedError
-from src.domain.model_families import HEAD_KINDS, engine_name
-from src.services.models.model_export import StagedUpload, validate_pytorch_model
+from src.services.models import convert_run, model_folder, native_export
+from src.services.models.model_export import SOURCE_SUFFIXES, StagedUpload, validate_pytorch_model
 
 
-EXPORT_DIR = Path(__file__).resolve().parent
-APP_DIR = EXPORT_DIR.parent
-EXPORT_SCRIPT = EXPORT_DIR / 'ultralytics_export.py'
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+STAGED_UPLOAD_GLOBS = tuple(f'.upload-*{suffix}' for suffix in SOURCE_SUFFIXES)
+STAGED_UPLOAD_MAX_AGE_S = 6 * 3600.0
+_CONVERTED = 'native'
 
 
-def validated_job(job: dict[str, Any]) -> dict[str, Any]:
-    """The job's params with the model facts of the restricted load, and an upload placed.
+@dataclass(frozen=True)
+class BuiltModel:
+    """A model placed in the repository: its version and what its manifest says."""
 
-    The ``validating`` stage of the job. It loads the staged upload (``staged_file``) or, for a
-    re-export, the stored ``pt_file`` with ``validate_pytorch_model``; the head kind, class count
-    and class names come from that load. An upload replaces the stored weights only after the
-    load accepted it, so a refused upload leaves the earlier file in place. A refused or unreadable
-    staged file is removed, a stored file never.
+    version: int
+    converted: native_export.ConvertedModel
+
+
+def check_source(source: Path) -> None:
+    """The restricted load of a ``.pt``: it must be a YOLO detection model.
+
+    The load refuses anything but the Ultralytics allow-list of classes, so a pickle that names
+    another function is never run. An ``.onnx`` is read by the conversion, which refuses a graph
+    that is not an Ultralytics detection export.
 
     Raises:
-        FileNotFoundError: the weights are not there.
-        JobFailedError: the load refused the file (code ``model_refused``).
+        JobFailedError: ``model_refused``, with the load's message.
     """
-    stored = Path(job['pt_file'])
-    staged = job.get('staged_file')
-    upload = StagedUpload(Path(staged), stored) if staged else None
-    source = upload.path if upload else stored
-    if not source.is_file():
-        raise FileNotFoundError(f'weights not found: {source}')
-    try:
-        is_valid, message, info = validate_pytorch_model(source)
-        if not is_valid:
-            raise JobFailedError('model_refused', message)
-    except BaseException:
-        if upload:
-            upload.discard()
-        raise
-    if upload:
-        upload.place()
-    return {
-        **{key: value for key, value in job.items() if key != 'staged_file'},
-        'head_kind': info['head_kind'],
-        'num_classes': info['num_classes'],
-        'class_names': list(info['class_names']),
-    }
-
-
-STAGED_UPLOAD_GLOB = '.upload-*.pt'
-STAGED_UPLOAD_MAX_AGE_S = 6 * 3600.0
+    if source.suffix != '.pt':
+        return
+    is_valid, message, _ = validate_pytorch_model(source)
+    if not is_valid:
+        raise JobFailedError(native_export.REFUSED, message)
 
 
 def sweep_staged_uploads(
@@ -72,14 +67,14 @@ def sweep_staged_uploads(
 ) -> list[Path]:
     """Remove the staged uploads in ``directory`` no active job will place; the paths removed.
 
-    A job cancelled while queued, failed or lost leaves its ``.upload-*.pt``. ``in_use`` holds the
+    A job cancelled while queued, failed or lost leaves its ``.upload-*.pt`` or ``.upload-*.onnx`` file. ``in_use`` holds the
     ``staged_file`` of every active ``model_export`` job; a file younger than the bound may belong
     to an upload whose job row is not committed yet. Only the staged name is matched, so a placed
-    ``{name}.pt`` is never touched.
+    weights file is never touched.
     """
     cutoff = (time.time() if now is None else now) - older_than_s
     removed: list[Path] = []
-    for path in sorted(directory.glob(STAGED_UPLOAD_GLOB)):
+    for path in sorted(p for glob in STAGED_UPLOAD_GLOBS for p in directory.glob(glob)):
         if str(path) in in_use or not path.is_file() or path.stat().st_mtime > cutoff:
             continue
         path.unlink(missing_ok=True)
@@ -87,36 +82,88 @@ def sweep_staged_uploads(
     return removed
 
 
-def _head_kind(job: dict[str, Any]) -> str:
-    """The job's head kind. A job queued before head kinds existed carries none: fail closed."""
-    kind = job.get('head_kind')
-    if kind not in HEAD_KINDS:
-        raise ValueError(
-            'this export job has no head kind (it was queued by an older version): '
-            're-upload the model'
+async def _convert(
+    source: Path, scratch: Path, *, name: str, version: int, cancelled: Callable[[], bool]
+) -> Path | None:
+    """Convert ``source`` into ``scratch``; the folder, or ``None`` when the job was cancelled.
+
+    Raises:
+        JobFailedError: ``model_refused``: the converter refused the model or its numbers differ.
+        RuntimeError: the converter crashed, which says nothing about the model.
+    """
+    built = scratch / _CONVERTED
+    cmd = convert_run.convert_command(
+        source, built, name=name, version=version, source_url=f'upload:{name}'
+    )
+    result = await convert_run.run_convert(cmd, cancelled=cancelled)
+    if result.cancelled:
+        return None
+    if result.returncode != 0:
+        reason = result.refusal
+        if reason is not None:
+            raise JobFailedError(native_export.REFUSED, reason)
+        raise RuntimeError(
+            f'the conversion crashed (exit {result.returncode}):\n' + '\n'.join(result.tail)
         )
-    return str(kind)
+    try:
+        common.require_loadable(built)
+    except common.VerificationError as exc:
+        raise JobFailedError(native_export.REFUSED, str(exc)) from exc
+    return built
 
 
-def build_command(job: dict[str, Any]) -> list[str]:
-    """The export subprocess for a job. The script writes labels and ``config.pbtxt`` itself and,
-    for a re-export, replaces a differing config: the config must match the engine it serves."""
-    _head_kind(job)
-    return [
-        sys.executable,
-        str(EXPORT_SCRIPT),
-        '--custom-model',
-        f'{job["pt_file"]}:{job["triton_name"]}:{job["max_batch"]}',
-        '--formats',
-        *job['formats'],
-        '--overwrite-config',
-    ]
+async def build_model(
+    job: dict[str, Any],
+    models_dir: Path,
+    *,
+    cancelled: Callable[[], bool],
+    on_stage: Callable[[str], Awaitable[None]],
+) -> BuiltModel | None:
+    """Convert the job's weights and place them in ``models_dir`` as a new version of the model.
 
+    ``None`` when the job was cancelled, with nothing left behind. A refused model raises
+    ``JobFailedError`` and leaves the repository as it found it. An upload replaces the stored
+    weights only after the conversion was verified, so a refused upload replaces nothing; a
+    staged file that was not placed is removed, a stored file never.
 
-def engines_to_load(job: dict[str, Any]) -> list[str]:
-    """The Triton models the job builds: one engine for ``trt`` or ``all``, none for ``onnx``."""
-    kind = _head_kind(job)
-    formats = job['formats']
-    if 'trt' in formats or 'all' in formats:
-        return [engine_name(job['triton_name'], kind)]
-    return []
+    Raises:
+        FileNotFoundError: the weights are not there.
+        JobFailedError: ``model_refused``.
+    """
+    name = str(job['triton_name'])
+    stored = Path(job['source_file'])
+    staged = job.get('staged_file')
+    upload = StagedUpload(Path(staged), stored) if staged else None
+    source = upload.path if upload else stored
+    if not source.is_file():
+        raise FileNotFoundError(f'weights not found: {source}')
+    placed = False
+    try:
+        await on_stage('validating')
+        await asyncio.to_thread(check_source, source)
+        await on_stage('exporting')
+        model_dir = models_dir / name
+        version = model_folder.next_version(model_dir)
+        with tempfile.TemporaryDirectory(prefix='op-export-') as scratch:
+            built = await _convert(
+                source, Path(scratch), name=name, version=version, cancelled=cancelled
+            )
+            if built is None:
+                return None
+            converted = await asyncio.to_thread(native_export.read_converted, built)
+            await asyncio.to_thread(
+                native_export.install,
+                built,
+                model_dir,
+                name=name,
+                version=version,
+                max_batch=int(job['max_batch']),
+                converted=converted,
+            )
+        if upload:
+            upload.place()
+        placed = True
+        return BuiltModel(version, converted)
+    finally:
+        if upload and not placed:
+            upload.discard()

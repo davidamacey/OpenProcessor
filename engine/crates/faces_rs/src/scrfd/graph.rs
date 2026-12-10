@@ -56,17 +56,16 @@ fn backbone(b: &mut Builder, spec: &ScrfdSpec, input_hw: (usize, usize)) -> Vec<
     let first_hw = half(input_hw);
     let mut x = b.map(first_hw, spec.stem[0]);
     let wc = 3_usize.next_multiple_of(8);
+    let rows = x.view.c;
     let weight = b.weight(
         Recipe::DenseTaps {
             name: "stem.0.weight".to_owned(),
-            oc: spec.stem[0],
-            ic: 3,
-            k: 3,
-            wc,
+            shape: (spec.stem[0], 3, 3, wc),
+            rows,
         },
-        spec.stem[0] * 9 * wc,
+        rows * 9 * wc,
     );
-    let bias = b.plain("stem.0.bias", spec.stem[0]);
+    let bias = b.padded_plain("stem.0.bias", spec.stem[0], rows);
     b.push(Step::First(FirstConv {
         dst: x.view,
         weight,
@@ -90,7 +89,7 @@ fn backbone(b: &mut Builder, spec: &ScrfdSpec, input_hw: (usize, usize)) -> Vec<
         );
         x = next;
     }
-    let pooled = b.map(half(first_hw), x.view.c);
+    let pooled = b.map(half(first_hw), x.real);
     let weight = b.weight(Recipe::PoolTap { c: x.view.c }, 9 * x.view.c);
     b.push(Step::MaxBlur(MaxBlur {
         src: x.view,
@@ -234,6 +233,7 @@ fn head(b: &mut Builder, spec: &ScrfdSpec, feats: &[Map; 3]) -> BufferId {
                 row_off,
             },
             hw: f.hw,
+            real: c,
         };
         let a = h.anchors;
         for (name, dst, act) in [

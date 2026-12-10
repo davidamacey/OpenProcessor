@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from src.services.accounts.sessions import IssuedSession
 
 Channel = Literal['admin', 'email']
-CHANNELS: Final[tuple[Channel, ...]] = ('admin', 'email')
 SETUP_STATES: Final = frozenset({'pending', 'active'})
 """A link serves a person waiting to set up, or an active one whose way to sign in is being reset."""
 

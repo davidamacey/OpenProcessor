@@ -29,7 +29,7 @@ def _worker_fakes(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, RecordSta
     pool = MagicMock()
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
-    pool.is_model_ready = AsyncMock(return_value=False)
+    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
 
@@ -111,7 +111,7 @@ class TestModelsStillLoading:
         judged "not ready" (which would switch box vectors off for the life of the process)."""
         from src.services.models import model_wait
 
-        pool, record = _worker_fakes(monkeypatch)
+        _pool, record = _worker_fakes(monkeypatch)
         loading = model_wait.ModelsState(
             7, ({'name': 'pe_crop_encoder', 'state': 'LOADING', 'reason': ''},)
         )
@@ -125,11 +125,13 @@ class TestModelsStillLoading:
         monkeypatch.setattr(model_wait, 'read_models_state', read)
         probed_after: list[int] = []
 
-        async def crop_encoder_ready(_model: str, client_timeout: float | None = None) -> bool:
+        async def crop_encoder_ready(_model: str) -> bool:
             probed_after.append(len(asked))
             return True
 
-        pool.is_model_ready = AsyncMock(side_effect=crop_encoder_ready)
+        monkeypatch.setattr(
+            runner_mod.model_residency, 'is_ready', AsyncMock(side_effect=crop_encoder_ready)
+        )
         args = parse_args(
             [
                 '--triton=triton:8001',

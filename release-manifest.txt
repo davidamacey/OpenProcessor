@@ -25,7 +25,6 @@ scripts/lib/cli_quarantine.sh
 scripts/lib/download.sh
 scripts/lib/model_groups.sh
 scripts/lib/model_setup.sh
-scripts/lib/trt_engine_batch.tsv
 scripts/lib/vlm_catalog.sh
 scripts/lib/vlm_switch.sh
 scripts/lib/image_keys.sh

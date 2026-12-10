@@ -95,5 +95,5 @@ fn a_weight_fp16_cannot_hold_is_refused_by_name() {
 fn a_list_of_the_wrong_length_is_refused() {
     let (plan, mut host) = loaded();
     host.pop();
-    assert!(matches!(to_fp16(&plan, host), Err(HalfError::Count(_, _))));
+    assert!(matches!(to_fp16(&plan, host), Err(HalfError::Count { .. })));
 }

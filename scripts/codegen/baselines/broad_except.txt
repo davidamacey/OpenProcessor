@@ -8,12 +8,6 @@ docker/trainer/trainer_kwargs.py	1	probe boundary: any auto-batch probe failure 
 export/download_face_models.py	2	CLI boundary: any download/validation error is printed and returns False
 export/download_paddleocr.py	2	CLI boundary: any download/validation error is printed and returns False
 export/download_pytorch_models.py	1	CLI boundary: a failed download is logged and returns False
-export/export_face_recognition.py	1	CLI boundary: TensorRT build errors are printed and return False
-export/export_mobileclip_image_encoder.py	2	CLI boundary: TensorRT build errors are printed, fp16 falls back to fp32
-export/export_paddleocr_det.py	2	CLI boundary: ONNX/TensorRT errors are printed and return failure
-export/pe_text_validate.py	2	validation boundary: ONNX Runtime raises its own error types; recorded in the report
-export/scrfd_onnx.py	1	CLI boundary: inference-test error is logged and returns False
-export/scrfd_triton.py	1	CLI boundary: TensorRT build errors are logged and return False
 scripts/bench/gpu_decode_bench.py	2	bench boundary: a failed decoder is recorded as an error string in its row and the sweep continues
 scripts/bench/vectordb/orchestrate.py	1	readiness poll: any connect or HTTP error means not ready yet and is retried until the deadline, which then raises
 scripts/curation/_vlm_activity.py	1	per-project boundary: an unreadable VLM state skips that project, printed

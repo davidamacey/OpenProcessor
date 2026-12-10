@@ -73,8 +73,8 @@ ARCFACE_REF_LANDMARKS = [
 | `src/utils/face_align.py` | Umeyama similarity transform, ArcFace alignment |
 | `src/routers/faces.py` | API endpoints: /faces/detect, /recognize, /verify, /search, /identify |
 | `src/services/inference.py` | Orchestrates detection + recognition pipeline |
-| `export/export_scrfd.py` | SCRFD ONNX download + TensorRT export |
-| `export/export_face_recognition.py` | ArcFace ONNX → TensorRT export |
+| `export/weights/scrfd.py` | SCRFD ONNX to the engine's verified weight pair |
+| `export/weights/arcface.py` | ArcFace ONNX to the engine's verified weight pair |
 
 ---
 

@@ -114,7 +114,7 @@ The recognition model uses `ppocrv6_dict.txt` with 18708 characters:
 
 `./openprocessor models install --only ocr` (or `models repair`) fetches the verified
 `model.safetensors` and `model.json` of both models into `models/<name>/<version>/`; the frame engine
-mounts `models/` read-only at `/models`. The export scripts in [export/README.md](../export/README.md#pp-ocrv6-text-recognition)
+mounts `models/` read-only at `/models`. The export scripts in [export/README.md](../export/README.md#files)
 make the files from the PP-OCRv6 ONNX files when you build them yourself. The dynamic shapes are
 detection `1x3x32x32` to `4x3x960x960` and recognition `1x3x48x48` to `64x3x48x2048`.
 
@@ -390,8 +390,7 @@ models/
 ```text
 export/
 ├── download_paddleocr.py         # Download ONNX models
-├── export_paddleocr_det.py       # Export the detection model
-└── export_paddleocr_rec.py       # Export the recognition model
+└── weights/ppocr.py              # Convert the detection and recognition models
 
 scripts/
 └── export_paddleocr.sh           # Automated export script

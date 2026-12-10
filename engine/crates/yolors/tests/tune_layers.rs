@@ -6,8 +6,8 @@ mod common;
 
 use common::tiny;
 use gpu_nn::net::Step;
+use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
 use yolors::arch::lower;
-use yolors::plan::tune::{TuneTable, choose, layer_keys};
 
 #[test]
 fn each_dense_layer_has_a_key_and_the_table_covers_the_distinct_shapes() {

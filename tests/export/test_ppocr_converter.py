@@ -290,19 +290,6 @@ def test_the_class_names_must_match_the_graphs_classes(
         ppocr.from_model('rec', models['rec'], tmp_path / 'x.onnx', URL, NAMES[:-1])
 
 
-def test_input_constants_are_the_exporters() -> None:
-    det = (ROOT / 'export' / 'export_paddleocr_det.py').read_text(encoding='utf-8')
-    mean = re.search(r'UINT8_MEAN = \(([^)]*)\)', det)
-    std = re.search(r'UINT8_STD = \(([^)]*)\)', det)
-    assert mean
-    assert std
-    assert [float(v) for v in mean.group(1).split(',')] == ppocr.INPUT['det']['mean']
-    assert [float(v) for v in std.group(1).split(',')] == ppocr.INPUT['det']['std']
-    rec = (ROOT / 'export' / 'export_paddleocr_rec.py').read_text(encoding='utf-8')
-    assert '(x / 255 - 0.5) / 0.5' in rec
-    assert ppocr.INPUT['rec'] == {'mean': [0.5] * 3, 'std': [0.5] * 3}
-
-
 def test_ctc_reading_merges_repeats_and_drops_blanks() -> None:
     probs = np.zeros((7, 5))
     probs[np.arange(7), [0, 2, 2, 0, 2, 3, 3]] = 1.0

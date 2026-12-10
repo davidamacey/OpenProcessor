@@ -520,6 +520,21 @@ retried without new evidence.
   WIDER FACE. Not built here: an FP16 plan; the SCRFD anchors, NMS, alignment and the embedding's normalisation stay in
   `frame_engine`.
 
+- **Result (lane v8-faces-fp16, GPU 0):** both networks run on the FP16 tensor-core path and as captured graphs at FP32 and FP16
+  (`gpu_nn::net::cuda::PrecisionSessions`, shared with `yolors`, whose `DeviceSession` is now that plus its answer split). New FP16 steps in the `convmma`
+  area (rebuilt in the pinned image): K1's epilogue takes `Activation::ReluAfterResidual` (through the shared `common::epilogue`), `convmma_maxblur_f16`
+  (the detector's stem pool) and `convmma_prelu_f16` (ArcFace); `maxblur_entry!` and `prelu_entry!` in `common.rs` are the one source of the FP32 and FP16
+  kernels (the FP32 conv area was rebuilt from them; its device tests pass and the real SCRFD FP32 figures against ONNX Runtime are unchanged).
+  Shared pieces moved into `gpu_nn`: `net::tune` (tile choice), `net::half` (weight conversion refused by tensor name), `net::fp16::Precision`.
+  `faces_rs` pads every channel count to a multiple of 8 with exact zeros (SCRFD's stem has 28). Engine: `OP_FRAME_ENGINE_FACES_PRECISION`
+  (`auto`, default, FP16 on sm_80 and newer; `fp32`; `fp16`), `CudaSessions::with_faces_precision`, FP32 reruns counted in the existing metric. Measured
+  figures, the proposed FP16 bars and the default decision: `02_sources.md` section E, "Faces FP16": SCRFD 54 to 57 ms per image eager, 59 FP32 graph,
+  2.9 ms (batch 1) and 2.0 ms (batch 8) at FP16; ArcFace 52 to 53 ms eager, 0.67 to 1.6 ms at FP16; FP16 finds every face FP32 finds (1,292 of
+  1,292), recall on WIDER val identical, ArcFace cosine at least 0.9999972 and the same nearest face for 1,500 of 1,500. **Owed:** the RV6 paired bootstrap,
+  the box IoU tail of faces under 64 px (min 0.9647 against the 0.99 asked), the wave's `tests/gpu` legs of the new kernels in a full run (the five tile rows
+  keep their open finding), `OP_FRAME_ENGINE_FACES_PRECISION` in the video rig, and the merge of `int/v080` into this branch (not done by the lane: the
+  merge was refused by the permission check).
+
 ### P4.3 OCR (`ppocr_rs`)
 - **Goal:** PP-OCRv6 medium det (conv stack, dynamic H and W in shape buckets) and rec (conv + SVTR).
 - **Files:** `engine/crates/ppocr_rs/**`, `export/weights/ppocr.py`, engine wiring.
@@ -704,6 +719,34 @@ retried without new evidence.
   (e) the `scripts/bench` Triton readers (`triton_snapshot`, `TritonModels`) and the Triton-HTTP `/metrics` probes of the
   benchmark suites; (f) live rows pending wave run: the harness with the stub repository (`verify-data-init` seed, a promote through
   `fake_consumers.py`), `compose.real-engine.yml`, the Helm pod on a cluster, a native promote with a real run.
+- **Export native (lane v8-export-native, CPU tiers; Python, image and docs done; the bench Triton readers and the N0 bed left):**
+  built: (1) `POST /models/upload` and `POST /models/{name}/export` run `weights.yolo convert` in a subprocess
+  (`src/services/models/convert_run.py`) and place the verified pair as a new version of the model's own name, `config.pbtxt`
+  and `labels.txt` first and the manifest last (`src/services/models/native_export.py`, `model_folder.py`); a file that fails
+  verification, is not a detector or names a model no upload created is refused with a typed error and leaves nothing behind;
+  the job row, Idempotency-Key and 409 `job_busy` are unchanged; the `formats`, `formats_completed`, `formats_pending`,
+  `triton_trt*`, `embedded_nms` and `track` wire fields, `engine_builds` (now `model_uploads`), `engine_facts` and the
+  head-kind engine names are deleted and the contracts regenerated; (2) the TensorRT builders are deleted with their tests
+  (`export_*`, `trt_utils`, `trt_build_settings`, `yolo_trt_build`, `build_pe_engine`, the Triton config renderers, the PE ONNX
+  export and its rotary and rearrange shims, `ocr_graph`, `ultralytics_export`, the `--formats plan` path of the bake-off
+  quantizer), 282 ledger rows (both commits) in `tests/parity/ledger/export-native.tsv`; what other code needed moved first
+  (`weights/arcface.py` owns its pixel normalisation, `export/identity_text_source.py` is the line reader's pinned source,
+  `export/clip_loaders.py` the research CLIP loaders); (3) the export image has no TensorRT (the `engine-builder` and
+  `builder-engine` stages, the pin and the preflight checks are gone) and keeps PyTorch from the layer it shares with ml,
+  trainer and render, the converters and the two bundled photos: 8,452,595,371 bytes by `docker image inspect` (13.2 GB as
+  0.7.0), 359,484,928 bytes on top of the ml layers, budget 396,000,000; (4) the promote `fp16` field and its checkbox are
+  gone (the engine's `OP_FRAME_ENGINE_YOLO_PRECISION` decides); (5) the per-image licence, Flickr URL and author of the two
+  bundled COCO photos are in their notice. **Finding for the owner:** id 1584 is CC BY-NC-ND 2.0 and id 11051 CC BY-ND 2.0, not
+  the permissive terms the old notice implied; the files ship unchanged but the NonCommercial term is a restriction on
+  every use of the first, so a replacement photo with a public-domain or CC BY licence is the clean fix (it moves the
+  converters' numerical check inputs). **Owed and deferred:** the `scripts/bench` Triton readers (`triton_snapshot`,
+  `TritonModels`, `parse_triton_stats`, the Triton-HTTP probes of `suite_probes`, `ingest_sweep_probes`, `run_baseline`,
+  `gpu_decode_bench`) and the whole N0 comparison bed (stand-in TensorRT plans, `compose.n0.yml`, `frame_engine_bed.sh`,
+  `test_n0_bed`), which has no model server left and whose plan builder is now gone; **P7.5 deletion items** (DeepStream
+  stays until the video gate passes): `export/video_models.py`, `fused_onnx.py`, `video_quantize.py`, `scrfd_end2end.py`,
+  `make export-video-models`, ModelOpt, `polygraphy`, `nvidia-cudnn-cu13` and the `LD_LIBRARY_PATH` of the export stage.
+  Live rows pending the wave: an upload and an export through `model-export-worker` against a real engine, the DB tests of
+  the handler and routes rewritten in the previous commit.
 
 - **Rust teardown (lane v8-rust-teardown, CPU tiers; closes owed item (a) of Triton-final):** built: (1) every model runs in
   process: `Routed`, `Held`, `Holds` and the server branch of the engine's calls are deleted, the `Gpu` calls `InProcess`

@@ -1,7 +1,7 @@
-"""Host and stack probes for the baseline suite: processes, GPU gauges, CPU, Triton, environment.
+"""Host and stack probes for the baseline suite: processes, GPU gauges, CPU, engine statistics, environment.
 
 Everything here reads the machine or the running stack (``docker``, ``nvidia-smi``, cgroup
-files, Triton HTTP) and returns plain data; the arithmetic lives in
+files, the engine's metrics port) and returns plain data; the arithmetic lives in
 ``suite_lib.py`` and the measurement phases in ``suite_ingest.py`` and ``suite_phases.py``.
 """
 
@@ -30,7 +30,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench.baseline_report import parse_prometheus
 from scripts.bench.run_baseline import GpuSampler, read_nvidia_smi
-from scripts.bench.suite_lib import foreign_gpu_summary, parse_pmon, parse_triton_stats
+from scripts.bench.suite_lib import foreign_gpu_summary, parse_engine_stats, parse_pmon
 from scripts.datasets.bench_set import load_pin
 
 
@@ -123,7 +123,8 @@ def cgroup_cpu_s(container: str) -> float:
 # and the `op_*` stage series are, runs behind it as `api-py`.
 PYTHON_API = 'api-py'
 FRONT = 'api'
-API_CPU_CONTAINERS = (PYTHON_API, FRONT, 'triton')
+ENGINE = 'frame-engine'
+API_CPU_CONTAINERS = (PYTHON_API, FRONT, ENGINE)
 
 BACKGROUND = (PYTHON_API, FRONT, 'vlm-worker', 'detection-worker', 'cluster-refresh')
 
@@ -162,12 +163,9 @@ def wait_idle(project: str, limit_s: float = 300.0, threshold: float = 0.3) -> d
             return {'cores': cores, 'waited_s': time.monotonic() - started, 'quiet': quiet}
 
 
-def triton_snapshot(client: httpx.Client, url: str) -> dict[str, Any]:
-    return parse_triton_stats(client.get(f'{url}/v2/models/stats').raise_for_status().json())
-
-
-def triton_configs(client: httpx.Client, url: str, models: list[str]) -> dict[str, Any]:
-    return {m: client.get(f'{url}/v2/models/{m}/config').raise_for_status().json() for m in models}
+def engine_snapshot(client: httpx.Client, url: str) -> dict[str, Any]:
+    """The engine's per-model counters now; ``url`` is its metrics endpoint."""
+    return parse_engine_stats(scrape(client, url))
 
 
 def scrape(client: httpx.Client, url: str) -> dict[str, float]:
@@ -258,16 +256,6 @@ def phase_env(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
             ['docker', 'inspect', '--format', '{{.Name}} {{.Config.Image}}', *names]
         ).splitlines()
     )
-    trt = run_cmd(
-        [
-            'docker',
-            'exec',
-            f'{args.project}-triton',
-            'sh',
-            '-c',
-            'ls /usr/lib/x86_64-linux-gnu | grep -m1 -o "libnvinfer.so.[0-9.]*"',
-        ]
-    ).strip()
     pin = load_pin(args.manifest)
     before = []
     for _ in range(args.idle_samples):
@@ -293,8 +281,6 @@ def phase_env(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
         'software': {
             'harness_git_sha': run_cmd(['git', '-C', str(_REPO_ROOT), 'rev-parse', 'HEAD']).strip(),
             'stack_version': client.get(f'{args.api_url}/health').json().get('version'),
-            'triton_server': client.get(f'{args.triton_url}/v2').json().get('version'),
-            'tensorrt_runtime_lib': trt,
             'containers': images,
         },
         'dataset': {

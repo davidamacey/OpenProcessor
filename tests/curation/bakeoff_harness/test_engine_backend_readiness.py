@@ -8,9 +8,9 @@ from typing import Any
 import numpy as np
 import pytest
 import tritonclient.grpc as grpcclient
-from scripts.curation.bakeoff.backends.triton_trt import ModelNotServedError, TritonYoloDetector
 
-from scripts.curation.bakeoff.backends import triton_trt
+from scripts.curation.bakeoff.backends import engine_model
+from scripts.curation.bakeoff.backends.engine_model import EngineYoloDetector, ModelNotServedError
 
 
 class _Client:
@@ -36,25 +36,26 @@ class _Client:
 
 def _patch(monkeypatch: pytest.MonkeyPatch, client: _Client) -> None:
     monkeypatch.setattr(grpcclient, 'InferenceServerClient', lambda **_k: client)
+    monkeypatch.setattr(engine_model, 'frame_engine_url', lambda: 'engine:4613')
 
 
-def test_a_model_not_ready_on_triton_is_refused_with_the_reason(
+def test_a_model_not_ready_on_the_engine_is_refused_with_the_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _Client(ready=False)
     _patch(monkeypatch, client)
-    with pytest.raises(ModelNotServedError, match='not READY on the model server at triton:8001'):
-        TritonYoloDetector(url='triton:8001', model='cars_det')
-    assert client.timeouts['ready'] == triton_trt.READY_TIMEOUT_S
+    with pytest.raises(ModelNotServedError, match='not READY on the engine at engine:4613'):
+        EngineYoloDetector(model='cars_det')
+    assert client.timeouts['ready'] == engine_model.READY_TIMEOUT_S
 
 
 def test_a_ready_model_is_called_with_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _Client(ready=True)
     _patch(monkeypatch, client)
-    detector = TritonYoloDetector(url='triton:8001', model='cars_det')
+    detector = EngineYoloDetector(model='cars_det')
     with pytest.raises(ConnectionAbortedError):
         detector.detect(np.zeros((64, 64, 3), dtype=np.uint8))
-    assert client.timeouts['infer'] == triton_trt.INFER_TIMEOUT_S
+    assert client.timeouts['infer'] == engine_model.INFER_TIMEOUT_S
 
 
 def test_pixels_the_model_cannot_take_are_refused_before_the_first_image(
@@ -62,4 +63,4 @@ def test_pixels_the_model_cannot_take_are_refused_before_the_first_image(
 ) -> None:
     _patch(monkeypatch, _Client(ready=True, datatype='INT64'))
     with pytest.raises(ModelNotServedError, match='INT64'):
-        TritonYoloDetector(url='triton:8001', model='cars_det')
+        EngineYoloDetector(model='cars_det')

@@ -4,17 +4,17 @@ Writes (and merges into) one JSON document with a fixed schema, so a phase can b
 re-run alone. Phases (``--phases``, comma list; default all but ``vlm``):
 
 * ``env``: GPU model/driver/CUDA, CPU, RAM, git sha, container image digests,
-  Triton version, dataset pin hash, foreign GPU load before the runs.
+  dataset pin hash, foreign GPU load before the runs.
 * ``ingest``: ``--reps`` interleaved repetitions of ingest through
   ``POST .../ingest/upload`` and ``POST .../ingest/batch`` on a fresh project each,
-  with the stage timers, Triton statistics, wire bytes, CPU seconds, GPU samples,
+  with the stage timers, engine model statistics, CPU seconds, GPU samples,
   cluster training wall time.
 * ``endpoints``: /detect, /embed/image, /faces/detect, /ocr/predict, sequential and concurrent.
 * ``vlm``: ``POST .../vlm/label_batch`` on crops of the last ingest project.
 
     baseline_suite.py --manifest scripts/datasets/manifests/coco_bench_2000.json \\
         --images data/samples/coco_bench_2000/images --out artifacts_local/bench/v050.json \\
-        --project base045 --api-url http://127.0.0.1:4903 --triton-url http://127.0.0.1:4900 \\
+        --project base045 --api-url http://127.0.0.1:4903 --engine-metrics-url http://127.0.0.1:4613/metrics \\
         --source-map HOST_DIR=/data/source/coco_bench_2000
 
 Nothing here reads image content into the report; paths and names are not recorded.
@@ -64,7 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--api-url', required=True)
     add_api_metrics_argument(p)
     api_auth.add_api_key_argument(p)
-    p.add_argument('--triton-url', required=True)
+    p.add_argument(
+        '--engine-metrics-url', required=True, help="the frame engine's metrics endpoint"
+    )
     p.add_argument(
         '--phases', default=','.join(DEFAULT_PHASES), help=f'comma list from {",".join(PHASES)}'
     )

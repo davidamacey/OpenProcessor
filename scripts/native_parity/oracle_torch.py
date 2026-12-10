@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PyTorch FP32 check of an export, where a checkpoint exists (plan section 7, rung 3).
 
-    oracle_torch.py --factory export.pe_image_onnx_export:build_reference \\
+    oracle_torch.py --factory my_package.my_module:build_reference \\
         --inputs ref/coco_va_200.npz --input-map x=images --out golden/pe_torch.npz
 
 ``--factory`` is ``package.module:callable``; the callable takes no argument and returns a

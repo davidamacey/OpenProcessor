@@ -120,6 +120,11 @@ def env_names_with_prefix(prefix: str) -> list[str]:
     return sorted(k for k in os.environ if k.startswith(prefix))
 
 
+def child_env(**overrides: str) -> dict[str, str]:
+    """This process's environment with ``overrides`` set, for a subprocess it starts."""
+    return {**os.environ, **overrides}
+
+
 def _check_range(
     name: str, raw: str, value: float, minimum: float | None, maximum: float | None
 ) -> None:

@@ -1,7 +1,7 @@
 """The two public COCO val2017 photos every converter's reference check runs on.
 
 Project rule: sample images are public COCO / Open Images files, never a vendor's bundled demo
-photos. ``STREET`` has a bus and readable text; ``FACES`` has two frontal faces. They are bundled in
+photos. ``STREET`` has a bus, a car with a readable plate, a motorcycle with a rider and signs; ``FACES`` has two frontal faces. They are bundled in
 ``public_photos/`` (licence and attribution in its ``README.md``), so a conversion and a promote run on
 a worker with no network.
 """
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     import numpy as np
 
 PHOTO_DIR = Path(__file__).resolve().parent / 'public_photos'
-NAMES = {'street': '000000001584.jpg', 'faces': '000000011051.jpg'}
+NAMES = {'street': '000000206487.jpg', 'faces': '000000286553.jpg'}
 
 
 def load_bgr() -> dict[str, np.ndarray]:

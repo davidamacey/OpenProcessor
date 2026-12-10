@@ -6,7 +6,7 @@ The class serves the text tower; the image encoders run in the frame engine:
   ``pe_image_encoder`` (336 input, one centre square per photo) and the crop encoder
   ``pe_crop_encoder`` (its own input size, the whole box letterboxed; the same weights built at a
   224 input). They are two models and two vector spaces; the text tower below matches both.
-* **Text encoder**: the text-tower graph from ``export/export_pe_text_encoder.py`` served as
+* **Text encoder**: the text tower from ``export/weights/pe_text.py`` served as
   ``pe_text_encoder`` (a ``tensorrt_plan`` FP16 engine on the GPU, one instance shared by every uvicorn worker),
   called synchronously through :class:`~src.clients.pe_text_backends.TritonTextBackend` and
   LRU-cached so the same phrase typed twice is never re-encoded. There is no in-process

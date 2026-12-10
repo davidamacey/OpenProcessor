@@ -16,7 +16,7 @@ def _run(images_per_s: float) -> dict[str, Any]:
         'items_per_image': 6.4,
         'request_p50_s': 14.0,
         'api_cpu_s_per_image': 0.5,
-        'triton_cpu_s_per_image': 0.03,
+        'engine_cpu_s_per_image': 0.03,
         'cluster_train_wall_s': 100.0,
     }
     return {
@@ -24,18 +24,15 @@ def _run(images_per_s: float) -> dict[str, Any]:
         'stages': {
             'decode': {'calls': 2000.0, 'seconds': 10.0, 'mean_ms': 5.0, 'bytes': 2000 * 1024.0}
         },
-        'triton': {
+        'engine': {
             'pe_image_encoder': {
                 'inferences': 14000,
                 'mean_batch': 20.0,
                 'queue_ms_per_request': 300.0,
-                'exec_input_ms': 0.5,
                 'exec_infer_ms': 250.0,
-                'exec_output_ms': 2.0,
                 'executions': 700,
             }
         },
-        'triton_wire_bytes': {'pe_image_encoder': {'request_bytes': 2000 * 9 * 1024}},
         'gpu': {'0': {'util_mean_pct': 90.0, 'mem_peak_mb': 33000.0}},
         'attribution': {'own_sm_mean_pct': 88.0, 'foreign_sm_mean_pct': 0.0},
     }
@@ -46,14 +43,6 @@ def _doc() -> dict[str, Any]:
     block = {'summary': summarize_runs([x['flat'] for x in runs]), 'runs': runs}
     return {
         'ingest': {'config': {'images': 2000}, 'upload': block, 'batch': block},
-        'triton': {
-            'pe_image_encoder': {
-                '8': {
-                    'points': [{'concurrency': 1.0, 'infer_per_sec': 62.0, 'p50_ms': 124.0}],
-                    'best': {'concurrency': 1.0, 'infer_per_sec': 62.0},
-                }
-            }
-        },
         'endpoints': {
             'images': 200,
             'detect': {
@@ -84,11 +73,10 @@ def test_stage_table_is_per_image() -> None:
 
 
 def test_models_table_gpu_busy_per_image() -> None:
-    out = r.triton_models(_doc())
+    out = r.engine_models(_doc())
     assert '`pe_image_encoder` | 7.00 (7.00-7.00) | 20.0 (20.0-20.0)' in out
     assert '87.5 (87.5-87.5)' in out  # 250 ms x 700 executions / 2000 images
 
 
-def test_perf_and_endpoint_tables_render() -> None:
-    assert '| `pe_image_encoder` | 8 | 62 | 124.0 | 62 | 1 |' in r.perf_points(_doc())
+def test_endpoint_table_renders() -> None:
     assert '| `detect` | 1 | 10.0 (10.0-10.0) |' in r.endpoints(_doc())

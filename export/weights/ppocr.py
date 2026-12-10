@@ -48,8 +48,8 @@ KINDS = {
     'det': ('ppocr_det', 'PP-OCRv6_medium_det_onnx'),
     'rec': ('ppocr_rec', 'PP-OCRv6_medium_rec_onnx'),
 }
-# The exporters' normalisation (export_paddleocr_det.UINT8_MEAN/UINT8_STD, and the recogniser's
-# ``(x / 255 - 0.5) / 0.5`` of export_paddleocr_rec): applied to BGR planes of ``uint8 / 255``.
+# The nets' normalisation (the detector's ImageNet mean and std, the recogniser's
+# ``(x / 255 - 0.5) / 0.5``): applied to BGR planes of ``uint8 / 255``.
 INPUT = {
     'det': {'mean': [0.485, 0.456, 0.406], 'std': [0.229, 0.224, 0.225]},
     'rec': {'mean': [0.5, 0.5, 0.5], 'std': [0.5, 0.5, 0.5]},

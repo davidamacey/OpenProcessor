@@ -599,6 +599,8 @@ impl Bound {
                 Op::ConvMma(c) => fp16.conv(table, c)?,
                 Op::Dw16(c) => fp16.depthwise(table, c)?,
                 Op::Pool16(p) => fp16.pool(table, p)?,
+                Op::MaxBlur16(m) => fp16.max_blur(table, m)?,
+                Op::Prelu16(p) => fp16.prelu(table, p)?,
                 Op::AttnFlash(a) => fp16.attn_flash(table, a)?,
                 Op::AttnGemm(a) => fp16.attn_gemm(table, a)?,
                 Op::Cast(c) => fp16.cast(table, c, self.flag.as_mut())?,

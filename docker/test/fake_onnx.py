@@ -45,8 +45,7 @@ def build_detector_onnx(path: Path) -> Path:
             numpy_helper.from_array(template, 'template'),
         ],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 13)])
-    model.ir_version = 8
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 13)], ir_version=8)
     onnx.checker.check_model(model)
     path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model, str(path))

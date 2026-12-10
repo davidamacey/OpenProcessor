@@ -29,24 +29,15 @@ def test_sweep_table_reports_median_range_and_api_cores() -> None:
         'gpu2_util_mean_pct': [90.0, 92.0, 91.0],
     }
     doc = {
-        'sweep': {
-            'arms': {
-                'shipped': {
-                    'points': {'b32_c16': {'upload': {'summary': summary_of(flat), 'runs': runs}}}
-                }
-            }
-        }
+        'sweep': {'points': {'b32_c16': {'upload': {'summary': summary_of(flat), 'runs': runs}}}}
     }
     out = r.sweep_table(doc, '2')
     row = out.splitlines()[2]
-    assert row.startswith('| 32 x 16 | 21.00 (20.00-22.00) |')  # one arm: no arm column
+    assert row.startswith('| 32 x 16 | 21.00 (20.00-22.00) |')
     assert '| 91 (90-92) |' in row
     assert '| 4.2 |' in row  # 0.2 CPU-s x 21 images/s
     assert 'n/a' in row  # columns the run did not record
-    doc['sweep']['arms']['pe=2'] = doc['sweep']['arms']['shipped']
-    two = r.sweep_table(doc, '2').splitlines()
-    assert two[0].startswith('| Triton arm | batch x clients |')
-    assert two[3].startswith('| pe=2 | 32 x 16 |')
+    assert out.splitlines()[0].startswith('| batch x clients |')
 
 
 def test_sweep_table_names_both_api_containers() -> None:
@@ -57,7 +48,7 @@ def test_sweep_table_names_both_api_containers() -> None:
         'front_cpu_s_per_image': [0.004, 0.004, 0.004],
     }
     block = {'summary': summary_of(flat), 'runs': runs}
-    doc = {'sweep': {'arms': {'shipped': {'points': {'b32_c16': {'upload': block}}}}}}
+    doc = {'sweep': {'points': {'b32_c16': {'upload': block}}}}
     lines = r.sweep_table(doc, '2').splitlines()
     assert 'Python API CPU s/image' in lines[0]
     assert 'Front CPU s/image' in lines[0]

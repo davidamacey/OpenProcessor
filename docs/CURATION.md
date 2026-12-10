@@ -2379,7 +2379,7 @@ Nothing here ships a pretrained region detector, VLM or trainer weights.
 - **A dataset and base weights** for training.
 
 Steps: [Model export](../docs-site/docs/getting-started/model-export.mdx) and
-[`../export/README.md`](../export/README.md#pe-core-encoders-curation-embeddings).
+[`../export/README.md`](../export/README.md#pe-core-encoders).
 
 ## Workers and compose profiles
 
