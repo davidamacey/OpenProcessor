@@ -14,6 +14,7 @@ repository root; find code by symbol, line numbers drift.
 | [06_video_gpu_pipeline_plan.md](06_video_gpu_pipeline_plan.md) | the video GPU pipeline: per-session streams, the staged per-video pipeline, the detector and prep kernels; supersedes plan 05's video speed steps where they overlap |
 | [06a_video_lanes_and_order.md](06a_video_lanes_and_order.md) | the one ordered list of the video speed lanes (waves A to F), and which plan 05 lanes remain |
 | [06b_video_stages_design.md](06b_video_stages_design.md) | the design note of lane D1: the staged per-video pipeline (decode and track threads, the ring of shown frames, failure and cancellation, bit identity, tests and commits) |
+| [09_tensorrt_executor_plan.md](09_tensorrt_executor_plan.md) | the TensorRT executor inside the frame engine (owner, 10 Dec 2026): the executor seam, the trunk and tail cut, engines built per card and refused when stale, settings, tests, lanes T1 to T10; supersedes §5's "TensorRT dropped" and card P6.T |
 | [08_raw_and_formats_plan.md](08_raw_and_formats_plan.md) | camera RAW decoded in full (LibRaw on the host route, the embedded-JPEG path deleted), the format sweep of every photo format against v0.7.0, the measured memory formulas of RAW, HEIF, JPEG XL and JPEG 2000, lanes R1 to R5, S1, S2, M1, M2 and wave W8 |
 
 Marks: **[E]** measured or read, source in `02_sources.md`; **[P]** this plan's design or arithmetic, not
@@ -184,6 +185,10 @@ the source path and sha in its header; the coordinator re-diffs at the tag. What
 02_sources §B. It has **no TensorRT bindings and no image decode**: both are new work here.
 
 ## 5. Per-model decisions: TensorRT dropped, kept only as the yardstick
+
+**Superseded in part (owner, 10 Dec 2026):** TensorRT engines become a second executor of the networks inside the frame
+engine, chosen per family by a setting and by measurement; see [09_tensorrt_executor_plan.md](09_tensorrt_executor_plan.md).
+This section's per-model table and the speed rule still define the `rust` executor's gates.
 
 ### 5.1 Why
 
