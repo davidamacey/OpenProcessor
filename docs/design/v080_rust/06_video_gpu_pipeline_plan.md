@@ -8,7 +8,15 @@ this plan and plan 05 differ on **video**, this plan says so and gives the evide
 05's photo detector work (D0 to D9), the three-stack benchmark (its section 5) and the gate rows (its section 3.4)
 are not repeated here and stay as they are.
 
-Marks: **[E]** measured (source named), **[P]** this plan's design or arithmetic, **[U]** unknown until measured.
+**Revised 9 Dec 2026** by the fix pass v8-plan06-fix after an independent review (33 findings), checked against the
+code: the models share one CUDA stream today (new lane B2), graph capture stays at load, a video's detector shape
+comes from its own geometry, the FP16 overflow rerun becomes per image, the budget is recomputed with inferred rows
+marked, and the face section follows the face-recall lane's results. The lanes and their order moved to
+[06a_video_lanes_and_order.md](06a_video_lanes_and_order.md); wave A (A1 `v8-vp-sched`, A2 `v8-vp-trackio`, A3
+`v8-vp-convref`) is already running.
+
+Marks: **[E]** measured (source named), **[P]** this plan's design or arithmetic, **[I]** inferred from a figure that
+is not itself measured for this case (to be replaced by the named measurement), **[U]** unknown until measured.
 
 **No DeepStream figure appears in this file.** Every bar that compares with DeepStream is "compared privately", in
 `artifacts_local/native_runtime/video_gate/RESULTS.md` (DeepStream EULA section 3.I). Facts about how DeepStream is
@@ -30,8 +38,8 @@ measured "not worse" on the truth rows.
 | Bar | Owner's target | This plan's design target [P] | Where the number comes from |
 |---|---|---|---|
 | 6 videos at once (also 16) | at least 450 frames/s | **at least 600 frames/s** | section 2.4: about 1.0 ms of GPU time per frame at the end of this plan, run at 60 % busy or better |
-| One video | at least 200 frames/s | **at least 300 frames/s** | section 2.5: one H.264 1080p session cannot pass one NVDEC engine's rate; 300 leaves a wide margin under it |
-| Memory per extra video (1080p) | at most 45 MiB | at most 45 MiB, taken as the slope from 6 to 16 videos | section 2.6 |
+| One video | at least 200 frames/s | **at least 300 frames/s** | section 2.5: one H.264 1080p session cannot pass one NVDEC engine's rate; 300 leaves a wide margin under it. Today's one-video rate is [U] (W0) |
+| Memory per extra video (1080p) | at most 45 MiB | at most 45 MiB, taken as the slope from 6 to 16 videos; no margin today (2.6) | section 2.6 |
 | Base memory, video-only configuration | at most 1,500 MiB | at most 1,500 MiB; expected lower | section 2.6 |
 | Truth rows | not worse than DeepStream, compared privately | the same; and every lane that only reorders work is bit-identical | section 5 |
 
@@ -401,257 +409,11 @@ values, so the existing device legs hold; a planted wrong offset must fail the r
 | One tracker launch set for all videos (plan 05 V4b) | Tracker kernels are 0.16 ms per frame, 8 % of GPU time, and run on per-video streams at the same time. The cost that hurts is on the host (section 4, L6), and L6 removes it without a cross-video batch. | Not now; plan 05's own bar (tracker at most 15 % of GPU time at 16 videos) decides after L6. |
 | `spectra` fusion (features and FFT in one block) or the tracker chain as a captured graph | Would cut 12 launches per frame to 5, or to 2. At about 22 us a launch that is 0.15 to 0.2 ms of host time per frame. | After L6, only if launches are still above 10 % of `T_trk`'s frame time. |
 
-## 4. Work packages
+## 4. Lanes and their order
 
-Rules for every lane (they add to [01_lane_cards.md](01_lane_cards.md)): read the cited pages for the pinned
-versions first and name them in the commits; tests red first, and the report lists each red; one concern per
-commit, hooks on, never `--no-verify`; the lane runs unit and contract tests, fmt, clippy `-D warnings`, the crate
-layering hook and the touched files' hooks, nothing more; device runs are short (under 10 minutes), on the named
-card, with the host lock the brief gives; no timing in a lane; every queue and every wait is bounded; no `unwrap`,
-a `// SAFETY:` on every unsafe block; no dead code and no switch that keeps an old path alive. The coordinator
-merges with `--no-ff`, builds kernels, and measures in waves (section 5).
-
-Order: cheap and certain first. Lanes in one wave have disjoint files.
-
-| Wave | Lanes |
-|---|---|
-| 1 | L1 zero-wait calls, L2 detector kernels, L3 decoder, L5 shapes, L8a prep kernels (source) |
-| 2 | L4 staged pipeline (after L1), L7 face rows (after L2 and L5) |
-| 3 | L6 tracker host I/O, L8b prep switch, L9 rectangular switch and face scale (all after L4; L9 also after L5) |
-| 4 | L10 runner depth, only on evidence |
-
-### L1 Zero-wait video calls (`v8-vp-nowait`; Sonnet, high; no GPU)
-
-- **Goal.** A video's detector call never waits for a batch to fill, and each video has its own turn in the queue.
-- **Files.** `engine/crates/gpu_sched/src/batcher.rs` (and `lib.rs` exports), `gpu_sched/tests/batcher.rs`;
-  every constructor of `Submission` (`gpu_runtime/tests/common/mod.rs`, `gpu_runtime/tests/runner.rs`,
-  `frame_engine/src/models/in_process.rs`, `frame_engine/src/models/tests.rs`);
-  `frame_engine/src/models/in_process.rs` (`Queueing` gains `delay: Option<Duration>`; a public entry that takes
-  owned inputs, a `Queueing` and an optional `Handoff`, so a caller can submit and collect later: today
-  `InProcess::call` is `pub(crate)`); `frame_engine/src/video/card.rs` (only `run_call`: pass the video's
-  `Queueing`), `frame_engine/src/video/analysers.rs` (`PixelsFactory::open` takes the request's `video_ref` for
-  the key).
-- **Change.** `Submission::delay`; in `BatcherCore::poll` a group's due time is the earliest of its items'
-  `enqueued + delay`; nothing else changes (preferred sizes, cap, class order, expiry). Video calls: delay zero,
-  `FairnessKey` from `video_ref`, `Class::Ingest`.
-- **Conflict note.** Plan 05's lane L-a (rows-aware batching) owns the same files. One agent does both, or L1
-  merges first. This plan does not need L-a: a video call is one row.
-- **Tests, red first.** `gpu_sched`: a zero-delay item with an idle poll leaves at once with every queued item of
-  its key; a photo item alone still waits its delay; a zero-delay item does not release a group of another key;
-  the timer of the oldest item is unchanged. `frame_engine`: two videos' calls alternate (keys), and a call's
-  class and key reach the queue.
-- **Done when.** Tests green; the coordinator's wave shows the mean time from submit to dispatch of a video call
-  under 0.5 ms at one video (it is 5 ms today) and frames/s by section 2.4's row.
-- **Docs.** Triton user guide, dynamic batcher ("Delayed Batching", "Recommended Configuration Process").
-
-### L2 Detector hot kernels (`v8-vp-kernels`; Sonnet, high, Opus after two failures; GPU 2, short)
-
-- **Goal.** K1 and K2.
-- **Starts after** lane v8-fp16-tol merges (it owns the FP16 rows of `tolerances.toml` and `gpu_nn/tests`).
-- **Files.** `engine/kernels/op-nn-kernels/src/common.rs` (`first_u8_entry!`, `first_u8_sum`), `src/conv.rs`,
-  `src/convmma/layers.rs`, `src/norm/select.rs`; `engine/crates/gpu_nn/src/kernels/conv.rs` (`launch_first_u8`),
-  `gpu_nn/src/kernels/norm.rs`; `gpu_nn/src/reference/{conv,select,emulate}.rs`;
-  `gpu_nn/src/net/cuda/run_heads.rs` and `heads.rs` (the two top-k calls and their scratch);
-  `gpu_nn/tests/{numerics.rs,numerics_yolo.rs,exact_kernels.rs,kernel_abi.rs,kernel_entries.rs}`, new device legs
-  under `gpu_nn/tests/gpu/`; `engine/kernels/manifest.toml`, `engine/kernels/tolerances.toml`. The coordinator
-  commits the built outputs (`engine/kernels/manifests/*`, `engine/crates/gpu_kernels_ptx_sm{75,80,120}/ptx/*`,
-  the embed module).
-- **Tests and done criteria.** Sections 3.2 and 3.3. YOLO's decoded rows on the 64 reference photos are identical
-  to the rows before the lane (BI-1 and the rung-3 rows of [00_plan.md](00_plan.md) section 7 hold unchanged).
-- **Docs.** [04_kernel_lessons.md](04_kernel_lessons.md); the cuda-oxide book, appendix "supported features"
-  (`SharedArray`, `#[launch_bounds]`); Alabi et al. 2012.
-
-### L3 Decoder robustness and options (`v8-vp-decode`; Sonnet, medium; GPU 2, short)
-
-- **Goal.** `gpu_video`'s session is correct on the streams the e2e review lists, and the display-delay option
-  exists for measurement.
-- **Files.** `engine/crates/gpu_video/src/{session.rs,ffi.rs,error.rs}`, `gpu_video/tests/nvdec_device.rs`. Not
-  `demux.rs` or `matroska.rs`: the presentation-clock lane owns them (e2e review items 1, 7, 13 and 20 go there).
-- **Change.**
-  1. The decoder key includes the surface count, or the decoder is reconfigured (e2e item 6; NVDEC guide 4.7).
-  2. A panic or a driver fault inside a parser callback is a fault of the engine, never `video_corrupt` (item 3).
-  3. A picture that fails to decode is counted and the stream goes on (`cuvidGetDecodeStatus`, guide 4.2.6); the
-     count reaches `DecodedFrame` so L4 can fill `FrameObs::decode_errors` (item 8).
-  4. An interlaced sequence is decoded with adaptive deinterlacing (item 9; the SDK's `NvDecoder` does this).
-  5. `NvdecFactory` takes a display delay (0 by default): the parser's `max_display_delay` and that many more
-     decode surfaces.
-- **Tests, red first.** A mid-stream sequence change with more surfaces; a sink that panics; a stream with one
-  damaged picture; strictly increasing presentation times and frame count equal to sample count on B-frame clips
-  (e2e item 25); with delay 2, the same frames in the same order as with delay 0.
-- **Done when.** Tests green on GPU 2; the coordinator's wave has the decode-only rate of one 1080p H.264 and one
-  HEVC clip at delay 0 and 2, and the decoder's memory at both. Delay 2 is adopted only if the one-video row gains
-  by the rule of section 5 and the memory row still passes.
-- **Docs.** NVDEC Video Decoder API Programming Guide (Video Codec SDK 13.0) 4.1.1, 4.2.2, 4.2.4, 4.2.6, 4.4, 4.7.
-
-### L4 The staged pipeline (`v8-vp-stages`; Sonnet, high; Opus design review of the stage types before coding; GPU 2, short)
-
-- **Goal.** Section 2.3, stages 3 to 10, with today's kernels. Output identical to today's.
-- **Starts after** L1.
-- **Files.** `engine/crates/frame_engine/src/video/{service.rs,analyser.rs,analysers.rs,card.rs,stills.rs,
-  settings.rs,mod.rs}` and their `tests.rs`; new `video/stage.rs` (the two stages and the ticket), `video/ring.rs`
-  (the ring of shown frames over `FramePool`), `video/metrics.rs` (stage timers); `sampling.rs` only to let a
-  caller hold a `StillSchedule` of its own; `frame_engine/tests/{video_analyse_device.rs,video_gate_device.rs}`
-  and `tests/video_rig/` (after lane v8-gate2 merges).
-- **Change.**
-  1. `Pixels` becomes a card side that can hold several frames: `load(frame, geometry) -> Shown` (a ring slot),
-     `submit(&Shown, &DeviceCall) -> Pending` (no wait: input written on `S_prep`, event recorded, call spawned on
-     the runtime through L1's entry), `Pending::wait`, `encode_jpeg(&Shown)`, and the tracker's frame view made
-     from a `Shown`. The stub in `analyser/tests.rs` follows.
-  2. `service.rs`: `Run` splits. The decode stage is the `FrameSink`: it owns the detector-frame counter, a
-     `StillSchedule` and the look-ahead rule of section 2.5 (`LOOKAHEAD_TARGET_BATCH`, `MAX_DETECTOR_FRAMES_AHEAD`
-     in `settings.rs`), and sends tickets. The track stage owns `SortTracker`, the visual tracker and
-     `WindowBuilder`. `WindowBuilder::wants_still` must agree with the ticket; a disagreement ends the call as a
-     fault.
-  3. The object and face calls of a frame are submitted together, objects first.
-  4. Slot release by the rule of stage 10. Drop order: tracker backend, then ring, then streams.
-  5. Busy handling of section 2.5; `decode_errors` from L3 when it has merged.
-  6. Stage timers as histograms (`decode`, `convert`, `inputs`, `still`, `answers`, `track`, `send`) and the
-     counters the windows already carry, printed by `serve_clips_through_the_service` at its end.
-- **Tests, red first.** On the stub: the observations and events of a scripted clip equal the present path's,
-  byte for byte, at windows of 1, 2 and 4 (this is the bit-identity proof for a reorder-only lane); the decode
-  stage never holds more than its window (bound test); a cancel, a drain, a client that stops reading and a fault
-  in each stage free every slot and pending call (the 18 service tests stay green); a still is the frame whose
-  boxes it carries; the window follows the count of active videos. On the device: `video_analyse_device` dumps
-  equal before and after on the 12 capture clips.
-- **Done when.** Tests green; in the wave's profile the card is at least 85 % busy at 6 videos, blocking calls on
-  `T_trk` are at most 3 per frame, and frames/s meet section 2.4's row.
-- **Docs.** CUDA Programming Guide 2.5 (streams, `cudaStreamWaitEvent`); NVDEC guide 4.4; the sibling's window
-  pipeline (`ot-whisper/src/pipeline/{mod,queue,order}.rs`, branch `release/v0.8.0`: bounded source, results back
-  in order) as the pattern for ordered results.
-
-### L5 Shapes: rectangular inputs, lazy graphs, FP16-sized arenas (`v8-vp-shapes`; Sonnet, high; GPU 2, short)
-
-- **Goal.** One loaded detector serves more than one input shape, captures a graph when a size is first used, and
-  plans its arena for FP16.
-- **Files.** `engine/crates/gpu_nn/src/net/cuda/{graph.rs,graph/device_input.rs,dual.rs,run/device_input.rs}`;
-  `yolors/src/exec/**`; `faces_rs/src/exec/**`, `faces_rs/src/scrfd/graph.rs`;
-  `frame_engine/src/models/{wired.rs,yolo.rs,faces.rs,rows.rs,device.rs}`;
-  `frame_engine/src/branches/{detect.rs,faces/mod.rs,faces/passes.rs}` (new rectangular canvases beside the square
-  ones; no caller changes); tests in those crates.
-- **Change.**
-  1. A session holds programs by input shape (`[3, h, w]`, both multiples of the largest stride, the longer side
-     equal to the manifest's side). `yolors::arch::lower(spec, hw)` and `scrfd::lower` already take the size;
-     `expect_total` accepts the bytes of any resident shape; `ShapeKey` already separates batches by shape.
-  2. `PerBatch` captures the graph of a batch size on its first use (the eager run it does before a capture is
-     that first batch). The FP32 graphs of an FP16 session are captured on the first overflow rerun.
-  3. At most four shapes resident per model, least recently used out, never one in use. A fifth shape is served
-     by the square input.
-  4. The arena is planned for FP16 at the largest resident shape and batch; an FP32 rerun runs in chunks that fit.
-  5. `detect::canvas_rect` and the faces' `whole_pass_rect`: the same scale and resample window as the square
-     canvas, in a canvas cut to the next multiple of 32. The picture's pixels in the input are therefore the same
-     bytes as today's; only the padding differs.
-- **Tests, red first.** A program lowered at 384 x 640 and 640 x 384 matches ONNX Runtime CPU on the
-  dynamic-shape ONNX of the same weights (rung 3 bars of [00_plan.md](00_plan.md) section 7), YOLO26 s and
-  SCRFD 10G; batch 1 equals batch 8 bit for bit at each shape; a fifth shape falls back; an FP16 overflow at a
-  rectangular shape is rerun in FP32 and equal to the FP32 session; the lease of a session equals its FP16 plan;
-  the content rows of a rectangular canvas equal the same rows of the square one.
-- **Done when.** Tests green; the wave shows the time from process start to the first frame under 15 s in the rig
-  (about 180 s today) and the session arenas' device bytes per model.
-- **Docs.** Ultralytics docs, predict mode ("By default, predict uses rect=True"; "scaled to fit inside `imgsz`
-  and padded only to the nearest stride multiple") and `LetterBox` (`auto`); SCRFD paper (figures at 640 x 480);
-  CUDA Programming Guide 4.2 (graphs: capture, fixed addresses).
-
-### L6 Tracker host I/O (`v8-vp-trackio`; Sonnet, high; GPU 2, short)
-
-- **Goal.** The visual tracker costs `T_trk` one blocking read per frame and no event bookkeeping.
-- **Starts after** L4 (the ring makes a frame immutable while the tracker may read it; e2e review item 5 is the
-  hazard this order avoids).
-- **Files.** `engine/crates/gpu_track/src/dcf/{device.rs,backend.rs}`; `gpu_nn/src/kernels/track.rs`;
-  `engine/kernels/op-nn-kernels/src/track/peak.rs` (K5) with its reference and tests; one call site in
-  `frame_engine/src/video/analyser.rs` (the flush at the end of a stream).
-- **Change.**
-  1. No tracked slice per call: the frame and the pool buffers reach the kernels as raw device addresses with
-     checked lengths, through launchers in `gpu_nn::kernels::track` that take addresses. Everything the backend
-     touches is on `S_trk`, and a stream runs its work in order (CUDA Programming Guide 2.5.2), so no event is
-     needed. This removes about 4 event creates and destroys and about 100 event calls per frame without the
-     context-wide switch lane v8-track-speed rightly refused.
-  2. One upload per call: boxes, slots and rates in one block of `gpu_runtime::PinnedPool`, one copy.
-  3. One read per frame: K5's buffer into a pinned block.
-  4. `learn` no longer ends with a stream sync. `VisualBackend` gains `flush`, which the analyser calls when a
-     learn is pending and the next step issues no read, and at the end of the stream.
-- **Tests, red first.** The replay fixtures (`crossing.jsonl`, `interval.jsonl`) and the device legs give the same
-  results as before the lane; a test with a frame freed right after `learn` without `flush` must fail under the
-  debug guard that poisons a released slot; no allocation and no event create in a steady-state frame (counted
-  through the backend's own counters).
-- **Done when.** Tests green; the wave's profile shows `cuEventDestroy` under 0.2 per frame, blocking calls of
-  `T_trk` at most 2 per detector frame and 1 per other frame, and `T_trk`'s time in CUDA calls under 0.3 ms per
-  frame (about 2 ms today).
-- **Docs.** cudarc 0.19 `driver::safe::core` (what a tracked slice records; `disable_event_tracking` and why it
-  is not used); CUDA Best Practices Guide 10.1 (one large transfer instead of several small; pinned memory).
-
-### L7 Face rows on the card (`v8-vp-facerows`; Sonnet, high; GPU 2, short)
-
-- **Goal.** K3, for video and photos.
-- **Starts after** L2 (the `norm` area) and L5 (the SCRFD session and `rows.rs`).
-- **Files.** new `engine/kernels/op-nn-kernels/src/norm/rows.rs` and its registration; `gpu_nn/src/kernels/norm.rs`,
-  `gpu_nn/src/reference/select.rs`; `faces_rs/src/scrfd/{graph.rs,heads.rs}`, `faces_rs/src/manifest.rs`
-  (`decode_score_floor`); `export/weights/` only where the SCRFD manifest is written;
-  `frame_engine/src/models/rows.rs`; `frame_engine/src/branches/faces/{scrfd.rs,mod.rs}`; tests; the tolerance and
-  manifest rows.
-- **Tests and done criteria.** Section 3.4. `MAX_FACES` in `video/wiring.rs` goes to 300 in L9, not here.
-
-### L8 Video prep kernels in Rust (`v8-vp-prep`; Sonnet, high; GPU 2, short)
-
-- **L8a (wave 1), source only.** New area `vprep`: `engine/kernels/op-nn-kernels/src/vprep/` (K4a, K4b), the
-  feature in its `Cargo.toml`, `src/lib.rs`, `engine/xtask/src/kernels/projects.rs`, manifest and tolerance rows;
-  `gpu_nn/src/kernels/vprep.rs` and its registration in `gpu_nn/src/kernels.rs`; `gpu_nn/src/reference/vprep.rs`;
-  `gpu_nn/tests/numerics_vprep.rs`, `gpu_nn/tests/gpu/vprep.rs`.
-- **L8b (wave 3, after L4).** `frame_engine/src/video/{kernel.rs,card.rs}` call the new launchers through the
-  `NnRuntime` the card already opens for the tracker; `frame_engine/kernels/video.cu`, its entry in
-  `engine/kernels/frame_cubins.toml` and `frame_engine_cubins::VIDEO` are deleted in the same commit.
-- **Tests and done criteria.** Section 3.5; the device dumps of the 12 capture clips are equal before and after
-  L8b.
-
-### L9 Rectangular switch and face input scale (`v8-vp-rect`; Sonnet, high; coordinator runs the arms)
-
-- **Goal.** The video uses rectangular detector inputs, and the face input's size is chosen on the truth.
-- **Starts after** L4 and L5 (and L8b if it has merged).
-- **Files.** `frame_engine/src/video/{analyser.rs,wiring.rs,settings.rs}` and tests;
-  `frame_engine/tests/video_gate_device.rs` (an override of the face side for the arms, like the present
-  `OP_GATE_OBJECT_FILTER`).
-- **Change.** `object_canvas` uses `detect::canvas_rect`; the face call uses the rectangular whole pass;
-  `MAX_FACES` 300, as v0.7.0's `topk` (e2e review item 12). The face input's longer side is a constant decided by
-  the arms below.
-- **Arms, in the coordinator's wave (91 clips, untimed, about 10 minutes each; then one timed hold).**
-
-  | Arm | Object input | Face input | Face cost against today [P] |
-  |---|---|---|---|
-  | R0 (today) | 640 x 640 | 640 x 640 | 1.00 |
-  | R1 | 640 x 384 | 640 x 384 | 0.60 |
-  | R2 | 640 x 384 | 960 x 544 | 1.28 |
-  | R3, only if R2 gains coverage | 640 x 384 | 1280 x 736 | 2.30 |
-
-  A 40 px face in a 1920-wide frame is 13 px in a 640-wide input, under SCRFD's smallest anchor (16 px at stride
-  8), and 20 px in a 960-wide one. The rectangular input pays for most of that: R2's two detectors together cost
-  about the same GPU time as today's.
-- **Adoption.** R1 replaces R0 if the truth rows are not worse (section 5.3). R2 replaces R1 if coverage is
-  better beyond the bootstrap interval, purity is not worse, and the 6-video row still meets the design target.
-  The 4K slice of set V is run with bilinear and with antialias tables for both (e2e review item 11).
-- **Done when.** The arms' rows are in 02_sources section E and the constants are set from them.
-
-### L10 Runner depth two (`v8-vp-runner2`; only on evidence)
-
-- **Trigger.** After waves 1 to 3, the profile shows a model's stream idle more than 5 % of the time while its
-  queue holds calls (the gap between one batch's read and the next batch's graph launch).
-- **Change.** The runner enqueues the next batch (input copies and graph launch) before it waits for the current
-  batch's outputs; outputs go to pinned blocks; an overflow rerun gathers its inputs again from the calls' slots.
-  Stream order keeps the session's fixed buffers safe (CUDA Programming Guide 2.5.2).
-- **Files.** `gpu_runtime/src/{runner.rs,unit.rs}`, `gpu_nn/src/net/cuda/{run.rs,graph/device_input.rs}`,
-  `frame_engine/src/models/wired.rs`.
-- **Expected.** Up to the idle share measured, and no more [U].
-
-### Not in these lanes, with the reason
-
-- The presentation clock, `stsz` bound, Matroska header stripping and Cues seek: `gpu_video/src/{demux,matroska}.rs`,
-  the clock lane's files (e2e review items 1, 7, 13, 20).
-- Tracker rules (e2e review items 4 and 10; plan 05 V8, V9) and the face options F0, F3 to F7 of plan 05 section
-  3.5: they change what is tracked, not how fast; plan 05 and lane L-k own them. Item 4 (track expiry against the
-  detector interval) must be fixed before any interval arm.
-- FP16 as the object detector's default (`OP_FRAME_ENGINE_YOLO_PRECISION`): plan 05 D1. Every figure in this plan
-  assumes FP16 detectors on sm_80 and newer. On sm_75 the tensor-core path does not exist and both detectors run
-  the FP32 kernels; the video targets are not claimed there.
-- Tile choice per convolution and the other items of plan 05 D4: plan 05's lane L-g, started from Profile B's
-  table (1.35 ms per frame is in the tile kernels; after this plan they are three quarters of all GPU time).
+The lanes, their files, start conditions, cards and wave runs are in
+[06a_video_lanes_and_order.md](06a_video_lanes_and_order.md), the one ordered list of the video speed work (waves A
+to F). It also says which plan 05 lanes remain. In this file a lane is named by its 06a code (A1 to F3).
 
 ## 5. Measuring and adopting
 
