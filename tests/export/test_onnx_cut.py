@@ -265,7 +265,7 @@ def test_a_detector_is_cut_at_the_head_convolutions_and_proved_to_carry_the_weig
     converted, tmp_path: Path
 ) -> None:
     pt, folder, name = converted
-    prepared = yolo_source.prepare(folder, pt, tmp_path)
+    prepared = yolo_source.prepare(folder, pt, tmp_path, [(SIZE, SIZE)])
     spec = common.load_manifest(folder).spec
     attrs = spec['layers'][-1]['attrs']
     # one flat row buffer per role, the levels' rows one after another, the sources named in level order
@@ -295,7 +295,7 @@ def test_a_cut_graph_with_one_changed_weight_is_refused_by_the_identity_proof(
     converted, tmp_path: Path
 ) -> None:
     pt, folder, _ = converted
-    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good')
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good', [(SIZE, SIZE)])
     model = onnx.load(str(prepared.onnx_path))
     target = next(i for i in model.graph.initializer if i.name.endswith('model.0.conv.weight'))
     changed = numpy_helper.to_array(target) * np.float32(1.5)
@@ -309,7 +309,7 @@ def test_a_cut_graph_with_one_changed_weight_is_refused_by_the_identity_proof(
 
 def test_a_head_that_is_not_a_detection_head_has_no_cut(converted, tmp_path: Path) -> None:
     pt, folder, _ = converted
-    prepared = yolo_source.prepare(folder, pt, tmp_path)
+    prepared = yolo_source.prepare(folder, pt, tmp_path, [(SIZE, SIZE)])
     model = onnx.load(str(prepared.onnx_path))
     spec = {'layers': [{'index': 22, 'type': 'Segment', 'attrs': {}}]}
     with pytest.raises(onnx_cut.CutError, match='no product route'):
@@ -318,7 +318,7 @@ def test_a_head_that_is_not_a_detection_head_has_no_cut(converted, tmp_path: Pat
 
 def test_a_tampered_safetensors_is_refused_by_the_identity_proof(converted, tmp_path: Path) -> None:
     pt, folder, _ = converted
-    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good')
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good', [(SIZE, SIZE)])
     other = tmp_path / 'other'
     other.mkdir()
     from safetensors.numpy import load_file, save_file
@@ -356,7 +356,7 @@ def test_a_cut_graph_with_the_rows_laid_out_wrongly_is_refused_by_the_identity_p
 ) -> None:
     """Sizes cannot catch these: every variant has the same output shapes as the good graph."""
     pt, folder, _ = converted
-    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good')
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'good', [(SIZE, SIZE)])
     spec = common.load_manifest(folder).spec
     maps = _maps_of(prepared, spec['layers'][-1]['attrs'])
     if defect == 'levels_swapped':

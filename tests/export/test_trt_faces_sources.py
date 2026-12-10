@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
 URL = 'https://example.test/tiny.onnx'
 STRIDES = (8, 16, 32)
+SHAPES = [(64, 64)]  # the profiles' shapes, which the face graphs (free in them) do not read
 SCRFD_SIZE = 64  # the identity proof's side for the tiny detector (the manifest says 640)
 
 
@@ -105,7 +106,7 @@ def _source_of(folder: Path) -> Path:
 
 
 def _prepare_scrfd(folder: Path, work: Path) -> faces_source.Prepared:
-    return faces_source.prepare(folder, _source_of(folder), work, identity_size=SCRFD_SIZE)
+    return faces_source.prepare(folder, _source_of(folder), work, SHAPES, identity_size=SCRFD_SIZE)
 
 
 def _cells(heads: dict[str, np.ndarray], anchors: int = 2) -> np.ndarray:
@@ -178,7 +179,7 @@ def test_a_graph_of_other_weights_builds_no_engine(scrfd_case: Path, tmp_path: P
     other = _scrfd_folder(tmp_path / 'other', batched=True, seed=11, name='other')
     with pytest.raises(faces_source.IdentityError, match='not the weights'):
         faces_source.prepare(
-            scrfd_case, _source_of(other), tmp_path / 'work', identity_size=SCRFD_SIZE
+            scrfd_case, _source_of(other), tmp_path / 'work', SHAPES, identity_size=SCRFD_SIZE
         )
 
 
@@ -212,7 +213,7 @@ def test_the_detector_engine_reads_uint8_planes_and_scales_them_as_its_source_do
 def test_the_recogniser_engine_has_one_row_of_the_raw_embedding(
     arcface_case: Path, tmp_path: Path
 ) -> None:
-    prepared = faces_source.prepare(arcface_case, _source_of(arcface_case), tmp_path)
+    prepared = faces_source.prepare(arcface_case, _source_of(arcface_case), tmp_path, SHAPES)
     (cut,) = prepared.cut
     assert (cut.tensor, cut.role, cut.layout) == ('embedding', 'embedding', 'nrc')
     assert cut.shape == (-1, 1, 12)
@@ -242,7 +243,7 @@ def test_a_recogniser_of_other_weights_builds_no_engine(arcface_case: Path, tmp_
             init.raw_data = (np.frombuffer(init.raw_data, np.float32) * 1.5).tobytes()
     onnx.save(model, str(source))
     with pytest.raises(faces_source.IdentityError, match='not the weights'):
-        faces_source.prepare(arcface_case, source, tmp_path / 'work')
+        faces_source.prepare(arcface_case, source, tmp_path / 'work', SHAPES)
 
 
 # ----------------------------------------------------------------------------------- the build
@@ -255,7 +256,7 @@ def test_a_network_that_is_neither_face_network_is_refused(tmp_path: Path) -> No
         manifest.read_text().replace('"architecture": "scrfd"', '"architecture": "pe"')
     )
     with pytest.raises(onnx_cut.CutError):
-        faces_source.prepare(folder, _source_of(folder), tmp_path / 'work')
+        faces_source.prepare(folder, _source_of(folder), tmp_path / 'work', SHAPES)
 
 
 def test_the_calibration_photos_are_in_the_domain_of_the_source_graph() -> None:
@@ -318,10 +319,11 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> be.Context:
     monkeypatch.setattr(
         faces_source,
         'prepare',
-        lambda folder, checkpoint, work: real(
+        lambda folder, checkpoint, work, shapes: real(
             folder,
             checkpoint,
             work,
+            shapes,
             identity_size=SCRFD_SIZE if 'scrfd' in folder.parent.name else None,
         ),
     )

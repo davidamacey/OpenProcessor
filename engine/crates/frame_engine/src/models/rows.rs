@@ -300,12 +300,26 @@ impl<R: RowsRun> Forward for ScrfdForward<R> {
 /// The OCR detector: each image's probability map, the sixteen phases of a cell put in place.
 pub struct OcrDetForward<R: RowsRun> {
     run: R,
+    shuffled: bool,
 }
 
 impl<R: RowsRun> OcrDetForward<R> {
-    /// The forward pass over `run`.
+    /// The forward pass over `run`, whose rows are the cells of the `rust` executor's kernel.
     pub fn new(run: R) -> Self {
-        Self { run }
+        Self {
+            run,
+            shuffled: true,
+        }
+    }
+
+    /// The same over a run whose rows already are the map, a pixel after another (the TensorRT
+    /// executor's engine writes the network's own output layout): the cells are not put in place.
+    #[must_use]
+    pub fn unshuffled(self) -> Self {
+        Self {
+            shuffled: false,
+            ..self
+        }
     }
 }
 
@@ -329,10 +343,13 @@ impl<R: RowsRun> Forward for OcrDetForward<R> {
             .per_job
             .iter()
             .map(|&(n, rows)| {
-                let map: Vec<f32> = rows
-                    .chunks(cut.row_len)
-                    .flat_map(|cells| unshuffle_map(cells, (h, w)))
-                    .collect();
+                let map: Vec<f32> = if self.shuffled {
+                    rows.chunks(cut.row_len)
+                        .flat_map(|cells| unshuffle_map(cells, (h, w)))
+                        .collect()
+                } else {
+                    rows.to_vec()
+                };
                 vec![fp32("fetch_name_0", vec![dim(n), 1, dim(h), dim(w)], &map)]
             })
             .collect())

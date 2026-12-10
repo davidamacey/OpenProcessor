@@ -551,7 +551,7 @@ def needed_document() -> dict[str, Any]:
         'model_starting_with_a_dot': json.dumps({**good, 'model': '.hidden'}),
         'model_too_long': json.dumps({**good, 'model': 'a' * 129}),
         'precision_int8': json.dumps({**good, 'precision': 'int8'}),
-        'unknown_family': json.dumps({**good, 'family': 'faces'}),
+        'unknown_family': json.dumps({**good, 'family': 'clip_text'}),
         'no_shapes': json.dumps({**good, 'shapes': []}),
         'a_shape_with_three_numbers': json.dumps({**good, 'shapes': [[640, 640, 3]]}),
         'a_shape_with_a_float': json.dumps({**good, 'shapes': [[640.0, 640]]}),

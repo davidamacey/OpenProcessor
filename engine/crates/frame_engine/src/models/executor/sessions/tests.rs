@@ -23,10 +23,12 @@ use crate::models::rows::RowsRun;
 use crate::models::tests::family::FakeSessions;
 use crate::models::trt::TrtHost;
 use crate::models::trt::detect::detector_lease;
+use crate::models::trt::embed::{Rows, RowsPlacement, TrtRowsPlacement, rows_lease};
 use crate::models::trt::engine_dir::sha256_file;
 use crate::models::trt::engine_json::read_engine_json;
 use crate::models::trt::faces::{FaceTails, face_lease};
 use crate::models::trt::trunk::TrunkTails;
+use crate::models::wired::test_support::rows_of_run;
 
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
@@ -81,6 +83,19 @@ impl DetectRun for NoBoxes {
 impl TrtSide<FakeDevice> for FakeTrtSide {
     fn host(&self) -> Result<&TrtHost, String> {
         self.host.as_ref().map_err(Clone::clone)
+    }
+
+    fn rows(
+        &self,
+        _ctx: &LoadContext<'_, FakeDevice>,
+        _at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        self.opened
+            .lock()
+            .expect("lock")
+            .push(placement.engine.dir.clone());
+        Ok(Box::new(rows_of_run(4).0))
     }
 
     fn yolo(
@@ -394,27 +409,103 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
 }
 
 #[test]
-fn a_family_with_no_tensorrt_engine_in_this_build_runs_on_rust_or_is_refused_by_name() {
+fn a_text_tower_has_no_engine_so_it_runs_on_rust_or_is_refused_by_name() {
+    // every family has an engine in this build; the MobileCLIP text tower (`clip_text`) has none
     let f = fixture_card();
-    let id = ModelId::new("ocr");
+    let id = ModelId::new("clip_text");
     let refused = ExecutorChoices {
         default: ExecutorChoice::Auto,
-        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
+        families: vec![(Family::Clip, ExecutorChoice::TensorRt)],
     };
     let (s, _) = sessions(&f, Ok(host()), refused);
     let why = s
-        .rust_only(&id, Family::Ocr)
+        .rust_only(&id, Family::Clip)
         .expect_err("refused")
         .to_string();
     assert!(
-        why.contains("ocr") && why.contains("no ocr engine"),
+        why.contains("clip") && why.contains("no clip engine"),
         "{why}"
     );
-    s.rust_only(&id, Family::Pe).expect("auto falls back");
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    auto.rust_only(&id, Family::Clip).expect("auto falls back");
     ModelEvents(f.metrics.clone()).model_loaded(&id, true);
     assert_eq!(
         gauge(&f.metrics),
-        "op_frame_engine_model_executor{model=\"ocr\",executor=\"rust\",reason=\"engine_missing\"} 1"
+        "op_frame_engine_model_executor{model=\"clip_text\",executor=\"rust\",reason=\"engine_missing\"} 1"
+    );
+}
+
+/// The one `nrc` output of a test engine and the model it is named for.
+struct Output<'a> {
+    /// The model's name and its family's.
+    model: (&'a str, &'a str),
+    /// The output's name and role.
+    name: (&'a str, &'a str),
+    /// The rows `shape` declares (`-1`: free).
+    declared_rows: i64,
+    /// The rows and channels the profile at `hw` resolves it to.
+    resolved: (i64, i64),
+    levels: &'a [i64],
+    source: &'a str,
+    hw: (usize, usize),
+}
+
+/// The `engine.json` of an FP32 engine with the one output `out`, at `card`, in the folder of
+/// `at`.
+fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(at.dir.join("model.json")).expect("read"))
+            .expect("JSON");
+    let (model_json_sha256, _) = sha256_file(&at.dir.join("model.json")).expect("hashed");
+    std::fs::write(at.dir.join("plan.tmp"), PLAN).expect("plan");
+    let (plan_sha256, _) = sha256_file(&at.dir.join("plan.tmp")).expect("hashed");
+    let sha = "0".repeat(64);
+    let (name, role) = out.name;
+    let (rows, c) = out.resolved;
+    let engine = json!({
+        "schema_version": 1, "model": out.model.0, "version": 1, "family": out.model.1,
+        "source_sha256": manifest["source"]["sha256"], "onnx_sha256": sha,
+        "model_json_sha256": model_json_sha256,
+        "safetensors_sha256": manifest["file"]["sha256"],
+        "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},
+        "card": {"compute_capability": "8.6", "name": card},
+        "build": {"precision": "fp32", "tf32": true, "autocast": null, "optimization_level": 3,
+                  "recipe": 2, "calibration_sha256": null, "tool": sha},
+        "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
+                           "shape": [-1, 3, -1, -1]}],
+               "outputs": [{"name": name, "dtype": "float32", "layout": "nrc", "role": role,
+                            "shape": [-1, out.declared_rows, c], "levels": out.levels,
+                            "sources": [out.source]}]},
+        "cut": [],
+        "profiles": [{"shape": [out.hw.0, out.hw.1], "min": 1, "opt": 2, "max": MAX_BATCH,
+                      "device_memory_bytes": 4096,
+                      "outputs": [{"name": name, "shape": [MAX_BATCH, rows, c]}]}],
+        "plan_sha256": plan_sha256, "plan_bytes": PLAN.len(), "weights_bytes": 0,
+        "built_at": "2026-12-10T12:00:00Z",
+    });
+    let text = serde_json::to_string_pretty(&engine).expect("text");
+    let key = read_engine_json(&text).expect("a valid engine.json").key;
+    let folder = at.dir.join("trt").join(key);
+    std::fs::create_dir_all(&folder).expect("a key folder");
+    std::fs::write(folder.join("engine.json"), text).expect("engine.json");
+    std::fs::rename(at.dir.join("plan.tmp"), folder.join("engine.plan")).expect("engine.plan");
+}
+
+/// The `engine.json` of an FP32 one-output engine of `role` (`rows` x `c` at `HW`), at `card`, in
+/// the folder of `at`.
+fn write_rows_engine(at: &Folder, card: &str, (role, rows, c): (&str, i64, i64)) {
+    write_one_output_engine(
+        at,
+        card,
+        &Output {
+            model: ("det", "pe"),
+            name: (&format!("{role}_rows"), role),
+            declared_rows: rows,
+            resolved: (rows, c),
+            levels: &[1],
+            source: "embedding",
+            hw: HW,
+        },
     );
 }
 
@@ -447,41 +538,40 @@ fn face_model(card: Option<&str>) -> (tempfile::TempDir, Folder) {
 fn write_face_engine(at: &Folder, card: &str) {
     let tails = FaceTails::of(&face_manifest(), &[FACE_HW]).expect("tails");
     let desc = tails.programs()[0].buffers[0];
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(at.dir.join("model.json")).expect("read"))
-            .expect("JSON");
-    let (model_json_sha256, _) = sha256_file(&at.dir.join("model.json")).expect("hashed");
-    std::fs::write(at.dir.join("plan.tmp"), PLAN).expect("plan");
-    let (plan_sha256, _) = sha256_file(&at.dir.join("plan.tmp")).expect("hashed");
-    let sha = "0".repeat(64);
-    let engine = json!({
-        "schema_version": 1, "model": "face", "version": 1, "family": "faces",
-        "source_sha256": manifest["source"]["sha256"], "onnx_sha256": sha,
-        "model_json_sha256": model_json_sha256,
-        "safetensors_sha256": manifest["file"]["sha256"],
-        "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},
-        "card": {"compute_capability": "8.6", "name": card},
-        "build": {"precision": "fp32", "tf32": true, "autocast": null, "optimization_level": 3,
-                  "recipe": 2, "calibration_sha256": null, "tool": sha},
-        "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
-                           "shape": [-1, 3, -1, -1]}],
-               "outputs": [{"name": "cells", "dtype": "float32", "layout": "nrc",
-                            "role": "cells", "shape": [-1, -1, desc.c as i64],
-                            "levels": [8, 16, 32], "sources": ["score_8"]}]},
-        "cut": [],
-        "profiles": [{"shape": [FACE_HW.0, FACE_HW.1], "min": 1, "opt": 2, "max": MAX_BATCH,
-                      "device_memory_bytes": 4096,
-                      "outputs": [{"name": "cells",
-                                   "shape": [MAX_BATCH, desc.rows, desc.c]}]}],
-        "plan_sha256": plan_sha256, "plan_bytes": PLAN.len(), "weights_bytes": 0,
-        "built_at": "2026-12-10T12:00:00Z",
-    });
-    let text = serde_json::to_string_pretty(&engine).expect("text");
-    let key = read_engine_json(&text).expect("a valid engine.json").key;
-    let folder = at.dir.join("trt").join(key);
-    std::fs::create_dir_all(&folder).expect("a key folder");
-    std::fs::write(folder.join("engine.json"), text).expect("engine.json");
-    std::fs::rename(at.dir.join("plan.tmp"), folder.join("engine.plan")).expect("engine.plan");
+    write_one_output_engine(
+        at,
+        card,
+        &Output {
+            model: ("face", "faces"),
+            name: ("cells", "cells"),
+            declared_rows: -1,
+            resolved: (desc.rows as i64, desc.c as i64),
+            levels: &[8, 16, 32],
+            source: "score_8",
+            hw: FACE_HW,
+        },
+    );
+}
+
+/// Places and opens the embedding model `det` as the families do.
+fn load_embedding(
+    f: &Fixture,
+    s: &ExecutorSessions<FakeDevice>,
+    at: &Folder,
+) -> Result<RowsPlacement, LoadError> {
+    let placement = s.place_rows(Family::Pe, "det", at, (Rows::Embedding, &[HW]), &f.governor)?;
+    let id = ModelId::new("det");
+    let ctx = LoadContext {
+        id: &id,
+        weights: &f.weights,
+        device: &f.dev,
+    };
+    if let Some(p) = &placement.trt {
+        s.trt_rows(&ctx, at, p)?;
+    }
+    s.record_rows(&id, &placement);
+    ModelEvents(f.metrics.clone()).model_loaded(&id, true);
+    Ok(placement)
 }
 
 /// Places and opens the face network `face` as the families do, then reports it loaded.
@@ -501,6 +591,68 @@ fn load_faces(
     s.faces_on(&ctx, at, &manifest, &[FACE_HW], &placement)?;
     ModelEvents(f.metrics.clone()).model_loaded(&id, true);
     Ok(placement)
+}
+
+#[test]
+fn an_embedding_set_to_tensorrt_without_a_current_engine_is_refused_and_under_auto_runs_on_rust() {
+    let f = fixture_card();
+    let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::TensorRt));
+    let (_none, missing) = model(None);
+    let why = load_embedding(&f, &s, &missing)
+        .expect_err("no engine")
+        .to_string();
+    assert!(why.contains("pe") && why.contains("found none"), "{why}");
+    let (_other, stale) = model(None);
+    write_rows_engine(&stale, "NVIDIA GeForce RTX 3080 Ti", ("embedding", 1, 8));
+    let why = load_embedding(&f, &s, &stale)
+        .expect_err("another card's")
+        .to_string();
+    assert!(why.contains("card.name"), "{why}");
+    assert_eq!(gauge(&f.metrics), "");
+
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let placement = load_embedding(&f, &auto, &stale).expect("falls back");
+    assert_eq!(placement.resolution.reason, Reason::EngineStale);
+    assert!(placement.lease().is_none());
+    assert_eq!(
+        gauge(&f.metrics),
+        "op_frame_engine_model_executor{model=\"det\",executor=\"rust\",reason=\"engine_stale\"} 1"
+    );
+    assert!(trt.opened.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn a_current_embedding_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
+    let f = fixture_card();
+    let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (_current, at) = model(None);
+    write_rows_engine(&at, "NVIDIA RTX A6000", ("embedding", 1, 8));
+    let placement = load_embedding(&f, &s, &at).expect("loads on TensorRT");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt);
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!(
+        placement.lease(),
+        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH).expect("a lease"))
+    );
+    assert_eq!(p.tails.channels(), 8);
+    assert_eq!(
+        *trt.opened.lock().expect("lock"),
+        std::slice::from_ref(&p.engine.dir)
+    );
+    assert_eq!(
+        gauge(&f.metrics),
+        "op_frame_engine_model_executor{model=\"det\",executor=\"tensorrt\",reason=\"chosen\"} 1"
+    );
+    // an engine of another role is not an embedding's: the load is refused naming both
+    let (_wrong, other) = model(None);
+    write_rows_engine(&other, "NVIDIA RTX A6000", ("map", 4, 1));
+    let why = load_embedding(&f, &s, &other)
+        .expect_err("a map engine")
+        .to_string();
+    assert!(
+        why.contains("\"map\"") && why.contains("\"embedding\""),
+        "{why}"
+    );
 }
 
 #[test]

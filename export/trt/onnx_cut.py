@@ -22,7 +22,7 @@ from onnx import helper, numpy_helper
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
 #: Operators that belong to the tail (row selection); a cut graph that still holds one was cut too late.
@@ -47,6 +47,24 @@ class CutTensor:
     role: str = ''
     levels: tuple[int, ...] = ()
     sources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A model ready for the build: the float-input cut graph, its input's name, the tensors it ends in, the
+    graph's SHA-256, the side the FP16 calibration photos are laid out at and the per-channel ``mean`` and ``std`` the
+    ``uint8`` prefix applies to ``v / 255`` (``None``: nothing beyond the division). ``calibrate`` makes the AutoCast
+    calibration data in the graph's own input domain, mean and std applied (``None``: the family's
+    ``calibration_input``, planes of ``v / 255`` that the build then scales by ``mean`` and ``std``)."""
+
+    onnx_path: Path
+    input_name: str
+    cut: tuple[CutTensor, ...]
+    onnx_sha256: str
+    size: int
+    mean: tuple[float, float, float] | None = None
+    std: tuple[float, float, float] | None = None
+    calibrate: Callable[[Sequence[np.ndarray], int], np.ndarray] | None = None
 
 
 def _producers_and_consumers(
