@@ -110,11 +110,11 @@ The plate reader's `cct::exec::DeviceSession` (shared `exec::ProgramSet` with th
 card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at heads of 56 and 28) are pending wave run;
 the engine wiring is `frame_engine::models::identity_text` (refuses until the registry wiring, card P2.4).
 
-`exec::DeviceSession` is written (both buckets in one arena, weights through the `WeightStore`, the
-products on cuBLASLt one per image) but has not run on a card: its device tests are `tests/device_gpu.rs`
-(pending wave run, needs the `attn`, `gelu`, `norm` and `conv` areas built). Not built yet: the registry
-wiring (card P2.4), the GPU gate of the card (rung 3 cosine 0.99999, batch invariance on the card,
-retrieval recall, the speed row), the FP16 path, the tensor-core attention kernel, the comparison of
+`exec::DeviceSession` runs both buckets in one arena, weights through the `WeightStore`, the products on
+cuBLASLt one per image, multiplied in FP32 (the exact forward rung 3 judges) or on TF32 tensor cores
+(`OP_FRAME_ENGINE_PE_PRECISION`, `auto` by default: TF32 on compute capability 8.0 and newer); its device
+tests are `tests/device_gpu.rs` (needs the `attn`, `gelu`, `norm` and `conv` areas built). Not built yet:
+the FP16 path, the tensor-core attention kernel, the comparison of
 the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
 `docs/design/v080_rust/01_lane_cards.md`, phase 3.
 

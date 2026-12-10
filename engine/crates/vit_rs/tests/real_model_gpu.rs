@@ -2,7 +2,8 @@
 //! bucket; the embeddings are written for the parity gate to judge against ONNX Runtime off the
 //! card. Not a pass/fail test: it skips unless `OP_REAL_MODEL_DIR`, `OP_REAL_INPUTS` (a comma
 //! list of `<side>:<file>`, each `n * 3 * side * side` bytes), `OP_REAL_OUT` and
-//! `CUDAKIT_REQUIRE_GPU=1` are set.
+//! `CUDAKIT_REQUIRE_GPU=1` are set; `OP_REAL_MATH` (`fp32`, the default, or `tf32`) picks the
+//! precision of the linear layers.
 //!
 //! Files written per bucket: `<out>.<side>.b2.f32` (batches of 2) and `<out>.<side>.b1.f32`
 //! (every image alone, for batch invariance).
@@ -10,6 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
@@ -68,6 +70,11 @@ fn a_real_pe_model_on_the_card_writes_its_embeddings() {
         Arc::new(NoSink),
         Duration::from_secs(120),
     );
+    let math = match var("OP_REAL_MATH").as_deref() {
+        None | Some("fp32") => Math::Fp32,
+        Some("tf32") => Math::Tf32,
+        Some(other) => panic!("OP_REAL_MATH={other}: fp32 or tf32"),
+    };
     let mut session = DeviceSession::new(
         &runtime,
         (&store, &ModelId::new("real_pe")),
@@ -77,6 +84,7 @@ fn a_real_pe_model_on_the_card_writes_its_embeddings() {
             spec: &spec,
         },
         2,
+        math,
     )
     .expect("a device session");
     for item in inputs.split(',') {

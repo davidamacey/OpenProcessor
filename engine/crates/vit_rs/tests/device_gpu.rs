@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{BUCKETS, Golden, assert_close, tiny, tiny_dir};
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
@@ -53,6 +54,10 @@ fn card() -> Option<Card> {
 }
 
 fn session(card: &Card, max_batch: usize) -> DeviceSession {
+    session_at(card, max_batch, Math::Fp32)
+}
+
+fn session_at(card: &Card, max_batch: usize, math: Math) -> DeviceSession {
     let (manifest, spec, _) = tiny();
     DeviceSession::new(
         &card.runtime,
@@ -63,6 +68,7 @@ fn session(card: &Card, max_batch: usize) -> DeviceSession {
             spec: &spec,
         },
         max_batch,
+        math,
     )
     .expect("a device session")
 }
@@ -118,6 +124,32 @@ fn an_image_alone_or_in_a_batch_gives_the_same_bits_on_the_device() {
         let alone = device.run(size, 1, &images[1]).expect("one image");
         let per = together.len() / 2;
         assert_eq!(bits(&together[per..]), bits(&alone), "{size} px");
+    }
+}
+
+#[test]
+fn tf32_products_hold_the_stored_vector_bar_and_batch_invariance() {
+    let Some(card) = card() else { return };
+    let (_, spec, ckpt) = tiny();
+    let g = Golden::read();
+    let mut device = session_at(&card, 2, Math::Tf32);
+    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    for size in BUCKETS {
+        let images = images(&g, size);
+        let batch = images.concat();
+        let host = HostSession::new(&spec, &ckpt, size, Stop::Embedding)
+            .expect("a host session")
+            .run(2, &batch)
+            .expect("host run");
+        let got = device.run(size, 2, &batch).expect("device run");
+        let per = got.len() / 2;
+        for i in 0..2 {
+            // Plan section 9.3: stored vectors min cosine 0.999 against the FP32 reference.
+            let c = cosine(&got[i * per..(i + 1) * per], &host[i * per..(i + 1) * per]);
+            assert!(c >= 0.999, "{size} px image {i}: TF32 cosine {c}");
+        }
+        let alone = device.run(size, 1, &images[1]).expect("one image");
+        assert_eq!(bits(&got[per..]), bits(&alone), "{size} px TF32");
     }
 }
 
