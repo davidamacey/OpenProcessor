@@ -39,6 +39,20 @@
       "version": "13.11.0.59",
       "purl": "pkg:pypi/nvidia-cublas@13.11.0.59",
       "description": "libcublasLt from NVIDIA's wheel, copied to /opt/nvidia/lib (the model runtime's linear layers; pin in docker/frame-engine/cuda-pins.txt)"
+    },
+    {
+      "type": "library",
+      "name": "tensorrt",
+      "version": "11.5.0.63",
+      "purl": "pkg:pypi/tensorrt-cu13-libs@11.5.0.63",
+      "description": "libnvinfer.so.11 and libnvinfer_plugin.so.11 from NVIDIA's libs wheel (SHA-256 pinned in docker/frame-engine/cuda-pins.txt), copied to /opt/nvidia/lib; the engine opens them by name at run time"
+    },
+    {
+      "type": "library",
+      "name": "tensorrt-headers",
+      "version": "11.5.0.63",
+      "purl": "pkg:generic/nvidia-tensorrt-headers@11.5.0.63",
+      "description": "the NvInfer headers in engine/crates/gpu_trt/include that the C shim of the gpu_trt crate is compiled against (declarations only; no TensorRT code is linked)"
     }
   ]
 }
