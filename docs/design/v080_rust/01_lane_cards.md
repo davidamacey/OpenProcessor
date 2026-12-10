@@ -1411,6 +1411,50 @@ luma hash per frame, same order, delay 2 vs 0) passed on GPU 2 (tiny run). **Pen
 `decode_rate_and_decoder_memory_at_delay_0_and_2` (prints `DELAYROW` lines, delay 0,2,0,2); adoption by plan 06 5.3 (gain
 more than twice the same-arm spread and the memory row still passing) is the wave's call.
 
+### D1 v8-vp-stages (plan 06 L4 with plan 05 L-m and VS3; design note 06b)
+
+**Result** (base `int/v080` dca284d246; ten commits, 06b section 10's 0 to 9 in order; lane checks only, no card). Each
+video runs on two threads. The decode side is the decoder's sink: inside each display callback it takes a slot of a
+ring of shown frames (fences decide when a slot is written again; the tracker's use ends when its step returns), converts
+into it after the decoder's `ready_event` (`Stream::wait_raw_event`, no host wait on the decode stream), writes and
+submits the frame's object and face calls together (one event, no input sync), encodes the still when due (the
+still schedule now has one owner) and tickets the frame. The track side (`video-trk-<n>`) waits for the answers once,
+settles them, steps the tracker and feeds the windows and the client. Look-ahead W = clamp(ceil(4 / active), 1, 4)
+sets the ring's target, and growth is optional. A video is admitted by bytes: its base slots plus a decoder estimate
+(8 NV12 surfaces) are charged to the frame pool's cap, and the charge is made true at the first frame. A video that
+can never fit is a fault. A busy card (cap, input arena, model overload after its hints) is retried within 30 s, then
+UNAVAILABLE "the card is busy" with no resume time. Detector inputs are filled in the pad bands only (`video/bands.rs`;
+`gpu_frame::Stream::memset_2d`, approved). Stage timers and run totals (`video/metrics.rs`) go to
+`ServiceConfig::on_run_end`, and the gate rig appends them to `OP_GATE_METRICS_OUT`. **Bit identity:** the golden
+(seven scripted clips: marks, a burst of seven shown frames in one call, a size change with a turn, skipped frames
+under the visual tracker, failed pictures with counters, frames far apart, the tracker without its visual part) was
+written from the single-thread code first. It stays equal after every commit, and its observations stay equal at W 1,
+2 and 4, for one video and for three at once, with answers completing out of order. **Blocking host calls per frame:**
+the decode side has the convert's wait (the decoder unmaps when the callback returns) on every frame it converts, plus
+the still's encode on due frames. The decode stream's synchronize and the per-call input syncs are gone. The track side
+has one answer wait per detector frame and the visual tracker's step (its read and learn waits, A2's; at most 3).
+`RunTotals` counts them (`blocking_dec`, `blocking_trk`). Every 06b section 9.2 test (1 to 17) was seen red first:
+by mutation where code existed, or written before its code, as the commit messages name. Test 1's equality is
+an invariance: its red proof is the reorder check (red with stub answers faster than the converts). Test 9's red
+proof is at the halt (`a_fault_the_stop_caused_never_hides_the_stop`), because the service test passes either way when
+the track side sees the stop by its poll first. **Pending wave rows:** `video_analyse_device` dumps against the
+reference on the 12 capture clips at W 1, 2, 4 (`OP_VIDEO_TEST_ACTIVE` 1, 2, 4) and at 1 and 6 videos, FP16 with the
+reruns counter at 0 and once FP32, then the 91 clips both clocks both truths; `video_gate_device` busy share and
+blocking calls per frame per thread from `OP_GATE_METRICS_OUT`; `vram_per_slot_parts` (decoder charge estimate
+against the reported surfaces) and `vram_base_parts` at 1, 6, 16 videos, 1080p and 4K, 8- and 10-bit;
+`coco_through_the_video_prep` plus `scripts/research/video/video_prep_coco.py score`; the device tests
+`a_stream_waits_for_an_event_handed_over_raw` and `a_2d_memset_writes_its_rows_only`; the slot wait and the
+overload retry on the resident models. **Deviations from 06b:** answers come back over std `mpsc` with `recv_timeout`
+instead of `block_on` (still one wait); `HostCompleteStep` bounds the backend type, not the method; `stages()` lives
+in `analyser.rs` and takes `Bounds` (answers, stall, busy) so the tests can scale them; `Shown.ran` (which detectors
+ran) replaces `detect`; `Answers.objects` is optional (`faces_interval`); `SlotMemory` carries the cap
+(`limit`, `Charge`, `charge`) instead of a separate `DeviceCap` handle; `FrontCard::submit` and `encode_still` take
+the halt; the pad bands live in a new `video/bands.rs`, and `video/test_support.rs` holds the host slots and track
+side the tests share; the gate rig's detector helpers moved to `video_rig/detections.rs` and gpu_frame's cuda tests to
+`cuda/tests.rs` (file size cap); no NVTX (06b section 8). **Open item:** this lane reads the full face output. After
+D1 merges into `int/v080`, where E3 already is, a small follow-up lane switches the video caller to `cells::NAMES` and
+`InProcess::detector_floor`. Refused in the lane: `git merge --no-ff int/v080` (the coordinator kept it refused).
+
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
 
 **Result.** The device backend of the visual tracker no longer lends the frame or the pool to the kernels as

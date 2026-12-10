@@ -42,18 +42,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use frame_engine::branches::{detect, faces};
-use frame_engine::kernels::Filter;
+use frame_engine::kernels::WEIGHT_CACHE_BYTES;
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::{
-    AnalyserConfig, DeviceCall, Pixels, VideoAnalyser, object_canvas,
-};
-use frame_engine::video::card::{Card, GpuPixels};
+use frame_engine::video::analyser::{AnalyserConfig, FrontCard, TrackCard};
+use frame_engine::video::card::{Card, GpuPixels, GpuTrack};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
-use frame_engine::video::sampling::{FrameSize, frame_geometry};
-use frame_engine::video::service::{Analyser, Decoders, Sources};
+use frame_engine::video::ring::rgb_bytes;
+use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
+use frame_engine::video::service::{Decoders, Sources};
+use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::BBox;
@@ -64,9 +63,19 @@ use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use video_rig::{apply_arm, clips, load_models, models_dir, rig, settings_with};
+use video_rig::coco::coco_rows;
+use video_rig::detections::{Cuda, native_detections, write_detections};
+use video_rig::drive::{drive, pair};
+use video_rig::shown::Shown;
+use video_rig::{MIB, apply_arm, clips, load_models, models_dir, rig, settings_with};
 
-type Cuda = frame_engine::models::InProcess<gpu_runtime::CudaDevice>;
+/// A request with faces and no still: the gate's runs read the boxes only.
+fn faces_only() -> AnalyseRequest {
+    AnalyseRequest {
+        want_faces: true,
+        ..AnalyseRequest::default()
+    }
+}
 
 fn out_dir() -> PathBuf {
     let dir = PathBuf::from(std::env::var("OP_GATE_OUT").expect("OP_GATE_OUT"));
@@ -139,15 +148,7 @@ fn setup(slots_setting: Option<u32>) -> Setup {
     apply_arm(&mut config);
     let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
     let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));
-    let card = Arc::new(
-        Card::new(
-            rig.parts,
-            Arc::clone(&rig.native.process),
-            rt.handle().clone(),
-            Some(visual),
-        )
-        .expect("card"),
-    );
+    let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), Some(visual)).expect("card"));
     Setup {
         card,
         config,
@@ -284,109 +285,6 @@ fn report_json(result: &FrameResult, face_class: i32) -> Value {
     )
 }
 
-/// The resample filter `var` names (`antialias`, `bilinear`), when set: the filter experiments of
-/// the video gate override the detectors' own.
-fn filter_override(var: &str) -> Option<Filter> {
-    let name = std::env::var(var).ok()?;
-    Some(match name.as_str() {
-        "antialias" => Filter::Antialias,
-        "bilinear" => Filter::Bilinear,
-        other => panic!("{var}={other}: antialias or bilinear"),
-    })
-}
-
-/// The native detectors on the resident frame, the way the analyser calls them (same canvas,
-/// settle, threshold and class filter), as `(class, score, [x1, y1, x2, y2])`.
-/// `OP_GATE_OBJECT_FILTER` and `OP_GATE_FACE_FILTER` override each detector's resample filter.
-fn native_detections(
-    pixels: &mut GpuPixels<Cuda>,
-    config: &AnalyserConfig,
-    shown: FrameSize,
-) -> Vec<(i32, f32, [f64; 4])> {
-    let model = &config.objects;
-    let mut canvas = object_canvas(model, shown).expect("canvas");
-    if let Some(f) = filter_override("OP_GATE_OBJECT_FILTER") {
-        canvas.resample.filter = f;
-    }
-    let outputs = pixels
-        .infer(&DeviceCall {
-            model: &model.name,
-            input: &canvas.input,
-            fill: canvas.fill,
-            resamples: std::slice::from_ref(&canvas.resample),
-            outputs: &[detect::OUTPUT],
-        })
-        .expect("object detector");
-    let found =
-        detect::settle(&outputs, &canvas.letterbox, shown.width, shown.height).expect("settle");
-    let classes = config.labels.len();
-    let mut out: Vec<(i32, f32, [f64; 4])> = found
-        .frame_boxes()
-        .into_iter()
-        .zip(&found.scores)
-        .zip(&found.classes)
-        .filter(|&((_, s), &c)| {
-            *s >= model.threshold && usize::try_from(c).is_ok_and(|c| c < classes)
-        })
-        .map(|((b, &s), &c)| (c, s, b))
-        .collect();
-    let spec = &config.faces.spec;
-    let mut calls = faces::detector_calls(spec, shown.width, shown.height).expect("face calls");
-    if let Some(f) = filter_override("OP_GATE_FACE_FILTER") {
-        for r in calls.iter_mut().flat_map(|c| c.resamples.iter_mut()) {
-            r.filter = f;
-        }
-    }
-    let answers: Vec<_> = calls
-        .iter()
-        .map(|call| {
-            pixels
-                .infer(&DeviceCall {
-                    model: &spec.detector,
-                    input: &call.input,
-                    fill: 0,
-                    resamples: &call.resamples,
-                    outputs: &faces::scrfd::OUTPUT_NAMES,
-                })
-                .expect("face detector")
-        })
-        .collect();
-    let faces_found =
-        faces::settle(spec, shown.width, shown.height, &calls, &answers).expect("face settle");
-    let face_class = i32::try_from(classes).expect("class count");
-    out.extend(
-        faces_found
-            .dets
-            .boxes
-            .iter()
-            .zip(&faces_found.dets.scores)
-            .map(|(b, &s)| (face_class, s, b.map(f64::from))),
-    );
-    out
-}
-
-/// One line of the native detectors' output on the resident frame.
-fn write_detections(
-    out: &mut impl Write,
-    clip: usize,
-    frame: usize,
-    t: f64,
-    pixels: &mut GpuPixels<Cuda>,
-    config: &AnalyserConfig,
-    shown: FrameSize,
-) {
-    let dets: Vec<Value> = native_detections(pixels, config, shown)
-        .into_iter()
-        .map(|(c, score, b)| json!({"class": c, "conf": score, "xyxy": b}))
-        .collect();
-    writeln!(
-        out,
-        "{}",
-        json!({"ref": clip, "frame": frame, "t": t, "detections": dets})
-    )
-    .expect("write");
-}
-
 #[test]
 #[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_GATE_CAPTURE and OP_GATE_OUT"]
 #[expect(
@@ -419,12 +317,14 @@ fn replay_capture_through_the_trackers() {
     for (r, (path, rotation)) in list.iter().enumerate() {
         let lines = &capture[r];
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut track = GpuTrack::new(&s.card);
+        let mut shown = Shown::default();
         let params = s
             .config
             .dcf
             .clone()
             .expect("the shipped config has the visual tracker");
-        let mut dcf = Dcf::new(pixels.backend(params).expect("a backend"));
+        let mut dcf = Dcf::new(track.backend(params).expect("a backend"));
         let mut sort = SortTracker::new({
             let mut c = s.config.tracker.clone();
             c.visual.tracker = gpu_track::config::VisualTrackerType::None;
@@ -446,16 +346,15 @@ fn replay_capture_through_the_trackers() {
                 "clip {r} frame {k}: pts {t} against {}",
                 line.t
             );
-            pixels
-                .load(frame, geometry)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
+            shown
+                .load(&mut pixels, frame, geometry)
+                .map_err(VideoError::Sink)?;
             if detect_only {
                 write_detections(
                     &mut det_out,
-                    r,
-                    k,
-                    t,
+                    (r, k, t),
                     &mut pixels,
+                    shown.frame(),
                     &s.config,
                     geometry.shown,
                 );
@@ -463,18 +362,16 @@ fn replay_capture_through_the_trackers() {
                 return Ok(());
             }
             let (sort_result, dcf_result);
-            {
-                let frame_ref = pixels
-                    .resident()
-                    .ok_or_else(|| VideoError::Sink("no resident frame".into()))?;
-                let mut view = dcf.frame(frame_ref);
-                dcf_result = if line.inferred {
-                    dcf_tracker.step_with(&line.detections, &mut view)
-                } else {
-                    dcf_tracker.step_predict_only_with(&mut view)
-                }
+            dcf_result = track
+                .step_with(shown.frame(), |frame_ref| {
+                    let mut view = dcf.frame(frame_ref);
+                    if line.inferred {
+                        dcf_tracker.step_with(&line.detections, &mut view)
+                    } else {
+                        dcf_tracker.step_predict_only_with(&mut view)
+                    }
+                })
                 .map_err(|e| VideoError::Sink(e.to_string()))?;
-            }
             sort_result = if line.inferred {
                 sort.step(&line.detections)
             } else {
@@ -486,10 +383,9 @@ fn replay_capture_through_the_trackers() {
             if line.inferred {
                 write_detections(
                     &mut det_out,
-                    r,
-                    k,
-                    t,
+                    (r, k, t),
                     &mut pixels,
+                    shown.frame(),
                     &s.config,
                     geometry.shown,
                 );
@@ -552,6 +448,7 @@ fn detect_at_judged_frames() {
             .into_owned();
         let at = times.get(&stem).cloned().unwrap_or_default();
         let mut pixels = GpuPixels::open(&s.card, *rotation).expect("card side");
+        let mut shown = Shown::default();
         let mut media = (None, 0.0_f64);
         let (frames, _) = decode_clip(path, *rotation, |frame, geometry| {
             let t = frame.pts_us as f64 / 1e6;
@@ -560,26 +457,27 @@ fn detect_at_judged_frames() {
             if !at.iter().any(|j| (j - t).abs() <= 0.02) {
                 return Ok(());
             }
-            pixels
-                .load(frame, geometry)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
-            let rows: Vec<Value> = native_detections(&mut pixels, &s.config, geometry.shown)
-                .into_iter()
-                .map(|(c, score, b)| {
-                    next_id += 1;
-                    json!([
-                        if c == face_class { 2 } else { 1 },
-                        next_id,
-                        -1,
-                        c,
-                        b[0],
-                        b[1],
-                        b[2],
-                        b[3],
-                        score
-                    ])
-                })
-                .collect();
+            shown
+                .load(&mut pixels, frame, geometry)
+                .map_err(VideoError::Sink)?;
+            let rows: Vec<Value> =
+                native_detections(&mut pixels, shown.frame(), &s.config, geometry.shown)
+                    .into_iter()
+                    .map(|(c, score, b)| {
+                        next_id += 1;
+                        json!([
+                            if c == face_class { 2 } else { 1 },
+                            next_id,
+                            -1,
+                            c,
+                            b[0],
+                            b[1],
+                            b[2],
+                            b[3],
+                            score
+                        ])
+                    })
+                    .collect();
             writeln!(
                 dump,
                 "{}",
@@ -671,6 +569,46 @@ fn feed(
     }
 }
 
+/// 120 frames of `path` analysed on every one of `slots` at once, each through its two stages.
+fn analyse_on_every_slot(
+    s: &Setup,
+    factory: &NvdecFactory,
+    path: &Path,
+    rotation: i32,
+    slots: usize,
+) {
+    let list = vec![(path.to_path_buf(), rotation); slots];
+    run_pool(&list, slots, |_, path, rotation| {
+        let mut source = FileSources.open(path).expect("demux");
+        let info = source.info().clone();
+        let mut decoder = NvdecDecoders(factory.clone())
+            .create(&info)
+            .expect("decoder");
+        let request = AnalyseRequest {
+            rotation_deg: rotation,
+            ..faces_only()
+        };
+        let container = FrameSize {
+            width: info.width,
+            height: info.height,
+        };
+        drive(
+            pair(
+                &s.card,
+                &s.config,
+                &request,
+                container,
+                video_rig::active_videos(),
+            ),
+            source.as_mut(),
+            decoder.as_mut(),
+            120,
+            |_, _, _| {},
+        )
+        .expect("analysed");
+    });
+}
+
 /// What one slot's parts add to the process's device memory, part by part over `OP_GATE_SLOTS`
 /// slots of the first clip: NVDEC decoders, the card sides (stream and nvJPEG encoder), the shown
 /// frame each loads, a still each encodes, the visual tracker's state, and then a full analysis
@@ -706,11 +644,30 @@ fn vram_per_slot_parts() {
         })
         .collect();
     for (src, dec) in sources.iter_mut().zip(decoders.iter_mut()) {
-        feed(&mut **src, &mut **dec, 30, rotation, &mut |_, _| {});
+        let mut real = 0;
+        feed(&mut **src, &mut **dec, 30, rotation, &mut |f, _| {
+            let surface = surface_bytes(f.format, f.coded_width, f.coded_height);
+            real = usize::max(real, f.decode_surfaces as usize * surface);
+        });
+        let info = src.info();
+        let estimate = decoder_estimate(FrameSize {
+            width: info.width,
+            height: info.height,
+        });
+        println!(
+            "decoder charge: estimate {:.1} MiB, surfaces reported {:.1} MiB",
+            estimate as f64 / MIB as f64,
+            real as f64 / MIB as f64
+        );
     }
     step("decoders, 30 frames each");
     let mut pixels: Vec<_> = (0..slots)
-        .map(|_| GpuPixels::open(&s.card, rotation).expect("card side"))
+        .map(|_| {
+            (
+                GpuPixels::open(&s.card, rotation).expect("card side"),
+                Shown::default(),
+            )
+        })
         .collect();
     step("card sides (stream, nvJPEG)");
     for ((src, dec), px) in sources
@@ -718,19 +675,25 @@ fn vram_per_slot_parts() {
         .zip(decoders.iter_mut())
         .zip(pixels.iter_mut())
     {
+        let (px, shown) = px;
         feed(&mut **src, &mut **dec, 10, rotation, &mut |f, g| {
-            px.load(f, g).expect("load");
+            shown.load(px, f, g).expect("load");
         });
     }
     step("shown frames loaded");
-    for px in &mut pixels {
-        px.encode_jpeg().expect("still");
+    for (px, shown) in &mut pixels {
+        px.encode_still(shown.frame(), &Halt::new(Box::new(|| None)))
+            .expect("still");
     }
     step("one still each");
     let params = s.config.dcf.clone().expect("the visual tracker");
     let backends: Vec<_> = pixels
         .iter_mut()
-        .map(|px| px.backend(params.clone()).expect("backend"))
+        .map(|_| {
+            GpuTrack::new(&s.card)
+                .backend(params.clone())
+                .expect("backend")
+        })
         .collect();
     step("visual tracker state");
     drop(backends);
@@ -738,34 +701,87 @@ fn vram_per_slot_parts() {
     drop(decoders);
     drop(sources);
     step("all dropped");
-    let list = vec![(path.clone(), rotation); slots];
-    run_pool(&list, slots, |_, path, rotation| {
-        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let mut analyser =
-            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
-        let mut source = FileSources.open(path).expect("demux");
-        let mut decoder = NvdecDecoders(factory.clone())
-            .create(source.info())
-            .expect("decoder");
-        feed(&mut *source, &mut *decoder, 120, rotation, &mut |f, g| {
-            analyser
-                .observe(f, g, f.pts_us as f64 / 1e6)
-                .expect("observe");
-        });
-    });
+    analyse_on_every_slot(&s, &factory, &path, rotation, slots);
     step("after full analyses (ended)");
+    drop(s.rt);
+}
+
+/// The parts the videos share and the parts the code charges a video (plan 06b section 3.4) at
+/// 1080p and 4K: ring slots at W 1, 2 and 4, the decoder's estimate, two detector inputs; printed
+/// beside the process's device memory before and after the models.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS and OP_VIDEO_TEST_CLIPS"]
+fn vram_base_parts() {
+    let ctx = gpu_frame::Context::new(0).expect("context");
+    let before = process_mib(&ctx);
+    let s = setup(None);
+    let after = process_mib(&ctx);
+    println!(
+        "VRAM {before} MiB before the models, {after} MiB after; weight cache {WEIGHT_CACHE_BYTES} B"
+    );
+    let mib = |b: usize| b as f64 / MIB as f64;
+    for (name, width, height) in [("1080p", 1920, 1080), ("4K", 3840, 2160)] {
+        let size = FrameSize { width, height };
+        for w in [1, 2, 4] {
+            let slots = ring_target(w, s.config.interval, s.config.dcf.is_some());
+            println!(
+                "{name} W {w}: {slots} ring slots, {:.1} MiB",
+                mib(slots * rgb_bytes(size))
+            );
+        }
+        println!(
+            "{name}: decoder estimate {:.1} MiB, two detector inputs {:.1} MiB",
+            mib(decoder_estimate(size)),
+            mib(2 * 640 * 640 * 3)
+        );
+    }
+    drop(s.rt);
+}
+
+/// COCO val2017 through the video prep path (`video_rig::coco`): the images of
+/// `OP_VIDEO_TEST_COCO_LIST` (`video_prep_coco.py list`), one row each to `OP_GATE_COCO_OUT` for
+/// `video_prep_coco.py score`.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS, OP_VIDEO_TEST_CLIPS, OP_VIDEO_TEST_COCO_LIST and OP_GATE_COCO_OUT"]
+fn coco_through_the_video_prep() {
+    let s = setup(None);
+    let list =
+        PathBuf::from(std::env::var("OP_VIDEO_TEST_COCO_LIST").expect("OP_VIDEO_TEST_COCO_LIST"));
+    let out = std::env::var("OP_GATE_COCO_OUT").expect("OP_GATE_COCO_OUT");
+    let mut out = BufWriter::new(File::create(out).expect("the rows file"));
+    let mut pixels = GpuPixels::open(&s.card, 0).expect("card side");
+    let images = coco_rows(&mut pixels, &s.config, &list, &mut out);
+    out.flush().expect("flush");
+    println!("{images} COCO images through the video prep path");
+    drop(pixels);
     drop(s.rt);
 }
 
 // ------------------------------------------------------------------------------------------ dump
 
-struct Dumper<'a> {
-    analyser: Box<dyn Analyser + 'a>,
-    clip: usize,
-    lines: Vec<String>,
-    inferred: u64,
-    media_end: f64,
-    first_pts: Option<f64>,
+/// One frame of the dump: the capture's row layout.
+fn dump_line(clip: usize, seen: &FrameObs) -> String {
+    let rows: Vec<Value> = seen
+        .objects
+        .iter()
+        .map(|o| {
+            let face = matches!(o.source, frame_engine::video::sampling::Source::Faces);
+            json!([
+                if face { 2 } else { 1 },
+                o.target_id
+                    .map_or(-1_i64, |id| i64::try_from(id).unwrap_or(-1)),
+                -1,
+                o.class_id,
+                o.left,
+                o.top,
+                o.left + o.width,
+                o.top + o.height,
+                o.confidence,
+            ])
+        })
+        .collect();
+    json!({"s": clip, "pts": seen.t_s, "w": seen.size.width, "h": seen.size.height, "o": rows})
+        .to_string()
 }
 
 #[test]
@@ -777,63 +793,45 @@ fn analyse_clips_to_a_dump() {
     let out = out_dir();
     let started = Instant::now();
     let per_clip = run_pool(&list, slots, |i, path, rotation| {
-        let pixels = GpuPixels::open(&s.card, rotation).expect("card side");
-        let analyser =
-            VideoAnalyser::new(pixels, Arc::new(s.config.clone()), true).expect("analyser");
-        let mut d = Dumper {
-            analyser: Box::new(analyser),
-            clip: i,
-            lines: Vec::new(),
-            inferred: 0,
-            media_end: 0.0,
-            first_pts: None,
+        let mut source = FileSources.open(path).expect("demux");
+        let info = source.info().clone();
+        let mut decoder = NvdecDecoders(NvdecFactory::open(0).expect("NVDEC"))
+            .create(&info)
+            .expect("decoder");
+        let request = AnalyseRequest {
+            rotation_deg: rotation,
+            ..faces_only()
         };
+        let container = FrameSize {
+            width: info.width,
+            height: info.height,
+        };
+        let (mut lines, mut media_end, mut first_pts) = (Vec::new(), 0.0, None);
         let t0 = Instant::now();
-        let (frames, _) = decode_clip(path, rotation, |frame, geometry| {
-            let t = frame.pts_us as f64 / 1e6;
-            let seen = d
-                .analyser
-                .observe(frame, geometry, t)
-                .map_err(|e| VideoError::Sink(e.to_string()))?;
-            d.inferred += u64::from(seen.inferred);
-            d.media_end = t;
-            d.first_pts.get_or_insert(t);
-            let rows: Vec<Value> = seen
-                .objects
-                .iter()
-                .map(|o| {
-                    let face = matches!(o.source, frame_engine::video::sampling::Source::Faces);
-                    json!([
-                        if face { 2 } else { 1 },
-                        o.target_id
-                            .map_or(-1_i64, |id| i64::try_from(id).unwrap_or(-1)),
-                        -1,
-                        o.class_id,
-                        o.left,
-                        o.top,
-                        o.left + o.width,
-                        o.top + o.height,
-                        o.confidence,
-                    ])
-                })
-                .collect();
-            d.lines.push(
-                json!({"s": d.clip, "pts": t, "w": geometry.shown.width, "h": geometry.shown.height, "o": rows})
-                    .to_string(),
-            );
-            Ok(())
-        });
+        let frames = drive(
+            pair(
+                &s.card,
+                &s.config,
+                &request,
+                container,
+                video_rig::active_videos(),
+            ),
+            source.as_mut(),
+            decoder.as_mut(),
+            usize::MAX,
+            |seen, _, _| {
+                media_end = seen.t_s;
+                first_pts.get_or_insert(seen.t_s);
+                lines.push(dump_line(i, &seen));
+            },
+        )
+        .expect("analysed");
         let wall = t0.elapsed().as_secs_f64();
         println!(
             "clip {i} {}: {frames} frames in {wall:.1} s",
             path.display()
         );
-        (
-            d.lines,
-            frames,
-            d.media_end - d.first_pts.unwrap_or(0.0),
-            wall,
-        )
+        (lines, frames, media_end - first_pts.unwrap_or(0.0), wall)
     });
     let total_wall = started.elapsed().as_secs_f64();
     let mut dump = writer(&out.join("dump.jsonl"));
@@ -892,7 +890,6 @@ async fn serve_clips_through_the_service() {
         listener,
         Resources {
             parts: rig.parts,
-            calls: Arc::clone(&rig.native.process),
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
             precision: if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
@@ -900,6 +897,7 @@ async fn serve_clips_through_the_service() {
             } else {
                 "fp32"
             },
+            on_run_end: video_rig::metrics_sink(),
         },
     )
     .expect("start");

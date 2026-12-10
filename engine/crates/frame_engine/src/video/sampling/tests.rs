@@ -95,29 +95,66 @@ fn request(every_s: f64, max_stills: u32, want_faces: bool) -> AnalyseRequest {
     }
 }
 
-fn builder(req: &AnalyseRequest) -> WindowBuilder {
-    WindowBuilder::new(req, labels(), SHADOW_AGE)
-        .expect("the default expiry exceeds the shadow age")
+/// A window builder and the still schedule the analysis side keeps for the same request.
+struct Replay {
+    b: WindowBuilder,
+    schedule: StillSchedule,
 }
 
-/// Plays frames as the pipeline does: a still where the builder wants one (a recorded "skipped"
-/// stays skipped), then the end of the stream.
-fn replay(frames: &[(FrameObs, bool)], b: &mut WindowBuilder) -> Vec<Event> {
+impl Replay {
+    fn new(b: WindowBuilder, req: &AnalyseRequest) -> Self {
+        Self {
+            b,
+            schedule: StillSchedule::new(req.sample_every_s, req.max_stills),
+        }
+    }
+}
+
+impl std::ops::Deref for Replay {
+    type Target = WindowBuilder;
+
+    fn deref(&self) -> &WindowBuilder {
+        &self.b
+    }
+}
+
+impl std::ops::DerefMut for Replay {
+    fn deref_mut(&mut self) -> &mut WindowBuilder {
+        &mut self.b
+    }
+}
+
+fn builder(req: &AnalyseRequest) -> Replay {
+    Replay::new(
+        WindowBuilder::new(req, labels(), SHADOW_AGE)
+            .expect("the default expiry exceeds the shadow age"),
+        req,
+    )
+}
+
+/// Plays frames as the pipeline does: a still where the schedule has one due (a recorded
+/// "skipped" stays skipped), the schedule told the outcome, then the end of the stream.
+fn replay(frames: &[(FrameObs, bool)], r: &mut Replay) -> Vec<Event> {
     let mut events = Vec::new();
     for (frame, skipped) in frames {
-        let outcome = match (b.wants_still(frame), skipped) {
+        let outcome = match (r.schedule.due(frame.t_s, frame.inferred), skipped) {
             (true, true) => StillOutcome::Skipped,
             (true, false) => StillOutcome::Encoded,
             (false, _) => StillOutcome::None,
         };
+        match outcome {
+            StillOutcome::Encoded => r.schedule.taken(frame.t_s),
+            StillOutcome::Skipped => r.schedule.skipped(frame.t_s),
+            StillOutcome::None => {}
+        }
         let jpeg = if outcome == StillOutcome::Encoded {
             b"jpeg".to_vec()
         } else {
             Vec::new()
         };
-        events.extend(b.add_frame(frame, outcome, jpeg));
+        events.extend(r.b.add_frame(frame, outcome, jpeg));
     }
-    events.extend(b.finish());
+    events.extend(r.b.finish());
     events
 }
 
@@ -511,8 +548,11 @@ fn track_numbers_over_a_gap(step: usize, gap: usize) -> Vec<u32> {
 
 /// As [`track_numbers_over_a_gap`] over a tracker whose shadow age is `shadow` counted frames.
 fn track_numbers_over_a_gap_with(step: usize, gap: usize, shadow: u32) -> Vec<u32> {
-    let mut b = WindowBuilder::new(&request(1.0e9, 0, false), labels(), shadow)
-        .expect("the expiry is set above the shadow age");
+    let req = request(1.0e9, 0, false);
+    let mut b = Replay::new(
+        WindowBuilder::new(&req, labels(), shadow).expect("the expiry is set above the shadow age"),
+        &req,
+    );
     let frames: Vec<(FrameObs, bool)> = (0..=gap)
         .map(|i| {
             let objects = if i == 0 || i == gap {

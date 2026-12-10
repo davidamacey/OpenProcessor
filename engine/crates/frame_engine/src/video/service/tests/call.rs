@@ -1,0 +1,279 @@
+//! The service's calls: request checks, status, cancel, admission, drain, a real connection.
+
+use super::*;
+
+// -- the call -----------------------------------------------------------------------------------
+
+fn is_refused(edit: &dyn Fn(&mut AnalyseRequest)) -> bool {
+    let mut r = request(VIDEO);
+    edit(&mut r);
+    check_request(&r, &[ROOT.to_owned()]).is_some()
+}
+
+#[test]
+fn a_path_that_could_escape_the_media_mounts_is_invalid() {
+    assert_eq!(check_request(&request(VIDEO), &[ROOT.to_owned()]), None);
+    assert!(is_refused(&|r| r.video_ref.clear()));
+    assert!(is_refused(&|r| r.video_ref = "x".repeat(257)));
+    assert!(is_refused(&|r| r.path = "relative/a.mp4".into()));
+    assert!(is_refused(&|r| r.path = "/data/store/../etc/passwd".into()));
+    assert!(is_refused(&|r| r.path = "/data/store//a.mp4".into()));
+    assert!(is_refused(&|r| r.path = "/data/store/./a.mp4".into()));
+    assert!(is_refused(&|r| r.path = "/elsewhere/a.mp4".into()));
+    assert!(
+        is_refused(&|r| r.path = "/data/storefront/a.mp4".into()),
+        "a prefix is not a folder"
+    );
+    assert!(is_refused(&|r| r.path = "/data/store/a\0.mp4".into()));
+}
+
+#[test]
+fn numbers_and_rotation_of_a_request_are_checked() {
+    assert!(is_refused(&|r| r.start_s = -1.0));
+    assert!(is_refused(&|r| r.duration_s = f64::NAN));
+    assert!(is_refused(&|r| r.sample_every_s = 0.0));
+    assert!(is_refused(&|r| r.rotation_deg = 45));
+    assert!(!is_refused(&|r| r.rotation_deg = 270));
+}
+
+#[tokio::test]
+async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavailable() {
+    let rig = rig(&[(VIDEO, clip(2, 1920, 1080))]);
+    let mut bad = request(VIDEO);
+    bad.path = "/etc/passwd".into();
+    let err = collect(&rig, bad).await.expect_err("refused");
+    assert_eq!(err.code(), Code::InvalidArgument);
+
+    let down = VideoService::new(
+        ServiceConfig {
+            slots: 1,
+            fresh_slots: 0,
+            media_roots: vec![ROOT.into()],
+            idle: Duration::from_secs(1),
+            queue: 4,
+            on_run_end: crate::video::metrics::log_sink(),
+        },
+        rig.service.shared.deps.clone(),
+        Arc::new(|| Facts {
+            ready: false,
+            not_ready_reason: "engine for yolo26s is not built".into(),
+            ..Facts::default()
+        }),
+    )
+    .expect("slots");
+    let status = VideoEngine::status(&down, Request::new(StatusRequest {}))
+        .await
+        .expect("status")
+        .into_inner();
+    assert!(!status.ready);
+    let err = VideoEngine::analyse(&down, Request::new(request(VIDEO)))
+        .await
+        .map(|_| ())
+        .expect_err("refused");
+    assert_eq!(err.code(), Code::Unavailable);
+    assert!(err.message().contains("not built"));
+}
+
+#[tokio::test]
+async fn status_reports_slots_and_the_card() {
+    let rig = rig(&[]);
+    let s = VideoEngine::status(&rig.service, Request::new(StatusRequest {}))
+        .await
+        .expect("status")
+        .into_inner();
+    assert_eq!(
+        (s.ready, s.slots_total, s.slots_free, s.waiting),
+        (true, 2, 2, 0)
+    );
+    assert_eq!(s.gpu_name, "stub card");
+    assert!(s.registry_ok);
+}
+
+#[tokio::test]
+async fn cancel_of_an_unknown_video_is_not_found_and_of_a_running_one_ends_its_stream() {
+    // A client that does not read keeps the run at its bounded queue, which is where Cancel finds it.
+    let rig = rig_with(
+        &[(VIDEO, clip(200, 1920, 1080))],
+        StubDecoders {
+            fail_at: None,
+            unsupported: false,
+            ..StubDecoders::default()
+        },
+        1,
+        1,
+    );
+    let err = VideoEngine::cancel(
+        &rig.service,
+        Request::new(CancelRequest {
+            video_ref: "nobody".into(),
+        }),
+    )
+    .await
+    .map(|_| ())
+    .expect_err("unknown");
+    assert_eq!(err.code(), Code::NotFound);
+    let mut stream = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
+        .await
+        .expect("call")
+        .into_inner();
+    let first = stream.next().await.expect("an event").expect("ok");
+    assert!(first.event.is_some());
+    VideoEngine::cancel(
+        &rig.service,
+        Request::new(CancelRequest {
+            video_ref: format!("ref-{VIDEO}"),
+        }),
+    )
+    .await
+    .expect("cancel");
+    let mut ended = None;
+    while let Some(item) = stream.next().await {
+        if let Err(status) = item {
+            ended = Some(status);
+            break;
+        }
+    }
+    assert_eq!(
+        ended.expect("the stream ends with a status").code(),
+        Code::Cancelled
+    );
+    assert!(
+        rig.service
+            .shared
+            .admission
+            .wait_idle(Duration::from_secs(5))
+            .await
+    );
+}
+
+#[tokio::test]
+async fn a_second_run_of_the_same_reference_is_refused_and_a_full_line_is_resource_exhausted() {
+    let rig = rig_with(
+        &[(VIDEO, clip(200, 1920, 1080))],
+        StubDecoders {
+            fail_at: None,
+            unsupported: false,
+            ..StubDecoders::default()
+        },
+        1,
+        1,
+    );
+    let _running = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
+        .await
+        .expect("first");
+    let dup = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
+        .await
+        .map(|_| ())
+        .expect_err("dup");
+    assert_eq!(dup.code(), Code::AlreadyExists);
+    // one waits (K = 1), the next finds the line full
+    let service = rig.service.clone();
+    let mut other = request(VIDEO);
+    other.video_ref = "second".into();
+    let waiting = tokio::spawn(async move {
+        VideoEngine::analyse(&service, Request::new(other))
+            .await
+            .map(|_| ())
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut third = request(VIDEO);
+    third.video_ref = "third".into();
+    let full = VideoEngine::analyse(&rig.service, Request::new(third))
+        .await
+        .map(|_| ())
+        .expect_err("full");
+    assert_eq!(full.code(), Code::ResourceExhausted);
+    waiting.abort();
+}
+
+#[tokio::test]
+async fn a_draining_engine_ends_a_running_video_at_its_next_window_with_the_time_to_resume_at() {
+    // 130 s of media at 2 fps: windows close at 60 s
+    let rig = rig_with(
+        &[(VIDEO, clip(130, 1920, 1080))],
+        StubDecoders {
+            fail_at: None,
+            unsupported: false,
+            ..StubDecoders::default()
+        },
+        1,
+        // a queue of one holds the run at its second event until the test reads, so the drain
+        // is set before the first window closes
+        1,
+    );
+    let mut req = request(VIDEO);
+    req.sample_every_s = 30.0;
+    let mut stream = VideoEngine::analyse(&rig.service, Request::new(req))
+        .await
+        .expect("call")
+        .into_inner();
+    rig.service.begin_drain();
+    let mut status = None;
+    let mut windows = 0;
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(e) if matches!(e.event, Some(analyse_event::Event::WindowEnd(_))) => windows += 1,
+            Ok(_) => {}
+            Err(s) => {
+                status = Some(s);
+                break;
+            }
+        }
+    }
+    let status = status.expect("ends with a status");
+    assert_eq!(status.code(), Code::Unavailable);
+    assert!(
+        status.message().contains("resume at"),
+        "{}",
+        status.message()
+    );
+    assert_eq!(windows, 1, "the window that was running is the last");
+    let refused = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
+        .await
+        .map(|_| ())
+        .expect_err("draining");
+    assert_eq!(refused.code(), Code::Unavailable);
+}
+
+#[tokio::test]
+async fn the_service_answers_over_a_real_connection() {
+    let rig = rig(&[(VIDEO, clip(5, 1920, 1080))]);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(serve(
+        listener,
+        rig.service.clone(),
+        Duration::from_secs(2),
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    let channel = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
+        .expect("endpoint")
+        .connect()
+        .await
+        .expect("connect");
+    let mut client = crate::video::proto::video_engine_client::VideoEngineClient::new(channel);
+    let mut stream = client
+        .analyse(request(VIDEO))
+        .await
+        .expect("call")
+        .into_inner();
+    let mut got = Vec::new();
+    while let Some(event) = stream.message().await.expect("a message") {
+        got.push(event);
+    }
+    assert_eq!(stills(&got).len(), 5);
+    assert!(windows(&got).last().expect("a window").done);
+    let status = client
+        .status(StatusRequest {})
+        .await
+        .expect("status")
+        .into_inner();
+    assert!(status.ready);
+    let _ = stop.send(());
+    server.await.expect("joined").expect("served");
+}

@@ -10,8 +10,15 @@ use tokio_stream::StreamExt;
 use tonic::Code;
 
 use super::*;
+use crate::video::metrics::{DecodeTotals, StageClock};
 use crate::video::proto::{StatusRequest, Still, WindowEnd};
-use crate::video::sampling::Source;
+use crate::video::ring::RingCloser;
+use crate::video::sampling::{
+    FrameObs, Geometry, Source, StillOutcome, StillSchedule, frame_geometry,
+};
+use crate::video::stage::{
+    DecodeStage, EndOfStream, Halt, Next, POLL, StageError, StagePair, TrackStage,
+};
 
 const ROOT: &str = "/data/store";
 
@@ -165,6 +172,8 @@ impl Decoder for StubDecoder {
             colour: ColourSpec::from_signal([0; 4], self.info.height),
             luma_ptr: 1,
             pitch: 2048,
+            ready_event: 0,
+            decode_surfaces: 0,
         })
     }
 
@@ -200,24 +209,51 @@ impl Decoders for StubDecoders {
     }
 }
 
-/// A person who stays in the middle of the displayed frame and is tracked as target 7.
-struct StubAnalyser {
+/// A person who stays in the middle of the displayed frame and is tracked as target 7: the decode
+/// side numbers the frames and decides the stills, the track side hands each frame on.
+struct StubDecode {
     frames: Arc<AtomicUsize>,
     /// Panics on the first frame, as a bug in the tracker or a model would.
     panics: bool,
+    container: FrameSize,
+    rotation: i32,
+    schedule: StillSchedule,
+    tx: crossbeam_channel::Sender<Next>,
+    shown: u64,
+    pending: u32,
+    last_error: Option<VideoError>,
+    clock: StageClock,
 }
 
-impl Analyser for StubAnalyser {
-    fn observe(
-        &mut self,
-        _frame: &DecodedFrame,
-        geometry: &Geometry,
-        _t_s: f64,
-    ) -> Result<Observation, AnalyseError> {
+impl FrameSink for StubDecode {
+    fn decode_errors(&mut self, count: u32) {
+        self.pending += count;
+    }
+
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
         assert!(!self.panics, "the stub analyser's bug");
+        if frame.pts_us < 0 {
+            return Ok(());
+        }
         self.frames.fetch_add(1, Ordering::SeqCst);
+        self.shown += 1;
+        let t_s = frame.pts_us as f64 / 1e6;
+        let d = frame.display;
+        let geometry = frame_geometry(
+            (d.left, d.top, d.right, d.bottom),
+            self.container,
+            self.rotation,
+        );
         let (w, h) = (geometry.shown.width as f32, geometry.shown.height as f32);
-        Ok(Observation {
+        let (still, jpeg) = if self.schedule.due(t_s, true) {
+            self.schedule.taken(t_s);
+            (StillOutcome::Encoded, vec![0xFF, 0xD8, 0xFF, 0xD9])
+        } else {
+            (StillOutcome::None, Vec::new())
+        };
+        let obs = FrameObs {
+            t_s,
+            size: geometry.shown,
             inferred: true,
             objects: vec![ObjectObs {
                 target_id: Some(7),
@@ -231,11 +267,74 @@ impl Analyser for StubAnalyser {
                 confidence: 0.9,
             }],
             terminated: Vec::new(),
-        })
+            decode_errors: std::mem::take(&mut self.pending),
+        };
+        self.tx
+            .send(Next::Frame { obs, still, jpeg })
+            .map_err(|_| VideoError::Sink("the track side is gone".into()))
+    }
+}
+
+impl DecodeStage for StubDecode {
+    fn lose(&mut self, error: VideoError) {
+        self.pending += 1;
+        self.last_error = Some(error);
     }
 
-    fn encode_still(&mut self) -> Result<Vec<u8>, AnalyseError> {
-        Ok(vec![0xFF, 0xD8, 0xFF, 0xD9])
+    fn frames_shown(&self) -> u64 {
+        self.shown
+    }
+
+    fn end(&mut self) -> Result<(), StageError> {
+        let end = EndOfStream {
+            trailing_errors: std::mem::take(&mut self.pending),
+            last_error: self.last_error.take(),
+        };
+        self.tx.send(Next::End(end)).map_err(|_| StageError::Halted)
+    }
+
+    fn closer(&self) -> RingCloser {
+        RingCloser::new(|| {})
+    }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
+    }
+
+    fn totals(&self) -> DecodeTotals {
+        DecodeTotals {
+            clock: self.clock.clone(),
+            frames: self.shown,
+            ..DecodeTotals::default()
+        }
+    }
+}
+
+struct StubTrack {
+    clock: StageClock,
+    rx: crossbeam_channel::Receiver<Next>,
+    halt: Halt,
+}
+
+impl TrackStage for StubTrack {
+    fn next(&mut self) -> Result<Next, StageError> {
+        loop {
+            match self.rx.recv_timeout(POLL) {
+                Ok(next) => return Ok(next),
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => self.halt.check()?,
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    return Err(StageError::Halted);
+                }
+            }
+        }
+    }
+
+    fn closer(&self) -> RingCloser {
+        RingCloser::new(|| {})
+    }
+
+    fn clock(&mut self) -> &mut StageClock {
+        &mut self.clock
     }
 }
 
@@ -245,11 +344,27 @@ struct StubAnalysers {
 }
 
 impl Analysers for StubAnalysers {
-    fn create(&self, request: &AnalyseRequest) -> Result<Box<dyn Analyser>, AnalyseError> {
-        Ok(Box::new(StubAnalyser {
-            frames: Arc::clone(&self.frames),
-            panics: request.path.ends_with("panics.mp4"),
-        }))
+    fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
+        let (tx, rx) = crossbeam_channel::bounded(4);
+        Ok(StagePair {
+            decode: Box::new(StubDecode {
+                frames: Arc::clone(&self.frames),
+                panics: request.path.ends_with("panics.mp4"),
+                container: run.container,
+                rotation: request.rotation_deg,
+                schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
+                tx,
+                shown: 0,
+                pending: 0,
+                last_error: None,
+                clock: StageClock::default(),
+            }),
+            track: Box::new(StubTrack {
+                clock: StageClock::default(),
+                rx,
+                halt: run.halt,
+            }),
+        })
     }
 
     fn labels(&self) -> &[String] {
@@ -291,6 +406,7 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
             media_roots: vec![ROOT.into()],
             idle: Duration::from_secs(5),
             queue,
+            on_run_end: crate::video::metrics::log_sink(),
         },
         deps,
         Arc::new(|| Facts {
@@ -646,277 +762,5 @@ fn every_refusal_kind_maps_to_its_code() {
     );
 }
 
-// -- the call -----------------------------------------------------------------------------------
-
-fn is_refused(edit: &dyn Fn(&mut AnalyseRequest)) -> bool {
-    let mut r = request(VIDEO);
-    edit(&mut r);
-    check_request(&r, &[ROOT.to_owned()]).is_some()
-}
-
-#[test]
-fn a_path_that_could_escape_the_media_mounts_is_invalid() {
-    assert_eq!(check_request(&request(VIDEO), &[ROOT.to_owned()]), None);
-    assert!(is_refused(&|r| r.video_ref.clear()));
-    assert!(is_refused(&|r| r.video_ref = "x".repeat(257)));
-    assert!(is_refused(&|r| r.path = "relative/a.mp4".into()));
-    assert!(is_refused(&|r| r.path = "/data/store/../etc/passwd".into()));
-    assert!(is_refused(&|r| r.path = "/data/store//a.mp4".into()));
-    assert!(is_refused(&|r| r.path = "/data/store/./a.mp4".into()));
-    assert!(is_refused(&|r| r.path = "/elsewhere/a.mp4".into()));
-    assert!(
-        is_refused(&|r| r.path = "/data/storefront/a.mp4".into()),
-        "a prefix is not a folder"
-    );
-    assert!(is_refused(&|r| r.path = "/data/store/a\0.mp4".into()));
-}
-
-#[test]
-fn numbers_and_rotation_of_a_request_are_checked() {
-    assert!(is_refused(&|r| r.start_s = -1.0));
-    assert!(is_refused(&|r| r.duration_s = f64::NAN));
-    assert!(is_refused(&|r| r.sample_every_s = 0.0));
-    assert!(is_refused(&|r| r.rotation_deg = 45));
-    assert!(!is_refused(&|r| r.rotation_deg = 270));
-}
-
-#[tokio::test]
-async fn an_invalid_request_is_invalid_argument_and_a_not_ready_engine_is_unavailable() {
-    let rig = rig(&[(VIDEO, clip(2, 1920, 1080))]);
-    let mut bad = request(VIDEO);
-    bad.path = "/etc/passwd".into();
-    let err = collect(&rig, bad).await.expect_err("refused");
-    assert_eq!(err.code(), Code::InvalidArgument);
-
-    let down = VideoService::new(
-        ServiceConfig {
-            slots: 1,
-            fresh_slots: 0,
-            media_roots: vec![ROOT.into()],
-            idle: Duration::from_secs(1),
-            queue: 4,
-        },
-        rig.service.shared.deps.clone(),
-        Arc::new(|| Facts {
-            ready: false,
-            not_ready_reason: "engine for yolo26s is not built".into(),
-            ..Facts::default()
-        }),
-    )
-    .expect("slots");
-    let status = VideoEngine::status(&down, Request::new(StatusRequest {}))
-        .await
-        .expect("status")
-        .into_inner();
-    assert!(!status.ready);
-    let err = VideoEngine::analyse(&down, Request::new(request(VIDEO)))
-        .await
-        .map(|_| ())
-        .expect_err("refused");
-    assert_eq!(err.code(), Code::Unavailable);
-    assert!(err.message().contains("not built"));
-}
-
-#[tokio::test]
-async fn status_reports_slots_and_the_card() {
-    let rig = rig(&[]);
-    let s = VideoEngine::status(&rig.service, Request::new(StatusRequest {}))
-        .await
-        .expect("status")
-        .into_inner();
-    assert_eq!(
-        (s.ready, s.slots_total, s.slots_free, s.waiting),
-        (true, 2, 2, 0)
-    );
-    assert_eq!(s.gpu_name, "stub card");
-    assert!(s.registry_ok);
-}
-
-#[tokio::test]
-async fn cancel_of_an_unknown_video_is_not_found_and_of_a_running_one_ends_its_stream() {
-    // A client that does not read keeps the run at its bounded queue, which is where Cancel finds it.
-    let rig = rig_with(
-        &[(VIDEO, clip(200, 1920, 1080))],
-        StubDecoders {
-            fail_at: None,
-            unsupported: false,
-            ..StubDecoders::default()
-        },
-        1,
-        1,
-    );
-    let err = VideoEngine::cancel(
-        &rig.service,
-        Request::new(CancelRequest {
-            video_ref: "nobody".into(),
-        }),
-    )
-    .await
-    .map(|_| ())
-    .expect_err("unknown");
-    assert_eq!(err.code(), Code::NotFound);
-    let mut stream = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
-        .await
-        .expect("call")
-        .into_inner();
-    let first = stream.next().await.expect("an event").expect("ok");
-    assert!(first.event.is_some());
-    VideoEngine::cancel(
-        &rig.service,
-        Request::new(CancelRequest {
-            video_ref: format!("ref-{VIDEO}"),
-        }),
-    )
-    .await
-    .expect("cancel");
-    let mut ended = None;
-    while let Some(item) = stream.next().await {
-        if let Err(status) = item {
-            ended = Some(status);
-            break;
-        }
-    }
-    assert_eq!(
-        ended.expect("the stream ends with a status").code(),
-        Code::Cancelled
-    );
-    assert!(
-        rig.service
-            .shared
-            .admission
-            .wait_idle(Duration::from_secs(5))
-            .await
-    );
-}
-
-#[tokio::test]
-async fn a_second_run_of_the_same_reference_is_refused_and_a_full_line_is_resource_exhausted() {
-    let rig = rig_with(
-        &[(VIDEO, clip(200, 1920, 1080))],
-        StubDecoders {
-            fail_at: None,
-            unsupported: false,
-            ..StubDecoders::default()
-        },
-        1,
-        1,
-    );
-    let _running = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
-        .await
-        .expect("first");
-    let dup = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
-        .await
-        .map(|_| ())
-        .expect_err("dup");
-    assert_eq!(dup.code(), Code::AlreadyExists);
-    // one waits (K = 1), the next finds the line full
-    let service = rig.service.clone();
-    let mut other = request(VIDEO);
-    other.video_ref = "second".into();
-    let waiting = tokio::spawn(async move {
-        VideoEngine::analyse(&service, Request::new(other))
-            .await
-            .map(|_| ())
-    });
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let mut third = request(VIDEO);
-    third.video_ref = "third".into();
-    let full = VideoEngine::analyse(&rig.service, Request::new(third))
-        .await
-        .map(|_| ())
-        .expect_err("full");
-    assert_eq!(full.code(), Code::ResourceExhausted);
-    waiting.abort();
-}
-
-#[tokio::test]
-async fn a_draining_engine_ends_a_running_video_at_its_next_window_with_the_time_to_resume_at() {
-    // 130 s of media at 2 fps: windows close at 60 s
-    let rig = rig_with(
-        &[(VIDEO, clip(130, 1920, 1080))],
-        StubDecoders {
-            fail_at: None,
-            unsupported: false,
-            ..StubDecoders::default()
-        },
-        1,
-        // a queue of one holds the run at its second event until the test reads, so the drain
-        // is set before the first window closes
-        1,
-    );
-    let mut req = request(VIDEO);
-    req.sample_every_s = 30.0;
-    let mut stream = VideoEngine::analyse(&rig.service, Request::new(req))
-        .await
-        .expect("call")
-        .into_inner();
-    rig.service.begin_drain();
-    let mut status = None;
-    let mut windows = 0;
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(e) if matches!(e.event, Some(analyse_event::Event::WindowEnd(_))) => windows += 1,
-            Ok(_) => {}
-            Err(s) => {
-                status = Some(s);
-                break;
-            }
-        }
-    }
-    let status = status.expect("ends with a status");
-    assert_eq!(status.code(), Code::Unavailable);
-    assert!(
-        status.message().contains("resume at"),
-        "{}",
-        status.message()
-    );
-    assert_eq!(windows, 1, "the window that was running is the last");
-    let refused = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
-        .await
-        .map(|_| ())
-        .expect_err("draining");
-    assert_eq!(refused.code(), Code::Unavailable);
-}
-
-#[tokio::test]
-async fn the_service_answers_over_a_real_connection() {
-    let rig = rig(&[(VIDEO, clip(5, 1920, 1080))]);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(serve(
-        listener,
-        rig.service.clone(),
-        Duration::from_secs(2),
-        async {
-            let _ = stopped.await;
-        },
-    ));
-    let channel = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
-        .expect("endpoint")
-        .connect()
-        .await
-        .expect("connect");
-    let mut client = crate::video::proto::video_engine_client::VideoEngineClient::new(channel);
-    let mut stream = client
-        .analyse(request(VIDEO))
-        .await
-        .expect("call")
-        .into_inner();
-    let mut got = Vec::new();
-    while let Some(event) = stream.message().await.expect("a message") {
-        got.push(event);
-    }
-    assert_eq!(stills(&got).len(), 5);
-    assert!(windows(&got).last().expect("a window").done);
-    let status = client
-        .status(StatusRequest {})
-        .await
-        .expect("status")
-        .into_inner();
-    assert!(status.ready);
-    let _ = stop.send(());
-    server.await.expect("joined").expect("served");
-}
+mod call;
+mod stages;
