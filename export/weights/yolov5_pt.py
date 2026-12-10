@@ -175,9 +175,10 @@ def load_checkpoint(path: Path) -> tuple[Any, dict[str, Any]]:
     return model.float().train(False), opt
 
 
-def image_size(opt: dict[str, Any]) -> int:
-    """The square training size the options record (``imgsz`` is an int or a list), else 640."""
-    size = opt.get('imgsz', 640)
+def image_size(opt: dict[str, Any], levels: int = 3) -> int:
+    """The square training size the options record (``imgsz`` is an int or a list), else the repository's default
+    for the family: 640, or 1280 for a P6 model (four levels), which the README trains and tests at 1280."""
+    size = opt.get('imgsz', 1280 if levels == 4 else 640)
     size = size[0] if isinstance(size, (list, tuple)) else size
     return int(size)
 

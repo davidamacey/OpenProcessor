@@ -115,7 +115,7 @@ def tool_versions() -> dict[str, str]:
 def load_yolov5(path: Path, url: str) -> Loaded:
     """An original YOLOv5 ``.pt`` (``weights.yolov5_pt``: restricted unpickle, no code of the checkpoint's repository)."""
     model, opt = yolov5_pt.load_checkpoint(path)
-    imgsz = yolov5_pt.image_size(opt)
+    imgsz = yolov5_pt.image_size(opt, int(model.model[-1].nl))
     spec, tensors = yolov5_pt.describe(model, imgsz)
     return Loaded(
         spec=spec,

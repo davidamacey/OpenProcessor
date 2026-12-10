@@ -136,6 +136,19 @@ def test_a_global_outside_the_list_is_refused_naming_it(tmp_path: Path) -> None:
         yolov5_pt.load_checkpoint(path)
 
 
+@pytest.mark.parametrize(('p6', 'size'), [(False, 640), (True, 1280)])
+def test_a_checkpoint_that_records_no_training_size_gets_the_size_of_its_family(
+    p6: bool, size: int, tmp_path: Path
+) -> None:
+    """The released ``yolov5s.pt`` and ``yolov5s6.pt`` keep no ``opt``: the 640 px of the repository's ``detect.py``
+    default, and 1280 px for a P6 model (the repository's README trains and tests the P6 models at 1280)."""
+    _, ckpt = synthetic(p6=p6)
+    del ckpt['opt']
+    src = yolo.load_pt(save(ckpt, tmp_path / 'released.pt'), URL)
+    assert src.imgsz == size
+    assert src.spec['input']['size'] == [size, size]
+
+
 def test_a_numpy_global_other_than_the_array_rebuild_is_refused(tmp_path: Path) -> None:
     """The restricted load admits what rebuilds a float64 array (the v5.0 trainer's ``best_fitness``) and no other
     NumPy global: a NumPy scalar pickles through ``numpy._core.multiarray.scalar``."""
