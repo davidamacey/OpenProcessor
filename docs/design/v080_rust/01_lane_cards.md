@@ -1243,3 +1243,9 @@ Merge finished lanes `--no-ff`; one test wave per batch (plan §9.2); build and 
 (plan §10) with the peer sessions; record results in 02_sources §E; remove merged worktrees and lane cargo
 folders; at each phase exit an independent review of the test and CI pipeline for duplicate runs and
 rebuilds.
+
+## Plan 06
+
+### v8-vp-convref (A3, e2e item 27)
+
+Result: `engine/crates/frame_engine/tests/video_convert_device.rs` (GPU 2, `gpu-tests`) compares `video.cu` with `to_rgb_host` on random NV12 and P016 frames: odd sizes, padded rows, crops, turns 0/90/180/270, BT.601/709/2020, limited and full range. Every case is bit-identical (max difference 0, 0 bytes differ), so the asserts are exact (`== 0`). The new `vprep` area can use `to_rgb_host` as its oracle. Not covered: P016 at 180/270 and non-709 matrices on P016.

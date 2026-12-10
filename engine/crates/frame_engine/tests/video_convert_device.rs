@@ -1,4 +1,4 @@
-//! `video.cu` against its host reference on a card: random NV12 and P016 planes, every rotation,
+//! `video.cu` against its host reference on a card (measured bit-identical, so the bar is exact): random NV12 and P016 planes, every rotation,
 //! crops, both ranges and the three matrices, odd sizes and padded rows. Needs a card:
 //! `CUDA_VISIBLE_DEVICES=2 cargo test -p frame_engine --features gpu-tests --test video_convert_device`.
 #![cfg(feature = "gpu-tests")]
@@ -127,7 +127,7 @@ fn nv12(coded: (u32, u32), pad: usize, crop: (u32, u32, u32, u32), rotation: i32
 fn every_rotation_of_a_padded_nv12_frame_matches_the_host() {
     for rotation in [0, 90, 180, 270] {
         let d = max_difference(&nv12((100, 70), 28, (0, 0, 100, 70), rotation));
-        assert!(d <= 1, "rotation {rotation}: differs by {d}");
+        assert!(d == 0, "rotation {rotation}: differs by {d}");
     }
 }
 
@@ -141,7 +141,7 @@ fn crops_and_odd_sizes_match_the_host() {
         for rotation in [0, 90, 270] {
             let d = max_difference(&nv12(coded, 2, crop, rotation));
             assert!(
-                d <= 1,
+                d == 0,
                 "{coded:?} crop {crop:?} rotation {rotation}: differs by {d}"
             );
         }
@@ -159,7 +159,7 @@ fn p016_frames_match_the_host() {
             rotation,
             spec: BT709,
         });
-        assert!(d <= 1, "rotation {rotation}: differs by {d}");
+        assert!(d == 0, "rotation {rotation}: differs by {d}");
     }
 }
 
@@ -172,7 +172,7 @@ fn each_matrix_and_range_matches_the_host() {
                 spec,
                 ..nv12((64, 48), 0, (0, 0, 64, 48), 0)
             });
-            assert!(d <= 1, "{matrix:?} full={full_range}: differs by {d}");
+            assert!(d == 0, "{matrix:?} full={full_range}: differs by {d}");
         }
     }
 }
