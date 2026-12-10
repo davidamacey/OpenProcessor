@@ -266,9 +266,10 @@ pub struct InferJob {
     /// waits for its event on the device before it reads.
     pub ready: Option<Arc<Handoff>>,
     reply: oneshot::Sender<Result<Outputs, JobError>>,
-    _settle: Settle,
+    // before `_settle`: a caller whose flight is over finds the job already gone from the hand-off
     // while the job lives its unit may still queue a read of the slot, so the slot is not free
     _attached: Option<Attached>,
+    _settle: Settle,
 }
 
 impl fmt::Debug for InferJob {
@@ -302,8 +303,8 @@ impl InferJob {
             outputs,
             ready,
             reply,
-            _settle: Settle(Arc::clone(&flight)),
             _attached: attached,
+            _settle: Settle(Arc::clone(&flight)),
         };
         (job, answer, flight)
     }
