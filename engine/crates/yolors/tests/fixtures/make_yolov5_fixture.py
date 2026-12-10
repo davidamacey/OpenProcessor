@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the committed synthetic fixtures of the original-YOLOv5 detector of `yolors` (`tiny_detect_v5`, and
-`tiny_detect_v5_focus` with the v5.0 stem and pyramid pooling, `tiny_detect_v5_p6` with the fourth level of
+`tiny_detect_v5_focus`, the v5.0 graph with `Focus`, `SPP` and repeats 3/9/9, `tiny_detect_v5_p6` with the fourth level of
 `yolov5s6.pt`'s graph, a 1 x 1 map at stride 64): a tiny model in the pickle layout of the
 ultralytics/yolov5 repository (built by `tests/export/yolov5_tiny.py` without that repository's code), random
 weights, converted and verified by the converter itself (`export/weights/yolo.py`, which reads the checkpoint
@@ -83,7 +83,7 @@ def main() -> None:
     args = ap.parse_args()
     cases: dict[str, dict[str, bool | str | int]] = {
         'tiny_detect_v5': {},
-        'tiny_detect_v5_focus': {'focus': True, 'spp': True},
+        'tiny_detect_v5_focus': {'v5': True},
         'tiny_detect_v5_p6': {'p6': True, 'scale': 't', 'seed': SEEDS['tiny_detect_v5_p6']},
     }
     for name, kwargs in cases.items():

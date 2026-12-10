@@ -24,6 +24,14 @@ use yolors::reference::{Tensor, Weights, forward};
 use yolors::{Answer, plan, weights};
 
 const MODELS: [&str; 2] = ["tiny_detect_v5", "tiny_detect_v5_focus"];
+/// The v5.0 graph (a `Focus` stem, `SPP`, repeats 3/9/9) is a family of its own.
+fn family_of(name: &str) -> &'static str {
+    if name.ends_with("_focus") {
+        "yolov5-v5"
+    } else {
+        "yolov5"
+    }
+}
 const NA: usize = 3;
 /// Pixels of the three levels of a 64 x 64 input.
 const LEVELS: [usize; 3] = [64, 16, 4];
@@ -60,7 +68,7 @@ fn torch_to_ours(torch: &[f32], width: usize) -> Vec<f32> {
 fn the_manifest_names_the_head_the_recipe_and_the_anchor_tensor() {
     for name in MODELS {
         let (manifest, spec) = task_model(name);
-        assert_eq!(spec.family, "yolov5", "{name}");
+        assert_eq!(spec.family, family_of(name), "{name}");
         assert_eq!(spec.task, Task::Detect);
         assert!(!spec.end2end);
         assert!(matches!(
@@ -241,4 +249,25 @@ fn a_template_of_the_anchor_free_family_is_refused() {
         Spec::from_manifest_with(&manifest, &wrong),
         Err(SpecError::Disagrees { .. } | SpecError::Live(_))
     ));
+}
+
+#[test]
+fn the_v5_graph_is_refused_by_the_template_of_the_later_yamls_and_the_reverse() {
+    use yolors::SpecError;
+    use yolors::arch::Template;
+    use yolors::manifest::Manifest;
+    for (name, wrong) in [
+        ("tiny_detect_v5_focus", "yolov5"),
+        ("tiny_detect_v5", "yolov5-v5"),
+    ] {
+        let manifest = Manifest::read(&task_dir(name)).expect("manifest");
+        let template = Template::builtin(wrong, Task::Detect).expect("a template");
+        assert!(
+            matches!(
+                Spec::from_manifest_with(&manifest, &template),
+                Err(SpecError::Disagrees { .. } | SpecError::Live(_))
+            ),
+            "{name} against the {wrong} template"
+        );
+    }
 }

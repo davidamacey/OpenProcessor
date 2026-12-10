@@ -285,6 +285,7 @@ impl Template {
             ("yolov8-p6", _) => include_str!("templates/yolov8_p6.json"),
             ("yolov5u-p6", _) => include_str!("templates/yolov5u_p6.json"),
             ("yolov5-p6", _) => include_str!("templates/yolov5_p6.json"),
+            ("yolov5-v5", _) => include_str!("templates/yolov5_v5.json"),
             ("yolov5u", _) => include_str!("templates/yolov5u.json"),
             ("yolov5", _) => include_str!("templates/yolov5.json"),
             ("yolo11", _) => include_str!("templates/yolo11.json"),
