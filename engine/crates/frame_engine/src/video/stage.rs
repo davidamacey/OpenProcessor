@@ -566,6 +566,12 @@ pub trait VideoCalls: Send + Sync + 'static {
     /// model refuses as overloaded is tried again after its hint within [`BUSY_BOUND`], each time
     /// with a hand-off of its own.
     fn submit(self: Arc<Self>, call: OwnedCall, runtime: &Handle) -> Answer;
+
+    /// The lowest score a compact read of the face detector `model` may drop, when it is loaded
+    /// with one; `None` (the default) reads every anchor.
+    fn detector_floor(&self, _model: &str) -> Option<f32> {
+        None
+    }
 }
 
 /// The pause before an overloaded call is tried again, `since` its first try: its hint, at least
@@ -597,6 +603,10 @@ where
     D: gpu_runtime::DeviceBackend,
     D::Buffer: Sync,
 {
+    fn detector_floor(&self, model: &str) -> Option<f32> {
+        Self::detector_floor(self, model)
+    }
+
     fn submit(self: Arc<Self>, call: OwnedCall, runtime: &Handle) -> Answer {
         spawn_answer(runtime, async move {
             let mut call = call;

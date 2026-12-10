@@ -5,9 +5,12 @@ use gpu_track::dcf::RgbFrame;
 use gpu_video::session::{ColourSpec, PixelFormat, Rect};
 
 use super::*;
+use crate::branches::faces::cells::{self, CellImage};
+use crate::branches::faces::scrfd::{CELL_FLOATS, OUTPUT_NAMES};
 use crate::kernels::Filter;
 use crate::video::proto::AnalyseRequest;
 use crate::video::ring::Lease;
+use crate::video::sampling::ObjectObs;
 use crate::video::stage::Answer;
 use crate::video::test_support::{HostBuf, HostSlots, HostTrack, tensor, yolo};
 
@@ -46,6 +49,20 @@ fn scrfd(score: f32) -> Vec<OutputTensor> {
         .collect()
 }
 
+/// The compact answer for the one anchor [`scrfd`] fires: its cell, when its score is at or above
+/// `floor`.
+fn scrfd_cells(score: f32, floor: f32) -> Vec<OutputTensor> {
+    let (anchor, mut values) = (2450usize, vec![0.0f32; CELL_FLOATS]);
+    values[0] = score;
+    values[2..6].copy_from_slice(&[2.0; 4]);
+    let (ids, values) = if score >= floor {
+        (vec![u32::try_from(anchor / 2).expect("a cell")], values)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    cells::tensors(&[CellImage { floor, ids, values }])
+}
+
 fn blank() -> RgbFrame {
     RgbFrame::new(
         W as usize,
@@ -64,6 +81,10 @@ struct Log {
     rois: Vec<[i64; 4]>,
     filters: Vec<Filter>,
     encodes: u32,
+    /// The floor the stub's face detector offers.
+    floor: Option<f32>,
+    /// The outputs each face detector call asked for.
+    face_outputs: Vec<Vec<&'static str>>,
     /// The objects left the scene: the detector answers nothing.
     gone: bool,
 }
@@ -159,6 +180,10 @@ impl FrontCard for Stub {
         Ok(())
     }
 
+    fn detector_floor(&self, _model: &str) -> Option<f32> {
+        self.log.lock().expect("log").floor
+    }
+
     fn submit(
         &mut self,
         _from: &Lease<HostSlots>,
@@ -170,12 +195,17 @@ impl FrontCard for Stub {
             .iter()
             .map(|call| {
                 log.models.push(call.model.to_owned());
+                if call.model != "yolo" {
+                    log.face_outputs.push(call.outputs.to_vec());
+                }
                 log.inputs.push(call.input.shape);
                 log.fills.push(call.fill);
                 log.rois.extend(call.resamples.iter().map(|r| r.roi));
                 log.filters.extend(call.resamples.iter().map(|r| r.filter));
                 Answer::given(Ok(if call.model == "yolo" {
                     yolo(if log.gone { &[] } else { &self.objects })
+                } else if let (true, Some(floor)) = (call.outputs == cells::NAMES, log.floor) {
+                    scrfd_cells(self.face_score, floor)
                 } else {
                     scrfd(self.face_score)
                 }))
@@ -888,4 +918,40 @@ fn after_its_first_error_the_sink_answers_it_again_and_touches_nothing() {
         2,
         "nothing converted after the error"
     );
+}
+
+/// What the faces of three frames were, with the detector's floor set to `floor`, and the outputs
+/// its calls asked for.
+fn faces_with_floor(floor: Option<f32>) -> (Vec<Vec<ObjectObs>>, Vec<Vec<&'static str>>) {
+    let (mut a, log) = analyser(vec![], 0.9, 0, true);
+    log.lock().expect("log").floor = floor;
+    let boxes = (0..3)
+        .map(|_| a.observe(&frame()).expect("observes").obs.objects)
+        .collect();
+    let asked = log.lock().expect("log").face_outputs.clone();
+    (boxes, asked)
+}
+
+#[test]
+fn a_detector_that_offers_a_floor_under_the_threshold_is_asked_for_cells_and_the_faces_are_the_same()
+ {
+    let (want, grid) = faces_with_floor(None);
+    let (got, compact) = faces_with_floor(Some(0.3));
+    assert!(
+        grid.iter().all(|o| *o == OUTPUT_NAMES),
+        "no floor: the grid"
+    );
+    assert!(
+        !compact.is_empty() && compact.iter().all(|o| *o == cells::NAMES),
+        "a floor: the cells"
+    );
+    assert!(want.iter().any(|f| !f.is_empty()), "a face is seen");
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_detector_whose_floor_is_above_the_threshold_is_read_in_full() {
+    // the face threshold is 0.5: a floor of 0.6 would drop a face at 0.55
+    let (_, asked) = faces_with_floor(Some(0.6));
+    assert!(!asked.is_empty() && asked.iter().all(|o| *o == OUTPUT_NAMES));
 }
