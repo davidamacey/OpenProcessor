@@ -11,8 +11,11 @@
 //! `CodecPrivate` is an `av1C` record whose config OBUs follow a four-byte header); VP8 and every
 //! other codec is [`VideoError::Unsupported`], which the prepared copy cures.
 //!
-//! Presentation time starts at the first frame's timestamp, as the MP4 demuxer's starts at the
-//! earliest composition time.
+//! Presentation time starts where the file's first audio or video frame is shown, the way
+//! FFmpeg's `start_time` takes it (the earliest start over the audio and video tracks): the
+//! earliest block timestamp of each of those tracks among its first frames (the first cluster;
+//! a block's timestamp is a presentation time, so a frame that is decoded later may be shown
+//! earlier). A video that starts after its audio therefore starts after zero.
 
 #![forbid(unsafe_code)]
 
@@ -40,8 +43,10 @@ pub struct MatroskaDemuxer {
     track: u64,
     /// Nanoseconds per timestamp tick.
     scale_ns: u64,
-    /// The first frame's timestamp, which presentation time counts from.
+    /// The earliest first frame of the audio and video tracks, which presentation time counts from.
     origin: u64,
+    /// The first video frame in file order: the key frame a seek to the start lands on.
+    video_first: u64,
     wire: Wire,
     info: StreamInfo,
     after_seek: bool,
@@ -75,6 +80,12 @@ impl MatroskaDemuxer {
         let mut file = open_file(path)?;
         let scale_ns = file.info().timestamp_scale().get();
         let duration_ticks = file.info().duration();
+        let audio: Vec<u64> = file
+            .tracks()
+            .iter()
+            .filter(|t| t.track_type() == TrackType::Audio)
+            .map(|t| t.track_number().get())
+            .collect();
         let (track, codec, width, height, wire) = {
             let video = file
                 .tracks()
@@ -98,15 +109,7 @@ impl MatroskaDemuxer {
                 wire,
             )
         };
-        let mut first = Frame::default();
-        let origin = loop {
-            if !file.next_frame(&mut first).map_err(|e| container(&e))? {
-                return Err(VideoError::NoVideo("the video track holds no frame".into()));
-            }
-            if first.track == track {
-                break first.timestamp;
-            }
-        };
+        let (origin, video_first) = find_start(&mut file, track, &audio)?;
         let duration_s = duration_ticks.map_or(0.0, |d| d * scale_ns as f64 / 1e9);
         let info = StreamInfo {
             codec,
@@ -122,6 +125,7 @@ impl MatroskaDemuxer {
             track,
             scale_ns,
             origin,
+            video_first,
             wire,
             info,
             after_seek: false,
@@ -160,7 +164,7 @@ impl MatroskaDemuxer {
     /// The timestamp of the last key frame at or before `target`, scanning from the start.
     fn key_before(&mut self, target: u64) -> Result<u64, VideoError> {
         self.file = open_file(&self.path)?;
-        let mut key = self.origin;
+        let mut key = self.video_first;
         while let Some(frame) = self.next_video_frame()? {
             if frame.timestamp > target {
                 break;
@@ -184,14 +188,14 @@ impl PacketSource for MatroskaDemuxer {
         let key = self.key_before(target).unwrap_or(self.origin);
         // A failed positioning falls back to the start: the run then decodes from the first frame.
         let reopened = open_file(&self.path).and_then(|mut file| {
-            if key > self.origin {
+            if key > self.video_first {
                 file.seek(key - 1).map_err(|e| container(&e))?;
             }
             Ok(file)
         });
         if let Ok(file) = reopened {
             self.file = file;
-            self.after_seek = key > self.origin;
+            self.after_seek = key > self.video_first;
             self.pts_us(key) as f64 / 1e6
         } else {
             self.after_seek = false;
@@ -206,7 +210,9 @@ impl PacketSource for MatroskaDemuxer {
         let Some(frame) = self.next_video_frame()? else {
             return Ok(None);
         };
-        let key = frame.is_keyframe.unwrap_or(frame.timestamp == self.origin);
+        let key = frame
+            .is_keyframe
+            .unwrap_or(frame.timestamp == self.video_first);
         let mut data = Vec::with_capacity(frame.data.len() + 64);
         match &self.wire {
             Wire::Nal {
@@ -232,6 +238,45 @@ impl PacketSource for MatroskaDemuxer {
             discontinuity: std::mem::take(&mut self.after_seek),
         }))
     }
+}
+
+/// The most frames looked at after the video's first, to find each track's earliest block.
+const START_PROBE_FRAMES: usize = 4096;
+
+/// Where presentation starts: the earliest block timestamp of the video track and of the audio
+/// tracks among the frames within one second of the earliest so far (the first cluster holds
+/// every track's first blocks), and the first video frame in file order.
+fn find_start(
+    file: &mut MatroskaFile<Reader>,
+    video: u64,
+    audio: &[u64],
+) -> Result<(u64, u64), VideoError> {
+    let window = 1_000_000_000 / file.info().timestamp_scale();
+    let mut frame = Frame::default();
+    let mut video_first = None;
+    let mut earliest = u64::MAX;
+    let mut after_first = 0_usize;
+    loop {
+        if !file.next_frame(&mut frame).map_err(|e| container(&e))? {
+            break;
+        }
+        if video_first.is_some() {
+            after_first += 1;
+            if after_first > START_PROBE_FRAMES || frame.timestamp > earliest.saturating_add(window)
+            {
+                break;
+            }
+        }
+        if frame.track == video {
+            video_first.get_or_insert(frame.timestamp);
+            earliest = earliest.min(frame.timestamp);
+        } else if audio.contains(&frame.track) {
+            earliest = earliest.min(frame.timestamp);
+        }
+    }
+    let first =
+        video_first.ok_or_else(|| VideoError::NoVideo("the video track holds no frame".into()))?;
+    Ok((earliest, first))
 }
 
 /// The codec of a Matroska `CodecID`, and how its frames become packets.
