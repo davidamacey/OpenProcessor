@@ -145,9 +145,9 @@ def test_compose_runs_in_a_clean_environment_so_exported_op_variables_cannot_lea
     )
 
 
-def test_stack_c_builds_its_postgres_image() -> None:
+def test_stack_c_builds_its_postgres_and_export_images() -> None:
     line = next(x for x in _compose_lines('c', 'images') if ' build ' in x)
-    assert line.rstrip().endswith('frame-engine api api-py postgres')
+    assert line.rstrip().endswith('frame-engine api api-py postgres model-export')
 
 
 @pytest.mark.parametrize('stack', ['a', 'b', 'c'])
@@ -224,12 +224,39 @@ def test_models_seed_the_pinned_set_and_run_the_stacks_own_install(stack: str) -
     assert 'record --stack ' + stack in out
 
 
-def test_stack_c_converts_the_same_set_through_its_own_install_and_has_no_tensorrt() -> None:
+def test_stack_c_converts_the_pinned_onnx_with_its_own_converters_not_a_models_install() -> None:
     out = _run('--dry-run', 'models', 'c').stdout
     assert 'seed --stack c' in out
-    assert out.count('models install --only') == 2
+    assert (
+        'models install' not in out
+    )  # v0.8's install converts the publishers' checkpoints, not the pinned ONNX
+    assert 'OP_ONNX_ASSET_SOURCE' not in out  # retired in v0.8
     assert '--trt-version none' in out
     assert 'docker run' not in out
+    runs = [shlex.split(x.removeprefix('RUN:')) for x in out.splitlines() if ' model-export ' in x]
+    assert len(runs) == 3
+    for words in runs:
+        assert 'run' in words
+        assert words[words.index('--user') + 1].count(':') == 1
+        assert words[words.index('--workdir') + 1] == '/app/export'
+        assert 'PYTHONPATH=/app' in words
+        assert words[words.index('convert') - 1].startswith('weights.')
+        assert words[words.index('convert') + 1].startswith('/app/pytorch_models/bench_onnx/')
+        assert words[words.index('--out') + 1].startswith('/app/models/.bench-convert/')
+        assert words[words.index('--source-url') + 1].endswith('.onnx')
+    assert [w[w.index('convert') - 1] for w in runs] == [
+        'weights.yolo',
+        'weights.scrfd',
+        'weights.arcface',
+    ]
+    assert out.index('convert') < out.index(' place ') < out.index(' record ')
+
+
+def test_stack_c_conversions_get_the_long_timeout() -> None:
+    line = next(
+        x for x in _run('--dry-run', 'models', 'c').stdout.splitlines() if ' model-export ' in x
+    )
+    assert 'timeout --kill-after=30s 3600' in line
 
 
 def test_up_refuses_without_a_models_manifest() -> None:

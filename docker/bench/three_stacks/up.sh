@@ -14,8 +14,9 @@
 #   down      stop the stack (volumes are kept)
 #   ps        what runs in the stack's project
 #   models    A and B: place the pinned ONNX set, run the stack's own `models install --only yolo|faces`, record the
-#             models manifest (ONNX and plan SHA-256, TensorRT version); C: record its converted models. `up` refuses
-#             without a manifest that equals the pinned set.
+#             models manifest (ONNX and plan SHA-256, TensorRT version). C: run v0.8's converters (`weights.<family>
+#             convert`, which take an ONNX) on the same pinned ONNX in its export image and record the model.json
+#             hashes. `up` refuses without a manifest that equals the pinned set.
 #   purge     down -v: remove the stack's containers AND volumes (ingest data lives in named volumes on the Docker root)
 #   remove    remove the stack's worktree (refused while containers exist)
 #   digests   (no STACK) fill config.env's BENCH_DIGEST_B_* from `docker buildx imagetools inspect` of the 0.7.0 images
@@ -305,7 +306,7 @@ cmd_images() {
             build_cmd b "$BUILD_TIMEOUT_S" --profile video build video-engine-0
             ;;
         a) build_cmd a "$BUILD_TIMEOUT_S" build triton-server frame-engine api model-export ;;
-        c) build_cmd c "$BUILD_TIMEOUT_S" build frame-engine api api-py postgres ;;
+        c) build_cmd c "$BUILD_TIMEOUT_S" build frame-engine api api-py postgres model-export ;;
     esac
     printf 'images tagged opbench-%s/<service>:%s\n' "$stack" "$tag"
 }
@@ -346,8 +347,30 @@ models_py() {
     run env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.models "$@"
 }
 
+# models_py_read ARGS...: the same module for a read-only answer (it runs in a dry run too).
+models_py_read() {
+    local py root
+    py="$(repo_root)/.venv/bin/python"
+    root=$(cd "$HERE/../../.." && pwd)
+    env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.models "$@"
+}
+
 onnx_dir() { printf '%s' "${BENCH_ONNX_DIR:-$(repo_root)/artifacts_local/onnx_assets_0.7.0}"; }
 manifest_of() { printf '%s/.claude/tmp/models_manifest.json' "$(worktree_of "$1")"; }
+
+# convert_c WT: stack C's converters on the pinned ONNX, in its export image (compose service model-export, which mounts
+# ./models and ./pytorch_models), as the invoking user so the files are ours; then the verified pairs are placed.
+convert_c() {
+    local wt=$1 family model asset url line
+    while read -r line; do
+        read -r family model asset url <<< "$line"
+        COMPOSE_TIMEOUT_S="$BUILD_TIMEOUT_S" dc c run --rm --no-deps --user "$(id -u):$(id -g)" \
+            --workdir /app/export --env PYTHONPATH=/app model-export \
+            python -m "weights.$family" convert "/app/pytorch_models/bench_onnx/$asset.onnx" \
+            --out "/app/models/.bench-convert/$model/1" --name "$model" --source-url "$url"
+    done < <(models_py_read convert-lines)
+    models_py place --worktree "$wt"
+}
 
 # models STACK: the same weights in every stack (plan 05 section 5.2). The pinned ONNX set is checked against its
 # own manifest.json, placed where the stack's export step reads it (B reads ./onnx_assets of its install folder, A's tag
@@ -361,18 +384,24 @@ cmd_models() {
     onnx=$(onnx_dir)
     models_py verify --onnx-dir "$onnx"
     case "$stack" in
-        a | b | c)
+        a | b)
             models_py seed --stack "$stack" --onnx-dir "$onnx" --worktree "$wt"
             for group in yolo faces; do
                 run timeout --kill-after=30s "$BUILD_TIMEOUT_S" "${cenv[@]}" "$wt/openprocessor" models install --only "$group"
             done
-            if [[ "$stack" == c ]]; then
-                trt=none # C converts to safetensors; no TensorRT
-            elif ((DRY_RUN)); then
+            if ((DRY_RUN)); then
                 trt=DRY-RUN
             else
                 trt=$(docker run --rm "opbench-$stack/export:$(stack_tag "$stack")" python -c 'import tensorrt; print(tensorrt.__version__)')
             fi
+            ;;
+        c)
+            # v0.8's `models install` converts the publishers' own checkpoints; it has no ONNX source. The bed runs the
+            # same converters (export/weights, `python -m weights.<family> convert`) in C's export image on the pinned
+            # ONNX; each writes model.json with the SHA-256 of the file it read, which `models.py check` compares.
+            models_py seed --stack c --onnx-dir "$onnx" --worktree "$wt"
+            convert_c "$wt"
+            trt=none # safetensors, no TensorRT
             ;;
     esac
     models_py record --stack "$stack" --worktree "$wt" --onnx-dir "$onnx" --trt-version "$trt" --out "$(manifest_of "$stack")"

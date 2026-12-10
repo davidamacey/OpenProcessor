@@ -75,15 +75,68 @@ def test_stack_a_gets_the_onnx_files_where_its_export_reads_them(tmp_path: Path)
     assert (wt / 'models' / 'yolov11_small_end2end' / '1' / 'model.onnx').is_file()
 
 
-@pytest.mark.parametrize('stack', ['b', 'c'])
-def test_stacks_b_and_c_get_the_set_where_their_compose_mounts_it(
-    tmp_path: Path, stack: str
-) -> None:
-    wt = tmp_path / stack
+def test_stack_b_gets_the_set_where_its_compose_mounts_it(tmp_path: Path) -> None:
+    wt = tmp_path / 'b'
     wt.mkdir()
-    models.seed(_set(tmp_path), wt, stack)
+    models.seed(_set(tmp_path), wt, 'b')
     assert (wt / 'onnx_assets' / 'manifest.json').is_file()
     assert (wt / 'onnx_assets' / 'arcface_w600k_r50.onnx').is_file()
+
+
+def test_stack_c_gets_the_onnx_where_its_export_container_reads_them_and_no_onnx_assets(
+    tmp_path: Path,
+) -> None:
+    wt = tmp_path / 'c'
+    wt.mkdir()
+    models.seed(_set(tmp_path), wt, 'c')
+    assert sorted(f.name for f in (wt / 'pytorch_models' / 'bench_onnx').iterdir()) == sorted(
+        f'{n}.onnx' for n in models.ONNX_PATHS
+    )
+    assert not (wt / 'onnx_assets').exists()  # v0.8 retired the mount
+
+
+def test_the_conversion_table_names_one_converter_per_plan_model_and_a_release_url() -> None:
+    lines = [x.split() for x in models.convert_lines()]
+    assert [(f, m) for f, m, _, _ in lines] == [
+        ('yolo', 'yolov11_small_trt_end2end'),
+        ('scrfd', 'scrfd_10g_bnkps_uint8'),
+        ('arcface', 'arcface_w600k_r50_uint8'),
+    ]
+    assert {m for _, m, _, _ in lines} == set(models.PLAN_SOURCES)
+    assert all(url == f'{models.RELEASE_URL}/{asset}.onnx' for _, _, asset, url in lines)
+    assert {asset for _, _, asset, _ in lines} == set(models.ONNX_PATHS)
+
+
+def _staged(wt: Path, model: str, with_json: bool = True) -> None:
+    folder = wt / models.C_STAGE / model / '1'
+    folder.mkdir(parents=True)
+    (folder / 'model.safetensors').write_bytes(b'w-' + model.encode())
+    if with_json:
+        (folder / 'model.json').write_text('{}')
+
+
+def test_place_moves_each_whole_pair_into_the_repository_and_removes_the_stage(
+    tmp_path: Path,
+) -> None:
+    wt = tmp_path / 'c'
+    for _, model, _ in models.C_CONVERSIONS:
+        _staged(wt, model)
+    old = wt / 'models' / 'scrfd_10g_bnkps_uint8' / '1'
+    old.mkdir(parents=True)
+    (old / 'stale').write_text('x')
+    models.place(wt)
+    assert (
+        wt / 'models' / 'yolov11_small_trt_end2end' / '1' / 'model.safetensors'
+    ).read_bytes() == b'w-yolov11_small_trt_end2end'
+    assert not (old / 'stale').exists()
+    assert not (wt / models.C_STAGE).exists()
+
+
+def test_place_refuses_a_pair_that_is_not_whole(tmp_path: Path) -> None:
+    wt = tmp_path / 'c'
+    _staged(wt, 'yolov11_small_trt_end2end', with_json=False)
+    with pytest.raises(models.ModelsError, match=r'left no model\.json'):
+        models.place(wt)
 
 
 def _pinned(tmp_path: Path) -> dict[str, str]:
@@ -128,7 +181,15 @@ def _c_tree(tmp_path: Path, source_sha: str) -> Path:
     for plan in models.PLAN_SOURCES:
         f = wt / 'models' / plan / '1' / 'model.json'
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({'source': {'sha256': source_sha}, 'file': {'sha256': 'f' * 64}}))
+        f.write_text(
+            json.dumps(
+                {
+                    'source': {'sha256': source_sha},
+                    'file': {'sha256': 'f' * 64},
+                    'verification': {'passed': True},
+                }
+            )
+        )
     return wt
 
 
@@ -138,6 +199,23 @@ def test_stack_c_records_the_source_hash_of_its_conversion(tmp_path: Path) -> No
     assert ok['converted']['arcface_w600k_r50_uint8']['file_sha256'] == 'f' * 64
     assert ok['source_matches_pinned']['scrfd_10g_bnkps_uint8'] is True
     assert ok['source_matches_pinned']['arcface_w600k_r50_uint8'] is False
+
+
+def test_check_refuses_a_c_conversion_that_did_not_verify(tmp_path: Path) -> None:
+    pinned = _pinned(tmp_path)
+    wt = _c_tree(tmp_path, pinned['scrfd_10g_bnkps'])
+    for f in wt.rglob('model.json'):
+        f.write_text(
+            json.dumps(
+                {
+                    'source': {'sha256': 'a' * 64},
+                    'file': {'sha256': 'f' * 64},
+                    'verification': {'passed': False},
+                }
+            )
+        )
+    problems = models.check([models.record('c', wt, 'none', pinned)])
+    assert problems == [f'stack c: the converter did not verify {list(models.PLAN_SOURCES)}']
 
 
 def test_check_names_the_c_models_whose_source_is_not_the_pinned_onnx(tmp_path: Path) -> None:

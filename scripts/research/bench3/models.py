@@ -1,11 +1,14 @@
 """The bed's model step: one pinned ONNX set, the stacks' own builds from it, and a manifest of every hash.
 
 Plan 05 section 5.2 "Same weights": A and B build their TensorRT plans from the SAME published v0.7.0 ONNX assets
-(``scripts/release/publish_onnx_assets.py`` writes ``manifest.json`` and ``SHA256SUMS`` beside the files), and C converts
-from the same upstream sources, its ``model.json`` recording the source SHA-256. This module does the checking; the
-stacks' own tools do the building (``up.sh models``: ``./openprocessor models install --only yolo|faces`` in the stack's
-worktree, with the ONNX set as ``OP_ONNX_ASSET_SOURCE`` for B; stack A's tag has no such variable, so the pinned files
-are placed where its export reads them and the manifest then proves what A really built from).
+(the set v0.7.0 published, with its ``manifest.json``), and C converts the SAME
+files to safetensors. This module does the checking; the stacks' own tools do the building (``up.sh models``): B runs
+``./openprocessor models install --only yolo|faces`` with the set mounted at ``./onnx_assets``; stack A's tag has no ONNX
+source variable, so the pinned files are placed where its export reads them. v0.8 retired ``./onnx_assets`` and
+``OP_ONNX_ASSET_SOURCE`` (its ``models install`` converts the publishers' own checkpoints), so C runs its own converters
+``python -m weights.<family> convert`` (``export/weights/``) in its export image on the pinned ONNX, each of which
+accepts an ONNX source and writes ``model.json`` with the SHA-256 of the file it read. The manifest then proves what each
+stack really built from.
 
 ``verify`` checks the set; ``seed`` copies the three ONNX files into a worktree; ``record`` writes
 ``models_manifest.json`` (ONNX hashes in the tree, plan hashes, TensorRT version, builder precision from the stack's
@@ -37,6 +40,17 @@ PLAN_SOURCES: dict[str, tuple[str, str]] = {
     'arcface_w600k_r50_uint8': ('arcface_w600k_r50', 'fp16'),
 }
 MANIFEST = 'models_manifest.json'
+#: Where stack C's export container finds the pinned ONNX (its compose mounts ``./pytorch_models`` at /app/pytorch_models).
+C_ONNX_DIR = 'pytorch_models/bench_onnx'
+#: Stack C's converters on the pinned ONNX: (``weights.<family>`` module, plan model, ONNX asset). Every converter in
+#: ``export/weights/`` takes an ONNX source: ``yolo`` an Ultralytics export, ``scrfd`` and ``arcface`` the InsightFace graphs.
+C_CONVERSIONS: tuple[tuple[str, str, str], ...] = (
+    ('yolo', 'yolov11_small_trt_end2end', 'yolov11_small_end2end'),
+    ('scrfd', 'scrfd_10g_bnkps_uint8', 'scrfd_10g_bnkps'),
+    ('arcface', 'arcface_w600k_r50_uint8', 'arcface_w600k_r50'),
+)
+C_STAGE = 'models/.bench-convert'
+RELEASE_URL = 'https://github.com/davidamacey/OpenProcessor/releases/download/v0.7.0'
 
 
 class ModelsError(RuntimeError):
@@ -69,21 +83,54 @@ def verify_set(onnx_dir: Path) -> dict[str, str]:
 def seed(onnx_dir: Path, worktree: Path, stack: str) -> None:
     """Place the pinned ONNX files where the stack's export step reads them (a file already there is replaced).
 
-    Stacks B and C mount ``./onnx_assets`` of their folder at ``/app/onnx_assets`` and their model install reads the
-    set from there (C converts it to safetensors); stack A's tag reads the ONNX files from the tree paths of :data:`ONNX_PATHS`.
+    Stack B's compose mounts ``./onnx_assets`` of its folder at ``/app/onnx_assets`` and its model install reads the
+    set from there. Stack C's converters read the files from :data:`C_ONNX_DIR`. Stack A's tag reads them from the
+    tree paths of :data:`ONNX_PATHS`.
     """
     verify_set(onnx_dir)
-    if stack in ('b', 'c'):
+    if stack == 'b':
         dest = worktree / 'onnx_assets'
         dest.mkdir(parents=True, exist_ok=True)
         for name in ('manifest.json', 'SHA256SUMS', *(f'{n}.onnx' for n in ONNX_PATHS)):
             if (onnx_dir / name).is_file():
                 shutil.copyfile(onnx_dir / name, dest / name)
         return
+    if stack == 'c':
+        dest = worktree / C_ONNX_DIR
+        dest.mkdir(parents=True, exist_ok=True)
+        for name in ONNX_PATHS:
+            shutil.copyfile(onnx_dir / f'{name}.onnx', dest / f'{name}.onnx')
+        return
     for name, rel in ONNX_PATHS.items():
         dest_file = worktree / rel
         dest_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(onnx_dir / f'{name}.onnx', dest_file)
+
+
+def place(worktree: Path) -> None:
+    """Move each converted pair from the staging folder to ``models/<model>/1``, replacing an older one.
+
+    A pair is placed only when it is whole (``model.safetensors`` and ``model.json``): a conversion that stopped
+    leaves nothing in the repository, as ``export/install_weights.py`` does.
+    """
+    for _, model, _ in C_CONVERSIONS:
+        staged = worktree / C_STAGE / model / '1'
+        missing = [f for f in ('model.safetensors', 'model.json') if not (staged / f).is_file()]
+        if missing:
+            raise ModelsError(f'{staged}: the converter left no {" or ".join(missing)} for {model}')
+        target = worktree / 'models' / model / '1'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.move(str(staged), target)
+    shutil.rmtree(worktree / C_STAGE, ignore_errors=True)
+
+
+def convert_lines() -> list[str]:
+    """One line per C conversion for ``up.sh``: ``family model onnx-asset source-url``."""
+    return [
+        f'{fam} {model} {asset} {RELEASE_URL}/{asset}.onnx' for fam, model, asset in C_CONVERSIONS
+    ]
 
 
 def _plan_entry(models_dir: Path, plan: str) -> dict[str, Any]:
@@ -123,6 +170,7 @@ def record(stack: str, worktree: Path, trt_version: str, pinned: dict[str, str])
             entries[plan] = {
                 'source_sha256': m['source']['sha256'],
                 'file_sha256': m['file']['sha256'],
+                'verified': bool(m.get('verification', {}).get('passed')),
             }
         doc['converted'] = entries
         doc['source_matches_pinned'] = {
@@ -141,6 +189,8 @@ def check(manifests: list[dict[str, Any]]) -> list[str]:
             for name, want in m['pinned_onnx'].items():
                 if m['onnx'].get(name) != want:
                     problems.append(f'stack {m["stack"]}: {name}.onnx is not the pinned file')
+        elif unverified := [p for p, e in m.get('converted', {}).items() if not e.get('verified')]:
+            problems.append(f'stack c: the converter did not verify {unverified}')
         elif not all(m.get('source_matches_pinned', {}).values()):
             problems.append(
                 f'stack c: model.json source SHA-256 differs from the pinned ONNX for '
@@ -163,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument('--onnx-dir', type=Path, required=True)
     s.add_argument('--worktree', type=Path, required=True)
     s.add_argument('--stack', choices=['a', 'b', 'c'], required=True)
+    pl = sub.add_parser('place')
+    pl.add_argument('--worktree', type=Path, required=True)
+    sub.add_parser('convert-lines')
     r = sub.add_parser('record')
     r.add_argument('--stack', choices=['a', 'b', 'c'], required=True)
     r.add_argument('--worktree', type=Path, required=True)
@@ -175,6 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == 'verify':
             print(json.dumps(verify_set(args.onnx_dir), indent=2))
+        elif args.cmd == 'place':
+            place(args.worktree)
+        elif args.cmd == 'convert-lines':
+            print('\n'.join(convert_lines()))
         elif args.cmd == 'seed':
             seed(args.onnx_dir, args.worktree, args.stack)
         elif args.cmd == 'record':

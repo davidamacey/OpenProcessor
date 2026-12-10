@@ -419,12 +419,17 @@ the family's rows must be unchanged. A change that alters outputs is judged by D
     (`scripts/release/publish_onnx_assets.py`). Plan hashes and TensorRT versions are recorded; the version
     difference is part of the stack difference.
   - C converts from the same upstream sources (`export/weights/*.py`; `model.json` records the source sha256).
-  - `up.sh models STACK` does the checking: the ONNX set is verified against its own `manifest.json`, placed where the
-    stack reads it (B and C: `./onnx_assets`, which their compose mounts; A's tag has no ONNX source variable, so the files go
-    where its export looks),
-    the stack's own `models install --only yolo|faces` builds the plans (C converts to safetensors), and `models_manifest.json` records the ONNX and
-    plan SHA-256, the TensorRT version and the builder precision. `up` refuses without it, and `models.py check`
-    refuses unless A and B hold exactly the pinned ONNX and C's `model.json` names the pinned ONNX as its source.
+  - `up.sh models STACK` does the checking: the ONNX set is verified against its own `manifest.json` and placed where
+    the stack reads it. A's tag has no ONNX source variable, so the files go where its export looks; B's compose mounts
+    `./onnx_assets`. A and B run their own `models install --only yolo|faces`, which builds the plans.
+  - **C** (v0.8) retired `./onnx_assets` and `OP_ONNX_ASSET_SOURCE`: its `models install` converts the publishers' own
+    checkpoints. The bed therefore runs C's converters directly in its export image on the same pinned ONNX:
+    `python -m weights.yolo|scrfd|arcface convert <onnx> --out ... --name <model> --source-url <v0.7.0 release asset>`
+    (`export/weights/`; each accepts an ONNX source, verifies the written pair against ONNX Runtime and records the
+    SHA-256 of the file it read in `model.json`). The pairs are placed in `models/<model>/1` only when whole.
+  - `models_manifest.json` records the ONNX and plan SHA-256, the TensorRT version and the builder precision (C: the
+    `model.json` source and file hashes and whether the converter verified). `up` refuses without it, and `models.py
+    check` refuses unless A and B hold exactly the pinned ONNX and C's `model.json` names that ONNX as its source.
   - TensorRT's tactic selection is not deterministic across builds, and the documentation says locked clocks make it more
     so. The plans are therefore rebuilt in every window (the second window deletes `models/*/1/model.plan` and runs
     `models` again), so the build-to-build spread is in the interval of the paired ratio.
