@@ -9,6 +9,7 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::path::Path;
 
 use gpu_track::BBox;
@@ -16,6 +17,7 @@ use gpu_track::config::TrackerConfig;
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
+use gpu_track::visual::{Localization, ResponseMap, Visual};
 use serde::Deserialize;
 
 const SHIPPED_CONFIG: &str = concat!(
@@ -72,7 +74,7 @@ fn detections(record: &Record) -> Vec<(Detection, Option<u64>)> {
 }
 
 /// What a replay found: our id for each reference id and the frames the tracker ended targets in.
-#[derive(Default)]
+#[derive(Default, Debug, PartialEq)]
 struct Outcome {
     /// reference id -> our ids in order of first appearance.
     ours_of: BTreeMap<u64, Vec<u64>>,
@@ -351,4 +353,164 @@ fn with_the_visual_tracker_frames_the_detector_skipped_keep_one_track() {
     assert!(out.terminated.is_empty());
     assert!(out.reported[..4].iter().all(Vec::is_empty));
     assert!(out.reported[4..].iter().all(|r| r == &vec![1]));
+}
+
+// ------------------------------------------------------------------------------------ split cases
+
+/// A visual tracker as the split cases show it: confident of every target at its predicted box,
+/// with a response that falls under `minMatchingScore4VisualSimilarity` a third of a feature
+/// pixel away. The face dumps cannot carry the correlation responses; this is the state they show
+/// at each split: a target reported on its visual confidence while a detection a few pixels off,
+/// overlapping it well, is refused by the first stage's visual floor.
+#[derive(Default)]
+struct Doubting {
+    known: BTreeSet<u64>,
+}
+
+impl Visual for Doubting {
+    type Error = Infallible;
+
+    fn localize(
+        &mut self,
+        targets: &[(u64, BBox)],
+    ) -> Result<Vec<Option<Localization>>, Infallible> {
+        const N: usize = 16;
+        const SIGMA: f32 = 0.3;
+        Ok(targets
+            .iter()
+            .map(|(id, b)| {
+                if !self.known.contains(id) {
+                    return None;
+                }
+                let side = 3.0 * b.area().sqrt() / N as f32;
+                let values = (0..N * N)
+                    .map(|k| {
+                        let wrap = |v: usize| {
+                            if v > N / 2 {
+                                v as f32 - N as f32
+                            } else {
+                                v as f32
+                            }
+                        };
+                        let (x, y) = (wrap(k % N), wrap(k / N));
+                        (-(x * x + y * y) / (2.0 * SIGMA * SIGMA)).exp()
+                    })
+                    .collect();
+                Some(Localization {
+                    shift: (0.0, 0.0),
+                    confidence: 0.6,
+                    response: ResponseMap::new(N, (side, side), values, 1.0),
+                })
+            })
+            .collect())
+    }
+
+    fn learn(&mut self, targets: &[(u64, BBox)]) -> Result<(), Infallible> {
+        self.known.extend(targets.iter().map(|(id, _)| *id));
+        Ok(())
+    }
+
+    fn forget(&mut self, ids: &[u64]) {
+        for id in ids {
+            self.known.remove(id);
+        }
+    }
+}
+
+fn replay_doubting(records: &[Record], config: &TrackerConfig) -> Outcome {
+    let mut tracker = SortTracker::new(config.clone());
+    let mut visual = Doubting::default();
+    drive(records, |record, dets| {
+        let result = if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            tracker.step_with(&plain, &mut visual)
+        } else {
+            tracker.step_predict_only_with(&mut visual)
+        };
+        result.unwrap_or_else(|never| match never {})
+    })
+}
+
+fn with(edit: impl FnOnce(&mut TrackerConfig)) -> TrackerConfig {
+    let mut config = shipped();
+    edit(&mut config);
+    config
+}
+
+/// Duplicate cases: the visual floor refused the face's detection at a high overlap and a second
+/// target started on the same face.
+const DUPLICATE_CASES: [&str; 5] = [
+    "split_duplicate_1.jsonl",
+    "split_duplicate_2.jsonl",
+    "split_duplicate_3.jsonl",
+    "split_duplicate_4.jsonl",
+    "split_duplicate_5.jsonl",
+];
+
+/// Rebirth cases: the face went unseen, its target's prediction ran off, and the face came back
+/// where it was last seen as a new target.
+const REBIRTH_CASES: [&str; 4] = [
+    "split_rebirth_1.jsonl",
+    "split_rebirth_2.jsonl",
+    "split_rebirth_3.jsonl",
+    "split_rebirth_4.jsonl",
+];
+
+#[test]
+fn a_face_the_visual_floor_refused_at_a_high_overlap_splits_without_recovery() {
+    for case in DUPLICATE_CASES {
+        let out = replay_doubting(&fixture(case), &shipped());
+        assert!(out.ours_of[&1].len() > 1, "{case}: {:?}", out.ours_of[&1]);
+    }
+}
+
+#[test]
+fn recovery_by_overlap_keeps_each_duplicate_case_one_track() {
+    let config = with(|c| c.targets.recovery.by_overlap = true);
+    for case in DUPLICATE_CASES {
+        let out = replay_doubting(&fixture(case), &config);
+        assert_eq!(out.ours_of[&1].len(), 1, "{case}: {:?}", out.ours_of[&1]);
+    }
+}
+
+#[test]
+fn a_face_back_where_it_was_last_seen_is_a_new_track_without_recovery() {
+    let config = with(|c| c.targets.recovery.by_overlap = true);
+    for case in REBIRTH_CASES {
+        let out = replay_doubting(&fixture(case), &config);
+        assert!(out.ours_of[&1].len() > 1, "{case}: {:?}", out.ours_of[&1]);
+    }
+}
+
+#[test]
+fn recovery_where_last_seen_keeps_each_rebirth_case_one_track() {
+    let config = with(|c| {
+        c.targets.recovery.by_overlap = true;
+        c.targets.recovery.where_last_seen = true;
+    });
+    for case in REBIRTH_CASES {
+        let out = replay_doubting(&fixture(case), &config);
+        assert_eq!(out.ours_of[&1].len(), 1, "{case}: {:?}", out.ours_of[&1]);
+    }
+}
+
+#[test]
+fn the_recovery_rules_leave_the_crossing_and_interval_scenes_unchanged() {
+    let fixes = with(|c| {
+        c.targets.recovery.by_overlap = true;
+        c.targets.recovery.where_last_seen = true;
+    });
+    for name in ["crossing.jsonl", "interval.jsonl"] {
+        let records = fixture(name);
+        assert_eq!(
+            replay(&records, &fixes),
+            replay(&records, &shipped()),
+            "{name}"
+        );
+        assert_eq!(
+            replay_dcf(&records, &fixes),
+            replay_dcf(&records, &shipped()),
+            "{name}, visual tracker"
+        );
+    }
 }

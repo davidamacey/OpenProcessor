@@ -127,6 +127,19 @@ pub struct TargetManagement {
     pub search_region_padding_scale: u32,
     /// Whether a frame the detector skipped counts toward a target's age (not a file key).
     pub age_skipped_frames: bool,
+    /// The recovery stage after the cascade (not file keys; see `sort`).
+    pub recovery: Recovery,
+}
+
+/// The tracker's recovery stage (`sort`): what may give a confirmed detection the cascade left over
+/// to a validated target before it may start a new one. Not file keys; both off by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Recovery {
+    /// A target it overlaps at `minMatchingScore4TentativeIou`, on overlap alone.
+    pub by_overlap: bool,
+    /// A target the detector missed, where the target was last seen: overlap at
+    /// `minMatchingScore4Iou` with the size-similarity floor.
+    pub where_last_seen: bool,
 }
 
 /// `visualTrackerType`.
@@ -236,6 +249,7 @@ impl Default for TrackerConfig {
                 early_termination_age: 2,
                 search_region_padding_scale: 1,
                 age_skipped_frames: false,
+                recovery: Recovery::default(),
             },
             association: DataAssociation {
                 matcher: MatcherType::Greedy,

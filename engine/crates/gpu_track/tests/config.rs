@@ -330,3 +330,31 @@ fn a_missing_file_is_an_io_error() {
         Err(ConfigError::Io { .. })
     ));
 }
+
+#[test]
+fn the_trackers_own_rules_are_off_in_the_file_and_by_default() {
+    // The recovery rules are this tracker's own (gpu_track::sort), not
+    // documented keys: the shipped file and an empty one leave them off, as does the default.
+    let real = TrackerConfig::from_file(std::path::Path::new(REAL)).unwrap();
+    for c in [
+        real,
+        TrackerConfig::parse("").unwrap(),
+        TrackerConfig::default(),
+    ] {
+        let t = &c.targets;
+        assert!(!t.age_skipped_frames);
+        assert!(!t.recovery.by_overlap);
+        assert!(!t.recovery.where_last_seen);
+    }
+}
+
+#[test]
+fn a_file_cannot_set_the_trackers_own_rules() {
+    for key in ["recoverUnmatched: 1", "recoverLastSeen: 1", "recovery: 1"] {
+        let e = err(&format!("%YAML:1.0\nTargetManagement:\n  {key}\n"));
+        assert!(
+            matches!(e, ConfigError::UnknownKey { ref section, .. } if section == "TargetManagement"),
+            "{key}: {e}"
+        );
+    }
+}
