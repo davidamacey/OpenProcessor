@@ -1192,6 +1192,24 @@ from the Python service instead (ask the owner).
     plus the `trivy sbom` of `vendored-c-libraries.cdx.json`, docs-site segmenter pages; until then
     `tests/compose/test_image_policy.py[segmenter]` and one `test_images_build_and_overlays.py` case are red.
 
+## Plan 05 lanes
+
+- **Result (lane v8-bench3, plan 05 L-b, CPU tiers):** the three-stack bed is written, not run. `docker/bench/three_stacks/`:
+  `config.env` (GPU 0, refs, port blocks 4700/4800/4900, model subset, services, stack B's image digests, empty until
+  filled) and `up.sh` (`worktree`, `env`, `secrets`, `check`, `images`, `up [--video]`, `down`, `ps`, `remove`, `--dry-run`;
+  always `-p opbench-<x>` under a timeout, the default project refused). `scripts/research/bench3/`: `rules.py` (order A B C C B A
+  twice, load above 8 and active throttle void a pass, spread above 10 % voids a stack, a difference counts beyond twice the
+  larger spread), `run_hold.py` (plan JSON in; `rows.jsonl` and `hold_summary.json` out; warm-up; void reruns; bus-id guard;
+  output only under `artifacts_local/`, default from `git rev-parse --git-common-dir`), `accuracy_equal.py` (`pair`: 98 %
+  agreement at IoU 0.9 by class name, mAP within 0.3 point, cosine 0.999, "not equal work"; `d1`: D1's two bars),
+  `report.py` (stack B video rows and their comparisons only in `private.json`). `scripts/research/detector_speed/trt_arm.py`
+  (graph replay, device input, median of 50, batch 1 to 64; runs in the export image). 75 tests in
+  `tests/research_scripts/test_bench3_*.py` and `test_trt_arm.py`, ruff, mypy and the hooks green.
+  **Owed to the coordinator's window:** fill `BENCH_DIGEST_B_*`; run `up.sh check <x>` per stack (the service lists are read from
+  the compose files, not run); confirm A's compose honours `OP_TRITON_PRELOAD` (it showed no such variable at the tag); write the
+  plan JSON for `run_hold.py` (commands per stack, the loadgen and ingest clients); run `trt_arm.py` in each export image.
+  Tests of the real `RealHost`, the `up.sh` bring-up and the TensorRT backend need a stack and a GPU: pending wave run.
+
 ## Release
 
 - **R1 Soak** (coordinator): hour-class runs on the public sets and set P, multi-GPU throughput, long video.
