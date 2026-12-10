@@ -28,7 +28,7 @@ use super::models::{self, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
-    DETECTOR_INTERVAL, DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, VideoSettings,
+    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, TrackerKind, VideoSettings,
 };
 use crate::engine::GpuPipeline;
 use crate::pipeline::Pipeline;
@@ -72,11 +72,7 @@ impl VideoTask {
 pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig, ModelFactsError> {
     let objects = models::object_detector(root, &s.object_model)?;
     let faces = models::face_detector(root, &s.face_model)?;
-    let tracker = TrackerConfig::parse(TRACKER_CONFIG)
-        .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
-    let dcf = (tracker.visual.tracker == VisualTrackerType::Dcf)
-        .then(|| DcfParams::from_config(&tracker))
-        .transpose()
+    let (tracker, dcf) = tracker_config(s)
         .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
     Ok(AnalyserConfig {
         objects: ObjectModel {
@@ -101,11 +97,35 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
             },
         },
         labels: objects.labels,
-        interval: DETECTOR_INTERVAL,
-        faces_interval: DETECTOR_INTERVAL,
+        interval: s.object_interval,
+        faces_interval: s.object_interval,
         tracker,
         dcf,
     })
+}
+
+/// The tracker the settings choose: the tracker file's keys, with no visual tracker for
+/// `OP_VIDEO_TRACKER=sort` and `OP_VIDEO_TRACKER_FEATURE_LEVEL` over the file's
+/// `featureImgSizeLevel`; with the correlation filter's tables when the visual tracker is on.
+///
+/// # Errors
+///
+/// The tracker file or the tables do not build.
+pub fn tracker_config(s: &VideoSettings) -> Result<(TrackerConfig, Option<DcfParams>), String> {
+    let mut tracker = TrackerConfig::parse(TRACKER_CONFIG).map_err(|e| e.to_string())?;
+    match s.tracker {
+        TrackerKind::Sort => tracker.visual.tracker = VisualTrackerType::None,
+        TrackerKind::Nvdcf => {
+            if let Some(level) = s.feature_level {
+                tracker.visual.feature_img_size_level = level;
+            }
+        }
+    }
+    let dcf = (tracker.visual.tracker == VisualTrackerType::Dcf)
+        .then(|| DcfParams::from_config(&tracker))
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    Ok((tracker, dcf))
 }
 
 /// The correlation filter's kernels on card 0, on a kernel runtime of their own (the models' runtime
@@ -308,7 +328,49 @@ pub async fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use super::MAX_FACES;
+    use gpu_track::config::VisualTrackerType;
+
+    use super::{MAX_FACES, tracker_config};
+    use crate::video::settings::VideoSettings;
+
+    fn settings(vars: &[(&str, &str)]) -> VideoSettings {
+        VideoSettings::read(&|name| {
+            vars.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+        .expect("settings")
+    }
+
+    #[test]
+    fn the_default_tracker_is_the_files_visual_tracker() {
+        let (tracker, dcf) = tracker_config(&settings(&[])).expect("tracker");
+        assert_eq!(tracker.visual.tracker, VisualTrackerType::Dcf);
+        assert_eq!(tracker.visual.feature_img_size_level, 2);
+        assert!(dcf.is_some());
+    }
+
+    #[test]
+    fn sort_turns_the_visual_tracker_off_and_keeps_the_other_keys() {
+        let (tracker, dcf) =
+            tracker_config(&settings(&[("OP_VIDEO_TRACKER", "sort")])).expect("sort");
+        let (file, _) = tracker_config(&settings(&[])).expect("file");
+        assert_eq!(tracker.visual.tracker, VisualTrackerType::None);
+        assert!(dcf.is_none());
+        assert_eq!(tracker.targets, file.targets);
+        assert_eq!(tracker.association, file.association);
+    }
+
+    #[test]
+    fn the_feature_level_replaces_the_files_and_sizes_the_filter() {
+        let (small, small_dcf) =
+            tracker_config(&settings(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", "1")])).expect("1");
+        let (large, large_dcf) =
+            tracker_config(&settings(&[("OP_VIDEO_TRACKER_FEATURE_LEVEL", "5")])).expect("5");
+        assert_eq!(small.visual.feature_img_size_level, 1);
+        assert_eq!(large.visual.feature_img_size_level, 5);
+        assert!(small_dcf.expect("dcf").n < large_dcf.expect("dcf").n);
+    }
 
     /// The face cap is the C++ engine's `topk` (`faces_primary.txt`), read from the file the engine ran with.
     #[test]
