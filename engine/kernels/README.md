@@ -81,7 +81,7 @@ shared memory) is not stored in the manifests: read it with
 | `ncopy` | `src/ncopy.rs` | `ncopy_u32` | `gpu_nn::kernels` (smoke test) |
 | `elementwise` | `src/elementwise/` | `elementwise_{relu,silu,prelu,bias,residual,nchw_to_nhwc,nhwc_to_nchw,im2col}_{f16,f32}` | `gpu_nn::kernels::elementwise` |
 | `gelu` | `src/gelu.rs` | `gelu_erf_{f16,f32}` | `gpu_nn::kernels::gelu` |
-| `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_{chunks,merge}` | `gpu_nn::kernels::norm` |
+| `norm` | `src/norm/` | `norm_{layernorm,l2,softmax,argmax}_{f16,f32}`, `norm_topk_select`, `norm_rows_above_f32` | `gpu_nn::kernels::norm` |
 | `conv` | `src/conv.rs` | `conv_{nhwc,first_u8,dw,maxblur,prelu}_f32` | `gpu_nn::kernels::conv` |
 | `yolo` | `src/yolo/` | `yolo_{maxpool5,upsample2,attn,dfl,avgpool,gather_scores,decode_rows,convt2,rows_extra,kpts,mask_logits,masks,boxes,nms,rows_nms}_f32` (the last three are K10, the YOLO11 head's axis-aligned NMS: no libdevice call, so no area of its own) | `gpu_nn::kernels::yolo` |
 | `attn` | `src/attn/` | `attn_{rope,sdpa,addrows,setrows}_{f16,f32}` | `gpu_nn::kernels::attn` |
@@ -89,11 +89,13 @@ shared memory) is not stored in the manifests: read it with
 | `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16`, `convmma_{first_u8,dw,maxpool5,upsample2}_f16`, `convmma_cast_{f16_f32,f32_f16}` | `gpu_nn::kernels::convmma` and `convmma_layers` (card P2.3, K1 and K7, and the FP16 layers and island casts of the FP16 lowering, which run on any tier: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
 | `track` | `src/track/` | `track_{features,fft2,train,respond,weights,peak}_f32` | `gpu_nn::kernels::track` (card P7.4, the visual tracker of `gpu_track::dcf`: the search-region crop as cell means of an RGB frame into colour-name and gradient channels under a window, the radix-2 2-D FFT with one shared-memory block per image, the moving-average correlation filter, its response, the per-channel reliability weights and the sub-pixel response peak; no libdevice call, since window, Gaussian, twiddle and colour tables are host parameters; feature sides 16 and 32) |
+| `anchor` | `src/anchor.rs` | `anchor_decode_f32` | `gpu_nn::kernels::anchor` (the original YOLOv5 head: for every pixel and anchor of every level (up to four), the box `xy = (2 s + cell - 0.5) * stride`, `wh = (2 s)^2 * anchor` as `[x1, y1, x2, y2]` and the class scores objectness times class probability, from the sigmoid of the head's 1x1 convolutions; the anchors are a weight of the program; no libdevice call; device equals the host emulation bit for bit) |
+| `vprep` | `src/vprep/` | `vprep_{nv12,p016}_rgb_u8`, `vprep_letterbox_u8` | `gpu_nn::kernels::vprep` (plan 06 K4a: a decoded NV12 or P016 frame, named by its device address, to interleaved RGB with the crop and a quarter-turn rotation done on the way; the same bytes as the cubin of `frame_engine/kernels/video.cu` on its 14 golden cases, host form `gpu_nn::reference::vprep`; a frame turned a quarter or three quarters is read along a source row; plan 06 K4b: up to eight model-input canvases from one interleaved RGB frame in one launch, the bytes of `prep.cu`'s `resample_h` then `resample_v` on its eight golden canvases, host form `gpu_nn::reference::vprep::letterbox`; no libdevice call, no tensor core, every tier) |
 
 `_f16` takes FP16 bits (`u16`), `_f32` FP32; arithmetic is FP32 and an FP16 store rounds once. The
 `conv` and `yolo` areas are FP32 only (the reference precision of the detection family, card P2.2): they
-read and write strided views of NHWC buffers. `norm_topk_*` takes `k` up to 512 for the detector's 300
-rows. `attn` is the vision
+read and write strided views of NHWC buffers. `norm_topk_select` takes `k` up to 512 for the detector's 300
+rows; `norm_rows_above_f32` copies the rows of every image whose key column is at or above a floor (up to a cap per image, the true count beside them; plan 06 K3: the face detector's 16,800 anchors become the few that score), one global atomic add per warp. `attn` is the vision
 transformer's (card P3.1): the half-split 2-D rotary embedding in place, attention with an online softmax (one
 warp per query row, heads of 1 to 128 channels, a lane past the end of a head adding 0; the tensor-core form is the owed speed arm) and row tables for the class
 token and the position embedding. `conv_dw_f32` takes a channel multiplier (output `o` reads input `o / m`, PyTorch's
@@ -102,7 +104,7 @@ For the face family (card P4.2) the conv epilogue also has `ACT_RELU_AFTER_RESID
 ResNet block's ReLU after its shortcut), `conv_first_u8_f32` takes `centred` (pixels read as `(v - 127.5) / 255`, so zero
 padding stays mid-grey after a normalisation with a mean of 127.5) and `conv_prelu_f32` is the per-channel PReLU in place.
 All
-eleven areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0; `convmma` 9 Dec 2026, which ships an `sm75` and an `sm80` variant; a full `check --rebuild` byte-for-byte proof). `track` (9 Dec 2026) under `ptxas -v` for `sm_75`: no stack frames or spills, 38 to 72 registers (the feature kernel 72, the weights kernel 66, the rest under 45). `convmma` under `ptxas -v` for `sm_80`: no spills, 61 to 100 registers for the five tile entries, 140 for the fused attention, 22 for the casts; the local frames of the tile and attention entries are 48 to 160 bytes.
+twelve areas are `built` (first build 8 Dec 2026 on cuda-oxide v0.5.0; `convmma` 9 Dec 2026, which ships an `sm75` and an `sm80` variant; a full `check --rebuild` byte-for-byte proof). `track` (9 Dec 2026) under `ptxas -v` for `sm_75`: no stack frames or spills, 38 to 72 registers (the feature kernel 72, the weights kernel 66, the rest under 45). `convmma` under `ptxas -v` for `sm_80`: no spills, 61 to 100 registers for the five tile entries, 140 for the fused attention, 22 for the casts; the local frames of the tile and attention entries are 48 to 160 bytes.
 Each kernel has a host reference
 (f64 oracle) and an emulation of the kernel as written in `gpu_nn::reference`, a tolerance row, and a
 launcher whose parameter list `crates/gpu_nn/tests/kernel_abi.rs` compares with the source. Type-check

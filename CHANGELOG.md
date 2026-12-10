@@ -11,15 +11,65 @@ history of this codebase and was never published. This release is `[0.7.0]`.
 
 ## [Unreleased]
 
+This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Triton and TensorRT to a native Rust engine.
+
 ### Changed
 
+- Every default model is the publisher's own file, converted on your machine at install: nothing is republished by this project. `./openprocessor models install` downloads each checkpoint from its publisher (Ultralytics, InsightFace mirrors, PaddlePaddle, Meta, Apple, the plate reader's GitHub release), checks it against a pinned SHA-256, converts it into verified weights and keeps the source so a second run downloads nothing. The release bundle carries no weights and the release asset set (`scripts/release/publish_onnx_assets.py`) is gone.
+- `OP_ONNX_ASSET_SOURCE` is retired; the process refuses to start while it is set (the upgrade removes it from an existing `.env`).
+- The plate detector is the project's own and is not published. A public install has no plate detector: plate finding stays off and says why, and the engine starts without it. Supply a one-class detector at `pytorch_models/identity_text_detector/identity_text_detector.pt` (or an ONNX export) and run `./openprocessor models install --only identity_text_detector` to turn it on.
+- The yolo model group also installs `yolo26_small_trt` (loaded on demand). The export image carries Apple's `mobileclip` package (MIT) to read the MobileCLIP2-S2 checkpoint.
+- A model folder that holds only its config (no weights) is no longer counted as installed.
+- `./openprocessor download [all|essential|ocr|<model>]` and `make download-models` fetch the publishers' pinned files through the same downloader the install uses, without converting them; `download status`, `make download-face-models` and `make download-paddleocr` are gone.
+
+### Added
+
+- Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,
+  segment, pose, oriented boxes, classify), SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
+  PP-OCRv6 and the plate reader. Nothing is compiled for your card at install.
+- Model upload and export accept YOLO26, YOLO11, YOLOv8, YOLOv5u and original YOLOv5 checkpoints (`.pt`) and ONNX exports of the
+  Ultralytics families. An original YOLOv5 `.pt` is read with PyTorch's restricted loader and a short list of safe classes; a
+  checkpoint that needs any other class is refused and the message names it. Each conversion is checked against its source
+  framework on two public photos before the weights are placed.
+- FP16 tensor-core paths on cards of compute capability 8.0 and newer, FP32 on older ones. `OP_FRAME_ENGINE_FACES_PRECISION`
+  (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`fp32` by default, `fp16`) choose. An FP16 batch that
+  overflows is run again in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total`.
+- Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
+  zero-wait call for video frames.
+- Two histograms on the frame engine's metrics port: `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds`.
+- The video analyser in the engine (NVDEC decode, resident detector and face sessions, a correlation-filter visual tracker, nvJPEG
+  stills). The `video` tier still runs the DeepStream engine until the native video path passes its gate.
+- The Rust `op-segmenter` replaces the Python segmenter (see Changed).
+
+### Changed
+
+- The frame engine is the only model server. `/health` and `/ready` keep their `triton` entry, which now reports the frame engine.
+- `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`) instead of building
+  engines; `models status` reads `models/` and works while the engine is down. The `model-export` and `model-export-worker`
+  services convert checkpoints instead of building TensorRT engines.
+- The GPU placement key `triton` of `--gpu-plan` is `engine`.
+- The Triton settings are retired and refused at start; `./openprocessor upgrade` removes them from `.env`.
 - The Rust workspace moved from `native/` to `engine/`: workspace files in `engine/`, every crate in `engine/crates/<crate>/`, the C++ video engine in `engine/video_engine/`. Crate names, the `native` CI job and the `native` pytest marker are unchanged; build output is `engine/target/`.
 - The segmenter is the Rust `op-segmenter` (`engine/crates/op_segmenter`, SAM 3 through sam3rs 0.4.0): it needs no PyTorch and no Hugging Face token, runs as a non-root user from a `debian:trixie-slim` image (about 680 MB unpacked) with cuBLAS 13 from a hash-pinned wheel, and reads its weights from a read-only directory. `POST /segment` and `GET /health` keep their bodies; the `SEGMENTER_INSTANCES`, `SEGMENTER_SHARED_WEIGHTS`, `SEGMENTER_COMPILE`, `SEGMENTER_ENABLE_MASKS` and `SEGMENTER_DEVICE` settings are retired and refused at start.
 - The open-vocabulary pass asks the segmenter once per image, with every prompt of the set, through the new `POST /segment/prompts` (the image is encoded once, up to 32 prompts, a prompt that fails alone is reported in its slot and fails that image, never reading as "no hit"). The dry run's `estimated_calls` is the number of images, not images times targets, and `op_open_vocab_call_seconds` times the whole image call.
 
 ### Removed
 
+- NVIDIA Triton, the TensorRT engine builds and the `.plan` files, the Triton model-server path in the API and the benchmark scripts
+  that read Triton's metrics.
+- The promote request's `fp16` field (precision is the engine's setting).
 - The Python segmenter: `docker/segmenter/{main.py,sam3_backend.py,requirements.txt}`, the `builder-segmenter` and `segmenter` stages of the root `Dockerfile`, the unused `POST /segment/batch` route, and the `segmenter-wire-cases-drift` hook with its generator (`contracts/json/segmenter_wire_cases.json` stays, frozen and guarded by the Rust tests).
+
+### Fixed
+
+- A video decode race on the NVDEC map stream, and a capped, shared set of still encoders for video.
+- The video colour conversion matches its host reference bit for bit.
+- Models with a class tower of another width, and a detector head below the detection floor, convert and compare correctly.
+
+### Security
+
+- An uploaded `.pt` is read with PyTorch's restricted loader (`weights_only`, plus a short allow-list of classes for original YOLOv5);
+  nothing else in the file runs, and the upload is refused when it needs more.
 
 ## [0.7.0] - 2026-12-08
 

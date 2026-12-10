@@ -6,7 +6,9 @@
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 The source is a ``.pt`` (read with Ultralytics' restricted loader, never a plain unpickle) or the ONNX an
-Ultralytics export wrote (the published plate detector asset; detect only). Batch norm is folded, the head the
+Ultralytics export wrote (the published plate detector asset; detect only). The families are YOLO26 and YOLO11,
+and the older Ultralytics ones, YOLOv8 (``C2f`` blocks) and YOLOv5u (the anchor-free YOLOv5: ``C3`` blocks, a 6 x 6
+stem), whose heads keep two 3x3 convolutions per class tower (``legacy`` in ``parse_model``). Batch norm is folded, the head the
 product serves is kept (the NMS-free one-to-one head of YOLO26, or the one-to-many head with the export recipe's
 NMS; the oriented-box head with its angle branch; the segmentation head with its mask-coefficient branch and
 prototypes; the pose head with its keypoint branch; the classification head with its softmax), the task is read
@@ -15,7 +17,7 @@ forward built only from the safetensors against the source framework (PyTorch fo
 for an ONNX) per layer and on the final rows, on two public images, at 1e-4 relative. Anything off leaves
 ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
 
-Docs read: Ultralytics 8.4.220 ``nn/tasks.py`` (``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
+Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v5/yolov5.yaml``, ``nn/tasks.py`` (``parse_model``, ``torch_safe_load``, ``DetectionModel``, ``OBBModel``,
 ``ClassificationModel``, ``SegmentationModel``, ``PoseModel``), ``nn/modules/head.py`` (``Detect``, ``OBB``, ``OBB26``,
 ``Classify``, ``Segment``, ``Segment26``, ``Pose``, ``Pose26``), ``nn/modules/block.py`` (``Proto``, ``Proto26``), ``utils/ops.py`` (``process_mask``), ``utils/nms.py``
 (``non_max_suppression``, ``TorchNMS.fast_nms``), ``utils/tal.py`` (``dist2rbox``), ``utils/metrics.py``
@@ -27,6 +29,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -36,14 +39,32 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
-from src.domain.model_families import MAX_DET, NMS_CONF, NMS_IOU, PROBE_ARCHITECTURES, probe_decoder
-from weights import common, public_images as public_images_module, reference, yolo_numpy, yolo_onnx
+from src.domain.model_families import (
+    MAX_DET,
+    NMS_CONF,
+    NMS_IOU,
+    PROBE_ARCHITECTURES,
+    is_original_yolov5,
+    probe_decoder,
+)
+from weights import (
+    common,
+    public_images as public_images_module,
+    reference,
+    yolo_numpy,
+    yolo_onnx,
+    yolov5_pt,
+)
 from weights.yolo_numpy import YoloNumpy, expected_shapes
 
 
 _SCALES = 'nsmlx'
 # the registry's fused-head probe architectures, newest first: the families the converter verified
-_FAMILIES = tuple(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused')
+_FAMILIES = (
+    *(a for a in reversed(PROBE_ARCHITECTURES) if probe_decoder(a) == 'fused'),
+    'yolov8',
+    'yolov5u',
+)
 _TOOLS = ('ultralytics', 'torch', 'numpy', 'onnx', 'onnxruntime', 'safetensors')
 _ROW_FLOOR = 0.05  # share of the best score under which a final row is not compared
 _ROW_GAP = 1e-3  # a row must lead the next by this share of its score to be compared
@@ -67,6 +88,9 @@ class Loaded:
     family: str
     task: str
     model: Any = None  # the live torch model (a .pt source)
+    torch_reference: Callable[[np.ndarray], dict[str, np.ndarray]] | None = (
+        None  # when the model's own forward is not Ultralytics'
+    )
     onnx_path: Path | None = None  # the ONNX (an ONNX source)
 
 
@@ -83,8 +107,29 @@ def tool_versions() -> dict[str, str]:
 # ------------------------------------------------------------------------------------------ sources
 
 
+def load_yolov5(path: Path, url: str) -> Loaded:
+    """An original YOLOv5 ``.pt`` (``weights.yolov5_pt``: restricted unpickle, no code of the checkpoint's repository)."""
+    model, opt = yolov5_pt.load_checkpoint(path)
+    imgsz = yolov5_pt.image_size(opt)
+    spec, tensors = yolov5_pt.describe(model, imgsz)
+    return Loaded(
+        spec=spec,
+        tensors=tensors,
+        class_names=yolov5_pt.class_names(model),
+        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        imgsz=imgsz,
+        scale=spec['scale'],
+        family=spec['family'],
+        task='detect',
+        model=model,
+        torch_reference=lambda x: yolov5_pt.reference(model, x),
+    )
+
+
 def load_pt(path: Path, url: str) -> Loaded:
     """A ``.pt`` through the restricted loader; a QAT checkpoint or an unsupported module is refused."""
+    if is_original_yolov5(path):
+        return load_yolov5(path, url)
     from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
 
     from weights import yolo_spec
@@ -97,7 +142,14 @@ def load_pt(path: Path, url: str) -> Loaded:
     if ckpt.get('modelopt'):
         raise common.ConversionError(f'{path}: a quantization-aware checkpoint is not converted')
     model = (ckpt.get('ema') or ckpt.get('model')).float().train(False)
-    imgsz = int((ckpt.get('train_args') or {}).get('imgsz', 640))
+    train_args = ckpt.get('train_args') or {}
+    imgsz = int(train_args.get('imgsz', 640))
+    # An older checkpoint records no yaml file name on the model (YOLOv8's) or the path of the trainer's own
+    # (YOLOv5u's), and no task: the run's `model` argument names the yaml, the head class the task.
+    if not Path(str(model.yaml.get('yaml_file', ''))).name.endswith(('.yaml', '.yml')):
+        model.yaml['yaml_file'] = str(train_args.get('model', ''))
+    if getattr(model, 'task', None) is None:
+        model.task = yolo_spec.read_task(model).task
     spec, tensors = yolo_spec.describe_model(model, imgsz)
     return Loaded(
         spec=spec,
@@ -119,9 +171,9 @@ def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
     from torch import nn
     from ultralytics.nn.tasks import DetectionModel
 
-    model: Any = DetectionModel(f'{family}{scale}.yaml', ch=3, nc=tower_nc, verbose=False).train(
-        False
-    )
+    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`).
+    stem = f'{family[:-1]}{scale}u' if family == 'yolov5u' else f'{family}{scale}'
+    model: Any = DetectionModel(f'{stem}.yaml', ch=3, nc=tower_nc, verbose=False).train(False)
     head = model.model[-1]
     if nc != tower_nc:
         for name in ('cv3', 'one2one_cv3'):
@@ -184,6 +236,8 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
     head = src.spec['layers'][-1]
     if head['type'] == 'Classify':
         cls_last = f'model.{head["index"]}.linear.weight'
+    elif head['type'] == yolov5_pt.HEAD:
+        cls_last = f'model.{head["index"]}.m.0.weight'  # `na * (5 + nc)` outputs
     else:
         cls_last = f'model.{head["index"]}.{head["attrs"]["cls_branch"]}.0.2.weight'
     return common.ModelSpec(
@@ -194,7 +248,7 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
         task=src.task,
         input_shape=(src.spec['input']['channels'], src.imgsz, src.imgsz),
         class_names=tuple(src.class_names),
-        num_classes=shapes[cls_last][0],
+        num_classes=head['attrs']['nc'] if head['type'] == yolov5_pt.HEAD else shapes[cls_last][0],
         tensor_shapes=shapes,
         spec=src.spec,
     )
@@ -211,12 +265,18 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 # ----------------------------------------------------------------------------------------- reference
 
 
-def public_images(size: int) -> dict[str, np.ndarray]:
-    """The two public COCO photos, letterboxed to ``size``: float32 ``[1, 3, S, S]`` RGB."""
+def public_images(size: int, check_dir: Path | None = None) -> dict[str, np.ndarray]:
+    """The two public COCO photos (or the caller's ``check_dir``), letterboxed to ``size``: float32
+    ``[1, 3, S, S]`` RGB."""
     from ultralytics.data.augment import LetterBox
 
     out = {}
-    for key, bgr in public_images_module.load_bgr().items():
+    photos = (
+        public_images_module.load_dir_bgr(check_dir)
+        if check_dir
+        else public_images_module.load_bgr()
+    )
+    for key, bgr in photos.items():
         boxed: Any = LetterBox((size, size), auto=False)(image=bgr)
         rgb = np.ascontiguousarray(boxed[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
         out[key] = rgb[None]
@@ -345,14 +405,21 @@ def _served_rows(model: Any, head: Any, x: Any, end2end: bool) -> np.ndarray:
 
 
 def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str, np.ndarray]:
-    """Per-layer cut points and ``output0`` of the ONNX under the rung-3 session policy (one thread)."""
+    """Per-layer cut points, the pre-selection head tensor and ``output0`` of the ONNX under the rung-3 session
+    policy (one thread). Intermediate tensors are read by adding them to a copy of the graph's outputs (ONNX
+    Runtime 1.30, ``InferenceSession.run``: any named graph value can be an output)."""
     import onnx
     import onnxruntime as ort
 
     proto = onnx.load(str(path))
     cuts = yolo_onnx.cut_points(proto, len(spec['layers']) - 1)
+    head = yolo_onnx.head_tensor(proto, len(spec['layers']) - 1)
+    if head is None and not yolo_onnx.selects_rows(
+        proto
+    ):  # nothing follows the head: output0 is the raw head
+        head = 'output0'
     known = {o.name for o in proto.graph.output}
-    for tensor in cuts.values():
+    for tensor in [*cuts.values(), *([head] if head else [])]:
         if tensor not in known:
             proto.graph.output.append(onnx.helper.make_empty_tensor_value_info(tensor))
     opts = ort.SessionOptions()
@@ -365,7 +432,10 @@ def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str,
     names = [o.name for o in session.get_outputs()]
     values = dict(zip(names, session.run(names, {session.get_inputs()[0].name: x}), strict=True))
     got = {key: values[tensor] for key, tensor in cuts.items()}
-    got['output'] = values['output0']
+    if head:  # the raw head, so a detector that finds nothing on the check photos is still compared
+        got['head.decoded'] = values[head]
+    if head != 'output0':  # a non-end2end export has no served rows: its output is the raw head
+        got['output'] = values['output0']
     return got
 
 
@@ -381,8 +451,8 @@ def _solid_rows(rows: np.ndarray) -> int:
     counts only while it scores at least ``_ROW_FLOOR`` of the best and leads the next row by more than
     ``_ROW_GAP`` of itself. An image the source finds nothing on (a pose or segmentation model on a photo with
     no person, a plate model on a photo of faces: its best row scores under ``_FOUND_FLOOR``) has no rows: 0, and
-    the other side must find nothing either (``_output_errors``). Rows that are all tied are an error: there is
-    nothing to compare one by one.
+    the other side must find nothing either (``_output_errors``). Rows that are all tied also give 0 but are not
+    an empty image (``_nothing_found``): there is no order to compare, and the raw head outputs carry the check.
     """
     scores = rows[0, :, 4]
     if scores[0] < _FOUND_FLOOR:
@@ -393,11 +463,11 @@ def _solid_rows(rows: np.ndarray) -> int:
         if score < _ROW_FLOOR * scores[0] or gap <= _ROW_GAP * score:
             break
         n += 1
-    if n == 0:
-        raise common.ConversionError(
-            'the final rows have no well-separated leading rows to compare'
-        )
     return n
+
+
+def _nothing_found(rows: np.ndarray) -> bool:
+    return bool(rows[0, 0, 4] < _FOUND_FLOOR)
 
 
 def _extra_groups(head: dict[str, Any], width: int) -> list[tuple[str, np.ndarray]]:
@@ -434,6 +504,8 @@ def _output_errors(
         ('classes', slice(5, 6)),
         *_extra_groups(head, ref.shape[2]),
     ]
+    if n == 0 and not _nothing_found(ref):  # tied rows: nothing to compare one by one
+        return {}
     if n == 0:  # nothing found on this image: the file's forward must find nothing either
         found = mine[mine[..., 4] >= _FOUND_FLOOR]
         return {
@@ -456,6 +528,8 @@ def _mask_errors(
     from ultralytics.utils.ops import process_mask
 
     n = _solid_rows(ref['output'])
+    if n == 0 and not _nothing_found(ref['output']):
+        return {}
     if n == 0:
         return {f'{image}.masks': float((mine['output'][0, :, 4] >= _FOUND_FLOOR).any())}
     theirs, ours = ref['output'][0, :n], mine['output'][0, :n]
@@ -468,6 +542,30 @@ def _mask_errors(
     ).numpy()
     got = yolo_numpy.process_masks(mine['head.protos'][0], ours[:, 6:], ours[:, :4], size)
     return {f'{image}.masks': float((got != want).mean())}
+
+
+def _raw_errors(
+    image: str, ref: dict[str, np.ndarray], mine: dict[str, np.ndarray]
+) -> dict[str, float]:
+    """Errors of the raw head outputs (``head.*``, before any selection of rows) on one image.
+
+    They need no detection, so a model whose classes are absent from the check photos is verified all the same.
+    An ONNX source gives ``head.decoded``, the graph's own pre-selection tensor (``yolo_onnx.head_tensor``); a graph
+    that does not expose it gives none: ``{}``, and the final rows alone must then carry the check
+    (``numeric_checks``)."""
+    keys = sorted(k for k in ref if k.startswith('head.'))
+    return {f'{image}.raw.{k[5:]}': reference.relative_error(ref[k], mine[k]) for k in keys}
+
+
+def _in_layout_of(ref: np.ndarray, mine: np.ndarray) -> np.ndarray:
+    """``mine`` (boxes as corners) with its boxes in the layout the export serves: corners, or centre and size
+    (``xywh``, a non-end2end Ultralytics export). The two differ by a fixed map, so a wrong weight matches
+    neither; the layout whose boxes are nearer ``ref`` is taken."""
+    centre = mine.copy()
+    centre[:, :2] = (mine[:, :2] + mine[:, 2:4]) / 2
+    centre[:, 2:4] = mine[:, 2:4] - mine[:, :2]
+    err = [float(np.abs(ref[:, :4] - m[:, :4]).max()) for m in (mine, centre)]
+    return mine if err[0] <= err[1] else centre
 
 
 def numeric_checks(
@@ -486,23 +584,46 @@ def numeric_checks(
     for image, x in images.items():
         mine = net.run(x)
         ref = (
-            _torch_reference(src.model, src.spec, x)
+            src.torch_reference(x)
+            if src.torch_reference is not None
+            else _torch_reference(src.model, src.spec, x)
             if src.model is not None
             else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
         )
+        if 'head.decoded' in ref:
+            mine = {
+                **mine,
+                'head.decoded': _in_layout_of(ref['head.decoded'], mine['head.decoded']),
+            }
         cuts = {k: v for k, v in ref.items() if k != 'output'}
         errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
         for key, err in errs.items():
             modules[key] = max(modules.get(key, 0.0), err)
         head = src.spec['layers'][-1]
-        if ref['output'].ndim == 3:
-            compared_rows += _solid_rows(ref['output'])
-        outputs.update(_output_errors(image, ref['output'], mine['output'], head))
+        raw = _raw_errors(image, ref, mine)
+        outputs.update(raw)
+        rows = ref.get(
+            'output'
+        )  # a non-end2end ONNX export serves the raw head: nothing more to select
+        if (
+            rows is not None and not raw and rows.ndim == 3
+        ):  # no raw head to lean on: rows must compare
+            n = _solid_rows(rows)
+            if n == 0 and not _nothing_found(rows):
+                raise common.ConversionError(
+                    'the final rows have no well-separated leading rows to compare'
+                )
+            compared_rows += n
+        if rows is not None:
+            outputs.update(_output_errors(image, rows, mine['output'], head))
         if head['type'] in ('Segment', 'Segment26'):
             outputs.update(_mask_errors(image, ref, mine, x.shape[2:]))
-    if images and compared_rows == 0 and src.spec['layers'][-1]['type'] != 'Classify':
+    no_raw = not any('.raw.' in k for k in outputs)
+    if images and compared_rows == 0 and no_raw and src.spec['layers'][-1]['type'] != 'Classify':
         raise common.ConversionError(
-            'the final rows have no well-separated leading rows to compare on any image'
+            'the final rows have no well-separated leading rows to compare on any image, '
+            'and the ONNX graph exposes no raw head tensor: convert the .pt checkpoint, or pass '
+            "--check-images DIR with photos that contain the model's classes"
         )
     return modules, outputs
 
@@ -538,6 +659,11 @@ def _parser() -> argparse.ArgumentParser:
     conv.add_argument('--name', required=True)
     conv.add_argument('--source-url', required=True, help='where the upstream file is published')
     conv.add_argument('--version', type=int, default=1)
+    conv.add_argument(
+        '--check-images',
+        type=Path,
+        help="a folder of photos that show the model's classes, checked instead of the public photos",
+    )
     ver = sub.add_parser('verify', help='verify an existing folder against its source')
     ver.add_argument('folder', type=Path)
     ver.add_argument('source', type=Path)
@@ -551,7 +677,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         src = load_source(args.source, args.source_url)
-        images = public_images(src.imgsz)
+        images = public_images(src.imgsz, getattr(args, 'check_images', None))
         if args.command == 'convert':
             manifest = convert(src, args.out, args.name, args.version)
             folder, name, version = args.out, manifest.name, manifest.version

@@ -63,6 +63,8 @@ def _shapes(desc: Spec, path: str, out: dict[str, tuple[int, ...]]) -> None:
     elif kind == 'Linear':
         out[f'{path}.weight'] = (a['out_features'], a['in_features'])
         out[f'{path}.bias'] = (a['out_features'],)
+    elif kind == 'DetectV5':  # the anchors of the original YOLOv5 head, in input pixels
+        out[f'{path}.anchors'] = (a['nl'], a['na'], 2)
     elif kind == 'ConvTranspose2d':
         out[f'{path}.weight'] = (a['c1'], a['c2'], *a['k'])
         out[f'{path}.bias'] = (a['c2'],)
@@ -135,7 +137,17 @@ def max_pool(x: np.ndarray, k: int) -> np.ndarray:
     return win.max(axis=(4, 5)).astype(_F32)
 
 
-_HEADS = ('Detect', 'OBB', 'OBB26', 'Classify', 'Segment', 'Segment26', 'Pose', 'Pose26')
+_HEADS = (
+    'Detect',
+    'DetectV5',
+    'OBB',
+    'OBB26',
+    'Classify',
+    'Segment',
+    'Segment26',
+    'Pose',
+    'Pose26',
+)
 
 # ------------------------------------------------------------------------------------------- the graph
 
@@ -158,6 +170,8 @@ class YoloNumpy:
             'Sequential': self._sequential,
             'Bottleneck': self._bottleneck,
             'C3k': self._c3k,
+            'C3': self._c3k,
+            'C2f': self._c3k2,
             'C3k2': self._c3k2,
             'SPPF': self._sppf,
             'C2PSA': self._c2psa,
@@ -170,7 +184,8 @@ class YoloNumpy:
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """``image``: float32 ``[B, 3, H, W]`` in 0..1. Keys: ``model.<i>`` per layer before the head,
-        ``head.boxes`` and ``head.scores`` (raw), ``output`` (the served ``[B, max_det, 6]`` rows)."""
+        ``head.boxes`` and ``head.scores`` (raw), ``head.decoded`` (a ``Detect`` head: ``[B, 4 + nc, A]`` xyxy pixels
+        and class probabilities), ``output`` (the served ``[B, max_det, 6]`` rows)."""
         outs: dict[int, Any] = {}
         record: dict[str, np.ndarray] = {}
         x = image.astype(_F32)
@@ -190,15 +205,28 @@ class YoloNumpy:
             logits = self._classify_logits(head, f'model.{head["index"]}', feats)
             record['head.logits'], record['output'] = logits, softmax(logits, axis=1)
             return record
+        kind = head['type']
+        if kind == 'DetectV5':
+            boxes, scores = self._anchor_head(head, feats)
+            record['head.boxes'], record['head.scores'] = boxes, scores
+            record['output'] = nms_rows(
+                boxes, scores, self.spec['postprocess'], max(image.shape[2:])
+            )
+            return record
         boxes, scores = self._head_raw(head, feats)
         record['head.boxes'], record['head.scores'] = boxes, scores
-        kind = head['type']
         if kind in ('OBB', 'OBB26'):
             angle = self._angle_raw(head, feats)
             record['head.angle'] = angle
             record['output'] = self._obb_postprocess(head, feats, (boxes, scores, angle))
             return record
         extra: np.ndarray | None = None
+        if (
+            kind == 'Detect'
+        ):  # what an ONNX export holds before it selects rows: boxes then class scores
+            record['head.decoded'] = np.concatenate(
+                [self._decode(head, feats, boxes), sigmoid(scores)], axis=1
+            )
         if kind in ('Segment', 'Segment26'):
             coeffs = self._branch(head, feats, head['attrs']['mask_branch'])
             record['head.coeffs'], record['head.protos'] = coeffs, self._protos(head, feats)
@@ -316,6 +344,29 @@ class YoloNumpy:
         a = head['attrs']
         return self._branch(head, feats, a['box_branch']), self._branch(
             head, feats, a['cls_branch']
+        )
+
+    def _anchor_head(self, head: Spec, feats: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+        """``([B, A, 4] xyxy pixels, [B, A, nc] objectness times class)`` of the original YOLOv5 ``Detect`` (v7.0
+        ``models/yolo.py``): per level a 1x1 convolution, ``sigmoid``, ``xy = (2 s + grid - 0.5) * stride``,
+        ``wh = (2 s) ** 2 * anchor``; anchors ordered level, anchor, row, column."""
+        a, prefix = head['attrs'], f'model.{head["index"]}'
+        anchors = self.tensors[f'{prefix}.anchors']
+        boxes, scores = [], []
+        for i, (f, stride) in enumerate(zip(feats, a['strides'], strict=True)):
+            raw = self._module(head['children']['m']['children'][str(i)], f'{prefix}.m.{i}', f)
+            b, _, h, w = raw.shape
+            y = sigmoid(raw.reshape(b, a['na'], a['no'], h, w).transpose(0, 1, 3, 4, 2))
+            gx, gy = np.meshgrid(np.arange(w, dtype=_F32), np.arange(h, dtype=_F32))
+            grid = np.stack([gx, gy], axis=-1)[None, None] - _F32(0.5)
+            xy = (y[..., :2] * _F32(2) + grid) * _F32(stride)
+            wh = (y[..., 2:4] * _F32(2)) ** 2 * anchors[i].reshape(1, a['na'], 1, 1, 2)
+            xyxy = np.concatenate([xy - wh / _F32(2), xy + wh / _F32(2)], axis=-1)
+            boxes.append(xyxy.reshape(b, -1, 4))
+            scores.append((y[..., 4:5] * y[..., 5:]).reshape(b, -1, a['nc']))
+        return (
+            np.concatenate(boxes, axis=1).astype(_F32),
+            np.concatenate(scores, axis=1).astype(_F32),
         )
 
     def _conv_transpose(self, _desc: Spec, path: str, x: np.ndarray) -> Any:

@@ -91,11 +91,11 @@ help: ## Show this help message
 
 .PHONY: ensure-host-bind-mount-dirs
 ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invoking (host) user, before compose ever runs. Docker auto-creates a missing bind-mount source root-owned on first 'up', which then blocks any host-user write into it (e.g. 'make download-test-images') -- and, if a tracked placeholder file is ever shipped inside one of these, blocks 'git pull' too. Run before every 'up' target instead of shipping a tracked file inside them.
-	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup onnx_assets
+	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup
 	@(umask 077; mkdir -p secrets/vlm)
 	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets .'
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/data_dir.sh && dc() { $(COMPOSE) "$$@"; } && data_dir_prepare . "$(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))" && storage_check_data_location .'
-	@for d in test_images data/source cache/huggingface cache/vllm library-backup onnx_assets secrets/vlm; do \
+	@for d in test_images data/source cache/huggingface cache/vllm library-backup secrets/vlm; do \
 		owner="$$(stat -c '%U' "$$d" 2>/dev/null || echo unknown)"; \
 		if [ "$$owner" != "$$(id -un)" ] && [ "$$(stat -c '%u' "$$d" 2>/dev/null)" = "0" ]; then \
 			echo "WARNING: $$d is root-owned (likely from a Docker auto-create before this fix)."; \
@@ -574,9 +574,9 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace; not MobileCLIP, export-mobileclip fetches its own)
-	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
-	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
+download-models: ## Download every default model's pinned publisher file into pytorch_models/ (no conversion; `models install` converts)
+	@echo "Downloading the publishers' files into pytorch_models/ (inside the model-export image)..."
+	$(EXPORT_RUN) python /app/export/install_weights.py --sources-only --all
 
 # The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
 # the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
@@ -608,11 +608,6 @@ pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_
 # Face Detection & Recognition
 # ==================================================================================
 
-.PHONY: download-face-models
-download-face-models: ## Download ArcFace face recognition models
-	@echo "Downloading face recognition models..."
-	$(EXPORT_RUN) python /app/export/download_face_models.py
-
 .PHONY: download-face-test-data
 download-face-test-data: ## Download LFW and WIDER Face test datasets
 	@echo "Downloading face test datasets..."
@@ -643,11 +638,6 @@ test-models: ## Verify all models are loaded
 # ==================================================================================
 # OCR (PP-OCRv6)
 # ==================================================================================
-
-.PHONY: download-paddleocr
-download-paddleocr: ## Download PP-OCRv6 ONNX models and dictionaries
-	@echo "Downloading PP-OCRv6 models..."
-	$(EXPORT_RUN) python /app/export/download_paddleocr.py
 
 # ==================================================================================
 # Monitoring and Metrics
@@ -909,8 +899,7 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
-        download-face-models download-face-test-data download-test-images \
-        download-paddleocr \
+        download-face-test-data download-test-images \
         open-grafana open-prometheus gpu gpu-watch \
         check-all \
         clean clean-all clean-logs clean-bench \

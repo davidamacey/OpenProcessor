@@ -634,3 +634,22 @@ pub fn peaks<R: Real>(resp: &[R], targets: usize, n: usize) -> Vec<R> {
     }
     out
 }
+
+/// [`peaks`] with the real half of each target's response map behind its peak (`track_peak_f32` with
+/// a stride of `4 + n * n`): per target `[dx, dy, peak, 0]` and then the `n * n` real samples in
+/// row-major order.
+///
+/// # Panics
+///
+/// When `resp` is shorter than `targets * n * n` complex samples.
+#[must_use]
+pub fn peak_maps<R: Real>(resp: &[R], targets: usize, n: usize) -> Vec<R> {
+    let plane = n * n;
+    let mut out = Vec::with_capacity(targets * (4 + plane));
+    for t in 0..targets {
+        let target = &resp[t * plane * 2..(t + 1) * plane * 2];
+        out.extend(peaks(target, 1, n));
+        out.extend(target.as_chunks::<2>().0.iter().map(|sample| sample[0]));
+    }
+    out
+}

@@ -9,7 +9,7 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`], [`convmma`] and [`track`], over the helpers of [`launch`];
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`], [`convmma`], [`track`], [`anchor`] and [`vprep`], over the helpers of [`launch`];
 //! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
@@ -23,6 +23,11 @@ use cudakit::{
     AreaPtx, ExtraSymbols, KernelArea, LibraryPolicy, Profile, PtxTier, Runtime, TierSet,
 };
 
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod anchor;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -71,6 +76,11 @@ pub mod obb;
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
 pub mod track;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod vprep;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -136,11 +146,15 @@ pub enum NnKernels {
     Convmma,
     /// The visual tracker: features, 2-D FFT, correlation-filter update and response, peak.
     Track,
+    /// The anchor-based head of the original `YOLOv5`: the box and class scores of every anchor.
+    Anchor,
+    /// Video prep: a decoded frame to RGB and the model-input canvases made from it.
+    Vprep,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
@@ -152,6 +166,8 @@ impl NnKernels {
         Self::Clip,
         Self::Convmma,
         Self::Track,
+        Self::Anchor,
+        Self::Vprep,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -169,6 +185,8 @@ impl NnKernels {
             Self::Clip => clip::ENTRIES,
             Self::Convmma => convmma::ENTRIES,
             Self::Track => track::ENTRIES,
+            Self::Anchor => anchor::ENTRIES,
+            Self::Vprep => vprep::ENTRIES,
         }
     }
 }
@@ -192,6 +210,8 @@ impl KernelArea for NnKernels {
             Self::Clip => "clip",
             Self::Convmma => "convmma",
             Self::Track => "track",
+            Self::Anchor => "anchor",
+            Self::Vprep => "vprep",
         }
     }
 
@@ -224,5 +244,7 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Clip => embedded::clip(),
         NnKernels::Convmma => embedded::convmma(),
         NnKernels::Track => embedded::track(),
+        NnKernels::Anchor => embedded::anchor(),
+        NnKernels::Vprep => embedded::vprep(),
     }
 }

@@ -27,7 +27,11 @@ own Rust kernels, no Triton, TensorRT or DeepStream in the target). Start at
 phases and gates, GPU windows, owner questions); [`01_lane_cards.md`](v080_rust/01_lane_cards.md) holds one
 card per lane and [`02_sources.md`](v080_rust/02_sources.md) the evidence and the results record;
 [`05_video_and_detector_speed_plan.md`](v080_rust/05_video_and_detector_speed_plan.md) plans the video and
-detector speed work, the video gate and the three-stack benchmark. It replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+detector speed work, the video gate and the three-stack benchmark;
+[`06_video_gpu_pipeline_plan.md`](v080_rust/06_video_gpu_pipeline_plan.md) designs the video GPU pipeline and
+[`06a_video_lanes_and_order.md`](v080_rust/06a_video_lanes_and_order.md) orders its lanes, superseding plan 05's
+video speed steps where they overlap; [`06b_video_stages_design.md`](v080_rust/06b_video_stages_design.md) designs
+lane D1's staged per-video pipeline. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 

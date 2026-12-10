@@ -142,7 +142,12 @@ where
         })?;
         let (registry, weights) = registry_over(&dev, &governor)?;
         let names = native_models(&cfg.model_dir)?;
-        let families = NativeFamilies::new(sessions, Arc::clone(&governor), cfg.ocr_shapes.clone());
+        let families = NativeFamilies::new(
+            sessions,
+            Arc::clone(&governor),
+            cfg.ocr_shapes.clone(),
+            metrics.clone(),
+        );
         let repository = NativeRepository::new(
             cfg.model_dir.clone(),
             registry.clone(),

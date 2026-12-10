@@ -161,6 +161,11 @@ struct Shared<D: DeviceBackend> {
     clock: Arc<dyn Clock>,
     settings: RuntimeSettings,
     entries: Mutex<BTreeMap<ModelId, Entry>>,
+    /// Held while one model is built and warmed up. A build reads weights, loads kernels and captures
+    /// CUDA graphs on the card's context; builds that overlap in one process failed with stream-capture
+    /// errors and, with four at once, a segmentation fault (Gate 2, 9 Dec 2026). Loads are rare, so
+    /// they take turns; calls on loaded models are not held up.
+    loading: Mutex<()>,
 }
 
 impl<D: DeviceBackend> Shared<D> {
@@ -234,6 +239,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             clock,
             settings,
             entries: Mutex::default(),
+            loading: Mutex::new(()),
         }))
     }
 
@@ -294,7 +300,15 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 model: id.clone(),
                 source,
             })?;
-        match self.start(id, builder, &cfg, core) {
+        let started = {
+            let _turn = self
+                .0
+                .loading
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.start(id, builder, &cfg, core)
+        };
+        match started {
             Ok(live) => {
                 if let Some(entry) = self.0.lock().get_mut(id) {
                     entry.live = Some(live);

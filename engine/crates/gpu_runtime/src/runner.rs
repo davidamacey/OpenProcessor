@@ -30,7 +30,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gpu_sched::{Batch, BatcherCore, Busy, Clock, Poll, Polled, Submission};
+use gpu_sched::{Batch, BatcherCore, Busy, Clock, Poll, Polled, Refused, Submission, TooManyRows};
 
 use crate::governor::ModelId;
 use crate::model::{Job, JobError, LoadError};
@@ -38,10 +38,12 @@ use crate::model::{Job, JobError, LoadError};
 /// The longest the thread sleeps without looking at its batcher again.
 const MAX_IDLE_WAIT: Duration = Duration::from_secs(1);
 
-/// Why a submission was not queued. Both carry the item back.
+/// Why a submission was not queued. Each carries the item back.
 pub enum SubmitError<T> {
     /// The item's class is full; retry after the hint.
     Busy(Busy<T>),
+    /// The item has more rows than a batch of the model can hold; a retry cannot succeed.
+    TooManyRows(TooManyRows<T>),
     /// The runner is shutting down.
     Closed(T),
 }
@@ -50,7 +52,17 @@ impl<T> std::fmt::Debug for SubmitError<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Busy(busy) => f.debug_tuple("Busy").field(busy).finish(),
+            Self::TooManyRows(rows) => f.debug_tuple("TooManyRows").field(rows).finish(),
             Self::Closed(_) => f.write_str("Closed"),
+        }
+    }
+}
+
+impl<T> From<Refused<T>> for SubmitError<T> {
+    fn from(refused: Refused<T>) -> Self {
+        match refused {
+            Refused::Busy(busy) => Self::Busy(busy),
+            Refused::TooManyRows(rows) => Self::TooManyRows(rows),
         }
     }
 }
@@ -140,14 +152,15 @@ impl<J, K: Clone + Eq + Hash> RunnerHandle<J, K> {
     ///
     /// # Errors
     ///
-    /// [`SubmitError::Busy`] when its class is full, [`SubmitError::Closed`] during shutdown.
+    /// [`SubmitError::Busy`] when its class is full, [`SubmitError::TooManyRows`] when the job
+    /// alone has more rows than a batch holds, [`SubmitError::Closed`] during shutdown.
     pub fn submit(&self, s: Submission<J, K>) -> Result<(), SubmitError<J>> {
         let now = self.0.clock.now();
         let mut st = self.0.lock();
         if st.closing {
             return Err(SubmitError::Closed(s.item));
         }
-        st.core.submit(s, now).map_err(SubmitError::Busy)?;
+        st.core.submit(s, now).map_err(SubmitError::from)?;
         drop(st);
         self.0.wake.notify_one();
         Ok(())

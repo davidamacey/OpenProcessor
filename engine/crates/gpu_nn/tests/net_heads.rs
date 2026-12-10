@@ -402,8 +402,7 @@ fn the_suppression_step_is_validated_and_lowered_with_its_scratch() {
         [
             "norm_argmax_f32",
             "obb_suppress_f32",
-            "norm_topk_chunks",
-            "norm_topk_merge",
+            "norm_topk_select",
             "obb_rows_nms_f32"
         ]
     );

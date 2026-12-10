@@ -20,7 +20,7 @@ def test_old_dictionary_is_gone() -> None:
 
 
 def test_onnx_names_are_ocrv6() -> None:
-    text = (ROOT / 'export/install_weights.py').read_text(encoding='utf-8')
-    assert "'ppocrv6_rec_medium'" in text
-    assert "'ppocrv6_det_medium'" in text
+    text = (ROOT / 'export/model_sources.py').read_text(encoding='utf-8')
+    assert "'ppocrv6_rec_medium.onnx'" in text
+    assert "'ppocrv6_det_medium.onnx'" in text
     assert '_v5_mobile' not in text

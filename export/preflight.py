@@ -2,7 +2,7 @@
 
 Installer plan (the installer design
 section 3.2): a stale ``:latest`` image once shipped without
-``perception_models`` importable. This script is invoked as
+``perception_models`` (or ``mobileclip``) importable. This script is invoked as
 
     docker compose run --rm --no-deps -T model-export python -m export.preflight
 
@@ -12,6 +12,7 @@ failing deep inside the first export step with a confusing traceback.
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 
@@ -33,8 +34,17 @@ def check_model_repo_seed() -> str | None:
     return None
 
 
+def check_mobileclip_import() -> str | None:
+    try:
+        importlib.import_module('mobileclip')
+    except ImportError as exc:
+        return f'import mobileclip (ml-mobileclip) failed: {exc}'
+    return None
+
+
 CHECKS = (
     ('core import', check_core_import),
+    ('mobileclip import', check_mobileclip_import),
     ('model repo seed', check_model_repo_seed),
 )
 

@@ -12,13 +12,15 @@ the planning figures as they are.
 from __future__ import annotations
 
 
-#: Seconds a call costs before its first prompt: JPEG decode, image encode, transfer. A planning
-#: figure from sam3rs's published encode time on a high-end card (about 0.03 s) with a mid-range
-#: card, the JPEG decode and the HTTP round trip on top; the Gate 2 run on the real card replaces it.
-DEFAULT_BASE_SECONDS = 0.10
-#: Seconds each prompt of the call adds (decoder, mask upload, polygon): sam3rs's published text
-#: prompt time (about 0.007 s) with the contour work on top. Replaced by the Gate 2 measurement.
-DEFAULT_SECONDS_PER_PROMPT = 0.02
+#: Seconds a call costs before its first prompt: JPEG decode, image encode, transfer. Measured at
+#: Gate 2 (9 Dec 2026) on an RTX A6000 through the image's HTTP service, bf16, COCO val photos of about
+#: 640 x 480: the median of 24 calls was 0.144 s for one prompt, 0.169 s for two, 0.198 s for four and
+#: 0.264 s for eight (a least-squares line through the medians: 0.132 s plus 0.017 s per prompt).
+#: The host was loaded (load average 24); a quieter host is faster, and the moving average below
+#: follows the hardware that serves.
+DEFAULT_BASE_SECONDS = 0.13
+#: Seconds each prompt of the call adds (decoder, mask upload, polygon): the slope of the same line.
+DEFAULT_SECONDS_PER_PROMPT = 0.017
 #: Weight of the newest sample.
 EMA_ALPHA = 0.2
 

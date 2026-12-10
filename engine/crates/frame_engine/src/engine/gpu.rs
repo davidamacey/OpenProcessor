@@ -17,9 +17,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpu_frame::{
-    AllocError, ByteCount, CallError, CancelToken, Context, DecodeError, DeviceBuf, DeviceRange,
-    Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane, Lanes, ModelCalls,
-    OutputTensor, Refused, SliceError, Stream, WorkerPool,
+    AllocError, ByteCount, CallError, CallTurn, CancelToken, Context, DecodeError, DeviceBuf,
+    DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane, Lanes,
+    ModelCalls, OutputTensor, Refused, SliceError, Stream, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
@@ -722,6 +722,7 @@ impl Gpu {
                 inputs: &tensors,
                 outputs: &wanted,
                 deadline,
+                turn: CallTurn::default(),
             })
             .await
             .map_err(|e| {
@@ -845,6 +846,7 @@ impl Device for Gpu {
                         inputs: &inputs,
                         outputs: &outputs,
                         deadline,
+                        turn: CallTurn::default(),
                     },
                     slice.ready.clone(),
                 )

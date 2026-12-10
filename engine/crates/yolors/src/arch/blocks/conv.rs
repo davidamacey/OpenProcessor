@@ -5,10 +5,11 @@ use gpu_nn::shape::Activation;
 
 use crate::arch::graph::{ConvSpec, Lowering, Map, Params};
 
-/// The output size of a convolution of `hw` with kernel `k`, stride `s` and padding `k / 2`.
+/// The output size of a convolution of `hw` with kernel `k`, stride `s` and padding `(k - 1) / 2` (`k / 2`
+/// for an odd kernel; 2 for the 6 x 6 stem of `YOLOv5`, whose yaml row spells it).
 #[must_use]
 pub fn out_hw(hw: (usize, usize), k: usize, s: usize) -> (usize, usize) {
-    let along = |size: usize| (size + 2 * (k / 2) - k) / s + 1;
+    let along = |size: usize| (size + 2 * ((k - 1) / 2) - k) / s + 1;
     (along(hw.0), along(hw.1))
 }
 

@@ -22,7 +22,6 @@ scripts/lib/cli_gpu.sh
 scripts/lib/cli_network.sh
 scripts/lib/cli_transcribe.sh
 scripts/lib/cli_quarantine.sh
-scripts/lib/download.sh
 scripts/lib/model_groups.sh
 scripts/lib/model_setup.sh
 scripts/lib/vlm_catalog.sh
@@ -52,4 +51,3 @@ scripts/lib/source_roots.sh
 docker/video-engine/Dockerfile
 docker/video-engine/entrypoint.sh
 engine/video_engine/**
-onnx_assets/**	optional

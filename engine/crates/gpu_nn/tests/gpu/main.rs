@@ -8,6 +8,9 @@
 //! touch a shared device; without it every test returns at once.
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture`
 
+mod anchor;
+#[path = "../anchor_case/mod.rs"]
+mod anchor_case;
 mod attn;
 mod clip;
 #[expect(
@@ -23,9 +26,14 @@ mod conv_speed;
 mod convmma;
 mod device;
 mod elementwise;
+#[path = "../common/first_cases.rs"]
+mod first_cases;
+mod first_golden;
 #[path = "../common/fp16_bound.rs"]
 mod fp16_bound;
 mod gelu;
+#[path = "../common/letterbox_cases.rs"]
+mod letterbox_cases;
 mod net_cuda;
 #[expect(
     dead_code,
@@ -34,6 +42,7 @@ mod net_cuda;
 #[path = "../net_programs/mod.rs"]
 mod net_programs;
 mod norm;
+mod norm_rows;
 mod obb;
 #[path = "../common/scaled.rs"]
 mod scaled;
@@ -41,3 +50,7 @@ mod segpose;
 mod track;
 mod track_fft;
 mod track_speed;
+mod vprep;
+#[path = "../common/vprep_cases.rs"]
+mod vprep_cases;
+mod vprep_letterbox;

@@ -231,12 +231,26 @@ sum(rate(op_frame_engine_model_inference_count_total[1m]))
   / rate(op_frame_engine_model_inference_count_total[1m])
 ```
 
-The engine exports sums and counts, not histograms, so there are no percentile queries.
+The per-model time series are sums and counts, so these queries give means. The two histograms
+below (rows per batch, queue wait) answer percentile questions.
 
 ### Batch Size Metrics
 
+A batch counts rows, as Triton's dynamic batcher does: a call of three images is three rows. The
+histogram `op_frame_engine_model_batch_rows` has one observation per batch, so its count is the
+batches run and its sum the rows.
+
 ```promql
-# Average calls per batch
+# Average rows per batch
+rate(op_frame_engine_model_batch_rows_sum[1m])
+  / rate(op_frame_engine_model_batch_rows_count[1m])
+
+# Share of batches of more than 8 rows
+(rate(op_frame_engine_model_batch_rows_bucket{le="+Inf"}[1m])
+  - rate(op_frame_engine_model_batch_rows_bucket{le="8"}[1m]))
+  / rate(op_frame_engine_model_batch_rows_count[1m])
+
+# Average calls per batch (a call can hold several rows)
 rate(op_frame_engine_model_inference_count_total[1m])
   / rate(op_frame_engine_model_exec_count_total[1m])
 ```
@@ -282,9 +296,17 @@ node_memory_Buffers_bytes
 
 ```promql
 # Average wait of a call in the model batcher (s)
-rate(op_frame_engine_model_queue_seconds_total[1m])
-  / rate(op_frame_engine_model_inference_count_total[1m])
+rate(op_frame_engine_model_queue_wait_seconds_sum[1m])
+  / rate(op_frame_engine_model_queue_wait_seconds_count[1m])
+
+# 95th percentile wait of a call (s)
+histogram_quantile(0.95,
+  sum by (le, model) (rate(op_frame_engine_model_queue_wait_seconds_bucket[5m])))
 ```
+
+A photo waits for its model's queue delay for company; a video's call asks for no delay, so a wait
+that stays near the model's delay at one video, or well above it at six, points at the queue and not
+at the card.
 
 ## Model Comparison Queries
 
@@ -424,6 +446,8 @@ end in `_total`; the seconds series are counters too, so divide their rates by t
 | `op_frame_engine_model_inference_count_total` | Calls a model answered, by model |
 | `op_frame_engine_model_exec_count_total` | Batches a model ran |
 | `op_frame_engine_model_queue_seconds_total` | Seconds calls waited in the batcher |
+| `op_frame_engine_model_queue_wait_seconds` (histogram) | Seconds each call waited before its batch started |
+| `op_frame_engine_model_batch_rows` (histogram) | Rows of each batch a model ran: count is batches, sum is rows |
 | `op_frame_engine_model_compute_seconds_total` | Seconds batches ran |
 | `op_frame_engine_model_fp16_fallbacks_total` | FP16 batches rerun in FP32 |
 | `op_frame_engine_model_loads_total`, `..._unloads_total` | Models made ready, unloaded |

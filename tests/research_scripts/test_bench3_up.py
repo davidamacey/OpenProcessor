@@ -1,0 +1,109 @@
+"""up.sh: the default project is refused, every compose call carries the opbench project, bounded waits, no secrets."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+UP = Path(__file__).resolve().parents[2] / 'docker' / 'bench' / 'three_stacks' / 'up.sh'
+CONFIG = UP.parent / 'config.env'
+
+
+def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    full = {**os.environ, **(env or {})}
+    return subprocess.run(
+        ['bash', str(UP), *args], capture_output=True, text=True, timeout=60, env=full, check=False
+    )
+
+
+def test_the_default_project_name_is_refused() -> None:
+    done = _run('--dry-run', '--project', 'openprocessor', 'up', 'a')
+    assert done.returncode == 2
+    assert 'never the default project' in done.stderr
+    assert 'docker' not in done.stdout
+
+
+def test_another_stacks_project_is_refused_too() -> None:
+    assert _run('--dry-run', '--project', 'opbench-b', 'up', 'a').returncode == 2
+
+
+def test_a_project_from_the_environment_is_not_used() -> None:
+    done = _run('--dry-run', 'up', 'a', env={'COMPOSE_PROJECT_NAME': 'openprocessor'})
+    assert done.returncode == 0
+    assert '-u COMPOSE_PROJECT_NAME' in done.stdout
+    assert '-p opbench-a' in done.stdout
+
+
+@pytest.mark.parametrize('stack', ['a', 'b', 'c'])
+def test_every_compose_call_names_its_project_and_is_bounded(stack: str) -> None:
+    for cmd in ('up', 'down', 'ps', 'check'):
+        done = _run('--dry-run', cmd, stack)
+        assert done.returncode == 0, done.stderr
+        compose_lines = [x for x in done.stdout.splitlines() if 'docker compose' in x]
+        assert compose_lines
+        for line in compose_lines:
+            assert f'-p opbench-{stack}' in line
+            assert 'timeout --kill-after=30s' in line
+
+
+def test_up_waits_with_a_bound_and_never_starts_flower() -> None:
+    out = _run('--dry-run', 'up', 'a').stdout
+    assert '--wait-timeout 600' in out
+    assert 'flower' not in out
+
+
+def test_stack_b_video_engine_only_with_the_flag() -> None:
+    assert 'video-engine-0' not in _run('--dry-run', 'up', 'b').stdout
+    video = _run('--dry-run', 'up', 'b', '--video').stdout
+    assert 'video-engine-0' in video
+    assert '--profile video' in video
+    assert _run('--dry-run', 'up', 'c', '--video').returncode == 2
+
+
+def test_env_file_pins_gpu_zero_loopback_and_local_tags() -> None:
+    for stack, port in (('a', 4700), ('b', 4800), ('c', 4900)):
+        out = _run('--dry-run', 'env', stack).stdout
+        assert 'TRITON_GPU_ID=0' in out
+        assert 'FRAME_ENGINE_GPU_ID=0' in out
+        assert 'OP_BIND_ADDRESS=127.0.0.1' in out
+        assert 'CUDA_DEVICE_ORDER=PCI_BUS_ID' in out
+        assert f'API_PORT={port + 3}' in out
+        assert f'COMPOSE_PROJECT_NAME=opbench-{stack}' in out
+        assert ':latest' not in out
+        assert f'opbench-{stack}/' in out
+
+
+def test_secrets_of_b_and_c_are_throwaway_and_never_the_main_checkouts() -> None:
+    for stack in ('b', 'c'):
+        out = _run('--dry-run', 'env', stack).stdout
+        line = next(x for x in out.splitlines() if 'OP_SECRETS_DIR=' in x)
+        assert f'/worktrees/bench-{stack}/.claude/tmp/bench-secrets/secrets' in line
+
+
+def test_stack_b_is_pulled_by_digest_only() -> None:
+    done = _run('images', 'b', env={'HOME': '/nonexistent'})
+    assert done.returncode == 2
+    assert 'pulled by digest only' in done.stderr
+
+
+def test_the_tags_are_never_latest_and_ports_do_not_collide() -> None:
+    text = CONFIG.read_text()
+    assert 'latest' not in text
+    ports = [int(x.split('=')[1]) for x in text.splitlines() if x.startswith('BENCH_PORT_')]
+    assert len(set(ports)) == 3
+    assert all(abs(a - b) >= 100 for a in ports for b in ports if a != b)
+
+
+def test_unknown_command_and_stack_are_refused() -> None:
+    assert _run('--dry-run', 'wipe', 'a').returncode == 2
+    assert _run('--dry-run', 'up', 'd').returncode == 2
+
+
+def test_help_prints_the_header() -> None:
+    done = _run('--help')
+    assert done.returncode == 0
+    assert 'Usage: up.sh' in done.stdout

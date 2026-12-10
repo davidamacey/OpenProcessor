@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant as StdInstant};
 
-use gpu_frame::{CallError, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{CallError, CallTurn, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, Fault, JobError, LoadContext, LoadError, Model, ModelBuilder, ModelId,
@@ -141,6 +141,7 @@ async fn infer<C: ModelCalls>(
         inputs: &[],
         outputs,
         deadline: deadline(),
+        turn: CallTurn::default(),
     })
     .await
 }
@@ -204,6 +205,7 @@ async fn a_call_with_nothing_left_of_its_deadline_is_not_queued() {
             inputs: &[],
             outputs: &["output0"],
             deadline: Instant::now(),
+            turn: CallTurn::default(),
         })
         .await;
     assert_eq!(late, Err(CallError::Deadline));
@@ -219,6 +221,8 @@ struct Gate {
     entered: Mutex<Sender<()>>,
     open: Arc<(Mutex<bool>, Condvar)>,
     finished: Arc<AtomicUsize>,
+    /// The first output each job asked for, in the order the jobs ran.
+    order: Arc<Mutex<Vec<String>>>,
 }
 
 struct GateModel(Gate);
@@ -243,6 +247,16 @@ impl Model<FakeDevice> for GateModel {
             return Err(Fault::Failed("the test never opened the gate".into()));
         }
         self.0
+            .order
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(
+                batch
+                    .items
+                    .iter()
+                    .filter_map(|i| i.item.outputs.first().cloned()),
+            );
+        self.0
             .finished
             .fetch_add(batch.items.len(), Ordering::SeqCst);
         batch
@@ -260,6 +274,7 @@ struct GateBuilder {
     entered: Sender<()>,
     open: Arc<(Mutex<bool>, Condvar)>,
     finished: Arc<AtomicUsize>,
+    order: Arc<Mutex<Vec<String>>>,
 }
 
 impl ModelBuilder<FakeDevice> for GateBuilder {
@@ -270,6 +285,7 @@ impl ModelBuilder<FakeDevice> for GateBuilder {
             entered: Mutex::new(self.entered.clone()),
             open: Arc::clone(&self.open),
             finished: Arc::clone(&self.finished),
+            order: Arc::clone(&self.order),
         }))
     }
 }
@@ -278,6 +294,7 @@ struct Held {
     entered: Receiver<()>,
     open: Arc<(Mutex<bool>, Condvar)>,
     finished: Arc<AtomicUsize>,
+    order: Arc<Mutex<Vec<String>>>,
 }
 
 impl Held {
@@ -293,6 +310,7 @@ fn load_gated(c: &Card, name: &str, queue: usize) -> Held {
     let (entered_tx, entered) = mpsc::channel();
     let open = Arc::new((Mutex::new(false), Condvar::new()));
     let finished = Arc::new(AtomicUsize::new(0));
+    let order = Arc::new(Mutex::new(Vec::new()));
     let mut cfg = batcher(queue);
     cfg.max_batch = 1;
     c.registry
@@ -302,6 +320,7 @@ fn load_gated(c: &Card, name: &str, queue: usize) -> Held {
                 entered: entered_tx,
                 open: Arc::clone(&open),
                 finished: Arc::clone(&finished),
+                order: Arc::clone(&order),
             },
             cfg,
         )
@@ -310,6 +329,7 @@ fn load_gated(c: &Card, name: &str, queue: usize) -> Held {
         entered,
         open,
         finished,
+        order,
     }
 }
 
@@ -568,27 +588,209 @@ async fn a_call_with_no_writer_pending_waits_for_nothing_and_leaves_no_read_to_g
     assert_eq!(*log.lock().expect("lock"), ["copy", "run"]);
 }
 
+#[test]
+fn a_calls_turn_names_its_owner_and_its_delay_over_the_fillings_default() {
+    let base = Queueing {
+        class: Class::Interactive,
+        fairness: FairnessKey([1; 16]),
+        delay: Some(Duration::from_millis(3)),
+    };
+    assert_eq!(
+        base.with_turn(&CallTurn::default()),
+        base,
+        "no turn: as it was"
+    );
+    let video = base.with_turn(&CallTurn {
+        owner: Some([7; 16]),
+        delay: Some(Duration::ZERO),
+    });
+    assert_eq!(video.fairness, FairnessKey([7; 16]));
+    assert_eq!(video.delay, Some(Duration::ZERO));
+    assert_eq!(
+        video.class,
+        Class::Interactive,
+        "a turn never changes the class"
+    );
+}
+
+/// The stub loaded with `delay` as the model's queue delay.
+fn load_stub_delayed(c: &Card, name: &str, delay: Duration) {
+    let mut cfg = batcher(8);
+    cfg.max_queue_delay = delay;
+    c.registry
+        .load(
+            &ModelId::new(name),
+            Metered::new(
+                StubBuilder::new(spec(), Arc::clone(&c.governor)),
+                name,
+                c.metrics.models.clone(),
+            ),
+            cfg,
+        )
+        .expect("the stub loads");
+}
+
+fn call_with(turn: CallTurn, outputs: &'static [&'static str]) -> InferCall<'static> {
+    InferCall {
+        model: "det",
+        inputs: &[],
+        outputs,
+        deadline: deadline(),
+        turn,
+    }
+}
+
 #[tokio::test]
-async fn the_class_and_the_fairness_key_of_a_call_reach_the_batcher() {
+async fn a_call_with_its_own_delay_does_not_wait_for_the_models() {
+    let c = card();
+    load_stub_delayed(&c, "det", Duration::from_secs(5));
+    let waits = tokio::time::timeout(
+        Duration::from_millis(300),
+        c.process.infer(call_with(CallTurn::default(), &["mask"])),
+    )
+    .await;
+    assert!(waits.is_err(), "a photo waits for its batch to fill");
+    let video = CallTurn {
+        owner: Some([9; 16]),
+        delay: Some(Duration::ZERO),
+    };
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        c.process.infer(call_with(video, &["mask"])),
+    )
+    .await
+    .expect("a zero-delay call leaves at once")
+    .expect("answers");
+    let text = c.metrics.render();
+    assert!(
+        line_value(
+            &text,
+            "op_frame_engine_model_queue_wait_seconds_count{model=\"det\"}"
+        ) >= 1.0,
+        "{text}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_owners_in_one_class_take_turns_in_a_models_queue() {
+    let c = card();
+    let held = load_gated(&c, "gate", 16);
+    let call_as = |owner: u8, output: &'static str| {
+        let process = Arc::clone(&c.process);
+        tokio::spawn(async move {
+            process
+                .infer(InferCall {
+                    model: "gate",
+                    inputs: &[],
+                    outputs: &[output],
+                    deadline: deadline(),
+                    turn: CallTurn {
+                        owner: Some([owner; 16]),
+                        delay: None,
+                    },
+                })
+                .await
+        })
+    };
+    let first = call_as(9, "output0");
+    held.entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the first unit runs");
+    // three calls of owner 1 ("output0"), then three of owner 2 ("mask"), queued in that order
+    let mut rest = Vec::new();
+    for (owner, output) in [
+        (1, "output0"),
+        (1, "output0"),
+        (1, "output0"),
+        (2, "mask"),
+        (2, "mask"),
+        (2, "mask"),
+    ] {
+        rest.push(call_as(owner, output));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    held.open();
+    first.await.expect("joined").expect("answers");
+    for call in rest {
+        call.await.expect("joined").expect("answers");
+    }
+    let order = held.order.lock().expect("lock").clone();
+    assert_eq!(
+        order[1..],
+        ["output0", "mask", "output0", "mask", "output0", "mask"],
+        "one call per owner in turn, not three of the first owner's first: {order:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_call_with_more_rows_than_a_batch_holds_is_refused_and_one_that_fits_runs() {
     let c = card();
     load_stub(&c, "det");
-    let mine = Queueing {
-        class: Class::Interactive,
-        fairness: FairnessKey([7; 16]),
+    let rows_of = |rows: i64| InputSpan {
+        host: None,
+        name: "images".into(),
+        datatype: "UINT8".into(),
+        shape: vec![rows, 3, 2, 2],
+        addr: 0x1000,
+        len: usize::try_from(rows).expect("rows") * 12,
     };
+    let call = |rows: i64| {
+        c.process.call(
+            "det",
+            vec![rows_of(rows)],
+            vec!["output0".into()],
+            deadline(),
+            Queueing::default(),
+            None,
+        )
+    };
+    let refused = call(5)
+        .await
+        .expect_err("five rows do not fit a batch of four");
+    assert!(
+        matches!(&refused, CallError::Model { code, message } if code == "InvalidArgument" && message.contains("5 rows")),
+        "{refused:?}"
+    );
+    assert_eq!(call(4).await.expect("answers")[0].shape, [4, 4, 2]);
+    let none = call(0).await.expect_err("a call of no rows");
+    assert!(
+        matches!(&none, CallError::Model { code, .. } if code == "InvalidArgument"),
+        "{none:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_batch_histogram_counts_rows_not_calls() {
+    let c = card();
+    load_stub(&c, "det");
     c.process
-        .infer_with(
-            InferCall {
-                model: "det",
-                inputs: &[],
-                outputs: &["mask"],
-                deadline: deadline(),
-            },
-            mine,
+        .call(
+            "det",
+            vec![InputSpan {
+                host: None,
+                name: "images".into(),
+                datatype: "UINT8".into(),
+                shape: vec![3, 3, 2, 2],
+                addr: 0x1000,
+                len: 3 * 12,
+            }],
+            vec!["output0".into()],
+            deadline(),
+            Queueing::default(),
             None,
         )
         .await
         .expect("answers");
+    let text = c.metrics.render();
+    let series = |name: &str| {
+        line_value(
+            &text,
+            &format!("op_frame_engine_model_{name}{{model=\"det\"}}"),
+        )
+    };
+    assert_eq!(series("inference_count_total"), 1.0, "one call");
+    assert_eq!(series("batch_rows_count"), 1.0, "one batch");
+    assert_eq!(series("batch_rows_sum"), 3.0, "of three rows");
 }
 
 #[tokio::test]
@@ -606,6 +808,7 @@ async fn every_series_counts_what_the_models_did() {
     for want in [
         "op_frame_engine_model_inference_count_total{model=\"det\"} 3",
         "op_frame_engine_model_loads_total{model=\"det\"} 1",
+        "op_frame_engine_model_queue_wait_seconds_count{model=\"det\"} 3",
         "op_frame_engine_weight_store_bytes 0",
     ] {
         assert!(text.contains(want), "{want} missing:\n{text}");

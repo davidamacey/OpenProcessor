@@ -12,6 +12,7 @@
 //! engine's `nvvideoconvert` did: their stills look flat, and the detectors' scores on them are
 //! the model's concern.
 
+use gpu_nn::reference::vprep::Coefficients;
 use gpu_video::session::{ColourSpec, Matrix, PixelFormat};
 
 use super::sampling::Geometry;
@@ -49,20 +50,15 @@ impl Conversion {
     #[must_use]
     pub fn of(spec: ColourSpec) -> Self {
         let (kr, kb) = weights(spec.matrix);
-        let kg = 1.0 - kr - kb;
-        let (y_off, y_mul, c_mul) = if spec.full_range {
-            (0.0, 1.0, 1.0)
-        } else {
-            (16.0, 255.0 / 219.0, 255.0 / 224.0)
-        };
+        let c = Coefficients::new(kr, kb, spec.full_range);
         Self {
-            y_off,
-            y_mul: y_mul as f32,
-            c_mul: c_mul as f32,
-            rv: (2.0 * (1.0 - kr)) as f32,
-            gu: (2.0 * kb * (1.0 - kb) / kg) as f32,
-            gv: (2.0 * kr * (1.0 - kr) / kg) as f32,
-            bu: (2.0 * (1.0 - kb)) as f32,
+            y_off: c.y_off,
+            y_mul: c.y_mul,
+            c_mul: c.c_mul,
+            rv: c.rv,
+            gu: c.gu,
+            gv: c.gv,
+            bu: c.bu,
         }
     }
 

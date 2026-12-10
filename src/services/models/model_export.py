@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config.storage import PYTORCH_MODELS_DIR
-from src.services.models.checkpoint_inspect import YOLOV5_ORIGINAL_MESSAGE, is_original_yolov5
+from src.domain.model_families import is_original_yolov5
 
 
 logger = logging.getLogger(__name__)
@@ -115,6 +115,25 @@ def stored_source(model_name: str) -> Path | None:
     return None
 
 
+def _validate_original_yolov5(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
+    """An original ``ultralytics/yolov5`` checkpoint, read by the converter's own restricted loader.
+
+    ``weights.yolov5_pt`` unpickles it with ``torch.load(weights_only=True)`` and a list of safe classes, so
+    nothing of that repository runs; a class outside the list refuses the file by name. The export image has
+    the ``weights`` package, the API image does not: only the export job calls this.
+    """
+    from weights import yolov5_pt
+    from weights.common import ConversionError
+
+    try:
+        model, _ = yolov5_pt.load_checkpoint(file_path)
+        names = yolov5_pt.class_names(model)
+    except ConversionError as exc:
+        return False, f'Original YOLOv5 checkpoint refused: {exc}', {}
+    info = {'task': 'detect', 'num_classes': len(names), 'class_names': names}
+    return True, 'Valid YOLO detection model (original YOLOv5)', info
+
+
 def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
     """
     Validate a ``.pt`` is a YOLO detection model, by the restricted load (runs on ``gpu_export``).
@@ -145,7 +164,7 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
             ckpt, _ = torch_safe_load(file_path, safe_only=True)
         except TypeError:
             if is_original_yolov5(file_path):
-                return False, YOLOV5_ORIGINAL_MESSAGE, {}
+                return _validate_original_yolov5(file_path)
             raise
         model = ckpt.get('model') if isinstance(ckpt, dict) else None
         if model is None or not hasattr(model, 'names'):

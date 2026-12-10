@@ -85,7 +85,7 @@ promoted model is written under a project prefix into the model repository and l
 ## Models you add
 
 `POST /models/upload` checks the structure of a `.pt` file with the standard library
-(`src/services/models/model_export.py`, `checkpoint_inspect.py`) and queues a `model_export` job on the
+(`src/services/models/model_export.py`, `src/domain/model_families.py`) and queues a `model_export` job on the
 `gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the model build. The API image carries no torch or Ultralytics. A promoted project model takes the same
 path through `src/services/training/model_promote.py`.
 

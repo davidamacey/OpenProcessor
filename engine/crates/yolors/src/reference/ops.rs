@@ -18,7 +18,7 @@ fn activate(v: f32, act: Act) -> f32 {
     }
 }
 
-/// `nn.Conv2d` with `groups`, padding `k / 2` and a bias, then the activation. The sum is in `f64`.
+/// `nn.Conv2d` with `groups`, padding `(k - 1) / 2` and a bias, then the activation. The sum is in `f64`.
 ///
 /// # Panics
 ///
@@ -38,7 +38,7 @@ pub fn conv2d(
         "weight {:?} on {c} channels in {groups} groups",
         w.shape
     );
-    let pad = kh / 2;
+    let pad = (kh - 1) / 2;
     let (oh, ow) = (
         (h + 2 * pad - kh) / stride + 1,
         (wd + 2 * pad - kw) / stride + 1,

@@ -1,5 +1,6 @@
 //! Shared fixtures: a fake card with its whole runtime stack, safetensors files, and a test model.
 
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -110,10 +111,21 @@ pub fn job(value: u32) -> (TestJob, Receiver<Result<u32, JobError>>) {
 }
 
 pub fn submission(job: TestJob) -> Submission<TestJob, u32> {
+    sized_submission(job, 1, None)
+}
+
+/// A submission of `rows` rows that waits `delay` for a preferred batch (`None`: the config's).
+pub fn sized_submission(
+    job: TestJob,
+    rows: u32,
+    delay: Option<Duration>,
+) -> Submission<TestJob, u32> {
     Submission {
         class: Class::Interactive,
         fairness: FairnessKey::default(),
         key: 0,
+        rows: NonZeroU32::new(rows).expect("a submission has at least one row"),
+        delay,
         deadline: None,
         item: job,
     }

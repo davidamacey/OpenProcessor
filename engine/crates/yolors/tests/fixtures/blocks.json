@@ -16,10 +16,26 @@
     "kind": "c2f",
     "n": 2
   },
+  "c2f_noshortcut": {
+    "c": 8,
+    "kind": "c2f",
+    "n": 2,
+    "shortcut": false
+  },
   "c2psa": {
     "heads": 1,
     "kind": "c2psa",
     "n": 1
+  },
+  "c3": {
+    "kind": "c3",
+    "n": 2,
+    "shortcut": true
+  },
+  "c3_noshortcut": {
+    "kind": "c3",
+    "n": 1,
+    "shortcut": false
   },
   "c3k": {
     "kind": "c3k",
@@ -46,6 +62,12 @@
     "k": 1,
     "kind": "conv",
     "s": 1
+  },
+  "conv_6x6_s2": {
+    "act": "silu",
+    "k": 6,
+    "kind": "conv",
+    "s": 2
   },
   "conv_s2": {
     "act": "silu",

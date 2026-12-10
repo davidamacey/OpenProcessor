@@ -23,6 +23,8 @@
 
 pub mod common;
 
+#[cfg(feature = "anchor")]
+pub mod anchor;
 #[cfg(feature = "attn")]
 pub mod attn;
 #[cfg(feature = "clip")]
@@ -33,6 +35,8 @@ pub mod conv;
 pub mod convmma;
 #[cfg(feature = "elementwise")]
 pub mod elementwise;
+#[cfg(any(feature = "conv", feature = "convmma"))]
+pub mod first;
 #[cfg(feature = "gelu")]
 pub mod gelu;
 #[cfg(feature = "ncopy")]
@@ -43,5 +47,7 @@ pub mod norm;
 pub mod obb;
 #[cfg(feature = "track")]
 pub mod track;
+#[cfg(feature = "vprep")]
+pub mod vprep;
 #[cfg(feature = "yolo")]
 pub mod yolo;

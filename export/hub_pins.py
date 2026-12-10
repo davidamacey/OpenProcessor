@@ -14,12 +14,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 from urllib.parse import quote
-
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 
 logger = logging.getLogger(__name__)
@@ -84,9 +79,3 @@ def verify_file(path: Path, pin: HubFilePin) -> None:
             f'{path} has SHA-256 {actual}, expected {pin.sha256} ({pin.repo_id}@{pin.revision}).'
         )
     logger.info('  checksum OK')
-
-
-def matches_any(path: Path, pins: Iterable[HubFilePin]) -> bool:
-    """Whether ``path`` has the SHA-256 of one of ``pins`` (a file left by an earlier download)."""
-    actual = sha256_file(path)
-    return any(pin.sha256 == actual for pin in pins)

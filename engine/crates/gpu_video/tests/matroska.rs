@@ -160,3 +160,254 @@ fn a_truncated_file_is_unreadable_or_ends_early_never_a_panic() {
         }
     }
 }
+
+// -- files built in the test: EBML written by hand (the clock, content encodings and Cues) ------
+
+/// EBML element writing: an ID, an 8-byte size, the payload (<https://www.rfc-editor.org/rfc/rfc8794>).
+mod ebml {
+    pub fn el(id: &[u8], payload: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.push(0x01);
+        out.extend_from_slice(&(payload.len() as u64).to_be_bytes()[1..]);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    pub fn uint(id: &[u8], value: u64) -> Vec<u8> {
+        let bytes = value.to_be_bytes();
+        let skip = bytes.iter().take_while(|b| **b == 0).count().min(7);
+        el(id, &bytes[skip..])
+    }
+}
+
+use ebml::{el, uint};
+
+/// One frame of a built file: the track, its time in milliseconds, whether it is a key frame.
+#[derive(Clone)]
+struct Fr {
+    track: u8,
+    ms: u64,
+    key: bool,
+    data: Vec<u8>,
+}
+
+fn video_entry(extra: &[u8]) -> Vec<u8> {
+    let mut e = uint(&[0xD7], 1);
+    e.extend(uint(&[0x73, 0xC5], 1));
+    e.extend(uint(&[0x83], 1));
+    e.extend(el(&[0x86], b"V_VP9"));
+    e.extend(el(
+        &[0xE0],
+        &[uint(&[0xB0], 64), uint(&[0xBA], 48)].concat(),
+    ));
+    e.extend_from_slice(extra);
+    el(&[0xAE], &e)
+}
+
+fn audio_entry() -> Vec<u8> {
+    let mut e = uint(&[0xD7], 2);
+    e.extend(uint(&[0x73, 0xC5], 2));
+    e.extend(uint(&[0x83], 2));
+    e.extend(el(&[0x86], b"A_OPUS"));
+    el(&[0xAE], &e)
+}
+
+/// A file of `clusters` (each a list of frames, its timestamp the first frame's), with `cues` for the
+/// key frames of track 1 when asked, and `garbage_in` the index of a cluster that ends in a block
+/// that cannot be read.
+fn mkv(tracks: &[u8], clusters: &[Vec<Fr>], cues: bool, garbage_in: Option<usize>) -> Vec<u8> {
+    let header = el(
+        &[0x1A, 0x45, 0xDF, 0xA3],
+        &[
+            el(&[0x42, 0x82], b"matroska"),
+            uint(&[0x42, 0x87], 4),
+            uint(&[0x42, 0x85], 2),
+        ]
+        .concat(),
+    );
+    let info = el(
+        &[0x15, 0x49, 0xA9, 0x66],
+        &[
+            uint(&[0x2A, 0xD7, 0xB1], 1_000_000),
+            el(&[0x4D, 0x80], b"test"),
+            el(&[0x57, 0x41], b"test"),
+        ]
+        .concat(),
+    );
+    let tracks = el(&[0x16, 0x54, 0xAE, 0x6B], tracks);
+    let mut body = [info, tracks].concat();
+    let mut cue_points = Vec::new();
+    for (n, frames) in clusters.iter().enumerate() {
+        let base = frames.iter().map(|f| f.ms).min().expect("a frame");
+        let mut c = uint(&[0xE7], base);
+        for f in frames {
+            let mut block = vec![0x80 | f.track];
+            block.extend((i16::try_from(f.ms - base).expect("fits")).to_be_bytes());
+            block.push(if f.key { 0x80 } else { 0 });
+            block.extend_from_slice(&f.data);
+            c.extend(el(&[0xA3], &block));
+            if cues && f.track == 1 && f.key {
+                let positions = [uint(&[0xF7], 1), uint(&[0xF1], body.len() as u64)].concat();
+                cue_points.extend(el(
+                    &[0xBB],
+                    &[uint(&[0xB3], f.ms), el(&[0xB7], &positions)].concat(),
+                ));
+            }
+        }
+        if garbage_in == Some(n) {
+            // a block that claims a gigabyte the file does not have: a scan that reads it fails
+            c.extend([
+                0xA3, 0x01, 0, 0, 0, 0x3B, 0x9A, 0xCA, 0x00, 0x81, 0, 0, 0x80,
+            ]);
+        }
+        body.extend(el(&[0x1F, 0x43, 0xB6, 0x75], &c));
+    }
+    if cues {
+        body.extend(el(&[0x1C, 0x53, 0xBB, 0x6B], &cue_points));
+    }
+    [header, el(&[0x18, 0x53, 0x80, 0x67], &body)].concat()
+}
+
+fn built(dir: &tempfile::TempDir, bytes: &[u8]) -> MatroskaDemuxer {
+    let path = dir.path().join("built.mkv");
+    std::fs::write(&path, bytes).expect("writes");
+    MatroskaDemuxer::open(&path).expect("opens")
+}
+
+fn frame(track: u8, ms: u64, key: bool, tag: u8) -> Fr {
+    Fr {
+        track,
+        ms,
+        key,
+        data: vec![tag, tag, tag],
+    }
+}
+
+#[test]
+fn a_video_only_file_starts_at_its_first_frame_and_says_where_that_is() {
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(
+        &video_entry(&[]),
+        &[vec![frame(1, 500, true, 1), frame(1, 540, false, 2)]],
+        false,
+        None,
+    );
+    let mut d = built(&dir, &file);
+    assert!(
+        (d.info().start_s - 0.5).abs() < 1e-9,
+        "{}",
+        d.info().start_s
+    );
+    let pts: Vec<i64> = all(&mut d).iter().map(|p| p.pts_us).collect();
+    assert_eq!(pts, [0, 40_000]);
+}
+
+#[test]
+fn audio_that_starts_before_the_video_moves_the_start_and_the_videos_times() {
+    // the first cluster: audio at 0 ms, video from 20 ms (AAC and Opus priming); libavformat's
+    // start_time is the earliest start of the audio and video streams
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(
+        &[video_entry(&[]), audio_entry()].concat(),
+        &[vec![
+            frame(2, 0, true, 9),
+            frame(1, 20, true, 1),
+            frame(1, 60, false, 2),
+        ]],
+        false,
+        None,
+    );
+    let mut d = built(&dir, &file);
+    assert!(d.info().start_s.abs() < 1e-9);
+    let pts: Vec<i64> = all(&mut d).iter().map(|p| p.pts_us).collect();
+    assert_eq!(pts, [20_000, 60_000]);
+}
+
+#[test]
+fn a_frame_after_the_first_that_shows_earlier_sets_the_start() {
+    // decode order I P B with the B frame leading the I frame (an open GOP): a block's timestamp
+    // is a presentation time, so the earliest one in the first cluster is the start
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(
+        &video_entry(&[]),
+        &[vec![
+            frame(1, 80, true, 1),
+            frame(1, 40, false, 2),
+            frame(1, 120, false, 3),
+        ]],
+        false,
+        None,
+    );
+    let mut d = built(&dir, &file);
+    assert!((d.info().start_s - 0.04).abs() < 1e-9);
+    let pts: Vec<i64> = all(&mut d).iter().map(|p| p.pts_us).collect();
+    assert_eq!(pts, [40_000, 0, 80_000]);
+}
+
+/// `ContentEncodings` with one compression of `algo` (3 is header stripping) whose settings are `settings`.
+fn encodings(algo: u64, settings: &[u8]) -> Vec<u8> {
+    let compression = [uint(&[0x42, 0x54], algo), el(&[0x42, 0x55], settings)].concat();
+    let encoding = [
+        uint(&[0x50, 0x31], 0),
+        uint(&[0x50, 0x32], 1),
+        uint(&[0x50, 0x33], 0),
+        el(&[0x50, 0x34], &compression),
+    ]
+    .concat();
+    el(&[0x6D, 0x80], &el(&[0x62, 0x40], &encoding))
+}
+
+#[test]
+fn header_stripping_gives_every_frame_its_removed_bytes_back() {
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(
+        &video_entry(&encodings(3, &[0xAA, 0xBB])),
+        &[vec![frame(1, 0, true, 1), frame(1, 40, false, 2)]],
+        false,
+        None,
+    );
+    let mut d = built(&dir, &file);
+    let packets = all(&mut d);
+    assert_eq!(packets[0].data, [0xAA, 0xBB, 1, 1, 1]);
+    assert_eq!(packets[1].data, [0xAA, 0xBB, 2, 2, 2]);
+}
+
+#[test]
+fn any_other_content_encoding_is_refused_by_name() {
+    for (algo, name) in [(0, "zlib"), (1, "bzlib"), (2, "lzo1x")] {
+        let dir = tempfile::TempDir::new().expect("dir");
+        let file = mkv(
+            &video_entry(&encodings(algo, &[])),
+            &[vec![frame(1, 0, true, 1)]],
+            false,
+            None,
+        );
+        let path = dir.path().join("enc.mkv");
+        std::fs::write(&path, &file).expect("writes");
+        let err = MatroskaDemuxer::open(&path)
+            .err()
+            .expect("the encoding is refused");
+        assert!(matches!(err, VideoError::Unsupported(_)), "{err}");
+        assert!(err.to_string().contains(name), "{err}");
+    }
+}
+#[test]
+fn a_seek_uses_the_cues_and_does_not_read_the_clusters_before_the_key_frame() {
+    // ten clusters of ten frames, a key frame at the head of each; cluster 2 ends in a block that
+    // cannot be read, so a scan from the start of the file cannot get past it
+    let clusters: Vec<Vec<Fr>> = (0..10)
+        .map(|c| {
+            (0..10)
+                .map(|i| frame(1, (c * 10 + i) * 100, i == 0, i as u8))
+                .collect()
+        })
+        .collect();
+    let dir = tempfile::TempDir::new().expect("dir");
+    let file = mkv(&video_entry(&[]), &clusters, true, Some(2));
+    let mut d = built(&dir, &file);
+    let landed = d.seek(9.4);
+    assert!((landed - 9.0).abs() < 1e-9, "{landed}");
+    let first = d.next_packet().expect("reads").expect("a packet");
+    assert_eq!(first.pts_us, 9_000_000);
+    assert!(first.key && first.discontinuity);
+}

@@ -391,6 +391,17 @@ repos:
         pass_filenames: false
         files: ^engine/
         exclude: ^engine/video_engine/
+      # The device tests sit behind features no other gate turns on (`gpu-tests`, `kernels`), so they were never
+      # compiled between waves: a change to `NativeConfig` broke the video rig unseen. This compiles them
+      # (`cargo check --tests`, no card, no run) with those features; the check reuses the clippy build's
+      # dependency artifacts.
+      - id: cargo-check-device-tests
+        name: cargo check device tests, GPU features on (engine/, no GPU)
+        entry: scripts/dev/native_cargo.sh cargo check --workspace --tests --locked --features frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests
+        language: system
+        pass_filenames: false
+        files: ^engine/
+        exclude: ^engine/video_engine/
       - id: cargo-deny
         name: cargo deny licenses, bans, sources (engine/)
         entry: scripts/dev/native_cargo.sh cargo deny check licenses bans sources

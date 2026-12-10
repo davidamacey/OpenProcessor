@@ -17,6 +17,7 @@ use crate::reference::yolo::{
 };
 use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
 
+mod anchor;
 mod clip;
 mod faces;
 mod fp16;
@@ -321,6 +322,7 @@ fn execute(
             | Step::SetRows(_)
             | Step::L2Norm(_)) => vit::run(&mut mem, weights, other),
             Step::BoxDecode(d) => nms::box_decode(&mut mem, d),
+            Step::AnchorDecode(d) => anchor::anchor_decode(&mut mem, weights, d),
             Step::Nms(n) => nms::nms(&mut mem, n),
             Step::ConvT2(t) => segpose::convt2(&mut mem, weights, t),
             Step::RowsExtra(r) => segpose::rows_extra(&mut mem, r),

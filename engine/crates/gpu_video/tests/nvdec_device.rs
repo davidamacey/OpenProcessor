@@ -55,6 +55,14 @@ impl FrameSink for Counting {
         assert!(f.pitch >= f.coded_width as usize * bytes, "{f:?}");
         assert!(f.display.right <= f.coded_width && f.display.bottom <= f.coded_height);
         self.first.get_or_insert(*f);
+        // display order: NVDEC reorders B frames, so presentation times only ever rise
+        assert!(
+            self.frames == 0 || f.pts_us > self.last_pts,
+            "frame {} shown at {} us after one at {} us",
+            self.frames,
+            f.pts_us,
+            self.last_pts
+        );
         self.last_pts = f.pts_us;
         if let Some((at, path)) = &self.dump
             && *at == self.frames
@@ -352,4 +360,125 @@ fn a_mapped_frame_is_complete_for_a_reader_on_its_own_stream() {
     );
     assert_eq!(reader.hashes.len(), reference.len());
     assert_eq!(differ, 0, "frames read before the decoder finished them");
+}
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn decode_all(
+    factory: &NvdecFactory,
+    name: &str,
+    sink: &mut Counting,
+    shift_us: i64,
+    decoder: &mut Option<gpu_video::session::NvdecDecoder>,
+) -> usize {
+    let mut source =
+        gpu_video::demux::open(&fixture(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    if decoder.is_none() {
+        *decoder = Some(factory.decoder(source.info().codec).expect("decoder"));
+    }
+    let decoder = decoder.as_mut().expect("made above");
+    let mut packets = 0;
+    while let Some(mut p) = source
+        .next_packet()
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+    {
+        p.pts_us += shift_us;
+        p.discontinuity |= packets == 0 && shift_us != 0;
+        decoder
+            .decode(&p, sink)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        packets += 1;
+    }
+    packets
+}
+
+/// Decode order to display order on clips with B frames (the `Counting` sink asserts that
+/// presentation times only rise): one frame out for every sample in, after the flush. The clips,
+/// made by FFmpeg: x264 with a B pyramid (`seq_b`), x264 with two B frames (`bf2_30fps`), a
+/// variable-rate clip with B frames (`vfr_bframes`) and x265 with B frames (`card_hevc`).
+#[test]
+fn frames_come_out_in_presentation_order_one_for_every_sample() {
+    let (factory, ctx) = setup();
+    for name in [
+        "seq_b.mp4",
+        "bf2_30fps.mp4",
+        "vfr_bframes.mp4",
+        "card_hevc.mkv",
+    ] {
+        let mut sink = Counting::default();
+        let mut decoder = None;
+        let packets = decode_all(&factory, name, &mut sink, 0, &mut decoder);
+        decoder
+            .as_mut()
+            .expect("made")
+            .flush(&mut sink)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        ctx.bind_to_thread().expect("bind");
+        result::ctx::synchronize().expect("sync");
+        assert_eq!(sink.frames as usize, packets, "{name}");
+    }
+}
+
+/// A new sequence of the same size that asks for more decode surfaces (`seq_a`: no B frames, one
+/// reference; `seq_b`: a B pyramid, eight references; both 320x240) gets a decoder made for it,
+/// not the first one kept: every frame of both comes out and nothing is refused.
+#[test]
+fn a_mid_stream_sequence_change_of_the_same_size_decodes() {
+    let (factory, ctx) = setup();
+    let mut sink = Counting::default();
+    let mut decoder = None;
+    let a = decode_all(&factory, "seq_a.mp4", &mut sink, 0, &mut decoder);
+    let b = decode_all(&factory, "seq_b.mp4", &mut sink, 10_000_000, &mut decoder);
+    decoder
+        .as_mut()
+        .expect("made")
+        .flush(&mut sink)
+        .expect("flush");
+    ctx.bind_to_thread().expect("bind");
+    result::ctx::synchronize().expect("sync");
+    assert_eq!(sink.frames as usize, a + b);
+}
+
+/// An interlaced H.264 clip (`interlaced_h264.mp4`, top field first, made with FFmpeg's
+/// `-flags +ildct+ilme`) is deinterlaced by the decoder (adaptive mode): one frame out for each
+/// frame in. The row-difference ratio of a frame is printed for the wave to read: adjacent rows
+/// differ about as much as rows two apart in a clean frame, and far more in a combed one.
+#[test]
+fn an_interlaced_clip_decodes_to_one_deinterlaced_frame_each() {
+    let (factory, ctx) = setup();
+    let mut sink = Counting {
+        dump: Some((10, std::env::temp_dir().join("gpu_video_interlaced.luma"))),
+        ..Counting::default()
+    };
+    let mut decoder = None;
+    let packets = decode_all(&factory, "interlaced_h264.mp4", &mut sink, 0, &mut decoder);
+    decoder
+        .as_mut()
+        .expect("made")
+        .flush(&mut sink)
+        .expect("flush");
+    ctx.bind_to_thread().expect("bind");
+    result::ctx::synchronize().expect("sync");
+    assert_eq!(sink.frames as usize, packets);
+    let frame = sink.first.expect("a frame");
+    let luma = std::fs::read(std::env::temp_dir().join("gpu_video_interlaced.luma")).expect("dump");
+    let row = |y: usize| &luma[y * frame.pitch..y * frame.pitch + frame.coded_width as usize];
+    let diff = |a: &[u8], b: &[u8]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| u64::from(x.abs_diff(*y)))
+            .sum::<u64>()
+    };
+    let rows = frame.display.bottom as usize - 2;
+    let (adjacent, two_apart) = (0..rows).fold((0_u64, 0_u64), |(n, m), y| {
+        (n + diff(row(y), row(y + 1)), m + diff(row(y), row(y + 2)))
+    });
+    println!(
+        "SPIKE interlaced comb ratio {:.2} (adjacent rows over rows two apart)",
+        adjacent as f64 / two_apart.max(1) as f64
+    );
 }

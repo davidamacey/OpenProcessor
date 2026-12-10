@@ -37,6 +37,7 @@
 //! owned by the device, every copy and launch on it, a `// SAFETY:` note per call) was read in its
 //! place.
 
+mod anchor;
 mod clip;
 mod clip_ops;
 mod dual;
@@ -58,6 +59,7 @@ mod transformer;
 )]
 mod views;
 
+pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{Attempt, Model, Outcome, PrecisionError, PrecisionSessions, at_precision};
 pub use face_ops::PreluOp;

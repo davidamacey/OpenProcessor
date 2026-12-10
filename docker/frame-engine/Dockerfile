@@ -11,7 +11,7 @@
 #
 #   wheels   the CUDA user-space libraries from NVIDIA's pip wheels, the exact builds the model
 #            server's image carries (docker/frame-engine/cuda-pins.txt): NVRTC, the CUDA runtime
-#            and nvJPEG.
+#            nvJPEG and cuBLAS (the model runtime's linear layers).
 #   build    libjpeg-turbo 3.1.2 from its release tarball (SHA-256 pinned, SIMD required: nasm),
 #            built static, then `cargo build --release --locked` of the engine. 3.1.2 is the version
 #            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
@@ -38,8 +38,8 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 
 COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    grep -E '^nvidia-(cuda-nvrtc|cuda-runtime|nvjpeg)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
-    && test "$(wc -l < /tmp/cuda.txt)" -eq 3 \
+    grep -E '^nvidia-(cuda-nvrtc|cuda-runtime|nvjpeg|cublas)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
+    && test "$(wc -l < /tmp/cuda.txt)" -eq 4 \
     && pip download --no-deps --only-binary=:all: -r /tmp/cuda.txt -d /wheels \
     && mkdir /unpacked \
     && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
@@ -100,7 +100,7 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-frame-engine,target=/repo/engine/target,sharing=locked \
-    cargo build --release --locked --manifest-path engine/Cargo.toml -p frame_engine \
+    cargo build --release --locked --manifest-path engine/Cargo.toml -p frame_engine --features kernels \
     && install -D engine/target/release/op-frame-engine /out/op-frame-engine
 
 # -- Stage 3: runtime ---------------------------------------------------------------------------

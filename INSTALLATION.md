@@ -168,7 +168,7 @@ words of the license (`--yes` is not consent) and an interactive run asks you to
 (`--encoder` with the other value) means each library needs a re-embed (`POST
 /curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the models of the first encoder
 stay exported and load on demand, so the old vectors can be read until the re-embed is done, and
-`./openprocessor models install` builds the engine sets the install recorded.
+`./openprocessor models install` fetches the model sets the install recorded.
 
 **Without the project tiers.** The library works fully. Creating a workspace is refused with HTTP 409
 `project_tiers_off` and one sentence in the dialog: "This install has the photo library only. Workspaces for
@@ -200,7 +200,7 @@ Every flag also has an environment variable (the flag wins).
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
 | `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
-| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `triton=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
+| `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card) |
 | `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
@@ -669,7 +669,7 @@ directory created. Run `./openprocessor help` for the list.
 | `status` | containers, then API, frame engine and Grafana health on this install's ports, then GPU memory |
 | `health` | print the API `/health` JSON |
 | `models [status]` / `models list` | prints the model repository index and each model's state against this release (`[CURRENT]`, `[STALE]`, `[MISSING]` with `models install --only GROUP`), read from `models/` so it prints when the frame engine is down |
-| `models install [--only GROUP]` / `models repair` | fetch the verified `model.safetensors` and `model.json` pairs of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `identity_text_detector`, `identity_text`, `pe`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` fetches again what is missing or does not match its hash. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand) |
+| `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `identity_text_detector`, `identity_text`, `pe`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand) |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
@@ -704,22 +704,20 @@ directory created. Run `./openprocessor help` for the list.
 Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
 
 - `identity_text_detector`: the plate detector, OpenProcessor's own YOLO26n trained on public Open Images
-  photos (AGPL-3.0, with the attribution file of its training images and a model card). Part of the default
-  install. Its ONNX is a release asset. The group looks for the asset set in this order: `OP_ONNX_ASSET_SOURCE`
-  if you set it (a folder, a `file://` URL or an `https://` base URL; in the export container a folder must be
-  under `./onnx_assets` or the model cache's `pytorch_models`), then the `onnx_assets/` folder the release bundle
-  ships (installed beside `docker-compose.yml`), then the release URL of this version. Every file is checked
-  against the SHA-256 the export script pins, and the engine is built on your GPU. A bundle built without an
-  asset set, with no release carrying it, installs normally and reports the group `unavailable` with the
-  variable to set; nothing fails. Intended use: reading plates in your own photos, not surveillance and not owner
-  lookup (the model card travels with the weights). `scripts/release/publish_onnx_assets.py` builds an asset
-  set locally; `scripts/release/build_deploy_bundle.sh` puts one in the bundle (`ONNX_ASSETS_DIR`).
+  photos (AGPL-3.0). It is not published, so a public install has no plate detector and plate finding stays off
+  (the screens say so and the engine starts without it). To turn it on, put a one-class Ultralytics detector
+  (a `.pt` or an ONNX export; the class name must match `models/identity_text_detector/labels.txt`) at
+  `<model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt` (or `.onnx`), then run
+  `./openprocessor models install --only identity_text_detector`. The file is converted on your machine like
+  every other model and checked against its source on two public photos. Until then the group is reported
+  `unavailable` and nothing fails. Intended use: reading plates in your own photos, not surveillance and not
+  owner lookup.
 - `identity_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
   the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR, and a reading
   both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
   say so.
 
-`./openprocessor models install --only identity_text_detector` (or `--only identity_text`) builds one group.
+`./openprocessor models install --only identity_text_detector` (or `--only identity_text`) fetches one group.
 
 ### Choosing a VLM
 
@@ -783,7 +781,7 @@ card runs a second (third) copy of the encoder: list the cards in
 FRAME_ENGINE_GPU_ID=0,2
 API_GPU_ID=0
 # or at install time
-./setup-openprocessor.sh --gpu-plan triton=0+2,vlm=1
+./setup-openprocessor.sh --gpu-plan engine=0+2,vlm=1
 ```
 
 Rules, all enforced:
@@ -916,7 +914,7 @@ To run the steps yourself instead of `setup.sh`:
 
 1. Clone the repository and create the directories:
    `mkdir -p pytorch_models logs cache/huggingface outputs test_results`.
-2. `./openprocessor download all` (or `essential`; `download status` checks it).
+2. `./openprocessor download all` (or `essential`) fetches the publishers' pinned files; `models install` does it too.
 3. `cp env.template .env` and edit it.
 4. `./openprocessor start` (or `make up`): this starts the core stack, including the
    `frame-engine` container.

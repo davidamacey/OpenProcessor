@@ -13,9 +13,13 @@ name = "op-frame-engine"
 path = "src/main.rs"
 
 [features]
+# The kernel tiers of the model runtime (`gpu_nn`'s `kernels`). Off, the GPU pipeline refuses to start
+# ("PTX tier sm80 for device 8.6 is not compiled in"), so the product build turns it on
+# (`docker/frame-engine/Dockerfile`: `--features kernels`); the stub pipeline and the unit tests do not need it.
+kernels = ["gpu_nn/kernels"]
 # The tests that need a card (`tests/video_convert_device.rs`, `tests/video_analyse_device.rs`); a wave runs them.
 # They run the models, so the kernel tiers of `gpu_nn` are built in.
-gpu-tests = ["gpu_nn/kernels"]
+gpu-tests = ["kernels"]
 
 [dependencies]
 bytes = { workspace = true }

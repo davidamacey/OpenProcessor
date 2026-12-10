@@ -148,6 +148,9 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 
+| `OP_FRAME_ENGINE_YOLO_PRECISION` | `fp32` | `fp32` or `fp16` for the detectors; an FP16 batch whose values overflow is run again in FP32 and counted (`op_frame_engine_model_fp16_fallbacks_total`) |
+| `OP_FRAME_ENGINE_FACES_PRECISION` | `auto` | `auto` runs the face models in FP16 on a card of compute capability 8.0 or newer (tensor cores) and in FP32 on an older one (for example a 7.5 card); `fp16` on an older card refuses the model |
+
 A value that is set but malformed or out of range stops the engine at start and the log names it, and so
 does a retired setting (the model-server settings `OP_FRAME_ENGINE_TRITON_*`, `OP_FRAME_ENGINE_TRANSPORT`,
 `OP_FRAME_ENGINE_INSTANCE` and `OP_FRAME_ENGINE_NATIVE_FAMILIES`: every model now runs in the engine;

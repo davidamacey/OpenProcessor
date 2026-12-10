@@ -8,6 +8,7 @@
 //!
 //! Both are CUDA-free and tested on any machine; the GPU legs compare the device against them.
 
+pub mod anchor;
 pub mod attn;
 pub mod clip;
 pub mod conv;
@@ -23,4 +24,5 @@ pub mod segpose;
 pub mod select;
 pub mod storage;
 pub mod track;
+pub mod vprep;
 pub mod yolo;

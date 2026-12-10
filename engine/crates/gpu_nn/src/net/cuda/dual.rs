@@ -364,7 +364,14 @@ fn runner_for(runtime: &Arc<NnRuntime>, program: &Program) -> Result<Runner, Cud
         matches!(s, Step::ObbDecode(_) | Step::ObbNms(_))
             || matches!(s, Step::Decode(d) if d.form == RowForm::Oriented)
     });
+    let anchored = program
+        .steps
+        .iter()
+        .any(|s| matches!(s, Step::AnchorDecode(_)));
     let mut runner = Runner::load(runtime)?;
+    if anchored {
+        runner = runner.with_anchor()?;
+    }
     if linear {
         runner = runner.with_linear()?;
     }

@@ -1,11 +1,13 @@
 //! The launches of the heads' island ops (decode, pooling, softmax, DFL, oriented-box and
 //! axis-aligned suppression): split from `run` by concern, same rules.
 
+use super::anchor::AnchorOp;
 use super::heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 use super::lower::DecodeOp;
 use super::nms::{BoxDecodeOp, NmsOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
+use crate::kernels::anchor::AnchorDims;
 use crate::kernels::conv::Operand as ConvOperand;
 use crate::kernels::obb;
 use crate::kernels::yolo::{self, DecodeInputs, Target};
@@ -210,6 +212,39 @@ pub(super) fn box_decode(
     runner
         .yolo_nms
         .boxes(&runner.stream, &dist, (d.dims, d.levels), &mut out)?;
+    Ok(())
+}
+
+pub(super) fn anchor_decode(
+    runner: &Runner,
+    table: &mut Table,
+    a: &AnchorOp,
+    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
+) -> Result<(), CudaRunError> {
+    let raw = table.f32_read[a.raw].view();
+    // Two outputs of one pool: the buffers differ, so their slots do, and splitting at the larger one
+    // hands out both.
+    let (low, high) = (a.boxes.min(a.scores), a.boxes.max(a.scores));
+    let (head, tail) = table.f32_write.split_at_mut(high);
+    let (first, second) = (head[low].view_mut(), tail[0].view_mut());
+    let (mut boxes, mut scores) = if a.boxes < a.scores {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let (batch, pixels, na, nc) = a.dims;
+    runner.anchor()?.decode(
+        &runner.stream,
+        (&raw, &weights[a.anchors.0 as usize]),
+        AnchorDims {
+            batch,
+            pixels,
+            na,
+            nc,
+            levels: a.levels,
+        },
+        (&mut boxes, &mut scores),
+    )?;
     Ok(())
 }
 

@@ -1,8 +1,8 @@
 """A SHA256SUMS checksum list and the staging folder of a set of files.
 
-``publish_onnx_assets`` and ``publish_points_asset`` both write a set of files with a ``SHA256SUMS``
-list (the ``sha256sum`` format: ``<hex>  <name>``) into a new or empty folder, remove a folder they
-created when staging fails, and verify a staged set against its list.
+``publish_points_asset`` writes a set of files with a ``SHA256SUMS`` list (the ``sha256sum``
+format: ``<hex>  <name>``) into a new or empty folder, removes the folder it created when staging fails,
+and verifies a staged set against its list.
 """
 
 from __future__ import annotations

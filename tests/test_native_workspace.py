@@ -26,6 +26,14 @@ DENY = tomllib.loads((NATIVE / 'deny.toml').read_text(encoding='utf-8'))
 CARGO = tomllib.loads((NATIVE / 'Cargo.toml').read_text(encoding='utf-8'))
 
 HOOK_WRAPPER = 'scripts/dev/native_cargo.sh'
+# The device tests (`#![cfg(feature = ...)]`) are compiled by none of the other gates, because no gate
+# turns their features on. This one only compiles them (no card), so a break in a test, a rig or a
+# config struct they use is caught before a wave runs them.
+DEVICE_TESTS_CHECK = (
+    'cargo check --workspace --tests --locked --features '
+    'frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,'
+    'vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests'
+)
 # The cargo command of each gate, run from engine/ (the hook through the wrapper, CI through
 # `working-directory`) so rustup resolves engine/rust-toolchain.toml.
 CARGO_HOOKS = {
@@ -33,6 +41,7 @@ CARGO_HOOKS = {
     'cargo-clippy': 'cargo clippy --workspace --all-targets --locked -- -D warnings',
     'cargo-doc': 'cargo doc --workspace --no-deps --locked',
     'cargo-test': 'cargo test --workspace --locked',
+    'cargo-check-device-tests': DEVICE_TESTS_CHECK,
     'cargo-deny': 'cargo deny check licenses bans sources',
 }
 ADVISORIES = 'cargo deny check advisories'
@@ -218,3 +227,24 @@ def test_build_output_is_not_tracked_or_sent_to_a_docker_build() -> None:
 def test_the_contract_drift_hook_runs_when_a_frame_engine_contract_input_changes(path: str) -> None:
     pattern = _hooks()['api-contracts-drift']['files']
     assert re.search(pattern, path), path
+
+
+def test_engine_image_builds_the_gpu_runtime_and_carries_cublas() -> None:
+    """The image's engine opens the kernel tiers and cuBLAS at run time.
+
+    Without the `kernels` feature the GPU pipeline refuses to start ("PTX tier sm80 ... is not compiled
+    in"), and without libcublasLt.so.13 a model with a linear layer does not load (Gate 2, 9 Dec 2026).
+    """
+    dockerfile = (ROOT / 'docker' / 'frame-engine' / 'Dockerfile').read_text(encoding='utf-8')
+    build = next(
+        line for line in dockerfile.splitlines() if line.strip().startswith('cargo build --release')
+    )
+    assert '-p frame_engine --features kernels' in build
+    features = tomllib.loads(
+        (NATIVE / 'crates' / 'frame_engine' / 'Cargo.toml').read_text(encoding='utf-8')
+    )['features']
+    assert features['kernels'] == ['gpu_nn/kernels']
+    pins = (ROOT / 'docker' / 'frame-engine' / 'cuda-pins.txt').read_text(encoding='utf-8')
+    assert re.search(r'^nvidia-cublas==', pins, re.MULTILINE)
+    wheels_stage = dockerfile.split('AS wheels')[1].split('AS build')[0]
+    assert 'cublas' in wheels_stage

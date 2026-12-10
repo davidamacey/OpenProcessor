@@ -583,9 +583,119 @@ def test_a_detection_over_the_floor_is_still_compared_row_by_row() -> None:
     assert yolo._output_errors('street', ref, off, head)['street.scores'] > 1e-2
 
 
-def test_rows_that_are_all_tied_are_still_refused() -> None:
-    with pytest.raises(common.ConversionError, match='well-separated'):
-        yolo._solid_rows(_served([0.9, 0.9, 0.9]))
+def test_rows_that_are_all_tied_are_not_compared_one_by_one_and_not_refused() -> None:
+    """Tied rows have no order to compare; the raw head outputs carry the check instead."""
+    head = {'type': 'Detect', 'attrs': {}}
+    tied = _served([0.9, 0.9, 0.9])
+    assert yolo._solid_rows(tied) == 0
+    assert yolo._output_errors('street', tied, tied, head) == {}
+
+
+def _silenced(model: Any) -> Any:
+    """A detector whose class scores never reach the detection floor on any photo."""
+    biases = [
+        p
+        for name, p in model.model[-1].named_parameters()
+        if 'cv3' in name and name.endswith('.2.bias')
+    ]
+    for i, p in enumerate(
+        biases
+    ):  # distinct values: an ONNX export shares equal initialisers under one name
+        p.data.fill_(-30.0 - i)
+    return model
+
+
+@pytest.fixture(scope='module', params=['yolo26n', 'yolo11n'])
+def silent_pt(request: pytest.FixtureRequest, work: Path) -> Path:
+    return _save(
+        _silenced(_synthetic(f'{request.param}.yaml')), work / f'silent_{request.param}.pt'
+    )
+
+
+def test_a_model_that_detects_nothing_on_the_check_photos_converts_and_verifies(
+    silent_pt: Path, tmp_path: Path
+) -> None:
+    """A custom detector whose classes are not in the public photos (a plate or vehicle model) must convert."""
+    src = yolo.load_pt(silent_pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert any('head.scores' in key or 'raw' in key for key in done.verification.outputs)
+
+
+def test_a_corrupted_weight_still_fails_on_a_model_that_detects_nothing(
+    silent_pt: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_pt(silent_pt, URL)
+    name = 'model.0.conv.weight'
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+@pytest.fixture(
+    scope='module',
+    params=[('yolo26n', False), ('yolo11n', True), ('yolo11n', False)],
+    ids=['end2end_topk', 'end2end_nms', 'raw_head'],
+)
+def silent_onnx(request: pytest.FixtureRequest, work: Path) -> Path:
+    stem, nms = request.param
+    pt = _save(_silenced(_synthetic(f'{stem}.yaml')), work / f'silent_{stem}_{nms}_x.pt')
+    return _export_onnx(pt, nms)
+
+
+def test_an_onnx_that_detects_nothing_on_the_check_photos_converts_and_verifies(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    """The ONNX of a custom detector (a vehicle or plate model) is checked on its pre-selection head tensor."""
+    src = yolo.load_onnx(silent_onnx, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert done.verification.passed
+    assert any('.raw.' in key for key in done.verification.outputs)
+
+
+def test_a_corrupted_weight_still_fails_on_an_onnx_that_detects_nothing(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    src = yolo.load_onnx(silent_onnx, URL)
+    name = 'model.0.conv.weight'
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_an_onnx_without_a_reachable_head_tensor_names_the_check_images_option(
+    silent_onnx: Path, tmp_path: Path
+) -> None:
+    proto = onnx.load(str(silent_onnx))
+    if not any(n.op_type in ('TopK', 'NonMaxSuppression') for n in proto.graph.node):
+        pytest.skip('a raw head export serves the head itself: nothing to rewrite')
+    for node in proto.graph.node:  # a graph rewritten after export: the head's own sigmoid renamed
+        if node.op_type == 'Sigmoid' and node.name.endswith('model.23/Sigmoid'):
+            node.name += '_renamed'
+    path = tmp_path / 'renamed.onnx'
+    onnx.save(proto, str(path))
+    src = yolo.load_onnx(path, URL)
+    with pytest.raises(common.ConversionError, match='--check-images'):
+        _convert_and_verify(src, tmp_path / 'out')
+
+
+def test_check_images_replace_the_public_photos(tmp_path: Path) -> None:
+    import cv2
+    from weights import public_images
+
+    folder = tmp_path / 'mine'
+    folder.mkdir()
+    photo = public_images.load_bgr()['street']
+    cv2.imwrite(str(folder / 'b.jpg'), photo)
+    cv2.imwrite(str(folder / 'a.png'), photo)
+    (folder / 'notes.txt').write_text('not an image')
+    images = yolo.public_images(SIZE, folder)
+    assert list(images) == ['a.png', 'b.jpg']
+    assert images['a.png'].shape == (1, 3, SIZE, SIZE)
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    with pytest.raises(common.ConversionError, match=r'no \.jpg or \.png'):
+        yolo.public_images(SIZE, empty)
 
 
 def _head_tensor(src: yolo.Loaded, suffix: str) -> str:
@@ -1069,3 +1179,82 @@ def test_oracle_yolo_task_refuses_a_detector_and_a_bad_input(tmp_path: Path, wor
         )
         == 2
     )
+
+
+# ------------------------------------------------------------------------- YOLOv8 and YOLOv5u (older families)
+
+_LEGACY = [('yolov8n', 'yolov8', 'yolov8n.yaml'), ('yolov5nu', 'yolov5u', 'yolov5nu.yaml')]
+
+
+@pytest.fixture(scope='module', params=_LEGACY, ids=[c[1] for c in _LEGACY])
+def legacy(request: pytest.FixtureRequest, work: Path) -> tuple[Path, str]:
+    stem, family, cfg = request.param
+    return _save(_synthetic(cfg, seed=1), work / f'{stem}.pt'), family
+
+
+def test_legacy_pt_converts_and_verifies(legacy: tuple[Path, str], tmp_path: Path) -> None:
+    pt, family = legacy
+    src = yolo.load_pt(pt, URL)
+    done = _convert_and_verify(src, tmp_path)
+    assert (done.architecture, done.scale, done.task) == (family, 'n', 'detect')
+    assert done.verification.passed
+    assert done.spec['postprocess']['kind'] == 'nms'
+    assert done.spec['layers'][-1]['attrs']['end2end'] is False
+    # the legacy class tower: two 3x3 convolutions, not the depthwise pair
+    head = len(done.spec['layers']) - 1
+    assert f'model.{head}.cv3.0.1.conv.weight' in done.tensors
+    assert not any('cv3.0.0.0' in name for name in done.tensors)
+    assert set(done.tensors) == set(yolo_numpy.expected_shapes(done.spec))
+
+
+def test_a_checkpoint_that_records_no_yaml_or_task_is_read_from_its_run_arguments(
+    work: Path, tmp_path: Path
+) -> None:
+    """Older Ultralytics checkpoints (the released YOLOv8 weights) keep no ``yaml_file`` and no ``task`` on the
+    model; the run's ``model`` argument names the yaml and the head class the task."""
+    model = _synthetic('yolov8n.yaml')
+    del model.task
+    model.yaml.pop('yaml_file')
+    model.yaml.pop('scale')
+    model.yaml.update(depth_multiple=0.33, width_multiple=0.25)
+    path = work / 'old_yolov8n.pt'
+    torch.save({'model': model, 'train_args': {'imgsz': SIZE, 'model': 'yolov8n.yaml'}}, path)
+    done = _convert_and_verify(yolo.load_pt(path, URL), tmp_path)
+    assert (done.architecture, done.scale) == ('yolov8', 'n')
+
+
+def test_a_scale_that_is_none_of_the_familys_is_refused(work: Path) -> None:
+    model = _synthetic('yolov8n.yaml')
+    model.yaml.pop('scale')
+    model.yaml.update(depth_multiple=0.5, width_multiple=0.5)
+    path = work / 'odd_yolov8.pt'
+    torch.save({'model': model, 'train_args': {'imgsz': SIZE}}, path)
+    with pytest.raises(common.ConversionError, match='is not one of its scales'):
+        yolo.load_pt(path, URL)
+
+
+@pytest.mark.parametrize('name', ['model.0.conv.weight', 'model.22.cv3.2.1.conv.bias'])
+def test_a_planted_wrong_legacy_tensor_fails_the_numeric_check(
+    legacy: tuple[Path, str], tmp_path: Path, name: str
+) -> None:
+    src = yolo.load_pt(legacy[0], URL)
+    if name not in src.tensors:
+        pytest.skip(f'{name} is not in this architecture')
+    bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
+    with pytest.raises(common.VerificationError, match='above rtol'):
+        _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
+
+
+def test_legacy_onnx_export_converts_and_verifies_against_onnx_runtime(
+    legacy: tuple[Path, str], tmp_path: Path
+) -> None:
+    pt, family = legacy
+    onnx_file = _export_onnx(pt, True)
+    from_onnx = yolo.load_onnx(onnx_file, URL)
+    assert from_onnx.family == family
+    done = _convert_and_verify(from_onnx, tmp_path)
+    assert done.verification.passed
+    from_pt = yolo.load_pt(pt, URL)
+    for name, array in from_pt.tensors.items():
+        np.testing.assert_allclose(from_onnx.tensors[name], array, rtol=1e-5, atol=1e-6)
+    assert from_onnx.spec == from_pt.spec

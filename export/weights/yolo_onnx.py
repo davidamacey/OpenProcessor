@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 
 _WEIGHT_PREFIX = 'model.'
-_HINT = re.compile(r'YOLO(?:v)?(\d+)([nsmlx])\b')
+_HINT = re.compile(r'YOLO(v?)(\d+)([nsmlx])(u?)\b')
 
 
 def load_onnx(path: Path) -> onnx.ModelProto:
@@ -74,7 +74,10 @@ def image_size(meta: dict[str, str]) -> int:
 def family_hint(meta: dict[str, str]) -> tuple[str, str] | None:
     """``('yolo26', 'n')`` from the metadata description, or ``None``."""
     match = _HINT.search(meta.get('description', ''))
-    return (f'yolo{match.group(1)}', match.group(2)) if match else None
+    if match is None:
+        return None
+    v, digits, scale, u = match.groups()
+    return (f'yolo{v}{digits}{u}', scale)
 
 
 def _wrapped(model: onnx.ModelProto) -> bool:
@@ -134,6 +137,29 @@ def cut_points(model: onnx.ModelProto, layers: int) -> dict[str, str]:
             )
         cuts[f'model.{i}'] = found[0]
     return cuts
+
+
+def head_tensor(model: onnx.ModelProto, head: int) -> str | None:
+    """The head's pre-selection tensor ``[B, 4 + nc, anchors]`` (boxes in pixels, then class scores): the output
+    of the ``Concat`` that joins the head's own ``Sigmoid`` to the boxes, wherever the graph goes on from there
+    (top-k, NMS) or whether it is the graph output itself (a non-end2end export). ``None`` when the graph does
+    not have that shape, for instance after it was rewritten."""
+    prefix = f'{"/model" if _wrapped(model) else ""}/model.{head}/'
+    sigmoid = next((n for n in model.graph.node if n.name == f'{prefix}Sigmoid'), None)
+    if sigmoid is None:
+        return None
+    joined = [
+        n
+        for n in model.graph.node
+        if n.op_type == 'Concat' and n.name.startswith(prefix) and sigmoid.output[0] in n.input
+    ]
+    return joined[0].output[0] if len(joined) == 1 else None
+
+
+def selects_rows(model: onnx.ModelProto) -> bool:
+    """True when the graph picks rows out of the head (top-k or NMS): its output is then the served rows, not
+    the raw head."""
+    return any(n.op_type in ('TopK', 'NonMaxSuppression') for n in model.graph.node)
 
 
 def layers_before_head(model: onnx.ModelProto) -> int:

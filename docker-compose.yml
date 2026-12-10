@@ -181,8 +181,15 @@ services:
     ulimits:
       memlock: -1
     healthcheck:
-      # Ready means the preloaded models are in (KServe ServerReady): the front serves after the preload.
-      # start_period is provisional; measure at Gate 2 (a first start loads every model of the list).
+      # Healthy means serving (KServe ModelReady of the frame model): the front answers only after the
+      # preload, and a healthy answer inside start_period marks the container healthy at once. start_period
+      # is only how long a start that is still loading may fail the probe without counting against
+      # retries (Docker healthcheck reference); it is not a load-time budget. The engine reports no
+      # preload progress to size it from, so the figure is a floor, not the cold-load time. Measured at
+      # Gate 2 (docs/design/v080_rust/02_sources.md section E): loads take turns, so a cold start pays
+      # the sum of its preloaded models' loads (175 s for a model of the warm-up-graph build, 498 s
+      # for one of max_batch_size 128 on a loaded host); the build that drops the FP32 warm-up graphs
+      # is what shortens it, and this value is not raised to match the slow figures.
       test: ["CMD", "op-frame-engine", "health"]
       interval: 10s
       timeout: 5s
@@ -2008,8 +2015,6 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
-      # The release bundle's ONNX asset set (scripts/release/build_deploy_bundle.sh); empty when the bundle has none.
-      - ./onnx_assets:/app/onnx_assets:ro
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
     ulimits:
@@ -2728,7 +2733,8 @@ services:
       test: ["CMD", "op-segmenter", "health"]
       interval: 15s
       timeout: 5s
-      # Provisional: measure at Gate 2 (cold load of the 3.4 GB weights and the first kernel JIT).
+      # Measured at Gate 2 (RTX A6000, host load average 31, weights in the page cache): 18.5 s from
+      # `docker run` to `loaded: true`, and the first call 0.19 s. 120 s leaves room for a cold disk read of the 3.4 GB.
       start_period: 120s
       retries: 3
     deploy:

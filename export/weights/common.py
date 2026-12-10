@@ -237,11 +237,11 @@ def write_model(
         converter=converter,
         verification=Verification(passed=False, structure=False, rtol=1e-4),
     )
-    _store(out_dir, manifest)
+    store_manifest(out_dir, manifest)
     return manifest
 
 
-def _store(folder: Path, manifest: ModelManifest) -> None:
+def store_manifest(folder: Path, manifest: ModelManifest) -> None:
     text = json.dumps(manifest.model_dump(mode='json'), indent=2, sort_keys=True) + '\n'
     (folder / MANIFEST_FILE).write_text(text, encoding='utf-8')
 
@@ -350,7 +350,7 @@ def verify_model(
     if len(output_errors) < 2:
         problems.append('final outputs need two images')
     if problems:
-        _store(
+        store_manifest(
             folder,
             manifest.model_copy(
                 update={'verification': Verification(passed=False, structure=False, rtol=rtol)}
@@ -365,7 +365,7 @@ def verify_model(
         outputs=dict(output_errors),
     )
     done = manifest.model_copy(update={'verification': verification})
-    _store(folder, done)
+    store_manifest(folder, done)
     return done
 
 

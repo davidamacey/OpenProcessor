@@ -35,7 +35,7 @@ repository. It carries its schedule (a period of `every_hours` in its own time z
 install files, named sources) and how often to prove it (`verify_every_days`, a rotating `check_groups`). The
 database is always copied; `sources.py` lists the files: everything a person decided and everything that costs
 GPU time to make again, never thumbnails, crops, previews, the secrets folder or monitoring history, and never
-the built `*.plan` engines (made again from ONNX). A folder a target names is a promise: a missing one stops the
+the model weight files under `models/` (fetched again by `models install`). A folder a target names is a promise: a missing one stops the
 run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 ## A backup run (`runs.py`, job kind in the exclusive group `backup`)

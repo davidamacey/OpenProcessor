@@ -35,6 +35,15 @@ pub enum BlockKind {
     C2f {
         /// Inner blocks.
         n: usize,
+        /// The bottlenecks add their input.
+        shortcut: bool,
+    },
+    /// `C3` of `n` bottlenecks (a 1x1 and a 3x3 convolution, hidden ratio 1).
+    C3 {
+        /// Inner blocks.
+        n: usize,
+        /// The bottlenecks add their input.
+        shortcut: bool,
     },
     /// `C3k` of `n` bottlenecks (kernel 3, hidden ratio 1).
     C3k {
@@ -107,10 +116,10 @@ fn bottleneck(w: &Weights, name: &str, x: &Tensor, add_shortcut: bool) -> Tensor
     }
 }
 
-fn c3k(w: &Weights, name: &str, x: &Tensor, n: usize) -> Tensor {
+fn c3k(w: &Weights, name: &str, x: &Tensor, (n, shortcut): (usize, bool)) -> Tensor {
     let mut a = conv(w, &format!("{name}.cv1"), x, (1, true));
     for i in 0..n {
-        a = bottleneck(w, &format!("{name}.m.{i}"), &a, true);
+        a = bottleneck(w, &format!("{name}.m.{i}"), &a, shortcut);
     }
     let b = conv(w, &format!("{name}.cv2"), x, (1, true));
     conv(w, &format!("{name}.cv3"), &concat(&[&a, &b]), (1, true))
@@ -137,10 +146,15 @@ fn psa_block(w: &Weights, name: &str, x: &Tensor, heads: usize) -> Tensor {
 }
 
 /// The inner block `i` of a `C3k2`/`C2f`.
-fn inner(w: &Weights, name: &str, x: &Tensor, mode: Option<C3k2Mode>) -> Tensor {
+fn inner(
+    w: &Weights,
+    name: &str,
+    x: &Tensor,
+    (mode, shortcut): (Option<C3k2Mode>, bool),
+) -> Tensor {
     match mode {
-        None | Some(C3k2Mode::Bottleneck) => bottleneck(w, name, x, true),
-        Some(C3k2Mode::C3k) => c3k(w, name, x, 2),
+        None | Some(C3k2Mode::Bottleneck) => bottleneck(w, name, x, shortcut),
+        Some(C3k2Mode::C3k) => c3k(w, name, x, (2, true)),
         Some(C3k2Mode::Attn) => {
             let b = bottleneck(w, &format!("{name}.0"), x, true);
             psa_block(w, &format!("{name}.1"), &b, (x.dims().1 / 64).max(1))
@@ -148,7 +162,12 @@ fn inner(w: &Weights, name: &str, x: &Tensor, mode: Option<C3k2Mode>) -> Tensor 
     }
 }
 
-fn c2f(w: &Weights, name: &str, x: &Tensor, (n, mode): (usize, Option<C3k2Mode>)) -> Tensor {
+fn c2f(
+    w: &Weights,
+    name: &str,
+    x: &Tensor,
+    (n, mode, shortcut): (usize, Option<C3k2Mode>, bool),
+) -> Tensor {
     let y = conv(w, &format!("{name}.cv1"), x, (1, true));
     let c = y.dims().1 / 2;
     let mut parts = vec![channels(&y, 0, c), channels(&y, c, c)];
@@ -157,7 +176,7 @@ fn c2f(w: &Weights, name: &str, x: &Tensor, (n, mode): (usize, Option<C3k2Mode>)
             w,
             &format!("{name}.m.{i}"),
             parts.last().unwrap_or(&y),
-            mode,
+            (mode, shortcut),
         );
         parts.push(next);
     }
@@ -194,9 +213,10 @@ impl Block {
         match self.kind {
             BlockKind::Conv { stride, silu } => conv(w, name, x, (stride, silu)),
             BlockKind::Bottleneck { add } => bottleneck(w, name, x, add),
-            BlockKind::C2f { n } => c2f(w, name, x, (n, None)),
-            BlockKind::C3k { n } => c3k(w, name, x, n),
-            BlockKind::C3k2 { n, mode } => c2f(w, name, x, (n, Some(mode))),
+            BlockKind::C2f { n, shortcut } => c2f(w, name, x, (n, None, shortcut)),
+            BlockKind::C3 { n, shortcut } => c3k(w, name, x, (n, shortcut)),
+            BlockKind::C3k { n } => c3k(w, name, x, (n, true)),
+            BlockKind::C3k2 { n, mode } => c2f(w, name, x, (n, Some(mode), true)),
             BlockKind::Sppf { add, silu } => sppf(w, name, x, (add, silu)),
             BlockKind::Attention { heads } => attention(w, name, x, heads),
             BlockKind::PsaBlock { heads } => psa_block(w, name, x, heads),
