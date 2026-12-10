@@ -1061,6 +1061,37 @@ retried without new evidence.
   `ATTRIBUTION.md`, `OP_VIDEO_DETECTOR_PRECISION` if unused; keep `docs/research/video_engine.md` as a dated
   record; compose and installer; guard test.
 
+### L-v Video demux and decode robustness (plan 05 section 6.3; lane v8-video-robust)
+- **Result (lane v8-video-robust, CPU tiers):** e2e 1, 3, 6, 7, 8, 9, 13, 20, 25 and 26 of plan 05 section 6.5, one
+  commit per concern, each test seen failing on the old code (the compile-only reds are named in the commit).
+  - **Clock (e2e 1, 26).** A track sits where its edit list puts it (leading empty edits are a dwell, the first non-empty
+    edit's `media_time` the media shown first, no edit list the earliest `dts + ctts`), and the start is the earliest first
+    shown sample over the video and audio tracks, FFmpeg's `start_time`. `StreamInfo.start_s` reports it. Per the
+    coordinator the clock follows the container, not v0.7.0's DeepStream clock; a video-only clip still starts at 0.
+    Matroska: the earliest block timestamp of the video and audio tracks within one second of the earliest (the first
+    cluster's blocks; the crate does not expose cluster boundaries). `scripts/research/video/clock_parity.py` with the
+    ignored test `clock_dump`: 463 of 463 set V clips agree with ffprobe on start and first frame within 1 ms.
+    The three FFmpeg clips of v0.7.0's clock tests are fixtures of the crate.
+  - **Robustness.** `stsz` count bounded before the table is built (e2e 7; the old code aborted the process on a 16 GiB
+    allocation); a panic in a decoder callback is a Sink fault, a parser failure no callback explains stays a driver
+    fault, `run_video` runs under `catch_unwind` and ends with `INTERNAL` (e2e 3); a failed or concealed picture
+    (`cuvidGetDecodeStatus`) and a damaged or cut-off sample are counted in `decode_errors` and the video goes on, only a
+    video that never gave a frame is refused (e2e 8); the decoder key has the surface count and the interlacing (e2e 6);
+    an interlaced sequence is made with adaptive deinterlacing (e2e 9); Matroska header stripping is undone and every
+    other content encoding is refused by name (e2e 13); a Matroska seek goes through the Cues in doubling windows (e2e 20).
+  - **Owed, pending wave run (one card, `--features gpu-tests`):** `nvdec_device`: `frames_come_out_in_presentation_
+    order_one_for_every_sample` (e2e 25, B-pyramid H.264, two-B H.264, VFR with B frames, x265), `a_mid_stream_sequence_
+    change_of_the_same_size_decodes` (e2e 6), `an_interlaced_clip_decodes_to_one_deinterlaced_frame_each` (e2e 9; prints a
+    comb ratio, no threshold yet); the `DecodeStatus` size (192) and the `cuvidGetDecodeStatus` verdicts on a damaged
+    clip; `clock_parity.py` on the 91 RV6 clips (`OP_VIDEO_CLOCK_LIST`).
+  - **Not done / deviations.** (a) e2e 24's two allocations per packet stay (no behaviour change; the packet reads still
+    copy once into the Annex B buffer). (b) `cuvidReconfigureDecoder` is not used: a new decoder is made when the
+    surface count or interlacing changes. (c) The demuxer still maps a failed `read_exact_at` (EIO) to `SampleTable`, which
+    the service treats as a cut-off file after a first frame; telling EIO from a short file needs the path in the
+    demuxer. (d) A stream whose every picture reports `Error` ends with no frame and gets the no-frame refusal
+    (`video_codec` or `video_unreadable`), not `video_corrupt`: the status is counted, not raised as an error. (e) What
+    v0.7.0's `nvv4l2decoder` gave on the interlaced fixture was not checked.
+
 ## Phase 8: SAM 3 in the engine
 
 ### P8.1 (only under plan §6.9's start conditions)
