@@ -334,7 +334,7 @@ struct Sighting<'a> {
 ///
 /// The tracker's 64-bit target id never leaves the engine: a request numbers its tracks from 1 in
 /// order of first sight. A track ends when the tracker lists it as terminated, at the end of the
-/// stream, or, as a safety net ([`ExpiryNet`]), when it has not been seen for the expiry's frames.
+/// stream, or, as a safety net ([`ExpiryNet`]), when it has not been seen for the expiry's detector frames.
 #[derive(Debug)]
 pub struct TrackBook {
     net: ExpiryNet,
@@ -461,6 +461,7 @@ pub struct WindowBuilder {
     window: Option<Window>,
     next_window_no: u32,
     frame_no: u64,
+    detector_frames: u64,
     last_t_s: f64,
     closed: bool,
 }
@@ -506,6 +507,7 @@ impl WindowBuilder {
             window: None,
             next_window_no: 1,
             frame_no: 0,
+            detector_frames: 0,
             last_t_s: 0.0,
             closed: false,
         })
@@ -560,6 +562,8 @@ impl WindowBuilder {
             return events;
         }
         self.frame_no += 1;
+        // The safety net counts detector frames, the unit of the tracker's shadow age.
+        self.detector_frames += u64::from(frame.inferred);
         self.last_t_s = frame.t_s;
         if self
             .window
@@ -600,7 +604,7 @@ impl WindowBuilder {
                     detected: frame.inferred && o.confidence > 0.0,
                     frame: frame.size,
                 };
-                self.tracks.observe(&sighting, self.frame_no)
+                self.tracks.observe(&sighting, self.detector_frames)
             });
             kept.push((o, class_name, track_no));
         }
@@ -619,7 +623,7 @@ impl WindowBuilder {
                     window.tracks.push(ended);
                 }
             }
-            window.tracks.extend(self.tracks.reap(self.frame_no));
+            window.tracks.extend(self.tracks.reap(self.detector_frames));
         }
         self.finish_still(frame, still, jpeg, &kept, &mut events);
         events

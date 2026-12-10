@@ -500,3 +500,58 @@ fn the_displayed_frame_of_a_decoded_one_is_cut_then_turned() {
     let g = frame_geometry((8, 4, 1928, 1084), size(0, 0), 0);
     assert_eq!((g.left, g.top, g.width, g.height), (8, 4, 1920, 1080));
 }
+
+/// `maxShadowTrackingAge` of the shipped tracker configuration.
+const MAX_SHADOW_AGE: u32 = 51;
+
+/// Frames 0 and `gap` carry target 7; the detectors run on every `step`-th frame.
+fn track_numbers_over_a_gap(step: usize, gap: usize) -> Vec<u32> {
+    let mut b = WindowBuilder::new(&request(1.0e9, 0, false), labels(), MAX_SHADOW_AGE)
+        .expect("the default expiry exceeds the shadow age");
+    let frames: Vec<(FrameObs, bool)> = (0..=gap)
+        .map(|i| {
+            let objects = if i == 0 || i == gap {
+                vec![person(100.0)]
+            } else {
+                Vec::new()
+            };
+            (
+                FrameObs {
+                    t_s: i as f64 / 30.0,
+                    size: size(1920, 1080),
+                    inferred: i % step == 0,
+                    objects,
+                    ..FrameObs::default()
+                },
+                false,
+            )
+        })
+        .collect();
+    let events = replay(&frames, &mut b);
+    windows(&events)
+        .iter()
+        .flat_map(|w| w.tracks.iter().map(|t| t.track_no))
+        .collect()
+}
+
+#[test]
+fn a_target_unseen_for_the_whole_shadow_age_of_detector_frames_stays_one_track_at_any_interval() {
+    // The tracker holds a target in shadow for 51 detector frames; at interval 2 that is 153 frames
+    // and at interval 4 it is 255, and the safety net (150), counted in frames, ended it first and
+    // split the object.
+    for step in [1, 2, 3, 5] {
+        let gap = step * usize::try_from(MAX_SHADOW_AGE).expect("fits");
+        assert_eq!(
+            track_numbers_over_a_gap(step, gap),
+            vec![1],
+            "interval {} (gap {gap} frames)",
+            step - 1
+        );
+    }
+}
+
+#[test]
+fn a_target_unseen_for_more_than_the_expiry_in_detector_frames_is_ended_and_comes_back_new() {
+    let gap = usize::try_from(TRACK_EXPIRY_FRAMES).expect("fits") * 3 + 6;
+    assert_eq!(track_numbers_over_a_gap(3, gap), vec![1, 2]);
+}
