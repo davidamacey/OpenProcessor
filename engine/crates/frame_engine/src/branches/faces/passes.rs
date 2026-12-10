@@ -21,21 +21,33 @@ pub struct DetPass {
 /// The reference's letterbox size: the longer side to `side`, the other truncated; `None` for a
 /// degenerate size.
 pub fn fit(w: i64, h: i64, side: i64) -> Option<[i64; 2]> {
-    if w <= 0 || h <= 0 {
+    fit_rect(w, h, side, side)
+}
+
+/// [`fit`] into an input of `net_w` x `net_h`: the frame is scaled until one of its sides meets
+/// the input's (width when the frame is wider than the input's aspect, else height) and the other
+/// is truncated, never past the input.
+pub fn fit_rect(w: i64, h: i64, net_w: i64, net_h: i64) -> Option<[i64; 2]> {
+    if w <= 0 || h <= 0 || net_w <= 0 || net_h <= 0 {
         return None;
     }
     let ratio = h as f64 / w as f64;
-    let side_f = side as f64;
-    Some(if ratio > 1.0 {
-        [((side_f / ratio) as i64).max(1), side]
+    Some(if h * net_w > net_h * w {
+        [((net_h as f64 / ratio) as i64).clamp(1, net_w), net_h]
     } else {
-        [side, ((side_f * ratio) as i64).max(1)]
+        [net_w, ((net_w as f64 * ratio) as i64).clamp(1, net_h)]
     })
 }
 
 /// The whole frame fitted into a `side` square at the input's top-left.
 pub fn whole_pass(w: i64, h: i64, side: i64) -> Option<DetPass> {
-    let [sw, sh] = fit(w, h, side)?;
+    whole_pass_rect(w, h, side, side)
+}
+
+/// The whole frame fitted into a `net_w` x `net_h` input at its top-left: no centring, so a box
+/// maps back by the one scale per axis and no offset.
+pub fn whole_pass_rect(w: i64, h: i64, net_w: i64, net_h: i64) -> Option<DetPass> {
+    let [sw, sh] = fit_rect(w, h, net_w, net_h)?;
     Some(DetPass {
         scaled: [sw, sh],
         window: [0, 0, sw, sh],

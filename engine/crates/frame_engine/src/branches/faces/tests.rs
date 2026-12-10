@@ -103,6 +103,118 @@ fn the_passes_go_in_calls_of_eight_each_at_the_top_left_of_its_own_zero_filled_i
     );
 }
 
+/// The reference's `fit` as it was written for a square input, the oracle of the rect form.
+fn square_fit(w: i64, h: i64, side: i64) -> [i64; 2] {
+    let ratio = h as f64 / w as f64;
+    let side_f = side as f64;
+    if ratio > 1.0 {
+        [((side_f / ratio) as i64).max(1), side]
+    } else {
+        [side, ((side_f * ratio) as i64).max(1)]
+    }
+}
+
+#[test]
+fn a_square_input_through_the_rect_fit_is_the_square_fit_on_every_size() {
+    for side in [32, 64, 640] {
+        for w in (1..=97).chain([1000, 1920, 4032]) {
+            for h in (1..=97).chain([563, 1080, 3024]) {
+                assert_eq!(
+                    passes::fit_rect(w, h, side, side),
+                    Some(square_fit(w, h, side)),
+                    "{w}x{h} in {side}"
+                );
+            }
+        }
+    }
+    assert_eq!(passes::fit_rect(0, 5, 640, 384), None);
+    assert_eq!(passes::fit_rect(5, 5, 640, 0), None);
+}
+
+#[test]
+fn the_whole_pass_in_a_rect_input_sits_at_the_top_left_and_keeps_the_aspect() {
+    let landscape = passes::whole_pass_rect(1920, 1080, 640, 384).expect("pass");
+    assert_eq!(landscape.scaled, [640, 360]);
+    assert_eq!(landscape.window, [0, 0, 640, 360]);
+    assert_eq!(landscape.inner, [false; 4]);
+    let portrait = passes::whole_pass_rect(1080, 1920, 384, 640).expect("pass");
+    assert_eq!(portrait.scaled, [360, 640]);
+    assert_eq!(portrait.window, [0, 0, 360, 640]);
+    // an odd crop: 1001 x 563 in 640 x 384 is 640 wide and 563 * 640 / 1001 = 359.96 truncated
+    let odd = passes::whole_pass_rect(1001, 563, 640, 384).expect("pass");
+    assert_eq!(odd.scaled, [640, 359]);
+    // the frame whose aspect is the input's fills it
+    assert_eq!(
+        passes::whole_pass_rect(1280, 768, 640, 384)
+            .expect("pass")
+            .scaled,
+        [640, 384]
+    );
+}
+
+/// A detector answer for one input of `net_w` x `net_h`: nothing scores, except the stride 8
+/// anchor `anchor` with `score` and distances `ltrb` (in strides).
+fn answer_rect(net_w: usize, net_h: usize, anchor: usize, ltrb: [f32; 4]) -> Vec<OutputTensor> {
+    OUTPUT_NAMES
+        .iter()
+        .enumerate()
+        .map(|(k, name)| {
+            let stride = scrfd::FPN_STRIDES[k % 3];
+            let anchors = (net_h / stride) * (net_w / stride) * 2;
+            let d = [1, 4, 10][k / 3];
+            let mut v = vec![0f32; anchors * d];
+            if stride == 8 {
+                match k / 3 {
+                    0 => v[anchor] = 0.9,
+                    1 => v[anchor * 4..anchor * 4 + 4].copy_from_slice(&ltrb),
+                    _ => {}
+                }
+            }
+            fp32(name, vec![1, anchors as i64, d as i64], &v)
+        })
+        .collect()
+}
+
+#[test]
+fn a_rect_call_is_one_top_left_pass_and_its_faces_map_back_by_the_scale_of_each_axis() {
+    let spec = spec(0, 0, 0);
+    // 1920 x 1080 in 640 x 384: scaled 640 x 360, one scale of 1/3 on both axes. The anchor of
+    // the cell at column 10, row 5 of the stride 8 grid (80 columns) is 2 * (5 * 80 + 10).
+    let call = rect_call(1920, 1080, 640, 384).expect("call");
+    assert_eq!(call.input.shape, [1, 3, 384, 640]);
+    assert_eq!((call.net_w, call.net_h), (640, 384));
+    let r = &call.resamples[0];
+    assert_eq!(
+        (r.size, r.window, r.dst_offset),
+        ([640, 360], [0, 0, 640, 360], 0)
+    );
+    assert_eq!((r.plane, r.row_stride), (640 * 384, 640));
+    let out = answer_rect(640, 384, 2 * (5 * 80 + 10), [1.0, 1.0, 1.0, 1.0]);
+    let faces = settle(&spec, 1920, 1080, &[call], &[out]).expect("settle");
+    assert_eq!(faces.dets.boxes, [[216.0, 96.0, 264.0, 144.0]]);
+    // 1080 x 1920 in 384 x 640 (48 columns): scaled 360 x 640, the same scale
+    let call = rect_call(1080, 1920, 384, 640).expect("call");
+    assert_eq!(call.input.shape, [1, 3, 640, 384]);
+    assert_eq!(call.resamples[0].size, [360, 640]);
+    let out = answer_rect(384, 640, 2 * (5 * 48 + 10), [1.0, 1.0, 1.0, 1.0]);
+    let faces = settle(&spec, 1080, 1920, &[call], &[out]).expect("settle");
+    assert_eq!(faces.dets.boxes, [[216.0, 96.0, 264.0, 144.0]]);
+    // a grid of another size is refused (the two orientations have as many anchors, so the
+    // call, which knows its input, is what tells them apart)
+    let wrong = rect_call(1920, 1080, 640, 384).expect("call");
+    assert!(
+        settle(
+            &spec,
+            1920,
+            1080,
+            &[wrong],
+            &[answer_rect(640, 640, 0, [1.0; 4])]
+        )
+        .is_err()
+    );
+    assert!(rect_call(0, 5, 640, 384).is_err());
+}
+
 #[test]
 fn the_settle_reads_each_pass_from_its_batch_element_and_maps_it_to_source_pixels() {
     let spec = spec(32, 0, 0);

@@ -2,8 +2,8 @@
 //! (`tests/golden/`, `scripts/codegen/frame_engine_goldens.py`): equal to the bit.
 
 use frame_engine::geometry::{
-    blur_rect, crop_rect, letterbox_geometry, pairwise_sum, stored_box_rects, undo_letterbox,
-    weights, whole_square_geometry,
+    blur_rect, crop_rect, letterbox_geometry, letterbox_rect, pairwise_sum, stored_box_rects,
+    undo_letterbox, weights, whole_square_geometry,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -55,6 +55,13 @@ fn letterbox_and_square_equal_python_on_every_size_and_target() {
         );
         assert_eq!(lb.pad_w.to_bits(), f(&row[8]).to_bits());
         assert_eq!(lb.pad_h.to_bits(), f(&row[9]).to_bits());
+        // the rect form on a square canvas is the same function, to the bit
+        let rect = letterbox_rect(w, h, target, target).expect("geometry");
+        assert_eq!(
+            (rect.new_w, rect.new_h, rect.left, rect.top),
+            (lb.new_w, lb.new_h, lb.left, lb.top)
+        );
+        assert_eq!(rect.scale.to_bits(), lb.scale.to_bits());
     }
     for row in g["square"].as_array().expect("rows") {
         let (w, h, target) = (i(&row[0]), i(&row[1]), i(&row[2]));

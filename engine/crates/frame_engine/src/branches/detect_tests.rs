@@ -1,6 +1,7 @@
 use bytes::Bytes;
 
 use super::*;
+use crate::geometry::letterbox_geometry;
 
 /// `output0` of a fused detector: `rows` then zero rows up to 300.
 fn answer(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
@@ -35,6 +36,50 @@ fn the_canvas_is_the_letterbox_on_the_fill() {
     assert_eq!(c.resample.dst_offset, 80 * 640, "80 rows of margin above");
     assert_eq!((c.resample.plane, c.resample.row_stride), (640 * 640, 640));
     assert!(c.resample.extent().expect("extent") <= c.input.bytes());
+}
+
+#[test]
+fn a_rect_canvas_is_the_letterbox_of_its_own_two_sides() {
+    // a 1920 x 1080 frame in 640 x 384: 640 x 360 with 12 rows of margin above and below
+    let c = canvas_rect(640, 384, 114, 1920, 1080).expect("canvas");
+    assert_eq!(c.input.shape, [1, 3, 384, 640]);
+    assert_eq!(c.input.bytes(), 3 * 640 * 384);
+    assert_eq!(c.resample.size, [640, 360]);
+    assert_eq!(c.resample.dst_offset, 12 * 640);
+    assert_eq!((c.resample.plane, c.resample.row_stride), (640 * 384, 640));
+    assert!(c.resample.extent().expect("extent") <= c.input.bytes());
+    // 1080 x 1920 in 384 x 640: 360 x 640 with 12 columns of margin left and right
+    let t = canvas_rect(384, 640, 114, 1080, 1920).expect("canvas");
+    assert_eq!(t.input.shape, [1, 3, 640, 384]);
+    assert_eq!(t.resample.size, [360, 640]);
+    assert_eq!(t.resample.dst_offset, 12);
+    assert_eq!((t.resample.plane, t.resample.row_stride), (640 * 384, 384));
+    assert!(t.resample.extent().expect("extent") <= t.input.bytes());
+    // a square canvas through the rect form is the square form
+    assert_eq!(
+        canvas_rect(640, 640, 114, 1000, 750).expect("canvas"),
+        canvas(640, 114, 1000, 750).expect("canvas")
+    );
+}
+
+#[test]
+fn a_rect_settle_maps_the_boxes_back_through_the_rect_letterbox() {
+    let c = canvas_rect(640, 384, 114, 1920, 1080).expect("canvas");
+    // frame box (300, 200)-(900, 700) lands at x * 1/3, y * 1/3 + 12 in the canvas
+    let row = [[
+        100.0,
+        (12.0 + 200.0 / 3.0) as f32,
+        300.0,
+        (12.0 + 700.0 / 3.0) as f32,
+        0.8,
+        1.0,
+    ]];
+    let d = settle(&answer(&row), &c.letterbox, 1920, 1080).expect("settle");
+    let got = d.frame_boxes();
+    for (g, w) in got[0].iter().zip([300.0, 200.0, 900.0, 700.0]) {
+        assert!((g - w).abs() < 1e-3, "{got:?}");
+    }
+    assert_eq!(d.rects, [[300, 200, 900, 700]]);
 }
 
 #[test]

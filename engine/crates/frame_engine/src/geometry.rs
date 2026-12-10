@@ -62,15 +62,31 @@ pub struct Letterbox {
 ///
 /// `w` or `h` is not positive.
 pub fn letterbox_geometry(w: i64, h: i64, target: i64) -> Result<Letterbox, GeometryError> {
+    letterbox_rect(w, h, target, target)
+}
+
+/// [`letterbox_geometry`] into a canvas of `target_w` x `target_h`: one scale for both axes (the
+/// smaller of the two fits), and the margin of each axis split on its own side of the canvas. A
+/// square canvas is the same arithmetic as before, bit for bit.
+///
+/// # Errors
+///
+/// `w` or `h` is not positive.
+pub fn letterbox_rect(
+    w: i64,
+    h: i64,
+    target_w: i64,
+    target_h: i64,
+) -> Result<Letterbox, GeometryError> {
     if w <= 0 || h <= 0 {
         return Err(GeometryError::DegenerateSize { w, h });
     }
-    let t = target as f64;
-    let scale = (t / h as f64).min(t / w as f64);
+    let (tw, th) = (target_w as f64, target_h as f64);
+    let scale = (th / h as f64).min(tw / w as f64);
     let new_w = 1.max((w as f64 * scale).round_ties_even() as i64);
     let new_h = 1.max((h as f64 * scale).round_ties_even() as i64);
-    let left = (target - new_w).div_euclid(2);
-    let top = (target - new_h).div_euclid(2);
+    let left = (target_w - new_w).div_euclid(2);
+    let top = (target_h - new_h).div_euclid(2);
     Ok(Letterbox {
         new_w,
         new_h,
@@ -443,6 +459,107 @@ mod tests {
             letterbox_geometry(5, -1, 224),
             Err(GeometryError::DegenerateSize { w: 5, h: -1 })
         );
+    }
+
+    /// A frame box mapped into the canvas the way the resample places the frame.
+    fn into_canvas(b: [f64; 4], lb: &Letterbox) -> [f64; 4] {
+        [
+            b[0] * lb.scale + lb.pad_w,
+            b[1] * lb.scale + lb.pad_h,
+            b[2] * lb.scale + lb.pad_w,
+            b[3] * lb.scale + lb.pad_h,
+        ]
+    }
+
+    fn assert_close(got: [f64; 4], want: [f64; 4], what: &str) {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-9, "{what}: {got:?} against {want:?}");
+        }
+    }
+
+    #[test]
+    fn a_landscape_frame_in_a_wide_canvas_keeps_the_width_and_pads_above_and_below() {
+        let lb = letterbox_rect(1920, 1080, 640, 384).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (640, 360, 0, 12));
+        assert_eq!(lb.scale, 640.0 / 1920.0);
+        assert_eq!((lb.pad_w, lb.pad_h), (0.0, 12.0));
+        let frame = [100.0, 200.0, 900.0, 700.0];
+        assert_close(
+            undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+            frame,
+            "landscape",
+        );
+    }
+
+    #[test]
+    fn a_portrait_frame_in_a_tall_canvas_keeps_the_height_and_pads_left_and_right() {
+        let lb = letterbox_rect(1080, 1920, 384, 640).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (360, 640, 12, 0));
+        assert_eq!((lb.pad_w, lb.pad_h), (12.0, 0.0));
+        let frame = [10.0, 20.0, 700.0, 1500.0];
+        assert_close(
+            undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+            frame,
+            "portrait",
+        );
+    }
+
+    #[test]
+    fn the_axis_that_does_not_fit_is_the_one_that_is_padded_and_an_odd_margin_goes_below_or_right()
+    {
+        // 4:3 in 640 x 384: the height binds, the width has 128 pixels of margin
+        let lb = letterbox_rect(1000, 750, 640, 384).expect("geometry");
+        assert_eq!((lb.new_w, lb.new_h, lb.left, lb.top), (512, 384, 64, 0));
+        // 1000 x 501: the height rounds to 321 of 384, 63 pixels of margin, the extra one below
+        let odd = letterbox_rect(1000, 501, 640, 384).expect("geometry");
+        assert_eq!((odd.new_w, odd.new_h, odd.left, odd.top), (640, 321, 0, 31));
+        // 501 x 1000 in 384 x 640: the same on the other axis
+        let tall = letterbox_rect(501, 1000, 384, 640).expect("geometry");
+        assert_eq!(
+            (tall.new_w, tall.new_h, tall.left, tall.top),
+            (321, 640, 31, 0)
+        );
+    }
+
+    #[test]
+    fn a_square_canvas_through_the_rect_form_is_the_square_form_to_the_bit() {
+        for (w, h, t) in [(640, 480, 640), (100, 99, 224), (2, 1, 5), (1, 1, 32)] {
+            assert_eq!(
+                letterbox_rect(w, h, t, t).expect("rect"),
+                letterbox_geometry(w, h, t).expect("square")
+            );
+        }
+    }
+
+    #[test]
+    fn every_frame_fits_its_canvas_and_maps_back_on_all_three_shapes() {
+        for (tw, th) in [(640, 640), (640, 384), (384, 640)] {
+            for (w, h) in [
+                (1920, 1080),
+                (1080, 1920),
+                (3840, 2160),
+                (1001, 563),
+                (563, 1001),
+                (640, 640),
+                (17, 3),
+                (3, 17),
+                (4, 3),
+            ] {
+                let lb = letterbox_rect(w, h, tw, th).expect("geometry");
+                assert!(lb.new_w <= tw && lb.new_h <= th, "{w}x{h} in {tw}x{th}");
+                assert!(lb.left >= 0 && lb.top >= 0);
+                assert!(
+                    lb.new_w == tw || lb.new_h == th || lb.new_w == 1 || lb.new_h == 1,
+                    "one axis fills the canvas: {w}x{h} in {tw}x{th}"
+                );
+                let frame = [0.0, 0.0, w as f64, h as f64];
+                assert_close(
+                    undo_letterbox(into_canvas(frame, &lb), lb.scale, (lb.pad_w, lb.pad_h)),
+                    frame,
+                    "round trip",
+                );
+            }
+        }
     }
 
     #[test]

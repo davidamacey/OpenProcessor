@@ -46,8 +46,12 @@ pub const PASSES_PER_CALL: usize = 8;
 /// One detector call: its input, the passes it holds (in batch order) and their resamples.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetCall {
-    /// The detector's input: `[passes, 3, net, net]` uint8.
+    /// The detector's input: `[passes, 3, net_h, net_w]` uint8.
     pub input: InputSpec,
+    /// The detector input's width, pixels: the anchor grid the settle decodes against.
+    pub net_w: i64,
+    /// The detector input's height, pixels.
+    pub net_h: i64,
     /// The passes, in batch order.
     pub passes: Vec<DetPass>,
     /// Each pass's resample into its batch element.
@@ -75,30 +79,56 @@ pub fn detector_calls(spec: &FaceSpec, w: u32, h: u32) -> Result<Vec<DetCall>, S
     for r in &spec.regions {
         all.push(region::region_pass(i64::from(w), i64::from(h), net, r).ok_or_else(no_pass)?);
     }
-    let square = usize::try_from(3 * net * net).map_err(|_| "a face input past usize")?;
-    Ok(all
-        .chunks(PASSES_PER_CALL)
-        .map(|chunk| DetCall {
-            input: InputSpec {
-                name: INPUT,
-                shape: [chunk.len() as i64, 3, net, net],
-            },
-            resamples: chunk
-                .iter()
-                .enumerate()
-                .map(|(i, p)| Resample {
-                    roi: [0, 0, i64::from(w), i64::from(h)],
-                    size: p.scaled,
-                    window: p.window,
-                    dst_offset: i * square,
-                    plane: net * net,
-                    row_stride: net,
-                    filter: Filter::Bilinear,
-                })
-                .collect(),
-            passes: chunk.to_vec(),
-        })
-        .collect())
+    all.chunks(PASSES_PER_CALL)
+        .map(|chunk| call_of(chunk, (net, net), (w, h)))
+        .collect()
+}
+
+/// A call of `passes` into `net` (`(width, height)`) inputs, each pass's window at the top-left
+/// of its own zero-filled input, cut from a frame of `frame` (`(width, height)`).
+fn call_of(passes: &[DetPass], net: (i64, i64), frame: (u32, u32)) -> Result<DetCall, String> {
+    let (net_w, net_h) = net;
+    let square = usize::try_from(3 * net_w * net_h).map_err(|_| "a face input past usize")?;
+    Ok(DetCall {
+        input: InputSpec {
+            name: INPUT,
+            shape: [passes.len() as i64, 3, net_h, net_w],
+        },
+        net_w,
+        net_h,
+        resamples: passes
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Resample {
+                roi: [0, 0, i64::from(frame.0), i64::from(frame.1)],
+                size: p.scaled,
+                window: p.window,
+                dst_offset: i * square,
+                plane: net_w * net_h,
+                row_stride: net_w,
+                filter: Filter::Bilinear,
+            })
+            .collect(),
+        passes: passes.to_vec(),
+    })
+}
+
+/// The one call of a video's face detector at a rectangle of its shape set: the whole frame fitted
+/// into `net_w` x `net_h` at the input's top-left ([`passes::whole_pass_rect`]); no coarse pass,
+/// no tiles. The settle maps its faces back by the one scale per axis.
+///
+/// # Errors
+///
+/// The frame or the input has no area.
+pub fn rect_call(w: u32, h: u32, net_w: u32, net_h: u32) -> Result<DetCall, String> {
+    let pass = passes::whole_pass_rect(
+        i64::from(w),
+        i64::from(h),
+        i64::from(net_w),
+        i64::from(net_h),
+    )
+    .ok_or_else(|| format!("no face pass for a {w}x{h} frame in {net_w}x{net_h}"))?;
+    call_of(&[pass], (i64::from(net_w), i64::from(net_h)), (w, h))
 }
 
 /// Batch element `i` of a `[batch, ...]` float32 output, checked to split evenly.
@@ -147,7 +177,6 @@ pub fn settle(
             calls.len()
         ));
     }
-    let net = spec.input_size as usize;
     let threshold = spec.score_min as f32;
     let mut parts = Vec::new();
     for (call, answer) in calls.iter().zip(answers) {
@@ -171,7 +200,12 @@ pub fn settle(
                     kps: part(8)?,
                 },
             ];
-            let found = scrfd::decode(&strides, net, net, threshold)?;
+            let found = scrfd::decode(
+                &strides,
+                call.net_w as usize,
+                call.net_h as usize,
+                threshold,
+            )?;
             parts.push(scrfd::to_source(p, i64::from(w), i64::from(h), &found));
         }
     }
