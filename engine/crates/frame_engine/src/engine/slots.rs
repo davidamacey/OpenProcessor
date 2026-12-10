@@ -71,6 +71,10 @@ impl EventHandle for Event {
     fn raw_handle(&self) -> usize {
         self.as_usize()
     }
+
+    fn is_complete(&self) -> bool {
+        Self::is_complete(self)
+    }
 }
 
 impl DeviceRange for Frame {
@@ -133,8 +137,8 @@ impl Input {
 
 impl Drop for Input {
     fn drop(&mut self) {
-        if let Some(gate) = self.ready.as_ref().and_then(|h| h.slot_gate()) {
-            self.slice.release_after(gate);
+        if let Some(handoff) = &self.ready {
+            self.slice.release_after(handoff.slot_gate());
         }
     }
 }

@@ -520,12 +520,33 @@ fn load_logged(c: &Card) -> (Arc<Mutex<Vec<String>>>, Arc<Read>) {
     (log, read)
 }
 
-/// The writer's event, a number to the session double.
-struct Writer(usize);
+/// The writer's event: a number to the session double, and a flag the test sets when the writer's
+/// kernels are done on the card.
+struct Writer {
+    raw: usize,
+    done: std::sync::atomic::AtomicBool,
+}
+
+impl Writer {
+    fn pending(raw: usize) -> Arc<Self> {
+        Arc::new(Self {
+            raw,
+            done: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    fn complete(&self) {
+        self.done.store(true, Ordering::SeqCst);
+    }
+}
 
 impl EventHandle for Writer {
     fn raw_handle(&self) -> usize {
-        self.0
+        self.raw
+    }
+
+    fn is_complete(&self) -> bool {
+        self.done.load(Ordering::SeqCst)
     }
 }
 
@@ -546,7 +567,8 @@ async fn the_model_orders_its_stream_after_the_writers_event_and_the_host_waits_
     let (log, read) = load_logged(&c);
     // the writer records its event after the fills; the call goes out at once, with no host wait
     log.lock().expect("lock").push("record 7".into());
-    let handoff = Handoff::of(Arc::new(Writer(7)));
+    let writer = Writer::pending(7);
+    let handoff = Handoff::of(Arc::clone(&writer));
     c.process
         .call(
             "det",
@@ -563,9 +585,12 @@ async fn the_model_orders_its_stream_after_the_writers_event_and_the_host_waits_
         ["record 7", "stream_wait 7", "copy", "run"],
         "the wait on the device comes after the writer's record and before the read"
     );
-    // the session queued its read of the slot: the slot is the writer's again only when it is done
-    let gate = handoff.slot_gate().expect("the read was queued");
+    // the session queued its read of the slot: the slot is free only when the writer and the read
+    // are both done
+    let gate = handoff.slot_gate();
     assert!(!gate.is_complete());
+    writer.complete();
+    assert!(!gate.is_complete(), "the read is still queued");
     read.0.store(true, Ordering::SeqCst);
     assert!(gate.is_complete());
 }
@@ -865,3 +890,4 @@ fn line_value(text: &str, series: &str) -> f64 {
 }
 
 pub(crate) mod family;
+mod slot_release;
