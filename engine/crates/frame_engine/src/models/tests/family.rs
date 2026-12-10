@@ -19,7 +19,7 @@ use crate::models::clip::TextRun;
 use crate::models::families::{Family, Folder, NativeFamilies, Sessions};
 use crate::models::rows::RowsRun;
 use crate::models::wired::Wiring;
-use crate::models::wired::test_support::{rows_by, rows_of_run};
+use crate::models::wired::test_support::{best_of_run, rows_by, rows_of_run};
 use crate::models::yolo::{DetectRun, YoloBuilder, YoloForward};
 use crate::repository::config::parse;
 use crate::repository::{Families, FamilyError, LoadRequest};
@@ -184,7 +184,8 @@ impl Sessions<FakeDevice> for FakeSessions {
             ))
         } else {
             let spec = ppocr_rs::RecSpec::from_manifest(manifest).expect("a recogniser");
-            Ok(Box::new(rows_of_run(5 * spec.padded_classes()).0))
+            let d = spec.padded_classes();
+            Ok(Box::new(best_of_run(5 * d, d).0))
         }
     }
 }

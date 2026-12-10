@@ -400,7 +400,7 @@ pub(crate) mod test_support {
     use gpu_runtime::{EvictingGovernor, Fault, LoadContext, VramBudget};
 
     use super::super::job::{InferJob, InputSpan};
-    use super::super::rows::{EmbedForward, RowsRun};
+    use super::super::rows::{BestRows, EmbedForward, RowsRun};
     use super::{Forward, Wiring};
 
     /// A call of `shape` (batch first, `UINT8`) whose bytes sit at device address `addr`.
@@ -423,10 +423,12 @@ pub(crate) mod test_support {
     /// A width of an output row from the call's trailing shape.
     type Width = Box<dyn Fn(&[i64]) -> usize + Send>;
 
-    /// A session whose output for image `i` of a run is `width(trailing)` values, all `i`.
+    /// A session whose output for image `i` of a run is `width(trailing)` values, all `i`; with
+    /// `best` rows of that many values, its best read answers index 0 and value `i` per row.
     pub(crate) struct FakeRows {
         width: Width,
         seen: Seen,
+        best: Option<usize>,
     }
 
     impl RowsRun for FakeRows {
@@ -444,6 +446,20 @@ pub(crate) mod test_support {
             Ok((0..batch)
                 .flat_map(|i| std::iter::repeat_n(i as f32, width))
                 .collect())
+        }
+
+        fn best_rows(
+            &mut self,
+            trailing: &[i64],
+            batch: usize,
+            parts: &[DeviceSource],
+        ) -> Result<Option<BestRows>, Fault> {
+            let Some(d) = self.best else {
+                return Ok(None);
+            };
+            let rows = self.rows(trailing, batch, parts)?;
+            let values: Vec<f32> = rows.chunks(d).map(|row| row[0]).collect();
+            Ok(Some((vec![0; values.len()], values)))
         }
     }
 
@@ -492,6 +508,13 @@ pub(crate) mod test_support {
         rows_by(move |_| width)
     }
 
+    /// A [`rows_of_run`] whose best read takes rows of `d` values.
+    pub(crate) fn best_of_run(width: usize, d: usize) -> (FakeRows, Seen) {
+        let (mut run, seen) = rows_of_run(width);
+        run.best = Some(d);
+        (run, seen)
+    }
+
     /// A [`FakeRows`] whose width follows the call's trailing shape.
     pub(crate) fn rows_by(width: impl Fn(&[i64]) -> usize + Send + 'static) -> (FakeRows, Seen) {
         let seen = Seen::default();
@@ -499,6 +522,7 @@ pub(crate) mod test_support {
             FakeRows {
                 width: Box::new(width),
                 seen: Arc::clone(&seen),
+                best: None,
             },
             seen,
         )

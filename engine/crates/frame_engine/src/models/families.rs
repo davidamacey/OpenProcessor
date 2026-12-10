@@ -451,7 +451,7 @@ impl<D: DeviceBackend> Job<'_, D> {
         } else {
             let spec =
                 ppocr_rs::RecSpec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
-            let classes = (spec.classes, spec.padded_classes());
+            let classes = spec.classes;
             open(move |ctx| {
                 Ok(Box::new(OcrRecForward::new(
                     sessions.ocr(ctx, &at, &m, &kept)?,
