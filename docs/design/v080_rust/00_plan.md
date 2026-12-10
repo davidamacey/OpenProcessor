@@ -15,7 +15,7 @@ repository root; find code by symbol, line numbers drift.
 | [06a_video_lanes_and_order.md](06a_video_lanes_and_order.md) | the one ordered list of the video speed lanes (waves A to F), and which plan 05 lanes remain |
 | [06b_video_stages_design.md](06b_video_stages_design.md) | the design note of lane D1: the staged per-video pipeline (decode and track threads, the ring of shown frames, failure and cancellation, bit identity, tests and commits) |
 | [09_tensorrt_executor_plan.md](09_tensorrt_executor_plan.md) | the TensorRT executor inside the frame engine (owner, 10 Dec 2026): the executor seam, the trunk and tail cut, engines built per card and refused when stale, settings, tests, lanes T1 to T10; supersedes §5's "TensorRT dropped" and card P6.T |
-| [08_raw_and_formats_plan.md](08_raw_and_formats_plan.md) | camera RAW decoded in full (LibRaw on the host route, the embedded-JPEG path deleted), the format sweep of every photo format against v0.7.0, the measured memory formulas of RAW, HEIF, JPEG XL and JPEG 2000, lanes R1 to R5, S1, S2, M1, M2 and wave W8 |
+| [08_raw_and_formats_plan.md](08_raw_and_formats_plan.md) | camera RAW hybrid (the embedded JPEG when it is at least 3,000 px, else a full LibRaw decode on the host route, and a full decode on demand for zoom, print and export), the format sweep of every photo format against v0.7.0, the measured memory formulas of RAW, HEIF, JPEG XL and JPEG 2000, lanes R1 to R4, S1, S2, M1, M2 and wave W8 |
 
 Marks: **[E]** measured or read, source in `02_sources.md`; **[P]** this plan's design or arithmetic, not
 measured; **[U]** unknown until a lane or window measures it. "§" in a citation is a section of the cited

@@ -1,6 +1,7 @@
-# v0.8.0 plan 08: full camera RAW decode, and every photo format proven end to end
+# v0.8.0 plan 08: camera RAW (preview first, full decode when needed), and every photo format proven end to end
 
-Status: **plan only; nothing built.** Written 2026-12-10 on `int/v080` at `1c26b2a5ca`. Paths are relative to the
+Status: **plan only; nothing built.** Written 2026-12-10 on `int/v080` at `1c26b2a5ca`. Revised the same day after
+the owner answered the four questions (§9.2): RAW handling is now **hybrid**. Paths are relative to the
 repository root; find code by symbol, because line numbers drift. Marks as in [00_plan.md](00_plan.md): **[E]** measured
 or read (the source is in section 10), **[P]** this plan's design or arithmetic, **[U]** unknown until a lane or wave
 measures it. A lane reads its own card in section 8, the sections that card cites, and the code it names.
@@ -15,10 +16,19 @@ photo.
 
 The owner decided on 10 Dec 2026:
 
-1. **A camera RAW file is always decoded in full.** The sensor data is demosaiced; the embedded preview is never
-   used.
+1. **RAW is hybrid.**
+   - At ingest, a camera RAW is decoded from its embedded JPEG when that JPEG's long side is at least **3,000
+     px**. This is the existing `raw_preview` path, and it stays.
+   - LibRaw decodes the sensor data in full when the preview is smaller than that, or missing, or not usable.
+   - LibRaw also decodes it in full, on demand, whenever a full-resolution picture is asked for: zoom, print and
+     export.
+   - The 3,000 px bar is a named constant, not a setting.
+   - Evidence: §3.6, from `artifacts_local/raw_decoder_survey_20261210/previews.md`.
 2. **Every supported format is proven end to end** on the v0.8 GPU engine, with the model outputs compared against
    the v0.7.0 engine.
+3. Development is **neutral**: camera white balance, sRGB, auto-brightness. A RAW beside its camera JPEG stays a
+   member of the JPEG's photo. LibRaw runs **in process**. Nothing already stored needs re-decoding, because no one
+   runs this code yet. These are the answers to §9.2.
 
 ## 1. The decisions of this plan, in one table
 
@@ -27,14 +37,17 @@ The owner decided on 10 Dec 2026:
 | RAW decoder | **LibRaw 0.22.3**, the newest release (tag `0.22.3`), built from its unmodified source as a static library inside a new workspace crate `engine/crates/libraw_sys`. It runs on the CPU decode lanes of the host route. | §3.1, §4.1 |
 | Why LibRaw | On the 1,950 public RAW files of the metadata test set, LibRaw decodes **1,881 (96.5 %)** and rawler 0.8.0 decodes **1,792 (91.9 %)** [E]. LibRaw also has a documented raw-memory limit, AHD and X-Trans demosaic, highlight modes, and 18 years of maintenance. | §3.1 |
 | Development | Camera white balance; the camera matrix to sRGB; the sRGB tone curve; LibRaw's auto-brightness; highlights clipped; AHD for Bayer sensors and one-pass X-Trans; 8-bit output. The engine applies the orientation itself (`orient_host`). No inset crop. No setting. | §3.2, §4.4 |
-| CPU or GPU | **CPU now.** Measured cost: 4 to 8 s per 24 to 61 MP photo on one core, and 16 s for a 40 MP X-Trans photo [E]. A GPU demosaic is a later phase, taken only if a measured run shows the CPU decode limiting ingest. | §3.3 |
+| CPU or GPU | **CPU.** Measured cost: 4 to 8 s per 24 to 61 MP photo on one core, and 16 s for a 40 MP X-Trans photo [E]. With the hybrid, this cost falls only on the RAWs with no usable preview (6 of the 26 surveyed) and on full-resolution requests. A GPU demosaic stays a later phase, taken only on evidence. | §3.3 |
 | Detection | By content. The JPEG, HEIF, PNG, JPEG XL, JPEG 2000, PSD and SVG signatures are checked first. A file the `image` crate takes for GIF, BMP or WebP is `image`. Every other file (TIFF signature or unknown) is asked of LibRaw: if LibRaw opens it, it is `raw`; if not, it is `image`. | §4.2 |
 | Route name | New decode route **`cpu_raw`** (contract `frame_engine_v1.json`, `CPU_REASONS`). | §4.6 |
 | Refusals | No new status. LibRaw "unsupported" maps to `decoder`, a data or I/O error to `corrupt`, a size limit to `huge`. A new counter `op_frame_engine_host_refusals_total{container,reason}`. Python words the reason plainly. | §4.6 |
-| Embedded-JPEG path | **Deleted**: the internal front call `raw_preview`, the `raw_previews` derived kind, `decode_input`, and the ingest kinds `not_a_raw` and `no_embedded_jpeg`. | §4.7 |
-| RAW + JPEG pairs | Unchanged: the JPEG is the photo and the RAW is its member file (question Q3). | §4.9 |
-| Photos already ingested from the preview | A periodic tick and a job re-decode them, and the old preview files are purged (question Q1). | §4.10 |
-| Format sweep | One tool, `scripts/research/bench3/format_sweep.py`. It sends 40-odd public files to the published v0.7.0 stack (B) and to v0.8 (C) in the three-stack bed, on GPU 0, then applies bars fixed here. A RAW goes to C as the RAW, and to B as C's own developed frame saved as PNG. | §5 |
+| Embedded-JPEG path | **Kept**: the front call `raw_preview`, the `raw_previews` derived files and `decode_input`. | §4.7 |
+| The hybrid rule | `decode_input` decides from a named constant, `RAW_PREVIEW_MIN_LONG_SIDE = 3000` (`src/domain/raw_formats.py`), and a pure rule, `preview_serves`. The preview is used when four things hold: (1) its long side is at least 3,000 px; (2) its aspect is within 0.5 % of the full frame's; (3) the engine decodes it; (4) every cut the call asks for fits in its pixels. Otherwise the RAW file itself goes to the engine, which decodes it in full. | §4.7 |
+| Fallback reasons | `preview_small`, `no_embedded_jpeg`, `not_a_jpeg`, `preview_aspect` and `preview_unreadable` (ingest), plus `cut_too_large` (on demand). Each is logged and counted (`op_raw_decode_source_total{source, reason}`). None is a failure any more. `not_a_raw` stays a refusal. LibRaw's own refusals keep plain reasons. | §4.6, §4.7 |
+| On-demand full decode | Every on-demand derived file passes through `derived_files._render` and then `call_engine`. A cut larger than the preview can serve makes the call send the RAW: the editor's zoom levels (1,280 / 2,560 / 4,096 / 8,192, served at the whole-frame sides 2,048 / 4,096 / 8,192), `GET .../images/{image_id}/file?max_dim=`, print cuts up to 8,192, export cuts and the share's `full` picture. A preview-ingested photo records the RAW's full developed size, so these requests ask for full-resolution pixels. | §4.7 |
+| Canon R5 Mark II CR3 | Its preview is a Canon H.265 frame (LibRaw `LIBRAW_THUMBNAIL_H265`; rawpy's "thumb type 4" is `LIBRAW_IMAGE_H265`). LibRaw documents it as "not complete HEIC file". Our HEIF decoder needs an `ftyp` box, so it cannot take it, and wrapping the frame ourselves would be hand-rolling a HEIF muxer. **The full decode is the route.** | §3.7 |
+| RAW + JPEG pairs | Unchanged (owner answer): the JPEG is the photo, and the RAW is its member file and is not decoded. | §4.9 |
+| Format sweep | One tool, `scripts/research/bench3/format_sweep.py`. It sends 40-odd public files to the published v0.7.0 stack (B) and to v0.8 (C) in the three-stack bed, on GPU 0, then applies bars fixed here. RAW is tested on both paths: a preview-path RAW is ingested by B and C alike; a full-decode RAW goes to C as the RAW and to B as C's developed frame saved as PNG. One more level checks the full-resolution request on C. | §5 |
 | Memory formulas | `host_need.rs` gains a real-sample mode. It measures peak RSS for RAW, HEIF, AVIF, JPEG XL and JPEG 2000 at 24 to 151 MP. Bar: need between 1 and 1.5 times the measured peak. | §6 |
 
 ## 2. Today, as the code runs (v0.7.0 and `int/v080`)
@@ -62,7 +75,8 @@ The owner decided on 10 Dec 2026:
   TGA and palette TIFF (`artifacts_local/plan_hub/reference/00_direction/decisions_log_31_to_33_hybrid.md` item 27b).
   **RAW was not among them**: RAW was in scope through the preview (`docs/design/photo_library/90_owner_questions.md`
   row E1: "RAW through the embedded JPEG preview; full RAW decode later"). JPEG 2000 was later accepted in chapter 9
-  (`host/jp2.rs`). This plan carries out E1's "full RAW decode later" and changes nothing about the other seven.
+  (`host/jp2.rs`). This plan carries out E1's "full RAW decode later" wherever the preview does not serve, and changes nothing about
+  the other seven.
   The `image` crate's `ico`, `pnm`, `qoi` and `tga` features stay compiled but refused (`formats::ACCEPTED`).
 - **ExifTool already reads RAW metadata** (capture time, GPS, camera, lens, orientation) for the library's metadata
   pass (`engine/crates/op_media/src/exiftool/`; ExifTool's supported formats list). That pass was validated on this
@@ -97,7 +111,8 @@ local only). Raw results are kept in `artifacts_local/raw_decoder_survey_2026121
 **Recommendation: LibRaw.** It decodes 89 more of these public files than rawler, including the 2024 to 2026 bodies a
 RAW shooter is most likely to own. It has the only documented memory bound of the candidates. Its development is
 the reference that rawpy, Immich (through libvips) and dcraw users already get. Rawler's real advantage is memory
-safety. That is answered by the newest release, a fuzz smoke, and question Q4.
+safety. That is answered by the newest release and a fuzz smoke. LibRaw runs in process (owner answer Q4), as
+libheif does.
 
 **Packaging.** No crate on crates.io ships LibRaw 0.22 (checked on crates.io 2026-12-10):
 
@@ -125,7 +140,7 @@ the engine sets only these parameters (`libraw_output_params_t`, LibRaw data str
 | White balance | `use_camera_wb` | 1 (as shot); LibRaw falls back to its daylight multipliers when the file has none | the photographer's own balance |
 | Camera to XYZ to output | `use_camera_matrix` 1 (default), `output_color` 1 | sRGB primaries | the colour step then has nothing to convert (the frame's `icc` is `None`) |
 | Tone curve | `gamm[0]` = 1/2.4, `gamm[1]` = 12.92 | the sRGB curve (dcraw's `-g 2.4 12.92`) | LibRaw's default is BT.709 (2.222, 4.5); the product's frames are sRGB |
-| Brightness | `no_auto_bright` 0, `bright` 1.0, `auto_bright_thr` 0.01 (defaults) | brightens until 1 % of pixels clip | close to a camera JPEG's exposure; question Q2 |
+| Brightness | `no_auto_bright` 0, `bright` 1.0, `auto_bright_thr` 0.01 (defaults) | brightens until 1 % of pixels clip | close to a camera JPEG's exposure; neutral development (owner answer Q2) |
 | Highlights | `highlight` 0 | clip | the default; blend and rebuild cost time and change colours |
 | Demosaic | `user_qual` 3 (AHD) for Bayer; 2 when `idata.filters == 9` (X-Trans: one pass instead of three) | | DHT and AAHD measured at 2x to 3.4x the memory and time (§3.3) |
 | Output depth | `output_bps` 8 | | the frame is 8-bit RGB |
@@ -152,9 +167,10 @@ are upper bounds. Peak RSS includes Python's own baseline (about 25 MiB) and the
 
 - **Peak is about 15 B per output pixel** for AHD on every Bayer file above: file + raw (2 B/px) + LibRaw's `image`
   (4 x u16 = 8 B/px) + the 8-bit output (3 B/px). The formula of §4.3 is built from those terms.
-- **Throughput [P].** With 24 decode lanes (`OP_FRAME_ENGINE_LANES` defaults to physical cores), 24 MP Bayer RAWs
-  come to about 6 photos/s, CPU-bound. A 10,000-RAW library takes about 30 minutes; through the embedded JPEG it was
-  GPU-bound and far faster. The owner's rule accepts this cost.
+- **Throughput [P].** With 24 decode lanes (`OP_FRAME_ENGINE_LANES` defaults to physical cores), RAWs that need a
+  full 24 MP Bayer decode come to about 6 photos/s, CPU-bound. Under the hybrid most RAWs ingest from their preview
+  at JPEG speed (§3.6: 20 of 26 surveyed files). The full-decode share (Panasonic, phone DNGs with 2,560 px
+  previews, Phase One, Canon R5 II) and the on-demand renders pay this cost.
 - **GPU path (later phase, only on evidence) [P].** For a 24 MP Bayer frame:
   - the upload is 2 B/px, 48 MB, about 4 ms at 12 GB/s;
   - black level, white balance, demosaic, matrix and curve are one or two memory-bound kernels, well under 5 ms
@@ -189,6 +205,46 @@ So a full decode for ML is the choice of the more careful apps. The owner's rule
 | JPEG 2000 | `uclouvain/openjpeg-data` (no licence field: README checked by the lane), else encoded by `opj_compress` | per file |
 | JPEG, PNG, TIFF, GIF, SVG | COCO val2017 (`coco_va_200`), Wikimedia Commons (`commons_hires_500`, real TIFF, GIF and SVG files) | per file, from the manifests |
 
+### 3.6 How large the embedded previews are (the evidence for the hybrid)
+
+Source: `artifacts_local/raw_decoder_survey_20261210/previews.md`.
+
+- **What was measured:** 26 CC0 raw.pixls.us files, one or two models per make.
+- **How:** rawpy 0.28.0 (LibRaw 0.22.2) `extract_thumb()`; the JPEG size was read from the SOF marker.
+- **Caveat:** these are indications, not a guarantee for every camera or firmware.
+
+| Class | Files |
+|---|---|
+| Near full size (ratio at least 0.95), **13** | Samsung NX1 SRW, 2 Samsung S23 Ultra DNG, Canon 5D IV CR2, 2 Sony A7 IV ARW, iPhone 12 Pro DNG, Leica Q2 DNG, 2 Nikon Z 7II NEF, 3 Pentax K-1 II (DNG, 2 PEF) |
+| At least 3,000 px, reduced, **7** | 3 Fujifilm X-H2 RAF (4,416 px of 7,752), 2 Hasselblad X2D 3FR (3,888 of 11,664), 2 OM-1 ORF (3,200 of 5,220 and 8,170) |
+| **Below 3,000 px or missing: full decode, 6** | 2 Panasonic DC-GH6 RW2 (1,920 x 1,440 of 5,792 and 11,544 px); Google Pixel 8 Pro DNG (2,560 of 8,160); Phase One IQ4 150MP IIQ (a 640 x 480 bitmap, no JPEG); 2 Canon EOS R5 Mark II CR3 (no JPEG rawpy could read: §3.7) |
+
+The owner's three named fallback cases are the GH6, the Phase One and the R5 Mark II. The Pixel 8 Pro is a fourth
+file that also falls below the bar.
+
+What the product reads today is ExifTool's largest `JpgFromRaw`, `PreviewImage` or `OtherImage`
+(`op_media::preview::pick`), not LibRaw's thumbnail. The two readers agree on JPEG previews. The Phase One file
+gives ExifTool no JPEG: `pick` answers `NoJpeg` for `IIQ`, as the existing test
+`a_tif_that_is_an_iiq_is_a_raw_by_content_and_a_raw_without_a_picture_says_so` holds. The three fixture cases of
+§4.11 pin what ExifTool gives for each.
+
+### 3.7 The Canon R5 Mark II "thumb type 4"
+
+- rawpy's error `thumb type: 4` is the `type` of LibRaw's `libraw_processed_image_t`, and type 4 is
+  `LIBRAW_IMAGE_H265` (`libraw/libraw_const.h`, `enum LibRaw_image_formats`). It is not the
+  `LIBRAW_THUMBNAIL_LAYER` value 4 of `enum LibRaw_thumbnail_formats`.
+- LibRaw sets `LIBRAW_THUMBNAIL_H265` for a CR3 when the thumbnail buffer starts `00 00 00 n` followed by `CISZ`
+  (`src/decoders/unpack_thumb.cpp`, "Check if it is canon H.265 preview").
+- Its data-structure page says the buffer "contains a H.265 data frame (read from RAW file as is)". It also says
+  `LIBRAW_IMAGE_H265` "is not complete HEIC file but several MP4 boxes plus image data". The Changelog lists
+  "Canon CR3 H265 (HEIF) preview limited support".
+- **Our HEIF decoder cannot take it.** `host::heic::is_heif` needs an `ftyp` box with a HEIF brand at bytes 4 to
+  12, and libheif reads only a complete HEIF file. Making one from the bare frame would mean writing a HEIF muxer
+  (`ftyp`, `meta`, `hvcC`, `ispe`, `iloc`): hand-rolling what no maintained library offers for this input.
+- **The route is the full decode.** For such a file, ExifTool's largest JPEG is at best a reduced `PreviewImage`, far
+  below 3,000 px, or no JPEG at all. Either way the hybrid rule sends the RAW to LibRaw, which decodes the R5
+  Mark II's sensor data (CR3 110 of 110 in §3.1; the 45 MP R5 II row of §3.3).
+
 ## 4. Part A: RAW on the host route
 
 ### 4.1 The sys crate (`engine/crates/libraw_sys`)
@@ -202,6 +258,7 @@ So a full decode for ML is the choice of the more careful apps. The owner's rule
   otherwise lossy DNG is refused and counted in §5.4. No OpenMP flag. No `LIBRAW_NOTHREADS`, so the library is
   reentrant, one `libraw_data_t` per decode. No DNG SDK and no GPR SDK.
 - `src/bindings.rs`: bindgen output with layout tests, for the functions `libraw_init`, `libraw_open_buffer`,
+  `libraw_open_file` (the front's size read of §4.7; a path-backed stream that reads only the headers),
   `libraw_adjust_sizes_info_only`, `libraw_unpack`, `libraw_dcraw_process`, `libraw_dcraw_make_mem_image`,
   `libraw_dcraw_clear_mem`, `libraw_recycle`, `libraw_close` and `libraw_strerror`, and the types `libraw_data_t`
   (with its member structs), `libraw_processed_image_t` and `LibRaw_errors`. `scripts/codegen/libraw_bindings.sh`
@@ -341,26 +398,111 @@ choice instead of reimplementing the development.
   - The kind stays `undecodable_picture`. `huge` stays `too_large` through `_SIZE_REFUSALS`. The keyed read's own
     `too_large` (file above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB`, default 256) is unchanged.
 
-### 4.7 Deleted: the embedded-JPEG path (no shim)
+### 4.7 The hybrid: preview first, full decode when needed (lane R3)
 
-Every one of these goes in the same lane (R3). Names are from the code; the lane re-checks them with `rg`.
+Everything here lives in the existing path. `src/services/curation/raw_preview.py` `decode_input` is already the
+one place that decides what the engine gets for a RAW candidate, for every caller:
 
-| Side | Delete or change |
-|---|---|
-| Rust front | `engine/crates/op_api/src/photo_path/raw_preview.rs` (route `/internal/photo-path/v1/raw_preview`); its `.merge` in `photo_path/mod.rs`; `ErrorKind::NotARaw` and `ErrorKind::NoEmbeddedJpeg` in `photo_path/wire.rs`; `engine/crates/op_api/tests/front/photo_raw_preview.rs` and its `mod` in `tests/front/main.rs`; the RAW case in `tests/front/photo_bucket/files.rs`; `DerivedKind::RawPreviews` in `forward/store_file.rs` |
-| ExifTool crate | `engine/crates/op_media/src/preview.rs` and its `mod`; `ExifToolPool::read_picture` in `op_media/src/exiftool/mod.rs` (its only caller is `preview.rs`); the preview cases of `op_media/tests/exiftool_real.rs` |
-| Storage | `DerivedKind::RawPreviews` and `StorageKey::raw_preview` (`op_storage/src/keys.rs`), the `raw_previews` entry of `op_storage/src/derived.rs`, the case in `op_local_file/src/key.rs`; `scripts/codegen/derived_key_cases.py`, then regenerate `contracts/json/derived_key_cases.json` and `frame_engine/tests/derived_key_cases.rs` |
-| Formats crate | `op_config::formats::raw_file_types` and `picture_file_types`, whose only callers are in `preview.rs`, and their tests |
-| Python | `src/services/curation/raw_preview.py`; `PhotoPathClient.raw_preview` (`src/clients/photo_path.py`) and `RawPreview`, `raw_preview_of` (`src/clients/photo_path_answers.py`); `raw_preview_key` (`src/domain/storage_keys.py`); `RAW_PREVIEWS`, `raw_preview_path` (`src/domain/derived_keys.py`); `_raw_preview` and `RAW_PREVIEW` (`src/services/erasure/files.py`); `stale_raw_previews`, `forget_old_raw_previews` (`src/services/curation/ingest_refresh.py`) and their use in `ingest_index.py`; `decode_input`, `_raw_failure` and `_RAW_REFUSAL_KINDS` in `ingest_gpu_decode.py` and the `decode_input` call in `src/services/engine_inference.py`; `ERROR_KIND_NOT_A_RAW` and `ERROR_KIND_NO_EMBEDDED_JPEG` (`ingest_models.py`) and their entries in `bulk_ingest/source_queue.py`; `is_raw_candidate` if no caller remains (the suffix tuples stay: the media pass and bundles use them) |
-| Scripts | `scripts/bench/library_metadata_parity.py` (the `no_embedded_jpeg` rows and its import of `raw_preview`); `scripts/bench/library_picture_check.py`, whose second decoder now has to read the RAW itself (`rawpy`, the version pinned in §4.8) |
-| Tests | `tests/curation/test_raw_preview.py`, `tests/clients/test_engine_raw_input.py`, `tests/library/test_raw_preview_on_bucket.py`; the RAW-preview cases of `tests/clients/test_photo_path.py`, `tests/test_derived_keys.py`, `tests/erasure/test_erasure_runner.py`, `tests/library/test_video_erase_on_bucket.py`, `tests/live/test_live_bucket_media.py`, `tests/library/test_lone_raw_decision.py`, `tests/domain/test_raw_formats.py`, `tests/curation/test_reprocess_analysis.py`, `tests/scripts/test_library_parity_api.py`, `tests/scripts/test_metadata_parity_harness.py`, `tests/parity/ledger/fx-row1.tsv` |
+- ingest (`ingest_gpu_decode.call_engine`);
+- the inference routes (`src/services/engine_inference.py`);
+- every on-demand derived file (`src/services/curation/derived_files.py` `_render`, which calls `call_engine`).
+
+**The constant and the rule** (`src/domain/raw_formats.py`, pure, no I/O):
+
+```python
+RAW_PREVIEW_MIN_LONG_SIDE: Final = 3000
+"""The shortest long side, in pixels, of an embedded JPEG that serves as a RAW's picture (owner, 10 Dec 2026).
+Smaller or missing previews, and requests for more pixels than the preview has, decode the RAW in full."""
+
+def preview_serves(preview: tuple[int, int], full: tuple[int, int], cuts: Sequence[CutSpec]) -> str | None:
+    """None when the preview serves; else the reason the RAW is decoded in full."""
+```
+
+- `preview_small`: the preview's long side is below `RAW_PREVIEW_MIN_LONG_SIDE`.
+- `preview_aspect`: the preview's aspect differs from the full frame's by more than 0.5 %. This is the same bar as
+  `src/domain/photo_refresh.py` `ASPECT_TOLERANCE`, and it is imported, not copied. It guards against a preview
+  cropped differently from the sensor frame, whose normalised boxes would not map onto a later full decode.
+- `cut_too_large`: a cut of the call needs more pixels than the preview has. That is a cut with `max_side == 0`
+  (source size, which for a RAW means full sensor resolution), or one whose padded box, measured in preview pixels,
+  is shorter on its long side than `max_side`. Renditions (at most 1,600 px) never need more than a 3,000 px
+  preview. The ingest's plain object crops (`derived.crops`) never force a full decode either: they are cut from
+  whichever frame the photo is ingested from.
+- `None`: the preview serves.
+
+**`decode_input(photo, derived=None) -> DecodeInput`.** It returns the bytes or file the engine gets, the reason
+when the RAW goes in full, and the preview size when one was used.
+
+1. The front call `raw_preview` runs as today and keeps any JPEG it finds.
+2. On a JPEG, Python reads the preview size from the kept bytes' SOF marker: a small `jpeg_size` built on
+   `src/domain/jpeg_markers.py` `header_segments`, header only, no decode.
+3. Python applies `preview_serves` with the full size from the front (below) and the call's `derived.cuts`.
+4. The front's `no_embedded_jpeg` answer (ExifTool finds no `JpgFromRaw`, `PreviewImage` or `OtherImage`, or a
+   picture that is not a JPEG of its stated size) **is no longer a failure**. Its reasons become `no_embedded_jpeg`
+   and `not_a_jpeg`, and the RAW goes in full.
+5. `not_a_raw` stays a refusal by name (ExifTool reads the file as no RAW and no picture), and so does a front that
+   cannot answer (`unavailable`, `unreadable`). A TIFF that is no RAW is still handed over as itself.
+6. Bytes a client sends to an inference route (`/detect`, `/analyze`) have no file for ExifTool to read. They go to
+   the engine as they are, and a RAW among them is decoded in full by content (§4.2). v0.7.0 refused them as
+   `decoder`.
+
+**Retry on an unreadable preview** (`ingest_gpu_decode.call_engine`): when the engine answers `decoder` or `corrupt`
+for a preview (the damaged Leaf `.MOS` previews of `docs/CURATION.md`), the same call is sent once more with the
+RAW file, with reason `preview_unreadable`. Only when the full decode is refused as well is the photo
+`undecodable_picture`, with the plain wording of §4.6.
+
+**The full size of a preview-ingested RAW.** The photo row records the size of the picture the engine decoded. For a
+preview that is the preview's size: 4,416 px for the X-H2 against 7,752 px in full. Zoom, print and export size
+their requests from the photo's width and height, so the row must hold the full size:
+
+- The front's `raw_preview` answer gains `full_width` and `full_height`: the developed, oriented size of the RAW.
+- They come from a new `op_media::raw_size::developed_size(path)`. It uses `libraw_sys`:
+  1. `libraw_open_file`, which reads headers through a file stream;
+  2. `user_flip` left at -1, then `libraw_adjust_sizes_info_only`;
+  3. `iwidth` and `iheight` (swapped by the flip as LibRaw does).
+
+  This is the exact size a full decode yields, not ExifTool's nominal `ImageSize`.
+- Layering: an `op_media` -> `libraw_sys` row in `CRATE_DEPENDENCIES`.
+- Ingest normalises boxes with the size the engine answered, as today. Only `photos.width`, `photos.height` and the
+  fields that report them take the full size. Normalised boxes are the same on both pictures within the 0.5 %
+  aspect bar. The lane checks every reader of `photos.width` and `photos.height` that converts pixels and lists them
+  in its report.
+
+**On-demand full decode: the call sites** (no route changes; each passes its cuts to `call_engine` through
+`derived`, so the rule sees them):
+
+| Request | Code | What makes it full resolution |
+|---|---|---|
+| Editor zoom | `frontend/src/lib/components/editor/EditorCanvas.svelte` `LEVELS = [1280, 2560, 4096, 8192]` -> `GET /curation/projects/{project}/images/{image_id}/file?max_dim=` (`src/routers/curation/images.py` `image_file`) -> `whole_frame_store_key` -> whole-frame sides `_WHOLE_FRAME_SIDES = (2048, 4096, MAX_CUT_MAX_SIDE)` (`derived_files.py`) | a whole-frame cut of 2,048, 4,096 or 8,192 above the preview's long side |
+| Share full picture | `src/routers/curation/sharing/_pictures.py` (`full`: `whole_frame_store_key(photo, MAX_CUT_MAX_SIDE)`, and the long-side variant at line 114 that reads the photo's width and height) | the same rule; with the full size recorded, the second variant asks for the full long side |
+| Print | `src/services/library/prints/export_job.py` (each photo at its printed size at 300 ppi) -> `src/services/library/render/crops.py` `cut_files` -> `crop_store_keys`; the sides come from `src/domain/print_geometry.py`, up to `MAX_CUT_MAX_SIDE` | a print cut above the preview's pixels |
+| Export | `src/services/curation/export_support.py` `_copy_photo` (`CropCut(..., max_side=max_side)`) | an export side above the preview's pixels, or a source-size cut |
+| The original | `image_file` without `max_dim` (`send_stored_original`, `source_in_place_response`) | unchanged: sends the RAW file itself, as Download does |
+
+The cut files are keyed by photo and cut variant (`derived_keys.variant`). A full-decode cut is written once and
+served from the store afterwards, as every cut is. The first zoom to 8,192 on a 61 MP RAW costs one full decode
+(about 7.5 s on one core, §3.3) inside the request's existing engine wait. `DerivedBusyError` and the 503
+`share_picture_busy` answers stay as they are.
+
+**Counted:** `op_raw_decode_source_total{source="preview"|"full", reason}`, in the Python API's metrics module
+(`src/core/metrics.py`). Reasons are the six above plus `served` for a preview that serves. One `info` log line is
+written per full decode, with the reason and the key. The engine's own `op_frame_engine_images{decode_route="cpu_raw"}`
+counts the decodes.
+
+**Ingest error kinds after this lane:**
+
+- `no_embedded_jpeg` can no longer happen, so `ERROR_KIND_NO_EMBEDDED_JPEG` and its entries go: `ingest_models.py`,
+  `bulk_ingest/source_queue.py`, `_RAW_REFUSAL_KINDS`, `scripts/bench/library_metadata_parity.py` and the tests that
+  name it.
+- `not_a_raw` and `undecodable_picture` stay.
+- The front's `ErrorKind::NoEmbeddedJpeg` stays: it is the front's answer, which Python now reads as a reason.
 
 ### 4.8 Formats table, uploads, contracts, docs, settings
 
 - **`examples/formats/accepted.tsv`**:
   - the 29 `raw` rows keep kind `raw`, which drives pairing (`bundles.py`) and the media pass. Their decoder becomes
-    `libraw`. The `.3fr` note reads "camera RAW: decoded in full by LibRaw on the engine, by content"; the others
-    keep "camera RAW suffix";
+    `libraw`: the engine's decoder for them, which `decoders_of` must keep switched on. The `.3fr` note reads
+    "camera RAW by ExifTool FileType: the embedded JPEG when its long side is at least 3,000 px, else decoded in
+    full by LibRaw on the engine"; the others keep "camera RAW suffix";
   - `.tif`, `.tiff` and `.sti` notes: "a TIFF whose content is a camera RAW is decoded as the RAW";
   - the header comment's kind description for `raw` changes to match.
 - **`op_config::formats`** (Rust) and **`src/domain/accepted_formats.py`** (Python) move together:
@@ -371,50 +513,38 @@ Every one of these goes in the same lane (R3). Names are from the code; the lane
   - `src/config/curation.py` reads `upload_extensions()` and follows with no edit.
 - **The host-route table test** `every_decoder_of_the_table_is_read_by_a_container_and_no_other_is_named` filters
   `Photo | Raw`.
-- **Contracts:** `frame_engine_v1.json` (`cpu_raw`) and `derived_key_cases.json` (no `raw_previews`), both through
-  `make contracts` / the codegen scripts. No OpenAPI route changes: the only route deleted is internal to the front.
+- **Contracts:** `frame_engine_v1.json` (`cpu_raw`) through `make contracts`. `derived_key_cases.json` is unchanged:
+  `raw_previews` stays. No OpenAPI route changes. The front's internal `raw_preview` answer gains `full_width` and
+  `full_height` (§4.7). It is not in `contracts/`, and its client parser (`src/clients/photo_path_answers.py`
+  `raw_preview_of`) is the contract, tested on both sides.
 - **Docs:**
   - `docs/CURATION.md`: the RAW paragraphs under "Photos that are several files", and "Accepted file types";
-  - `docs-site/docs/guides/library-memories.mdx` ("A camera RAW is shown by the JPEG inside it");
-  - `docs-site/docs/developer-guide/library-memories-dev.mdx` (the **RAW.** bullet);
+  - `docs-site/docs/guides/library-memories.mdx` ("A camera RAW is shown by the JPEG inside it": now "by the JPEG
+    inside it when that is at least 3,000 px, else decoded in full; zoom, print and export decode it in full");
+  - `docs-site/docs/developer-guide/library-memories-dev.mdx` (the **RAW.** bullet: the rule, the constant, the
+    fallback reasons; `no_embedded_jpeg` leaves the failure kinds);
   - `docs-site/docs/developer-guide/image-engine.mdx` (the `host/` list gains "camera RAW through LibRaw");
   - `docs-site/docs/guides/library-gallery.mdx` (line 19 stays true; checked);
   - the monitoring page that lists engine metrics, if one does;
-  - `CHANGELOG.md` (Unreleased: Changed, Removed).
+  - `CHANGELOG.md` (Unreleased: Added: full RAW decode; Changed: RAW without a usable preview is no longer refused).
   - `docs/design/photo_library/90_owner_questions.md` row E1 stays as the record of its time.
-- **Settings:** none. `env.template` is unchanged. The development parameters are fixed in code; a setting would be
-  a second look to maintain and test.
+- **Settings:** none. `env.template` is unchanged. The 3,000 px bar is the constant `RAW_PREVIEW_MIN_LONG_SIDE`
+  (owner: a constant, not a setting). The development parameters are fixed in code; a setting would be a second
+  look to maintain and test.
 - **ExifTool metadata:** unchanged (§2).
 
 ### 4.9 Renditions, thumbnails, pairs
 
-- Renditions, derivative JPEGs, crop JPEGs, signals and ThumbHash come from the developed frame on the GPU, as for
-  every format.
-- The library's full-size view serves the largest rendition, and Download sends the RAW original (unchanged).
+- Renditions, derivative JPEGs, crop JPEGs, signals and ThumbHash come from the frame the engine decoded: the
+  preview when it serves, else the full decode.
+- Larger pictures follow §4.7's on-demand rule. Download sends the RAW original (unchanged).
 - A RAW beside a JPEG of its stem stays a member of that photo (`src/services/library/metadata/bundles.py`), and
-  only the JPEG is decoded. The camera's JPEG is the photo; question Q3 confirms.
+  only the JPEG is decoded (owner, 10 Dec).
 
-### 4.10 Photos already ingested from the preview (lane R5; Q1)
+### 4.10 Photos already stored
 
-On an upgraded install, every lone-RAW photo has detections, faces, vectors, text and renditions from the
-embedded JPEG, and a `raw_previews` file. Once R3 merges nothing reads those files, and nothing erases them.
-**R5 merges in the same wave as R3**, so no released build has the leak:
-
-- A periodic tick `op.periodic.raw_redecode`, built like `src/services/periodic/staged_analysis.py`
-  (`for_each_project` under a new advisory lock, libraries only, at most `PROJECTS_PER_TICK` per tick). It starts
-  one job `library_raw_redecode` per library that still has work.
-- The job first deletes the project's `projects/<key>/derived/raw_previews/` prefix through the store (one literal
-  prefix, owned by this job). It then sends, in pages, every photo whose `storage_key` suffix is in
-  `RAW_CANDIDATE_SUFFIXES` and whose `decode_route` is not `cpu_raw` through the same-photo refresh path
-  (`src/services/curation/ingest_refresh.py`, `refresh_rows`). Plan:
-  [changed_file_same_photo_plan.md](../changed_file_same_photo_plan.md). The refresh keeps `photo_key` and
-  `image_id`, keeps human claims (lock rule, face rule) and computes the derived data again.
-  - A TIFF that is no RAW is re-sent once and comes back `cpu_not_jpeg`. It is marked done by a per-photo ledger
-    row (`analysis` ledger kind `raw_redecode`) so it is not picked again.
-- **If the owner answers Q1 "no":** R5 keeps only the purge, and old RAW photos keep their preview-derived results
-  until the user re-ingests.
-- The tick and the job are upgrade code. They are deleted in the release after v0.8.0, as 0.6.0's upgrade code was
-  deleted in 0.7.0.
+Nothing is re-decoded and nothing is purged. No one runs this code yet (owner, 10 Dec), so no stored previews or
+preview-derived results exist that the hybrid would have to replace. The earlier draft's lane R5 is dropped.
 
 ### 4.11 Tests that prove Part A (all CPU, all in lanes)
 
@@ -439,11 +569,37 @@ embedded JPEG, and a `raw_previews` file. Once R3 merges nothing reads those fil
 - `host/need.rs`: the RAW rows of the floor test. `tests/host_need.rs` (committed fixtures): RAW need between 1 and
   1.5 times the peak.
 - `photo/host_tests.rs`: `cpu_raw` route and `reduced` label `raw`.
-- Python:
-  - `tests/domain/` for `CPU_REASONS`, `upload_extensions` and `decoders_of` parity with Rust;
-  - `tests/curation/` for `_undecodable` wording and for `call_engine` sending a RAW candidate as a keyed file with
-    no preview call;
-  - `tests/library/test_lone_raw_decision.py` updated (no `not_a_raw` or `no_embedded_jpeg` terminal kinds).
+- Python (lane R2): `tests/domain/` for `CPU_REASONS`, `upload_extensions` and `decoders_of` parity with Rust;
+  `tests/curation/` for the `_undecodable` wording.
+- **The hybrid (lane R3):**
+  - `tests/domain/test_raw_formats.py`: `preview_serves` at 2,999, 3,000 and 3,001 px; aspect at 0.5 % and 0.6 %;
+    a `max_side == 0` cut; a padded box that fits and one that does not; renditions only.
+  - `tests/curation/test_raw_preview.py`, rewritten around `DecodeInput`, with a fake front and store:
+    - a serving preview gives bytes and the reason `served`;
+    - `no_embedded_jpeg` gives the RAW file (no error);
+    - `not_a_raw` still raises;
+    - a cut list asking for 8,192 px gives the RAW.
+  - `tests/curation/` for `call_engine`: a preview answered `decoder` is retried once with the RAW; two refusals give
+    `undecodable_picture`.
+  - Wiring tests (with a recording fake engine) for the four call sites of §4.7's table: each passes its cuts, and an
+    8,192 px request on a photo with a 4,416 px preview sends the RAW.
+  - `tests/library/test_lone_raw_decision.py`: `no_embedded_jpeg` leaves `TERMINAL_ERROR_KINDS`; `not_a_raw` stays.
+  - `engine/crates/op_media/tests/`: `developed_size` on the 16 x 16 DNG of R1's test (flip 0 and flip 6), and an
+    error for a non-RAW.
+  - `engine/crates/op_api/tests/front/photo_raw_preview.rs`: the answer carries `full_width` and `full_height`.
+- **The three fallback cases of §3.6**, each with a committed fixture and a wave check on the real CC0 file. The real
+  files enter `format_set_v1` (lane S1); the committed fixtures are small.
+
+  | Case | Committed fixture (lane R3 unless named) | Real file and wave check |
+  |---|---|---|
+  | **Panasonic DC-GH6**, 1,920 x 1,440 JPEG preview | a header-only JPEG (SOI, SOF0 claiming 1920 x 1440, EOI; about 40 bytes) as the kept preview in the fake store: `decode_input` gives the RAW with reason `preview_small`, and `jpeg_size` reads 1920 x 1440 | `raw.pixls.us/data/Panasonic/DC-GH6/3-2.RW2`: ingest on C ends with `decode_route` `cpu_raw` and the photo width 5,792 |
+  | **Phase One IQ4 150MP**, a 640 x 480 bitmap and no JPEG | `op_media::preview::pick` on the recorded ExifTool tags of the file gives `NoJpeg` (extends the existing IIQ test with the real tag set, `engine/crates/op_media/tests/fixtures/exiftool/phase_one_iq4_150mp.json`). Python: the front's `no_embedded_jpeg` answer gives the RAW with reason `no_embedded_jpeg` | `raw.pixls.us/data/Phase One/IQ4 150MP/IQ4_150MP_L_14.iiq`: ingest on C ends `cpu_raw`, the frame reduced to the 100 MP cap (scale 0.81), the photo row at the full size 14,204 x 10,652 |
+  | **Canon EOS R5 Mark II CR3**, Canon H.265 (CISZ) preview | (a) R2: `host::container` of a buffer starting `00 00 00 18 'CISZ'` is not `Heif`, LibRaw does not open it, and it answers `decoder`, so a bare H.265 frame can never pass as a picture. (b) The ExifTool tags of the file, recorded as `engine/crates/op_media/tests/fixtures/exiftool/canon_r5m2_cr3.json` (tags only, CC0 source), pinned in `pick`: whatever ExifTool 13 names, the largest JPEG is below 3,000 px or absent. (c) Python: that answer gives the RAW with reason `preview_small` or `no_embedded_jpeg` | `raw.pixls.us/data/Canon/Canon EOS R5m2/RAW.CR3` and `CRAW.CR3`: ingest on C ends `cpu_raw` at 8,222 x 5,488 |
+
+  The two tag fixtures are recorded by the coordinator before the wave, with `exiftool -j -G1 -FileType -JpgFromRaw
+  -PreviewImage -OtherImage` (the tags `pick` reads, without `-b`). The lane writes the tests against the shape of
+  the existing `pick` tests and fills in the recorded values. The Pixel 8 Pro DNG (a 2,560 px preview) is in the set
+  too, with the same check as the GH6.
 - `op-frame-engine host-decode` (new CPU subcommand in `engine/crates/frame_engine/src/main.rs`, using
   `host::admit` and `decode_checked` only, no GPU):
   - `--png OUT FILE` writes the upright frame as PNG with no colour profile;
@@ -488,7 +644,7 @@ licence URL, SHA-256, bytes, how it was made (fetched, or the encoder and its ve
 | JPEG 2000 | one real `openjpeg-data` file (if licensed); scene `.jp2` and `.j2k` |
 | PSD | scene (ImageMagick, layered) |
 | SVG | one real Commons SVG with text |
-| RAW | from the CC0 part of the metadata test set, among files LibRaw decoded in §3.1: up to 3 per extension for CR2, CR3, NEF, ARW, RAF (X-Trans), ORF, RW2, PEF, SRW, 3FR, IIQ, DNG (camera and phone), RWL; at least one with flip 5 or 6 and one 4-colour or linear DNG; chosen with seed 20261210, rule in the manifest |
+| RAW | from the CC0 part of the metadata test set, among files LibRaw decoded in §3.1: up to 3 per extension for CR2, CR3, NEF, ARW, RAF (X-Trans), ORF, RW2, PEF, SRW, 3FR, IIQ, DNG (camera and phone), RWL; at least one with flip 5 or 6 and one 4-colour or linear DNG; chosen with seed 20261210, rule in the manifest. **Plus the 26 files of the preview survey (§3.6, URLs in `previews.md`)**, which carry both paths: 20 preview-path files and 6 full-decode files, including the GH6, Phase One IQ4, R5 Mark II and Pixel 8 Pro cases. Each RAW row records its expected path (`preview` or `full`) and reason from `preview_serves`, computed by S1 from the survey sizes. |
 
 ### 5.2 How the two outputs are made
 
@@ -507,18 +663,29 @@ not used.
   to `POST /analyze` with `include_embedding=true`, `include_face_embeddings=true`, `enable_ocr=true`,
   `confidence=0.25` and `face_confidence=0.5`. It keeps detections by class **name**, face boxes, scores and
   embeddings, the frame embedding, and OCR lines, plus the reported image size.
-  - **RAW:** C gets the RAW file. B gets `op-frame-engine host-decode --png` of the same RAW, produced before the
-    window from C's built binary (CPU). Both model stacks then see the same pixels: B through its PNG route, C
-    through LibRaw.
+  - **RAW:** C gets the RAW bytes, which an inference route decodes in full (§4.7 step 6). B gets
+    `op-frame-engine host-decode --png` of the same RAW, produced before the window from C's built binary (CPU).
+    Both model stacks then see the same pixels: B through its PNG route, C through LibRaw.
 - **Level 2, ingest outputs** (quality signals and renditions): `format_sweep.py ingest` ingests the set into one
   fresh library project per stack through the bed's L2 client (`scripts/research/bench3/clients/ingest.py`, which
   deletes the project after). For each photo it reads
   `GET /curation/projects/{project}/library/photos/{image_id}` (`width`, `height`, `signals`, `objects`, `faces`,
-  `text`, `preview_url`) and fetches the preview picture. For a RAW, B ingests the PNG.
+  `text`, `preview_url`) and fetches the preview picture. RAW files take the hybrid on C:
+  - A **preview-path** RAW is ingested as the RAW by **both** stacks. v0.7.0's preview path and v0.8's hybrid
+    then decode the same embedded JPEG, so the bars apply directly. C must also report reason `served`, a
+    non-`cpu_raw` route, and the full developed size as `width` and `height` (B reports the preview's size, so F1's
+    size check compares C against LibRaw's `developed_size`, not against B).
+  - A **full-decode** RAW is ingested as the RAW by C, and B ingests C's PNG of it. v0.7.0 cannot take such a file
+    whole: it refuses it `no_embedded_jpeg`, or decodes a sub-3,000 px preview.
+- **Level 3, full resolution on demand** (C only, RAW only): for each preview-path RAW of level 2,
+  `GET /curation/projects/{project}/images/{image_id}/file?max_dim=8192`. The answer's long side must equal
+  min(8,192, the full developed long side), which is larger than the preview's. C's
+  `op_frame_engine_images{decode_route="cpu_raw"}` must grow by one per photo on the first request and not on a
+  repeat (the cut is kept).
 - **Informational rows (no bar):**
-  - B also ingests the original RAW files, which takes v0.7.0's embedded-JPEG path. The report shows, per RAW, how
-    far the preview-derived outputs are from the full decode: detection agreement, face count, frame-embedding
-    cosine, OCR identity. That is the evidence for Q1 and Q2.
+  - For the preview-path RAWs, C's level-1 outputs (full decode of the bytes) against level 2 (preview): how far
+    the preview-derived outputs are from the full decode (detection agreement, face count, frame-embedding cosine,
+    OCR identity). It shows what the 3,000 px bar costs in model output. The owner can revisit the constant on it.
   - The engine's decode seconds per container, from C's `op_frame_engine_stage_seconds`.
 - **Compatibility first**, as plan 05 §5.3 requires: one file through each stack's `/analyze` and the photo detail.
   A field a tag lacks is dropped from the comparison and named in the report. A stack is never changed.
@@ -538,6 +705,8 @@ one photo. A file passes only if every bar that applies to it passes.
 | F6 | quality signals | the same keys; numeric values within 0.01 absolute or 1 % relative, whichever is larger; text values identical |
 | F7 | renditions | the preview picture has the same size; PSNR at least 40 dB against B's |
 | F8 | RAW decode (C only, CPU, before the window) | the `host-decode --sweep` of every set RAW answers ok; its PNG equals the corpus generator's reference for the same file (bit-identical, §4.11 method) |
+| F9 | hybrid path (C, level 2) | each RAW takes the path and reason its manifest row expects; a preview-path photo's `width` and `height` equal `developed_size`; a full-decode photo's route is `cpu_raw` |
+| F10 | full resolution on demand (C, level 3) | the served long side is min(8,192, the full long side); exactly one full decode per photo, none on the repeat |
 
 A failed file goes back to one lane as code work, named with its row. If the cause is a model-family difference
 that the family gates (00_plan §9.3) already record for the same photo, the row cites that gate result instead of
@@ -587,28 +756,28 @@ through both engines, so neither run repeats a family gate, which uses COCO JPEG
 ## 7. Sequencing
 
 ```
-R1 libraw_sys ──> R2 raw host route ──> R3 delete preview path ─┐
-                         │                                       ├──> wave W8 (coordinator) ──> release acceptance (sweep again)
-S1 format set ───────────┤        R5 redecode + purge (Q1) ──────┤
-S2 format sweep tool ────┤        R4 docs ───────────────────────┤
-M1 host_need real mode ──┘                                       ┘
+R1 libraw_sys ──┬──> R2 raw host route ──────────┐
+                └──> R3 hybrid (preview rule,    ├──> wave W8 (coordinator) ──> release acceptance (sweep again)
+                     fallback, on-demand, size) ─┤
+S1 format set ───────────────────────────────────┤
+S2 format sweep tool ────────────────────────────┤
+M1 host_need real mode ──────────────────────────┤
+R4 docs (after R2 and R3 merge) ─────────────────┘
 ```
 
 - **Now, in parallel:** R1, S1, M1, and S2 once `v8-bench3-fix` has merged.
-- **R2** starts when R1 merges. It needs the crate. It can code against §4.1's bindings list while R1 runs, but
-  merges after R1.
-- **R3** branches from `int/v080` after R2 merges. R3 deletes `raw_file_types` and `picture_file_types` in
-  `op_config/src/formats.rs`, a file R2 also edits.
-- **R4** and **R5** start when R2 merges. R5 also needs the owner's answer to Q1.
-- **R3, R4 and R5 merge before the wave.**
+- **R2 and R3** start when R1 merges. Their files are disjoint (§8). R3 needs `libraw_sys` for
+  `op_media::raw_size`, and its Python tests use a fake engine, so it does not wait for R2. Merge R2 first.
+- **R4** writes from the names of this plan and merges after R2 and R3.
 - **Wave W8**, on the merged tree, in order:
-  1. one engine image build;
+  1. one engine image build, plus the main image for the front's `raw_preview` change;
   2. CPU rows: the RAW coverage row (§5.4), F8, the fuzz smoke, `host_need` with `HOST_NEED_SAMPLES` (§6);
-  3. bed B and C up (untimed, GPU 0, shared host lock): F1 to F7;
+  3. bed B and C up (untimed, GPU 0, shared host lock): F1 to F7, F9 (level 2), F10 (level 3);
   4. the offline suite, `-m native`, `cargo test --workspace`, `.venv/bin/pre-commit run --all-files` and
      pre-push, and `scripts/docs/check_docs_vs_code.py`.
 
-  Reds go back to one lane each.
+  Before the wave, the coordinator records the two ExifTool tag fixtures of §4.11 and runs S1's `fetch` and
+  `encode`. Reds go back to one lane each.
 
 ## 8. Part D: lane cards
 
@@ -630,56 +799,65 @@ docs, `image` and `libheif-rs` docs.rs at the pinned versions. Model: Sonnet (ef
 | # | Lane | Files (disjoint) | Red first | Done when | Owed to the wave |
 |---|---|---|---|---|---|
 | R1 | **`v8-libraw-sys`**, Sonnet high | `engine/crates/libraw_sys/**` (new), `engine/Cargo.toml`, `engine/Cargo.lock`, `scripts/codegen/check_layering.py` (rows), `scripts/codegen/libraw_bindings.sh` (new), `.pre-commit-config.yaml` (excludes), `docker/frame-engine/vendored-c-libraries.cdx.json`, `ATTRIBUTION.md`, `engine/deny.toml` (comment), `docs/design/v080_rust/03_upstream_ledger.md` | a crate test that builds a 16 x 16 RGGB DNG in memory (as `host_tiff_sinar.rs` builds a TIFF), opens and unpacks it through the raw bindings, and fails before the build script exists; bindgen layout tests | `cargo test -p libraw_sys --locked`, clippy, doc and `cargo deny check licenses bans sources` green; the layering check passes with the new rows and fails on a planted edge | the engine image build (W8 step 1) |
-| R2 | **`v8-raw-host`**, Sonnet high | `engine/crates/frame_engine/src/host/raw.rs` (new), `host/mod.rs`, `host/need.rs`, `photo/source.rs`, `photo/host_tests.rs`, `metrics.rs`, `src/main.rs` (`host-decode`), `engine/crates/frame_engine/Cargo.toml`, `tests/golden_raw.rs` (new), `tests/golden/raw/**` (new), `tests/host_need.rs` (committed RAW rows only), `tests/golden/metrics_families.json`; `engine/crates/op_config/src/formats.rs` (`decoders_of`, `upload_extensions`); `engine/crates/op_engine_client/src/answer/branches.rs`; `examples/formats/accepted.tsv`; `src/domain/accepted_formats.py`, `src/domain/decode_route.py`; `src/services/curation/ingest_gpu_decode.py` (`_undecodable` only); `contracts/json/frame_engine_v1.json` (generated); `scripts/codegen/frame_engine_raw_corpus.py` (new); `tests/native/` (one `host-decode` case); Python tests in `tests/domain/`, `tests/curation/` for the above | §4.11 list: goldens, orientation table, container order, refusal statuses, `cpu_raw`, the floor rows, the wording | every §4.11 test green; `make contracts-check` clean; hooks on touched files | F8, fuzz smoke, coverage row, F1 to F7 |
-| R3 | **`v8-raw-preview-out`**, Sonnet medium; branches after R2 merges | every file of §4.7's table, `engine/crates/op_config/src/formats.rs` (the two functions), `contracts/json/derived_key_cases.json` (generated), `requirements-test.txt` (the `rawpy` pin for `library_picture_check.py`; the coordinator installs it into the shared `.venv` first) | a test that `rg`-style scans the tree for `raw_preview`, `raw_previews`, `not_a_raw`, `no_embedded_jpeg`, `read_embedded_jpeg` and fails while any remain (`tests/test_no_raw_preview_path.py`); then the deletions | the scan test passes; `cargo test --workspace` (touched crates) and the touched Python tests green | offline suite, `--all-files` |
+| R2 | **`v8-raw-host`**, Sonnet high | `engine/crates/frame_engine/src/host/raw.rs` (new), `host/mod.rs`, `host/need.rs`, `photo/source.rs`, `photo/host_tests.rs`, `metrics.rs`, `src/main.rs` (`host-decode`), `engine/crates/frame_engine/Cargo.toml`, `tests/golden_raw.rs` (new), `tests/golden/raw/**` (new), `tests/host_need.rs` (committed RAW rows only), `tests/golden/metrics_families.json`; `engine/crates/op_config/src/formats.rs` (`decoders_of`, `upload_extensions`); `engine/crates/op_engine_client/src/answer/branches.rs`; `examples/formats/accepted.tsv`; `src/domain/accepted_formats.py`, `src/domain/decode_route.py`; `contracts/json/frame_engine_v1.json` (generated); `scripts/codegen/frame_engine_raw_corpus.py` (new); `tests/native/` (one `host-decode` case); Python tests in `tests/domain/` for the above | §4.11's engine list: goldens, orientation table, container order (including the bare CISZ H.265 buffer), refusal statuses, `cpu_raw`, the floor rows | every §4.11 test green; `make contracts-check` clean; hooks on touched files | F8, fuzz smoke, coverage row, F1 to F7 |
+| R3 | **`v8-raw-hybrid`**, Sonnet high; after R1 merges, beside R2 | Python: `src/domain/raw_formats.py` (`RAW_PREVIEW_MIN_LONG_SIDE`, `preview_serves`), `src/domain/jpeg_markers.py` (`jpeg_size`), `src/services/curation/raw_preview.py` (`DecodeInput`, the rule, no-preview fallback), `src/services/curation/ingest_gpu_decode.py` (`call_engine` passes `derived` to `decode_input`, the one retry with the RAW, `_raw_failure`, `_RAW_REFUSAL_KINDS`, `_undecodable` wording of §4.6), `src/services/engine_inference.py` (the new `decode_input` result), `src/services/curation/ingest_models.py` and `bulk_ingest/source_queue.py` (`ERROR_KIND_NO_EMBEDDED_JPEG` out), `src/clients/photo_path_answers.py` (`full_width`, `full_height`), the ingest step that writes `photos.width` and `photos.height` (found from `src/services/curation/ingest_index.py`; normalisation untouched), `src/core/metrics.py` (`op_raw_decode_source_total`); Rust: `engine/crates/op_media/src/raw_size.rs` (new), `op_media/src/lib.rs`, `op_media/Cargo.toml`, `op_media/tests/fixtures/exiftool/*.json` and the `pick` tests, `engine/crates/op_api/src/photo_path/raw_preview.rs` (answer fields), `engine/crates/op_api/tests/front/photo_raw_preview.rs`, `scripts/codegen/check_layering.py` (the `op_media` row); scripts: `scripts/bench/library_metadata_parity.py`, `scripts/bench/library_picture_check.py` (a refusal now means both the preview and the RAW failed: the second decoder reads the RAW with `rawpy`), `requirements-test.txt` (`rawpy` pin; the coordinator installs it into the shared `.venv` first); tests of §4.11 "The hybrid" and the three fallback cases | `preview_serves` at the 3,000 px edge and the cut rules; `no_embedded_jpeg` -> RAW, not an error; the retry; an 8,192 px whole-frame request on a 4,416 px preview sends the RAW; `developed_size` of the tiny DNG; the GH6, Phase One and R5 Mark II fixtures | the touched Rust crates' tests, clippy and doc green; the touched Python tests, ruff and mypy green; hooks on touched files; the report lists every reader of `photos.width` and `photos.height` it checked | F9, F10, the three fallback rows on real files |
 | R4 | **`v8-raw-docs`**, Sonnet medium (or Haiku for the mechanical part) | the docs of §4.8 and `CHANGELOG.md` | `scripts/docs/check_docs_vs_code.py` on each touched page | the docs checker and naming-leak scan green; every sentence names code that exists after R2 and R3 | docs check on the merged tree |
-| R5 | **`v8-raw-redecode`**, Sonnet high; after R2 merges **and** Q1 | `src/services/periodic/raw_redecode.py` (new), the task module and route for `library_raw_redecode` under `src/tasks/` and `src/config/task_routes/` (names per those folders' patterns), the beat schedule entry, `src/config/advisory_locks.py` (one lock), the analysis-ledger kind `raw_redecode` wherever kinds are listed, tests under `tests/library/` and `tests/periodic/` | the tick starts one job per library with pending RAW photos and none for a library without; the job purges the prefix first, refreshes a page, marks a TIFF that stays `cpu_not_jpeg` done, and keeps a human claim (fake engine, fake store) | unit tests green; no `revoke`, no `queue=` on the decorator, no I/O in `worker_process_init` | a live upgrade check in W8: a v0.7.0 library with three lone RAWs ends with `cpu_raw` routes and no `raw_previews` objects |
-| S1 | **`v8-format-set`**, Sonnet medium | `scripts/datasets/fetch_format_set.py` (new), `scripts/datasets/manifests/format_set_v1.json` (new), its tests under `tests/scripts/` (fake downloads, licence refusal, selection rules) | a row without a licence is refused; the scene rule picks the same id from a fixture annotation file; the RAW pick is stable for the seed | tests green; `--list-only` prints the plan; the `encode` subcommand prints the container argv and runs nothing | the coordinator runs `fetch` and `encode` before W8 (network, Docker) |
-| S2 | **`v8-format-sweep`**, Sonnet medium; after `v8-bench3-fix` merges | `scripts/research/bench3/format_sweep.py` (new), `docker/bench/three_stacks/up.sh` and `config.env` (model-set option), tests under `tests/scripts/` with canned `/analyze` and photo-detail answers | each bar F1 to F7 fails on a planted difference (a box moved below IoU 0.9, a missing face, cosine 0.998, one OCR line changed, a signal off by 2 %, a preview at 39 dB); class identity by name (a swapped class index with the same name passes) | tests green; `--dry-run` against canned answers prints the report shape | F1 to F7 in W8 |
+| S1 | **`v8-format-set`**, Sonnet medium | `scripts/datasets/fetch_format_set.py` (new), `scripts/datasets/manifests/format_set_v1.json` (new), its tests under `tests/scripts/` (fake downloads, licence refusal, selection rules) | a row without a licence is refused; the scene rule picks the same id from a fixture annotation file; the RAW pick is stable for the seed; the 26 survey files carry the expected path and reason `preview_serves` gives for their recorded sizes (imported from `src/domain/raw_formats.py` once R3 merges; until then the expectation column is written from the plan's §3.6 table) | tests green; `--list-only` prints the plan; the `encode` subcommand prints the container argv and runs nothing | the coordinator runs `fetch` and `encode` before W8 (network, Docker) |
+| S2 | **`v8-format-sweep`**, Sonnet medium; after `v8-bench3-fix` merges | `scripts/research/bench3/format_sweep.py` (new), `docker/bench/three_stacks/up.sh` and `config.env` (model-set option), tests under `tests/scripts/` with canned `/analyze` and photo-detail answers | each bar F1 to F7, F9 and F10 fails on a planted difference (a box moved below IoU 0.9, a missing face, cosine 0.998, one OCR line changed, a signal off by 2 %, a preview at 39 dB, a RAW on the unexpected path, a 4,416 px answer to `max_dim=8192`, a second full decode on the repeat); class identity by name (a swapped class index with the same name passes) | tests green; `--dry-run` against canned answers prints the report shape | F1 to F7, F9, F10 in W8 |
 | M1 | **`v8-host-need-real`**, Sonnet medium | `engine/crates/frame_engine/tests/host_need.rs` (the `HOST_NEED_SAMPLES` mode only; R2 owns its RAW committed rows: M1 merges after R2 or rebases its hunk) | with the variable set to a list naming a missing file, the test fails | the mode builds and is inert without the variable | §6 measurement in W8 |
 | M2 | **`v8-need-fix`**, Sonnet medium; only if W8's §6 row is red | the formula module that failed (`host/heic.rs`, `host/jxl.rs`, `host/jp2.rs` or `host/raw.rs`), `host/need.rs` if the worst path moves | the measured row (cited in the doc comment) | the next wave's §6 row green | §6 rerun |
 | W8 | **Wave** (coordinator) | §7 | | every row green; results into [02_sources.md](02_sources.md) §E and the report folder | |
 
-## 9. Part E: risks and owner questions
+## 9. Part E: risks and the owner's answers
 
 ### 9.1 Risks
 
-1. **LibRaw is C++ and has a CVE history.** A crafted file could crash the engine process, which takes every photo
-   in flight with it. A retried ingest could then crash it again. Mitigations:
+1. **LibRaw is C++ and has a CVE history, and it runs in process** (owner answer Q4). A crafted file could crash
+   the engine process, which takes every photo in flight with it. A retried ingest could then crash it again.
+   Mitigations:
    - the newest release, 0.22.3;
    - the fuzz smoke of §4.11;
-   - the ledger row that tracks upstream fixes;
-   - question Q4.
+   - the ledger row that tracks upstream fixes.
 
-   libheif (C++) and libjpeg-turbo (C) already carry the same exposure.
-2. **CPU cost.** 4 to 8 s per Bayer RAW and about 16 s per X-Trans RAW on one core [E]. A RAW-heavy first import is
-   CPU-bound at about 6 photos/s on 24 lanes. The GPU path (§3.3) waits for a measured run.
-3. **Look.** LibRaw's development is not the camera's picture style. Detector and encoder outputs move between the
-   preview and the full decode. The informational rows of §5.2 measure by how much.
+   libheif (C++) and libjpeg-turbo (C) already carry the same exposure. Under the hybrid, LibRaw sees only the
+   fallback files and the on-demand requests.
+2. **CPU cost.** A full decode takes 4 to 8 s per Bayer RAW and about 16 s per X-Trans RAW on one core [E]. It is
+   paid by the RAWs without a usable preview and by the first full-resolution request of a photo. That first zoom
+   to 8,192 on a 61 MP RAW waits about 7.5 s inside the request's engine wait; the cut is kept afterwards. The GPU
+   path (§3.3) waits for a measured run.
+3. **Two looks in one library, and on one photo.** A preview-path photo shows the camera's picture style, while a
+   full-decode photo, and the on-demand zoom, print and export of any RAW, show LibRaw's neutral development (owner
+   answer Q2).
+   - Zooming into a preview-ingested photo can change its colour and brightness at the 2,048 px level.
+   - A printed or exported RAW is the neutral development, not the camera look the grid showed.
+   - The model outputs of the two kinds also differ. The informational row of §5.2 measures by how much.
 4. **Coverage gaps** (61 of 1,950 public files [E]): GoPro GPR, Nikon HE/HE*, the newest Nikon Z5_2 and Z50_2,
    some Samsung DNGs, lossy DNG if `USE_JPEG` is not wired, and DNG 1.7 with JPEG XL (needs the Adobe DNG SDK).
-   They are refused with a plain reason and counted by the new metric. Upgrades go through the upstream ledger.
-5. **Vendored source** adds about 5 MB and a manual upgrade step (§4.1).
-6. **File sizes.** RAW files are 25 to 160 MB. The upload cap (`MAX_FILE_SIZE_MB`, 50) refuses most RAW uploads
+   A file whose preview serves still ingests. It fails only if it needs the full decode, with a plain reason
+   counted by the new metric. Upgrades go through the upstream ledger.
+5. **The recorded size is not the decoded size** for a preview-path photo (§4.7). Boxes are normalised on the
+   decoded preview, and the 0.5 % aspect bar keeps them within that tolerance on the full decode. A reader of
+   `photos.width` and `photos.height` that converts pixels against the preview's own pixels would be wrong. R3
+   lists and checks every reader.
+6. **Vendored source** adds about 5 MB and a manual upgrade step (§4.1).
+7. **File sizes.** RAW files are 25 to 160 MB. The upload cap (`MAX_FILE_SIZE_MB`, 50) refuses most RAW uploads
    until raised; folder ingest is unaffected. Keyed reads stop at `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (256), which an
    uncompressed 150 MP IIQ can pass: refused `too_large`, with the setting named in the docs.
-7. **Re-decode changes results** of existing RAW photos (Q1). The refresh path keeps human claims; machine
-   detections, vectors and clusters are recomputed.
+8. **The 3,000 px bar rests on 26 files**, one or two models per make (`previews.md`). The share of each path
+   across the 1,950-file set is not measured by this plan. The `raw_preview` front call and `jpeg_size` read it
+   without decoding, if the owner wants the census before the release.
 
-### 9.2 Questions for the owner (recommendation first)
+### 9.2 The owner's answers (10 Dec 2026)
 
-- **Q1. Re-decode the RAW photos already ingested from the preview?** Recommended: **yes**, by the R5 job on upgrade.
-  The owner's rule is "always", and mixed sources in one library make clusters and search inconsistent. The cost is
-  one CPU-bound pass over the RAW photos.
-- **Q2. Development look: LibRaw neutral (camera white balance, sRGB, auto-brightness), with no attempt to imitate
-  each camera's JPEG style?** Recommended: **yes**. Imitating picture styles needs per-camera tone curves that no
-  maintained open library provides. The sweep's informational rows show what it changes.
-- **Q3. A RAW beside its camera JPEG: keep the JPEG as the photo and the RAW as its member, not decoded?**
-  Recommended: **yes**. The pair is one photo, and the JPEG is the camera's own render of the same exposure.
-  Decoding both would double the cost for one photo.
-- **Q4. Crash isolation:** run LibRaw in process (as libheif is) now, and move it to a separate decoder process only
-  if a crash is ever seen? Recommended: **yes**. A child-process decoder adds a pipe copy of up to about 450 MB per
-  150 MP photo and a new failure mode, against a risk the fuzz smoke and the newest release already reduce.
+| Question | Answer | Where it lands |
+|---|---|---|
+| Mode | Hybrid: the embedded JPEG when its long side is at least 3,000 px; the full LibRaw decode when it is smaller or missing, and on demand for full-resolution zoom, print and export. The bar is a named constant, not a setting. | §0, §4.7 |
+| Q1, re-decode stored RAW photos | Not needed: no one runs this code yet. The re-decode lane and the purge of stored previews are dropped. | §4.10 |
+| Q2, development | Neutral: camera white balance, sRGB, auto-brightness. | §3.2 |
+| Q3, RAW beside its JPEG | The JPEG is the photo; the RAW is its member file. | §4.9 |
+| Q4, isolation | LibRaw runs in process. | §9.1 risk 1 |
+
+No question is open.
 
 ## 10. Sources (read 2026-12-10)
 
@@ -732,5 +910,16 @@ docs, `image` and `libheif-rs` docs.rs at the pinned versions. Model: Sonnet (ef
   - https://github.com/libjxl/testdata (CC-BY-4.0)
   - https://github.com/nokiatech/heif_conformance and https://github.com/uclouvain/openjpeg-data (no licence
     field; README checked per file)
+- Preview sizes: `artifacts_local/raw_decoder_survey_20261210/previews.md` (26 CC0 files, rawpy 0.28.0 / LibRaw
+  0.22.2 `extract_thumb`, source URLs listed there).
+- LibRaw's H.265 preview:
+  - `libraw/libraw_const.h` (`enum LibRaw_thumbnail_formats`: `LIBRAW_THUMBNAIL_H265 = 6`; `enum
+    LibRaw_image_formats`: `LIBRAW_IMAGE_H265 = 4`):
+    https://github.com/LibRaw/LibRaw/blob/master/libraw/libraw_const.h
+  - `src/decoders/unpack_thumb.cpp` (the `CISZ` check):
+    https://github.com/LibRaw/LibRaw/blob/master/src/decoders/unpack_thumb.cpp
+  - `doc/API-datastruct.html` (`LIBRAW_IMAGE_H265` "is not complete HEIC file but several MP4 boxes plus image
+    data"; `LIBRAW_THUMBNAIL_H265` "a H.265 data frame (read from RAW file as is)"):
+    https://www.libraw.org/docs/API-datastruct-eng.html
 - Measured here: `artifacts_local/raw_decoder_survey_20261210/` (coverage JSON lines). The §3.3 timings were taken
   with rawpy 0.28.0 in a throwaway venv that has been removed.
