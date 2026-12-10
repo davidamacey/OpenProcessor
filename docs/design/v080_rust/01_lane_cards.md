@@ -1274,6 +1274,18 @@ from the Python service instead (ask the owner).
 
 ## Plan 06
 
+### C2 v8-vp-decode-delay (plan 06 L3 item 5)
+
+**Result.** `NvdecFactory::open_with_display_delay(ordinal, delay)` (`open` is delay 0): the parser's `max_display_delay`
+(`ulMaxDisplayDelay`) and `delay` more decode surfaces than the stream asks for (`decode_surfaces`), so the surface count in
+the `SequenceKey` follows the delay and a changed count rebuilds the decoder. Nothing sets it yet (no env var; the video
+card chooses after the wave). Red first: `the_parser_shows_pictures_after_the_display_delay` and
+`the_decode_surfaces_follow_the_display_delay` failed (0 vs 2, 4 vs 6) with the delay ignored, green with it. Device leg
+`a_display_delay_shows_the_same_frames_in_the_same_order` (4 fixture clips with B frames and a sequence change; same pts and
+luma hash per frame, same order, delay 2 vs 0) passed on GPU 2 (tiny run). **Pending wave run:** the measuring test
+`decode_rate_and_decoder_memory_at_delay_0_and_2` (prints `DELAYROW` lines, delay 0,2,0,2); adoption by plan 06 5.3 (gain
+more than twice the same-arm spread and the memory row still passing) is the wave's call.
+
 ### A2 v8-vp-trackio (plan 06 L6 steps 1 to 3; the learn sync stays)
 
 **Result.** The device backend of the visual tracker no longer lends the frame or the pool to the kernels as
