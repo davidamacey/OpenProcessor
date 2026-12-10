@@ -19,7 +19,7 @@ use crate::demux::{Packet, VideoCodec};
 use crate::error::VideoError;
 use crate::ffi::{
     CHROMA_420, CreateInfo, CudaVideoCodec, Decoder as Nvdec, DispInfo, Nvcuvid, PacketFlags,
-    Parser, ParserEvents, PicRef, SURFACE_NV12, SURFACE_P016, VideoFormat,
+    Parser, ParserEvents, PicRef, PictureStatus, SURFACE_NV12, SURFACE_P016, VideoFormat,
 };
 
 /// The unit of the packets' timestamps in the parser.
@@ -134,6 +134,11 @@ pub trait FrameSink {
     ///
     /// Any error stops the decode; it comes back from [`Decoder::decode`].
     fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError>;
+
+    /// `count` pictures of the call that just ended failed to decode (or decoded with an error the
+    /// decoder concealed). The decode went on; a failed picture is not shown. The count comes
+    /// after the frames of the call, so a sink adds it to the next frame it takes.
+    fn decode_errors(&mut self, _count: u32) {}
 }
 
 /// A video decoder: packets in, frames to a sink.
@@ -187,6 +192,8 @@ struct Core {
     made_for: Option<(c_int, u32, u32, c_int, u8)>,
     format: Option<(PixelFormat, u32, u32, [i32; 4], ColourSpec)>,
     error: Option<VideoError>,
+    /// Pictures of the running call the decoder reported as failed, handed to the sink when it ends.
+    pending_errors: u32,
 }
 
 impl Core {
@@ -266,7 +273,7 @@ impl Core {
         Ok(c_int::try_from(surfaces).unwrap_or(c_int::MAX))
     }
 
-    fn show(&self, info: &DispInfo) -> Result<(), VideoError> {
+    fn show(&mut self, info: &DispInfo) -> Result<(), VideoError> {
         let (Some(decoder), Some((pixel, width, height, area, colour))) =
             (&self.decoder, self.format)
         else {
@@ -278,6 +285,18 @@ impl Core {
             return Err(VideoError::Sink(
                 "a picture was shown outside a decode call".into(),
             ));
+        };
+        // Damaged pictures are counted and the video goes on (the Video Codec SDK's `NvDecoder`
+        // reads `cuvidGetDecodeStatus` the same way); one that holds nothing usable is not shown.
+        let status = decoder.status(info.picture_index);
+        if status != PictureStatus::Fine {
+            self.pending_errors += 1;
+            if status == PictureStatus::Failed {
+                return Ok(());
+            }
+        }
+        let Some(decoder) = &self.decoder else {
+            return Ok(());
         };
         let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
         // the sink reads the surface on a stream of its own: the post-processing that writes it
@@ -420,6 +439,7 @@ impl NvdecDecoder {
             made_for: None,
             format: None,
             error: None,
+            pending_errors: 0,
         }));
         let parser = Parser::new(
             lib,
@@ -460,20 +480,33 @@ impl NvdecDecoder {
         let result = call(parser);
         let mut core = lock(&self.core);
         core.sink = SinkSlot(None);
-        parser_outcome(core.error.take(), result)
+        let errors = std::mem::take(&mut core.pending_errors);
+        let outcome = parser_outcome(core.error.take(), errors > 0, result);
+        drop(core);
+        if errors > 0 {
+            sink.decode_errors(errors);
+        }
+        outcome
     }
 }
 
 /// What a call to the parser came to. A callback's own error is the cause: the parser only says
-/// that it stopped. A parser failure no callback explains is a fault of the card or the driver
-/// (an Xid, a lost context), never a verdict on the video: it must not be stored as a corrupt one.
+/// that it stopped. A parser failure that no callback and no failed picture explains is a fault of
+/// the card or the driver (an Xid, a lost context), never a verdict on the video: it must not be
+/// stored as a corrupt one. After a failed picture the parser's failure is the damaged stream's.
 fn parser_outcome(
     callback: Option<VideoError>,
+    failed_pictures: bool,
     parser: Result<(), VideoError>,
 ) -> Result<(), VideoError> {
-    match callback {
-        Some(e) => Err(e),
-        None => parser,
+    match (callback, parser) {
+        (Some(e), _) => Err(e),
+        (None, Err(VideoError::Driver { call, code })) if failed_pictures => {
+            Err(VideoError::Bitstream(format!(
+                "{call} stopped after a failed picture (status {code})"
+            )))
+        }
+        (None, parser) => parser,
     }
 }
 
@@ -526,7 +559,7 @@ mod tests {
             call: "cuvidParseVideoData",
             code: 999,
         };
-        let out = parser_outcome(None, Err(driver));
+        let out = parser_outcome(None, false, Err(driver));
         assert!(
             matches!(out, Err(VideoError::Driver { code: 999, .. })),
             "{out:?}"
@@ -541,8 +574,19 @@ mod tests {
             call: "cuvidParseVideoData",
             code: 999,
         });
-        let out = parser_outcome(Some(cause), parser);
+        let out = parser_outcome(Some(cause), false, parser);
         assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
+    }
+
+    #[test]
+    fn a_parser_failure_after_a_failed_picture_is_the_damaged_streams() {
+        let parser = Err(VideoError::Driver {
+            call: "cuvidParseVideoData",
+            code: 999,
+        });
+        let out = parser_outcome(None, true, parser);
+        assert!(matches!(out, Err(VideoError::Bitstream(_))), "{out:?}");
+        assert!(parser_outcome(None, true, Ok(())).is_ok());
     }
 
     #[test]

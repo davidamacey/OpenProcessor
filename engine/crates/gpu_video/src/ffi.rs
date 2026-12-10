@@ -245,6 +245,38 @@ impl CreateInfo {
     }
 }
 
+/// `CUVIDGETDECODESTATUS`: what the decoder says of one picture (`cuviddec.h`).
+#[repr(C)]
+struct DecodeStatus {
+    /// `decodeStatus`, a `cuvidDecodeStatus`.
+    status: c_int,
+    reserved: [c_uint; 31],
+    reserved2: [*mut c_void; 8],
+}
+
+/// What the decoder says of a decoded picture (`cuvidDecodeStatus`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureStatus {
+    /// Decoded, or no verdict (`Invalid`, `InProgress`, `Success`): the picture is shown.
+    Fine,
+    /// `cuvidDecodeStatus_Error_Concealed` (9): decoded with an error the decoder concealed; the
+    /// picture is shown and the error counted.
+    Concealed,
+    /// `cuvidDecodeStatus_Error` (8): decoded with an error that is not concealed; the surface
+    /// holds no usable picture.
+    Failed,
+}
+
+impl PictureStatus {
+    fn from_raw(raw: c_int) -> Self {
+        match raw {
+            8 => Self::Failed,
+            9 => Self::Concealed,
+            _ => Self::Fine,
+        }
+    }
+}
+
 /// `CUVIDPROCPARAMS`, how a frame is mapped.
 #[repr(C)]
 struct ProcParams {
@@ -298,6 +330,7 @@ fn_table!(Fns {
     cuvidCreateDecoder: fn(*mut Handle, *mut CreateInfo) -> CuResult;
     cuvidDestroyDecoder: fn(Handle) -> CuResult;
     cuvidDecodePicture: fn(Handle, *mut PicParams) -> CuResult;
+    cuvidGetDecodeStatus: fn(Handle, c_int, *mut DecodeStatus) -> CuResult;
     cuvidMapVideoFrame64: fn(Handle, c_int, *mut c_ulonglong, *mut c_uint, *mut ProcParams) -> CuResult;
     cuvidUnmapVideoFrame64: fn(Handle, c_ulonglong) -> CuResult;
 });
@@ -615,6 +648,25 @@ impl Decoder {
         check("cuvidDecodePicture", code)
     }
 
+    /// What the decoder says of picture `picture_index`, after the parser handed it over. The
+    /// verdict is advisory (not every codec reports one): a call that fails reads as no verdict.
+    pub fn status(&self, picture_index: i32) -> PictureStatus {
+        let mut status = DecodeStatus {
+            status: 0,
+            reserved: [0; 31],
+            reserved2: [ptr::null_mut(); 8],
+        };
+        // SAFETY: the handle is live and `status` is a live `CUVIDGETDECODESTATUS`.
+        let code = unsafe {
+            (self.lib.fns.cuvidGetDecodeStatus)(self.handle, picture_index, &raw mut status)
+        };
+        if code == CUDA_SUCCESS {
+            PictureStatus::from_raw(status.status)
+        } else {
+            PictureStatus::Fine
+        }
+    }
+
     /// Maps a decoded picture into device memory until the returned guard drops. The decoder's
     /// post-processing of the picture into the mapped surface runs on `stream`
     /// (`CUVIDPROCPARAMS::output_stream`): the surface is complete once `stream` is.
@@ -712,7 +764,8 @@ mod layout {
     use std::mem::size_of;
 
     use super::{
-        CreateInfo, DecodeCaps, DispInfo, ParserParams, ProcParams, SourceDataPacket, VideoFormat,
+        CreateInfo, DecodeCaps, DecodeStatus, DispInfo, ParserParams, ProcParams, SourceDataPacket,
+        VideoFormat,
     };
 
     /// The sizes bindgen derived from the SDK 12.1 headers (`nvidia-video-codec-sdk` 0.4.0,
@@ -726,6 +779,8 @@ mod layout {
         assert_eq!(size_of::<DecodeCaps>(), 88);
         assert_eq!(size_of::<CreateInfo>(), 176);
         assert_eq!(size_of::<ProcParams>(), 264);
+        // `CUVIDGETDECODESTATUS`: an int, 31 reserved ints, 8 reserved pointers (cuviddec.h)
+        assert_eq!(size_of::<DecodeStatus>(), 192);
     }
 }
 
@@ -789,5 +844,20 @@ mod callbacks {
         drop(unsafe { Box::from_raw(user) });
         assert_eq!(code, 0, "the parser is stopped, not unwound through");
         assert_eq!(*saw.lock().expect("lock"), ["a tracker bug"]);
+    }
+}
+
+#[cfg(test)]
+mod status {
+    use super::PictureStatus;
+
+    #[test]
+    fn only_the_error_statuses_are_errors() {
+        // cuvidDecodeStatus: Invalid 0, InProgress 1, Success 2, Error 8, Error_Concealed 9
+        for fine in [0, 1, 2, 3] {
+            assert_eq!(PictureStatus::from_raw(fine), PictureStatus::Fine, "{fine}");
+        }
+        assert_eq!(PictureStatus::from_raw(8), PictureStatus::Failed);
+        assert_eq!(PictureStatus::from_raw(9), PictureStatus::Concealed);
     }
 }

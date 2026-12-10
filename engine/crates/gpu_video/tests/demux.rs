@@ -569,6 +569,26 @@ fn a_sample_past_the_end_of_the_file_fails_when_reached_not_at_open() {
 }
 
 #[test]
+fn a_sample_that_fails_is_passed_over_and_the_next_one_is_read() {
+    let mut full = file_bytes(&Build::new(key_every(1, 3)));
+    let mdat = full
+        .windows(4)
+        .position(|w| w == b"mdat")
+        .expect("the fixture is valid")
+        + 4;
+    full[mdat + 3] = 200; // the first sample's NAL length now runs past its sample
+    let dir = TempDir::new().expect("the fixture is valid");
+    let path = write(&dir, "v.mp4", &full);
+    let mut d = Mp4Demuxer::open(&path).expect("the fixture is valid");
+    assert!(d.next_packet().is_err());
+    let next = d.next_packet().expect("reads").expect("the second sample");
+    assert_eq!(next.data.last(), Some(&0xAB));
+    assert_eq!(next.pts_us, 40_000);
+    assert!(d.next_packet().expect("reads").is_some());
+    assert!(d.next_packet().expect("reads").is_none());
+}
+
+#[test]
 fn a_corrupt_nal_length_is_a_corrupt_bitstream() {
     let mut full = file_bytes(&Build::new(key_every(1, 2)));
     let mdat = full

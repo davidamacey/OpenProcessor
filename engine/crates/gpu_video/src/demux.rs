@@ -292,6 +292,9 @@ impl PacketSource for Mp4Demuxer {
         let Some(sample) = self.samples.get(self.next).copied() else {
             return Ok(None);
         };
+        // A sample that cannot be turned into a packet is passed over: the next call reads the
+        // next one, so a damaged sample is lost and not a loop on the same bytes.
+        self.next += 1;
         let bytes = self.read_sample(&sample)?;
         let mut data = Vec::with_capacity(bytes.len() + 64);
         match &self.wire {
@@ -317,7 +320,6 @@ impl PacketSource for Mp4Demuxer {
             key: sample.key,
             discontinuity: std::mem::take(&mut self.after_seek),
         };
-        self.next += 1;
         Ok(Some(packet))
     }
 }

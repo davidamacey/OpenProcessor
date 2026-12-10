@@ -316,6 +316,10 @@ struct Run<'a> {
     container: FrameSize,
     rotation: i32,
     stop: Option<Stop>,
+    /// Pictures the decoder or the demuxer lost since the last frame: carried by the next one.
+    pending_errors: u32,
+    /// The error behind the latest of them, which refuses the video if no frame ever decodes.
+    last_error: Option<VideoError>,
 }
 
 impl Run<'_> {
@@ -343,7 +347,7 @@ impl Run<'_> {
             inferred: seen.inferred,
             objects: seen.objects,
             terminated: seen.terminated,
-            decode_errors: 0,
+            decode_errors: std::mem::take(&mut self.pending_errors),
         };
         let (outcome, jpeg) = if self.builder.wants_still(&obs) {
             stills::settle(self.analyser.encode_still())
@@ -371,7 +375,19 @@ impl Run<'_> {
     }
 }
 
+impl Run<'_> {
+    /// A damaged picture or sample: counted, and the video goes on.
+    fn lose(&mut self, error: VideoError) {
+        self.pending_errors += 1;
+        self.last_error = Some(error);
+    }
+}
+
 impl FrameSink for Run<'_> {
+    fn decode_errors(&mut self, count: u32) {
+        self.pending_errors += count;
+    }
+
     fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
         if let Err(stop) = self.step(frame) {
             self.stop.get_or_insert(stop);
@@ -429,45 +445,95 @@ fn analyse(
         },
         rotation: request.rotation_deg,
         stop: None,
+        pending_errors: 0,
+        last_error: None,
     };
-    let ended = |run: &mut Run<'_>, error: &VideoError| {
-        run.stop
-            .take()
-            .unwrap_or_else(|| Stop::from_video(error, has_video))
-    };
-    loop {
-        if let Some(stop) = stopped(shared, guard) {
-            return Err(stop);
-        }
-        if outbox.tx.is_closed() {
-            return Err(Stop::ClientGone);
-        }
-        let packet = match source.next_packet() {
-            Ok(Some(packet)) => packet,
-            Ok(None) => break,
-            Err(e) => return Err(Stop::from_video(&e, has_video)),
+    run.pump(source.as_mut(), decoder.as_mut(), has_video)?;
+    run.finish(has_video)
+}
+
+impl Run<'_> {
+    /// Feeds every packet to the decoder, then flushes it. A damaged stream is analysed as far as
+    /// it decodes, as the C++ engine did: a failed picture or a sample that cannot be read is
+    /// counted, and only a video that never gave a frame is refused (see [`Run::finish`]).
+    fn pump(
+        &mut self,
+        source: &mut dyn PacketSource,
+        decoder: &mut dyn Decoder,
+        has_video: bool,
+    ) -> Result<(), Stop> {
+        let ended = |run: &mut Self, error: &VideoError| {
+            run.stop
+                .take()
+                .unwrap_or_else(|| Stop::from_video(error, has_video))
         };
-        if let Err(e) = decoder.decode(&packet, &mut run) {
-            return Err(ended(&mut run, &e));
+        loop {
+            if let Some(stop) = stopped(self.shared, self.guard) {
+                return Err(stop);
+            }
+            if self.outbox.tx.is_closed() {
+                return Err(Stop::ClientGone);
+            }
+            let packet = match source.next_packet() {
+                Ok(Some(packet)) => packet,
+                Ok(None) => break,
+                // a malformed sample (the demuxer has moved past it): lost, and the next one is read
+                Err(e @ VideoError::Bitstream(_)) => {
+                    self.lose(e);
+                    continue;
+                }
+                // a sample the file does not hold is the end of the file, as when a recording was cut
+                // off; an I/O error or a damaged container is not (the video is not finished)
+                Err(e @ VideoError::SampleTable(_)) if self.builder.frames_seen() > 0 => {
+                    self.lose(e);
+                    break;
+                }
+                Err(e) => return Err(Stop::from_video(&e, has_video)),
+            };
+            match decoder.decode(&packet, self) {
+                Ok(()) => {}
+                Err(e @ VideoError::Bitstream(_)) if self.stop.is_none() => self.lose(e),
+                Err(e) => return Err(ended(self, &e)),
+            }
         }
+        if let Err(e) = decoder.flush(self) {
+            if self.stop.is_some() || !matches!(e, VideoError::Bitstream(_)) {
+                return Err(ended(self, &e));
+            }
+            self.lose(e);
+        }
+        Ok(())
     }
-    if let Err(e) = decoder.flush(&mut run) {
-        return Err(ended(&mut run, &e));
-    }
-    if run.builder.frames_seen() == 0 {
-        let why = refusal(
-            if has_video {
-                RefusalCode::VideoCodec
-            } else {
-                RefusalCode::VideoUnreadable
-            },
-            "the file gave no video frame",
-        );
-        return Err(Stop::Refused(why));
-    }
-    match run.builder.finish() {
-        Some(last) => run.send(last),
-        None => Ok(()),
+
+    /// The end of a run that decoded to its end: the last window, or the refusal of a video that
+    /// never gave a frame.
+    fn finish(&mut self, has_video: bool) -> Result<(), Stop> {
+        if self.builder.frames_seen() == 0 {
+            if let Some(e) = self.last_error.take() {
+                return Err(Stop::from_video(&e, has_video));
+            }
+            let why = refusal(
+                if has_video {
+                    RefusalCode::VideoCodec
+                } else {
+                    RefusalCode::VideoUnreadable
+                },
+                "the file gave no video frame",
+            );
+            return Err(Stop::Refused(why));
+        }
+        match self.builder.finish() {
+            Some(mut last) => {
+                // errors after the last frame have no frame to ride on
+                if let Event::WindowEnd(w) = &mut last
+                    && let Some(counters) = w.counters.as_mut()
+                {
+                    counters.decode_errors += u64::from(std::mem::take(&mut self.pending_errors));
+                }
+                self.send(last)
+            }
+            None => Ok(()),
+        }
     }
 }
 
