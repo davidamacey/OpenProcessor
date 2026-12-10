@@ -2,6 +2,7 @@
 """Planar ``uint8`` inputs of the real-weights parity runs, from public photos only (plan section 7, rung 3).
 
     real_inputs.py letterbox640 --out DIR --coco DIR --pin scripts/datasets/manifests/coco_va_200.json [--count 64]
+    real_inputs.py letterbox_rect --out DIR --coco DIR --pin PIN --hw 384x640 [--count 64]   # a rect of the shape set
     real_inputs.py plates640    --out DIR --plates DIR [--count 64]
     real_inputs.py cropped_plates  --out DIR --plates DIR [--count 64]
     real_inputs.py squares      --out DIR --coco DIR --pin PIN --side 256 [--count 16]
@@ -34,7 +35,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.native_parity._common import GateInputError
+from scripts.native_parity._common import GateInputError, parse_hw
 
 
 READER_CROP_HW = (64, 128)  # the plate reader's input
@@ -54,13 +55,18 @@ def _resize(rgb: np.ndarray, h: int, w: int) -> np.ndarray:
     return cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
 
 
-def _letterbox(rgb: np.ndarray, side: int) -> np.ndarray:
-    """The image scaled to fit ``side x side`` and centred on the fill colour (no model-specific rounding)."""
+def _letterbox(rgb: np.ndarray, size: int | tuple[int, int]) -> np.ndarray:
+    """The image scaled to fit ``size`` (a side, or ``(height, width)``) and centred on the fill colour.
+
+    One scale for both axes, the margin of each axis split on that axis, no model-specific rounding: the
+    engine's rect letterbox (``frame_engine::geometry::letterbox_rect``) places the frame the same way.
+    """
+    th, tw = (size, size) if isinstance(size, int) else size
     h, w = rgb.shape[:2]
-    scale = min(side / h, side / w)
+    scale = min(th / h, tw / w)
     nh, nw = round(h * scale), round(w * scale)
-    out = np.full((side, side, 3), LETTERBOX_FILL, dtype=np.uint8)
-    top, left = (side - nh) // 2, (side - nw) // 2
+    out = np.full((th, tw, 3), LETTERBOX_FILL, dtype=np.uint8)
+    top, left = (th - nh) // 2, (tw - nw) // 2
     out[top : top + nh, left : left + nw] = _resize(rgb, nh, nw)
     return out
 
@@ -90,6 +96,14 @@ def letterbox640(args: argparse.Namespace) -> None:
     files = _pinned_files(args.pin, args.coco, args.count)
     planes = _planar([_letterbox(_read_rgb(f), 640) for f in files])
     write_family(args.out, 'letterbox640', planes, [f.name for f in files])
+
+
+def letterbox_rect(args: argparse.Namespace) -> None:
+    """COCO photos letterboxed to a rectangle of the detector's shape set (``--hw 384x640`` or ``640x384``)."""
+    hw = parse_hw(args.hw)
+    files = _pinned_files(args.pin, args.coco, args.count)
+    planes = _planar([_letterbox(_read_rgb(f), hw) for f in files])
+    write_family(args.out, f'letterbox{hw[0]}x{hw[1]}', planes, [f.name for f in files])
 
 
 def squares(args: argparse.Namespace) -> None:
@@ -205,6 +219,7 @@ def prompts(args: argparse.Namespace) -> None:
 FAMILIES: dict[str, Any] = {
     'prompts': prompts,
     'letterbox640': letterbox640,
+    'letterbox_rect': letterbox_rect,
     'squares': squares,
     'plates640': plates640,
     'cropped_plates': cropped_plates,
@@ -224,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--text-photos', type=Path, help='the ocr_text images folder')
     parser.add_argument('--words', type=Path, help='a word-crop parquet file (ocr_text2)')
     parser.add_argument('--side', type=int, default=256)
+    parser.add_argument('--hw', default='384x640', help='letterbox_rect: HxW of the input')
     return parser
 
 

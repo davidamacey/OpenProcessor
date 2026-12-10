@@ -35,6 +35,18 @@ class GateInputError(ValueError):
     """
 
 
+def parse_hw(text: str) -> tuple[int, int]:
+    """``'384x640'`` as ``(height, width)``; two positive integers or a :class:`GateInputError`."""
+    parts = text.lower().split('x')
+    try:
+        height, width = (int(p) for p in parts)
+    except ValueError:
+        height = width = 0
+    if len(parts) != 2 or height <= 0 or width <= 0:
+        raise GateInputError(f'a size is HxW with two positive integers, not {text!r}')
+    return height, width
+
+
 def sha256_array(array: np.ndarray) -> str:
     """Hash of dtype, shape and C-order bytes: two equal-valued arrays of different dtype differ."""
     arr = np.ascontiguousarray(array)

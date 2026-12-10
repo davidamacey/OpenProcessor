@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from scripts.native_parity import real_compare, real_inputs, real_oracle
+from scripts.native_parity import real_compare, real_faces, real_inputs, real_oracle
 from scripts.native_parity._common import save_npz
 
 
@@ -148,6 +148,43 @@ def test_the_letterbox_keeps_the_aspect_and_fills_with_114() -> None:
     assert out.shape == (64, 64, 3)
     assert (out[0] == real_inputs.LETTERBOX_FILL).all()
     assert (out[32] == 7).all()
+
+
+def test_a_rect_letterbox_fits_each_axis_to_its_own_side_and_centres_the_rest() -> None:
+    wide = np.full((50, 100, 3), 7, dtype=np.uint8)
+    out = real_inputs._letterbox(wide, (48, 80))
+    assert out.shape == (48, 80, 3)
+    # 100 x 50 into 80 wide, 48 high: scale 0.8, 80 x 40, margin of 4 rows above and below
+    assert (out[3] == real_inputs.LETTERBOX_FILL).all()
+    assert (out[4] == 7).all()
+    assert (out[43] == 7).all()
+    assert (out[44] == real_inputs.LETTERBOX_FILL).all()
+    tall = np.full((100, 50, 3), 9, dtype=np.uint8)
+    out = real_inputs._letterbox(tall, (80, 48))
+    assert out.shape == (80, 48, 3)
+    assert (out[:, 3] == real_inputs.LETTERBOX_FILL).all()
+    assert (out[:, 4] == 9).all()
+
+
+def test_the_wider_letterbox_and_the_head_split_follow_the_rect_input() -> None:
+    # 1000 x 500 (h x w) photo into 384 x 640: scale 0.384, 384 x 192, margin of 224 columns each side
+    scale, nh, nw, top, left = real_faces._fit(1000, 500, (384, 640))
+    assert (scale, nh, nw, top, left) == (0.384, 384, 192, 0, 224)
+    # the heads of a 384 x 640 input: (48 x 80 + 24 x 40 + 12 x 20) cells, two anchors each, 15 values
+    cells = (48 * 80 + 24 * 40 + 12 * 20) * 2
+    flat = np.arange(cells * 15, dtype=np.float32)
+    levels = real_faces._split_all(flat[None], (384, 640))
+    assert [lv['scores'].shape for lv in levels] == [(7680, 1), (1920, 1), (480, 1)]
+    assert [lv['points'].shape for lv in levels] == [(7680, 10), (1920, 10), (480, 10)]
+
+
+def test_a_size_is_read_as_height_by_width_and_a_bad_one_is_refused() -> None:
+    from scripts.native_parity._common import GateInputError, parse_hw
+
+    assert parse_hw('384x640') == (384, 640)
+    for bad in ('640', '0x64', 'axb', '64x64x3', '-4x8'):
+        with pytest.raises(GateInputError):
+            parse_hw(bad)
 
 
 def test_a_family_is_written_planar_with_its_sources_and_read_back(tmp_path: Path) -> None:
