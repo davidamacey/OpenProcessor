@@ -422,14 +422,7 @@ impl TrunkSession {
         expect_total(parts, self.input_bytes(key)?)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
         self.write_suppression(key.batch)?;
-        let per_shape = self.graphs.get(key.shape).ok_or_else(|| {
-            TrunkSessionError::Operands(format!(
-                "no shape {} in a session of {}",
-                key.shape,
-                self.graphs.len()
-            ))
-        })?;
-        let (graph, bound) = per_shape.get(key.batch)?;
+        let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
         let Some(rows) = self.rows.as_mut() else {
             unreachable!("checked above")
@@ -440,6 +433,48 @@ impl TrunkSession {
             }
             None => bound.read_compact(&self.runner, &mut self.readback, rows)?,
         })
+    }
+
+    /// [`Self::run_from_device`] reading, for every row of `columns` values of the tail's output,
+    /// its maximum and the lowest index of it instead of the rows: the arg-max runs on the card
+    /// after the replay (`norm_argmax_f32`, [`Bound::read_best`]) and two words per row are copied
+    /// back. The read of a classifier whose host wants each row's best class only (the OCR
+    /// recogniser's rows on the TensorRT executor, 18,712 classes per time step); a row with
+    /// nothing comparable answers `(u32::MAX, -inf)`. [`Self::run_from_device`] stays the read of
+    /// every row, the parity tools'.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] for a session built with the
+    /// guard (its flags would go unread) or an output that is not whole rows of `columns`.
+    pub fn run_best_from_device(
+        &mut self,
+        key: ContextKey,
+        parts: &[DeviceSource],
+        columns: usize,
+    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
+        let outcome = self.run_best_unsettled(key, parts, columns);
+        self.settle_on_error(&outcome);
+        outcome
+    }
+
+    fn run_best_unsettled(
+        &mut self,
+        key: ContextKey,
+        parts: &[DeviceSource],
+        columns: usize,
+    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
+        if self.guard.is_some() {
+            return Err(TrunkSessionError::Operands(
+                "a best-class read asked of a session with the non-finite guard, whose flags it would not read"
+                    .to_owned(),
+            ));
+        }
+        expect_total(parts, self.input_bytes(key)?)?;
+        self.runner.copy_input_from_device(parts, &mut self.input)?;
+        let (graph, bound) = context_of(&self.graphs, key)?;
+        graph.launch()?;
+        Ok(bound.read_best(&self.runner, columns)?)
     }
 
     /// The layout the session was built on.
@@ -528,14 +563,7 @@ impl TrunkSession {
 
     fn replay(&mut self, key: ContextKey) -> Result<TrunkRead, TrunkSessionError> {
         self.write_suppression(key.batch)?;
-        let per_shape = self.graphs.get(key.shape).ok_or_else(|| {
-            TrunkSessionError::Operands(format!(
-                "no shape {} in a session of {}",
-                key.shape,
-                self.graphs.len()
-            ))
-        })?;
-        let (graph, bound) = per_shape.get(key.batch)?;
+        let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
         // The guard's flags come down with the rows in one pinned copy and one wait.
         let read = match &self.guard {
@@ -547,6 +575,21 @@ impl TrunkSession {
             flagged: read.flagged,
         })
     }
+}
+
+/// The graph and bindings of `key`.
+fn context_of(
+    graphs: &[PerBatch<(Graph, Bound)>],
+    key: ContextKey,
+) -> Result<&(Graph, Bound), TrunkSessionError> {
+    let per_shape = graphs.get(key.shape).ok_or_else(|| {
+        TrunkSessionError::Operands(format!(
+            "no shape {} in a session of {}",
+            key.shape,
+            graphs.len()
+        ))
+    })?;
+    Ok(per_shape.get(key.batch)?)
 }
 
 /// Waits for the stream when it goes out of scope: the load's error paths leave nothing in flight.

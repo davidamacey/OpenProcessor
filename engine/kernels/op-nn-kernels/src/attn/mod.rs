@@ -17,9 +17,19 @@ pub mod rope;
 pub mod rows;
 pub mod sdpa;
 
-/// Warps per block of [`sdpa`]; one warp owns one query row. The host launch
-/// (`gpu_nn::kernels::attn::SDPA_WARPS`) and the host emulation assume it.
-pub const SDPA_WARPS: usize = 4;
+/// Warps per block of [`sdpa`]. The host launch (`gpu_nn::kernels::attn::SDPA_WARPS`) assumes it.
+pub const SDPA_WARPS: usize = 8;
+
+/// Query rows one warp of [`sdpa`] owns, so a block owns `SDPA_WARPS * SDPA_QUERIES` rows and
+/// every staged key and value row serves all of them. The host launch
+/// (`gpu_nn::kernels::attn::SDPA_QUERIES`) assumes it.
+pub const SDPA_QUERIES: usize = 4;
+
+/// Floats of each of the two staged tiles of [`sdpa`], keys then values in dynamic shared
+/// memory: `SDPA_TILE_FLOATS / (32 * ceil(head_dim / 32))` rows of one head (64 rows of a
+/// 64-wide head, 16 of a 128-wide one). The host launch sizes the dynamic shared memory from
+/// it (`gpu_nn::kernels::attn::SDPA_TILE_FLOATS`).
+pub const SDPA_TILE_FLOATS: usize = 4096;
 
 /// The widest head [`sdpa`] takes: four elements per lane. A head is 1 to this many channels;
 /// a lane past the end of a head that is not a multiple of 32 holds one element fewer.

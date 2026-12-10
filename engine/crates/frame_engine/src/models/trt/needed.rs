@@ -15,13 +15,15 @@ use std::path::{Path, PathBuf};
 use gpu_nn::net::fp16::Precision;
 
 use super::device::host_of;
+use super::embed;
 use super::engine_dir::{CurrentEngine, verdict};
 use super::{SERVED, TrtHost, expected_of, precision_name};
+use crate::engine::native::default_ocr_shapes;
 use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
 use crate::models::faces::manifest_hw;
 use crate::models::families::{Family, Folder, detector_shapes};
-use crate::repository::{read_config, versions};
+use crate::repository::{ServingConfig, read_config, versions};
 
 /// One engine the settings need.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,30 +85,42 @@ fn architecture(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} names no architecture", path.display()))
 }
 
-/// The input shapes `family`'s model (`manifest` its `model.json` text) is served at, one profile
-/// each, and the precision setting that chooses its engines: photos and video share the detectors'
-/// shape set, the recogniser serves its one.
+/// What the TensorRT executor serves of a model: its input shapes and the setting that chooses the
+/// precisions of its engines.
+type Served = (Vec<(usize, usize)>, PrecisionChoice);
+
+/// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
+/// `architecture`, `config` its serving config) is served at, one profile each, and the precision
+/// setting that chooses its engines: photos and video share the detectors' shape set, the
+/// recogniser serves its one. The encoders and OCR networks are built FP32 (TF32 allowed). `None`
+/// for a model the executor builds no engine of (a text tower).
 fn served_shapes(
     family: Family,
-    manifest: &str,
+    (architecture, manifest): (&str, &str),
+    config: &ServingConfig,
     settings: &NativeSettings,
-) -> Result<(Vec<(usize, usize)>, PrecisionChoice), String> {
+) -> Result<Option<Served>, String> {
     match family {
         Family::Yolo => {
             let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = m.input_hw().map_err(|e| e.to_string())?;
-            Ok((detector_shapes(own, true), settings.yolo_precision))
+            Ok(Some((detector_shapes(own, true), settings.yolo_precision)))
         }
         Family::Faces => {
             let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = manifest_hw(&m).map_err(|e| e.to_string())?;
             let detector = m.architecture == "scrfd";
-            Ok((detector_shapes(own, detector), settings.faces_precision))
+            Ok(Some((
+                detector_shapes(own, detector),
+                settings.faces_precision,
+            )))
         }
-        other => Err(format!(
-            "the TensorRT executor serves no {} engine",
-            other.name()
-        )),
+        Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
+            Ok(
+                embed::serving(family, architecture, config, &default_ocr_shapes())?
+                    .map(|(_, shapes)| (shapes, PrecisionChoice::Fp32)),
+            )
+        }
     }
 }
 
@@ -129,7 +143,8 @@ pub fn needed_for(
         .copied()
         .ok_or_else(|| format!("{name}: no version directory beside config.pbtxt"))?;
     let version_dir = dir.join(version.to_string());
-    let Some(family) = Family::of_architecture(&architecture(&version_dir)?) else {
+    let architecture = architecture(&version_dir)?;
+    let Some(family) = Family::of_architecture(&architecture) else {
         return Ok(Vec::new());
     };
     let choice = settings.executor.of(family);
@@ -140,8 +155,11 @@ pub fn needed_for(
     }
     let text =
         fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
-    let (shapes, choice) =
-        served_shapes(family, &text, settings).map_err(|e| format!("{name}: {e}"))?;
+    let Some((shapes, setting)) = served_shapes(family, (&architecture, &text), &config, settings)
+        .map_err(|e| format!("{name}: {e}"))?
+    else {
+        return Ok(Vec::new());
+    };
     let max_batch = batcher.max_batch as usize;
     let opt_batch = batcher
         .preferred_batch_sizes
@@ -150,7 +168,7 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    Ok(precisions(choice)
+    Ok(precisions(setting)
         .iter()
         .map(|&precision| Needed {
             model: name.to_owned(),

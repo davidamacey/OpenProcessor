@@ -40,15 +40,23 @@ from onnx import TensorProto, helper, numpy_helper
 from safetensors.numpy import load_file
 from weights import arcface, arcface_numpy, common, reference, scrfd, scrfd_numpy
 
-from trt.onnx_cut import CutError, CutTensor
-from trt.sources.yolo import IdentityError, Prepared
+from trt.onnx_cut import CutError, CutTensor, Prepared
+from trt.sources.yolo import IdentityError
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-__all__ = ['ARCHITECTURES', 'FAMILY', 'IdentityError', 'Prepared', 'prepare', 'prove_identity']
+__all__ = [
+    'ARCHITECTURES',
+    'FAMILY',
+    'IdentityError',
+    'Prepared',
+    'output_rows',
+    'prepare',
+    'prove_identity',
+]
 
 FAMILY = 'faces'
 #: ``model.json``'s ``architecture`` of the two networks.
@@ -199,9 +207,15 @@ def _prepare_recogniser(folder: Path, checkpoint: Path, work: Path, size: int) -
 
 
 def prepare(
-    folder: Path, checkpoint: Path, work: Path, *, identity_size: int | None = None
+    folder: Path,
+    checkpoint: Path,
+    work: Path,
+    shapes: Sequence[tuple[int, int]],
+    *,
+    identity_size: int | None = None,
 ) -> Prepared:
-    """Cut and prove ``checkpoint`` as the weights of the face network in ``folder``.
+    """Cut and prove ``checkpoint`` as the weights of the face network in ``folder`` (``shapes`` are the profiles'
+    input shapes: both graphs are free in them, so they are not read).
 
     ``identity_size`` is the side of the images the identity proof runs on (the manifest's own by default; a test
     of a tiny network names its own).
@@ -210,6 +224,7 @@ def prepare(
         CutError: The network is not SCRFD or ArcFace, or the graph is not its architecture.
         IdentityError: The cut graph does not carry ``model.safetensors``' weights.
     """
+    del shapes
     manifest = common.require_loadable(folder)
     work.mkdir(parents=True, exist_ok=True)
     side = identity_size or int(manifest.input_shape[-1])
@@ -221,6 +236,14 @@ def prepare(
     except common.ConversionError as exc:
         raise CutError(f'{checkpoint}: {exc}') from exc
     raise CutError(f'{folder}: architecture {manifest.architecture!r} is not a face network')
+
+
+def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:
+    """Rows of ``output`` at the input ``shape``: the cells of its levels (the recogniser's one level is the
+    input's own side, so its one embedding is one row at the side)."""
+    del prepared
+    height, width = shape
+    return sum((height // stride) * (width // stride) for stride in output.levels)
 
 
 def _cells_of(heads: dict[str, np.ndarray], levels: Sequence[int], anchors: int) -> np.ndarray:

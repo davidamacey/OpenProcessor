@@ -20,6 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
 use gpu_nn::net::host::Arena;
@@ -293,7 +294,9 @@ fn weight_name(source: &WeightSource, size: usize) -> String {
 
 impl DeviceSession {
     /// Loads `model` on `runtime`'s card for batches of up to `max_batch` images at every bucket
-    /// of the spec.
+    /// of the spec, its linear layers multiplied at `math`: `Math::Fp32` is the exact forward the
+    /// rung-3 parity judges, `Math::Tf32` the product forward on the TF32 tensor cores (every
+    /// other step stays FP32).
     ///
     /// # Errors
     ///
@@ -306,9 +309,10 @@ impl DeviceSession {
         owner: (&WeightStore<CudaDevice>, &ModelId),
         model: ModelFiles<'_, PeSpec>,
         max_batch: usize,
+        math: Math,
     ) -> Result<Self, DeviceError> {
         check_batch(max_batch)?;
-        let runner = Runner::load(runtime)?.with_transformer()?;
+        let runner = Runner::load(runtime)?.with_transformer_at(math)?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
         let mut items = Vec::new();
         for &size in &model.spec.buckets {

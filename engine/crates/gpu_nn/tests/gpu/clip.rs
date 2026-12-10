@@ -153,82 +153,86 @@ fn the_causal_attention_matches_the_oracle_and_the_emulation_on_the_device() -> 
     };
     let attn = Attn::load(&rt)?;
     let stream = rt.stream();
-    let (batch, t, heads, head_dim) = (2, 19, 3, 64);
-    let c = heads * head_dim;
-    let shape = SdpaShape {
-        batch,
-        lq: t,
-        lk: t,
-        heads,
-        head_dim,
-        scale: (head_dim as f32).powf(-0.5),
-        causal: true,
-    };
-    let layout = Layout::dense(t, 1, c);
-    let (q, kk, v) = (
-        values(batch * t * c, 101, -1.5, 1.5),
-        values(batch * t * c, 102, -1.5, 1.5),
-        values(batch * t * c, 103, -1.5, 1.5),
-    );
-    let (dq, dk, dv) = (
-        stream.clone_htod(&q)?,
-        stream.clone_htod(&kk)?,
-        stream.clone_htod(&v)?,
-    );
-    let mut out = stream.alloc_zeros::<f32>(batch * t * c)?;
-    attn.sdpa::<f32>(
-        stream,
-        &shape,
-        SdpaOperands {
-            q: AttnOperand {
-                data: &dq.as_view(),
-                layout,
-            },
-            k: AttnOperand {
-                data: &dk.as_view(),
-                layout,
-            },
-            v: AttnOperand {
-                data: &dv.as_view(),
-                layout,
-            },
-            out: AttnTarget {
-                data: &mut out.as_view_mut(),
-                layout,
-            },
-        },
-    )?;
-    let got = stream.clone_dtoh(&out)?;
-    let (wq, wk, wv) = (wide(&q), wide(&kk), wide(&v));
-    let want = round32(
-        sdpa_oracle(
+    // 19 tokens: one block, one key tile. 77: three blocks of query rows, the last partial, and
+    // a second key tile of 13 rows that only the last block reaches.
+    for t in [19, 77] {
+        let (batch, heads, head_dim) = (2, 3, 64);
+        let c = heads * head_dim;
+        let shape = SdpaShape {
+            batch,
+            lq: t,
+            lk: t,
+            heads,
+            head_dim,
+            scale: (head_dim as f32).powf(-0.5),
+            causal: true,
+        };
+        let layout = Layout::dense(t, 1, c);
+        let (q, kk, v) = (
+            values(batch * t * c, 101, -1.5, 1.5),
+            values(batch * t * c, 102, -1.5, 1.5),
+            values(batch * t * c, 103, -1.5, 1.5),
+        );
+        let (dq, dk, dv) = (
+            stream.clone_htod(&q)?,
+            stream.clone_htod(&kk)?,
+            stream.clone_htod(&v)?,
+        );
+        let mut out = stream.alloc_zeros::<f32>(batch * t * c)?;
+        attn.sdpa::<f32>(
+            stream,
             &shape,
-            &SdpaViews {
-                q: (&wq[..], layout),
-                k: (&wk[..], layout),
-                v: (&wv[..], layout),
+            SdpaOperands {
+                q: AttnOperand {
+                    data: &dq.as_view(),
+                    layout,
+                },
+                k: AttnOperand {
+                    data: &dk.as_view(),
+                    layout,
+                },
+                v: AttnOperand {
+                    data: &dv.as_view(),
+                    layout,
+                },
+                out: AttnTarget {
+                    data: &mut out.as_view_mut(),
+                    layout,
+                },
             },
-        )
-        .into_iter(),
-    );
-    passes(
-        "attn_sdpa_f32",
-        "causal, 2 images of 19 tokens, 3 heads of 64",
-        &cmp32(&got, &want),
-    );
-    eprintln!(
-        "attn_sdpa_f32 causal device against emulation: {:?}",
-        cmp32(
-            &got,
-            &sdpa_emulate(
+        )?;
+        let got = stream.clone_dtoh(&out)?;
+        let (wq, wk, wv) = (wide(&q), wide(&kk), wide(&v));
+        let want = round32(
+            sdpa_oracle(
                 &shape,
                 &SdpaViews {
-                    q: (&q[..], layout),
-                    k: (&kk[..], layout),
-                    v: (&v[..], layout),
+                    q: (&wq[..], layout),
+                    k: (&wk[..], layout),
+                    v: (&wv[..], layout),
                 },
             )
-        )
-    );
+            .into_iter(),
+        );
+        passes(
+            "attn_sdpa_f32",
+            &format!("causal, 2 images of {t} tokens, 3 heads of 64"),
+            &cmp32(&got, &want),
+        );
+        eprintln!(
+            "attn_sdpa_f32 causal device against emulation: {:?}",
+            cmp32(
+                &got,
+                &sdpa_emulate(
+                    &shape,
+                    &SdpaViews {
+                        q: (&q[..], layout),
+                        k: (&kk[..], layout),
+                        v: (&v[..], layout),
+                    },
+                )
+            )
+        );
+    }
     Ok(())
 }

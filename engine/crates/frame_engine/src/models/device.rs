@@ -8,6 +8,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
@@ -15,7 +16,7 @@ use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
-use super::config::PrecisionChoice;
+use super::config::{MatmulChoice, PrecisionChoice};
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
@@ -43,6 +44,7 @@ pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
     faces: PrecisionChoice,
+    pe: MatmulChoice,
     tiles: TuneTable,
     metrics: ModelMetrics,
     /// Every runtime handed to a session; one whose session has gone is the next session's.
@@ -57,6 +59,7 @@ impl CudaSessions {
             runtime,
             precision,
             faces: PrecisionChoice::default(),
+            pe: MatmulChoice::default(),
             tiles: TuneTable::new(),
             metrics,
             session_runtimes: Mutex::new(Vec::new()),
@@ -93,6 +96,30 @@ impl CudaSessions {
     pub fn with_faces_precision(mut self, faces: PrecisionChoice) -> Self {
         self.faces = faces;
         self
+    }
+
+    /// The PE image encoder's linear layers multiply at `pe` (`auto` until named).
+    #[must_use]
+    pub fn with_pe_precision(mut self, pe: MatmulChoice) -> Self {
+        self.pe = pe;
+        self
+    }
+
+    /// The math of the PE image encoder's linear layers on this card: TF32 on compute capability
+    /// 8.0 and newer unless FP32 was named. An older card keeps FP32 under `auto` and says so;
+    /// naming TF32 there is refused, as FP16 is for the convolution families.
+    fn pe_math(&self) -> Result<Math, LoadError> {
+        let capability = self.runtime.gpu().compute_capability();
+        let cc = (capability.major, capability.minor);
+        let math = self.pe.resolve(cc, "the PE image encoder's linear layers");
+        if math == Math::Tf32 && cc.0 < 8 {
+            return Err(LoadError::Failed(format!(
+                "OP_FRAME_ENGINE_PE_PRECISION=tf32 on compute capability {}.{}: TF32 tensor cores \
+                 need 8.0 or newer (use auto or fp32)",
+                cc.0, cc.1
+            )));
+        }
+        Ok(math)
     }
 }
 
@@ -319,6 +346,7 @@ impl Sessions<CudaDevice> for CudaSessions {
                 spec: &spec,
             },
             at.max_batch,
+            self.pe_math()?,
         )
         .map_err(vit_failed)?;
         Ok(Box::new(session))

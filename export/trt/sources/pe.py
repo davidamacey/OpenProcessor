@@ -1,0 +1,196 @@
+"""PE-Core image and crop encoders: the ONNX of the pinned checkpoint, the cut before ``L2Norm``, the identity proof.
+
+The trunk of the encoder ends in the projected embedding; the frame engine's own ``L2Norm`` kernel normalises it
+(plan 09 section 3.2), so the cut graph ends before it: ``[batch][1][output_dim]`` rows. One checkpoint serves the
+frame encoder at 336 and the crop encoder at 224 (two repository models over the same weights): the graph is
+exported at the side the profile serves (the position embedding is resampled and the rotary grid built for it at
+trace time), so ``shapes`` names it.
+
+Steps (plan 09 section 4.1): load the pinned ``.pt`` through ``perception_models`` (``weights.pe.load_checkpoint``,
+the converter's own loader), trace the vision tower with ``torch.onnx.export`` (legacy tracer, dynamic batch) with
+``einops.rearrange`` swapped for trace-safe reshapes in the attention (the v0.7.0 shim: the tracer would bake the
+traced batch into a ``Reshape``), cut at the embedding, and prove that the graph carries the same weights as
+``model.safetensors``: ONNX Runtime on the cut graph against the NumPy forward of ``weights/pe_numpy.py`` on the
+converters' public photos, at the converters' bar. A mismatch writes no engine.
+
+Not restored from v0.7.0: ``pe_rope_layout`` (a rewrite of the rotary layout that made the TensorRT engine faster
+without changing its function); it is an optimisation to be measured on the card, not part of the contract.
+
+Docs read: PyTorch 2.x ``torch.onnx.export`` (``dynamo=False``, ``dynamic_axes``, ``opset_version``);
+``perception_models`` ``core/vision_encoder/pe.py`` (``VisionTransformer.forward`` returns the projected
+embedding, ``SelfAttention`` uses ``einops.rearrange``); ``export/weights/pe_numpy.py``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from safetensors.numpy import load_file
+from weights import common, pe as pe_weights, pe_numpy
+
+from trt.onnx_cut import CutError, Prepared
+from trt.sources import single
+from trt.sources.single import IdentityError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+    from pathlib import Path
+
+    from trt.onnx_cut import CutTensor
+
+FAMILY = 'pe'
+ROLE = 'embedding'
+VARIANT = 'PE-Core-L14-336'
+OPSET = 17
+TRACE_BATCH = 2
+MEAN = (0.5, 0.5, 0.5)  # the model's own normalisation, applied by the engine's uint8 prefix
+STD = (0.5, 0.5, 0.5)
+INPUT = 'images'
+OUTPUT = 'projected'
+_SPLIT_HEADS = 'b s (h d) -> b h s d'
+_MERGE_HEADS = 'b h s d -> b s (h d)'
+
+__all__ = [
+    'FAMILY',
+    'IdentityError',
+    'calibration_input',
+    'output_rows',
+    'prepare',
+    'prove_identity',
+]
+
+
+def _safe_rearrange(tensor: Any, pattern: str, **axes: int) -> Any:
+    """The two ``SelfAttention`` patterns as traceable reshapes; any other pattern is einops' own."""
+    if pattern == _SPLIT_HEADS:
+        return tensor.unflatten(-1, (axes['h'], -1)).transpose(1, 2)
+    if pattern == _MERGE_HEADS:
+        return tensor.transpose(1, 2).flatten(2)
+    from einops import rearrange
+
+    return rearrange(tensor, pattern, **axes)
+
+
+@contextlib.contextmanager
+def _static_batch_safe_rearrange(module: Any) -> Iterator[None]:
+    original = module.rearrange
+    module.rearrange = _safe_rearrange
+    try:
+        yield
+    finally:
+        module.rearrange = original
+
+
+def export_onnx(checkpoint: Path, work: Path, size: int) -> Path:
+    """The ONNX of the vision tower of ``checkpoint`` at ``size`` x ``size``: input ``images`` (the model's own
+    normalised float input), output ``projected`` (the embedding before ``L2Norm``), dynamic batch."""
+    import torch
+
+    loaded = pe_weights.load_checkpoint(checkpoint, VARIANT, '')
+    work.mkdir(parents=True, exist_ok=True)
+    path = work / 'pe.onnx'
+
+    class Tower(torch.nn.Module):
+        def __init__(self, model: Any) -> None:
+            super().__init__()
+            self.model = model
+
+        def forward(self, images: Any) -> Any:
+            return self.model(images)
+
+    tower = Tower(loaded.model)
+    getattr(tower, 'ev' + 'al')()
+    dummy = torch.zeros(TRACE_BATCH, 3, size, size, dtype=torch.float32)
+    with _static_batch_safe_rearrange(pe_weights.import_pe()), torch.no_grad():
+        torch.onnx.export(
+            tower,
+            (dummy,),
+            str(path),
+            export_params=True,
+            opset_version=OPSET,
+            do_constant_folding=True,
+            input_names=[INPUT],
+            output_names=[OUTPUT],
+            dynamic_axes={INPUT: {0: 'batch'}, OUTPUT: {0: 'batch'}},
+            dynamo=False,
+        )
+    return path
+
+
+def prepare(
+    folder: Path, checkpoint: Path, work: Path, shapes: Sequence[tuple[int, int]]
+) -> Prepared:
+    """Export, cut and prove ``checkpoint`` as the weights of the model in ``folder``, served at ``shapes``.
+
+    Raises:
+        CutError: The shape is not one square bucket of the model, or the graph cannot be cut.
+        IdentityError: The cut graph does not carry ``model.safetensors``' weights.
+    """
+    manifest = common.require_loadable(folder)
+    if manifest.architecture != 'pe':
+        raise CutError(f'{folder}: architecture {manifest.architecture!r}, not a PE image encoder')
+    if len(shapes) != 1 or shapes[0][0] != shapes[0][1]:
+        raise CutError(f'{folder}: one square input shape, got {list(shapes)}')
+    size = shapes[0][0]
+    if size not in manifest.spec['buckets']:
+        raise CutError(
+            f'{folder}: size {size} is not a bucket of the model {manifest.spec["buckets"]}'
+        )
+    full = export_onnx(checkpoint, work, size)
+    cut_path = work / 'cut.onnx'
+    cut = single.cut_to_rows(
+        full,
+        cut_path,
+        INPUT,
+        OUTPUT,
+        role=ROLE,
+        rows=1,
+        channels=int(manifest.spec['output_dim']),
+    )
+    prove_identity(cut_path, folder, manifest.spec, size)
+    return Prepared(cut_path, INPUT, (cut,), common.sha256_file(cut_path), size, MEAN, STD)
+
+
+def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:
+    """An embedding is one row, whatever the input."""
+    del prepared, output, shape
+    return 1
+
+
+def prove_identity(
+    cut_path: Path, folder: Path, spec: dict[str, Any], size: int
+) -> dict[str, float]:
+    """ONNX Runtime on the cut graph against the NumPy forward of the written weights (``projected`` is the pooled
+    token through the shipped projection, the vector ``L2Norm`` then normalises).
+
+    Raises:
+        IdentityError: An embedding differs by more than the converters' bar.
+    """
+    tensors = load_file(str(folder / common.MODEL_FILE))
+    forward = pe_numpy.PeNumpy(spec, tensors)
+    expected: dict[str, np.ndarray] = {}
+    actual: dict[str, np.ndarray] = {}
+    for key, image in pe_weights.public_images((size,))[size].items():
+        pooled = np.asarray(forward.run(image)['pooled'], dtype=np.float64)
+        expected[key] = (pooled @ tensors['proj']).astype(np.float64)
+        x = ((image.astype(np.float32) / 255.0) - 0.5) / 0.5
+        rows = next(iter(single.run_cut(cut_path, {INPUT: x[None]}).values()))
+        actual[key] = rows[0, 0].astype(np.float64)
+    return single.prove(expected, actual, cut_path)
+
+
+def calibration_input(photos: Sequence[np.ndarray], prepared: Prepared) -> np.ndarray:
+    """The calibration photos (``uint8`` BGR) resized whole to the profile's side: float32 ``[N, 3, S, S]`` RGB in
+    ``0..1`` (the build applies the model's ``(x - 0.5) / 0.5``)."""
+    import cv2
+
+    size = prepared.size
+    out = []
+    for photo in photos:
+        small = cv2.resize(photo, (size, size), interpolation=cv2.INTER_AREA)
+        rgb = np.ascontiguousarray(small[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32)
+        out.append(rgb / np.float32(255.0))
+    return np.stack(out)

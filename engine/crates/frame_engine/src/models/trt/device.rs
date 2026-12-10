@@ -32,9 +32,9 @@ use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Logger, Run
 use sha2::{Digest, Sha256};
 
 use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, Reruns, TrtDetect, TrunkRun};
+use super::embed::{TrtRows, TrtRowsPlacement};
 use super::engine_dir::{CurrentEngine, verdict};
-use super::faces::FaceTails;
-use super::faces::TrtFaces;
+use super::faces::{FaceTails, TrtFaces};
 use super::trunk::{TrtTrunk, TrunkTails};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
@@ -134,7 +134,7 @@ impl TrtSessions {
         ),
         governor: &Arc<EvictingGovernor>,
         engine: &CurrentEngine,
-        tails: &PlacedTails,
+        tails: &impl TrunkTails,
         (max_batch, guard): (usize, bool),
     ) -> Result<TrunkSession, LoadError> {
         let library = self
@@ -267,6 +267,23 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
             reruns,
             FaceTails::clone(tails),
         )))
+    }
+
+    fn rows(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let sink = Arc::clone(ctx.weights.sink());
+        let session = self.session(
+            (ctx.id, ctx.device, sink),
+            &placement.governor,
+            &placement.engine,
+            &*placement.tails,
+            (at.max_batch, false),
+        )?;
+        Ok(Box::new(TrtRows::new(Box::new(session), &placement.tails)))
     }
 }
 

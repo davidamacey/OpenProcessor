@@ -22,6 +22,7 @@ use yolors::{Answer, AnswerShape};
 
 use super::engine_json::EngineRecord;
 use super::trunk::{CHANNELS, PlannedTrunk, RoleMaps, TrunkTails};
+use crate::models::rows::BestRows;
 use crate::models::yolo::DetectRun;
 use gpu_nn::shape::SuppressParams;
 
@@ -249,6 +250,24 @@ pub trait TrunkRun: Send {
     fn suppression_defaults(&self) -> Option<SuppressParams> {
         None
     }
+
+    /// For every row of `columns` values of the tail's output, its maximum and the lowest index of
+    /// it, taken on the card so the rows never cross to the host. A session that cannot refuses.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure, or that it has no best-class read.
+    fn run_best(
+        &mut self,
+        _shape: usize,
+        _batch: usize,
+        _parts: &[DeviceSource],
+        _columns: usize,
+    ) -> Result<BestRows, Fault> {
+        Err(Fault::Failed(
+            "this session has no best-class read".to_owned(),
+        ))
+    }
 }
 
 impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
@@ -278,6 +297,21 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
 
     fn suppression_defaults(&self) -> Option<SuppressParams> {
         Self::suppression_defaults(self)
+    }
+
+    fn run_best(
+        &mut self,
+        shape: usize,
+        batch: usize,
+        parts: &[DeviceSource],
+        columns: usize,
+    ) -> Result<BestRows, Fault> {
+        self.run_best_from_device(
+            gpu_nn::net::cuda::ContextKey { shape, batch },
+            parts,
+            columns,
+        )
+        .map_err(|e| crate::models::wired::fault(&e))
     }
 }
 

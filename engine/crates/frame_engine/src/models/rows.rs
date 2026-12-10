@@ -11,7 +11,7 @@ use faces_rs::scrfd::{Heads, ScrfdSpec};
 use gpu_nn::net::cuda::{DeviceSource, ImageRows};
 use gpu_runtime::Fault;
 use ppocr_rs::buckets::Shape;
-use ppocr_rs::decode::{best_classes, unshuffle_map};
+use ppocr_rs::decode::unshuffle_map;
 use vit_rs::cct::decode::read;
 
 use super::floors::FloorGuard;
@@ -22,6 +22,9 @@ use crate::branches::faces::scrfd::order_rows;
 
 /// The strides of the SCRFD heads, as the tracked config names its outputs (`score_8` ...).
 const STRIDES: [usize; 3] = [8, 16, 32];
+
+/// Each output row's best index and value, `[batch][rows]` each ([`RowsRun::best_rows`]).
+pub type BestRows = (Vec<u32>, Vec<f32>);
 
 /// A session that answers `batch` images read from device ranges as one buffer of `f32` rows.
 pub trait RowsRun: Send + 'static {
@@ -53,6 +56,23 @@ pub trait RowsRun: Send + 'static {
     ) -> Result<Option<(f32, Vec<ImageRows>)>, Fault> {
         Ok(None)
     }
+
+    /// For every output row of the `batch` images, its maximum and the lowest index of it, taken
+    /// where the output is (on the card for a device session), so the rows themselves never cross to
+    /// the host: `[batch][rows]` indices and values. `None` when the session has no such read. A row
+    /// with nothing comparable (every value NaN) answers `(u32::MAX, -inf)`.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure, as the runtime's [`Fault`].
+    fn best_rows(
+        &mut self,
+        _trailing: &[i64],
+        _batch: usize,
+        _parts: &[DeviceSource],
+    ) -> Result<Option<BestRows>, Fault> {
+        Ok(None)
+    }
 }
 
 impl RowsRun for Box<dyn RowsRun> {
@@ -72,6 +92,15 @@ impl RowsRun for Box<dyn RowsRun> {
         parts: &[DeviceSource],
     ) -> Result<Option<(f32, Vec<ImageRows>)>, Fault> {
         (**self).compact_rows(trailing, batch, parts)
+    }
+
+    fn best_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<BestRows>, Fault> {
+        (**self).best_rows(trailing, batch, parts)
     }
 }
 
@@ -300,12 +329,26 @@ impl<R: RowsRun> Forward for ScrfdForward<R> {
 /// The OCR detector: each image's probability map, the sixteen phases of a cell put in place.
 pub struct OcrDetForward<R: RowsRun> {
     run: R,
+    shuffled: bool,
 }
 
 impl<R: RowsRun> OcrDetForward<R> {
-    /// The forward pass over `run`.
+    /// The forward pass over `run`, whose rows are the cells of the `rust` executor's kernel.
     pub fn new(run: R) -> Self {
-        Self { run }
+        Self {
+            run,
+            shuffled: true,
+        }
+    }
+
+    /// The same over a run whose rows already are the map, a pixel after another (the TensorRT
+    /// executor's engine writes the network's own output layout): the cells are not put in place.
+    #[must_use]
+    pub fn unshuffled(self) -> Self {
+        Self {
+            shuffled: false,
+            ..self
+        }
     }
 }
 
@@ -329,52 +372,80 @@ impl<R: RowsRun> Forward for OcrDetForward<R> {
             .per_job
             .iter()
             .map(|&(n, rows)| {
-                let map: Vec<f32> = rows
-                    .chunks(cut.row_len)
-                    .flat_map(|cells| unshuffle_map(cells, (h, w)))
-                    .collect();
+                let map: Vec<f32> = if self.shuffled {
+                    rows.chunks(cut.row_len)
+                        .flat_map(|cells| unshuffle_map(cells, (h, w)))
+                        .collect()
+                } else {
+                    rows.to_vec()
+                };
                 vec![fp32("fetch_name_0", vec![dim(n), 1, dim(h), dim(w)], &map)]
             })
             .collect())
     }
 }
 
-/// The OCR recogniser: the best class of each time step and its probability.
+/// The OCR recogniser: the best class of each time step and its probability, taken by the session
+/// on the card ([`RowsRun::best_rows`]); the probabilities are never copied back on this path.
 pub struct OcrRecForward<R: RowsRun> {
     run: R,
     classes: usize,
-    padded: usize,
 }
 
 impl<R: RowsRun> OcrRecForward<R> {
-    /// The forward pass over `run`, whose rows carry `classes` of `padded` columns.
-    pub fn new(run: R, (classes, padded): (usize, usize)) -> Self {
-        Self {
-            run,
-            classes,
-            padded,
-        }
+    /// The forward pass over `run`, whose rows carry `classes` real classes (then zero padding).
+    pub fn new(run: R, classes: usize) -> Self {
+        Self { run, classes }
     }
 }
 
 impl<R: RowsRun> Forward for OcrRecForward<R> {
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
-        let mut buffer = Vec::new();
-        let cut = run_batch(&mut self.run, jobs, &mut buffer)?;
-        let steps = cut.row_len / self.padded.max(1);
-        Ok(cut
-            .per_job
+        let (parts, rows) = first_inputs(jobs)?;
+        let batch: usize = rows.iter().sum();
+        let first = jobs
+            .first()
+            .and_then(|j| j.inputs.first())
+            .ok_or_else(|| Fault::Failed("a batch of no calls".into()))?;
+        let trailing = first.shape.get(1..).unwrap_or(&[]);
+        let Some((indices, scores)) = self.run.best_rows(trailing, batch, &parts)? else {
+            return Err(Fault::Failed(
+                "the recogniser's session has no best-class read".into(),
+            ));
+        };
+        if batch == 0
+            || indices.is_empty()
+            || indices.len() != scores.len()
+            || !indices.len().is_multiple_of(batch)
+        {
+            return Err(Fault::Failed(format!(
+                "{} best classes and {} scores for {batch} images",
+                indices.len(),
+                scores.len()
+            )));
+        }
+        let steps = indices.len() / batch;
+        // The rows are probabilities: a padded column (zero) is never above a real one, so the best
+        // is a real class unless a row holds nothing comparable (every value NaN, or minus infinity),
+        // which answers class 0 at minus infinity, as a first maximum over the real classes does.
+        let (indices, scores): (Vec<i32>, Vec<f32>) = indices
+            .into_iter()
+            .zip(scores)
+            .map(|(i, s)| match usize::try_from(i) {
+                Ok(c) if c < self.classes => (i32::try_from(i).unwrap_or(i32::MAX), s),
+                _ => (0, f32::NEG_INFINITY),
+            })
+            .unzip();
+        let mut at = 0;
+        Ok(rows
             .iter()
-            .map(|&(n, rows)| {
-                let (indices, scores) = best_classes(rows, (self.classes, self.padded));
-                let indices: Vec<i32> = indices
-                    .into_iter()
-                    .map(|i| i32::try_from(i).unwrap_or(i32::MAX))
-                    .collect();
+            .map(|&n| {
+                let span = at..at + n * steps;
+                at += n * steps;
                 let shape = vec![dim(n), dim(steps)];
                 vec![
-                    int32("indices", shape.clone(), &indices),
-                    fp32("scores", shape, &scores),
+                    int32("indices", shape.clone(), &indices[span.clone()]),
+                    fp32("scores", shape, &scores[span]),
                 ]
             })
             .collect())
@@ -440,6 +511,26 @@ impl RowsRun for ppocr_rs::exec::DeviceSession {
         }
         .map_err(|e| fault(&e))?;
         self.run_from_device(shape, batch, parts)
+            .map_err(|e| fault(&e))
+    }
+
+    fn best_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<BestRows>, Fault> {
+        let shape = match trailing {
+            [3, 48, w] => Shape::rec(usize::try_from(*w).unwrap_or(0)),
+            other => {
+                return Err(Fault::Failed(format!(
+                    "a recogniser input of shape {other:?}"
+                )));
+            }
+        }
+        .map_err(|e| fault(&e))?;
+        self.best_classes_from_device(shape, batch, parts)
+            .map(Some)
             .map_err(|e| fault(&e))
     }
 }
@@ -673,6 +764,82 @@ mod tests {
             rows[((k * 677 + seed * 13) % cells) * 30 + k % 2] = 0.6 + 0.03 * k as f32;
         }
         rows
+    }
+
+    /// A recogniser session of `steps` rows of `padded` probabilities per image whose best of each
+    /// row is class `(image + step) % classes` at `0.5`; it counts the full reads.
+    struct Recogniser {
+        steps: usize,
+        classes: usize,
+        padded: usize,
+        rows_asked: usize,
+    }
+
+    impl RowsRun for Recogniser {
+        fn rows(
+            &mut self,
+            _trailing: &[i64],
+            batch: usize,
+            _parts: &[DeviceSource],
+        ) -> Result<Vec<f32>, Fault> {
+            self.rows_asked += 1;
+            let mut out = vec![0.0; batch * self.steps * self.padded];
+            for (r, row) in out.chunks_mut(self.padded).enumerate() {
+                let (image, step) = (r / self.steps, r % self.steps);
+                row[..self.classes].fill(0.5 / self.classes as f32);
+                row[(image + step) % self.classes] = 0.5;
+            }
+            Ok(out)
+        }
+
+        fn best_rows(
+            &mut self,
+            _trailing: &[i64],
+            batch: usize,
+            _parts: &[DeviceSource],
+        ) -> Result<Option<BestRows>, Fault> {
+            let indices = (0..batch * self.steps)
+                .map(|r| ((r / self.steps + r % self.steps) % self.classes) as u32)
+                .collect::<Vec<_>>();
+            let scores = vec![0.5; indices.len()];
+            Ok(Some((indices, scores)))
+        }
+    }
+
+    fn i32s(out: &Outputs, at: usize) -> Vec<i32> {
+        out[at]
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| i32::from_le_bytes(*b))
+            .collect()
+    }
+
+    #[test]
+    fn the_recogniser_takes_each_steps_best_class_from_the_session_never_its_rows() {
+        let run = Recogniser {
+            steps: 3,
+            classes: 5,
+            padded: 8,
+            rows_asked: 0,
+        };
+        let mut forward = OcrRecForward::new(run, 5);
+        let (a, b) = (
+            job_of(1, &[2, 3, 48, 64], 100),
+            job_of(2, &[1, 3, 48, 64], 200),
+        );
+        let out = forward.forward(&[&a, &b]).expect("answers");
+        assert_eq!(
+            forward.run.rows_asked, 0,
+            "the probabilities were read back"
+        );
+        assert_eq!(out[0][0].name, "indices");
+        assert_eq!(out[0][0].shape, [2, 3]);
+        assert_eq!(i32s(&out[0], 0), [0, 1, 2, 1, 2, 3]);
+        assert_eq!(out[1][1].name, "scores");
+        assert_eq!(out[1][1].shape, [1, 3]);
+        assert_eq!(i32s(&out[1], 0), [2, 3, 4]);
     }
 
     /// A session answering `rows` in full and, when it has them, the kept cells.

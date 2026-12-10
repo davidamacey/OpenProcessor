@@ -58,6 +58,20 @@ fn is_leasable(slab: &Slab) -> bool {
     slab.take_now(512).is_ok()
 }
 
+/// The slot is leasable again within a bound: a call dropped over a hand-off returns at once, and
+/// the job's last claim on the gate is let go by the batching thread a moment later, so "free once
+/// the card is done" is a state reached, not one that holds the instant the caller has its answer.
+async fn becomes_leasable(slab: &Slab) -> bool {
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while !is_leasable(slab) {
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    true
+}
+
 #[tokio::test]
 async fn a_failed_call_does_not_free_the_slot_while_the_writers_kernels_still_run() {
     let c = card();
@@ -86,7 +100,10 @@ async fn a_failed_call_does_not_free_the_slot_while_the_writers_kernels_still_ru
         "another request would lease the slot under the writer's memset and resample"
     );
     writer.complete();
-    assert!(is_leasable(&slab), "free once the writer's event completed");
+    assert!(
+        becomes_leasable(&slab).await,
+        "free once the writer's event completed"
+    );
 }
 
 #[tokio::test]
@@ -112,7 +129,7 @@ async fn a_call_whose_unit_panicked_does_not_free_the_slot_while_the_writers_ker
     give_back(&slab, off, &handoff);
     assert!(!is_leasable(&slab));
     writer.complete();
-    assert!(is_leasable(&slab));
+    assert!(becomes_leasable(&slab).await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -149,7 +166,7 @@ async fn a_call_dropped_in_the_queue_does_not_free_its_slot_while_the_writers_ke
         "the call never ran and never read the slot, the writer is not done"
     );
     writer.complete();
-    assert!(is_leasable(&slab));
+    assert!(becomes_leasable(&slab).await);
     held.open();
     assert!(running.await.expect("joined").is_ok());
 }
@@ -187,5 +204,8 @@ async fn a_slot_is_not_free_while_the_unit_that_may_still_read_it_runs() {
     );
     held.open();
     assert!(call.await.expect("joined").is_ok());
-    assert!(is_leasable(&slab), "the unit is over and read nothing");
+    assert!(
+        becomes_leasable(&slab).await,
+        "the unit is over and read nothing"
+    );
 }

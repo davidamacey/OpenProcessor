@@ -210,3 +210,97 @@ fn an_engine_that_is_not_there_is_reported_missing_with_the_reason() {
     let (line, current) = check_line(&needed[0], Err("no libnvinfer.so.11".to_owned()));
     assert!(!current && line.contains("no libnvinfer.so.11"), "{line}");
 }
+
+/// A repository of the tracked configs of the encoder and OCR models, each with a manifest that
+/// names only its architecture (all `needed_for` reads of it).
+fn encoder_repository() -> tempfile::TempDir {
+    let repo = tempfile::tempdir().expect("a repository");
+    for (model, architecture) in [
+        ("pe_crop_encoder", "pe"),
+        ("mobileclip2_s2_image_encoder", "mobileclip"),
+        ("mobileclip2_s2_text_encoder", "clip_text"),
+        ("identity_text_reader", "cct"),
+        ("paddleocr_det_trt_uint8", "ppocr_det"),
+        ("paddleocr_rec_trt_uint8", "ppocr_rec"),
+    ] {
+        let dir = repo.path().join(model);
+        fs::create_dir_all(dir.join("1")).expect("a version");
+        fs::copy(
+            root().join("models").join(model).join("config.pbtxt"),
+            dir.join("config.pbtxt"),
+        )
+        .expect("the tracked config");
+        fs::write(
+            dir.join("1/model.json"),
+            format!("{{\"architecture\": \"{architecture}\"}}"),
+        )
+        .expect("a manifest");
+    }
+    repo
+}
+
+#[test]
+fn an_encoder_needs_one_fp32_engine_at_the_input_its_config_names_and_a_text_tower_none() {
+    let repo = encoder_repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let one = |model: &str| {
+        let got = needed_for(repo.path(), model, &auto).expect(model);
+        assert_eq!(
+            got.len(),
+            1,
+            "{model}: FP32 only, whatever the detectors' setting"
+        );
+        assert_eq!(got[0].precision, Precision::Fp32, "{model}");
+        got[0].clone()
+    };
+    let pe = one("pe_crop_encoder");
+    assert_eq!(
+        (pe.family, pe.shapes.as_slice()),
+        (Family::Pe, &[(224, 224)][..])
+    );
+    let clip = one("mobileclip2_s2_image_encoder");
+    assert_eq!((clip.family, clip.shapes), (Family::Clip, vec![(256, 256)]));
+    let reader = one("identity_text_reader");
+    assert_eq!(
+        (reader.family, reader.shapes),
+        (Family::Plate, vec![(64, 128)])
+    );
+    // the line is the build's request: a family name the build's SOURCES know
+    assert!(pe.line().contains("\"family\": \"pe\""), "{}", pe.line());
+    assert!(
+        needed_for(repo.path(), "mobileclip2_s2_text_encoder", &auto)
+            .expect("reads")
+            .is_empty(),
+        "a text tower takes token ids: no engine"
+    );
+}
+
+#[test]
+fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
+    let repo = encoder_repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
+    let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
+    assert_eq!((det.len(), rec.len()), (1, 1));
+    assert_eq!(det[0].family, Family::Ocr);
+    assert!(det[0].shapes.contains(&(640, 640)) && det[0].shapes.len() == 9);
+    assert!(rec[0].shapes.iter().all(|s| s.0 == 48) && rec[0].shapes.len() == 8);
+    // the shapes are distinct: the build refuses a repeated profile
+    let mut distinct = det[0].shapes.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), det[0].shapes.len());
+    // `rust` for the family asks for nothing
+    let rust = settings(
+        ExecutorChoices {
+            default: ExecutorChoice::Auto,
+            families: vec![(Family::Ocr, ExecutorChoice::Rust)],
+        },
+        PrecisionChoice::Auto,
+    );
+    assert!(
+        needed_for(repo.path(), "paddleocr_det_trt_uint8", &rust)
+            .expect("reads")
+            .is_empty()
+    );
+}

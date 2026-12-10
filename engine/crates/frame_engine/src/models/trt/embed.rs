@@ -1,0 +1,389 @@
+//! The one-output networks on the TensorRT executor (plan 09 sections 3.2 and 5): the PE image
+//! encoder, the MobileCLIP image tower, the PP-OCR detector and recogniser and the line reader.
+//! The engine runs the whole network and writes one buffer of rows (`engine.json` output layout
+//! `nrc`, `[batch][rows][C]`); the tail is `L2Norm` for an embedding and nothing for the others
+//! (the DB box extraction, the CTC reading and the per-slot arg-max stay host Rust).
+//!
+//! - [`RowsTails`]: the tail of each served shape, built from the engine's own record (the rows and
+//!   channels each profile resolves its output to), and the map the output fills, found by its role.
+//! - [`rows_lease`]: the bytes of the session (arena, input), from `engine.json` alone, leased
+//!   before the engine is deserialized.
+//! - [`TrtRows`]: the [`RowsRun`] of a loaded engine over a trunk session. These engines are built
+//!   FP32 (TF32 allowed, the product default; the FP16 guard and its FP32 rerun are the detectors'),
+//!   so a replay flags nothing.
+//! - [`RowsPlacement`]: what a load of such a model runs on, decided before its arena is leased.
+
+use std::fmt;
+use std::sync::Arc;
+
+use gpu_nn::net::cuda::DeviceSource;
+use gpu_nn::net::vit::L2Norm;
+use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
+use gpu_runtime::{EvictingGovernor, Fault};
+
+use super::detect::{TrunkRun, trunk_lease};
+use super::engine_dir::CurrentEngine;
+use super::engine_json::EngineRecord;
+use super::trunk::{RoleMaps, TrunkTails};
+use crate::models::executor::Resolution;
+use crate::models::families::Family;
+use crate::models::rows::{BestRows, RowsRun};
+use crate::repository::ServingConfig;
+
+/// The floor of the norm, the one the `rust` executor's programs carry (`vit_rs` graphs).
+const NORM_EPS: f32 = 1e-12;
+
+/// What the family's rows are, which says what its tail does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rows {
+    /// An embedding, normalised by the tail (`L2Norm`): role `embedding`.
+    Embedding,
+    /// The detector's probability map, one row per pixel: role `map`.
+    Map,
+    /// The recogniser's per-step class probabilities: role `probabilities`.
+    Probabilities,
+    /// The line reader's per-slot class probabilities: role `slots`.
+    Slots,
+}
+
+impl Rows {
+    /// The role the engine's output has in `engine.json`.
+    #[must_use]
+    pub fn role(self) -> &'static str {
+        match self {
+            Self::Embedding => "embedding",
+            Self::Map => "map",
+            Self::Probabilities => "probabilities",
+            Self::Slots => "slots",
+        }
+    }
+}
+
+/// What the TensorRT executor serves of a model: the kind of its rows and its input shapes.
+pub type Serving = (Rows, Vec<(usize, usize)>);
+
+/// What the TensorRT executor serves of a model of `family` and `architecture`: the kind of its rows
+/// and its input shapes, from the serving config's input (`[3, h, w]`) or, for the OCR networks,
+/// the buckets of `ocr_buckets`; `None` for a model it builds no engine of (a text tower).
+///
+/// # Errors
+///
+/// The config names no `[3, h, w]` input.
+pub fn serving(
+    family: Family,
+    architecture: &str,
+    config: &ServingConfig,
+    ocr_buckets: &[ppocr_rs::buckets::Shape],
+) -> Result<Option<Serving>, String> {
+    let kind = match (family, architecture) {
+        (Family::Pe, _) | (Family::Clip, "mobileclip") => Rows::Embedding,
+        (Family::Plate, _) => Rows::Slots,
+        (Family::Ocr, "ppocr_det") => Rows::Map,
+        (Family::Ocr, _) => Rows::Probabilities,
+        _ => return Ok(None),
+    };
+    if family == Family::Ocr {
+        return Ok(Some((
+            kind,
+            super::ocr::shapes(kind == Rows::Map, ocr_buckets),
+        )));
+    }
+    let dims = config
+        .proto()
+        .input
+        .first()
+        .map_or(&[][..], |i| i.dims.as_slice());
+    match dims {
+        [3, h, w] => Ok(Some((
+            kind,
+            vec![(
+                usize::try_from(*h).map_err(|_| format!("input height {h}"))?,
+                usize::try_from(*w).map_err(|_| format!("input width {w}"))?,
+            )],
+        ))),
+        other => Err(format!(
+            "config.pbtxt names an input of {other:?}, not [3, h, w]"
+        )),
+    }
+}
+
+/// The tails of a one-output network at each shape it serves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowsTails {
+    /// `(height, width)` of each shape.
+    pub hw: Vec<(usize, usize)>,
+    /// The tail program of each shape, fed the engine's one map; it reads no weight.
+    pub tails: Vec<Program>,
+    /// The map of the role, per shape.
+    pub roles: Vec<RoleMaps>,
+    /// `(rows, channels)` of one image's answer at each shape.
+    pub sizes: Vec<(usize, usize)>,
+}
+
+fn view(buf: u32, c: usize) -> View {
+    View {
+        buf: BufferId(buf),
+        c_off: 0,
+        c,
+        row_off: 0,
+    }
+}
+
+/// The tail over a map of `rows` x `c`: `L2Norm` into a second buffer, or the map itself.
+fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
+    let maps = Maps::new(&[BufferId(0)]).map_err(|e| e.to_string())?;
+    let program = if kind == Rows::Embedding {
+        Program {
+            buffers: vec![BufferDesc { rows, c }; 2],
+            weights: Vec::new(),
+            steps: vec![Step::L2Norm(L2Norm {
+                src: view(0, c),
+                dst: view(1, c),
+                rows,
+                eps: NORM_EPS,
+            })],
+            input: ProgramInput::Maps(maps),
+            output: BufferId(1),
+        }
+    } else {
+        Program {
+            buffers: vec![BufferDesc { rows, c }],
+            weights: Vec::new(),
+            steps: Vec::new(),
+            input: ProgramInput::Maps(maps),
+            output: BufferId(0),
+        }
+    };
+    program.validate().map_err(|e| e.to_string())?;
+    Ok(program)
+}
+
+impl RowsTails {
+    /// The tails of `record`'s engine of `kind` at each of `hw`: its one output must fill the role
+    /// of `kind`, and every shape's profile must resolve it to rows of one width.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal, naming both sides: an engine with more than one output or another
+    /// role, a shape with no profile, a profile that resolves no output.
+    pub fn of(record: &EngineRecord, hw: &[(usize, usize)], kind: Rows) -> Result<Self, String> {
+        let [output] = &record.outputs[..] else {
+            return Err(format!(
+                "the engine has {} outputs, a {} network has one",
+                record.outputs.len(),
+                kind.role()
+            ));
+        };
+        if output.role != kind.role() {
+            return Err(format!(
+                "output {} fills role {:?}, a {} network's is {:?}",
+                output.name,
+                output.role,
+                kind.role(),
+                kind.role()
+            ));
+        }
+        let mut out = Self {
+            hw: hw.to_vec(),
+            tails: Vec::new(),
+            roles: Vec::new(),
+            sizes: Vec::new(),
+        };
+        for &(h, w) in hw {
+            let profile = record
+                .profiles
+                .iter()
+                .find(|p| {
+                    usize::try_from(p.shape.0) == Ok(h) && usize::try_from(p.shape.1) == Ok(w)
+                })
+                .ok_or_else(|| format!("no profile at {h}x{w}"))?;
+            let shape = profile
+                .outputs
+                .iter()
+                .find(|(n, _)| *n == output.name)
+                .map(|(_, s)| s)
+                .ok_or_else(|| format!("profile {h}x{w} resolves no shape for {}", output.name))?;
+            let [_, rows, c] = shape[..] else {
+                return Err(format!(
+                    "output {} resolves to {shape:?} at {h}x{w}, not [batch, rows, C]",
+                    output.name
+                ));
+            };
+            let size = (
+                usize::try_from(rows).map_err(|_| format!("{rows} rows at {h}x{w}"))?,
+                usize::try_from(c).map_err(|_| format!("{c} channels at {h}x{w}"))?,
+            );
+            if size.0 == 0 || size.1 == 0 {
+                return Err(format!("output {} is empty at {h}x{w}", output.name));
+            }
+            if out.sizes.first().is_some_and(|first| first.1 != size.1) {
+                return Err(format!(
+                    "output {} has {} channels at {h}x{w} and {} at the first shape",
+                    output.name, size.1, out.sizes[0].1
+                ));
+            }
+            out.tails.push(tail_of(kind, size)?);
+            out.roles.push(vec![(kind.role(), BufferId(0))]);
+            out.sizes.push(size);
+        }
+        Ok(out)
+    }
+
+    /// The channels of one row: the embedding's width, the class count.
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        self.sizes.first().map_or(0, |s| s.1)
+    }
+}
+
+impl TrunkTails for RowsTails {
+    fn hw(&self) -> &[(usize, usize)] {
+        &self.hw
+    }
+
+    fn roles(&self) -> &[RoleMaps] {
+        &self.roles
+    }
+
+    fn programs(&self) -> &[Program] {
+        &self.tails
+    }
+}
+
+/// The device bytes of a session of `record`'s engine serving `tails` at batches up to
+/// `max_batch`: the arena (the engine's output, the tail's buffers, the engine's scratch) and the
+/// input.
+///
+/// # Errors
+///
+/// The text of a record the tails do not fit, or a layout refused.
+pub fn rows_lease(
+    record: &EngineRecord,
+    tails: &RowsTails,
+    max_batch: usize,
+) -> Result<u64, String> {
+    trunk_lease(record, tails, max_batch, false)
+}
+
+/// A one-output network's TensorRT session as the family's rows run reads it.
+pub struct TrtRows {
+    run: Box<dyn TrunkRun>,
+    hw: Vec<(usize, usize)>,
+    channels: usize,
+}
+
+impl TrtRows {
+    /// `run` serving the shapes of `tails`.
+    pub fn new(run: Box<dyn TrunkRun>, tails: &RowsTails) -> Self {
+        Self {
+            run,
+            hw: tails.hw.clone(),
+            channels: tails.channels(),
+        }
+    }
+
+    /// The index of the session of the input `trailing` (`[3, h, w]`).
+    fn shape_of(&self, trailing: &[i64]) -> Result<usize, Fault> {
+        let hw = match trailing {
+            [3, h, w] => (
+                usize::try_from(*h).unwrap_or(0),
+                usize::try_from(*w).unwrap_or(0),
+            ),
+            other => {
+                return Err(Fault::Failed(format!(
+                    "an input of shape {other:?}, a trunk session takes [3, h, w]"
+                )));
+            }
+        };
+        self.hw.iter().position(|s| *s == hw).ok_or_else(|| {
+            Fault::Failed(format!(
+                "no session at the input shape {hw:?}; this model was built for {:?}",
+                self.hw
+            ))
+        })
+    }
+}
+
+impl RowsRun for TrtRows {
+    fn rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Vec<f32>, Fault> {
+        let shape = self.shape_of(trailing)?;
+        let read = self.run.run(shape, batch, parts)?;
+        if !read.flagged.is_empty() {
+            return Err(Fault::Failed(format!(
+                "an engine with no FP16 guard flagged images {:?}",
+                read.flagged
+            )));
+        }
+        Ok(read.rows)
+    }
+
+    /// The best class of every row of the engine's output, taken on the card by the session's
+    /// arg-max over the tail's rows of [`RowsTails::channels`] values: the OCR recogniser's read.
+    fn best_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<BestRows>, Fault> {
+        let shape = self.shape_of(trailing)?;
+        self.run
+            .run_best(shape, batch, parts, self.channels)
+            .map(Some)
+    }
+}
+
+/// A model placed on TensorRT: its current engine, its tails and its lease.
+pub struct TrtRowsPlacement {
+    /// The engine that runs.
+    pub engine: CurrentEngine,
+    /// The tails of the shapes it serves.
+    pub tails: Arc<RowsTails>,
+    /// The bytes of the session: arena and input.
+    pub lease: u64,
+    /// The card's ledger: TensorRT's weights are leased from it.
+    pub governor: Arc<EvictingGovernor>,
+}
+
+impl fmt::Debug for TrtRowsPlacement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TrtRowsPlacement")
+            .field("engine", &self.engine.dir)
+            .field("lease", &self.lease)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a one-output model's load runs on, decided before its arena is leased.
+#[derive(Debug, Clone)]
+pub struct RowsPlacement {
+    /// The executor and why.
+    pub resolution: Resolution,
+    /// The engine, when the executor is TensorRT.
+    pub trt: Option<Arc<TrtRowsPlacement>>,
+}
+
+impl RowsPlacement {
+    /// The `rust` executor, chosen.
+    #[must_use]
+    pub fn rust() -> Self {
+        Self {
+            resolution: Resolution::rust_chosen(),
+            trt: None,
+        }
+    }
+
+    /// The bytes of the session's lease when it is TensorRT's; `None` for the `rust` executor,
+    /// whose family plans its own.
+    #[must_use]
+    pub fn lease(&self) -> Option<u64> {
+        self.trt.as_ref().map(|t| t.lease)
+    }
+}
+
+#[cfg(test)]
+mod tests;

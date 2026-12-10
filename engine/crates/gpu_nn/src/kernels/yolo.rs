@@ -123,6 +123,10 @@ pub const ABI: &[(&str, &str)] = &[
 
 /// Threads per block of the attention kernel: `yolo::ATTN_THREADS` of the device crate.
 pub const ATTN_THREADS: u32 = 256;
+/// Threads per block of the global average pool: `yolo::avgpool::AVGPOOL_THREADS` of the device crate.
+pub const AVGPOOL_THREADS: u32 = 256;
+/// Channels one block of the global average pool covers: `yolo::avgpool::AVGPOOL_CHANNELS`.
+pub const AVGPOOL_CHANNELS: usize = 32;
 /// Most tokens one attention head takes: `yolo::attn::MAX_TOKENS` of the device crate.
 pub const MAX_TOKENS: usize = 4096;
 
@@ -306,7 +310,15 @@ impl Yolo {
                 dst.layout.img,
             ],
         )?;
-        let grid = elements(context, batch * c)?;
+        let grid = LaunchConfig {
+            grid_dim: (
+                u32_of(context, c.div_ceil(AVGPOOL_CHANNELS))?,
+                u32_of(context, batch)?,
+                1,
+            ),
+            block_dim: (AVGPOOL_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
         let lens = [src.data.len() as u64, dst.data.len() as u64];
         let mut launch = stream.launch_builder(&self.avgpool);
         launch
@@ -319,7 +331,8 @@ impl Yolo {
         }
         // SAFETY: the kernel is `yolo_avgpool_f32` of `ABI`: two slices (pointer, `u64` length) then
         // six `u32` in the order of `words`; the views were checked to cover the input map and one
-        // output pixel per image; one thread per `(image, channel)`, each writing its own element.
+        // output pixel per image; one block per `(channel tile, image)`, the first row of threads
+        // writing one element each.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

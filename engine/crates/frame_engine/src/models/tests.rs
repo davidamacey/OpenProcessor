@@ -428,6 +428,51 @@ async fn a_call_dropped_while_its_unit_runs_waits_for_the_unit_before_it_lets_go
     opener.join().expect("opener");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_handed_off_call_dropped_while_its_unit_runs_lets_go_at_once_and_its_slot_waits() {
+    let c = card();
+    let held = load_gated(&c, "gate", 4);
+    let writer = Writer::pending(9);
+    let handoff = Handoff::of(Arc::clone(&writer));
+    let started = StdInstant::now();
+    let gave_up = tokio::time::timeout(
+        Duration::from_millis(40),
+        c.process.call(
+            "gate",
+            CallBody::of(
+                vec![image_input()],
+                vec!["output0".into()],
+                Some(Arc::clone(&handoff)),
+            ),
+            deadline(),
+            Queueing::default(),
+        ),
+    )
+    .await;
+    assert!(gave_up.is_err(), "the unit was still held");
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "the drop held the caller's thread for the unit: {:?}",
+        started.elapsed()
+    );
+    writer.complete();
+    let gate = handoff.slot_gate();
+    assert!(
+        !gate.is_complete(),
+        "the slot stays out of the arena while the unit may still read it"
+    );
+    held.open();
+    let over = StdInstant::now();
+    while !gate.is_complete() {
+        assert!(
+            over.elapsed() < Duration::from_secs(5),
+            "the slot never came back"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(held.finished.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn a_failed_unit_is_told_to_the_caller_by_what_it_means() {
     let retry = |e: JobError| match job_refusal("m", &e) {

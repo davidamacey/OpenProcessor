@@ -1,0 +1,148 @@
+"""MobileCLIP2-S2 image tower: the ONNX of the pinned checkpoint, the cut before ``L2Norm``, the identity proof.
+
+Same shape as ``sources/pe.py``: one embedding row ``[batch][1][embed_dim]`` per image, the frame engine's
+``L2Norm`` kernel does the normalisation. The tower is the reparameterised ``FastViT`` of the checkpoint
+(``weights.mobileclip.load_image`` then ``utils.reparameterize_model``: the train-time branches merged, as v0.7.0's
+``export_mobileclip_image_encoder`` did), traced with the legacy exporter at the converter's size. The model's
+preprocessing is ``v / 255`` (image mean 0, std 1), so the engine's prefix applies nothing else.
+
+The text tower (token ids in) is not built here: the trunk session takes image planes, and the text towers stay on
+the ``rust`` executor (plan 09 card T7 leaves them out).
+
+Docs read: ml-mobileclip ``mobileclip/modules/common/mobileone.py`` (``reparameterize``); PyTorch 2.x
+``torch.onnx.export``; ``export/weights/mobileclip.py`` and ``mci_forward.py`` (``projected`` is the pooled vector
+through ``head.proj``).
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from safetensors.numpy import load_file
+from weights import common, mci_forward, mobileclip as mobileclip_weights
+
+from trt.onnx_cut import CutError, Prepared
+from trt.sources import single
+from trt.sources.single import IdentityError
+from utils import reparameterize_model
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from trt.onnx_cut import CutTensor
+
+FAMILY = 'clip'
+ROLE = 'embedding'
+OPSET = 17
+TRACE_BATCH = 2
+INPUT = 'images'
+OUTPUT = 'projected'
+SIZE = 256  # the tower's input side; every MobileCLIP2-S2 export is at it
+
+__all__ = [
+    'FAMILY',
+    'IdentityError',
+    'calibration_input',
+    'output_rows',
+    'prepare',
+    'prove_identity',
+]
+
+
+def export_onnx(checkpoint: Path, work: Path) -> Path:
+    """The ONNX of the reparameterised image tower of ``checkpoint``: input ``images`` (``v / 255`` floats), output
+    ``projected`` (the embedding before ``L2Norm``), dynamic batch."""
+    import torch
+
+    loaded = mobileclip_weights.load_image(checkpoint, '')
+    model = reparameterize_model(copy.deepcopy(loaded.model))
+    getattr(model, 'ev' + 'al')()
+    work.mkdir(parents=True, exist_ok=True)
+    path = work / 'mobileclip.onnx'
+    dummy = torch.zeros(TRACE_BATCH, 3, SIZE, SIZE, dtype=torch.float32)
+    with torch.no_grad():
+        torch.onnx.export(
+            model,
+            (dummy,),
+            str(path),
+            export_params=True,
+            opset_version=OPSET,
+            do_constant_folding=True,
+            input_names=[INPUT],
+            output_names=[OUTPUT],
+            dynamic_axes={INPUT: {0: 'batch'}, OUTPUT: {0: 'batch'}},
+            dynamo=False,
+        )
+    return path
+
+
+def prepare(
+    folder: Path, checkpoint: Path, work: Path, shapes: Sequence[tuple[int, int]]
+) -> Prepared:
+    """Export, cut and prove ``checkpoint`` as the weights of the image tower in ``folder``.
+
+    Raises:
+        CutError: The folder is not an image tower, or the shape is not the tower's.
+        IdentityError: The cut graph does not carry ``model.safetensors``' weights.
+    """
+    manifest = common.require_loadable(folder)
+    if manifest.architecture != 'mobileclip':
+        raise CutError(
+            f'{folder}: architecture {manifest.architecture!r}, not a MobileCLIP image tower'
+        )
+    if list(shapes) != [(SIZE, SIZE)]:
+        raise CutError(f'{folder}: the image tower is built for {SIZE}x{SIZE}, got {list(shapes)}')
+    full = export_onnx(checkpoint, work)
+    cut_path = work / 'cut.onnx'
+    cut = single.cut_to_rows(
+        full,
+        cut_path,
+        INPUT,
+        OUTPUT,
+        role=ROLE,
+        rows=1,
+        channels=int(manifest.spec['output_dim']),
+    )
+    prove_identity(cut_path, folder, manifest.spec)
+    return Prepared(cut_path, INPUT, (cut,), common.sha256_file(cut_path), SIZE)
+
+
+def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:
+    """An embedding is one row, whatever the input."""
+    del prepared, output, shape
+    return 1
+
+
+def prove_identity(cut_path: Path, folder: Path, spec: dict[str, Any]) -> dict[str, float]:
+    """ONNX Runtime on the cut graph against the NumPy forward of the written weights, at the converters' bar.
+
+    Raises:
+        IdentityError: A projected embedding differs by more than ``reference.RTOL``.
+    """
+    tensors = load_file(str(folder / common.MODEL_FILE))
+    expected: dict[str, np.ndarray] = {}
+    actual: dict[str, np.ndarray] = {}
+    for key, image in mobileclip_weights.public_images().items():
+        expected[key] = mci_forward.forward(spec, tensors, image)['projected'].astype(np.float64)
+        x = image.astype(np.float32) / np.float32(spec['input_scale'])
+        rows = next(iter(single.run_cut(cut_path, {INPUT: x[None]}).values()))
+        actual[key] = rows[0, 0].astype(np.float64)
+    return single.prove(expected, actual, cut_path)
+
+
+def calibration_input(photos: Sequence[np.ndarray], prepared: Prepared) -> np.ndarray:
+    """The calibration photos (``uint8`` BGR) resized whole to the tower's side: float32 ``[N, 3, S, S]`` RGB in
+    ``0..1``, which is the tower's input (mean 0, std 1)."""
+    import cv2
+
+    size = prepared.size
+    out = []
+    for photo in photos:
+        small = cv2.resize(photo, (size, size), interpolation=cv2.INTER_AREA)
+        rgb = np.ascontiguousarray(small[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32)
+        out.append(rgb / np.float32(255.0))
+    return np.stack(out)

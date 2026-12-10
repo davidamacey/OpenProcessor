@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import os
 import shutil
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,11 +30,11 @@ from safetensors.numpy import load_file
 from weights import common, reference, yolo, yolo_numpy
 
 from trt import onnx_cut
-from trt.onnx_cut import CutError, CutTensor
+from trt.onnx_cut import CutError, CutTensor, Prepared
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
 
 FAMILY = 'yolo'
 DETECT_HEADS = frozenset({'Detect'})
@@ -47,22 +46,6 @@ SIGMOID_ROLES = frozenset({'cls'})
 
 class IdentityError(CutError):
     """The cut graph does not carry the weights of ``model.safetensors``."""
-
-
-@dataclass(frozen=True)
-class Prepared:
-    """A network ready for the build: the float-input cut graph and the tensors it ends in. ``mean`` and ``std``
-    (units of 255) are the scaling the engine's ``uint8`` prefix applies (none: ``v / 255``); ``calibrate`` makes
-    the AutoCast calibration data in the graph's own input domain (none: the family's ``calibration_input``)."""
-
-    onnx_path: Path
-    input_name: str
-    cut: tuple[CutTensor, ...]
-    onnx_sha256: str
-    size: int
-    mean: tuple[float, float, float] | None = None
-    std: tuple[float, float, float] | None = None
-    calibrate: Callable[[Sequence[np.ndarray], int], np.ndarray] | None = None
 
 
 def export_onnx(checkpoint: Path, work: Path, size: int) -> Path:
@@ -129,13 +112,24 @@ def cut_map(spec: dict[str, Any], model: onnx.ModelProto) -> list[CutTensor]:
     return out
 
 
-def prepare(folder: Path, checkpoint: Path, work: Path) -> Prepared:
-    """Export, cut and prove ``checkpoint`` as the weights of the model in ``folder``.
+def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:
+    """Rows of ``output`` (a flat anchor buffer) at the input ``shape``: the cells of its levels."""
+    del prepared
+    height, width = shape
+    return sum((height // stride) * (width // stride) for stride in output.levels)
+
+
+def prepare(
+    folder: Path, checkpoint: Path, work: Path, shapes: Sequence[tuple[int, int]]
+) -> Prepared:
+    """Export, cut and prove ``checkpoint`` as the weights of the model in ``folder`` (``shapes`` are the profiles'
+    input shapes: a detector's graph is dynamic in them, so they are not read).
 
     Raises:
         CutError: The graph cannot be cut as a detector.
         IdentityError: The cut graph does not carry ``model.safetensors``' weights.
     """
+    del shapes
     manifest = common.require_loadable(folder)
     if manifest.task != 'detect':
         raise CutError(f'{folder}: task {manifest.task!r}; only detectors are cut')
@@ -195,11 +189,12 @@ def prove_identity(
         ) from exc
 
 
-def calibration_input(photos: Sequence[np.ndarray], size: int) -> np.ndarray:
-    """The calibration photos letterboxed to ``size``: float32 ``[N, 3, size, size]`` RGB in 0..1, as the model
-    sees a photo before the engine's own ``uint8`` prefix."""
+def calibration_input(photos: Sequence[np.ndarray], prepared: Prepared) -> np.ndarray:
+    """The calibration photos letterboxed to the model's size: float32 ``[N, 3, size, size]`` RGB in 0..1, as the
+    model sees a photo before the engine's own ``uint8`` prefix."""
     from ultralytics.data.augment import LetterBox
 
+    size = prepared.size
     letterbox = LetterBox((size, size), auto=False)
     out = []
     for photo in photos:

@@ -16,6 +16,7 @@ use crate::models::families::{Family, Folder, Sessions};
 use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
 use crate::models::trt::detect::DetectorTails;
+use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement, rows_lease};
 use crate::models::trt::engine_dir::Expected;
 use crate::models::trt::faces::FaceTails;
 use crate::models::trt::{TrtSide, find_engine};
@@ -212,13 +213,64 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         self.yolo_on(ctx, at, manifest, shapes, &Placement::rust())
     }
 
+    fn place_rows(
+        &self,
+        family: Family,
+        name: &str,
+        at: &Folder,
+        (kind, shapes): (Rows, &[(usize, usize)]),
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<RowsPlacement, LoadError> {
+        let choice = self.choices.of(family);
+        if choice == ExecutorChoice::Rust {
+            return Ok(RowsPlacement::rust());
+        }
+        // these networks run FP32 (TF32 allowed): no FP16 guard, no rerun engine
+        let found = find_engine(self.trt.host(), name, at, Precision::Fp32, shapes);
+        let resolution =
+            resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
+        let Some(engine) = found
+            .current
+            .filter(|_| resolution.executor == Executor::TensorRt)
+        else {
+            return Ok(RowsPlacement {
+                resolution,
+                trt: None,
+            });
+        };
+        let at_engine = |e: String| failed(format!("{name}: {}: {e}", engine.dir.display()));
+        let tails = RowsTails::of(&engine.record, shapes, kind).map_err(at_engine)?;
+        let lease = rows_lease(&engine.record, &tails, at.max_batch).map_err(at_engine)?;
+        Ok(RowsPlacement {
+            resolution,
+            trt: Some(Arc::new(TrtRowsPlacement {
+                engine,
+                tails: Arc::new(tails),
+                lease,
+                governor: Arc::clone(governor),
+            })),
+        })
+    }
+
+    fn trt_rows(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        self.trt.rows(ctx, at, placement)
+    }
+
+    fn record_rows(&self, id: &ModelId, placement: &RowsPlacement) {
+        self.record(id.as_str(), &placement.resolution);
+    }
+
     fn pe(
         &self,
         ctx: &LoadContext<'_, D>,
         at: &Folder,
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Pe)?;
         self.rust.pe(ctx, at, manifest)
     }
 
@@ -228,7 +280,6 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         at: &Folder,
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Clip)?;
         self.rust.clip_image(ctx, at, manifest)
     }
 
@@ -248,7 +299,6 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         at: &Folder,
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Plate)?;
         self.rust.plate(ctx, at, manifest)
     }
 
@@ -285,7 +335,6 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         manifest: &ppocr_rs::manifest::Manifest,
         shapes: &[ppocr_rs::buckets::Shape],
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Ocr)?;
         self.rust.ocr(ctx, at, manifest, shapes)
     }
 }

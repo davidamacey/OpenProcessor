@@ -10,12 +10,12 @@
 //! - [`conv_dw_f32`]: a depthwise convolution (one filter per output channel; with a channel
 //!   multiplier `m`, output channel `o` reads input channel `o / m`, PyTorch's `groups = c_in`).
 //!
-//! One thread per output element and a fixed accumulation order (kernel row, kernel column, input
-//! channel, ascending; the dense kernel sums in blocks, see [`conv_nhwc_f32`]), so an output element
-//! is the same bits whatever the batch size or the launch shape holds (plan section 7, rung 3,
-//! BI-1). Plain multiplies and adds, no TF32: this is the `fp32` precision mode that judges the
-//! others. A fixed-order SIMT convolution on NHWC, without tiling: the tiled and tensor-core paths
-//! (yolo.cu's `k_conv_mma`, speakrs' conv) are a later card (P2.3).
+//! A fixed accumulation order per output element (kernel row, kernel column, input channel,
+//! ascending; the dense kernel sums in blocks, see [`conv_nhwc_f32`]), so an output element is the
+//! same bits whatever the batch size or the launch shape holds (plan section 7, rung 3, BI-1). Plain
+//! multiplies and adds, no TF32: this is the `fp32` precision mode that judges the others. The dense
+//! kernel stages tiles of weights and inputs in shared memory and each thread owns several outputs;
+//! the other kernels use one thread per output element. The tensor-core paths are the `convmma` area.
 //!
 //! Tensors are views of NHWC buffers: pixel `(y, x)` of image `n` is at element
 //! `n * img + (y * width + x) * pix`, channel `c` at `+ c`, where the launcher has already
@@ -26,11 +26,9 @@
 //! The host reference and emulation are in
 //! `gpu_nn::reference::conv`; the launchers in `gpu_nn::kernels::conv`.
 
-use cuda_device::{DisjointSlice, device, kernel, thread};
+use cuda_device::{DisjointSlice, SharedArray, device, kernel, thread};
 
-use crate::common::{
-    dw_entry, epilogue, first_u8_entry, inside, maxblur_entry, prelu_entry, split, tap,
-};
+use crate::common::{dw_entry, epilogue, first_u8_entry, maxblur_entry, prelu_entry, split};
 
 /// No activation.
 pub const ACT_NONE: u32 = 0;
@@ -78,22 +76,63 @@ unsafe fn store(dst: &mut DisjointSlice<f32>, at: usize, value: f32) {
     unsafe { *dst.as_mut_ptr().add(at) = value };
 }
 
+/// Threads per block of [`conv_nhwc_f32`] (four warps); the launcher mirrors this value
+/// (`tests/kernel_abi.rs` keeps the two equal).
+pub const DENSE_THREADS: usize = 128;
+/// Output pixels one block of [`conv_nhwc_f32`] covers (counted over the whole batch).
+pub const DENSE_PIXELS: usize = 64;
+/// Output channels one block of [`conv_nhwc_f32`] covers.
+pub const DENSE_CHANNELS: usize = 32;
+/// Output channels one thread sums: `DENSE_CHANNELS / CHANNEL_LANES`.
+const THREAD_CHANNELS: usize = 4;
+/// Output pixels one thread sums: `DENSE_PIXELS / PIXEL_LANES`.
+const THREAD_PIXELS: usize = 4;
+/// Threads across the channels of a tile; channel `to + CHANNEL_LANES * r` is a thread's `r`-th.
+const CHANNEL_LANES: usize = DENSE_CHANNELS / THREAD_CHANNELS;
+/// Threads across the pixels of a tile; pixel `tp + PIXEL_LANES * q` is a thread's `q`-th.
+const PIXEL_LANES: usize = DENSE_PIXELS / THREAD_PIXELS;
+/// Floats between two rows of a shared tile: one block of channels plus one, so the rows a warp
+/// reads at once start in different banks.
+const ROW: usize = ACC_BLOCK + 1;
+/// Floats of the shared weight tile: [`DENSE_CHANNELS`] rows of one block of channels.
+const WEIGHT_TILE: usize = DENSE_CHANNELS * ROW;
+/// Floats of the shared input tile: [`DENSE_PIXELS`] rows of one block of channels.
+const SOURCE_TILE: usize = DENSE_PIXELS * ROW;
+/// A tile row's input coordinate when its pixel is past the batch: every tap of it is outside.
+const NO_PIXEL: i32 = -(1 << 30);
+
 /// Dense FP32 convolution of an NHWC view with the epilogue `act(sum + bias) + residual`.
 ///
-/// The sum is blocked: up to `ACC_BLOCK` consecutive input channels of a tap add into a block sum,
-/// `ACC_GROUP` block sums add into a group sum, and the group sums add into the total. The rounding
-/// error of n terms then grows as `ACC_BLOCK + ACC_GROUP + n / (ACC_BLOCK * ACC_GROUP)` rather than n,
-/// the tiled reduction of production libraries (CUTLASS's split-K partial sums, NumPy's pairwise sum).
-/// A tap outside the image adds no block, and the blocks are counted in order, so an output element is
-/// the same bits whatever the batch size or launch shape. The host copy of this order is
+/// The sum is blocked: up to `ACC_BLOCK` consecutive input channels of a tap add into a block sum
+/// (one fused multiply-add each, from `+0.0`), `ACC_GROUP` block sums add into a group sum, and the
+/// group sums add into the total. The rounding error of n terms then grows as
+/// `ACC_BLOCK + ACC_GROUP + n / (ACC_BLOCK * ACC_GROUP)` rather than n, the tiled reduction of
+/// production libraries (CUTLASS's split-K partial sums, NumPy's pairwise sum). A tap outside the
+/// image adds no block, and the blocks are counted in order, so an output element is the same bits
+/// whatever the batch size or launch shape. The host copy of this order is
 /// `gpu_nn::reference::conv::conv`.
 ///
-/// Launch: one thread per output element over a 1-D grid covering
-/// `batch * oh * ow * oc` threads. The launcher checks every view against its shape.
+/// Tiled: a block of [`DENSE_THREADS`] threads owns [`DENSE_CHANNELS`] output channels of
+/// [`DENSE_PIXELS`] output pixels, and a thread sums [`THREAD_CHANNELS`] x [`THREAD_PIXELS`] of them.
+/// For each tap and each block of input channels, the block first stages the tile's weights
+/// (`[channel][block channel]`) and inputs (`[pixel][block channel]`) in shared memory, each row a
+/// run of consecutive floats in global memory, so the loads coalesce (CUDA C++ Best Practices
+/// Guide, "Coalesced Access to Global Memory"), and every thread then reads each staged value for
+/// four outputs from shared memory (same guide, "Shared Memory"; rows padded by one float against
+/// bank conflicts). Each output keeps its own block, group and total in the order above, so the
+/// tiling changes which thread loads a value, never what an output adds or in which order.
+///
+/// Launch: blocks of [`DENSE_THREADS`] over a grid of `ceil(batch * oh * ow / DENSE_PIXELS)` by
+/// `ceil(oc / DENSE_CHANNELS)`. The launcher checks every view against its shape and refuses
+/// coordinates past `i32`.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
     reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one function because shared-memory pointers do not cross a call"
 )]
 pub fn conv_nhwc_f32(
     src: &[f32],
@@ -121,69 +160,220 @@ pub fn conv_nhwc_f32(
     act: u32,
     has_res: u32,
 ) {
-    let i = thread::index_1d().get();
+    static mut WEIGHTS: SharedArray<f32, WEIGHT_TILE> = SharedArray::UNINIT;
+    static mut SOURCES: SharedArray<f32, SOURCE_TILE> = SharedArray::UNINIT;
+    static mut PIX_IMAGE: SharedArray<u32, DENSE_PIXELS> = SharedArray::UNINIT;
+    static mut PIX_Y: SharedArray<u32, DENSE_PIXELS> = SharedArray::UNINIT;
+    static mut PIX_X: SharedArray<u32, DENSE_PIXELS> = SharedArray::UNINIT;
+    // SAFETY: raw pointers to this block's shared arrays, written and read behind the barriers
+    // below, each slot written by one thread between two barriers.
+    let (w_tile, s_tile, pix_image, pix_y, pix_x) = unsafe {
+        (
+            SharedArray::as_raw_mut_ptr(&raw mut WEIGHTS),
+            SharedArray::as_raw_mut_ptr(&raw mut SOURCES),
+            SharedArray::as_raw_mut_ptr(&raw mut PIX_IMAGE),
+            SharedArray::as_raw_mut_ptr(&raw mut PIX_Y),
+            SharedArray::as_raw_mut_ptr(&raw mut PIX_X),
+        )
+    };
+    let tid = thread::threadIdx_x() as usize;
+    let p0 = thread::blockIdx_x() as usize * DENSE_PIXELS;
+    let o0 = thread::blockIdx_y() as usize * DENSE_CHANNELS;
     let (oc, ow, oh) = (oc as usize, ow as usize, oh as usize);
-    if i >= batch as usize * oh * ow * oc {
-        return;
+    let (k, c_in, wc) = (k as usize, c_in as usize, wc as usize);
+    let pixels = oh * ow;
+    let total = batch as usize * pixels;
+
+    // The tile's pixels: image, and the input coordinate of tap (0, 0), 32-bit as `first::coordinate`.
+    if tid < DENSE_PIXELS {
+        let p = p0 + tid;
+        let (n, y0, x0) = if p < total {
+            let (n, rest) = (p / pixels, p % pixels);
+            (
+                n as u32,
+                ((rest / ow) as u32 * stride) as i32 - pad as i32,
+                ((rest % ow) as u32 * stride) as i32 - pad as i32,
+            )
+        } else {
+            (0, NO_PIXEL, NO_PIXEL)
+        };
+        // SAFETY: `tid < DENSE_PIXELS`, the tables' length; one writer per slot.
+        unsafe {
+            *pix_image.add(tid) = n;
+            *pix_y.add(tid) = y0 as u32;
+            *pix_x.add(tid) = x0 as u32;
+        }
     }
-    let (o, x, y, n) = split(i, oc, ow, oh);
-    let (k, stride, pad) = (k as usize, stride as usize, pad as usize);
-    let (h, width, c_in, wc) = (h as usize, width as usize, c_in as usize, wc as usize);
-    let base = o * k * k * wc;
-    let mut acc = 0.0f32;
-    let mut group = 0.0f32;
-    let mut blocks = 0;
+    thread::sync_threads();
+
+    let (to, tp) = (tid % CHANNEL_LANES, tid / CHANNEL_LANES);
+    // The loaders: thread `tid` stages column `tid % ACC_BLOCK` of rows `tid / ACC_BLOCK + 8 j`.
+    let (load_col, load_row) = (tid % ACC_BLOCK, tid / ACC_BLOCK);
+    let load_step = DENSE_THREADS / ACC_BLOCK;
+    let mut acc = [0.0f32; THREAD_CHANNELS * THREAD_PIXELS];
+    let mut group = [0.0f32; THREAD_CHANNELS * THREAD_PIXELS];
+    let mut blocks = [0usize; THREAD_PIXELS];
     let mut ky = 0;
     while ky < k {
         let mut kx = 0;
         while kx < k {
-            let (iy, ix) = (tap(y, ky, stride, pad), tap(x, kx, stride, pad));
-            if inside(iy, h) && inside(ix, width) {
-                let s =
-                    n * src_img as usize + (iy as usize * width + ix as usize) * src_pix as usize;
-                let wt = base + (ky * k + kx) * wc;
-                let mut c = 0;
-                while c < c_in {
-                    let end = if c + ACC_BLOCK < c_in {
-                        c + ACC_BLOCK
+            let tap = ky * k + kx;
+            let mut hit = [false; THREAD_PIXELS];
+            let mut q = 0;
+            while q < THREAD_PIXELS {
+                // SAFETY: `tp + PIXEL_LANES * q < DENSE_PIXELS`; the tables were filled before the
+                // first barrier and are not written again.
+                let (iy, ix) = unsafe {
+                    (
+                        *pix_y.add(tp + PIXEL_LANES * q) as i32 + ky as i32,
+                        *pix_x.add(tp + PIXEL_LANES * q) as i32 + kx as i32,
+                    )
+                };
+                hit[q] = iy >= 0 && (iy as u32) < h && ix >= 0 && (ix as u32) < width;
+                q += 1;
+            }
+            let mut c0 = 0;
+            while c0 < c_in {
+                let count = if c_in - c0 < ACC_BLOCK {
+                    c_in - c0
+                } else {
+                    ACC_BLOCK
+                };
+                let live = load_col < count;
+                let mut row = load_row;
+                while row < DENSE_CHANNELS {
+                    let o = o0 + row;
+                    let value = if live && o < oc {
+                        weight[(o * k * k + tap) * wc + c0 + load_col]
                     } else {
-                        c_in
+                        0.0
                     };
-                    let mut block = 0.0f32;
-                    while c < end {
-                        block += src[s + c] * weight[wt + c];
-                        c += 1;
-                    }
-                    group += block;
-                    blocks += 1;
-                    if blocks == ACC_GROUP {
-                        acc += group;
-                        group = 0.0;
-                        blocks = 0;
-                    }
+                    // SAFETY: `row < DENSE_CHANNELS` and `load_col < ACC_BLOCK < ROW`; one writer.
+                    unsafe { *w_tile.add(row * ROW + load_col) = value };
+                    row += load_step;
                 }
+                let mut row = load_row;
+                while row < DENSE_PIXELS {
+                    // SAFETY: `row < DENSE_PIXELS`, filled before the first barrier.
+                    let (n, iy, ix) = unsafe {
+                        (
+                            *pix_image.add(row) as usize,
+                            *pix_y.add(row) as i32 + ky as i32,
+                            *pix_x.add(row) as i32 + kx as i32,
+                        )
+                    };
+                    let inside = iy >= 0 && (iy as u32) < h && ix >= 0 && (ix as u32) < width;
+                    let value = if live && inside {
+                        src[n * src_img as usize
+                            + (iy as usize * width as usize + ix as usize) * src_pix as usize
+                            + c0
+                            + load_col]
+                    } else {
+                        0.0
+                    };
+                    // SAFETY: `row < DENSE_PIXELS` and `load_col < ROW`; one writer.
+                    unsafe { *s_tile.add(row * ROW + load_col) = value };
+                    row += load_step;
+                }
+                thread::sync_threads();
+
+                let mut block = [0.0f32; THREAD_CHANNELS * THREAD_PIXELS];
+                let mut c = 0;
+                while c < count {
+                    let mut w = [0.0f32; THREAD_CHANNELS];
+                    let mut r = 0;
+                    while r < THREAD_CHANNELS {
+                        // SAFETY: `to + CHANNEL_LANES * r < DENSE_CHANNELS`, `c < ROW`; staged
+                        // before the barrier above.
+                        w[r] = unsafe { *w_tile.add((to + CHANNEL_LANES * r) * ROW + c) };
+                        r += 1;
+                    }
+                    let mut q = 0;
+                    while q < THREAD_PIXELS {
+                        // SAFETY: `tp + PIXEL_LANES * q < DENSE_PIXELS`, `c < ROW`; staged before
+                        // the barrier above.
+                        let s = unsafe { *s_tile.add((tp + PIXEL_LANES * q) * ROW + c) };
+                        let mut r = 0;
+                        while r < THREAD_CHANNELS {
+                            let at = q * THREAD_CHANNELS + r;
+                            block[at] = s.mul_add(w[r], block[at]);
+                            r += 1;
+                        }
+                        q += 1;
+                    }
+                    c += 1;
+                }
+                let mut q = 0;
+                while q < THREAD_PIXELS {
+                    if hit[q] {
+                        let mut r = 0;
+                        while r < THREAD_CHANNELS {
+                            group[q * THREAD_CHANNELS + r] += block[q * THREAD_CHANNELS + r];
+                            r += 1;
+                        }
+                        blocks[q] += 1;
+                        if blocks[q] == ACC_GROUP {
+                            let mut r = 0;
+                            while r < THREAD_CHANNELS {
+                                let at = q * THREAD_CHANNELS + r;
+                                acc[at] += group[at];
+                                group[at] = 0.0;
+                                r += 1;
+                            }
+                            blocks[q] = 0;
+                        }
+                    }
+                    q += 1;
+                }
+                // The next block of channels overwrites the tiles.
+                thread::sync_threads();
+                c0 += ACC_BLOCK;
             }
             kx += 1;
         }
         ky += 1;
     }
-    acc += group;
-    let pixel = y * ow + x;
-    let res = if has_res != 0 {
-        residual[n * res_img as usize + pixel * res_pix as usize + o]
-    } else {
-        0.0
-    };
-    let value = epilogue(acc + bias[o], act, res, has_res != 0);
-    // SAFETY: `i` is below the output count the launcher sized `dst` for; this thread owns the
-    // element `(n, y, x, o)` of the view.
-    unsafe {
-        store(
-            &mut dst,
-            n * dst_img as usize + pixel * dst_pix as usize + o,
-            value,
-        )
-    };
+
+    // The totals in an array of their own, filled at constant indices: the store loop below is
+    // not unrolled (its epilogue is long), and indexing `acc` and `group` there at run time would
+    // move them, and every fold above, into local memory.
+    let mut sums = [0.0f32; THREAD_CHANNELS * THREAD_PIXELS];
+    let mut at = 0;
+    while at < THREAD_CHANNELS * THREAD_PIXELS {
+        sums[at] = acc[at] + group[at];
+        at += 1;
+    }
+    let mut q = 0;
+    while q < THREAD_PIXELS {
+        let p = p0 + tp + PIXEL_LANES * q;
+        if p < total {
+            let (n, pixel) = (p / pixels, p % pixels);
+            let mut r = 0;
+            while r < THREAD_CHANNELS {
+                let o = o0 + to + CHANNEL_LANES * r;
+                if o < oc {
+                    let at = q * THREAD_CHANNELS + r;
+                    let res = if has_res != 0 {
+                        residual[n * res_img as usize + pixel * res_pix as usize + o]
+                    } else {
+                        0.0
+                    };
+                    let value = epilogue(sums[at] + bias[o], act, res, has_res != 0);
+                    // SAFETY: `p < total` and `o < oc`, so `(n, pixel, o)` is an output element the
+                    // launcher sized `dst` for, and this thread is the only one of the grid that owns it.
+                    unsafe {
+                        store(
+                            &mut dst,
+                            n * dst_img as usize + pixel * dst_pix as usize + o,
+                            value,
+                        )
+                    };
+                }
+                r += 1;
+            }
+        }
+        q += 1;
+    }
 }
 
 first_u8_entry!(conv_first_u8_f32, f32, f32);

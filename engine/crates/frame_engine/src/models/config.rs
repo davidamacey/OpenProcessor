@@ -1,12 +1,13 @@
 //! The settings of the in-process models (plan sections 6.3 and 6.5), read with the engine's other
 //! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: where the models' files are, the
-//! precision of the YOLO detectors, how much card memory stays out of the ledger and which models
+//! precision of the YOLO detectors, the face networks and the PE image encoder, how much card memory stays out of the ledger and which models
 //! load at start.
 //!
 //! A value that is set but malformed or out of range refuses the start, as every other setting.
 
 use std::path::PathBuf;
 
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::fp16::Precision;
 
 use super::executor::{ExecutorChoice, ExecutorChoices};
@@ -17,6 +18,7 @@ use crate::settings::{Env, SettingsError, refuse};
 
 const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
 const FACES_PRECISION: &str = "OP_FRAME_ENGINE_FACES_PRECISION";
+const PE_PRECISION: &str = "OP_FRAME_ENGINE_PE_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const PRELOAD: &str = "OP_FRAME_ENGINE_PRELOAD";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
@@ -70,6 +72,42 @@ impl PrecisionChoice {
     }
 }
 
+/// The precision the linear layers of the PE image encoder multiply at. The encoder's other steps
+/// (layer norm, GELU, rotary embedding, attention) are FP32 at every choice: they have no FP16
+/// form, so there is no `fp16` here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MatmulChoice {
+    /// TF32 tensor cores on a card of compute capability 8.0 or newer (the cards that have them)
+    /// and FP32 on an older one: the same card rule as [`PrecisionChoice::Auto`].
+    #[default]
+    Auto,
+    /// FP32 multiplies: the exact forward the rung-3 parity judges.
+    Fp32,
+    /// TF32 multiplies with FP32 storage and accumulation; a card below compute capability 8.0
+    /// refuses the model.
+    Tf32,
+}
+
+impl MatmulChoice {
+    /// The math this choice means on a card of `capability` (major, minor). `auto` below 8.0 is
+    /// FP32 and says so, naming `what`; a named precision is not moved by the card.
+    pub fn resolve(self, capability: (u32, u32), what: &str) -> Math {
+        match self {
+            Self::Fp32 => Math::Fp32,
+            Self::Tf32 => Math::Tf32,
+            Self::Auto if capability.0 >= 8 => Math::Tf32,
+            Self::Auto => {
+                tracing::info!(
+                    "{what} stay FP32: compute capability {}.{} is below 8.0, which TF32 tensor cores need",
+                    capability.0,
+                    capability.1
+                );
+                Math::Fp32
+            }
+        }
+    }
+}
+
 /// What an unset variable means and what a set one may be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeSettings {
@@ -81,6 +119,10 @@ pub struct NativeSettings {
     /// newer, FP32 below), `fp32` or `fp16`; an FP16 batch that overflows is rerun in FP32 and
     /// counted.
     pub faces_precision: PrecisionChoice,
+    /// `OP_FRAME_ENGINE_PE_PRECISION`: `auto` (the default: TF32 linear layers on compute
+    /// capability 8.0 and newer, FP32 below), `fp32` or `tf32`. TF32 keeps FP32's exponent range,
+    /// so no batch is rerun.
+    pub pe_precision: MatmulChoice,
     /// `OP_FRAME_ENGINE_MODEL_DIR`: the repository the in-process models load
     /// `<name>/<version>/model.safetensors` and `model.json` from. Absolute.
     pub model_dir: Option<PathBuf>,
@@ -104,6 +146,7 @@ impl Default for NativeSettings {
         Self {
             yolo_precision: YOLO_DEFAULT,
             faces_precision: PrecisionChoice::Auto,
+            pe_precision: MatmulChoice::Auto,
             model_dir: None,
             vram_reserve_mib: 1024,
             preload: Vec::new(),
@@ -134,6 +177,7 @@ impl NativeSettings {
         Ok(Self {
             yolo_precision: read_precision(env, YOLO_PRECISION, YOLO_DEFAULT)?,
             faces_precision: read_precision(env, FACES_PRECISION, PrecisionChoice::Auto)?,
+            pe_precision: read_matmul(env, PE_PRECISION)?,
             preload,
             model_dir,
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
@@ -186,6 +230,18 @@ fn read_precision(
         Some("fp16") => Ok(PrecisionChoice::Fp16),
         Some(other) => refuse(format!(
             "{name}={}: `auto`, `fp32` or `fp16`",
+            repr_str(other)
+        )),
+    }
+}
+
+fn read_matmul(env: &Env<'_>, name: &str) -> Result<MatmulChoice, SettingsError> {
+    match env.raw(name).as_deref().map(str::trim) {
+        None | Some("auto") => Ok(MatmulChoice::Auto),
+        Some("fp32") => Ok(MatmulChoice::Fp32),
+        Some("tf32") => Ok(MatmulChoice::Tf32),
+        Some(other) => refuse(format!(
+            "{name}={}: `auto`, `fp32` or `tf32`",
             repr_str(other)
         )),
     }
@@ -347,6 +403,40 @@ mod tests {
         // A named precision is never moved by the card; an FP16 below 8.0 is refused at load.
         assert_eq!(PrecisionChoice::Fp32.resolve((8, 6), "x"), Precision::Fp32);
         assert_eq!(PrecisionChoice::Fp16.resolve((7, 5), "x"), Precision::Fp16);
+    }
+
+    #[test]
+    fn the_pe_precision_is_auto_fp32_or_tf32_and_a_bad_one_is_refused_with_its_choices() {
+        assert_eq!(read(&[]).expect("reads").pe_precision, MatmulChoice::Auto);
+        for (text, want) in [
+            ("auto", MatmulChoice::Auto),
+            ("fp32", MatmulChoice::Fp32),
+            (" tf32 ", MatmulChoice::Tf32),
+        ] {
+            let s = read(&[(PE_PRECISION, text)]).expect("reads");
+            assert_eq!(s.pe_precision, want, "{text}");
+        }
+        // FP16 has no PE form (its linear, norm and attention steps are FP32 only), so it is
+        // refused rather than quietly run as something else.
+        for bad in ["fp16", "int8"] {
+            let why = read(&[(PE_PRECISION, bad)]).expect_err(bad);
+            assert!(why.contains(PE_PRECISION), "{why}");
+            assert!(why.contains("`auto`, `fp32` or `tf32`"), "{why}");
+        }
+        // The other families' settings do not move it.
+        let s = read(&[(YOLO_PRECISION, "fp32"), (FACES_PRECISION, "fp32")]).expect("reads");
+        assert_eq!(s.pe_precision, MatmulChoice::Auto);
+    }
+
+    #[test]
+    fn pe_auto_is_tf32_from_compute_capability_8_0_and_fp32_below() {
+        assert_eq!(MatmulChoice::Auto.resolve((7, 5), "x"), Math::Fp32);
+        assert_eq!(MatmulChoice::Auto.resolve((8, 0), "x"), Math::Tf32);
+        assert_eq!(MatmulChoice::Auto.resolve((8, 6), "x"), Math::Tf32);
+        assert_eq!(MatmulChoice::Auto.resolve((12, 0), "x"), Math::Tf32);
+        // A named precision is never moved by the card.
+        assert_eq!(MatmulChoice::Fp32.resolve((8, 6), "x"), Math::Fp32);
+        assert_eq!(MatmulChoice::Tf32.resolve((8, 6), "x"), Math::Tf32);
     }
 
     #[test]
