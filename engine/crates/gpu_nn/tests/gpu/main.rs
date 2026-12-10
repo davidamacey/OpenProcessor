@@ -50,6 +50,7 @@ mod segpose;
 mod track;
 mod track_fft;
 mod track_speed;
+mod trunk;
 mod vprep;
 #[path = "../common/vprep_cases.rs"]
 mod vprep_cases;

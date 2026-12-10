@@ -147,7 +147,7 @@ pub fn launches_fp16(
         input_bytes: program.input.bytes(batch),
         vocab: match program.input {
             ProgramInput::Tokens { vocab, .. } => Some(vocab),
-            ProgramInput::Planes { .. } => None,
+            ProgramInput::Planes { .. } | ProgramInput::Maps(_) => None,
         },
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,

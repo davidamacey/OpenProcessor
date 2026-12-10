@@ -30,6 +30,7 @@ pub mod tune;
 pub mod vit;
 
 pub use program::{
-    Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, MaxBlur, Pool,
-    Program, ProgramError, ProgramInput, RowForm, Step, View, WeightDesc, WeightId, Window,
+    Attn, BufferDesc, BufferId, Conv, ConvKind, Decode, DecodeBuffers, FirstConv, MAX_MAPS, Maps,
+    MaxBlur, Pool, Program, ProgramError, ProgramInput, RowForm, Step, TooManyMaps, View,
+    WeightDesc, WeightId, Window,
 };

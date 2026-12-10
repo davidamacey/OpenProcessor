@@ -13,7 +13,7 @@ pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
 use std::sync::Arc;
 
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DevicePtr, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
@@ -407,6 +407,33 @@ impl DeviceArena {
     pub fn bytes(&self) -> usize {
         self.buffer.len()
     }
+
+    /// The device address of the arena's first byte, for an engine that writes into it
+    /// (the trunk session's `TensorRT` outputs). It is valid for as long as any clone of the arena
+    /// lives: the allocation is never resized or moved. The address is for reading and writing
+    /// from the arena's own stream; no Rust reference to the bytes is made from it.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
+
+    /// `len` `f32` values from byte `at` of the arena, or `None` when they do not fit inside it.
+    #[expect(
+        unsafe_code,
+        reason = "a typed view of arena bytes the caller's plan places on an f32 boundary"
+    )]
+    pub(super) fn f32_view(&self, at: u64, len: usize) -> Option<CudaView<'_, f32>> {
+        let first = usize::try_from(at).ok()?;
+        let end = first.checked_add(len.checked_mul(4)?)?;
+        if first % 4 != 0 {
+            return None;
+        }
+        let bytes = self.buffer.try_slice(first..end)?;
+        // SAFETY: `bytes` is `len * 4` bytes inside the arena at a multiple of four from an
+        // allocation aligned to at least 256; every bit pattern is a valid `f32`
+        // (`transmute` returns `None` if the view is shorter than `len` floats).
+        unsafe { bytes.transmute::<f32>(len) }
+    }
 }
 
 /// A device buffer holding one batch of `uint8` input.
@@ -414,6 +441,15 @@ impl DeviceArena {
 pub struct DeviceInput {
     buffer: CudaSlice<u8>,
     len: usize,
+}
+
+impl DeviceInput {
+    /// The device address of the buffer's first byte (the input of a `TensorRT` context), valid for
+    /// as long as the input lives.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
 }
 
 /// A program lowered for one batch size on one arena, with a device slice per span, ready to run.
@@ -679,6 +715,30 @@ impl Bound {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect())
+    }
+
+    /// [`Self::read`] with the overflow words of a buffer the caller owns (the trunk session's
+    /// non-finite flags, zeroed and set on this stream) in the same pinned download: one wait, the
+    /// rows and the flagged images together.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a plan that has casts and so flags of its own, or a
+    /// `readback` smaller than the flags and the output together; [`CudaRunError::Driver`] when the
+    /// copy or the pass failed.
+    pub(super) fn read_flagged(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        flags: &CudaSlice<u32>,
+    ) -> Result<Read, CudaRunError> {
+        if self.flag.is_some() {
+            return Err(CudaRunError::Operands(
+                "a plan with casts has flags of its own".to_owned(),
+            ));
+        }
+        let region = self.output_region()?;
+        readback.download(&runner.stream, Some(flags), &region)
     }
 
     fn output_region(&self) -> Result<CudaView<'_, u8>, CudaRunError> {

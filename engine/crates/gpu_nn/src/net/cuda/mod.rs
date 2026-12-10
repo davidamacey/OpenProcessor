@@ -55,6 +55,7 @@ mod run16;
 mod run_heads;
 mod segpose;
 mod transformer;
+mod trunk;
 #[expect(
     unsafe_code,
     reason = "slices at raw device addresses and an f32 reading of weight bytes; invariant in the module docs"
@@ -82,3 +83,8 @@ pub use run::{
     ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner, expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
+pub use trunk::{
+    Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
+    TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
+    bind_contexts,
+};

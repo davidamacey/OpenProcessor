@@ -130,10 +130,13 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   card's primary context, which TensorRT's statically linked CUDA runtime also uses; the runner thread binds it before
   any TensorRT call.
 - **One arena, leased once.** `Wiring::load` leases the arena from the governor before anything is allocated, as for
-  every family. Its layout: the session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape), the trunk outputs
-  (each at a 256-byte aligned offset, `gpu_runtime::planner::ALIGNMENT` is 256), the tail program's activations (planned by
-  `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the largest over the
-  profiles). The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked
+  every family. Its layout: the trunk outputs (each at a 256-byte aligned offset,
+  `gpu_runtime::planner::ALIGNMENT` is 256, and each bound by the map it declares, not by position), the tail program's
+  activations (planned by `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the
+  largest over the profiles). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
+  allocation beside the arena, as for the rust executor, so the hand-off by event (`run/device_input.rs`) is unchanged;
+  the lease covers `TrunkLayout::device_bytes(guard)`: the arena, the input, one byte for the tail's empty input and, with
+  the guard, one `u32` flag per image. The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked
   against the deserialized engine afterwards (a mismatch refuses the load).
 - **Weights.** TensorRT allocates the engine's weights itself. `IRuntime::setGpuAllocator` is given an allocator that
   calls back into Rust: each allocation is a `governor.lease_weights(model, bytes)` plus `DeviceBackend::alloc`, held for
@@ -149,10 +152,12 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   exactly as today (`run/device_input.rs`, with the `ready` and `consumed` events); binding TensorRT straight to the
   slice addresses is not possible with captured graphs, because a graph bakes its addresses.
 - **Graphs.** For each (shape, batch): set the profile and the input shape, `enqueueV3` once eagerly (TensorRT's rule),
-  then capture `[enqueueV3] + [tail launches] + [read-back into pinned staging]` as one graph with cudakit's
+  then capture `[enqueueV3] + [non-finite guard] + [tail launches]` as one graph with cudakit's
   `Gpu::capture_nonempty`, the same capture `CapturedSession` does. The batch sizes are `1..=max_batch`, as for the rust
   executor; bucketed sizes (plan 05 D2) only if the start bar B5 fails.
-- **Read-back** reuses `run/readback.rs` and `run/rows_read.rs` unchanged.
+- **Read-back** reuses `run/readback.rs` unchanged and follows the replay (it is not inside the graph); the guard's flags
+  come down in the same pinned download as the rows, one wait. The compact rows-above read (`run/rows_read.rs`) is added to
+  `TrunkSession` by card T6, which SCRFD needs.
 
 `TrunkSession` holds no TensorRT type: it takes a `Trunk` trait object (`fn enqueue(&mut self, batch, shape, stream:
 u64) -> Result<(), TrunkError>`, `fn scratch_bytes()`, `fn outputs()`) that `frame_engine` implements over `gpu_trt`.
@@ -655,7 +660,9 @@ Model and effort per card; "after" lists merges that must land first. No two car
   builds, footprint and Trivy rows are the coordinator's.
 
 ### T6 `v8-trt-faces` (Sonnet, high). After: T3b.
-- **Files:** new `export/trt/sources/faces.py`; new `faces_rs/src/scrfd/tail.rs` and its line in
+- **Files:** new `export/trt/sources/faces.py`; `gpu_nn/src/net/cuda/trunk/session.rs` (the compact rows-above read of
+  `CapturedSession`, `with_rows_read` and `run_compact`, added to `TrunkSession`: SCRFD's rows-above read has no other
+  home); new `faces_rs/src/scrfd/tail.rs` and its line in
   `faces_rs/src/scrfd/mod.rs` only if SCRFD's tail is more than the rows-above read (asked first); `frame_engine/src/models/trt/faces.rs` (new), new `tests/export/test_trt_faces_sources.py`.
 - **Done when:** offline cut and identity tests green; WIDER FACE, LFW, CALFW, CPLFW and the video face rows pending.
 

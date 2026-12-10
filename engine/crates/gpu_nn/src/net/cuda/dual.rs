@@ -233,7 +233,7 @@ impl PrecisionSessions {
             )));
         }
         let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
-        let runner = runner_for(runtime, program, fp.is_some())?;
+        let runner = runner_for(runtime, &[program], fp.is_some())?;
         let arena = match shared {
             Some(arena) => arena.clone(),
             None => runner.alloc_arena(shape.arena_bytes)?,
@@ -545,26 +545,24 @@ fn capture(
     )?)
 }
 
-/// A runner with the launchers the program's steps need: cuBLASLt for a linear layer, the `obb` area
+/// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
+/// tails of every shape it serves): cuBLASLt for a linear layer, the `obb` area
 /// for the oriented-box steps, the `convmma` area for an FP16 session; the others stay unloaded, so a
 /// detector needs neither built.
-fn runner_for(
+pub(super) fn runner_for(
     runtime: &Arc<NnRuntime>,
-    program: &Program,
+    programs: &[&Program],
     fp16: bool,
 ) -> Result<Runner, CudaRunError> {
-    let linear = program
-        .steps
-        .iter()
+    let mut steps = programs.iter().flat_map(|p| p.steps.iter());
+    let linear = steps
+        .clone()
         .any(|s| matches!(s, Step::Linear(_) | Step::MapLinear(_)));
-    let oriented = program.steps.iter().any(|s| {
+    let oriented = steps.clone().any(|s| {
         matches!(s, Step::ObbDecode(_) | Step::ObbNms(_))
             || matches!(s, Step::Decode(d) if d.form == RowForm::Oriented)
     });
-    let anchored = program
-        .steps
-        .iter()
-        .any(|s| matches!(s, Step::AnchorDecode(_)));
+    let anchored = steps.any(|s| matches!(s, Step::AnchorDecode(_)));
     let mut runner = Runner::load(runtime)?;
     if fp16 {
         runner = runner.with_convmma()?;

@@ -58,3 +58,20 @@ pub fn l2norm(x: &[f64], d: usize, eps: f64) -> Vec<f64> {
     }
     out
 }
+
+/// The flag of each image of `per_image` values: 1 when it holds a NaN or an infinity, else 0. The
+/// oracle of `norm_finite_flag_f32`.
+///
+/// # Panics
+///
+/// When `per_image` is zero or `x` is not whole images.
+#[must_use]
+pub fn finite_flags(x: &[f32], per_image: usize) -> Vec<u32> {
+    assert!(
+        per_image > 0 && x.len().is_multiple_of(per_image),
+        "finite_flags shape"
+    );
+    x.chunks(per_image)
+        .map(|image| u32::from(image.iter().any(|v| !v.is_finite())))
+        .collect()
+}

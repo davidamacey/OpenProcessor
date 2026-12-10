@@ -359,6 +359,19 @@ fn check_feeds(program: &Program, batch: usize, feeds: &[Feed<'_>]) -> Result<()
             )));
         }
     }
+    if let ProgramInput::Maps(maps) = program.input {
+        // A map nobody fed would run as zeros and look like an answer.
+        if let Some(missing) = maps
+            .ids()
+            .find(|id| !feeds.iter().any(|feed| feed.buffer == *id))
+        {
+            return Err(HostError::Operands(format!(
+                "map {} of a program fed maps has no feed ({} feeds given)",
+                missing.0,
+                feeds.len()
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -410,8 +423,16 @@ fn check_operands(
                 ));
             }
         }
-        (ProgramInput::Planes { .. }, Input::Tokens(_)) => {
-            return bad("token ids given to a program fed planar pixels".to_owned());
+        (ProgramInput::Maps(_), Input::Planes(bytes)) => {
+            if !bytes.is_empty() {
+                return bad(format!(
+                    "{} input bytes given to a program fed maps, which has none",
+                    bytes.len()
+                ));
+            }
+        }
+        (ProgramInput::Planes { .. } | ProgramInput::Maps(_), Input::Tokens(_)) => {
+            return bad("token ids given to a program fed planar pixels or maps".to_owned());
         }
         (ProgramInput::Tokens { .. }, Input::Planes(_)) => {
             return bad("planar pixels given to a program fed token ids".to_owned());

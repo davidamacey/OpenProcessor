@@ -25,6 +25,7 @@ pub const ENTRIES: &[&str] = &[
     "norm_argmax_f32",
     "norm_topk_select",
     "norm_rows_above_f32",
+    "norm_finite_flag_f32",
 ];
 
 /// Each kernel's parameter list in the device source, with `{T}` for the element type;
@@ -56,6 +57,10 @@ pub const ABI_F32_ONLY: &[(&str, &str)] = &[
         "src: &[f32], rows: u32, width: u32, key: u32, floor: f32, cap: u32, \
          out: DisjointSlice<f32>, counts: &[DeviceAtomicU32]",
     ),
+    (
+        "norm_finite_flag_f32",
+        "x: &[f32], per_image: u32, flags: &[DeviceAtomicU32]",
+    ),
 ];
 
 /// Threads per block of every kernel here: `norm::ROW_THREADS` of the device crate, and
@@ -79,6 +84,9 @@ pub struct RowsShape {
 
 /// The largest batch of a row-compaction launch: the grid's y limit.
 pub const MAX_GRID_Y: usize = 65_535;
+
+/// Blocks per image of a non-finite scan at most: each block strides over the image.
+pub const FINITE_MAX_BLOCKS: usize = 256;
 
 /// A layer norm's FP16 or FP32 gain and bias, `[d]` each, and its epsilon.
 #[derive(Debug, Clone, Copy)]
@@ -163,6 +171,7 @@ pub struct Norm {
     argmax: ByPrecision,
     topk: CudaFunction,
     rows_above: CudaFunction,
+    finite: CudaFunction,
 }
 
 impl Norm {
@@ -189,6 +198,7 @@ impl Norm {
             argmax: pair("norm_argmax")?,
             topk: kernels.function("norm_topk_select")?,
             rows_above: kernels.function("norm_rows_above_f32")?,
+            finite: kernels.function("norm_finite_flag_f32")?,
         })
     }
 
@@ -475,6 +485,72 @@ impl Norm {
         // pushed. `src` is `batch * rows * width`, `out` `batch * cap * (width + 1)` and `counts`
         // `batch` words the caller zeroed on this stream; `key < width`; a thread writes only the slot
         // its counter gave it, `slot < cap`, and counts with an atomic add.
+        unsafe { launch.launch(config) }?;
+        Ok(())
+    }
+
+    /// Sets `flags[i]` to 1 for every image `i` of `x` (`[flags.len(), per_image]` floats) that
+    /// holds a NaN or an infinity; an image with none keeps its flag, so the caller zeroes `flags`
+    /// on this stream first. The flag is `0` or `1` whatever the order the warps run in
+    /// (bit-exact). See `norm::finite`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty image or batch or a batch past the grid's limit;
+    /// [`Error::BufferLength`] when `x` is not `flags.len()` images of `per_image`; a launch error.
+    pub fn finite_flags(
+        &self,
+        stream: &CudaStream,
+        x: &CudaView<'_, f32>,
+        per_image: usize,
+        flags: &mut CudaViewMut<'_, u32>,
+    ) -> Result<(), Error> {
+        let context = "finite_flags";
+        let batch = flags.len();
+        if batch == 0 || per_image == 0 {
+            return Err(unsupported(
+                context,
+                format!("a batch of {batch} images of {per_image} values needs both above zero"),
+            ));
+        }
+        if batch > MAX_GRID_Y {
+            return Err(unsupported(
+                context,
+                format!("batch {batch} is past {MAX_GRID_Y}"),
+            ));
+        }
+        check_len(
+            context,
+            element_count(context, &[batch, per_image])?,
+            x.len(),
+        )?;
+        let (x_len, flags_len) = (x.len() as u64, flags.len() as u64);
+        let per_image32 = u32_of(context, per_image)?;
+        let config = LaunchConfig {
+            grid_dim: (
+                u32_of(
+                    context,
+                    per_image
+                        .div_ceil(ROW_THREADS as usize)
+                        .min(FINITE_MAX_BLOCKS),
+                )?,
+                u32_of(context, batch)?,
+                1,
+            ),
+            block_dim: (ROW_THREADS, 1, 1),
+            shared_mem_bytes: 0,
+        };
+        let mut launch = stream.launch_builder(&self.finite);
+        launch
+            .arg(x)
+            .arg(&x_len)
+            .arg(&per_image32)
+            .arg(&mut *flags)
+            .arg(&flags_len);
+        // SAFETY: the kernel is `(x: &[f32], per_image: u32, flags: &[DeviceAtomicU32])`, pointers
+        // and `u64` lengths as pushed. `x` is `batch * per_image` floats and `flags` `batch` words
+        // the caller zeroed on this stream; a thread reads `x` inside its image and stores 1 into
+        // its image's flag with an atomic or.
         unsafe { launch.launch(config) }?;
         Ok(())
     }

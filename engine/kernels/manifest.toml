@@ -65,6 +65,7 @@ entry_points = [
     "norm_argmax_f32",
     "norm_topk_select",
     "norm_rows_above_f32",
+    "norm_finite_flag_f32",
 ]
 
 [[area]]

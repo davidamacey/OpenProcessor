@@ -1,0 +1,270 @@
+//! The trunk session on a real device: a stand-in engine writes two maps (device to device, so the
+//! copy can be captured) into the outputs it was bound to. The session captures the engine, the
+//! guard and the tail as one graph per batch and replays it, and the tail's answer equals the host
+//! runner's on the same maps. Map `a` is copied from the session's uploaded input and map `b` from
+//! a fixed source, so an answer that follows the input across replays proves the engine ran inside
+//! every replay (a graph that dropped it would repeat the first answer). A NaN or an infinity in
+//! either map flags that image alone.
+//!
+//! Pending wave run: needs `--features kernels`, the `conv`, `yolo` and `norm` areas built (the
+//! `norm` area with `norm_finite_flag_f32`) and `CUDAKIT_REQUIRE_GPU=1`; without the switch the
+//! tests return at once.
+//! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- trunk`
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result, sys};
+use gpu_nn::net::cuda::{
+    Bindings, ContextKey, ShapeProfile, ShapeSpec, Trunk, TrunkError, TrunkLoad, TrunkOutput,
+    TrunkSession, TrunkWeights,
+};
+use gpu_nn::net::heads::Softmax;
+use gpu_nn::net::host::{self, Feed};
+use gpu_nn::net::session::arena;
+use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
+use gpu_runtime::NoSink;
+
+use crate::device::open;
+
+const ROWS: usize = 16;
+const C: usize = 8;
+const MAX_BATCH: usize = 3;
+const PER_IMAGE: usize = ROWS * C;
+/// The engine's input per image: map `a`'s values as little-endian `f32`.
+const INPUT_BYTES: usize = PER_IMAGE * 4;
+
+/// Two maps (buffers 0 and 1): the answer is the softmax of map 0 (buffer 2); map 1 is softmaxed
+/// into a buffer nothing reads, so the guard is the only place it shows.
+fn tail() -> Program {
+    let view = |buf: u32| View {
+        buf: BufferId(buf),
+        c_off: 0,
+        c: C,
+        row_off: 0,
+    };
+    let softmax = |src: u32, dst: u32| {
+        Step::Softmax(Softmax {
+            src: view(src),
+            dst: view(dst),
+            rows: ROWS,
+        })
+    };
+    Program {
+        buffers: vec![BufferDesc { rows: ROWS, c: C }; 4],
+        weights: Vec::new(),
+        steps: vec![softmax(0, 2), softmax(1, 3)],
+        input: ProgramInput::Maps(Maps::new(&[BufferId(0), BufferId(1)]).expect("two maps")),
+        output: BufferId(2),
+    }
+}
+
+/// Values of map `a` for `MAX_BATCH` images, different for every `round`.
+fn map_a(round: usize) -> Vec<f32> {
+    (0..MAX_BATCH * PER_IMAGE)
+        .map(|i| ((i * 31 + round * 53 + 7) % 29) as f32 * 0.25 - 3.0)
+        .collect()
+}
+
+/// Values of map `b`; `poison` puts a value into the middle of one image.
+fn map_b(poison: Option<(usize, f32)>) -> Vec<f32> {
+    let mut b: Vec<f32> = (0..MAX_BATCH * PER_IMAGE)
+        .map(|i| ((i * 17 + 3) % 23) as f32 * 0.5 - 4.0)
+        .collect();
+    if let Some((image, value)) = poison {
+        b[image * PER_IMAGE + 5] = value;
+    }
+    b
+}
+
+fn bytes(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// An engine that copies the uploaded input into map `a` and a prepared source into map `b`, on
+/// the stream it is given.
+struct Copier {
+    stream: Arc<CudaStream>,
+    shapes: Vec<ShapeProfile>,
+    b: CudaSlice<f32>,
+    bound: HashMap<(usize, usize), Bindings>,
+}
+
+impl Trunk for Copier {
+    fn shapes(&self) -> &[ShapeProfile] {
+        &self.shapes
+    }
+
+    fn scratch_bytes(&self) -> u64 {
+        4096
+    }
+
+    fn bind(&mut self, key: ContextKey, at: &Bindings, _stream: u64) -> Result<(), TrunkError> {
+        self.bound.insert((key.shape, key.batch), at.clone());
+        Ok(())
+    }
+
+    fn enqueue(&mut self, key: ContextKey, stream: u64) -> Result<(), TrunkError> {
+        let fail = |e: cudakit::cudarc::driver::DriverError| TrunkError::Enqueue {
+            key,
+            reason: e.to_string(),
+        };
+        let at = &self.bound[&(key.shape, key.batch)];
+        let (b, _guard) = self.b.device_ptr(&self.stream);
+        let bytes = key.batch * PER_IMAGE * 4;
+        for (dst, src) in [(at.outputs[0], at.input), (at.outputs[1], b)] {
+            // SAFETY: `dst` is a bound output of `bytes` bytes inside the session's arena, `src` the
+            // session's input buffer or the prepared source, both at least `bytes` long and alive
+            // for the copy; the stream is the session's own.
+            unsafe { result::memcpy_dtod_async(dst, src, bytes, stream as usize as sys::CUstream) }
+                .map_err(fail)?;
+        }
+        Ok(())
+    }
+}
+
+fn session(
+    poison: Option<(usize, f32)>,
+    guard: bool,
+) -> Result<Option<TrunkSession>, cudakit::Error> {
+    let Some(runtime) = open()? else {
+        return Ok(None);
+    };
+    let runtime = Arc::new(runtime);
+    let stream = Arc::clone(runtime.stream());
+    let b = stream.clone_htod(&map_b(poison)).expect("a source");
+    let outputs = [("a", 0), ("b", 1)]
+        .map(|(name, map)| TrunkOutput {
+            name: name.to_owned(),
+            map: BufferId(map),
+            bytes_per_image: (PER_IMAGE * 4) as u64,
+        })
+        .to_vec();
+    let engine = Copier {
+        stream,
+        shapes: vec![ShapeProfile {
+            min_batch: 1,
+            max_batch: MAX_BATCH,
+            input_bytes_per_image: INPUT_BYTES,
+            outputs,
+        }],
+        b,
+        bound: HashMap::new(),
+    };
+    let tail = tail();
+    let session = TrunkSession::load(
+        &runtime,
+        Box::new(engine),
+        TrunkLoad {
+            shapes: vec![ShapeSpec {
+                tail: &tail,
+                input_bytes: INPUT_BYTES,
+            }],
+            max_batch: MAX_BATCH,
+            guard,
+            weights: TrunkWeights {
+                buffers: &[],
+                keep: Box::new(()),
+            },
+            sink: Arc::new(NoSink),
+        },
+    )
+    .expect("the session loads");
+    Ok(Some(session))
+}
+
+fn host_answer(batch: usize, a: &[f32], b: &[f32]) -> Vec<f32> {
+    let tail = tail();
+    let plan = arena(&tail, batch).expect("a plan");
+    let feeds = [
+        Feed {
+            buffer: BufferId(0),
+            data: &a[..batch * PER_IMAGE],
+        },
+        Feed {
+            buffer: BufferId(1),
+            data: &b[..batch * PER_IMAGE],
+        },
+    ];
+    host::run_with(&tail, &[], &plan, batch, &[], &feeds).expect("the host run")
+}
+
+#[test]
+fn every_replay_runs_the_engine_again_and_the_answer_follows_the_input()
+-> Result<(), cudakit::Error> {
+    let Some(mut session) = session(None, false)? else {
+        return Ok(());
+    };
+    let b = map_b(None);
+    for batch in 1..=MAX_BATCH {
+        let key = ContextKey { shape: 0, batch };
+        let mut previous: Option<Vec<f32>> = None;
+        // A different input every round: a graph that replayed the first round's engine output
+        // would answer the same each time.
+        for round in 0..3 {
+            let a = map_a(round);
+            let read = session
+                .run(key, &bytes(&a[..batch * PER_IMAGE]))
+                .expect("a replay");
+            let want = host_answer(batch, &a, &b);
+            assert_eq!(read.rows.len(), want.len());
+            for (g, w) in read.rows.iter().zip(&want) {
+                assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+            }
+            assert!(read.flagged.is_empty());
+            assert_ne!(
+                previous.as_ref(),
+                Some(&read.rows),
+                "round {round} repeated the last"
+            );
+            previous = Some(read.rows);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_nan_or_an_infinity_in_either_map_flags_its_image_alone() -> Result<(), cudakit::Error> {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        // Map b is poisoned in image 1; map a is poisoned through the input in image 0 when asked.
+        let Some(mut session) = session(Some((1, value)), true)? else {
+            return Ok(());
+        };
+        let run = |batch: usize, a_poison: Option<usize>, session: &mut TrunkSession| {
+            let mut a = map_a(0);
+            if let Some(image) = a_poison {
+                a[image * PER_IMAGE + 9] = value;
+            }
+            let key = ContextKey { shape: 0, batch };
+            session
+                .run(key, &bytes(&a[..batch * PER_IMAGE]))
+                .expect("a replay")
+                .flagged
+        };
+        assert_eq!(run(1, None, &mut session), Vec::<usize>::new(), "{value}");
+        assert_eq!(run(2, None, &mut session), [1], "{value}");
+        assert_eq!(run(3, None, &mut session), [1], "{value}");
+        assert_eq!(run(3, Some(0), &mut session), [0, 1], "{value}");
+        // The flags are zeroed by every replay: a clean batch after a flagged one is clean.
+        assert_eq!(run(1, None, &mut session), Vec::<usize>::new(), "{value}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_batch_the_session_was_not_built_for_is_refused_and_the_session_still_runs()
+-> Result<(), cudakit::Error> {
+    let Some(mut session) = session(None, false)? else {
+        return Ok(());
+    };
+    for batch in [0, MAX_BATCH + 1] {
+        let key = ContextKey { shape: 0, batch };
+        assert!(session.run(key, &[]).is_err(), "batch {batch}");
+    }
+    let key = ContextKey { shape: 0, batch: 1 };
+    let a = map_a(1);
+    session
+        .run(key, &bytes(&a[..PER_IMAGE]))
+        .expect("a session that refused a call runs the next");
+    Ok(())
+}
