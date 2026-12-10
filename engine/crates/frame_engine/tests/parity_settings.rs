@@ -158,6 +158,26 @@ fn the_native_only_settings_are_listed_with_a_reason() {
     }
 }
 
+#[test]
+fn the_precision_settings_take_auto() {
+    let doc = load();
+    let accepted = doc["native_only_accepted_values"]
+        .as_object()
+        .expect("native_only_accepted_values");
+    assert_eq!(accepted.len(), 2);
+    for (name, value) in accepted {
+        assert!(doc["native_only"].get(name).is_some(), "{name}");
+        let env = HashMap::from([(name.clone(), value.as_str().expect("text").to_owned())]);
+        assert!(read(&env).is_ok(), "{name}={value}");
+    }
+    let env = HashMap::from([(
+        "OP_FRAME_ENGINE_YOLO_PRECISION".to_owned(),
+        "int8".to_owned(),
+    )]);
+    let why = read(&env).expect_err("refused");
+    assert!(why.contains("`auto`, `fp32` or `fp16`"), "{why}");
+}
+
 /// The `OP_FRAME_ENGINE_*` names in `settings.rs` and `models/config.rs` outside their test modules.
 fn names_read_by_the_native_engine() -> Vec<String> {
     let sources = [

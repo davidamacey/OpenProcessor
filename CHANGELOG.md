@@ -48,7 +48,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
   checkpoint that needs any other class is refused and the message names it. Each conversion is checked against its source
   framework on two public photos before the weights are placed.
 - FP16 tensor-core paths on cards of compute capability 8.0 and newer, FP32 on older ones. `OP_FRAME_ENGINE_FACES_PRECISION`
-  (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`fp32` by default, `fp16`) choose. An FP16 batch that
+  (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`auto` by default, `fp32`, `fp16`) choose. An FP16 batch that
   overflows is run again in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total`.
 - Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
   zero-wait call for video frames.
