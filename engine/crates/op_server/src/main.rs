@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod logging;
 mod probe;
 
 use std::process::ExitCode;
@@ -35,15 +36,11 @@ enum Command {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    tracing_subscriber::fmt()
-        .json()
-        .flatten_event(true)
-        .with_current_span(true)
-        .with_span_list(false)
-        .with_max_level(tracing::Level::INFO)
-        .with_writer(std::io::stderr)
-        .init();
     let env = Env::from_process();
+    if let Err(refusal) = logging::init(&env) {
+        eprintln!("{refusal}");
+        return ExitCode::FAILURE;
+    }
     let outcome = match args.command {
         Command::Api => api::run(&env),
         Command::Health { path, timeout_s } => probe::run(&env, &path, timeout_s),

@@ -1,0 +1,18 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# A curation stream worker: it runs only when the curation tier is installed. Off, the process sleeps, so
+# s6 does not restart a script that exits.
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+if [ -z "${OP_HOME_CURATION:-}" ]; then
+    exec /command/s6-pause
+fi
+member_backoff_wait curation-detection
+member_oom_adjust 300
+OP_LOG_SOURCE=curation-detection
+OP_REGION_WORKER_METRICS_PORT=4609
+OP_SERVICE_KEY_FILE=/run/secrets/op_service_keys/detection-worker
+export OP_LOG_SOURCE OP_REGION_WORKER_METRICS_PORT OP_SERVICE_KEY_FILE
+cd /app
+exec python -m scripts.curation.worker --continuous

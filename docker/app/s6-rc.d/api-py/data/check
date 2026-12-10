@@ -1,0 +1,3 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+exec curl -fsS -o /dev/null --max-time 9 http://127.0.0.1:4613/live

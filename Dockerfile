@@ -4,8 +4,9 @@
 # One build graph, published Python targets that share their heavy layers:
 #
 #   api        FastAPI service and every Celery worker on the runtime set, plus a pinned
-#              jellyfin-ffmpeg build run as a child process by the media workers (the LAST stage,
-#              so an untargeted `docker build .` still produces the API)
+#              jellyfin-ffmpeg build run as a child process by the media workers, the Rust front
+#              `op-server` and the s6-overlay supervisor of the home layout's combined container
+#              (the LAST stage, so an untargeted `docker build .` still produces the API)
 #   ml         the CUDA machine-learning workers: the bake-off runner (queue gpu_eval) and the
 #              probe worker (queue gpu_probe); the command comes from compose
 #   export     the model conversion toolchain: the converters of export/ (PyTorch, ONNX tools, the
@@ -19,6 +20,7 @@
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
 #     \-> restic-fetch (pinned release binary, never an image); ffmpeg-base (the pinned FROM-scratch ffmpeg image)
 #   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
+#   op-server-build (the Rust image) --> op-server goes into api;  s6-fetch (pinned release tarballs) --> s6-overlay goes into api
 #
 # Each extra set installs under its parent's pip freeze (`-c`: a constraint fixes a version and
 # never adds a package, https://pip.pypa.io/en/stable/user_guide/#constraints-files) and ships as
@@ -614,6 +616,63 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && install -D -m 0644 -t /out/usr/local/share/op-print/profiles engine/crates/op_print/assets/profiles/*.icc engine/crates/op_print/assets/profiles/*.txt
 
 # -----------------------------------------------------------------------------
+# op-server-build: the Rust front (engine/crates/op_server), run as a member of the combined container
+# -----------------------------------------------------------------------------
+# The same source and the same flags as docker/op-server/Dockerfile, which builds the slim front image of the
+# scale layout; the two Dockerfiles keep their own cargo caches (a COPY --from across Dockerfiles would need
+# bake or a pushed image, and the release script builds each image with a plain `docker build`). It takes the
+# same two inputs that file takes: the table of accepted file types, and the contract files the binary embeds,
+# from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out of the main
+# context; hadolint cannot know a build context).
+FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS op-server-build
+
+ENV RUSTUP_TOOLCHAIN=1.100.0
+
+WORKDIR /repo
+COPY engine /repo/engine
+COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
+# hadolint ignore=DL3022
+COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quicktime_time_rules.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenance_file.json
+# The cache mounts as in op-print-build above: the registry, and a target dir per build line (CARGO_CACHE_SCOPE).
+ARG CARGO_CACHE_SCOPE=default
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server-api,target=/repo/engine/target,sharing=locked \
+    cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server \
+    && install -D -m 0755 engine/target/release/op-server /out/usr/local/bin/op-server
+
+# -----------------------------------------------------------------------------
+# s6-fetch: the pinned s6-overlay release (never reaches an image by itself)
+# -----------------------------------------------------------------------------
+# s6-overlay 3.2.3.2 (ISC), the supervisor (PID 1) of the home layout's combined container: it starts the front,
+# uvicorn, the Celery workers and the beat in order, restarts a member that dies and stops them in reverse order
+# (docs/design/v080_rust/07_deployment_layouts_plan.md section 3):
+# https://github.com/just-containers/s6-overlay/blob/v3.2.3.2/README.md
+# The two tarballs of the release, the scripts and the x86_64 binaries, each pinned by the digest of the
+# release's own .sha256 file. ADD --checksum fails the build when a byte differs
+# (https://docs.docker.com/reference/dockerfile/#add---checksum) and ADD does not unpack a remote file that is
+# not a tar archive it was told to, so tar unpacks them; python:slim has no xz, so the stage installs xz-utils.
+# The "symlinks" tarballs are not installed: the scripts name /command/... by absolute path.
+FROM builder AS s6-fetch
+
+ARG S6_OVERLAY_VERSION=3.2.3.2
+ADD --checksum=sha256:5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12 \
+    https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz \
+    /tmp/s6-overlay-noarch.tar.xz
+ADD --checksum=sha256:e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408 \
+    https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-x86_64.tar.xz \
+    /tmp/s6-overlay-x86_64.tar.xz
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir /out \
+    && tar -C /out -Jxpf /tmp/s6-overlay-noarch.tar.xz \
+    && tar -C /out -Jxpf /tmp/s6-overlay-x86_64.tar.xz
+
+# -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)
 # -----------------------------------------------------------------------------
 # docker-compose.yml overrides CMD with environment-specific worker counts.
@@ -630,6 +689,15 @@ COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-toke
 # The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user
 # runs them and cannot replace them (tests/compose/test_image_policy.py).
 COPY --from=op-print-build /out/ /
+# The Rust front, run by s6 as a member of the home layout's combined container (its own image is
+# openprocessor-server, the scale layout's slim front). Root-owned, like op-print.
+COPY --from=op-server-build /out/ /
+# s6-overlay (ISC, ATTRIBUTION.md): /init, /command and /package; root-owned. Nothing starts it here: the image has
+# no ENTRYPOINT, a plain `docker run` starts what it always did, and the home overlay sets `entrypoint: ["/init"]`.
+COPY --from=s6-fetch /out/ /
+# The members of the combined container: s6-rc source folders, the user bundle and the shell library of their
+# scripts (docker/app/). Merged over the folders the s6-overlay tarball made under /etc/s6-overlay.
+COPY docker/app/ /etc/s6-overlay/
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
 # `docker compose exec api-py python -m scripts.curation...`, the public COCO sample fetcher, and

@@ -1077,6 +1077,20 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 
 ---
 
+## s6-overlay (process supervisor of the combined container)
+
+### Repository Information
+
+- **Repository:** https://github.com/just-containers/s6-overlay (release 3.2.3.2), which bundles skarnet.org's s6, s6-rc, s6-linux-init, execline and s6-portable-utils
+- **License:** ISC (`COPYING` of the release; the bundled skarnet.org packages are ISC as well)
+- **Authors:** Laurent Bercot (skarnet.org) and the just-containers contributors
+
+### Usage in This Project
+
+- The `api` image carries the unmodified release tarballs `s6-overlay-noarch.tar.xz` and `s6-overlay-x86_64.tar.xz` (each checked against its `.sha256` file of the release, pinned in the `Dockerfile`) under `/init`, `/command` and `/package`. They are used only when a compose file sets `entrypoint: ["/init"]` (the home layout's combined `api` container, which runs the Rust front, uvicorn, the Celery workers and the beat under it); a plain `docker run` of the image and every scale-layout container never start them. No s6 source is copied into this repository.
+
+---
+
 ## Video set V (test data, not shipped in any image)
 
 `scripts/datasets/video_set_v.py` builds the public video set used by the research runs and the gates of the video

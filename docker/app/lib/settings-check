@@ -1,0 +1,6 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The oneshot's command (s6-rc.d/settings-check/up): refuse a retired setting. Exits 78 with the message
+# on stderr, which stops the container (S6_BEHAVIOUR_IF_STAGE2_FAILS=2).
+cd /app || exit 1
+exec python -m src.config.retired_env

@@ -85,6 +85,12 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
     # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
     'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
+    # Set by the combined `api` container itself, never by a person: compose derives the tier flag from the
+    # installed profiles and each member's s6 run script (docker/app/s6-rc.d/*/run) names its own key file
+    # and log source.
+    'OP_SERVICE_KEY_FILE': 'a member run script of the combined api container names its own key file',
+    'OP_LOG_SOURCE': 'a member run script of the combined api container names itself in its log lines',
+    'OP_HOME_CURATION': 'compose derives it from the installed tiers for the combined api container',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in

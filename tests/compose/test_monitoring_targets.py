@@ -14,6 +14,7 @@ from typing import Any
 import yaml
 
 from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._members import metrics_ports
 from compose.test_consumers_after_b2 import consumers
 
 
@@ -126,14 +127,9 @@ def test_no_dashboard_query_selects_by_container_or_instance() -> None:
     assert not offenders, offenders
 
 
-# The metrics ports of the members of the combined `api` (plan section 3.1; lane L1's run scripts set
-# them and add a test that they are unique), by the `member` label the home job gives each.
-HOME_MEMBER_PORTS = {
-    'worker': 9808,
-    'worker-fast': 9809,
-    'curation-detection': 4609,
-    'curation-vlm': 4610,
-}
+# The metrics ports of the members of the combined `api`, from their run scripts (plan section 3.1), by
+# the `member` label the home job gives each. docker/app's own test holds that they are unique.
+HOME_MEMBER_PORTS = metrics_ports()
 
 
 def test_the_home_layouts_members_are_scraped_one_port_each_with_a_member_label() -> None:

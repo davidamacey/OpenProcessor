@@ -155,6 +155,8 @@ _STAGE_PARENTS = {
     'weights': 'base',
     'render': 'ml-base',
     'op-print-build': 'rust',
+    'op-server-build': 'rust',
+    's6-fetch': 'builder',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
@@ -833,8 +835,9 @@ def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache
     first_from = text.index('\nFROM ')
     assert re.search(r'^ARG FFMPEG_BASE_IMAGE=\S+$', text[:first_from], re.M)
     assert stages['ffmpeg-base'] == [('FROM', '${FFMPEG_BASE_IMAGE} AS ffmpeg-base')]
-    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 1, (
-        'only restic is still fetched by hash; ffmpeg comes from the ffmpeg-base image'
+    # restic and the two s6-overlay tarballs, each named in _PINNED_DOWNLOADS below
+    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 3, (
+        'only restic and the s6-overlay tarballs are fetched by hash; ffmpeg comes from the ffmpeg-base image'
     )
     copies = [r for k, r in stages['api'] if k == 'COPY' and '--from=ffmpeg-base' in r]
     assert any(r.endswith('/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
@@ -1207,3 +1210,117 @@ def test_mobileclip_installs_in_the_export_builder_only_at_a_pinned_commit_witho
 def test_the_export_preflight_checks_that_mobileclip_imports() -> None:
     text = (REPO_ROOT / 'export' / 'preflight.py').read_text()
     assert "import_module('mobileclip')" in text
+
+
+# --- the s6-overlay supervisor and the Rust front in the api image ------------------------------
+# docs/design/v080_rust/07_deployment_layouts_plan.md section 3.6. The digests are the lines of the release's
+# own .sha256 files (https://github.com/just-containers/s6-overlay/releases/tag/v3.2.3.2), compared again
+# when they were written here.
+_PINNED_DOWNLOADS = {
+    'restic_${RESTIC_VERSION}_linux_amd64.bz2': (
+        'restic-fetch',
+        '0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7',
+    ),
+    's6-overlay-noarch.tar.xz': (
+        's6-fetch',
+        '5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12',
+    ),
+    's6-overlay-x86_64.tar.xz': (
+        's6-fetch',
+        'e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408',
+    ),
+}
+
+
+def _adds(stage: str | None = None) -> list[tuple[str, str]]:
+    """``(checksum or '', url)`` of every ADD, from the whole Dockerfile or one named stage."""
+    lines = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').splitlines(keepends=True)
+    text = ''.join(ln for ln in lines if not ln.lstrip().startswith('#')).replace('\\\n', ' ')
+    found: list[tuple[str, str]] = []
+    current = ''
+    for ln in text.splitlines():
+        if ln.startswith('FROM '):
+            current = ln.split()[-1]
+        match = re.match(r'^ADD\s+(.*)$', ln)
+        if match and (stage is None or current == stage):
+            words = match.group(1).split()
+            checksum = next((w.split('=', 1)[1] for w in words if w.startswith('--checksum=')), '')
+            url = next(w for w in words if w.startswith('http'))
+            found.append((checksum, url))
+    return found
+
+
+def test_the_only_downloads_are_restic_and_the_two_s6_tarballs_each_pinned_by_a_literal_digest() -> (
+    None
+):
+    adds = _adds()
+    assert len(adds) == len(_PINNED_DOWNLOADS), adds
+    for checksum, url in adds:
+        name = url.rsplit('/', 1)[1]
+        stage, digest = _PINNED_DOWNLOADS[name]
+        assert checksum == f'sha256:{digest}', f'{name}: the digest is not the pinned literal'
+        assert (checksum, url) in _adds(stage), f'{name} is not fetched in stage {stage}'
+
+
+def test_the_s6_tarballs_come_from_the_pinned_release_tag() -> None:
+    for _, url in _adds('s6-fetch'):
+        assert url.startswith(
+            'https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/'
+        )
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    assert 'ARG S6_OVERLAY_VERSION=3.2.3.2\n' in text
+
+
+def test_the_api_target_copies_the_front_the_supervisor_and_the_members_and_ends_as_appuser() -> (
+    None
+):
+    api = _named_stages()['api']
+    copies = [rest for kind, rest in api if kind == 'COPY']
+    assert '--from=op-server-build /out/ /' in copies
+    assert '--from=s6-fetch /out/ /' in copies
+    assert 'docker/app/ /etc/s6-overlay/' in copies
+    users = [rest.split()[0] for kind, rest in api if kind == 'USER']
+    assert users[-1] == 'appuser'
+    # the root-owned copies come before the last USER, and nothing after it installs anything
+    last_user = max(i for i, (kind, _) in enumerate(api) if kind == 'USER')
+    assert not [1 for kind, _ in api[last_user:] if kind in {'COPY', 'RUN'}]
+    # no ENTRYPOINT: a plain `docker run` starts what it always did, the overlay sets /init
+    assert not [1 for kind, rest in api if kind == 'ENTRYPOINT']
+
+
+def test_the_front_in_the_api_image_is_built_the_way_the_scale_layouts_front_image_is() -> None:
+    mine = dict(_named_stages()['op-server-build'])
+    theirs = _instructions('docker/op-server/Dockerfile')
+    their_from = next(rest for kind, rest in theirs if kind == 'FROM')
+    my_from = next(rest for kind, rest in _named_stages()['op-server-build'] if kind == 'FROM')
+    assert my_from.split()[0] == their_from.split()[0], (
+        'a different Rust image than the front image'
+    )
+    assert mine['ENV'] == 'RUSTUP_TOOLCHAIN=1.100.0'
+    my_copies = {rest for kind, rest in _named_stages()['op-server-build'] if kind == 'COPY'}
+    their_build_copies = {
+        rest for kind, rest in theirs[: [k for k, _ in theirs].index('FROM', 1)] if kind == 'COPY'
+    }
+    assert my_copies == their_build_copies
+    my_run = ' '.join(r for k, r in _named_stages()['op-server-build'] if k == 'RUN')
+    assert 'cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server' in my_run
+    assert 'cargo-target-${CARGO_CACHE_SCOPE}-op-server-api' in my_run
+
+
+def test_the_api_image_carries_the_packages_the_front_image_installs() -> None:
+    """ExifTool and Perl read the capture metadata of the front's ingest path: the member must find the
+    same ones, not an older set."""
+    front_run = next(
+        rest
+        for kind, rest in _instructions('docker/op-server/Dockerfile')
+        if kind == 'RUN' and 'apt-get install' in rest
+    )
+    listed = re.search(r'--no-install-recommends\s+(.*?)\s+&&', front_run)
+    assert listed, 'the front image installs no packages: not vacuous'
+    wanted = set(listed.group(1).split())
+    base_run = next(
+        rest
+        for kind, rest in _named_stages()['base']
+        if kind == 'RUN' and 'apt-get install' in rest
+    )
+    assert wanted <= set(base_run.split())

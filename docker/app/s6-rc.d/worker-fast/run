@@ -1,0 +1,17 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# The queues a person waits on.
+set -eu
+# shellcheck source=../../lib/member.sh
+. /etc/s6-overlay/lib/member.sh
+member_backoff_wait worker-fast
+member_oom_adjust 300
+member_metrics_dir worker-fast
+OP_LOG_SOURCE=worker-fast
+OP_WORKER_METRICS_PORT=9809
+REMAP_SIGTERM=SIGQUIT
+export OP_LOG_SOURCE OP_WORKER_METRICS_PORT REMAP_SIGTERM
+cd /app
+exec celery -A src.tasks.app worker -Q interactive,periodic,media_remux \
+    --concurrency="${OP_HOME_FAST_CONCURRENCY:-3}" --prefetch-multiplier=1 --max-tasks-per-child=200 \
+    --hostname worker-fast@%h -E
