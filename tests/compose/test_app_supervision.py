@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from compose._members import metrics_ports, queues
 from src.config.queue import TaskQueues
 from src.config.retired_env import EX_CONFIG
 
@@ -189,43 +190,18 @@ def test_the_run_and_finish_scripts_of_a_member_share_the_back_off_record() -> N
         assert f'member_backoff_wait {member}' in run, member
 
 
-def _metrics_ports() -> dict[str, str]:
-    ports: dict[str, str] = {}
-    for member in LONGRUNS:
-        for match in re.finditer(
-            r'^(OP_WORKER_METRICS_PORT|OP_REGION_WORKER_METRICS_PORT|OP_VLM_WORKER_METRICS_PORT)=(\d+)$',
-            _text(RC / member / 'run'),
-            re.M,
-        ):
-            ports[member] = match.group(2)
-    return ports
-
-
 def test_the_metrics_ports_of_the_members_are_unique() -> None:
-    ports = _metrics_ports()
+    ports = metrics_ports()
     assert set(ports) == {'worker', 'worker-fast', *TIER_MEMBERS}
-    assert sorted(ports.values()) == ['4609', '4610', '9808', '9809']
+    assert sorted(ports.values()) == [4609, 4610, 9808, 9809]
     assert len(set(ports.values())) == len(ports)
     # the ports Python's own defaults give the stream workers (scripts/curation/...)
-    assert ports['curation-detection'] == '4609'
-    assert ports['curation-vlm'] == '4610'
-
-
-def _queues(member: str) -> list[str]:
-    run = _text(RC / member / 'run')
-    base = re.search(r'^queues=(\S+)$', run, re.M)
-    if base is None:
-        match = re.search(r'-Q (\S+)', run)
-        assert match, member
-        return match.group(1).split(',')
-    queues = base.group(1).split(',')
-    extra = re.search(r'^\s+queues=\$queues,(\S+)$', run, re.M)
-    assert extra, member
-    return [*queues, *extra.group(1).split(',')]
+    assert ports['curation-detection'] == 4609
+    assert ports['curation-vlm'] == 4610
 
 
 def test_the_celery_members_read_each_queue_once_and_leave_backup_to_its_own_container() -> None:
-    bulk, fast = _queues('worker'), _queues('worker-fast')
+    bulk, fast = [*queues('worker')[0], *queues('worker')[1]], list(queues('worker-fast')[0])
     assert bulk == [
         'jobs',
         'library',

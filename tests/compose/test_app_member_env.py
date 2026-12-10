@@ -8,9 +8,8 @@ Docs: https://docs.docker.com/reference/compose-file/services/#environment (an `
 and the interpolation defaults), https://skarnet.org/software/s6/servicedir.html (a member's run script
 sets its own environment under `with-contenv`).
 
-Until lane L1 merges the members' run scripts (docker/app/s6-rc.d), the keys each run script sets are the
-constants below, from plan sections 3.1 and 3.4. L1 replaces ``MEMBER_SCOPED`` and ``FRONT_OVERRIDES`` with
-a read of the run scripts and adds the check that every script exports ``OP_LOG_SOURCE``.
+The keys each run script sets are read from the run scripts themselves (``compose/_members.py``,
+docker/app/s6-rc.d), not listed here.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from typing import Any
 import pytest
 
 from compose._helpers import render
+from compose._members import longruns, run_environment
 
 
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
@@ -51,28 +51,13 @@ REPLACED = (
     'curation-assist-loop-worker',
 )
 
-# Keys the run script of a member sets for itself, so they are not in the container's environment:
-# a value that differs between members, or one that would change the other members if it were
-# container-wide (the thread counts of the embedding libraries, uvicorn's process count and malloc
-# settings, which add about 128 MiB per process to a Celery child).
-MEMBER_SCOPED = {
-    'PROMETHEUS_MULTIPROC_DIR': 'every Python member, /run/op-prom/<member>',
-    'REMAP_SIGTERM': 'the Celery members, SIGQUIT',
-    'WEB_CONCURRENCY': 'api-py, from API_WORKERS',
-    'MALLOC_TRIM_THRESHOLD_': 'api-py only',
-    'MALLOC_TOP_PAD_': 'api-py only',
-    'MALLOC_MMAP_THRESHOLD_': 'api-py only',
-    'OMP_NUM_THREADS': 'worker (the autolabel queue)',
-    'MKL_NUM_THREADS': 'worker (the autolabel queue)',
-    'OPENBLAS_NUM_THREADS': 'worker (the autolabel queue)',
-}
-# Keys that are in the container with the Python value and that the front's run script sets again for
-# itself: the front reads the sources parent, the listeners of its own and the Python API on loopback.
-FRONT_OVERRIDES = {
-    'OP_SOURCE_ROOT': '/data/source',
-    'OP_API_LISTEN': '0.0.0.0:8000',
-    'OP_API_INTERNAL_LISTEN': '0.0.0.0:8001',
-    'OP_PY_API_URL': 'http://api-py:4613',
+# The keys the front's run script sets again for itself, from what the container holds: the sources
+# parent, its own listeners and the Python API on loopback (plan section 3.4).
+FRONT_OVERRIDE_KEYS = {
+    'OP_SOURCE_ROOT',
+    'OP_API_LISTEN',
+    'OP_API_INTERNAL_LISTEN',
+    'OP_PY_API_URL',
 }
 # Keys only the combined container sets: the s6-overlay settings, the tier signal, and the uvicorn
 # process count the api-py run script turns into WEB_CONCURRENCY (compose interpolates it, a script
@@ -130,6 +115,21 @@ SINGLE_SETTER_SAFE = {
 CONFLICTING_MOUNT_TARGETS = {'/run/secrets/op_service_key'}
 
 
+def _script_scopes(scale_services: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """``(member-scoped, front-overridden)``: the keys a replaced service sets that some run script sets
+    for itself. Member-scoped ones are set by a Python or Celery member's script and are not in the
+    container's environment (a value that differs between members, or one that would change the other
+    members if it were container-wide: the thread counts of the embedding libraries, uvicorn's process
+    count and malloc settings, which add about 128 MiB per process to a Celery child). Front-overridden
+    ones are in the container with the Python value and set again by the front's script."""
+    known = set(_envs(scale_services))
+    front = set(run_environment('front')) & known
+    scoped = {
+        key for member in longruns() if member != 'front' for key in run_environment(member)
+    } & known
+    return scoped, front
+
+
 def _envs(services: dict[str, Any]) -> dict[str, dict[str, str]]:
     """``{key: {service: value}}`` over the replaced services."""
     keys: dict[str, dict[str, str]] = defaultdict(dict)
@@ -149,13 +149,18 @@ def combined_env() -> dict[str, str]:
     return render({}, BASE, HOME, profiles=())['api']['environment']
 
 
+def test_the_front_run_script_overrides_exactly_what_the_plan_names(
+    scale_services: dict[str, Any],
+) -> None:
+    assert _script_scopes(scale_services)[1] == FRONT_OVERRIDE_KEYS
+
+
 def test_every_key_the_replaced_services_disagree_on_is_resolved(
     scale_services: dict[str, Any],
 ) -> None:
+    scoped, front = _script_scopes(scale_services)
     disagree = {k for k, by in _envs(scale_services).items() if len(set(by.values())) > 1}
-    assert disagree <= set(MEMBER_SCOPED) | set(FRONT_OVERRIDES), sorted(
-        disagree - set(MEMBER_SCOPED) - set(FRONT_OVERRIDES)
-    )
+    assert disagree <= scoped | front, sorted(disagree - scoped - front)
 
 
 def test_every_key_only_some_services_set_is_member_scoped_or_safe_container_wide(
@@ -165,7 +170,8 @@ def test_every_key_only_some_services_set_is_member_scoped_or_safe_container_wid
     partial = {
         k for k, by in _envs(scale_services).items() if len(by) == 1 and len(set(by.values())) == 1
     }
-    unlisted = partial - set(MEMBER_SCOPED) - set(FRONT_OVERRIDES) - safe
+    scoped, front = _script_scopes(scale_services)
+    unlisted = partial - scoped - front - safe
     assert not unlisted, f'name a run script or a reason for: {sorted(unlisted)}'
     stale = safe - set(_envs(scale_services))
     assert not stale, f'listed, but no replaced service sets: {sorted(stale)}'
@@ -175,18 +181,18 @@ def test_the_container_environment_is_the_agreed_union_and_nothing_else(
     scale_services: dict[str, Any], combined_env: dict[str, str]
 ) -> None:
     keys = _envs(scale_services)
-    expected_keys = (set(keys) - set(MEMBER_SCOPED)) | ADDED
+    scoped, front = _script_scopes(scale_services)
+    expected_keys = (set(keys) - scoped) | ADDED
     assert set(combined_env) == expected_keys, (
         sorted(set(combined_env) - expected_keys),
         sorted(expected_keys - set(combined_env)),
     )
     for key, by in keys.items():
-        if key in MEMBER_SCOPED:
+        if key in scoped:
             assert key not in combined_env, f'{key} belongs to a run script, not to the container'
-        elif key in FRONT_OVERRIDES:
-            assert combined_env[key] == (
-                '/data/source' if key == 'OP_SOURCE_ROOT' else FRONT_OVERRIDES[key]
-            ), key
+        elif key in front:
+            # the container holds the Python value where Python sets one, else the front's own
+            assert combined_env[key] == by.get('api-py', by['api']), key
         else:
             assert {combined_env[key]} == set(by.values()), key
 

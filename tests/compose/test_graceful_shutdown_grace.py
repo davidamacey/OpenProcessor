@@ -13,6 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from compose._helpers import REPO_ROOT, _load_yaml
+from compose._members import dependencies, kill_s, members
 
 
 if TYPE_CHECKING:
@@ -72,18 +73,11 @@ def test_every_service_that_drains_on_sigterm_may_take_longer_to_stop_than_it_dr
 # --- the combined `api` of the home layout ------------------------------------------------------
 
 # The members of the combined container with the image's `timeout-kill` (seconds, 0 for a oneshot) and
-# the members each depends on (plan section 3.1). Lane L1 puts them in docker/app/s6-rc.d and replaces
-# this constant with a read of those files. s6-rc stops a member after everything that depends on it,
-# so the stop of a member ends at its own `timeout-kill` plus the latest end of its dependents.
+# the members each depends on (plan section 3.1), read from docker/app/s6-rc.d. s6-rc stops a member
+# after everything that depends on it, so the stop of a member ends at its own `timeout-kill` plus the
+# latest end of its dependents.
 MEMBER_STOP: dict[str, tuple[int, tuple[str, ...]]] = {
-    'settings-check': (0, ()),
-    'front': (35, ('settings-check',)),
-    'api-py': (35, ('settings-check',)),
-    'worker': (210, ('front', 'api-py')),
-    'worker-fast': (60, ('front', 'api-py')),
-    'beat': (10, ('settings-check',)),
-    'curation-detection': (60, ('front', 'api-py')),
-    'curation-vlm': (60, ('front', 'api-py')),
+    member: (kill_s(member), dependencies(member)) for member in members()
 }
 S6_FINISH_ALLOWANCE_S = 5
 
