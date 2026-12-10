@@ -24,7 +24,8 @@ use crate::kernels::NnRuntime;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
 use crate::net::cuda::run::{
-    Bound, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, Runner, expect_total,
+    Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, RowsRead,
+    RowsReadSpec, Runner, expect_total,
 };
 use crate::net::cuda::views::{Alias, alias_buffers};
 use crate::net::{Program, ProgramInput};
@@ -105,6 +106,7 @@ pub struct TrunkSession {
     guard: Option<Guard>,
     input: DeviceInput,
     readback: Readback,
+    rows: Option<RowsRead>,
     layout: TrunkLayout,
     input_per_image: Vec<usize>,
     _aliases: Vec<Alias<u8>>,
@@ -286,6 +288,7 @@ impl TrunkSession {
             guard,
             input,
             readback,
+            rows: None,
             layout,
             input_per_image,
             _aliases: aliases,
@@ -304,6 +307,106 @@ impl TrunkSession {
     pub fn input_bytes(&self, key: ContextKey) -> Result<usize, TrunkSessionError> {
         self.layout.context(key)?;
         Ok(self.input_per_image[key.shape] * key.batch)
+    }
+
+    /// Makes the compact read of `spec` available ([`Self::run_compact_from_device`]): its device
+    /// buffers are sized for the session's largest batch, and its reads go through the session's
+    /// pinned block together with the guard's flags. The tail's output must be whole rows of the
+    /// spec's width at every context.
+    ///
+    /// # Errors
+    ///
+    /// [`TrunkSessionError::Cuda`] for a spec [`RowsRead::new`] refuses, an output that is not
+    /// whole rows of its width, a pinned block smaller than a compact read and the flags, or a
+    /// failed allocation.
+    pub fn with_rows_read(&mut self, spec: RowsReadSpec) -> Result<(), TrunkSessionError> {
+        let max_batch = self.layout.max_batch();
+        let rows = RowsRead::new(&self.runner, spec, max_batch)?;
+        let flag_bytes = if self.guard.is_some() {
+            4 * max_batch
+        } else {
+            0
+        };
+        let mut need = 0;
+        for per_shape in &self.graphs {
+            for batch in 1..=max_batch {
+                let (_, bound) = per_shape.get(batch)?;
+                if !bound.compact_fits(&rows) {
+                    return Err(CudaRunError::Operands(format!(
+                        "a compact read of rows of {} floats, and the tail's output is not whole rows of that width",
+                        rows.spec().width
+                    ))
+                    .into());
+                }
+                need = need.max(bound.compact_bytes(&rows) + flag_bytes);
+            }
+        }
+        if need > self.readback.bytes() {
+            return Err(CudaRunError::Operands(format!(
+                "a pinned block of {} bytes for compact reads of {need}",
+                self.readback.bytes()
+            ))
+            .into());
+        }
+        self.rows = Some(rows);
+        Ok(())
+    }
+
+    /// Whether [`Self::with_rows_read`] was called.
+    #[must_use]
+    pub fn has_rows_read(&self) -> bool {
+        self.rows.is_some()
+    }
+
+    /// [`Self::run_from_device`] reading, for each image, the rows the compact read gathers
+    /// instead of every row. An image whose trunk outputs held a non-finite value is `None` in the
+    /// answer and listed in [`CompactRead::flagged`]; an image with more rows than the cap is read
+    /// whole.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] when
+    /// [`Self::with_rows_read`] was not called.
+    pub fn run_compact_from_device(
+        &mut self,
+        key: ContextKey,
+        parts: &[DeviceSource],
+    ) -> Result<CompactRead, TrunkSessionError> {
+        let outcome = self.run_compact_unsettled(key, parts);
+        self.settle_on_error(&outcome);
+        outcome
+    }
+
+    fn run_compact_unsettled(
+        &mut self,
+        key: ContextKey,
+        parts: &[DeviceSource],
+    ) -> Result<CompactRead, TrunkSessionError> {
+        if self.rows.is_none() {
+            return Err(TrunkSessionError::Operands(
+                "a compact read asked of a session built without one".to_owned(),
+            ));
+        }
+        expect_total(parts, self.input_bytes(key)?)?;
+        self.runner.copy_input_from_device(parts, &mut self.input)?;
+        let per_shape = self.graphs.get(key.shape).ok_or_else(|| {
+            TrunkSessionError::Operands(format!(
+                "no shape {} in a session of {}",
+                key.shape,
+                self.graphs.len()
+            ))
+        })?;
+        let (graph, bound) = per_shape.get(key.batch)?;
+        graph.launch()?;
+        let Some(rows) = self.rows.as_mut() else {
+            unreachable!("checked above")
+        };
+        Ok(match &self.guard {
+            Some(g) => {
+                bound.read_compact_flagged(&self.runner, &mut self.readback, rows, &g.flags)?
+            }
+            None => bound.read_compact(&self.runner, &mut self.readback, rows)?,
+        })
     }
 
     /// The layout the session was built on.
