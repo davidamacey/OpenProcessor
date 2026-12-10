@@ -18,6 +18,7 @@
 //! runtime.
 
 mod device_input;
+mod timing;
 
 use std::any::Any;
 use std::sync::Arc;

@@ -260,6 +260,34 @@ impl DeviceSession {
         Ok(self.outcome(run, batch))
     }
 
+    /// Uploads `batch` images of planar `uint8` input as the session's input without running it,
+    /// for [`Self::time_replay`].
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Session`] for an input of the wrong size or a failed copy.
+    pub fn stage(&mut self, batch: usize, input: &[u8]) -> Result<(), DeviceError> {
+        let (h, w) = self.input_hw;
+        if input.len() != batch * 3 * h * w {
+            return Err(PrecisionError::Batch(format!(
+                "{} input bytes for {batch} images of 3x{h}x{w}",
+                input.len()
+            ))
+            .into());
+        }
+        Ok(self.sessions.stage(input)?)
+    }
+
+    /// The device milliseconds of one replay of the graph of `batch` on the staged input: events
+    /// around the launch only, no upload, no overflow flag, no read-back.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Session`] for a batch the session was not built for or a failed replay.
+    pub fn time_replay(&mut self, batch: usize) -> Result<f32, DeviceError> {
+        Ok(self.sessions.time_replay(batch)?)
+    }
+
     fn outcome(&self, run: gpu_nn::net::cuda::Outcome, batch: usize) -> Outcome {
         Outcome {
             answers: Answer::split(&self.shape, &run.rows, batch),
