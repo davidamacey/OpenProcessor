@@ -13,6 +13,10 @@
 # export = 396000000: measured 9 Dec 2026 on a local build of the export target without TensorRT (359,484,928 bytes of layers
 # on top of the ml-base layers it shares with ml: the ModelOpt and ONNX tool delta 307,078,656, src, export/ and the model-repo
 # seed; the whole image is 8,452,595,371 bytes by `docker image inspect`, 13.2 GB as 0.7.0) plus about 10 %.
+# frame_engine 258697216 -> 648715264, server 187584512 -> 195304448, cropwright 83211264 -> 83224064: measured 10 Dec 2026
+# with image_footprint.py (frame_engine on a local build of docker/frame-engine with only libnvjpeg and libcublasLt from the
+# CUDA wheels; libcublasLt.so.13 alone is 517,062,488 bytes and the model runtime needs it, so the old bar no longer fits).
+# The TensorRT runtime the engine image gains later is a further bar change.
 # key	parent	max_bytes
 api	-	3109992960
 ml	api	6500000000
@@ -20,7 +24,7 @@ export	ml	396000000
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000
-frame_engine	-	258697216
-server	-	187584512
-cropwright	-	83211264
+frame_engine	-	648715264
+server	-	195304448
+cropwright	-	83224064
 postgres	-	499979264
