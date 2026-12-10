@@ -106,7 +106,7 @@ image; the API image has no PyTorch). Start it with
 with the native converter of the family, checks the written weights against PyTorch (or ONNX Runtime) on two
 public photos, and places a new version of the model under its own name. A file that fails the check, is not a
 detector, or names a model no upload created is refused with a typed error and leaves nothing behind. Precision
-is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`), not an option of the job.
+is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`: `auto`, the default, runs FP16 on compute capability 8.0 and newer and FP32 below, for example on an sm_75 card; `fp32` and `fp16` name it), not an option of the job.
 
 ### Which YOLO versions upload
 

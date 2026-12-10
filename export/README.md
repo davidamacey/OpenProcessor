@@ -116,8 +116,9 @@ image and the image's cuDNN path are what P7.5 deletes with the tier.
 | PE-Core text | 32 tokens | 1024-dim embedding |
 | PP-OCRv6 detection / recognition | BGR planes | text map / character probabilities (18,710 classes) |
 
-The engine's precision (FP32 or FP16 for the YOLO detectors) is its own setting,
-`OP_FRAME_ENGINE_YOLO_PRECISION`; the weight pair is always FP32.
+The engine's precision for the YOLO detectors is its own setting, `OP_FRAME_ENGINE_YOLO_PRECISION`
+(`auto`, the default, `fp32` or `fp16`; `auto` is FP16 on compute capability 8.0 and newer and FP32 on an
+older card such as sm_75); the weight pair is always FP32.
 
 ## Troubleshooting
 
