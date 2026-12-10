@@ -156,6 +156,11 @@ __op_define() {
             -e 's/(^|[^A-Za-z0-9_])([A-Z0-9_]*(_API_KEY|_TOKEN|_SECRET|_PASSWORD))=[^[:space:]]*/\1\2=***REDACTED***/g'
     }
 
+    # The console shows the owner's one-time setup link once; the persistent install log never holds its token.
+    _op_redact_setup_link() {
+        sed -u -E 's#(/setup/)[A-Za-z0-9._~-]+#\1***REDACTED***#g'
+    }
+
     # --- 5.1 Compose invocation rule: every compose call goes through dc(). ---
     # _dc_is_readonly ARGS... -> 0 if the compose subcommand never changes state
     _dc_is_readonly() {
@@ -5038,8 +5043,8 @@ EOF
                 : >> "${OP_DIR}/.install/install.log"
                 chmod 600 "${OP_DIR}/.install/install.log"
                 exec {_OP_TTY_FD}>&2
-                exec > >(_op_redact | tee -a "${OP_DIR}/.install/install.log") \
-                    2> >(_op_redact | tee -a "${OP_DIR}/.install/install.log" >&2)
+                exec > >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log")) \
+                    2> >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log") >&2)
             fi
         fi
         if [[ "$OP_DRY_RUN" != 1 ]] && command -v flock > /dev/null 2>&1; then
