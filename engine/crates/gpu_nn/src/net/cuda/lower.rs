@@ -12,7 +12,7 @@
 //! The decode is five launches in the order the host runner computes them (argmax of the class
 //! probabilities of every anchor, the first top-k, the gather of the candidates' scores, the second
 //! top-k, the rows); [`DecodeOp`] names the span of each input and output, and the two top-k
-//! scratch spans are cut from the decode's scratch buffer, `batch * chunks * k` `u64` keys each.
+//! scratch spans are cut from the decode's scratch buffer, `batch * k` `u64` keys each.
 
 use super::anchor::{AnchorOp, anchor_decode};
 use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};

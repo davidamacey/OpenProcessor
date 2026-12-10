@@ -6,7 +6,7 @@
 //! decode reads one buffer per quantity, as `torch.cat` of the flattened levels does in
 //! Ultralytics 8.4.220 `nn/modules/head.py` (`Detect.forward_head`, `OBB.forward_head`).
 
-use gpu_nn::kernels::norm::TOPK_CHUNK;
+use gpu_nn::kernels::norm::TopkSizes;
 use gpu_nn::net::nms::{BoxDecode, Nms, NmsBuffers};
 use gpu_nn::net::{BufferId, Decode, DecodeBuffers, RowForm, Step, View};
 use gpu_nn::shape::{Activation, Levels, Scaling};
@@ -259,7 +259,6 @@ pub(super) fn decode_step(
     (geometry, form): (&Geometry, RowForm),
 ) -> DecodeBuffers {
     let anchors = geometry.anchors();
-    let keys = |n: usize| n.div_ceil(TOPK_CHUNK) * k * 2;
     let row_c = match form {
         RowForm::Boxes => 6,
         RowForm::Oriented => 7,
@@ -271,7 +270,7 @@ pub(super) fn decode_step(
         cand: lw.buffer(k * nc, 1),
         sel2: lw.buffer(2 * k, 1),
         rows: lw.buffer(k, row_c),
-        scratch: lw.buffer(keys(anchors) + keys(k * nc), 1),
+        scratch: lw.buffer(2 * TopkSizes::words_per_image(k), 1),
     };
     let levels = geometry.levels(lw.input_size());
     lw.step(Step::Decode(Decode {

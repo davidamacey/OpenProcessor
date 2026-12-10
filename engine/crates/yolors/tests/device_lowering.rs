@@ -92,3 +92,25 @@ fn every_view_of_the_tiny_model_starts_where_the_host_runner_puts_it() {
     }
     assert!(views > 5000, "{views} view elements compared");
 }
+
+#[test]
+fn the_decode_scratch_holds_only_the_two_top_k_selections_at_a_real_input_size() {
+    let (_, spec) = tiny();
+    let lowered = lower(&spec, (640, 640)).expect("the model lowers");
+    let program = &lowered.program;
+    let decodes: Vec<_> = program
+        .steps
+        .iter()
+        .filter_map(|s| {
+            if let Step::Decode(d) = s {
+                Some(d)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(decodes.len(), 1);
+    let d = decodes[0];
+    let scratch = &program.buffers[d.buffers.scratch.0 as usize];
+    assert_eq!(scratch.rows * scratch.c, 4 * d.k);
+}

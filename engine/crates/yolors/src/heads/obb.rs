@@ -23,7 +23,7 @@ use super::branches::{Geometry, Trunk, box_branch, decode_step, distances, flat}
 use crate::SpecError;
 use crate::arch::graph::{Lowered, Lowering, Map};
 use crate::arch::spec::{Layer, Module, Spec};
-use gpu_nn::kernels::norm::TOPK_CHUNK;
+use gpu_nn::kernels::norm::TopkSizes;
 
 /// The head's lowering: the three branches per level, the DFL when there are bins, the decode and
 /// the selection.
@@ -98,7 +98,7 @@ fn nms_step(
         best_index: lw.buffer(anchors, 1),
         masked: lw.buffer(anchors, 1),
         sel: lw.buffer(2 * k, 1),
-        scratch: lw.buffer(anchors.div_ceil(TOPK_CHUNK) * k * 2, 1),
+        scratch: lw.buffer(TopkSizes::words_per_image(k), 1),
         rows: lw.buffer(k, 7),
     };
     lw.step(Step::ObbNms(ObbNms {

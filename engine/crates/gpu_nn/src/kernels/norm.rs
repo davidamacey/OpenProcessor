@@ -61,9 +61,6 @@ pub const ABI_F32_ONLY: &[(&str, &str)] = &[
 /// Threads per block of every kernel here: `norm::ROW_THREADS` of the device crate, and
 /// [`crate::reference::emulate::ROW_THREADS`] on the host (`tests/kernel_abi.rs` keeps the three equal).
 pub const ROW_THREADS: u32 = 256;
-/// Scores per chunk of a row in the top-k scratch layout: the programs' scratch buffers are laid out
-/// at `ceil(n / TOPK_CHUNK) * k` keys per row, which is more than the `k` the kernel stages.
-pub const TOPK_CHUNK: usize = 2048;
 /// The largest `k` of the top-k kernels (`norm::select::MAX_K`).
 pub const MAX_K: usize = 512;
 /// The largest row the top-k kernel takes (`norm::select::MAX_N`).
@@ -97,8 +94,8 @@ pub struct LayerNormParams<'a, T: Element> {
 /// The scratch and output sizes of a top-k launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TopkSizes {
-    /// Keys of the scratch: `rows * ceil(n / TOPK_CHUNK) * k` (the `partial` buffer, `u64`). The
-    /// kernel stages the `k` selected keys of each row in the first `rows * k` of them.
+    /// Keys of the scratch: `rows * k` (the `partial` buffer, `u64`): the kernel stages the `k`
+    /// selected keys of each row in its own `k` of them.
     pub partial: usize,
     /// Words the kernel writes: `2 * rows * k` (the `out` buffer, `u32`): per rank the index then
     /// the score's bits.
@@ -106,6 +103,12 @@ pub struct TopkSizes {
 }
 
 impl TopkSizes {
+    /// Words of one image's top-k scratch in a program buffer (two per `u64` key): `2 * k`.
+    #[must_use]
+    pub const fn words_per_image(k: usize) -> usize {
+        2 * k
+    }
+
     /// The sizes for `rows` rows of `n` scores and the `k` best of each.
     ///
     /// # Errors
@@ -120,9 +123,8 @@ impl TopkSizes {
                 format!("n {n} and k {k} need 1 <= n <= {MAX_N} and 1 <= k <= {MAX_K}"),
             ));
         }
-        let chunks = n.div_ceil(TOPK_CHUNK);
         Ok(Self {
-            partial: element_count(context, &[rows, chunks, k])?,
+            partial: element_count(context, &[rows, k])?,
             out: element_count(context, &[2, rows, k])?,
         })
     }
@@ -385,7 +387,7 @@ impl Norm {
             .arg(&out_len);
         // SAFETY: the kernel is `(scores: &[f32], n: u32, k: u32, partial: DisjointSlice<u64>,
         // out: DisjointSlice<u32>)`, pointers and `u64` lengths as pushed. `scores` is `rows` rows
-        // of `n`; `partial` holds at least `rows * k` keys (`rows * ceil(n / TOPK_CHUNK) * k`) and
+        // of `n`; `partial` holds at least `rows * k` keys and
         // `out` `2 * rows * k` words, `1 <= k <= MAX_K`; the grid is one block of ROW_THREADS per
         // row, each block writing only its row's keys and `2 * k` words.
         unsafe { launch.launch(grid) }?;
