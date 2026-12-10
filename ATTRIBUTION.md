@@ -705,6 +705,17 @@ beside them).
   URL and author are in the notice that travels with them, `export/weights/public_photos/README.md`.
 - **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
 
+### COCO 2017 engine calibration photos
+
+- **What:** 64 val2017 photos (a seeded sample of the licence-4 pool, 857 photos), the input the FP16 TensorRT engine
+  build observes for its mixed-precision bake (`export/trt/calibration.py`). The list, with file name, SHA-256, COCO id,
+  licence id and Flickr URL of each photo, is `export/trt/calibration_photos.tsv`; the export image build fetches the
+  photos from `images.cocodataset.org` and refuses a changed byte. They are not committed and are never shown to a user.
+- **Images:** Flickr uploads, all CC BY 2.0 (COCO license id 4, http://creativecommons.org/licenses/by/2.0/); kept unchanged.
+  COCO records no uploader: each photo's Flickr URL is in the list, and the uploader is named from Flickr when a photo is
+  shown outside the image build.
+- **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
+
 ### COCO 2017 car subset (wheel example)
 
 - **What:** the pinned 60-image car subset behind the vehicle/wheel example
