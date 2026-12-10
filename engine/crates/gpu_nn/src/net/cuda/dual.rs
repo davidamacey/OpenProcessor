@@ -236,6 +236,8 @@ impl PrecisionSessions {
         }
         let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
         let runner = runner_for(runtime, &[program], fp.is_some())?;
+        let suppression = SuppressionSlot::of(program);
+        suppression.prime(&runner)?;
         let arena = match shared {
             Some(arena) => arena.clone(),
             None => runner.alloc_arena(shape.arena_bytes)?,
@@ -293,7 +295,7 @@ impl PrecisionSessions {
             captured,
             shape,
             arena_bytes,
-            suppression: SuppressionSlot::of(program),
+            suppression,
         })
     }
 

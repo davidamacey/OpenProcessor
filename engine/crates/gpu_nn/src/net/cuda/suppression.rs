@@ -70,6 +70,29 @@ impl SuppressionSlot {
         }
     }
 
+    /// The rows a session's device buffer holds from the moment it is built: the defaults for every
+    /// image the buffer has room for, `None` for a program with no suppression. The buffer is
+    /// allocated zeroed, and a zero row is a row limit of 0 (nothing kept): a replay before the first
+    /// run (the bench's timed replay, the eager pass before a capture) would skip the work the model
+    /// does for real.
+    #[must_use]
+    pub fn primer(&self) -> Option<Vec<SuppressParams>> {
+        self.defaults
+            .map(|defaults| vec![defaults; SuppressParams::MAX_IMAGES])
+    }
+
+    /// Writes [`Self::primer`] to `runner`'s buffer; a later run's own rows replace it.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Driver`] on a failed copy.
+    pub fn prime(&self, runner: &Runner) -> Result<(), CudaRunError> {
+        match self.primer() {
+            Some(rows) => runner.set_suppression(&rows),
+            None => Ok(()),
+        }
+    }
+
     /// Whether the program suppresses at all (so whether a run has settings to write).
     #[must_use]
     pub fn applies(&self) -> bool {
@@ -152,6 +175,19 @@ mod tests {
             defaults: Some(params(0.7, 300)),
             pending: None,
         }
+    }
+
+    #[test]
+    fn the_buffer_is_primed_with_the_defaults_for_every_image_it_holds() {
+        let rows = slot().primer().expect("a program with suppression");
+        assert_eq!(rows.len(), SuppressParams::MAX_IMAGES);
+        assert!(rows.iter().all(|r| *r == params(0.7, 300)));
+        assert!(rows.iter().all(|r| r.max_det > 0), "never a zero row limit");
+        let none = SuppressionSlot {
+            defaults: None,
+            pending: None,
+        };
+        assert_eq!(none.primer(), None);
     }
 
     #[test]
