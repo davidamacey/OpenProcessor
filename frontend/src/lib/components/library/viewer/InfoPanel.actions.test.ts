@@ -46,7 +46,7 @@ const photo = {
   },
   place: null,
   objects: [],
-  text: { ocr: '', available: true },
+  text: { ocr: '', available: true, failure: null, retry_scope: null },
   title: null,
   caption: null,
   keywords: [],

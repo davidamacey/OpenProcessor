@@ -105,7 +105,7 @@ TEXT_LINES_SQL = text(
     'ORDER BY tl.seq LIMIT :cap'
 )
 TEXT_READ_SQL = text(
-    "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
+    "SELECT state, reason FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
 )
 MOTION_REASON_SQL = text(
     "SELECT reason FROM analysis_ledger WHERE photo_key = :key AND kind = 'motion_photo' "
@@ -320,10 +320,11 @@ async def motion_reason(session: AsyncSession, photo_key: int) -> str | None:
     return result.scalar_one_or_none()
 
 
-async def text_read(session: AsyncSession, photo_key: int) -> bool:
-    """Whether the photo's text-reader ledger row is done (primary key ``(photo_key, kind)``)."""
-    result = await session.execute(TEXT_READ_SQL, {'key': photo_key})
-    return result.scalar_one_or_none() == 'done'
+async def text_read(session: AsyncSession, photo_key: int) -> tuple[str | None, str | None]:
+    """``(state, reason)`` of the photo's text-reader ledger row (primary key ``(photo_key, kind)``); both ``None``
+    for a photo that has no row."""
+    row = (await session.execute(TEXT_READ_SQL, {'key': photo_key})).one_or_none()
+    return (None, None) if row is None else (row.state, row.reason)
 
 
 async def photo_collections(

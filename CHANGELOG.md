@@ -92,6 +92,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - A video decode race on the NVDEC map stream, and a capped, shared set of still encoders for video.
 - The video colour conversion matches its host reference bit for bit.
 - Models with a class tower of another width, and a detector head below the detection floor, convert and compare correctly.
+- The photo panel no longer says the text "has not been read yet" when the read failed: the photo detail serves `text.failure` (a plain reason) and `text.retry_scope`, and the panel shows the reason with a Try again button that reprocesses that photo's text.
+- The photo panel no longer says the text "has not been read yet" when the read failed: the photo detail serves `text.failure` (a plain reason) and `text.retry_scope`, and the panel shows the reason with a Try again button that reprocesses that photo's text.
 - `POST /ingest/path_lookup` finds a photo read in place from a source folder: it matches the absolute path of the file against the photo's storage key as well as against the client identifier of an upload.
 - The ingest profile list no longer answers 500 when a stored profile still says `"output": "raw"` (retired in 0.8.0): the row is listed as invalid with the reason, the Ingest profiles screen shows it without an Activate button, and opening or activating it answers a served refusal.
 

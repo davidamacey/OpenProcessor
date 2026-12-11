@@ -3394,6 +3394,8 @@ export interface PhotoSignalWire {
 export interface PhotoText {
   ocr: string;
   available: boolean;
+  failure: string | null;
+  retry_scope: string | null;
 }
 
 export interface PhotoTextLine {

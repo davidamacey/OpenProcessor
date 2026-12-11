@@ -30,6 +30,7 @@ from src.domain.person_age import age_on
 from src.domain.phone_words import HDR_KIND_WORDS, HdrKind
 from src.domain.place_keys import point_key
 from src.domain.points_of_interest import near_label
+from src.domain.text_read_words import failed_sentence
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     AlbumRef,
@@ -278,6 +279,19 @@ def annotations_of(base: Mapping[str, Any]) -> PhotoAnnotations:
     )
 
 
+def photo_text(state: str | None, reason: str | None, ocr: str, media_kind: str) -> PhotoText:
+    """The text of one photo: read (``done``), still waiting, or failed with the plain reason and, for a photo,
+    the reprocess scope that reads it again."""
+    if state == 'failed':
+        return PhotoText(
+            ocr=ocr,
+            available=False,
+            failure=failed_sentence(reason),
+            retry_scope='ocr' if media_kind == 'photo' else None,
+        )
+    return PhotoText(ocr=ocr, available=state == 'done')
+
+
 async def read_photo_detail(
     session: AsyncSession, project: uuid.UUID, policy: str, photo_key: int
 ) -> PhotoDetail | None:
@@ -322,10 +336,7 @@ async def read_photo_detail(
             ObjectCount(class_name=n, count=c)
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
-        text=PhotoText(
-            ocr=ocr,
-            available=await reads.text_read(session, photo_key),
-        ),
+        text=photo_text(*await reads.text_read(session, photo_key), ocr, base['media_kind']),
         identity_text=await photo_summary(session, project, photo_key),
         title=base['title'],
         caption=base['caption'],
