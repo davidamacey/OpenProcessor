@@ -4,10 +4,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gpu_nn::net::cuda::{DeviceSource, TrunkRead};
+use gpu_nn::net::cuda::{BestRead, DeviceSource, TrunkRead};
 
 use super::*;
-use crate::models::rows::BestRows;
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
 };
@@ -272,13 +271,17 @@ impl TrunkRun for Classifier {
         batch: usize,
         _parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<BestRows, Fault> {
+    ) -> Result<BestRead, Fault> {
         self.best_reads
             .lock()
             .expect("lock")
             .push((shape, batch, columns));
         let rows = batch * self.steps;
-        Ok((vec![self.classes as u32 - 1; rows], vec![0.9; rows]))
+        Ok(BestRead {
+            index: vec![self.classes as u32 - 1; rows],
+            value: vec![0.9; rows],
+            flagged: Vec::new(),
+        })
     }
 }
 

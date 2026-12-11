@@ -13,7 +13,7 @@
 //!   engine, opened on the first flag, and counted in `op_frame_engine_model_fp16_fallbacks` and
 //!   `op_frame_engine_model_fp16_reruns`. A flagged image is never answered from its infinities.
 
-use gpu_nn::net::cuda::{CompactRead, DeviceSource, TrunkLayout, TrunkRead};
+use gpu_nn::net::cuda::{BestRead, CompactRead, DeviceSource, TrunkLayout, TrunkRead};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step};
 use gpu_runtime::Fault;
 use prometheus_client::metrics::counter::Counter;
@@ -22,7 +22,6 @@ use yolors::{Answer, AnswerShape};
 
 use super::engine_json::EngineRecord;
 use super::trunk::{CHANNELS, PlannedTrunk, RoleMaps, TrunkTails};
-use crate::models::rows::BestRows;
 use crate::models::yolo::DetectRun;
 use gpu_nn::shape::SuppressParams;
 
@@ -263,7 +262,7 @@ pub trait TrunkRun: Send {
         _batch: usize,
         _parts: &[DeviceSource],
         _columns: usize,
-    ) -> Result<BestRows, Fault> {
+    ) -> Result<BestRead, Fault> {
         Err(Fault::Failed(
             "this session has no best-class read".to_owned(),
         ))
@@ -305,7 +304,7 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
         batch: usize,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<BestRows, Fault> {
+    ) -> Result<BestRead, Fault> {
         self.run_best_from_device(
             gpu_nn::net::cuda::ContextKey { shape, batch },
             parts,

@@ -331,9 +331,14 @@ impl RowsRun for TrtRows {
         parts: &[DeviceSource],
     ) -> Result<Option<BestRows>, Fault> {
         let shape = self.shape_of(trailing)?;
-        self.run
-            .run_best(shape, batch, parts, self.channels)
-            .map(Some)
+        let read = self.run.run_best(shape, batch, parts, self.channels)?;
+        if !read.flagged.is_empty() {
+            return Err(Fault::Failed(format!(
+                "an engine with no FP16 guard flagged images {:?}",
+                read.flagged
+            )));
+        }
+        Ok(Some((read.index, read.value)))
     }
 }
 
