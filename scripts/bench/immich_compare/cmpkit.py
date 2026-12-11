@@ -12,7 +12,6 @@ is written here. Standard library plus ``prometheus_client`` (for the metrics te
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -313,14 +312,6 @@ def count_photos(folder: Path) -> int:
         for name in files
         if Path(name).suffix.lower() in PHOTO_EXTENSIONS
     )
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for block in iter(lambda: handle.read(1 << 20), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 class Jsonl:
