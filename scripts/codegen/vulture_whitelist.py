@@ -77,9 +77,6 @@ _.QUEUE_PROFILE  # src/config/queue.py (plan 03a 1B-2); read by tests/config/tes
 _.TABLE_USE  # src/db/table_use.py (plan 02d section 0.1); read by tests/db/test_research_schema_matches_plan.py (a new table must state its writer and reader)
 
 # Planned callers that do not exist yet; each names the plan that owns the caller.
-_.PlanReport  # src/schemas/processing_plan.py; response model of the plan-aware routes, docs/design/processing_plans_plan.md phase P2
-_.ProcessingPlan  # src/schemas/processing_plan.py; request model of the plan-aware routes, docs/design/processing_plans_plan.md phase P2
-_.to_request  # ProcessingPlan.to_request; the route that parses the plan, docs/design/processing_plans_plan.md phase P2
 _.cascade_tables  # src/services/erasure/catalogue.py; read by tests/storage/test_erasure_catalogue.py: the catalogue must match the cascade the schema defines (vulture scans without tests)
 _.RANK_NEUTRAL_TABLES  # src/db/repos/results.py; read by tests/storage/test_apply_offline.py: with RANK_CHANGING_TABLES it must cover every result table, so a new table cannot go unclassified
 

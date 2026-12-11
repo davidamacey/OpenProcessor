@@ -20,7 +20,9 @@ in the API decodes a picture. The request names a **plan**, a short list of bran
 vocabulary (`src/domain/processing_plan.py`): `detect`, `embed_frame`, `embed_crops`, `faces`,
 `face_embed`, `ocr`, `near_duplicates`, `region`, `signals`, with one condition kind (`if_detected`, by
 class name) and a per-route allowlist. `resolve` returns a plan that runs exactly as written or raises
-`PlanError`: nothing is added, dropped or guessed. Wire models are in `src/schemas/processing_plan.py`.
+`PlanError`: nothing is added, dropped or guessed. A library's ingest
+(`library_ingest`, which stores faces, text and quality signals) and a workspace's (`curation_ingest`,
+which stores none of them) have no default plan: each project's plan comes from its own processing choice.
 
 The engine answers per photo and per branch; `engine_inference.py` maps its tensors to the route's
 answer (letterbox boxes to normalized corners, face landmarks, OCR quads to boxes and texts) with the
