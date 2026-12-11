@@ -6,11 +6,14 @@
 //!
 //! - [`RowsTails`]: the tail of each served shape, built from the engine's own record (the rows and
 //!   channels each profile resolves its output to), and the map the output fills, found by its role.
-//! - [`rows_lease`]: the bytes of the session (arena, input), from `engine.json` alone, leased
-//!   before the engine is deserialized.
-//! - [`TrtRows`]: the [`RowsRun`] of a loaded engine over a trunk session. These engines are built
-//!   FP32 (TF32 allowed, the product default; the FP16 guard and its FP32 rerun are the detectors'),
-//!   so a replay flags nothing.
+//! - [`rows_lease`]: the bytes of the session (arena, input, guard flags), from `engine.json` alone,
+//!   leased before the engine is deserialized.
+//! - [`TrtRows`]: the [`RowsRun`] of a loaded engine over a trunk session. An FP32 engine (TF32
+//!   allowed) flags nothing. An FP16 engine's guard flags an image whose outputs hold a NaN or an
+//!   infinity; that image alone is rerun on the FP32 engine through the same [`Reruns`] the
+//!   detectors use (opened on the first flag, counted in `op_frame_engine_model_fp16_fallbacks`
+//!   and `op_frame_engine_model_fp16_reruns`), in the full read and in the recogniser's best-class
+//!   read. A flagged image is never answered from its infinities.
 //! - [`RowsPlacement`]: what a load of such a model runs on, decided before its arena is leased.
 
 use std::fmt;
@@ -21,10 +24,10 @@ use gpu_nn::net::vit::L2Norm;
 use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
 use gpu_runtime::{EvictingGovernor, Fault};
 
-use super::detect::{TrunkRun, trunk_lease};
-use super::engine_dir::CurrentEngine;
+use super::detect::{Reruns, TrunkRun, trunk_lease};
+use super::engine_dir::{CurrentEngine, Expected};
 use super::engine_json::EngineRecord;
-use super::trunk::{RoleMaps, TrunkTails};
+use super::trunk::{CHANNELS, LeasedTails, RoleMaps, TrunkTails};
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
 use crate::models::rows::{BestRows, RowsRun};
@@ -250,9 +253,29 @@ impl TrunkTails for RowsTails {
     }
 }
 
+impl TrunkTails for Arc<RowsTails> {
+    fn hw(&self) -> &[(usize, usize)] {
+        TrunkTails::hw(&**self)
+    }
+
+    fn roles(&self) -> &[RoleMaps] {
+        TrunkTails::roles(&**self)
+    }
+
+    fn programs(&self) -> &[Program] {
+        TrunkTails::programs(&**self)
+    }
+}
+
+impl LeasedTails for Arc<RowsTails> {
+    fn lease(&self, record: &EngineRecord, max_batch: usize, guard: bool) -> Result<u64, String> {
+        rows_lease(record, self, max_batch, guard)
+    }
+}
+
 /// The device bytes of a session of `record`'s engine serving `tails` at batches up to
-/// `max_batch`: the arena (the engine's output, the tail's buffers, the engine's scratch) and the
-/// input.
+/// `max_batch`: the arena (the engine's output, the tail's buffers, the engine's scratch), the input
+/// and, with the guard (an FP16 engine), the flags.
 ///
 /// # Errors
 ///
@@ -261,22 +284,25 @@ pub fn rows_lease(
     record: &EngineRecord,
     tails: &RowsTails,
     max_batch: usize,
+    guard: bool,
 ) -> Result<u64, String> {
-    trunk_lease(record, tails, max_batch, false)
+    trunk_lease(record, tails, max_batch, guard)
 }
 
 /// A one-output network's TensorRT session as the family's rows run reads it.
 pub struct TrtRows {
     run: Box<dyn TrunkRun>,
+    reruns: Reruns,
     hw: Vec<(usize, usize)>,
     channels: usize,
 }
 
 impl TrtRows {
-    /// `run` serving the shapes of `tails`.
-    pub fn new(run: Box<dyn TrunkRun>, tails: &RowsTails) -> Self {
+    /// `run` serving the shapes of `tails`; an FP16 engine's `reruns` have the FP32 engine.
+    pub fn new(run: Box<dyn TrunkRun>, reruns: Reruns, tails: &RowsTails) -> Self {
         Self {
             run,
+            reruns,
             hw: tails.hw.clone(),
             channels: tails.channels(),
         }
@@ -313,13 +339,9 @@ impl RowsRun for TrtRows {
     ) -> Result<Vec<f32>, Fault> {
         let shape = self.shape_of(trailing)?;
         let read = self.run.run(shape, batch, parts)?;
-        if !read.flagged.is_empty() {
-            return Err(Fault::Failed(format!(
-                "an engine with no FP16 guard flagged images {:?}",
-                read.flagged
-            )));
-        }
-        Ok(read.rows)
+        let (h, w) = self.hw[shape];
+        self.reruns
+            .settle_rows((shape, batch, CHANNELS * h * w), parts, (read, None))
     }
 
     /// The best class of every row of the engine's output, taken on the card by the session's
@@ -331,8 +353,10 @@ impl RowsRun for TrtRows {
         parts: &[DeviceSource],
     ) -> Result<Option<BestRows>, Fault> {
         let shape = self.shape_of(trailing)?;
-        self.run
-            .run_best(shape, batch, parts, self.channels)
+        let read = self.run.run_best(shape, batch, parts, self.channels)?;
+        let (h, w) = self.hw[shape];
+        self.reruns
+            .settle_best((shape, batch, CHANNELS * h * w), self.channels, parts, read)
             .map(Some)
     }
 }
@@ -343,9 +367,11 @@ pub struct TrtRowsPlacement {
     pub engine: CurrentEngine,
     /// The tails of the shapes it serves.
     pub tails: Arc<RowsTails>,
-    /// The bytes of the session: arena and input.
+    /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
-    /// The card's ledger: TensorRT's weights are leased from it.
+    /// For an FP16 engine, what the FP32 engine its flagged images rerun on must be.
+    pub rerun: Option<Expected>,
+    /// The card's ledger: TensorRT's weights and the rerun's arena are leased from it.
     pub governor: Arc<EvictingGovernor>,
 }
 
@@ -354,6 +380,7 @@ impl fmt::Debug for TrtRowsPlacement {
         f.debug_struct("TrtRowsPlacement")
             .field("engine", &self.engine.dir)
             .field("lease", &self.lease)
+            .field("rerun", &self.rerun.is_some())
             .finish_non_exhaustive()
     }
 }

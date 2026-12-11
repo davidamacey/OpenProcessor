@@ -3,11 +3,11 @@
 A plan is a short list of named branches from a closed vocabulary, one condition kind
 (``if_detected``, by class name) and a per-route allowlist. :func:`resolve` either returns a plan
 that runs exactly as written or raises :class:`PlanError`: nothing is added, dropped or guessed.
-Pure rules, no I/O and no pydantic; the wire models live in ``src/schemas/processing_plan.py``.
+Pure rules, no I/O and no pydantic.
 
-The class-name check against a detector's vocabulary (``unknown_class``), the curation policy
-intersection (``branch_not_in_policy``) and the curation default derived from the ingest policy
-need state outside this module and arrive with the routes that own that state.
+The class-name check against a detector's vocabulary (``unknown_class``) and the project default
+(the processing choice, ``src/domain/processing_choice.py``) need state outside this module and
+arrive with the routes that own that state.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ Branch = Literal[
     'region',
     'signals',
 ]
-RouteKey = Literal['analyze', 'analyze_batch', 'ingest_core', 'curation_ingest']
+RouteKey = Literal['analyze', 'analyze_batch', 'ingest_core', 'library_ingest', 'curation_ingest']
 PlanErrorReason = Literal[
     'unknown_branch',
     'empty_plan',
@@ -76,13 +76,18 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
             'near_duplicates',
         }
     ),
-    # No curation store exists for faces, text or duplicate groups: asking for them is a 422.
+    # A library stores faces, text and quality signals; duplicate groups are made after ingest by
+    # their own run, so ``near_duplicates`` is not an engine branch of ingest.
+    'library_ingest': frozenset(
+        {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'}
+    ),
+    # A workspace has no store for faces, text or quality signals: asking for them is a 422.
     'curation_ingest': frozenset({'detect', 'embed_frame', 'embed_crops', 'region'}),
 }
 
-# What a request without a plan returns today (design section 3.4). Curation has no entry: its
-# default is the project's ingest policy, so a curation request without a plan is refused here
-# until the route supplies one.
+# What a request without a plan returns today (design section 3.4). The ingest routes of projects
+# (``library_ingest``, ``curation_ingest``) have no entry: their plan is the project's processing
+# choice (``src/domain/processing_choice.py``), so a request without a plan is refused here.
 DEFAULT: Mapping[RouteKey, tuple[Branch, ...]] = {
     'analyze': ('detect', 'faces', 'ocr'),
     'analyze_batch': ('detect', 'faces'),

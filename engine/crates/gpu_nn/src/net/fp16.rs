@@ -864,6 +864,16 @@ impl Fp16Program {
             })
     }
 
+    /// Whether the program has FP16 attention of a head the tensor-core kernels of the `vit16` area
+    /// are built for (the lowering picks them where the views allow it).
+    #[must_use]
+    pub fn needs_vit16(&self) -> bool {
+        self.program
+            .steps
+            .iter()
+            .any(|step| matches!(step, Step::Sdpa(a) if crate::kernels::vit16::fits(a.head_dim, a.causal)))
+    }
+
     /// The casts that run just before step `at` (`at` equal to the step count: after the last step).
     pub fn casts_at(&self, at: usize) -> impl Iterator<Item = &Cast> {
         self.casts.iter().filter(move |c| c.at == at)

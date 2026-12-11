@@ -13,7 +13,7 @@
 //!   engine, opened on the first flag, and counted in `op_frame_engine_model_fp16_fallbacks` and
 //!   `op_frame_engine_model_fp16_reruns`. A flagged image is never answered from its infinities.
 
-use gpu_nn::net::cuda::{CompactRead, DeviceSource, TrunkLayout, TrunkRead};
+use gpu_nn::net::cuda::{BestRead, CompactRead, DeviceSource, TrunkLayout, TrunkRead};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step};
 use gpu_runtime::Fault;
 use prometheus_client::metrics::counter::Counter;
@@ -263,7 +263,7 @@ pub trait TrunkRun: Send {
         _batch: usize,
         _parts: &[DeviceSource],
         _columns: usize,
-    ) -> Result<BestRows, Fault> {
+    ) -> Result<BestRead, Fault> {
         Err(Fault::Failed(
             "this session has no best-class read".to_owned(),
         ))
@@ -305,7 +305,7 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
         batch: usize,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<BestRows, Fault> {
+    ) -> Result<BestRead, Fault> {
         self.run_best_from_device(
             gpu_nn::net::cuda::ContextKey { shape, batch },
             parts,
@@ -381,12 +381,39 @@ impl Reruns {
         Self { rerun, counts }
     }
 
+    /// Runs `read` on the FP32 session for each of the `flagged` images of a batch, alone at its own
+    /// range of `parts` (`per_image` input bytes each), counted once for the batch. A flagged image
+    /// is never answered from its infinities: an engine with no FP32 path and an image outside the
+    /// batch fail.
+    ///
+    /// # Errors
+    ///
+    /// The FP32 engine's failure, or the text above as [`Fault::Failed`].
+    fn rerun_each<T>(
+        &mut self,
+        (per_image, flagged): (usize, &[usize]),
+        parts: &[DeviceSource],
+        mut read: impl FnMut(&mut dyn TrunkRun, DeviceSource, usize) -> Result<T, Fault>,
+    ) -> Result<Vec<T>, Fault> {
+        let rerun = self.rerun.as_mut().ok_or_else(|| {
+            Fault::Failed("an engine with no FP16 guard reported a non-finite image".to_owned())
+        })?;
+        let mut out = Vec::with_capacity(flagged.len());
+        for &image in flagged {
+            let source = image_source(parts, image, per_image).ok_or_else(|| {
+                Fault::Failed(format!("image {image} is outside the batch of its parts"))
+            })?;
+            out.push(read(&mut **rerun.session()?, source, image)?);
+        }
+        self.counts.batches.inc();
+        self.counts.images.inc_by(flagged.len() as u64);
+        Ok(out)
+    }
+
     /// The rows of the `flagged` images of a batch, each rerun alone at `shape` on the FP32 engine
     /// from its own range of `parts` (`per_image` input bytes each) and `each` values long, counted
     /// once for the batch. `suppression` is the batch's row per image (a detector's), and each rerun
-    /// takes its own image's row. A flagged image is never answered from its infinities: an engine
-    /// with no FP32 path, an image outside the batch and an answer that is flagged or of another size
-    /// fail.
+    /// takes its own image's row. An answer that is flagged or of another size fails.
     ///
     /// # Errors
     ///
@@ -398,15 +425,7 @@ impl Reruns {
         (flagged, suppression): (&[usize], Option<&[SuppressParams]>),
         each: usize,
     ) -> Result<Vec<Vec<f32>>, Fault> {
-        let rerun = self.rerun.as_mut().ok_or_else(|| {
-            Fault::Failed("an engine with no FP16 guard reported a non-finite image".to_owned())
-        })?;
-        let mut rows = Vec::with_capacity(flagged.len());
-        for &image in flagged {
-            let source = image_source(parts, image, per_image).ok_or_else(|| {
-                Fault::Failed(format!("image {image} is outside the batch of its parts"))
-            })?;
-            let session = rerun.session()?;
+        self.rerun_each((per_image, flagged), parts, |session, source, image| {
             if let Some(rows) = suppression {
                 let row = rows.get(image).copied().ok_or_else(|| {
                     Fault::Failed(format!("no suppression row for image {image}"))
@@ -421,11 +440,8 @@ impl Reruns {
                     again.flagged
                 )));
             }
-            rows.push(again.rows);
-        }
-        self.counts.batches.inc();
-        self.counts.images.inc_by(flagged.len() as u64);
-        Ok(rows)
+            Ok(again.rows)
+        })
     }
 
     /// `read`'s rows with each flagged image's rows replaced by its FP32 rerun
@@ -450,6 +466,60 @@ impl Reruns {
             rows[image * each..(image + 1) * each].copy_from_slice(again);
         }
         Ok(rows)
+    }
+}
+
+impl Reruns {
+    /// `read`'s best class of every row with each flagged image's rows replaced by the best class of
+    /// its FP32 rerun (the recogniser's read, [`TrunkRun::run_best`] at `columns` values per row);
+    /// `batch` images, `per_image` input bytes each, at `shape`.
+    ///
+    /// # Errors
+    ///
+    /// The FP32 engine's failure, or an answer that is flagged or of another size, or a read whose
+    /// rows are not whole images.
+    pub fn settle_best(
+        &mut self,
+        (shape, batch, per_image): (usize, usize, usize),
+        columns: usize,
+        parts: &[DeviceSource],
+        read: BestRead,
+    ) -> Result<BestRows, Fault> {
+        let BestRead {
+            mut index,
+            mut value,
+            flagged,
+        } = read;
+        if flagged.is_empty() {
+            return Ok((index, value));
+        }
+        if batch == 0 || index.len() % batch != 0 || index.len() != value.len() {
+            return Err(Fault::Failed(format!(
+                "a best-class read of {} indices and {} values for {batch} images",
+                index.len(),
+                value.len()
+            )));
+        }
+        let each = index.len() / batch;
+        let again = self.rerun_each((per_image, &flagged), parts, |session, source, image| {
+            let again = session.run_best(shape, 1, &[source], columns)?;
+            if again.index.len() != each
+                || again.value.len() != each
+                || !again.flagged.is_empty()
+            {
+                return Err(Fault::Failed(format!(
+                    "the FP32 rerun of image {image} answered {} rows (flagged {:?}), {each} expected",
+                    again.index.len(),
+                    again.flagged
+                )));
+            }
+            Ok(again)
+        })?;
+        for (&image, again) in flagged.iter().zip(&again) {
+            index[image * each..(image + 1) * each].copy_from_slice(&again.index);
+            value[image * each..(image + 1) * each].copy_from_slice(&again.value);
+        }
+        Ok((index, value))
     }
 }
 

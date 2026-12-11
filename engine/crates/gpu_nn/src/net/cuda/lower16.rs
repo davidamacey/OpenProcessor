@@ -19,8 +19,10 @@ use super::lower::{
 };
 use super::lower_vit::{gelu, layer_norm, linear, rope, rows, sdpa};
 use crate::kernels::convmma::Tile;
+use crate::kernels::vit16;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
 use crate::net::host::Arena;
+use crate::net::vit::Sdpa;
 use crate::net::{Attn, Conv, ConvKind, Pool, ProgramInput, Step, View, WeightId};
 use crate::shape::{Activation, AttnShape, ConvShape, MapShape};
 
@@ -209,11 +211,33 @@ fn lower_step16(
         Step::Gelu(g) => Op::Gelu16(gelu(at, Roles::f16(pools), index, g)?),
         Step::LayerNorm(n) => Op::LayerNorm16(layer_norm(at, Roles::f16(pools), index, n)?),
         Step::Rope(r) => Op::Rope16(rope(at, Roles::f16(pools), r)),
-        Step::Sdpa(a) => Op::Sdpa16(sdpa(at, Roles::f16(pools), a)),
+        Step::Sdpa(a) => sdpa16(at, pools, a),
         Step::AddRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, true)),
         Step::SetRows(r) => Op::Rows16(rows(at, Roles::f16(pools), r, false)),
         other => lower_step(at, pools, (index, other))?,
     })
+}
+
+/// The attention of a head the tensor-core kernels are built for, on views they can read (whole
+/// 16-byte rows from 16-byte addresses), else the scalar kernel's op.
+fn sdpa16(at: &Places<'_>, pools: &mut Pools, a: &Sdpa) -> Op {
+    let op = sdpa(at, Roles::f16(pools), a);
+    let strides = [
+        op.q.layout.pix,
+        op.q.layout.img,
+        op.k.layout.pix,
+        op.k.layout.img,
+        op.out.layout.pix,
+        op.out.layout.img,
+    ];
+    let aligned = [a.q, a.k, a.v]
+        .iter()
+        .all(|v| at.view(*v).byte.is_multiple_of(16));
+    if vit16::takes(&op.shape, strides) && aligned {
+        Op::SdpaFlash16(op)
+    } else {
+        Op::Sdpa16(op)
+    }
 }
 
 fn pool16(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> PoolOp {

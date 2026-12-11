@@ -110,7 +110,8 @@ _RUNTIME_MAY_IMPORT = ('src.db', 'src.config', 'src.domain', 'src.utils', 'src.t
 # Rust workspace crate -> the workspace crates it may depend on (any dependency kind). Plan 18a
 # section 2.2, "May depend on"; the engine crates are plan 17's. A new crate adds its row here.
 CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
-    'gpu_frame': frozenset(),
+    # `gpu_ctx_gate` keeps its whole-context synchronize (nvJPEG's free callbacks) out of a capture.
+    'gpu_frame': frozenset({'gpu_ctx_gate'}),
     # `op_storage` for the store directory of the engine's reads (`local_store_dir`,
     # `original_path`, `prepare_landing`): a kept original is read in place under its key.
     # `op_config` for the environment snapshot the durable store is built from (`OP_STORAGE_URL`).
@@ -209,6 +210,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # of them adds it to the workspace; until then the row is a planned one.
     'gpu_parity': frozenset(),
     'gpu_sched': frozenset(),
+    'gpu_ctx_gate': frozenset(),
     'gpu_kernels_ptx_sm75': frozenset(),
     'gpu_kernels_ptx_sm80': frozenset(),
     'gpu_kernels_ptx_sm120': frozenset(),
@@ -223,14 +225,15 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'gpu_runtime',
         }
     ),
-    'gpu_runtime': frozenset({'gpu_sched'}),
+    # `gpu_ctx_gate`: the capture/synchronize gate every capture and runtime open goes through.
+    'gpu_runtime': frozenset({'gpu_sched', 'gpu_ctx_gate'}),
     # The model families never name each other and never the driver.
     'yolors': frozenset({'gpu_runtime', 'gpu_nn'}),
     'faces_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
     'vit_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
     'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn'}),
     'gpu_trt': frozenset({'gpu_runtime'}),
-    'gpu_video': frozenset(),
+    'gpu_video': frozenset({'gpu_ctx_gate'}),
     # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's
     # kernels (plan section 6.7, `dcf/`) are the reason for the row.
     'gpu_track': frozenset({'gpu_runtime', 'gpu_nn'}),
@@ -359,7 +362,7 @@ _CUDARC_CRATES = frozenset({'op_segment'})
 _CUDA_NAMES = ('cudakit', 'cudarc')
 _SERVER_NAMES = ('tonic', 'axum', 'prost')
 # CUDA-free crates: neither they nor anything they pull in names a server or CUDA crate.
-_CUDA_FREE_CRATES = frozenset({'gpu_parity', 'gpu_sched'})
+_CUDA_FREE_CRATES = frozenset({'gpu_parity', 'gpu_sched', 'gpu_ctx_gate'})
 # The product crates that serve or call over the wire; every other workspace crate that is a
 # ``gpu_*`` crate, a family crate or ``op_segment`` stays free of tonic, axum and prost.
 _SERVER_CRATES = frozenset({'frame_engine', 'op_segmenter'})

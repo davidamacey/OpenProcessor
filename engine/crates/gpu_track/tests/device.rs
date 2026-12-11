@@ -14,7 +14,7 @@ use std::sync::Arc;
 use common::{background, render};
 use cudakit::Options;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr};
-use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::open_runtime;
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -41,7 +41,7 @@ fn card() -> Option<(Arc<DcfKernels>, Arc<CudaStream>)> {
         eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
         return None;
     }
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let stream = runtime
         .gpu()
         .context()

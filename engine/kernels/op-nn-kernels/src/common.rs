@@ -197,17 +197,27 @@ pub fn epilogue(sum_bias: f32, act: u32, residual: f32, has_res: bool) -> f32 {
     if has_res { value + residual } else { value }
 }
 
-/// The input coordinate of output coordinate `o`, tap `t`: `o * stride + t - pad`, negative or
-/// past `size` when the tap falls outside the image (the caller tests with [`inside`]).
+/// The input coordinate of output coordinate `o` at tap offset `t` (the kernel row or column,
+/// times the dilation): `o * stride + t - pad` when it lies in `0..size`, `None` outside (padding).
+///
+/// The one implementation of this arithmetic, in 32 bits on purpose. The 64-bit `a - b` of two
+/// `u32` widened to 64 bits (`(o * stride + t) as i64 - pad as i64`, or the same in `usize`) came
+/// out of both ptxas versions tried (the builder's 13.0.88 and the driver's JIT) with a high word of
+/// all ones whenever `b` was zero, so every tap of a layer without padding fell outside the image
+/// and the layer summed to 0. Narrowing to `u32` first keeps the subtraction a 32-bit one, which
+/// ptxas gets right. The same shape in any other `usize` or `i64` subtraction of values that
+/// started as `u32` is the same hazard; `cargo xtask kernels check` fails on the PTX it makes.
+///
+/// Range: `size`, `pad` and `o * stride + t` stay below `i32::MAX`; the launchers refuse a shape
+/// whose padded side is larger (`MAX_PADDED_SIDE` of `gpu_nn::shape`).
 #[inline(always)]
-pub fn tap(o: usize, t: usize, stride: usize, pad: usize) -> i64 {
-    (o * stride + t) as i64 - pad as i64
-}
-
-/// Whether input coordinate `v` is inside `0..size`.
-#[inline(always)]
-pub fn inside(v: i64, size: usize) -> bool {
-    v >= 0 && (v as usize) < size
+pub fn coordinate(o: usize, t: usize, stride: usize, (pad, size): (usize, usize)) -> Option<usize> {
+    let v = (o as u32 * stride as u32 + t as u32) as i32 - pad as i32;
+    if v >= 0 && (v as u32) < size as u32 {
+        Some(v as usize)
+    } else {
+        None
+    }
 }
 
 /// `(channel, x, y, image)` of output element `i` of `oc`-channel, `ow`-wide, `oh`-high images.
@@ -253,9 +263,12 @@ pub fn dw_sum<A: Act>(
     while ky < t.k {
         let mut kx = 0;
         while kx < t.k {
-            let (iy, ix) = (tap(y, ky, t.stride, t.pad), tap(x, kx, t.stride, t.pad));
-            if inside(iy, t.h) && inside(ix, t.width) {
-                let s = n * img + (iy as usize * t.width + ix as usize) * pix + src_ch;
+            let at = (
+                coordinate(y, ky, t.stride, (t.pad, t.h)),
+                coordinate(x, kx, t.stride, (t.pad, t.width)),
+            );
+            if let (Some(iy), Some(ix)) = at {
+                let s = n * img + (iy * t.width + ix) * pix + src_ch;
                 acc += src[s].load() * weight[(ky * t.k + kx) * t.wc + ch];
             }
             kx += 1;
@@ -584,10 +597,13 @@ macro_rules! maxpool5_entry {
             while dy < 5 {
                 let mut dx = 0;
                 while dx < 5 {
-                    let (iy, ix) = ((y + dy) as i64 - 2, (x + dx) as i64 - 2);
-                    if $crate::common::inside(iy, h) && $crate::common::inside(ix, width) {
+                    let at = (
+                        $crate::common::coordinate(y, dy, 1, (2, h)),
+                        $crate::common::coordinate(x, dx, 1, (2, width)),
+                    );
+                    if let (Some(iy), Some(ix)) = at {
                         let e = src[n * src_img as usize
-                            + (iy as usize * width + ix as usize) * src_pix as usize
+                            + (iy * width + ix) * src_pix as usize
                             + ch];
                         let v = <$e as $crate::common::Act>::load(e);
                         if v > best || v.is_nan() {
@@ -806,3 +822,35 @@ macro_rules! scale_entry {
 }
 #[cfg(any(feature = "clip", feature = "ocr16"))]
 pub(crate) use scale_entry;
+
+/// Queues 16-byte `cp.async` copies of `rows` rows of `$width` halves into a staged tile of
+/// row stride `$width + 8`: tile row `r` takes `src[(first + r) * pix ..]` when
+/// `first + r < limit`, zeros otherwise. A macro because cuda-oxide types the shared pointer in
+/// the shared address space, which a function parameter does not accept.
+#[cfg(all(any(feature = "convmma", feature = "vit16"), feature = "tier-sm80"))]
+macro_rules! stage_tile {
+    ($width:expr, $dst:expr, $src:expr, $pix:expr, $first:expr, $rows:expr, $limit:expr) => {{
+        let (width, dst, src, pix): (usize, *mut u16, *const u16, usize) =
+            ($width, $dst, $src, $pix);
+        let (first, rows, limit): (usize, usize, usize) = ($first, $rows, $limit);
+        let threads = thread::blockDim_x() as usize;
+        let mut chunk = thread::threadIdx_x() as usize;
+        while chunk < rows * (width / 8) {
+            let (r, part) = (chunk / (width / 8), chunk % (width / 8));
+            let valid = first + r < limit;
+            let source = if valid {
+                src.add((first + r) * pix + part * 8)
+            } else {
+                src
+            };
+            cp_async_cg_zfill_16(
+                dst.add(r * (width + 8) + part * 8).cast::<u32>(),
+                source.cast::<u8>(),
+                if valid { 16 } else { 0 },
+            );
+            chunk += threads;
+        }
+    }};
+}
+#[cfg(all(any(feature = "convmma", feature = "vit16"), feature = "tier-sm80"))]
+pub(crate) use stage_tile;

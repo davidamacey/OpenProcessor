@@ -421,3 +421,63 @@ fn a_gelu_between_two_products_keeps_the_first_in_fp16_when_the_second_is_the_an
         "the product the answer reads"
     );
 }
+
+/// Self-attention of `heads` heads of `head_dim` over 8 tokens of a fused `qkv` buffer, the program's
+/// answer.
+fn self_attention(heads: usize, head_dim: usize, causal: bool) -> Program {
+    use gpu_nn::net::vit::Sdpa;
+    let c = heads * head_dim;
+    let part = |at: usize| seq_programs::view(0, at * c, c);
+    Program {
+        buffers: vec![desc(8, 3 * c), desc(8, c)],
+        weights: vec![],
+        steps: vec![Step::Sdpa(Sdpa {
+            q: part(0),
+            k: part(1),
+            v: part(2),
+            out: whole(1, c),
+            lq: 8,
+            lk: 8,
+            heads,
+            head_dim,
+            scale: (head_dim as f32).powf(-0.5),
+            causal,
+        })],
+        input: ProgramInput::Planes { hw: (1, 1) },
+        output: BufferId(1),
+    }
+}
+
+#[test]
+fn attention_of_heads_of_64_and_32_lowers_to_the_tensor_core_kernels_and_the_rest_to_the_scalar_one()
+ {
+    let entry = |heads, head_dim, causal| {
+        let p = self_attention(heads, head_dim, causal);
+        let fp = fp16(&p);
+        let plan = launches_fp16(&fp, &arena_of(&fp, 2), 2, &Fixed).expect("lowers");
+        let ops: Vec<_> = plan
+            .ops
+            .iter()
+            .filter(|o| matches!(o, Op::Sdpa16(_) | Op::SdpaFlash16(_)))
+            .collect();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(
+            fp.needs_vit16(),
+            ops[0].needs_vit16(),
+            "the program says what its op needs"
+        );
+        ops[0].entries().to_vec()
+    };
+    assert_eq!(
+        entry(2, 64, false),
+        [(NnKernels::Vit16, "vit16_attn_h64_f16")]
+    );
+    assert_eq!(
+        entry(4, 32, false),
+        [(NnKernels::Vit16, "vit16_attn_h32_f16")]
+    );
+    // A head the kernels are not built for, and a causal mask, stay on the scalar kernel.
+    assert_eq!(entry(2, 128, false), [(NnKernels::Attn, "attn_sdpa_f16")]);
+    assert_eq!(entry(2, 56, false), [(NnKernels::Attn, "attn_sdpa_f16")]);
+    assert_eq!(entry(2, 64, true), [(NnKernels::Attn, "attn_sdpa_f16")]);
+}

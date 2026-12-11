@@ -11,6 +11,26 @@ pub enum ShapeError {
     /// The (dilated) kernel does not fit the padded input, so the output would be empty.
     #[error("the {0} of the kernel does not fit the padded input")]
     KernelTooLarge(&'static str),
+    /// The padded side is larger than the kernels' 32-bit coordinates hold ([`MAX_PADDED_SIDE`]).
+    #[error("the padded {0} is larger than the kernels' 32-bit coordinates")]
+    TooLarge(&'static str),
+}
+
+/// The largest padded side (`size + 2 * pad`) of an image a device kernel reads through its tap
+/// arithmetic. The kernels compute `o * stride + t - pad` in 32-bit signed integers (the 64-bit form
+/// is miscompiled by ptxas when `pad` is zero, see `coordinate` in
+/// `engine/kernels/op-nn-kernels/src/common.rs`), which is exact while every term stays below this.
+/// A shape past it is refused here, so a launch never reaches the wrap.
+pub const MAX_PADDED_SIDE: usize = i32::MAX as usize;
+
+/// The padding of the 5 x 5 max pool, which the kernel reads as taps 2 past each edge.
+pub const POOL5_PAD: usize = 2;
+
+/// Whether `size` plus `pad` on both sides fits [`MAX_PADDED_SIDE`].
+fn padded_fits(size: usize, pad: usize) -> bool {
+    pad.checked_mul(2)
+        .and_then(|both| both.checked_add(size))
+        .is_some_and(|padded| padded <= MAX_PADDED_SIDE)
 }
 
 /// The activation a convolution applies after its bias; the codes are the device's (`ACT_*` in
@@ -115,6 +135,9 @@ impl ConvShape {
             }
         }
         let along = |name, size: usize| {
+            if !padded_fits(size, self.pad) {
+                return Err(ShapeError::TooLarge(name));
+            }
             let padded = size + 2 * self.pad;
             if self.k > padded {
                 return Err(ShapeError::KernelTooLarge(name));
@@ -185,6 +208,9 @@ impl Im2colShape {
         }
         let along =
             |name, size: usize, kernel: usize, pad: usize, stride: usize, dilation: usize| {
+                if !padded_fits(size, pad) {
+                    return Err(ShapeError::TooLarge(name));
+                }
                 let reach = dilation * (kernel - 1) + 1;
                 let padded = size + 2 * pad;
                 if reach > padded {
@@ -248,6 +274,21 @@ pub struct MapShape {
 }
 
 impl MapShape {
+    /// Whether a kernel that reads this map through taps up to `pad` positions past each edge (the
+    /// 5 x 5 pool: `pad` 2) stays inside the kernels' 32-bit coordinates.
+    ///
+    /// # Errors
+    ///
+    /// [`ShapeError::TooLarge`] when a side plus `2 * pad` passes [`MAX_PADDED_SIDE`].
+    pub fn check_reach(&self, pad: usize) -> Result<(), ShapeError> {
+        for (name, size) in [("height", self.h), ("width", self.w)] {
+            if !padded_fits(size, pad) {
+                return Err(ShapeError::TooLarge(name));
+            }
+        }
+        Ok(())
+    }
+
     /// The output height and width of the max-blur pool: a 2 x 2 max pool at stride 1 and a 3 x 3
     /// blur at stride 2, each padded by one at the end, so `(size - 2) / 2 + 1` along each side.
     ///

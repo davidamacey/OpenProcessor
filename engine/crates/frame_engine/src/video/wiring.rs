@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_track::config::{TrackerConfig, VisualTrackerType};
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::DcfKernels;
@@ -145,7 +145,7 @@ pub fn tracker_config(s: &VideoSettings) -> Result<(TrackerConfig, Option<DcfPar
 /// The correlation filter's kernels on card 0, on a kernel runtime of their own (the models' runtime
 /// is the in-process runtime's; both are the card's primary context).
 fn visual_kernels() -> Result<Arc<DcfKernels>, String> {
-    let runtime = NnRuntime::open(CARD, Options::default())
+    let runtime = open_runtime(CARD, Options::default())
         .map_err(|e| format!("the kernel runtime of the visual tracker: {e}"))?;
     DcfKernels::load(Arc::new(runtime))
         .map(Arc::new)

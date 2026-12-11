@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::{
     assert_same_fp16_rows, assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir,
 };
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_nn::shape::{Suppress, SuppressParams};
@@ -41,7 +41,7 @@ fn card() -> Option<Card> {
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     // The weight store shares the runtime's context: a graph capture pauses cudarc's event
     // tracking on that context only.
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
     );

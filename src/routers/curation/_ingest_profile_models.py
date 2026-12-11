@@ -26,6 +26,10 @@ class IngestProfileSummary(BaseModel):
     active: bool
     active_revision: int | None = None
     updated_at: str | None = None
+    # False for a stored profile an older release wrote and this one cannot read (for example the
+    # retired detector output field): it is listed with the reason and refused for use.
+    valid: bool = True
+    invalid_reason: str | None = None
 
 
 class IngestProfileTemplateSummary(BaseModel):

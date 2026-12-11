@@ -41,6 +41,12 @@ impl Op {
         )
     }
 
+    /// Whether the op needs the `vit16` area [`super::Runner::with_vit16`] loads.
+    #[must_use]
+    pub fn needs_vit16(&self) -> bool {
+        matches!(self, Self::SdpaFlash16(_))
+    }
+
     /// Whether the op needs the `anchor` area [`super::Runner::with_anchor`] loads.
     #[must_use]
     pub fn needs_anchor(&self) -> bool {
@@ -90,7 +96,7 @@ impl Op {
     /// device source.
     #[must_use]
     pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Anchor, Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Ocr16, Yolo};
+        use NnKernels::{Anchor, Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Ocr16, Vit16, Yolo};
         match self {
             Self::First(_) => &[(Conv, "conv_first_u8_f32")],
             Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
@@ -167,6 +173,8 @@ impl Op {
             Self::LayerNorm16(_) => &[(Norm, "norm_layernorm_f16")],
             Self::Rope16(_) => &[(Attn, "attn_rope_f16")],
             Self::Sdpa16(_) => &[(Attn, "attn_sdpa_f16")],
+            Self::SdpaFlash16(a) if a.shape.head_dim == 64 => &[(Vit16, "vit16_attn_h64_f16")],
+            Self::SdpaFlash16(_) => &[(Vit16, "vit16_attn_h32_f16")],
             Self::Rows16(r) if r.add => &[(Attn, "attn_addrows_f16")],
             Self::Rows16(_) => &[(Attn, "attn_setrows_f16")],
         }

@@ -29,7 +29,7 @@ use frame_engine::video::proto::{AnalyseRequest, StatusRequest, analyse_event};
 use frame_engine::video::sampling::{FrameObs, FrameSize, StillOutcome};
 use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_runtime::CudaDevice;
 use gpu_track::config::VisualTrackerType;
 use gpu_track::dcf::device::DcfKernels;
@@ -185,7 +185,7 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
         config.dcf = None;
     }
     let visual = config.dcf.is_some().then(|| {
-        let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+        let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
         Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
     });
     let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), visual).expect("card"));

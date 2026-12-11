@@ -19,6 +19,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getMediaMetadata } from '$lib/api_libraryMetadata';
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
+  import { reprocessImage } from '$lib/api_reprocess';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
@@ -102,6 +103,24 @@
     toastStore.success(`Named ${value}`);
     onchanged();
     return true;
+  }
+
+  /** The served retry of a failed text read is running. */
+  let retrying = $state(false);
+
+  async function retryText(): Promise<void> {
+    const scope = photo.text.retry_scope;
+    if (scope !== 'ocr' || retrying) return;
+    retrying = true;
+    try {
+      await reprocessImage(photo.image_id, { scopes: [scope], dry_run: false });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+      return;
+    } finally {
+      retrying = false;
+    }
+    onchanged();
   }
 
   const overrides = $derived(meta?.overrides ?? []);
@@ -273,7 +292,24 @@
 
   <section class="px-4 py-3" aria-labelledby="info-text">
     {@render heading('info-text', `Text in the ${noun}`)}
-    {#if !photo.text.available}
+    {#if photo.text.failure}
+      <div class="space-y-2" data-testid="info-ocr-failed">
+        <p class="text-body text-danger-text" data-testid="info-ocr">
+          The text in this {noun} could not be read. {photo.text.failure}
+        </p>
+        {#if photo.text.retry_scope}
+          <Button
+            size="sm"
+            icon="refresh-cw"
+            loading={retrying}
+            data-testid="info-ocr-retry"
+            onclick={() => void retryText()}
+          >
+            Try again
+          </Button>
+        {/if}
+      </div>
+    {:else if !photo.text.available}
       <p class="text-body text-fg-3" data-testid="info-ocr">
         The text in this {noun} has not been read yet. It is read while {noun}s are
         processed;

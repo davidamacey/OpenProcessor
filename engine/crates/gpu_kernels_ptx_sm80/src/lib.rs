@@ -15,6 +15,7 @@ macro_rules! files {
 
 const PTX: &[(&str, &str)] = files! { include_str;
     "convmma.sm80.ptx",
+    "vit16.sm80.ptx",
 };
 
 const CUBINS: &[(&str, &[u8])] = files! { include_bytes;
@@ -23,6 +24,11 @@ const CUBINS: &[(&str, &[u8])] = files! { include_bytes;
     "convmma.sm80.sm_89.cubin",
     "convmma.sm80.sm_90.cubin",
     "convmma.sm80.sm_120.cubin",
+    "vit16.sm80.sm_80.cubin",
+    "vit16.sm80.sm_86.cubin",
+    "vit16.sm80.sm_89.cubin",
+    "vit16.sm80.sm_90.cubin",
+    "vit16.sm80.sm_120.cubin",
 };
 
 /// The PTX at `path`, such as `ptx/ncopy.sm75.ptx`, if this tier ships it

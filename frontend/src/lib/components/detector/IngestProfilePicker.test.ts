@@ -111,6 +111,34 @@ describe('IngestProfilePicker', () => {
     ).not.toBeNull();
   });
 
+  it('shows a profile the server marked invalid with its reason and no Activate', async () => {
+    const reason = 'detectors[0].output: the detector output field was retired';
+    const ctl = new Ctl({
+      list: async () => ({
+        ...LIST,
+        profiles: [
+          ...LIST.profiles,
+          {
+            ...LIST.profiles[1],
+            name: 'old-raw',
+            valid: false,
+            invalid_reason: reason,
+          },
+        ],
+      }),
+      activate: vi.fn(),
+      onactivated: async () => {},
+    });
+    const el = await render(ctl);
+    const rows = el.querySelectorAll('[data-testid="ingest-profile-row"]');
+    expect(rows).toHaveLength(3);
+    expect(
+      rows[2].querySelector('[data-testid="ingest-profile-invalid"]')?.textContent,
+    ).toContain(reason);
+    expect(rows[2].querySelector('[data-testid="ingest-profile-activate"]')).toBeNull();
+    expect(rows[1].querySelector('[data-testid="ingest-profile-invalid"]')).toBeNull();
+  });
+
   it('is absent with a served empty list (nothing to choose)', async () => {
     const ctl = new Ctl({
       list: async () => ({ ...LIST, profiles: [] }),

@@ -311,8 +311,8 @@ mod tests {
     fn a_request_starts_in_the_queue_and_reports_the_stage_it_last_entered() {
         let state = RequestState::new(RequestClock::start(Instant::now(), 60.0));
         assert_eq!(state.stage(), "queue");
-        state.enter("embed_pe");
-        assert_eq!(state.stage(), "embed_pe");
+        state.enter("embed_pe_frame");
+        assert_eq!(state.stage(), "embed_pe_frame");
         assert!(!state.cancelled());
         state.cancel();
         assert!(state.cancelled());

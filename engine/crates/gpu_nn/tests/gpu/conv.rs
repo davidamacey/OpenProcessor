@@ -62,6 +62,12 @@ fn cases() -> Vec<Case> {
             residual: true,
         },
         Case {
+            name: "3x3 s1 pad 0, every tap read",
+            shape: s(2, 9, 10, 5, 8, 3, 1, 0),
+            act: Activation::Silu,
+            residual: false,
+        },
+        Case {
             name: "3x3 s1 deep",
             shape: s(1, 8, 8, 96, 16, 3, 1, 1),
             act: Activation::None,
@@ -307,14 +313,23 @@ fn the_depthwise_conv_matches_the_oracle_on_the_device_with_and_without_a_multip
     };
     let stream = runtime.stream();
     let kernel = Conv::load(&runtime)?;
-    for (c_in, mult, stride, act, name) in [
-        (12, 1, 1, Activation::Silu, "2 x 9 x 11 x 12"),
+    for (c_in, mult, stride, pad, act, name) in [
+        (12, 1, 1, 1, Activation::Silu, "2 x 9 x 11 x 12"),
         (
             6,
             2,
             2,
+            1,
             Activation::Relu,
             "multiplier 2, 2 x 9 x 11 x 6, stride 2",
+        ),
+        (
+            12,
+            1,
+            1,
+            0,
+            Activation::Silu,
+            "2 x 9 x 11 x 12, pad 0, every tap read",
         ),
     ] {
         let c_out = c_in * mult;
@@ -326,7 +341,7 @@ fn the_depthwise_conv_matches_the_oracle_on_the_device_with_and_without_a_multip
             c_out,
             k: 3,
             stride,
-            pad: 1,
+            pad,
         };
         let wc = 16;
         let (oh, ow) = shape.out_size().expect("a valid case");

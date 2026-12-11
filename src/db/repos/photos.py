@@ -62,6 +62,8 @@ __all__ = [
     'keys_still_held',
     'known_source_identifiers',
     'known_source_identifiers_statement',
+    'known_storage_keys',
+    'known_storage_keys_statement',
     'load_photos',
     'located_captures',
     'lock_imohashes',
@@ -538,6 +540,33 @@ async def known_source_identifiers(
         rows = await session.execute(known_source_identifiers_statement(project_id, chunk))
         for row in rows:
             found.setdefault(row.source_identifier, to_wire(row.image_id))
+    return found
+
+
+def known_storage_keys_statement(
+    project_id: uuid.UUID, keys: Sequence[str]
+) -> Select[*tuple[Any, ...]]:
+    """The photos stored under one of ``keys`` (``ix_photos_storage_key``: the project and key, ``photo_key``
+    ordered within a key)."""
+    return (
+        select(Photo.storage_key, Photo.image_id)
+        .where(Photo.project_id == project_id, any_of(Photo.storage_key, list(keys)))
+        .order_by(Photo.storage_key, Photo.photo_key)
+    )
+
+
+async def known_storage_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Iterable[str]
+) -> dict[str, str]:
+    """``{storage_key: image_id}`` of the keys the project already stores a photo under (one query a chunk of
+    ``IDENTIFIER_CHUNK``; the earliest photo answers a key two photos share). A photo read in place from a
+    source folder is named by its key and carries no client identifier."""
+    wanted = sorted(set(keys))
+    found: dict[str, str] = {}
+    for start in range(0, len(wanted), IDENTIFIER_CHUNK):
+        chunk = wanted[start : start + IDENTIFIER_CHUNK]
+        for row in await session.execute(known_storage_keys_statement(project_id, chunk)):
+            found.setdefault(row.storage_key, to_wire(row.image_id))
     return found
 
 

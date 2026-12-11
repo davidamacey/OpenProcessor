@@ -543,3 +543,13 @@ class = "one_rounding"
 # One FP32 product of two FP16 values, rounded once: the correctly rounded product.
 [kernels.ocr16_scale_f16]
 class = "exact"
+
+# The `vit16` area: attention fused flash-style on tensor cores. FP32 scores from `mma`, an online softmax with FP32
+# `exp`, probabilities rounded to FP16 for `P V`, one rounding of the output: the same bound as `convmma_attn_f16`.
+[kernels.vit16_attn_h64_f16]
+class = "fused"
+max_scaled_excess = 1.0
+
+[kernels.vit16_attn_h32_f16]
+class = "fused"
+max_scaled_excess = 1.0

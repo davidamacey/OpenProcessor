@@ -210,22 +210,80 @@ pub fn attn_bound(shape: &AttnShape, qkv: &[f64], layout: Layout) -> Vec<f64> {
         head_dim: hd,
         scale,
     } = *shape;
-    let scale = f64::from(scale);
     let span = 2 * kd + hd;
-    let accumulate = LAMBDA * ((tokens + EPILOGUE_ROUNDINGS) as f64).sqrt() * U_ACC;
-    let mut out = Vec::with_capacity(batch * tokens * heads * hd);
+    let at = |n: usize, t: usize, head: usize, c: usize| qkv[layout.at(n, t, head * span + c)];
+    context_bound(
+        &ContextDims {
+            batch,
+            queries: tokens,
+            keys: tokens,
+            heads,
+            key_dim: kd,
+            value_dim: hd,
+            scale,
+        },
+        &|n, t, head, c| at(n, t, head, c),
+        &|n, t, head, c| at(n, t, head, kd + c),
+        &|n, t, head, c| at(n, t, head, 2 * kd + c),
+    )
+}
+
+/// The shape of the attention [`context_bound`] judges.
+#[derive(Debug, Clone, Copy)]
+pub struct ContextDims {
+    /// Images.
+    pub batch: usize,
+    /// Query tokens per image.
+    pub queries: usize,
+    /// Key and value tokens per image.
+    pub keys: usize,
+    /// Heads.
+    pub heads: usize,
+    /// Query and key channels per head.
+    pub key_dim: usize,
+    /// Value channels per head.
+    pub value_dim: usize,
+    /// The score scale.
+    pub scale: f32,
+}
+
+/// [`attn_bound`] for any layout of the three operands: each closure takes `(image, token, head,
+/// channel of the head)` and returns the (FP16) value as an f64. The rule is the one above, with
+/// the sums running over the keys.
+pub fn context_bound(
+    dims: &ContextDims,
+    q: &dyn Fn(usize, usize, usize, usize) -> f64,
+    k: &dyn Fn(usize, usize, usize, usize) -> f64,
+    v: &dyn Fn(usize, usize, usize, usize) -> f64,
+) -> Vec<f64> {
+    let ContextDims {
+        batch,
+        queries,
+        keys,
+        heads,
+        key_dim: kd,
+        value_dim: hd,
+        scale,
+    } = *dims;
+    let scale = f64::from(scale);
+    let accumulate = LAMBDA * ((keys + EPILOGUE_ROUNDINGS) as f64).sqrt() * U_ACC;
+    let mut out = Vec::with_capacity(batch * queries * heads * hd);
     for n in 0..batch {
-        for query in 0..tokens {
+        for query in 0..queries {
             for head in 0..heads {
-                let at = |t: usize, c: usize| qkv[layout.at(n, t, head * span + c)];
-                let scores: Vec<f64> = (0..tokens)
-                    .map(|j| scale * (0..kd).map(|d| at(query, d) * at(j, kd + d)).sum::<f64>())
-                    .collect();
-                let terms_abs = (0..tokens)
+                let scores: Vec<f64> = (0..keys)
                     .map(|j| {
                         scale
                             * (0..kd)
-                                .map(|d| (at(query, d) * at(j, kd + d)).abs())
+                                .map(|d| q(n, query, head, d) * k(n, j, head, d))
+                                .sum::<f64>()
+                    })
+                    .collect();
+                let terms_abs = (0..keys)
+                    .map(|j| {
+                        scale
+                            * (0..kd)
+                                .map(|d| (q(n, query, head, d) * k(n, j, head, d)).abs())
                                 .sum::<f64>()
                     })
                     .fold(0.0f64, f64::max);
@@ -246,7 +304,7 @@ pub fn attn_bound(shape: &AttnShape, qkv: &[f64], layout: Layout) -> Vec<f64> {
                 for e in 0..hd {
                     let (mut m1, mut sq) = (0.0f64, 0.0f64);
                     for (j, e_j) in exps.iter().enumerate() {
-                        let t = (e_j / total * at(j, 2 * kd + e)).abs();
+                        let t = (e_j / total * v(n, j, head, e)).abs();
                         m1 += t;
                         // The kernel rounds exp(s - running max) >= e_j to FP16.
                         let u = U16.max(SUBNORMAL_HALF_STEP / e_j);

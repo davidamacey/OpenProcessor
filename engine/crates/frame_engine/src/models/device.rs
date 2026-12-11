@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::kernels::linear::Math;
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
@@ -84,7 +84,7 @@ impl CudaSessions {
             return Ok(Arc::clone(idle));
         }
         let card = self.runtime.gpu().context().ordinal();
-        let runtime = NnRuntime::open(card, Options::default())
+        let runtime = open_runtime(card, Options::default())
             .map(Arc::new)
             .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))?;
         all.push(Arc::clone(&runtime));

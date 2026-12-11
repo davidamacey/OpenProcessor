@@ -164,7 +164,7 @@ fn the_precision_settings_take_auto() {
     let accepted = doc["native_only_accepted_values"]
         .as_object()
         .expect("native_only_accepted_values");
-    assert_eq!(accepted.len(), 3);
+    assert_eq!(accepted.len(), 5);
     for (name, value) in accepted {
         assert!(doc["native_only"].get(name).is_some(), "{name}");
         let env = HashMap::from([(name.clone(), value.as_str().expect("text").to_owned())]);

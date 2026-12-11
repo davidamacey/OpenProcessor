@@ -47,7 +47,7 @@ mod body {
     use cuda_device::{DisjointSlice, DynamicSharedArray, device, thread, warp};
 
     use super::{ATTN_HEAD_DIM as VD, ATTN_KEY_DIM as KD, ATTN_KEY_TILE as TILE, ATTN_WARPS};
-    use crate::common::f16_of;
+    use crate::common::{f16_of, stage_tile};
 
     /// The launch ABI of the entry, in one place.
     #[derive(Clone, Copy)]
@@ -60,35 +60,6 @@ mod body {
         pub ctx_img: usize,
         pub v_pix: usize,
         pub v_img: usize,
-    }
-
-    /// Queues 16-byte `cp.async` copies of `rows` rows of `$width` halves into a staged tile of
-    /// row stride `$width + 8`: tile row `r` takes `src[(first + r) * pix ..]` when
-    /// `first + r < limit`, zeros otherwise. A macro because cuda-oxide types the shared pointer
-    /// in the shared address space, which a function parameter does not accept.
-    macro_rules! stage_tile {
-        ($width:expr, $dst:expr, $src:expr, $pix:expr, $first:expr, $rows:expr, $limit:expr) => {{
-            let (width, dst, src, pix): (usize, *mut u16, *const u16, usize) =
-                ($width, $dst, $src, $pix);
-            let (first, rows, limit): (usize, usize, usize) = ($first, $rows, $limit);
-            let threads = thread::blockDim_x() as usize;
-            let mut chunk = thread::threadIdx_x() as usize;
-            while chunk < rows * (width / 8) {
-                let (r, part) = (chunk / (width / 8), chunk % (width / 8));
-                let valid = first + r < limit;
-                let source = if valid {
-                    src.add((first + r) * pix + part * 8)
-                } else {
-                    src
-                };
-                cp_async_cg_zfill_16(
-                    dst.add(r * (width + 8) + part * 8).cast::<u32>(),
-                    source.cast::<u8>(),
-                    if valid { 16 } else { 0 },
-                );
-                chunk += threads;
-            }
-        }};
     }
 
     #[device]

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::cuda::CapturedSession;
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
@@ -111,7 +111,7 @@ pub fn run(request: &Request<'_>, mut emit: impl FnMut(&Row)) -> Result<(), Benc
         .resolve_system()
         .map_err(|e| card_error("card", e))?;
     let runtime = Arc::new(
-        NnRuntime::open(request.device as usize, Options::default())
+        open_runtime(request.device as usize, Options::default())
             .map_err(|e| card_error("kernel runtime", e))?,
     );
     let device = Arc::new(

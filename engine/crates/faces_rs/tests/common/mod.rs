@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, NoSink, PinnedPool, VramBudget, WeightStore,
 };
@@ -133,7 +133,7 @@ pub fn card() -> Option<Card> {
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     // One context for the kernels and the weight store: a graph capture pauses cudarc's event
     // tracking on the runtime's context only (`CudaDevice::open_on`).
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
     );

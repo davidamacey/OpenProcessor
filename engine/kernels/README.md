@@ -26,8 +26,12 @@ scripts/dev/native_cargo.sh cargo xtask kernels check
 `check` fails when a committed artifact is stale or edited by hand (hash of the sources, PTX or cubin
 against its manifest), when the embed module is stale, when an entry point of `manifest.toml` is missing
 from the Rust source, the PTX or `tolerances.toml` (or the reverse), and when a kernel feature of `gpu_nn`
-is on in a default build while an area is still `source-only`. It runs as the pre-commit hook
-`engine-kernels`.
+is on in a default build while an area is still `source-only`. It also lints every committed PTX
+(`engine/xtask/src/kernels/ptx_lint.rs`): a `sub.s64` of two registers that only hold `cvt.u64.u32`
+results fails, because ptxas folds a zero subtrahend of such a subtraction into a high word of all ones
+(a tap coordinate `o * stride + t - pad` written in 64 bits summed a layer without padding to 0). The
+source rule is `coordinate` in `op-nn-kernels/src/common.rs`: narrow to `u32` or `i32` before subtracting.
+It runs as the pre-commit hook `engine-kernels`.
 
 ## Adding an area
 
@@ -88,6 +92,7 @@ shared memory) is not stored in the manifests: read it with
 | `clip` | `src/clip/` | `clip_{scale,gather,eot}_f32` | `gpu_nn::kernels::clip` (the CLIP family, card P4.4: the gate product of a squeeze-excite block, the embedding gather from `i32` token ids, the end-of-text pooling) |
 | `convmma` | `src/convmma/` | `convmma_f16_t{64x128,64x64w8,64x64w4,64x32,32x32}`, `convmma_attn_f16`, `convmma_vtrans_f16`, `convmma_{first_u8,dw,maxpool5,upsample2}_f16`, `convmma_cast_{f16_f32,f32_f16}` | `gpu_nn::kernels::convmma` and `convmma_layers` (card P2.3, K1 and K7, and the FP16 layers and island casts of the FP16 lowering, which run on any tier: the FP16 implicit-GEMM convolution on `mma.m16n8k16` with one entry per block tile, the fused attention, the value transpose of the stride-trick arm; sm_80 and newer, the sm_75 variant traps and the host refuses it) |
 | `ocr16` | `src/ocr16/` | `ocr16_{window,gpool,scale}_f16` | `gpu_nn::kernels::ocr16` (lane v8-ocr-fp16: the FP16 forms of the pooling window (maximum or mean, end padding, stride; a 1 x 1 window is a strided pick), the global average pool and the per-channel gate product of a squeeze-excite block, the layers no other FP16 area covers; FP16 storage and FP32 arithmetic, one rounding on each store, no `mma`, every tier; host references are the f64 oracles of `reference::conv::window`, `reference::yolo::avgpool` and `reference::clip::scale_channels` over the FP16 values) |
+| `vit16` | `src/vit16/` | `vit16_attn_h{64,32}_f16` | `gpu_nn::kernels::vit16` (the attention of the FP16 vision transformers on tensor cores for heads of 64 and 32 channels: FlashAttention-2's forward pass on `mma.m16n8k16` with `cp.async` double-buffered 64-key tiles, FP32 scores and accumulators, an online softmax, probabilities rounded to FP16 for `P V`; queries, keys, values and output are strided views; sm_80 and newer, the sm_75 variant traps and the host never loads it; host reference is the f64 oracle `reference::attn::sdpa_oracle` over the FP16 values) |
 | `obb` | `src/obb/` | `obb_{decode,suppress,rows_nms,rows_topk}_f32` | `gpu_nn::kernels::obb` (own area: sin, cos and ln are libdevice calls) |
 | `track` | `src/track/` | `track_{features,fft2,train,respond,weights,peak}_f32` | `gpu_nn::kernels::track` (card P7.4, the visual tracker of `gpu_track::dcf`: the search-region crop as cell means of an RGB frame into colour-name and gradient channels under a window, the radix-2 2-D FFT with one shared-memory block per image, the moving-average correlation filter, its response, the per-channel reliability weights and the sub-pixel response peak; no libdevice call, since window, Gaussian, twiddle and colour tables are host parameters; feature sides 16 and 32) |
 | `anchor` | `src/anchor.rs` | `anchor_decode_f32` | `gpu_nn::kernels::anchor` (the original YOLOv5 head: for every pixel and anchor of every level (up to four), the box `xy = (2 s + cell - 0.5) * stride`, `wh = (2 s)^2 * anchor` as `[x1, y1, x2, y2]` and the class scores objectness times class probability, from the sigmoid of the head's 1x1 convolutions; the anchors are a weight of the program; no libdevice call; device equals the host emulation bit for bit) |

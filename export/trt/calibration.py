@@ -4,8 +4,9 @@ ModelOpt AutoCast keeps a node in FP32 when the value range it observes on the c
 ``data_max`` (guide "AutoCast (ONNX)", ModelOpt 0.48.0: "calibration_data ... an NPZ file for a single batch"),
 so the data must look like real input: unstructured noise inflates the early activations. The install default is
 64 photos: COCO val2017 photos under CC BY 2.0 (COCO licence id 4) whose names and SHA-256s are pinned in
-``calibration_photos.tsv``; the export image build fetches them into ``calibration_photos/`` (Dockerfile, export
-stage, through ``scripts/datasets``) and this module refuses a missing or changed one, so an engine is never baked
+``calibration_photos.tsv``; the export image build fetches them into ``$XDG_CACHE_HOME/openprocessor/calibration_photos``
+(``~/.cache`` when unset; Dockerfile, export stage, through ``scripts/datasets``), outside the copied source tree so
+the image audit's rule "every file under a copied directory is tracked" holds) and this module refuses a missing or changed one, so an engine is never baked
 on a set nobody named. A run may name another directory of public photos (``--calibration-dir``); the two photos
 bundled for the converters' checks (``weights/public_photos``) are for tests. The digest of the list (file names and
 SHA-256s) is written to ``engine.json``, and an engine baked on another set is stale.
@@ -14,6 +15,7 @@ SHA-256s) is written to ``engine.json``, and an engine baked on another set is s
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,7 +26,11 @@ if TYPE_CHECKING:
 SUFFIXES = frozenset({'.jpg', '.jpeg', '.png'})
 MAX_PHOTOS = 64
 PHOTO_LIST = Path(__file__).with_name('calibration_photos.tsv')
-DEFAULT_DIR = Path(__file__).with_name('calibration_photos')
+DEFAULT_DIR = (
+    Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
+    / 'openprocessor'
+    / 'calibration_photos'
+)
 
 
 class CalibrationError(Exception):

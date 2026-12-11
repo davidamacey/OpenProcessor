@@ -7,6 +7,7 @@ mod handoff;
 mod readback;
 mod rows_read;
 
+pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
 pub use readback::{Read, Readback};
@@ -35,6 +36,7 @@ use crate::kernels::conv::Conv;
 use crate::kernels::linear::{Linear, Math};
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
+use crate::kernels::vit16::Vit16;
 use crate::kernels::yolo::{Yolo, YoloNms, YoloTask};
 use crate::net::Program;
 use crate::net::fp16::Format;
@@ -102,6 +104,9 @@ pub enum CudaRunError {
     /// The program has FP16 pooling or gate steps and the runner was not given the `ocr16` area.
     #[error("the program has FP16 pooling steps; load the runner with `Runner::with_ocr16`")]
     Ocr16NotLoaded,
+    /// The program has FP16 attention on tensor cores and the runner was not given the `vit16` area.
+    #[error("the program has tensor-core attention; load the runner with `Runner::with_vit16`")]
+    Vit16NotLoaded,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -138,6 +143,7 @@ pub struct Runner {
     clip: Option<ClipKernels>,
     convmma: Option<Fp16Kernels>,
     ocr16: Option<Ocr16Kernels>,
+    vit16: Option<Vit16>,
     /// The words the axis-aligned suppression reads per image ([`SuppressParams::words`]), at a
     /// fixed address every captured graph points at; written before a replay by
     /// [`Self::set_suppression`].
@@ -190,6 +196,7 @@ impl Runner {
             clip: None,
             convmma: None,
             ocr16: None,
+            vit16: None,
             suppression: Mutex::new(
                 runtime
                     .stream()
@@ -247,6 +254,32 @@ impl Runner {
 
     pub(super) fn ocr16(&self) -> Result<&Ocr16Kernels, CudaRunError> {
         self.ocr16.as_ref().ok_or(CudaRunError::Ocr16NotLoaded)
+    }
+
+    /// [`Self::check_built`] for the area [`Self::with_vit16`] adds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the `vit16` area embeds no variant.
+    pub fn check_vit16_built() -> Result<(), CudaRunError> {
+        check_areas(&[NnKernels::Vit16])
+    }
+
+    /// Adds the `vit16` area (the attention of FP16 heads of 64 and 32 channels on tensor cores), so
+    /// an FP16 program with that attention can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it; cudakit's error when
+    /// it is not built for this device or the card is below compute capability 8.0.
+    pub fn with_vit16(mut self) -> Result<Self, CudaRunError> {
+        Self::check_vit16_built()?;
+        self.vit16 = Some(Vit16::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    pub(super) fn vit16(&self) -> Result<&Vit16, CudaRunError> {
+        self.vit16.as_ref().ok_or(CudaRunError::Vit16NotLoaded)
     }
 
     /// [`Self::check_built`] for the area [`Self::with_obb`] adds.
@@ -586,6 +619,9 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_ocr16) {
             runner.ocr16()?;
         }
+        if plan.ops.iter().any(Op::needs_vit16) {
+            runner.vit16()?;
+        }
         if plan.batch > SuppressParams::MAX_IMAGES
             && plan.ops.iter().any(|op| matches!(op, Op::Nms(_)))
         {
@@ -755,7 +791,8 @@ impl Bound {
                 Op::Gelu16(g) => fp16.gelu(table, *g)?,
                 Op::LayerNorm16(n) => fp16.layer_norm(table, n)?,
                 Op::Rope16(r) => fp16.rope(table, r)?,
-                Op::Sdpa16(a) => fp16.sdpa(table, a)?,
+                Op::Sdpa16(a) => fp16.sdpa(table, a, false)?,
+                Op::SdpaFlash16(a) => fp16.sdpa(table, a, true)?,
                 Op::Rows16(r) => fp16.rows(table, r)?,
                 Op::Linear16(l) => fp16.linear(table, l)?,
             }

@@ -133,8 +133,8 @@ mod body {
         let tap0 = (seg_a * 8) / wc;
         let (mut a_ky, mut a_kx) = (tap0 / k, tap0 % k);
         let mut a_kg = seg_a * 8;
-        let mut y_base = [0isize; ASLOTS];
-        let mut x_base = [0isize; ASLOTS];
+        let mut y_base = [0i32; ASLOTS];
+        let mut x_base = [0i32; ASLOTS];
         let mut img_off = [0usize; ASLOTS];
         let mut row_ok = [false; ASLOTS];
         let mut i = 0;
@@ -143,8 +143,8 @@ mod body {
             let m = bm0 + (slot >> 2);
             row_ok[i] = slot < BM * 4 && m < m_total;
             let (img, rem) = (m / pixels, m % pixels);
-            y_base[i] = ((rem / ow) * stride) as isize - pad as isize;
-            x_base[i] = ((rem % ow) * stride) as isize - pad as isize;
+            y_base[i] = ((rem / ow) as u32 * stride as u32) as i32 - pad as i32;
+            x_base[i] = ((rem % ow) as u32 * stride as u32) as i32 - pad as i32;
             img_off[i] = src_z + img * g.src_img as usize;
             i += 1;
         }
@@ -299,8 +299,8 @@ mod body {
         ks: usize,
         (tid, threads, bn0, w_z): (usize, usize, usize, usize),
         (y_base, x_base, img_off, row_ok): (
-            &[isize; ASLOTS],
-            &[isize; ASLOTS],
+            &[i32; ASLOTS],
+            &[i32; ASLOTS],
             &[usize; ASLOTS],
             &[bool; ASLOTS],
         ),
@@ -317,13 +317,13 @@ mod body {
             let slot = tid + i * threads;
             if slot < BM * 4 {
                 let row = slot >> 2;
-                let iy = y_base[i] + *a_ky as isize;
-                let ix = x_base[i] + *a_kx as isize;
+                let iy = y_base[i] + *a_ky as i32;
+                let ix = x_base[i] + *a_kx as i32;
                 let ok = row_ok[i]
                     && iy >= 0
-                    && (iy as usize) < h
+                    && (iy as u32) < h as u32
                     && ix >= 0
-                    && (ix as usize) < w
+                    && (ix as u32) < w as u32
                     && *a_kg < k_total
                     && *a_ci < c_in;
                 // SAFETY: the destination is a 16-byte segment of this stage's A tile; a copy of

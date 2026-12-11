@@ -349,3 +349,29 @@ def test_the_committed_frame_engine_contract_is_what_the_script_renders() -> Non
 
     committed = (CONTRACTS / 'frame_engine_v1.json').read_text(encoding='utf-8')
     assert committed == frame_engine_contract.render_protocol_json()
+
+
+def test_every_stage_belongs_to_one_plan_branch_or_to_always_or_the_renditions() -> None:
+    stage_branch = PROTOCOL['stage_branch']
+    assert list(stage_branch) != []
+    assert set(stage_branch) == set(PROTOCOL['stages'])
+    allowed = {*PROTOCOL['branches'], 'always', 'derivatives'}
+    assert set(stage_branch.values()) <= allowed
+    # a branch that costs seconds of its own appears in the table
+    assert {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals',
+            'region'} <= set(stage_branch.values())  # fmt: skip
+
+
+def test_the_encoder_wait_is_split_by_branch_and_the_region_branch_has_a_stage() -> None:
+    stages = PROTOCOL['stages']
+    assert 'embed_pe' not in stages
+    assert PROTOCOL['stage_branch']['embed_pe_frame'] == 'embed_frame'
+    assert PROTOCOL['stage_branch']['embed_pe_crops'] == 'embed_crops'
+    assert PROTOCOL['stage_branch']['region'] == 'region'
+
+
+def test_the_per_plan_series_are_counters_split_by_plan_only() -> None:
+    families = {m['name']: m for m in PROTOCOL['metrics']}
+    for name in ('op_frame_engine_plan_photos', 'op_frame_engine_plan_seconds'):
+        assert families[name]['type'] == 'counter'
+        assert families[name]['labels'] == ['plan']

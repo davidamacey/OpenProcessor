@@ -203,6 +203,8 @@ paths = [
     "/curation/embedding/models",
     "/curation/projects/{project}/ingest/config",
     "/curation/projects/{project}/ingest/policy/*",
+    "/curation/projects/{project}/processing",
+    "/curation/projects/{project}/processing/*",
 ]
 
 [[family]]

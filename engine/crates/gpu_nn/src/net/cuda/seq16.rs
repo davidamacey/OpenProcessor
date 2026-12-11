@@ -131,35 +131,46 @@ impl Pass<'_> {
         Ok(())
     }
 
-    pub(super) fn sdpa(&self, table: &mut Table, a: &SdpaOp) -> Result<(), CudaRunError> {
+    /// The attention of `a` on the scalar kernel, or on the tensor-core one when `flash`.
+    pub(super) fn sdpa(
+        &self,
+        table: &mut Table,
+        a: &SdpaOp,
+        flash: bool,
+    ) -> Result<(), CudaRunError> {
         let (q, k, v) = (
             table.u16_read[a.q.slot].view(),
             table.u16_read[a.k.slot].view(),
             table.u16_read[a.v.slot].view(),
         );
         let mut out = table.u16_write[a.out.slot].view_mut();
-        self.runner.transformer()?.attn.sdpa::<u16>(
-            self.runner.stream(),
-            &a.shape,
-            SdpaOperands {
-                q: AttnOperand {
-                    data: &q,
-                    layout: a.q.layout,
-                },
-                k: AttnOperand {
-                    data: &k,
-                    layout: a.k.layout,
-                },
-                v: AttnOperand {
-                    data: &v,
-                    layout: a.v.layout,
-                },
-                out: Target {
-                    data: &mut out,
-                    layout: a.out.layout,
-                },
+        let operands = SdpaOperands {
+            q: AttnOperand {
+                data: &q,
+                layout: a.q.layout,
             },
-        )?;
+            k: AttnOperand {
+                data: &k,
+                layout: a.k.layout,
+            },
+            v: AttnOperand {
+                data: &v,
+                layout: a.v.layout,
+            },
+            out: Target {
+                data: &mut out,
+                layout: a.out.layout,
+            },
+        };
+        let stream = self.runner.stream();
+        if flash {
+            self.runner.vit16()?.attention(stream, &a.shape, operands)?;
+        } else {
+            self.runner
+                .transformer()?
+                .attn
+                .sdpa::<u16>(stream, &a.shape, operands)?;
+        }
         Ok(())
     }
 

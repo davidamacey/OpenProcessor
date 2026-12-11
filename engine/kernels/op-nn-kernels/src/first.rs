@@ -27,7 +27,7 @@
 
 use cuda_device::{DisjointSlice, thread, warp};
 
-use crate::common::{Act, activate, split};
+use crate::common::{Act, activate, coordinate, split};
 
 /// Threads per block of the 3 x 3 path (four warps); the launcher mirrors this value
 /// (`tests/kernel_abi.rs` keeps the two equal).
@@ -44,22 +44,6 @@ pub const TAPS: usize = 27;
 pub const TILE: usize = CHANNELS * TAPS;
 /// Warps per block of the 3 x 3 path.
 const WARPS: usize = STRIP_THREADS / 32;
-
-/// The input coordinate of output coordinate `o` at kernel tap `t`, or `None` outside `0..size`.
-///
-/// 32-bit arithmetic on purpose: the 64-bit `a - b` of two widened `u32` came out of both ptxas
-/// versions tried (the builder's 13.0.88 and the driver's JIT) with a high word of all ones when `b`
-/// was zero, which made every tap of a layer without padding fall outside the image. The launcher
-/// refuses shapes whose coordinates do not fit `i32`.
-#[inline(always)]
-fn coordinate(o: usize, t: u32, (stride, pad, size): (u32, u32, u32)) -> Option<usize> {
-    let v = (o as u32 * stride + t) as i32 - pad as i32;
-    if v >= 0 && (v as u32) < size {
-        Some(v as usize)
-    } else {
-        None
-    }
-}
 
 /// The scalars of a first-layer launch, in the kernel's parameter order.
 #[derive(Clone, Copy)]
@@ -157,6 +141,7 @@ fn elements<W: Act, O: Act>(
     let (o, x, y, n) = split(i, oc, ow, oh);
     let k = g.k as usize;
     let (h, width, wc) = (g.h as usize, g.width as usize, g.wc as usize);
+    let (stride, pad) = (g.stride as usize, g.pad as usize);
     let plane = h * width;
     let base = o * k * k * wc;
     let mut acc = 0.0f32;
@@ -165,8 +150,8 @@ fn elements<W: Act, O: Act>(
         let mut kx = 0;
         while kx < k {
             let at = (
-                coordinate(y, ky as u32, (g.stride, g.pad, g.h)),
-                coordinate(x, kx as u32, (g.stride, g.pad, g.width)),
+                coordinate(y, ky, stride, (pad, h)),
+                coordinate(x, kx, stride, (pad, width)),
             );
             if let (Some(iy), Some(ix)) = at {
                 let s = n * 3 * plane + iy * width + ix;
@@ -235,10 +220,14 @@ fn strips<W: Act, O: Act>(
 ) {
     let tid = thread::threadIdx_x() as usize;
     let (warp_index, lane) = (tid / 32, warp::lane_id() as usize);
-    let (oc, ow, oh) = (g.oc as usize, g.ow as usize, g.oh as usize);
+    let (ow, oh) = (g.ow as usize, g.oh as usize);
     let (width, wc) = (g.width as usize, g.wc as usize);
+    let (stride, pad) = (g.stride as usize, g.pad as usize);
     let o0 = thread::blockIdx_y() as usize * CHANNELS;
-    let count = if oc - o0 < CHANNELS { oc - o0 } else { CHANNELS };
+    // 32-bit on purpose, see `coordinate`: `oc - o0` is zero-extended minus zero-extended, and `o0`
+    // is zero in the first block.
+    let left = g.oc - thread::blockIdx_y() * CHANNELS as u32;
+    let count = left.min(CHANNELS as u32) as usize;
 
     // The block's channels' weights, `[channel][ky * 9 + kx * 3 + c]`, coalesced from global memory.
     let mut i = tid;
@@ -272,14 +261,14 @@ fn strips<W: Act, O: Act>(
     };
     let plane = g.h as usize * width;
     // Lane `j < 27` loads channel `j % 3` of tap `j / 3`.
-    let (tap_row, tap_col, channel) = ((lane / 9) as u32, ((lane / 3) % 3) as u32, lane % 3);
+    let (tap_row, tap_col, channel) = (lane / 9, (lane / 3) % 3, lane % 3);
     let (mut n, rest) = (first / pixels, first % pixels);
     let (mut y, mut x) = (rest / ow, rest % ow);
     let mut p = first;
     while p < last {
         let at = (
-            coordinate(y, tap_row, (g.stride, g.pad, g.h)),
-            coordinate(x, tap_col, (g.stride, g.pad, g.width)),
+            coordinate(y, tap_row, stride, (pad, g.h as usize)),
+            coordinate(x, tap_col, stride, (pad, width)),
         );
         let hit = lane < TAPS && at.0.is_some() && at.1.is_some();
         let mut value = 0.0f32;

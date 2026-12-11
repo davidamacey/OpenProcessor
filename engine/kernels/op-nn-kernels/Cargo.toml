@@ -57,6 +57,9 @@ vprep = []
 # The FP16 pooling window, global average pool and gate product of the convolutional families
 # (lane v8-ocr-fp16): the layers no other FP16 area covers. No libdevice call, no tensor core.
 ocr16 = []
+# The tensor-core attention of the FP16 vision transformers: scaled dot-product attention fused flash-style on
+# `mma.m16n8k16` for heads of 64 and 32 channels. sm_80 and newer: the sm_75 variant traps and the host never loads it.
+vit16 = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

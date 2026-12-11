@@ -46,6 +46,7 @@ from src.schemas.curation.ingest_profile import IngestProfileBody
 from src.services.config_store import ActiveConflictError, RevisionConflictError, get_config_store
 from src.services.config_store.activation_view import build_active_config_response
 from src.services.config_store.ingest_profile_validation import (
+    invalid_reason,
     taken_message,
     validate_ingest_profile,
 )
@@ -69,7 +70,7 @@ from src.services.curation.ingest_profile_cost import (
 
 
 def _to_doc(record: IngestProfileRecord, *, validation: Any = None) -> IngestProfileDoc:
-    body = IngestProfileBody.model_validate(record.body)
+    body = _readable_body(record)
     return IngestProfileDoc(
         **ingest_profile_cost(body),
         name=record.name,
@@ -88,20 +89,49 @@ def _to_doc(record: IngestProfileRecord, *, validation: Any = None) -> IngestPro
     )
 
 
+def _stored_models(body: dict[str, Any]) -> list[str]:
+    """The model names an unreadable body still names, so its row says what it ran."""
+    detectors = body.get('detectors')
+    if not isinstance(detectors, list):
+        return []
+    return [
+        d['model'] for d in detectors if isinstance(d, dict) and isinstance(d.get('model'), str)
+    ]
+
+
 def _to_summary(record: IngestProfileRecord) -> IngestProfileSummary:
-    body = IngestProfileBody.model_validate(record.body)
+    reason = invalid_reason(record.body)
+    models = (
+        _stored_models(record.body)
+        if reason
+        else [d.model for d in IngestProfileBody.model_validate(record.body).detectors]
+    )
     return IngestProfileSummary(
         name=record.name,
         source=record.source,
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
-        models=[d.model for d in body.detectors],
-        models_heading=detectors_heading(len(body.detectors)),
+        models=models,
+        models_heading=detectors_heading(len(models)),
         active=record.active,
         active_revision=record.active_revision,
         updated_at=record.updated_at,
+        valid=reason is None,
+        invalid_reason=reason,
     )
+
+
+def _readable_body(record: IngestProfileRecord) -> IngestProfileBody:
+    """The record's body, or the 409 that says why it cannot be used."""
+    reason = invalid_reason(record.body)
+    if reason is not None:
+        raise api_error(
+            409,
+            'ingest_profile_invalid',
+            f'{record.name!r} cannot be used: {reason}',
+        )
+    return IngestProfileBody.model_validate(record.body)
 
 
 def _active_conflict(exc: ActiveConflictError) -> Any:
@@ -386,8 +416,8 @@ async def activate_ingest_profile(
         record = await get_revision_record(name, body.revision)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known ingest profile')
-    changes = main_change_sentence(IngestProfileBody.model_validate(record.body))
     report = await run_activation_gate('ingest_profile', name, record.revision, force=body.force)
+    changes = main_change_sentence(_readable_body(record))
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:
         await activate_profile(name=name, revision=record.revision, expected_active=expected)
