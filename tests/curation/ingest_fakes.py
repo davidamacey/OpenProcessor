@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import uuid
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -216,3 +217,4 @@ def project_has_no_stored_choice(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
     monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)
+    monkeypatch.setattr(ingest_library_settings, 'current_project_id', lambda: uuid.UUID(int=1))

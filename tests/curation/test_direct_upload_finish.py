@@ -81,7 +81,7 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
         calls.append(refs)
         return ObjectIngestOutcome()
 
-    async def fake_service(_registry: object) -> object:
+    async def fake_service(_registry: object, *, stages: object = None) -> object:
         return object()
 
     monkeypatch.setattr(service, 'ingest_objects', fake_ingest)
@@ -448,7 +448,7 @@ def test_a_finish_without_a_source_records_upload(
         sources.append(kw['source'])
         return ObjectIngestOutcome()
 
-    async def fake_service(_registry: object) -> object:
+    async def fake_service(_registry: object, *, stages: object = None) -> object:
         return object()
 
     monkeypatch.setattr(service, 'ingest_objects', fake_ingest)
@@ -470,7 +470,7 @@ def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
         seen.append(([r.key for r in refs], kw['identifiers'], kw['source']))
         return ObjectIngestOutcome()
 
-    async def fake_service(_registry: object) -> object:
+    async def fake_service(_registry: object, *, stages: object = None) -> object:
         return object()
 
     monkeypatch.setattr(service, 'ingest_objects', fake_ingest)

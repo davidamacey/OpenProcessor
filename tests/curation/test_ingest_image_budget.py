@@ -61,7 +61,7 @@ def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     loose.is_model_ready = ready
 
-    async def service(_registry: Any) -> Any:
+    async def service(_registry: Any, *, stages: Any = None) -> Any:
         return svc
 
     monkeypatch.setattr(route, 'get_ingest_service', service)
