@@ -74,9 +74,32 @@ impl Shape {
     }
 }
 
-/// Most shapes a session keeps lowered beyond the ones it was loaded with; the one used least
-/// recently is dropped first when another is needed.
+/// Most recogniser widths a session keeps lowered beyond the ones it was loaded with; the one used
+/// least recently is dropped first when another is needed.
 pub const MAX_LAZY: usize = 32;
+
+/// Most detector shapes a session keeps lowered beyond the ones it was loaded with. A photo library
+/// asks for a few dozen (the live plan's shapes of COCO: 44 for S1's 2,000 photos, 67 for val2017's
+/// 5,000), and a shape dropped and asked for again costs its load once more (about 0.7 s on the
+/// detector's one runner thread) where a held one costs about 25 MiB of graphs on the card.
+pub const MAX_LAZY_DET: usize = 64;
+
+impl Shape {
+    /// The lazy cap of this shape's network.
+    fn max_lazy(self) -> usize {
+        match self {
+            Self::Det { .. } => MAX_LAZY_DET,
+            Self::Rec { .. } => MAX_LAZY,
+        }
+    }
+
+    fn same_network(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Det { .. }, Self::Det { .. }) | (Self::Rec { .. }, Self::Rec { .. })
+        )
+    }
+}
 
 struct Slot<T> {
     shape: Shape,
@@ -86,7 +109,8 @@ struct Slot<T> {
 }
 
 /// What a session holds per shape: the shapes it was loaded with stay, and any other valid shape
-/// of the network is made on its first call and kept up to [`MAX_LAZY`] of them.
+/// of the network is made on its first call and kept up to the network's cap ([`MAX_LAZY_DET`]
+/// detector shapes, [`MAX_LAZY`] recogniser widths).
 ///
 /// The networks accept every size of their range (the `TensorRT` engines took any multiple of 32
 /// up to 1920 and any width up to 2048), and what PaddleOCR's own preprocess asks for follows the
@@ -144,7 +168,7 @@ impl<T> ShapeSlots<T> {
             at
         } else {
             let value = make()?;
-            self.drop_least_recent();
+            self.drop_least_recent(shape);
             self.slots.push(Slot {
                 shape,
                 pinned: false,
@@ -158,16 +182,18 @@ impl<T> ShapeSlots<T> {
         Ok(&mut slot.value)
     }
 
-    fn drop_least_recent(&mut self) {
-        let lazy = self.slots.iter().filter(|s| !s.pinned).count();
-        if lazy < MAX_LAZY {
+    /// Makes room for `incoming`: the least recently used lazy shape of its network goes when the
+    /// network's cap is reached.
+    fn drop_least_recent(&mut self, incoming: Shape) {
+        let lazy = |s: &Slot<T>| !s.pinned && s.shape.same_network(incoming);
+        if self.slots.iter().filter(|s| lazy(s)).count() < incoming.max_lazy() {
             return;
         }
         if let Some(oldest) = self
             .slots
             .iter()
             .enumerate()
-            .filter(|(_, s)| !s.pinned)
+            .filter(|(_, s)| lazy(s))
             .min_by_key(|(_, s)| s.used)
             .map(|(i, _)| i)
         {

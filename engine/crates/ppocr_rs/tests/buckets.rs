@@ -142,7 +142,7 @@ fn the_best_class_of_a_column_is_the_first_maximum_of_the_real_classes() {
 
 #[test]
 fn a_shape_not_loaded_is_made_on_its_first_call_and_the_loaded_ones_stay() {
-    use ppocr_rs::buckets::{MAX_LAZY, ShapeSlots};
+    use ppocr_rs::buckets::{MAX_LAZY_DET, ShapeSlots};
     let mut slots = ShapeSlots::new([(det(64, 96), "warm")]);
     let made = std::cell::Cell::new(0);
     let make = |v| {
@@ -163,17 +163,44 @@ fn a_shape_not_loaded_is_made_on_its_first_call_and_the_loaded_ones_stay() {
         Ok(&mut "new")
     );
     assert_eq!(made.get(), 1);
-    // more shapes than MAX_LAZY: the least recently used go, the loaded one never does
-    for i in 0..MAX_LAZY + 4 {
-        let shape = det(96 + 32 * i, 32);
+    // more detector shapes than MAX_LAZY_DET: the least recently used go, the loaded one never does
+    let lazy: Vec<Shape> = (1..=60)
+        .flat_map(|h| (1..=60).map(move |w| det(32 * h, 32 * w)))
+        .filter(|s| *s != det(64, 96) && *s != det(736, 992))
+        .take(MAX_LAZY_DET + 4)
+        .collect();
+    for shape in &lazy {
         slots
-            .get_or_make(shape, || Ok::<_, ()>("lazy"))
+            .get_or_make(*shape, || Ok::<_, ()>("lazy"))
             .expect("made");
     }
     assert!(slots.get(det(64, 96)).is_some());
     assert!(slots.get(det(736, 992)).is_none());
-    assert_eq!(slots.shapes().len(), 1 + MAX_LAZY);
-    assert!(slots.get(det(96 + 32 * (MAX_LAZY + 3), 32)).is_some());
+    assert_eq!(slots.shapes().len(), 1 + MAX_LAZY_DET);
+    assert!(slots.get(lazy[4]).is_some());
+    assert!(slots.get(lazy[3]).is_none());
+}
+
+#[test]
+fn a_detector_keeps_more_lazy_shapes_than_a_recogniser() {
+    use ppocr_rs::buckets::{MAX_LAZY, MAX_LAZY_DET, ShapeSlots};
+    // a library's photos ask for about 40 to 70 detector shapes (COCO val2017: 67 at the live
+    // plan); a recogniser's widths stay at the smaller cap
+    const { assert!(MAX_LAZY_DET >= 64 && MAX_LAZY_DET > MAX_LAZY) };
+    let mut slots: ShapeSlots<()> = ShapeSlots::new([]);
+    for w in 0..MAX_LAZY + 8 {
+        let shape = Shape::rec(400 + w).expect("a width");
+        slots.get_or_make(shape, || Ok::<_, ()>(())).expect("made");
+    }
+    assert_eq!(slots.shapes().len(), MAX_LAZY);
+    for (i, shape) in (1..=8).map(|w| det(736, 32 * w)).enumerate() {
+        slots.get_or_make(shape, || Ok::<_, ()>(())).expect("made");
+        assert_eq!(
+            slots.shapes().len(),
+            MAX_LAZY + i + 1,
+            "a detector shape evicts no width"
+        );
+    }
 }
 
 #[test]
