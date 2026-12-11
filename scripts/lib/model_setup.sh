@@ -53,10 +53,16 @@ model_setup_redact() {
 # The JSON line build_engines.py prints for an engine it failed to build.
 ENGINE_FAILED_LINE='^\{"model": "[^"]*", "precision": "[^"]*", "status": "failed", "reason": "'
 
-# classify_failure LOGFILE
+# classify_failure LOGFILE [EXIT_CODE]
 # Prints one of: transient | permanent:<why> | unknown
 classify_failure() {
-    local logfile="$1"
+    local logfile="$1" rc="${2:-}"
+    # 137 = 128 + SIGKILL: nothing in the log says so (the process never got to write), and on an install it is
+    # nearly always the kernel's out-of-memory killer. The same step climbs to the same size again: no retry.
+    if [[ "$rc" == 137 ]]; then
+        echo "permanent:out_of_memory"
+        return 0
+    fi
     [[ -f "$logfile" ]] || {
         echo "unknown"; return 0
     }
@@ -127,6 +133,9 @@ permanent_hint() {
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
             ;;
+        permanent:out_of_memory)
+            echo "the step was killed (exit 137), almost always because the machine ran out of memory; close other work or add memory or swap, then run the install again"
+            ;;
         permanent:disk)
             echo "no space left on the install filesystem"
             ;;
@@ -181,7 +190,7 @@ retry_step() {
             last_rc=$?
         fi
 
-        cls="$(classify_failure "$logfile")"
+        cls="$(classify_failure "$logfile" "$last_rc")"
 
         if [[ "$cls" == permanent:* ]]; then
             log_error "step ${name}: permanent failure (${cls#permanent:}): $(permanent_hint "$cls" "$logfile")"

@@ -473,3 +473,44 @@ def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(ba
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
     assert 'identity_text_reader' not in required
     assert 'identity_text_reader' in default_model_preload()
+
+
+def test_classify_failure_a_step_killed_with_137_is_out_of_memory(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'engines_build.log'
+    log.write_text('building pe_image_encoder\n')
+    assert (
+        bash(_source(f'classify_failure "{log}" 137')).stdout.strip() == 'permanent:out_of_memory'
+    )
+
+
+def test_classify_failure_137_with_no_log_is_still_out_of_memory(tmp_path: Path, bash) -> None:
+    missing = tmp_path / 'absent.log'
+    assert (
+        bash(_source(f'classify_failure "{missing}" 137')).stdout.strip()
+        == 'permanent:out_of_memory'
+    )
+
+
+def test_classify_failure_an_ordinary_exit_code_is_not_out_of_memory(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'step.log'
+    log.write_text('something odd\n')
+    assert bash(_source(f'classify_failure "{log}" 1')).stdout.strip() == 'unknown'
+
+
+def test_the_out_of_memory_hint_says_what_happened(bash) -> None:
+    hint = bash(_source('permanent_hint permanent:out_of_memory')).stdout
+    assert 'killed' in hint
+    assert 'memory' in hint
+
+
+def test_retry_step_does_not_retry_a_step_killed_for_memory(tmp_path: Path, bash) -> None:
+    script = _source(
+        f'export MODEL_SETUP_LOGDIR={tmp_path}; '
+        'log_error() { echo "ERR $*"; }; log_warn() { echo "WARN $*"; }; log_success() { :; }; '
+        'step() { echo run >> "$MODEL_SETUP_LOGDIR/runs"; return 137; }; '
+        'retry_step demo 3 -- step || echo "rc=$?"'
+    )
+    result = bash(script)
+    assert 'rc=137' in result.stdout
+    assert 'out_of_memory' in result.stdout
+    assert (tmp_path / 'runs').read_text().count('run') == 1
