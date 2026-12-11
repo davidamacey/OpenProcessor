@@ -28,6 +28,18 @@ Docs read: PyTorch 2.x ``torch.onnx.export`` (``dynamo=False``, ``dynamic_axes``
 embedding, ``SelfAttention`` uses ``einops.rearrange``, ``_pool`` ends in ``.squeeze(1)``); ``export/weights/pe_numpy.py``;
 PyTorch 2.15 ``torch/onnx/.../symbolic_opset11.squeeze`` (an ``If`` when the axis size is not static); ModelOpt 0.48
 ``onnx/autocast/precisionconverter.py`` ``_convert_subgraph_precision`` (the ``id(node)`` key).
+
+FP32 nodes in the FP16 engine (``AUTOCAST_EXCLUDE``): the TensorRT FP16 plan of the 224 crop encoder fell under the
+0.999 cosine bar (0.99808 over 64 COCO photos) while ONNX Runtime on the same AutoCast graph held 0.9998, so the
+loss is in how TensorRT 11.5 evaluates the graph, not in AutoCast's choice. Cutting the graph at intermediate tensors
+and comparing the engine with ONNX Runtime found the first divergence in the patch-embedding ``Conv``
+(relative error 2.4e-3 against 5.0e-4); with that one node in FP32 the tensor matches ONNX Runtime exactly. The
+rest grows through the MLP: wrapping the MLP output projection (``c_proj``, a 4096-long reduction) in FP32 as well
+brings the lowest cosine to 0.9996 at 224. Keeping the attention (``MatMul``, ``Softmax``), the layer norms, the
+residual additions or every ``MatMul`` in FP32 did not (lowest cosine 0.9980 to 0.9989). TensorRT 11.5 "Strongly
+typed networks / Precision control": the accumulation type of a layer is its input type or wider, chosen by the
+optimiser, and an explicit cast around the layer is how to force a wider one; ModelOpt AutoCast ``nodes_to_exclude``
+(regular expressions, ``re.match``) keeps those nodes in FP32 with the casts inserted.
 """
 
 from __future__ import annotations
@@ -59,10 +71,18 @@ MEAN = (0.5, 0.5, 0.5)  # the model's own normalisation, applied by the engine's
 STD = (0.5, 0.5, 0.5)
 INPUT = 'images'
 OUTPUT = 'projected'
+#: Node names (regular expressions, matched from the start) that the FP16 bake keeps in FP32: see the module text.
+AUTOCAST_EXCLUDE = (
+    r'/model/conv1/Conv$',
+    r'/model/transformer/resblocks\.\d+/mlp/c_proj/MatMul$',
+)
+AUTOCAST_EXCLUDE_WHY = 'pe: patch embedding and MLP output projection in FP32 (TensorRT FP16 accumulates them too coarsely)'
 _SPLIT_HEADS = 'b s (h d) -> b h s d'
 _MERGE_HEADS = 'b h s d -> b s (h d)'
 
 __all__ = [
+    'AUTOCAST_EXCLUDE',
+    'AUTOCAST_EXCLUDE_WHY',
     'FAMILY',
     'IdentityError',
     'calibration_input',

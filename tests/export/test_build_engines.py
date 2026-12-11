@@ -12,6 +12,7 @@ import dataclasses
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -370,6 +371,69 @@ def test_a_changed_autocast_setting_is_recorded_with_its_reason(ctx: be.Context)
         65504,
         'box maps exceed 512',
     )
+
+
+def test_a_family_that_names_nodes_bakes_with_them_kept_in_fp32(
+    ctx: be.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE', ('.*/Add$',), raising=False)
+    monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE_WHY', 'a test rule', raising=False)
+    backend = FakeBackend()
+    engine = ek.read_engine_json(be.build_one(need(), ctx, backend))
+    (bake,) = backend.bakes
+    assert bake['autocast'].nodes_to_exclude == ['.*/Add$']
+    assert engine.build.autocast == bake['autocast']
+    assert bake['autocast'].reason == 'a test rule'
+    assert bake['autocast'].data_max == ctx.autocast.data_max
+
+
+def test_a_family_rule_is_added_to_the_install_setting_and_changes_the_key(
+    ctx: be.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = FakeBackend()
+    be.run([need()], ctx, backend)
+    monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE', ('.*/Add$',), raising=False)
+    monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE_WHY', 'a test rule', raising=False)
+    lines, _ = be.run([need()], ctx, backend, check_only=True)
+    assert lines[0]['status'] == 'stale'
+    assert 'build.autocast' in lines[0]['reason']
+    kept = be.Context(
+        **{
+            **ctx.__dict__,
+            'autocast': ek.Autocast(
+                data_max=65504, init_max=65504, nodes_to_exclude=['.*/Mul$'], reason='box maps'
+            ),
+        }
+    )
+    mixed = be.autocast_for(need(), kept)
+    assert mixed.nodes_to_exclude == ['.*/Mul$', '.*/Add$']
+    assert mixed.reason == 'box maps; a test rule'
+
+
+def test_a_family_without_a_rule_keeps_the_install_setting_untouched(ctx: be.Context) -> None:
+    assert be.autocast_for(need(), ctx) is ctx.autocast
+
+
+def test_the_pe_rule_keeps_the_patch_embedding_and_the_mlp_output_projection_in_fp32() -> None:
+    from trt.sources import pe
+
+    # ModelOpt AutoCast matches a pattern with re.match (nodeclassifier, DisabledNodeNameRegex)
+    def hit(name: str) -> bool:
+        return any(re.match(rule, name) for rule in pe.AUTOCAST_EXCLUDE)
+
+    assert hit('/model/conv1/Conv')
+    assert hit('/model/transformer/resblocks.0/mlp/c_proj/MatMul')
+    assert hit('/model/transformer/resblocks.23/mlp/c_proj/MatMul')
+    for kept in (
+        '/model/transformer/resblocks.5/mlp/c_fc/MatMul',
+        '/model/transformer/resblocks.5/mlp/c_proj/Add',
+        '/model/transformer/resblocks.5/attn/MatMul',
+        '/model/transformer/resblocks.5/attn/MatMul_3',
+        '/model/transformer/resblocks.5/ln_1/LayerNormalization',
+        '/model/Add',
+    ):
+        assert not hit(kept), kept
+    assert pe.AUTOCAST_EXCLUDE_WHY
 
 
 # ------------------------------------------------------------------------------------- refusals
