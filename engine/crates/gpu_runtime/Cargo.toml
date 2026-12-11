@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+gpu_ctx_gate = { path = "../gpu_ctx_gate" }
 gpu_sched = { path = "../gpu_sched" }
 # The CUDA driver, cuBLASLt and graph capture through cudakit (guide:
 # https://github.com/avencera/cudakit/blob/master/docs/guide.md). `libraries` loads cuBLAS and

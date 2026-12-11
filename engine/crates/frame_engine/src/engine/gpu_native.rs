@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
@@ -49,7 +49,7 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     // sessions open a runtime of their own each (`CudaSessions::session_runtime`), so a graph
     // capture pauses cudarc's event tracking on that session's context only.
     let runtime = Arc::new(
-        NnRuntime::open(0, Options::default()).map_err(|e| format!("the kernel runtime: {e}"))?,
+        open_runtime(0, Options::default()).map_err(|e| format!("the kernel runtime: {e}"))?,
     );
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone())

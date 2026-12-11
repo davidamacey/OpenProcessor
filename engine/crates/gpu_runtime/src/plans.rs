@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use cudakit::{Gpu, Library, Matmul, MatmulAlgo, MatmulCache, MatmulPlan, Tuning};
 
+use crate::gated;
 use crate::tune::{self, TuneEntry, TuneError, TuneKey, TuneLoad};
 
 /// Why the plan store could not start or save.
@@ -63,7 +64,7 @@ impl PlanStore {
         path: Option<PathBuf>,
         tuning: Option<Tuning>,
     ) -> Result<Self, PlanStoreError> {
-        gpu.prepare(Library::CublasLt)?;
+        gated::prepare(gpu, Library::CublasLt)?;
         let capability = gpu.compute_capability();
         let key = TuneKey {
             cublaslt_version: gpu.cublaslt_version()?,
