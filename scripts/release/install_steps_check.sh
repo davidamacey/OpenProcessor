@@ -404,7 +404,7 @@ needed_to_file() {
 # preload_step MODEL: the frame-engine image serves with only MODEL preloaded; ready when `op-frame-engine health`
 # answers inside the container. The container is always removed.
 preload_step() {
-    local model="$1" deadline=$((SECONDS + PRELOAD_TIMEOUT)) rc=1
+    local model="$1" deadline=$((SECONDS + PRELOAD_TIMEOUT)) rc=1 running
     docker run -d --rm --name "$STEP_CONTAINER" --memory "$MEMORY" --memory-swap "$MEMORY" \
         --gpus "device=$GPU" --ulimit memlock=-1 -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
         "${ENGINE_ENV[@]}" -e "OP_FRAME_ENGINE_PRELOAD=$model" \
@@ -414,7 +414,8 @@ preload_step() {
             rc=0
             break
         fi
-        timeout 10 docker inspect -f '{{.State.Running}}' "$STEP_CONTAINER" 2> /dev/null | grep -qx true || break
+        running=$(timeout 10 docker inspect -f '{{.State.Running}}' "$STEP_CONTAINER" 2> /dev/null || true)
+        [[ $running == true ]] || break
         sleep "$SAMPLE_INTERVAL"
     done
     docker rm -f "$STEP_CONTAINER" > /dev/null 2>&1 || true
