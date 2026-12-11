@@ -142,6 +142,6 @@ def test_a_photo_that_is_not_staged_keeps_its_rows() -> None:
     got = {(e.kind, e.state, e.reason) for e in library_rows([_photo(off)], ANALYSERS).ledger}
     assert got == {
         ('face_detector', 'skipped', 'stage_off'),
-        ('face_grouping', 'pending', None),
+        ('face_grouping', 'skipped', 'stage_off'),
         ('text_reader', 'skipped', 'stage_off'),
     }

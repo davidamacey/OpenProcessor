@@ -1,4 +1,5 @@
-"""``enqueue_pending`` and ``enqueue_keys`` mark no photo while the project's choice has ``near_duplicates`` off.
+"""``enqueue_pending`` and ``enqueue_keys`` mark nothing a run could never close: no photo and no item while
+``near_duplicates`` is off, no item while ``embed_crops`` is off.
 
 The gate is inside ``pending.py``, once: every writer (ingest, re-embed, import, combine, stacks) goes through
 these two functions, so none of them needs its own check.
@@ -80,12 +81,36 @@ async def test_near_duplicates_off_marks_no_photo_by_key(
 
 
 @pytest.mark.asyncio
-async def test_the_item_level_does_not_follow_the_stage(
+async def test_near_duplicates_off_marks_no_item(
     marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stage is the duplicates of whole photos (frame vectors); duplicate objects are another level
-    and need no frame vector, so an off stage leaves them marked."""
+    """The item level groups inside the image level's leak groups: with the stage off no image run is
+    ever built, so an item mark could never be rescored and would stay open for good."""
     _row(monkeypatch, _stages(near_duplicates=False))
+    assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 0  # type: ignore[arg-type]
+    assert await pending.enqueue_pending(object(), 'p', 'item', ['a'], 'added') == 0  # type: ignore[arg-type]
+    assert marks == []
+
+
+@pytest.mark.asyncio
+async def test_crop_vectors_off_marks_no_new_item_but_still_marks_photos(
+    marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The item level reads crop vectors: with ``embed_crops`` off none arrives, the mark would wait
+    for it until it expires. The photos of the same project are still marked (frame vectors), and an
+    item that was removed or decided on (it has a vector from before) still is."""
+    _row(monkeypatch, _stages(embed_crops=False, clustering=False))
+    assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 0  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(object(), 'p', 'item', [8], 'deleted') == 1  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(object(), 'p', 'image', [4], 'added') == 1  # type: ignore[arg-type]
+    assert marks == [('item', [8]), ('image', [4])]
+
+
+@pytest.mark.asyncio
+async def test_item_marks_stay_while_both_stages_run(
+    marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _row(monkeypatch, _stages())
     assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 1  # type: ignore[arg-type]
     assert marks == [('item', [7])]
 

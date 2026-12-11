@@ -31,6 +31,7 @@ is not pending. The key is read from a file and sent as ``Authorization: Bearer`
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -49,6 +50,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.immich_compare import cmpkit
 from scripts.curation._project_worker_utils import curation_api_prefix
 from scripts.lib import api_auth
+from src.config.projects import PROJECT_SLUG_MAX_LEN, is_valid_slug
 
 
 SLUG = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -78,6 +80,28 @@ def http_client(base_url: str, key_file: Path) -> httpx.Client:
         raise SystemExit(f'the key file {key_file} is empty')
     headers = api_auth.auth_headers(api_auth.ApiKey(key), base_url)
     return httpx.Client(base_url=base_url, headers=headers, timeout=120)
+
+
+def project_slug(named: str | None, set_name: str, run_tag: str) -> str:
+    """The comparison project's slug: ``named`` as given, or ``cmp-<set>-<run tag>`` made into a valid slug.
+
+    The API refuses a slug over ``PROJECT_SLUG_MAX_LEN`` with 422 (the limit is the API's own constant, read
+    from ``src.config.projects``), so a long tag keeps a readable head and ends in a short hash of the whole
+    name: two tags never share a project and the same tag always gives the same slug.
+    """
+    if named is not None:
+        if not is_valid_slug(named):
+            raise SystemExit(
+                f'not a valid project slug: {named!r} (lowercase letters, digits and single hyphens, '
+                f'at most {PROJECT_SLUG_MAX_LEN} characters)'
+            )
+        return named
+    name = re.sub(r'[^a-z0-9]+', '-', f'cmp-{set_name}-{run_tag}'.lower()).strip('-')
+    if len(name) <= PROJECT_SLUG_MAX_LEN:
+        return name
+    digest = hashlib.sha256(name.encode()).hexdigest()[:6]
+    head = name[: PROJECT_SLUG_MAX_LEN - len(digest) - 1].rstrip('-')
+    return f'{head}-{digest}'
 
 
 def create_project(http: httpx.Client, slug: str) -> dict[str, Any]:
@@ -234,7 +258,7 @@ def timed_block(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         n = cmpkit.count_photos(
             cmpkit.set_dirs(cmpkit.location(args.data_root, '--data-root'))[args.set]
         )
-    slug = args.project or f'cmp-{args.set}-{args.run_tag}'.lower().replace('_', '-')
+    slug = project_slug(args.project, args.set, args.run_tag)
     options: dict[str, Any] = {}
     if args.concurrency is not None:
         options['concurrency'] = args.concurrency
@@ -416,7 +440,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument('--label', required=True)
     r.add_argument('--run-tag', required=True)
-    r.add_argument('--project', help='default: cmp-<set>-<run-tag>')
+    r.add_argument(
+        '--project',
+        help='default: cmp-<set>-<run-tag>, shortened with a hash to fit the API slug limit',
+    )
     r.add_argument(
         '--version', default='unrecorded', help='the product version and image tag, for the row'
     )

@@ -645,7 +645,7 @@ async def test_a_new_workspace_photo_gets_no_face_ledger_row(
 
 
 @pytest.mark.asyncio
-async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_row(
+async def test_faces_off_stores_text_and_says_skipped_with_a_skipped_grouping_row(
     record_rows: Any, writes: LibraryWrites, bound_library, monkeypatch
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
@@ -664,7 +664,7 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_ro
     await commit_group(_service(), [photo])
     key = record_rows.photo_keys[photo.ctx.image_id]
     assert _ledger(record_rows, 'face_detector') == {key: ('skipped', 'stage_off')}
-    assert _ledger(record_rows, 'face_grouping') == {key: ('pending', None)}
+    assert _ledger(record_rows, 'face_grouping') == {key: ('skipped', 'stage_off')}
     assert writes.faces == []
     assert record_rows.vectors_of('face_space') == {}
     assert sorted(writes.text) == [key]

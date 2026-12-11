@@ -40,3 +40,17 @@ def test_faces_and_text_off_both_say_stage_off() -> None:
     got = _row_kinds(LibraryAnswer(None, None, 'skipped'))
     assert ('face_detector', 'skipped', 'stage_off') in got
     assert ('text_reader', 'skipped', 'stage_off') in got
+
+
+def test_faces_off_closes_the_grouping_row_too() -> None:
+    """The people service places faces that exist; a photo whose faces were never asked for has nothing
+    for it to do, so a ``pending`` grouping row would stay open for ever and the library never be idle."""
+    got = _row_kinds(LibraryAnswer(None, None, 'skipped'))
+    assert ('face_grouping', 'skipped', 'stage_off') in got
+    assert not [k for k in got if k[0] == 'face_grouping' and k[1] == 'pending']
+
+
+def test_faces_on_leaves_the_grouping_row_for_the_people_service() -> None:
+    for status in ('done', 'pending'):
+        got = _row_kinds(LibraryAnswer(None, None, status))
+        assert ('face_grouping', 'pending', None) in got

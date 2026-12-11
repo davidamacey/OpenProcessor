@@ -375,3 +375,59 @@ def test_the_summary_names_the_setup_of_each_row() -> None:
         {'app': 'openprocessor', 'processing_preset': 'like_immich', 'encoder': 'pe'}
     ) == ('like_immich / pe')
     assert summarize.setup_label({'app': 'openprocessor'}) == 'default / -'
+
+
+def _complete(version: str, tag: str, t2: float) -> dict[str, Any]:
+    return {
+        'app': 'openprocessor', 'set': 's1', 'label': 'default', 'status': 'complete',
+        'version': version, 'run_tag': tag, 't1_searchable_s': t2 - 50, 't2_full_s': t2,
+    }  # fmt: skip
+
+
+def test_a_cell_never_folds_two_builds_into_one_median() -> None:
+    """Round 1 (image 0.7.0w10, 1,121 s) and round 2 (0.7.0w16 rust, 278 s) share app, set and label; one
+    median over both is no measurement of either."""
+    rows = [
+        _complete('v0.8 int/v080 (0.7.0w10)', 'w10-r1', 1121.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r1', 277.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r2', 279.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r3', 280.0),
+    ]
+    table = summarize.cells(rows)
+    body = [line for line in table[2:] if line.startswith('|')]
+    assert len(body) == 2
+    old = next(line for line in body if 'w10-r1' in line)
+    new = next(line for line in body if 'w16-r1' in line)
+    assert '1121.0 (1121.0-1121.0)' in old
+    assert '279.0 (277.0-280.0)' in new
+    assert 'v0.8.0-cmp 0.7.0w16 rust' in new
+    assert 'w10' not in new
+
+
+def test_a_comparison_project_slug_fits_the_api_limit_for_every_stage_cost_tag() -> None:
+    """The API refuses a slug over ``PROJECT_SLUG_MAX_LEN`` with 422; the stage-cost tags are long."""
+    from scripts.bench import stage_cost
+    from src.config.projects import PROJECT_SLUG_MAX_LEN, is_valid_slug
+
+    slugs = {}
+    for name in stage_cost.cells():
+        for pass_name in ('attribution', 'throughput'):
+            for repeat in (1, 2, 3):
+                tag = f'sc-{name}-{pass_name[:4]}-r{repeat}'
+                slug = op_cmp.project_slug(None, 's1', tag)
+                assert is_valid_slug(slug), (tag, slug)
+                assert len(slug) <= PROJECT_SLUG_MAX_LEN
+                slugs[tag] = slug
+    assert len(set(slugs.values())) == len(slugs)  # two tags never share a project
+
+
+def test_a_short_tag_keeps_its_readable_slug_and_a_slug_is_stable() -> None:
+    assert op_cmp.project_slug(None, 's1', 'W16_R1') == 'cmp-s1-w16-r1'
+    long_tag = 'sc-detect_cluster_label-attr-r1'
+    assert op_cmp.project_slug(None, 's1', long_tag) == op_cmp.project_slug(None, 's1', long_tag)
+
+
+def test_a_project_named_on_the_command_line_that_is_too_long_is_refused_before_the_call() -> None:
+    assert op_cmp.project_slug('my-own-project', 's1', 't') == 'my-own-project'
+    with pytest.raises(SystemExit, match='32'):
+        op_cmp.project_slug('x' * 33, 's1', 't')
