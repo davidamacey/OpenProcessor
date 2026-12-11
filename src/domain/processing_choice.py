@@ -10,10 +10,12 @@ The rules, in the order they are checked:
 1. **The preset exists for the kind.** ``like_immich`` needs a face and a text store, which a
    workspace has not (``preset_not_supported``). ``custom`` is not a set to pick: send the stages.
 2. **The kind allows every stage** (:data:`KIND_ALLOWED`; ``stage_not_supported``).
-3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). A write is
-   refused for it; a read leaves ``faces`` out while the switch is off. The switch is deployment
-   state, not part of the stored choice, so turning it off never makes a stored choice invalid, and
-   no choice read on a server with faces off ever runs them.
+3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). A stage set
+   that names ``faces`` is refused while it is off; a preset means its stages this server can run
+   (:func:`preset_stages`), so it leaves ``faces`` out, as the routes' default plans do
+   (:func:`src.domain.processing_plan.resolve`); a read leaves ``faces`` out too. The switch is
+   deployment state, not part of the stored choice, so turning it off never makes a stored choice
+   invalid, and no choice read on a server with faces off ever runs them.
 4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
    missing stage).
 
@@ -179,10 +181,23 @@ class FeatureEffect:
     needs: tuple[ProcessingStage, ...]
 
 
-def preset_named(kind: ChoiceKind, stages: frozenset[ProcessingStage]) -> PresetName:
-    """The preset whose set for ``kind`` is exactly ``stages``, else ``custom``."""
+def preset_stages(
+    name: PresetName, kind: ChoiceKind, *, faces_enabled: bool
+) -> frozenset[ProcessingStage] | None:
+    """The stages of preset ``name`` for ``kind`` on this server: its set, less ``faces`` while the
+    deployment switch is off. ``None`` for a preset the kind refuses (and for ``custom``)."""
+    chosen = PRESET_STAGES[name][kind]
+    if chosen is None or faces_enabled:
+        return chosen
+    return chosen - {'faces'}
+
+
+def preset_named(
+    kind: ChoiceKind, stages: frozenset[ProcessingStage], *, faces_enabled: bool
+) -> PresetName:
+    """The preset whose set for ``kind`` on this server is exactly ``stages``, else ``custom``."""
     for name in PRESETS:
-        if PRESET_STAGES[name][kind] == stages:
+        if preset_stages(name, kind, faces_enabled=faces_enabled) == stages:
             return name
     return 'custom'
 
@@ -225,7 +240,8 @@ def resolve_choice(
     """The choice a write asks for. ``faces_enabled`` is the deployment switch (``OP_FACES_ENABLED``).
 
     Exactly one of ``preset`` and ``stages`` is given. ``stages`` holds the effective stage set,
-    ``faces`` included for a library.
+    ``faces`` included for a library. A preset gives its stages this server can run
+    (:func:`preset_stages`); a stage set is taken as written and refused, never trimmed.
 
     Raises:
         ChoiceError: the choice cannot run exactly as written.
@@ -236,7 +252,7 @@ def resolve_choice(
         msg = 'give exactly one of preset and stages'
         raise ValueError(msg)
     if preset is not None:
-        chosen = PRESET_STAGES[preset][kind]
+        chosen = preset_stages(preset, kind, faces_enabled=faces_enabled)
         if chosen is None:
             raise ChoiceError('preset_not_supported', preset)
     else:
@@ -245,7 +261,7 @@ def resolve_choice(
     if 'faces' in chosen and not faces_enabled:
         raise ChoiceError('faces_disabled', 'faces')
     _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen), chosen)
+    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
 
 
 STORED_STAGE_KEYS: Final[tuple[ProcessingStage, ...]] = tuple(s for s in STAGES if s != 'faces')
@@ -293,7 +309,7 @@ def stored_choice(
     chosen = frozenset(s for s in STAGES if s in on)
     _check_kind(kind, chosen)
     _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen), chosen)
+    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
 
 
 def _stored_on(stored: Mapping[str, object]) -> set[str]:

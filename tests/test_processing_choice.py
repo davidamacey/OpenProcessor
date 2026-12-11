@@ -29,6 +29,7 @@ from src.domain.processing_choice import (
     ingest_plan,
     needed_by,
     preset_named,
+    preset_stages,
     resolve_choice,
     stored_choice,
     stored_form,
@@ -136,10 +137,12 @@ class TestPresets:
         choice = resolve_choice('library', stages={'detect', 'ocr'}, faces_enabled=True)
         assert choice.preset == 'custom'
 
-    def test_presets_of_one_kind_are_distinct_sets(self) -> None:
+    @pytest.mark.parametrize('faces_enabled', [True, False])
+    def test_presets_of_one_kind_are_distinct_sets(self, faces_enabled: bool) -> None:
         for kind in KINDS:
-            sets = [PRESET_STAGES[n][kind] for n in NAMED if PRESET_STAGES[n][kind] is not None]
-            assert len(set(sets)) == len(sets)
+            sets = [preset_stages(n, kind, faces_enabled=faces_enabled) for n in NAMED]
+            named = [s for s in sets if s is not None]
+            assert len(set(named)) == len(named)
 
     def test_the_set_is_not_changed_to_fit_the_preset_name(self) -> None:
         stages = set(_set('full', 'library'))
@@ -147,9 +150,12 @@ class TestPresets:
         assert resolve_choice('library', stages=stages, faces_enabled=True).preset == 'custom'
 
     def test_preset_named_matches_only_an_exact_set(self) -> None:
-        assert preset_named('library', frozenset({'detect', 'region'})) == 'detect_and_label'
-        assert preset_named('library', frozenset({'detect'})) == 'custom'
-        assert preset_named('library', frozenset()) == 'custom'
+        def named(stages: set[str]) -> str:
+            return preset_named('library', frozenset(stages), faces_enabled=True)  # type: ignore[arg-type]
+
+        assert named({'detect', 'region'}) == 'detect_and_label'
+        assert named({'detect'}) == 'custom'
+        assert named(set()) == 'custom'
 
 
 class TestRefusals:
@@ -192,10 +198,21 @@ class TestRefusals:
     def test_faces_with_the_deployment_switch_off(self) -> None:
         assert _reason('library', {'faces'}, faces_enabled=False) == ('faces_disabled', 'faces')
 
-    def test_a_preset_with_faces_is_refused_while_the_deployment_has_them_off(self) -> None:
-        for name in ('full', 'like_immich'):
-            err = _refused('library', preset=name, faces_enabled=False)
-            assert err.reason == 'faces_disabled'
+    @pytest.mark.parametrize('name', ['full', 'like_immich'])
+    def test_a_preset_means_its_stages_this_server_can_run(self, name: PresetName) -> None:
+        # faces off for the server: the preset leaves faces out and keeps its name
+        choice = resolve_choice('library', preset=name, faces_enabled=False)
+        assert choice.stages == _set(name, 'library') - {'faces'}
+        assert choice.preset == name
+
+    def test_a_stage_set_naming_faces_is_still_refused_not_trimmed(self) -> None:
+        stages = set(_set('full', 'library'))
+        err = _refused('library', stages=stages, faces_enabled=False)
+        assert (err.reason, err.stage) == ('faces_disabled', 'faces')
+
+    def test_a_default_library_reads_as_full_on_a_server_with_faces_off(self) -> None:
+        choice = stored_choice('library', None, library_faces=True, faces_enabled=False)
+        assert (choice.preset, choice.stages) == ('full', _set('full', 'library') - {'faces'})
 
     def test_a_preset_without_faces_does_not_care_about_the_switch(self) -> None:
         choice = resolve_choice('library', preset='detect_and_label', faces_enabled=False)

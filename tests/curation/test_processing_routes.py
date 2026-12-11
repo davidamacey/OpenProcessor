@@ -226,18 +226,19 @@ class TestGet:
         assert people['available'] is False
         assert people['sentence'] == 'Faces are not found in new photos, so People does not grow.'
 
-    def test_the_deployment_switch_makes_faces_and_its_presets_unavailable(
+    def test_the_deployment_switch_makes_faces_unavailable_and_presets_leave_it_out(
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('OP_FACES_ENABLED', 'false')
         body = library.get(URL).json()
+        assert body['preset'] == 'full'
         rows = {r['stage']: r for r in body['stage_rows']}
         assert rows['faces']['available'] is False
         assert rows['faces']['unavailable_reason'] == 'Face recognition is off for this server.'
         presets = {p['name']: p for p in body['presets']}
-        assert not presets['full']['available']
-        assert not presets['like_immich']['available']
-        assert presets['detect_and_label']['available']
+        for name in ('full', 'like_immich', 'detect_and_label'):
+            assert presets[name]['available'], name
+            assert presets[name]['stages']['faces'] is False, name
 
     def test_faces_never_reads_on_while_the_deployment_has_them_off(
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
@@ -461,13 +462,24 @@ class TestRefusals:
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-        response = library.put(URL, json={'preset': 'like_immich', 'expected_revision': 0})
+        response = library.put(
+            URL, json={'stages': _stages('embed_frame', 'faces'), 'expected_revision': 0}
+        )
         assert response.status_code == 422
         assert (_detail(response)['reason'], _detail(response)['stage']) == (
             'faces_disabled',
             'faces',
         )
         assert fake.writes == []
+
+    def test_a_preset_with_faces_is_stored_without_them_while_the_deployment_has_them_off(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        response = library.put(URL, json={'preset': 'like_immich', 'expected_revision': 0})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body['preset'], body['stages']['faces']) == ('like_immich', False)
 
     def test_a_library_refuses_a_missing_need_too(
         self, library: TestClient, fake: FakeSettings
