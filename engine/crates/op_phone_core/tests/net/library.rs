@@ -114,6 +114,8 @@ async fn the_detail_is_decoded_from_the_contract_example() {
     assert_eq!(detail.objects[0].class_name, "car");
     assert_eq!(detail.files[0].format, "RAF");
     assert!(detail.text.available);
+    assert_eq!(detail.text.failure, None);
+    assert_eq!(detail.text.retry_scope, None);
     assert!(!detail.annotations.favourite);
     assert_eq!(detail.phone_hints.len(), 1);
     assert_eq!(detail.phone_hints[0].label, "Labels from the phone");

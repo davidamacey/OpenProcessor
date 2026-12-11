@@ -116,8 +116,13 @@ pub struct PhotoFileWire {
 pub struct PhotoText {
     /// The text, empty when none.
     pub ocr: String,
-    /// False while the text has not been read yet.
+    /// False while the text has not been read yet, and when the read failed (see `failure`).
     pub available: bool,
+    /// A plain sentence that says why the read failed; `None` unless it did.
+    pub failure: Option<String>,
+    /// The reprocess scope that reads the text again (`ocr`); `None` when the read did not fail
+    /// or no scope applies.
+    pub retry_scope: Option<String>,
 }
 
 /// What the person set on a photo (the phone reads the favourite).
