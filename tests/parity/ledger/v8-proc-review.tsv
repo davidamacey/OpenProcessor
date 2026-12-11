@@ -1,0 +1,2 @@
+# Lane v8-proc-review (plan 10, card P1 review): tests replaced when the faces rules of the processing choice were fixed.
+tests/test_processing_choice.py::TestStoredChoice::test_the_deployment_switch_is_not_part_of_a_stored_choice	gone: it pinned faces read on while the server has them off (the defect fixed here); replaced by test_the_deployment_switch_keeps_faces_out_of_what_runs_and_never_invalidates, which still pins that the switch never invalidates a stored choice

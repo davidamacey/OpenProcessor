@@ -70,7 +70,12 @@ def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
     faces = None if kind == 'workspace' else values_of(row.library if row else {}).faces_enabled
     revision = 0 if row is None else row.revision
     try:
-        choice = stored_choice(kind, None if row is None else row.processing, library_faces=faces)
+        choice = stored_choice(
+            kind,
+            None if row is None else row.processing,
+            library_faces=faces,
+            faces_enabled=faces_enabled(),
+        )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
     return StoredProcessing(choice, revision, row)

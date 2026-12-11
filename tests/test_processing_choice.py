@@ -243,22 +243,22 @@ class TestStoredChoice:
         return {'preset': 'custom', 'stages': {s: stages.get(s, False) for s in keys}}
 
     def test_no_stored_choice_reads_as_full(self) -> None:
-        library = stored_choice('library', None, library_faces=True)
+        library = stored_choice('library', None, library_faces=True, faces_enabled=True)
         assert (library.preset, library.stages) == ('full', _set('full', 'library'))
-        workspace = stored_choice('workspace', None, library_faces=None)
+        workspace = stored_choice('workspace', None, library_faces=None, faces_enabled=True)
         assert (workspace.preset, workspace.stages) == ('full', _set('full', 'workspace'))
 
     def test_a_library_takes_faces_from_its_setting_not_from_the_document(self) -> None:
         stored = stored_form(resolve_choice('library', preset='full', faces_enabled=True))
         assert 'faces' not in stored['stages']
-        on = stored_choice('library', stored, library_faces=True)
-        off = stored_choice('library', stored, library_faces=False)
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        off = stored_choice('library', stored, library_faces=False, faces_enabled=True)
         assert 'faces' in on.stages
         assert 'faces' not in off.stages
         assert (on.preset, off.preset) == ('full', 'custom')
 
     def test_the_default_without_faces_is_full_minus_faces(self) -> None:
-        off = stored_choice('library', None, library_faces=False)
+        off = stored_choice('library', None, library_faces=False, faces_enabled=True)
         assert off.stages == _set('full', 'library') - {'faces'}
 
     @pytest.mark.parametrize('kind', KINDS)
@@ -268,25 +268,28 @@ class TestStoredChoice:
             return
         written = resolve_choice(kind, preset=name, faces_enabled=True)
         faces = None if kind == 'workspace' else 'faces' in written.stages
-        assert stored_choice(kind, stored_form(written), library_faces=faces) == written
+        assert (
+            stored_choice(kind, stored_form(written), library_faces=faces, faces_enabled=True)
+            == written
+        )
 
     def test_a_set_that_breaks_a_dependency_is_refused_never_repaired(self) -> None:
         stored = self._stored('library', embed_crops=True)  # needs detect
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=False)
+            stored_choice('library', stored, library_faces=False, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('missing_dependency', 'detect')
 
     def test_a_set_the_kind_does_not_allow_is_refused(self) -> None:
         stored = self._stored('workspace', ocr=True)
         with pytest.raises(ChoiceError) as err:
-            stored_choice('workspace', stored, library_faces=None)
+            stored_choice('workspace', stored, library_faces=None, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
 
     def test_a_workspace_with_a_faces_setting_cannot_have_faces(self) -> None:
         with pytest.raises(ValueError, match='library_faces'):
-            stored_choice('workspace', None, library_faces=True)
+            stored_choice('workspace', None, library_faces=True, faces_enabled=True)
         with pytest.raises(ValueError, match='library_faces'):
-            stored_choice('library', None, library_faces=None)
+            stored_choice('library', None, library_faces=None, faces_enabled=True)
 
     @pytest.mark.parametrize(
         'stored',
@@ -302,34 +305,48 @@ class TestStoredChoice:
     )
     def test_a_document_of_the_wrong_shape_is_refused(self, stored: dict) -> None:
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
     def test_a_non_bool_value_is_refused(self) -> None:
         stored = self._stored('library')
         stored['stages']['detect'] = 1
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
     def test_a_stored_faces_key_in_a_library_is_refused(self) -> None:
         stored = self._stored('library')
         stored['stages']['faces'] = True
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
     def test_an_unknown_stage_key_is_refused_naming_it(self) -> None:
         stored = self._stored('library')
         stored['stages']['teleport'] = True
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'teleport')
 
-    def test_the_deployment_switch_is_not_part_of_a_stored_choice(self) -> None:
-        # stored_choice has no deployment parameter: a stored choice with faces stays valid
-        stored = stored_form(resolve_choice('library', preset='full', faces_enabled=True))
-        assert 'faces' in stored_choice('library', stored, library_faces=True).stages
+    @pytest.mark.parametrize('stored_full', [True, False])
+    def test_the_deployment_switch_keeps_faces_out_of_what_runs_and_never_invalidates(
+        self, stored_full: bool
+    ) -> None:
+        # a library whose own setting wants faces, on a server with faces off: faces never runs,
+        # and the stored choice stays valid for the day the server turns faces on
+        stored = (
+            stored_form(resolve_choice('library', preset='full', faces_enabled=True))
+            if stored_full
+            else None
+        )
+        off = stored_choice('library', stored, library_faces=True, faces_enabled=False)
+        assert 'faces' not in off.stages
+        assert {'faces', 'face_embed'}.isdisjoint(ingest_plan(off).branches)
+        people = next(e for e in effects(off) if e.feature == 'people')
+        assert not people.available
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert 'faces' in on.stages
 
 
 class TestEnginePlan:

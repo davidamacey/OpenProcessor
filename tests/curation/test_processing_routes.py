@@ -239,6 +239,19 @@ class TestGet:
         assert not presets['like_immich']['available']
         assert presets['detect_and_label']['available']
 
+    def test_faces_never_reads_on_while_the_deployment_has_them_off(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the library's own setting wants faces (its default), the server runs none
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        fake.seed(library={'faces_enabled': True})
+        body = library.get(URL).json()
+        assert body['stages']['faces'] is False
+        rows = {r['stage']: r for r in body['stage_rows']}
+        assert rows['faces']['on'] is False
+        people = next(e for e in body['effects'] if e['feature'] == 'people')
+        assert people['available'] is False
+
     def test_the_staged_note_and_the_region_note(
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -10,8 +10,10 @@ The rules, in the order they are checked:
 1. **The preset exists for the kind.** ``like_immich`` needs a face and a text store, which a
    workspace has not (``preset_not_supported``). ``custom`` is not a set to pick: send the stages.
 2. **The kind allows every stage** (:data:`KIND_ALLOWED`; ``stage_not_supported``).
-3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). Only a write
-   checks this one: the switch is deployment state, not part of the stored choice.
+3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). A write is
+   refused for it; a read leaves ``faces`` out while the switch is off. The switch is deployment
+   state, not part of the stored choice, so turning it off never makes a stored choice invalid, and
+   no choice read on a server with faces off ever runs them.
 4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
    missing stage).
 
@@ -260,13 +262,18 @@ def stored_form(choice: ProcessingChoice) -> dict[str, Any]:
 
 
 def stored_choice(
-    kind: ChoiceKind, stored: Mapping[str, object] | None, *, library_faces: bool | None
+    kind: ChoiceKind,
+    stored: Mapping[str, object] | None,
+    *,
+    library_faces: bool | None,
+    faces_enabled: bool,
 ) -> ProcessingChoice:
-    """The choice a project has: its stored document, or ``full`` when it has none.
+    """The choice a project runs: its stored document, or ``full`` when it has none.
 
     ``library_faces`` is the library setting ``faces_enabled`` for a library and ``None`` for a
-    workspace (anything else is a caller bug). The stored ``preset`` is not trusted: the name comes
-    from the set, so it cannot disagree with it after the faces switch moves on its own.
+    workspace (anything else is a caller bug). ``faces_enabled`` is the deployment switch: ``faces``
+    is on only when both are, the rule of ``faces_on``. The stored ``preset`` is not trusted: the
+    name comes from the set, so it cannot disagree with it after a faces switch moves on its own.
 
     Raises:
         ChoiceError: ``stored_malformed`` for a document of the wrong shape, ``stage_not_supported``
@@ -281,7 +288,7 @@ def stored_choice(
         on.discard('faces')
     else:
         on = _stored_on(stored)
-    if library_faces:
+    if library_faces and faces_enabled:
         on.add('faces')
     chosen = frozenset(s for s in STAGES if s in on)
     _check_kind(kind, chosen)
