@@ -7,12 +7,15 @@
    */
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import BackfillSteps from '$components/processing/BackfillSteps.svelte';
   import ProcessingEffects from '$components/processing/ProcessingEffects.svelte';
   import ProcessingPicker from '$components/processing/ProcessingPicker.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import SaveBar from '$components/ui/SaveBar.svelte';
+  import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import { BackfillRunner } from '$lib/processing/backfillRunner.svelte';
   import { ProcessingEditor } from '$lib/processing/processingController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -22,6 +25,7 @@
   });
 
   const editor = new ProcessingEditor();
+  const runner = new BackfillRunner();
   let confirming = $state(false);
 
   onMount(() => {
@@ -30,6 +34,7 @@
     return () => {
       ctl.abort();
       editor.dispose();
+      runner.dispose();
     };
   });
 
@@ -83,6 +88,15 @@
       >
         {editor.saveError}
       </p>
+    {/if}
+
+    {#if editor.backfill.length > 0 && editor.view}
+      <Section
+        title="Photos stored earlier"
+        description="You turned stages on. Run each one to fill it for the photos stored while it was off."
+      >
+        <BackfillSteps steps={editor.backfill} kind={editor.view.kind} {runner} />
+      </Section>
     {/if}
 
     <SaveBar

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
-import { ALL_STAGES, processingView } from '$lib/test/fixtures/processing';
+import { ALL_STAGES, processingView, servedView } from '$lib/test/fixtures/processing';
 import { ProcessingEditor, type ProcessingDeps } from './processingController.svelte';
 
 const ALL_ON = ALL_STAGES;
@@ -107,6 +107,23 @@ describe('ProcessingEditor', () => {
     });
     expect(ed.view?.revision).toBe(4);
     expect(ed.dirty).toBe(false);
+  });
+
+  it('keeps the served backfill steps after a save and drops them on the next change', async () => {
+    const saved = servedView('library_saved_with_backfill');
+    const ed = new ProcessingEditor(deps({ put: vi.fn(async () => saved) }));
+    await ed.load();
+    expect(ed.backfill).toEqual([]);
+    await ed.toggle('ocr', false);
+    await ed.save();
+    expect(ed.backfill.map((s) => s.stage)).toEqual([
+      'detect',
+      'faces',
+      'near_duplicates',
+      'clustering',
+    ]);
+    await ed.toggle('ocr', true);
+    expect(ed.backfill).toEqual([]);
   });
 
   it('reports a 409 as a conflict and keeps the draft', async () => {

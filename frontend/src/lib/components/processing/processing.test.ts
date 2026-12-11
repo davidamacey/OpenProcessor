@@ -8,6 +8,8 @@ import {
   servedView,
   stageRows,
 } from '$lib/test/fixtures/processing';
+import type { BackfillRunner } from '$lib/processing/backfillRunner.svelte';
+import BackfillSteps from './BackfillSteps.svelte';
 import PresetCard from './PresetCard.svelte';
 import ProcessingEffects from './ProcessingEffects.svelte';
 import StageOffBanner from './StageOffBanner.svelte';
@@ -124,5 +126,47 @@ describe('StageOffBanner', () => {
     await new Promise((r) => setTimeout(r, 10));
     flushSync();
     expect(q(el, 'stage-off-banner')).toBeNull();
+  });
+});
+
+describe('BackfillSteps', () => {
+  it('draws the served sentence with one button that runs the step', async () => {
+    const steps = servedView('library_saved_with_backfill').backfill;
+    const run = vi.fn(async () => {});
+    const runner = { states: {}, busy: () => false, run } as unknown as BackfillRunner;
+    const el = mountUi(BackfillSteps, { steps, kind: 'library', runner });
+    expect(q(el, 'backfill-step-detect')!.textContent).toContain(steps[0]!.sentence);
+    q(el, 'backfill-run-near_duplicates')!.click();
+    expect(run).toHaveBeenCalledWith(
+      steps.find((s) => s.stage === 'near_duplicates'),
+      'library',
+    );
+  });
+
+  it('shows the job status beside a started step and disables its button', () => {
+    const steps = servedView('library_saved_with_backfill').backfill;
+    const runner = {
+      states: { detect: { phase: 'running', status: 'running' } },
+      busy: (s: string) => s === 'detect',
+      run: vi.fn(),
+    } as unknown as BackfillRunner;
+    const el = mountUi(BackfillSteps, { steps, kind: 'library', runner });
+    expect(q(el, 'backfill-status-detect')!.textContent).toContain('running');
+    expect((q(el, 'backfill-run-detect') as HTMLButtonElement).disabled).toBe(true);
+    expect((q(el, 'backfill-run-faces') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('draws nothing without steps', () => {
+    const runner = {
+      states: {},
+      busy: () => false,
+      run: vi.fn(),
+    } as unknown as BackfillRunner;
+    expect(
+      q(
+        mountUi(BackfillSteps, { steps: [], kind: 'library', runner }),
+        'processing-backfill',
+      ),
+    ).toBeNull();
   });
 });

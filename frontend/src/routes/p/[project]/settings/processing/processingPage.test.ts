@@ -6,7 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import ProcessingPage from './+page.svelte';
-import { ALL_STAGES, effect, processingView } from '$lib/test/fixtures/processing';
+import {
+  ALL_STAGES,
+  effect,
+  processingView,
+  servedView,
+} from '$lib/test/fixtures/processing';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/projectPaths', async (orig) => ({
@@ -23,6 +28,7 @@ function json(body: unknown, status = 200): Response {
 
 let requests: { method: string; url: string; body: unknown }[];
 let previewAnswer: () => Response;
+let putAnswer: () => Response;
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | null = null;
 
@@ -31,6 +37,7 @@ const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${i
 beforeEach(() => {
   requests = [];
   previewAnswer = () => json(processingView());
+  putAnswer = () => json(processingView({ revision: 4 }));
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -42,8 +49,20 @@ beforeEach(() => {
         body: init.body ? JSON.parse(String(init.body)) : undefined,
       });
       if (u.endsWith('/processing/preview')) return previewAnswer();
-      if (u.endsWith('/processing') && method === 'PUT')
-        return json(processingView({ revision: 4 }));
+      if (u.endsWith('/processing') && method === 'PUT') return putAnswer();
+      if (u.endsWith('/reprocess'))
+        return json({
+          dry_run: false,
+          scopes: [],
+          job: { job_id: 'j1', status: 'queued' },
+        });
+      if (u.endsWith('/jobs/j1'))
+        return json({
+          id: 'j1',
+          kind: 'reprocess',
+          status: 'completed',
+          error_message: null,
+        });
       if (u.endsWith('/processing')) return json(processingView());
       return json({}, 404);
     }),
@@ -163,5 +182,40 @@ describe('processing page', () => {
       expected_revision: 3,
       preset: null,
     });
+  });
+
+  it('after a save that turned stages on, shows the served steps and runs one as served', async () => {
+    const saved = servedView('library_saved_with_backfill');
+    putAnswer = () => json(saved);
+    await mountPage();
+    await untick('ocr');
+    await vi.waitFor(() => {
+      flushSync();
+      expect(
+        document
+          .querySelector<HTMLButtonElement>('[data-testid="save-bar"] .btn-primary')!
+          .getAttribute('aria-disabled'),
+      ).not.toBe('true');
+    });
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="save-bar"] .btn-primary')!
+      .click();
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((b) => b.textContent?.trim() === 'Save')!
+      .click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q('backfill-step-detect')).not.toBeNull();
+    });
+    expect(q('backfill-step-detect')!.textContent).toContain(saved.backfill[0]!.sentence);
+    q('backfill-run-detect')!.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q('backfill-status-detect')!.textContent).toContain('completed');
+    });
+    expect(requests.find((r) => r.url.endsWith('/reprocess'))!.body).toEqual(
+      saved.backfill[0]!.suggested_reprocess,
+    );
   });
 });

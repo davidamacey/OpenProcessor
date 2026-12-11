@@ -8,6 +8,7 @@
  * read, and a 409 keeps the draft so the person can reload or keep their edits.
  */
 import type {
+  BackfillStep,
   FeatureEffect,
   ProcessingProposal,
   ProcessingStages,
@@ -51,6 +52,8 @@ export class ProcessingEditor {
   saving = $state(false);
   saveError = $state<string | null>(null);
   conflict = $state(false);
+  /** What the last save offers for photos stored while a stage was off (served on the PUT only). */
+  backfill = $state.raw<BackfillStep[]>([]);
 
   #deps: ProcessingDeps;
   #abort: AbortController | null = null;
@@ -105,6 +108,7 @@ export class ProcessingEditor {
 
   #adopt(next: ProcessingView): void {
     this.view = next;
+    this.backfill = [];
     this.draft = null;
     this.preview = null;
     this.refusal = null;
@@ -143,6 +147,7 @@ export class ProcessingEditor {
 
   async #propose(proposal: ProcessingProposal): Promise<void> {
     this.#cancel();
+    this.backfill = [];
     this.draft = proposal;
     this.refusal = null;
     this.saveError = null;
@@ -182,6 +187,7 @@ export class ProcessingEditor {
         expected_revision: this.view.revision,
       });
       this.#adopt(saved);
+      this.backfill = saved.backfill;
       return true;
     } catch (e) {
       this.saveError = apiErrorText(e);
