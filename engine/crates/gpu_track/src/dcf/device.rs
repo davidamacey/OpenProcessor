@@ -26,8 +26,8 @@ use super::params::{DcfParams, REGULARISATION};
 use cudakit::cudarc::driver::{
     CudaSlice, CudaStream, DevicePtr, DeviceRepr, PinnedHostSlice, ValidAsZeroBits, result,
 };
-use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::track::{Batch, FrameSpan, Span, SpanMut, StateSpans, StateSpansMut, Track};
+use gpu_nn::kernels::{NnRuntime, new_stream};
 use gpu_nn::reference::track::{FeatureShape, constants};
 
 /// Why the device backend failed.
@@ -205,7 +205,7 @@ impl GpuBackend {
     /// The card refuses the state or the tables.
     pub fn new(shared: &Arc<DcfKernels>, params: DcfParams) -> Result<Self, DeviceError> {
         let context = shared.runtime.gpu().context();
-        let stream = context.new_stream().map_err(fault)?;
+        let stream = new_stream(context).map_err(fault)?;
         let row = params.channels() * params.n * params.n;
         let (targets, n) = (params.max_targets, params.n);
         let tables = Tables {

@@ -297,17 +297,23 @@ async fn each_failure_class_is_its_status_and_internal_carries_the_prefix() {
 async fn a_photo_past_the_request_deadline_is_answered_with_the_stage_it_was_in() {
     let (front, handle) = front(8, 0.3);
     let started = Instant::now();
-    let status = refused(infer(&front, request(b"stub:hold_ms=5000,stage=embed_pe", FRAME)).await);
+    let status = refused(
+        infer(
+            &front,
+            request(b"stub:hold_ms=5000,stage=embed_pe_frame", FRAME),
+        )
+        .await,
+    );
     assert_eq!(status.code(), Code::DeadlineExceeded);
     assert_eq!(
         status.message(),
-        "frame engine: no answer within 0.3 s (stage embed_pe)"
+        "frame engine: no answer within 0.3 s (stage embed_pe_frame)"
     );
     assert!(started.elapsed() < Duration::from_secs(2));
     assert_eq!(handle.in_flight(), 0);
     let text = front.state.metrics.render();
     assert!(
-        text.contains("op_frame_engine_request_deadlines_total{stage=\"embed_pe\"} 1"),
+        text.contains("op_frame_engine_request_deadlines_total{stage=\"embed_pe_frame\"} 1"),
         "{text}"
     );
     infer(&front, request(b"x", FRAME))

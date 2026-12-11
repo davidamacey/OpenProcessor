@@ -29538,10 +29538,10 @@
             },
             "source_state": "present",
             "text": {
-              "available": false,
-              "failure": "The reading engine stopped while it read this one.",
-              "ocr": "",
-              "retry_scope": "ocr"
+              "available": true,
+              "failure": null,
+              "ocr": "TAP Air Portugal",
+              "retry_scope": null
             },
             "title": null,
             "track_id": null,
@@ -30874,10 +30874,10 @@
         "additionalProperties": false,
         "examples": [
           {
-            "available": false,
-            "failure": "The reading engine stopped while it read this one.",
-            "ocr": "",
-            "retry_scope": "ocr"
+            "available": true,
+            "failure": null,
+            "ocr": "TAP Air Portugal",
+            "retry_scope": null
           }
         ],
         "properties": {

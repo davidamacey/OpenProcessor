@@ -36,6 +36,15 @@ pub struct ByStage {
     pub stage: String,
 }
 
+/// Label set of a series split by the plan a photo ran.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByPlan {
+    /// The plan's branches in the contract's order joined with `+` (`detect+embed_frame`), or
+    /// `none` for a plan with no branch. The vocabulary of branches is closed, so the values are
+    /// bounded (prometheus.io, "Instrumentation": labels of bounded cardinality).
+    pub plan: String,
+}
+
 /// Label set of a series split by outcome.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByOutcome {
@@ -94,6 +103,10 @@ pub struct Metrics {
     pub stage_seconds: Family<ByStage, Seconds>,
     /// Images that ran each stage (`op_frame_engine_stage_observations`).
     pub stage_observations: Family<ByStage, Counter>,
+    /// Photos answered `ok`, by the plan they ran (`op_frame_engine_plan_photos`).
+    pub plan_photos: Family<ByPlan, Counter>,
+    /// Wall seconds from arrival to the answer of those photos (`op_frame_engine_plan_seconds`).
+    pub plan_seconds: Family<ByPlan, Seconds>,
     /// Requests admitted and not yet answered.
     pub in_flight: Gauge,
     /// Bytes of the input region handed out.
@@ -158,6 +171,20 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
         "op_frame_engine_stage_observations",
         "Images that ran a frame engine stage.",
         m.stage_observations.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_plan_photos",
+        "Photos answered ok, by the plan they ran: the plan's branches in the contract's order \
+             joined with +.",
+        m.plan_photos.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_plan_seconds",
+        "Wall seconds from a photo's arrival to its ok answer, by the plan it ran (the \
+             seconds of the photos counted in op_frame_engine_plan_photos).",
+        m.plan_seconds.clone(),
     );
     register(
         registry,
@@ -280,6 +307,8 @@ impl Metrics {
         let m = Self {
             stage_seconds: Family::default(),
             stage_observations: Family::default(),
+            plan_photos: Family::default(),
+            plan_seconds: Family::default(),
             in_flight: Gauge::default(),
             slab_in_use: Gauge::default(),
             slab_peak: Gauge::default(),
@@ -330,6 +359,16 @@ impl Metrics {
         }
     }
 
+    /// Counts one photo answered `ok` for the plan `branches` (in the contract's order) and adds
+    /// its `seconds` from arrival to answer.
+    pub fn publish_plan(&self, branches: &[String], seconds: f64) {
+        let label = ByPlan {
+            plan: plan_key(branches),
+        };
+        self.plan_photos.get_or_create(&label).inc();
+        self.plan_seconds.get_or_create(&label).inc_by(seconds);
+    }
+
     /// Counts a request answered `DEADLINE_EXCEEDED` in `stage`.
     pub fn count_deadline(&self, stage: &str) {
         self.deadlines
@@ -346,6 +385,15 @@ impl Metrics {
                 cause: cause.to_owned(),
             })
             .inc();
+    }
+}
+
+/// The label value of a plan: its branches joined with `+`, `none` for no branch.
+pub fn plan_key(branches: &[String]) -> String {
+    if branches.is_empty() {
+        "none".to_owned()
+    } else {
+        branches.join("+")
     }
 }
 
@@ -491,7 +539,7 @@ mod tests {
         m.publish_stages([("detect", 0.25), ("decode", 1.5)]);
         m.publish_stages([("detect", 0.25)]);
         m.in_flight.set(3);
-        m.count_deadline("embed_pe");
+        m.count_deadline("embed_pe_frame");
         m.count_overload("in_flight");
         let text = m.render();
         let s = samples(&text);
@@ -524,7 +572,7 @@ mod tests {
         assert_eq!(
             value(
                 "op_frame_engine_request_deadlines_total",
-                "stage=\"embed_pe\""
+                "stage=\"embed_pe_frame\""
             )
             .as_deref(),
             Some("1")
@@ -568,6 +616,7 @@ mod tests {
     /// A registry with one sample in every labelled family (a family with no child has no line).
     fn used() -> Arc<Metrics> {
         let m = Metrics::new();
+        m.publish_plan(&["detect".to_owned()], 0.5);
         m.budget_waits
             .get_or_create(&ByOutcome {
                 outcome: "admitted".into(),
@@ -660,11 +709,33 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_counts_once_under_its_plans_key_and_adds_its_seconds() {
+        let m = Metrics::new();
+        let plan: Vec<String> = ["detect", "embed_frame", "faces", "face_embed"]
+            .map(String::from)
+            .to_vec();
+        m.publish_plan(&plan, 0.5);
+        m.publish_plan(&plan, 0.25);
+        m.publish_plan(&[], 1.0);
+        let text = m.render();
+        let key = "plan=\"detect+embed_frame+faces+face_embed\"";
+        assert!(
+            text.contains(&format!("op_frame_engine_plan_photos_total{{{key}}} 2")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("op_frame_engine_plan_seconds_total{{{key}}} 0.75")),
+            "{text}"
+        );
+        assert!(text.contains("op_frame_engine_plan_photos_total{plan=\"none\"} 1"));
+    }
+
+    #[test]
     fn every_stage_of_the_contract_can_be_published() {
         let m = Metrics::new();
         m.publish_stages(contract().stages.iter().map(|stage| (stage.as_str(), 0.5)));
         let text = m.render();
-        assert_eq!(contract().stages.len(), 25);
+        assert_eq!(contract().stages.len(), 27);
         for stage in &contract().stages {
             assert!(
                 text.contains(&format!(

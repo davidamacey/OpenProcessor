@@ -22,6 +22,7 @@ use cudakit::cudarc::driver::{
 
 use crate::card::{CudaCard, CudaIdentity, PciAddress};
 use crate::device::{CopySpan, CopyToken, DeviceBackend, Direction, check_fits};
+use crate::gated;
 use crate::nvml::format_cuda_uuid;
 use crate::select::SelectedDevice;
 use crate::{GpuError, VramProbe};
@@ -148,7 +149,7 @@ impl CudaDevice {
     /// driver call.
     pub fn open_on(selected: &SelectedDevice, context: Arc<CudaContext>) -> Result<Self, GpuError> {
         check_opened(&context, selected)?;
-        let stream = context.new_stream().map_err(driver("cuStreamCreate"))?;
+        let stream = gated::new_stream(&context).map_err(driver("cuStreamCreate"))?;
         Ok(Self { context, stream })
     }
 

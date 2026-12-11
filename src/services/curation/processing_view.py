@@ -97,7 +97,10 @@ def _preset_option(choice: ProcessingChoice, name: PresetName, facts: ViewFacts)
     reason = None
     if name != 'custom':
         try:
-            resolve_choice(choice.kind, preset=name, faces_enabled=facts.faces_deployment)
+            # the set this server runs for the preset, not the table's: faces off leaves faces out
+            chosen = resolve_choice(
+                choice.kind, preset=name, faces_enabled=facts.faces_deployment
+            ).stages
         except ChoiceError as err:
             reason = words.refusal(err.reason, err.stage)
     return PresetOption(

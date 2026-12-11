@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{Golden, error, tiny_det, tiny_rec};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -49,7 +49,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     Some(Card { runtime, store })
 }
 

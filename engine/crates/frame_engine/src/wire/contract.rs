@@ -47,6 +47,8 @@ pub struct Contract {
     pub plan: PlanRules,
     /// The stage names of the stage metrics, in order.
     pub stages: Vec<String>,
+    /// For each stage, the plan branch whose work it is, or `always` or `derivatives`.
+    pub stage_branch: BTreeMap<String, String>,
     /// The metric families the engine serves.
     pub metrics: Vec<MetricFamily>,
     /// The optional `source` input, by which the native engine reads a photo from a file.

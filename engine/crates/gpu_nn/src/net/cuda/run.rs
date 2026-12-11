@@ -7,6 +7,7 @@ mod handoff;
 mod readback;
 mod rows_read;
 
+pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
 pub use readback::{Read, Readback};

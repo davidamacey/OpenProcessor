@@ -33,7 +33,7 @@ use frame_engine::video::card::CardParts;
 use frame_engine::video::metrics::{RunSink, RunTotals, log_sink};
 use frame_engine::video::settings::VideoSettings;
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
 use gpu_track::config::VisualTrackerType;
@@ -126,7 +126,7 @@ pub fn rig_for(models: &Path, slots: usize) -> Rig {
     let metrics = Metrics::new();
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
     let dev = Arc::new(CudaDevice::open(&selected).expect("the card"));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
     let precision = if std::env::var("OP_VIDEO_TEST_FP16").is_ok() {
         Precision::Fp16
     } else {

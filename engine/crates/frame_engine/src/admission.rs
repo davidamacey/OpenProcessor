@@ -249,8 +249,8 @@ mod tests {
     fn the_deadline_message_is_the_python_front_text() {
         let t0 = Instant::now();
         assert_eq!(
-            RequestClock::start(t0, 60.0).exceeded_message("embed_pe"),
-            "no answer within 60 s (stage embed_pe)"
+            RequestClock::start(t0, 60.0).exceeded_message("embed_pe_frame"),
+            "no answer within 60 s (stage embed_pe_frame)"
         );
         assert_eq!(
             RequestClock::start(t0, 0.3).exceeded_message("detect"),

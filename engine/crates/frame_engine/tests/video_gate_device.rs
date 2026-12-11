@@ -54,7 +54,7 @@ use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
 use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_track::BBox;
 use gpu_track::dcf::Dcf;
 use gpu_track::dcf::device::DcfKernels;
@@ -146,7 +146,7 @@ fn setup(slots_setting: Option<u32>) -> Setup {
     load_models(&rt, &rig, &video);
     let mut config = analyser_config(&video, &models).expect("detector facts");
     apply_arm(&mut config);
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
     let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));
     let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), Some(visual)).expect("card"));
     Setup {

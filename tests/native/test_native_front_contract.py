@@ -547,12 +547,12 @@ async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
     t = triton(engine)
     started = time.monotonic()
     with pytest.raises(InferenceServerException) as err:
-        await t.infer(script(hold_ms=4000, stage='embed_pe'), FRAME)
+        await t.infer(script(hold_ms=4000, stage='embed_pe_frame'), FRAME)
     elapsed = time.monotonic() - started
     assert code_of(err) == 'StatusCode.DEADLINE_EXCEEDED'
-    assert err.value.message() == 'frame engine: no answer within 1 s (stage embed_pe)'
+    assert err.value.message() == 'frame engine: no answer within 1 s (stage embed_pe_frame)'
     assert 0.9 < elapsed < 3.0
-    assert await engine.deadlines() == {'embed_pe': 1.0}
+    assert await engine.deadlines() == {'embed_pe_frame': 1.0}
     assert (await t.infer(PHOTO, FRAME)).as_numpy('status')[0] == b'ok', (
         'and the next photo is served'
     )

@@ -6,8 +6,11 @@
 //! A request line is the JSON object `{"model", "version", "family", "precision", "shapes",
 //! "max_batch", "opt_batch"}`, written as Python's `json.dumps` writes it (the accepted lines of
 //! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). An FP16
-//! detector needs its FP32 engine too (the rerun of a flagged image); `auto` precision asks for
-//! both, so the engine of either resolution is built whatever card the build runs on.
+//! engine needs its FP32 engine too (the rerun of a flagged image); `auto` precision asks for
+//! both, so the engine of either resolution is built whatever card the build runs on. That holds
+//! for every family: the detectors (`OP_FRAME_ENGINE_YOLO_PRECISION`), the face networks
+//! (`..._FACES_PRECISION`), the image encoders (`..._ENCODER_PRECISION`) and the OCR networks
+//! with the plate reader (`..._OCR_PRECISION`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -92,8 +95,9 @@ type Served = (Vec<(usize, usize)>, PrecisionChoice);
 /// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
 /// `architecture`, `config` its serving config) is served at, one profile each, and the precision
 /// setting that chooses its engines: photos and video share the detectors' shape set, the
-/// recogniser serves its one. The encoders and OCR networks are built FP32 (TF32 allowed). `None`
-/// for a model the executor builds no engine of (a text tower).
+/// recogniser serves its one. The encoders and the OCR networks take the precision of their own
+/// settings, as the detectors and the face networks do. `None` for a model the executor builds no
+/// engine of (a text tower).
 fn served_shapes(
     family: Family,
     (architecture, manifest): (&str, &str),
@@ -116,9 +120,13 @@ fn served_shapes(
             )))
         }
         Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
+            let choice = settings
+                .rows_precisions()
+                .of(family)
+                .ok_or_else(|| format!("{} has no rows precision setting", family.name()))?;
             Ok(
                 embed::serving(family, architecture, config, &default_ocr_shapes())?
-                    .map(|(_, shapes)| (shapes, PrecisionChoice::Fp32)),
+                    .map(|(_, shapes)| (shapes, choice)),
             )
         }
     }

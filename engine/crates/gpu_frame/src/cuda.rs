@@ -137,7 +137,12 @@ impl Context {
     /// the context); a sticky code marks the context lost.
     pub fn synchronize(&self) -> Result<(), CudaError> {
         self.bind()?;
-        self.check("cuCtxSynchronize", result::ctx::synchronize())
+        // Takes turns with a stream capture: the driver refuses this call while one runs anywhere in
+        // the process and invalidates it (`gpu_ctx_gate`).
+        self.check(
+            "cuCtxSynchronize",
+            gpu_ctx_gate::context_wide(result::ctx::synchronize),
+        )
     }
 
     /// Whether a call of this context answered a sticky code.

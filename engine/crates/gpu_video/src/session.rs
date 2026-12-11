@@ -499,8 +499,9 @@ impl NvdecDecoder {
         display_delay: u32,
     ) -> Result<Self, VideoError> {
         bind(&context)?;
-        let stream = context
-            .new_stream()
+        // The first stream of a context object synchronizes the context (cudarc), which a capture
+        // running in the process forbids: take turns with it.
+        let stream = gpu_ctx_gate::context_wide(|| context.new_stream())
             .map_err(|e| VideoError::Context(e.to_string()))?;
         let ready = context
             .new_event(Some(sys::CUevent_flags::CU_EVENT_DISABLE_TIMING))

@@ -58,6 +58,10 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - FP16 tensor-core paths on cards of compute capability 8.0 and newer, FP32 on older ones. `OP_FRAME_ENGINE_FACES_PRECISION`
   (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`auto` by default, `fp32`, `fp16`) choose. An FP16 batch that
   overflows is run again in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total`.
+- FP16 engines for the image encoders (PE-Core, MobileCLIP image tower) and the OCR networks and plate reader on the TensorRT
+  executor, with the safety of the detectors: ModelOpt AutoCast engines built next to an FP32 engine, an image whose outputs hold a NaN
+  or an infinity rerun alone on the FP32 engine and counted. `OP_FRAME_ENGINE_ENCODER_PRECISION` and `OP_FRAME_ENGINE_OCR_PRECISION`
+  (`auto`, the default: FP16 on compute capability 8.0 and newer; `fp32`; `fp16`, refused on the `rust` executor, which has no FP16 form of them).
 - The PE image encoder's linear layers run on TF32 tensor cores on cards of compute capability 8.0 and newer, FP32 on older
   ones. `OP_FRAME_ENGINE_PE_PRECISION` (`auto`, the default, `fp32`, `tf32`) chooses; the other steps of the encoder stay FP32.
 - Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
