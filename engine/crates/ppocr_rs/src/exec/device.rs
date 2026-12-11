@@ -18,6 +18,8 @@ mod fp16;
 mod fp32;
 mod from_device;
 
+pub use from_device::BestOutcome;
+
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;

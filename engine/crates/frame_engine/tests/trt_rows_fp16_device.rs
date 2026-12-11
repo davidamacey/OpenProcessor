@@ -123,7 +123,7 @@ fn photos() -> Vec<turbojpeg::Image<Vec<u8>>> {
 struct Rig {
     dev: Arc<CudaDevice>,
     governor: Arc<EvictingGovernor>,
-    weights: WeightStore<CudaDevice>,
+    weights: Arc<WeightStore<CudaDevice>>,
     rust: Arc<CudaSessions>,
     trt: Arc<TrtSessions>,
     metrics: Arc<Metrics>,
@@ -152,13 +152,13 @@ fn rig() -> Rig {
         .expect("a budget"),
     );
     let staging = Arc::new(PinnedPool::new(Arc::clone(&dev), 1 << 20, 2).expect("staging"));
-    let weights = WeightStore::new(
+    let weights = Arc::new(WeightStore::new(
         Arc::clone(&dev),
         Arc::clone(&governor),
         staging,
         Arc::new(NoSink),
         Duration::from_secs(5),
-    );
+    ));
     let capability = runtime.gpu().compute_capability();
     let rust = Arc::new(CudaSessions::new(
         Arc::clone(&runtime),

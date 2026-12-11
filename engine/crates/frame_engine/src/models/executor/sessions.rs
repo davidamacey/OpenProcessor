@@ -184,33 +184,6 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         }
         (precision, found)
     }
-
-    /// The `rust` executor serves a one-network family at FP32: `auto` says so, `fp16` is refused
-    /// (it has no FP16 form of these networks, plan 09 section 3.4).
-    fn rows_on_rust(
-        family: Family,
-        name: &str,
-        want: PrecisionChoice,
-        why: &str,
-    ) -> Result<(), LoadError> {
-        let setting = RowsPrecisions::setting(family).unwrap_or("the precision setting");
-        match want {
-            PrecisionChoice::Fp16 => Err(failed(format!(
-                "{name}: {setting}=fp16, but the model runs on the rust executor ({why}), which has \
-                 no FP16 form of the {} networks: use auto or fp32, or run them on TensorRT",
-                family.name()
-            ))),
-            PrecisionChoice::Auto => {
-                tracing::info!(
-                    %name,
-                    "the {} networks stay FP32: the rust executor has no FP16 form of them",
-                    family.name()
-                );
-                Ok(())
-            }
-            PrecisionChoice::Fp32 => Ok(()),
-        }
-    }
 }
 
 /// The compute capability of the card an engine host names (`"8.6"`); `(0, 0)` for text that is
@@ -306,7 +279,6 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         let choice = self.choices.of(family);
         let want = self.rows_precision.of(family).unwrap_or_default();
         if choice == ExecutorChoice::Rust {
-            Self::rows_on_rust(family, name, want, "the family runs on the rust executor")?;
             return Ok(RowsPlacement::rust());
         }
         let (precision, found) = self.find_rows_engine(family, name, at, shapes, want);
@@ -316,11 +288,6 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             .current
             .filter(|_| resolution.executor == Executor::TensorRt)
         else {
-            let why = resolution
-                .detail
-                .clone()
-                .unwrap_or_else(|| resolution.reason.name().to_owned());
-            Self::rows_on_rust(family, name, want, &why)?;
             return Ok(RowsPlacement {
                 resolution,
                 trt: None,

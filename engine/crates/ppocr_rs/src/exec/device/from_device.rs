@@ -1,7 +1,7 @@
 //! [`DeviceSession::run`] on crops that are already on the card (card P2.4): the region slices a
 //! kernel of the frame engine wrote, copied device to device into the session's input.
 
-use gpu_nn::net::cuda::{Bound, DeviceSource, expect_total};
+use gpu_nn::net::cuda::{Bound, DeviceSource, Outcome, expect_total};
 
 use gpu_nn::net::fp16::Precision;
 
@@ -26,8 +26,29 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_from_device_at(shape, batch, parts)?.rows)
+    }
+
+    /// [`Self::run_from_device`] with what the pass came to: the precision the rows were computed
+    /// in, whether an FP16 pass overflowed and how many images were rerun in FP32, so the engine
+    /// can count them. An FP32 session never falls back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device`].
+    pub fn run_from_device_at(
+        &mut self,
+        shape: Shape,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Outcome, DeviceError> {
         match &mut self.path {
-            Path::Fp32(s) => s.run_from_device(shape, batch, parts),
+            Path::Fp32(s) => Ok(Outcome {
+                rows: s.run_from_device(shape, batch, parts)?,
+                precision: Precision::Fp32,
+                fell_back: false,
+                reran: 0,
+            }),
             Path::Fp16(s) => s.run_from_device(shape, batch, parts),
         }
     }
@@ -50,11 +71,47 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<(Vec<u32>, Vec<f32>), DeviceError> {
+        let best = self.best_classes_from_device_at(shape, batch, parts)?;
+        Ok((best.classes, best.scores))
+    }
+
+    /// [`Self::best_classes_from_device`] with what the pass came to ([`Self::run_from_device_at`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::best_classes_from_device`].
+    pub fn best_classes_from_device_at(
+        &mut self,
+        shape: Shape,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<BestOutcome, DeviceError> {
         match &mut self.path {
-            Path::Fp32(s) => s.best_classes_from_device(shape, batch, parts),
+            Path::Fp32(s) => {
+                let (classes, scores) = s.best_classes_from_device(shape, batch, parts)?;
+                Ok(BestOutcome {
+                    classes,
+                    scores,
+                    fell_back: false,
+                    reran: 0,
+                })
+            }
             Path::Fp16(s) => s.best_classes_from_device(shape, batch, parts),
         }
     }
+}
+
+/// The best class of each time step and its probability, with what the pass came to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestOutcome {
+    /// The arg-max class of each step, `[batch][steps]`.
+    pub classes: Vec<u32>,
+    /// Its probability, `[batch][steps]`.
+    pub scores: Vec<f32>,
+    /// Whether an FP16 pass overflowed and its images were rerun in FP32.
+    pub fell_back: bool,
+    /// How many images were rerun.
+    pub reran: usize,
 }
 
 impl Fp32Session {
@@ -100,12 +157,10 @@ impl Fp16Session {
         shape: Shape,
         batch: usize,
         parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, DeviceError> {
-        let precision = Precision::Fp16;
+    ) -> Result<Outcome, DeviceError> {
         Ok(self
             .sessions(shape)?
-            .run_from_device_at(precision, batch, parts)?
-            .rows)
+            .run_from_device_at(Precision::Fp16, batch, parts)?)
     }
 
     pub(super) fn best_classes_from_device(
@@ -113,10 +168,21 @@ impl Fp16Session {
         shape: Shape,
         batch: usize,
         parts: &[DeviceSource],
-    ) -> Result<(Vec<u32>, Vec<f32>), DeviceError> {
+    ) -> Result<BestOutcome, DeviceError> {
         let spec = self.recogniser()?;
         let columns = (spec.classes, spec.padded_classes());
-        let rows = self.run_from_device(shape, batch, parts)?;
-        Ok(best_classes(&rows, columns))
+        let Outcome {
+            rows,
+            fell_back,
+            reran,
+            ..
+        } = self.run_from_device(shape, batch, parts)?;
+        let (classes, scores) = best_classes(&rows, columns);
+        Ok(BestOutcome {
+            classes,
+            scores,
+            fell_back,
+            reran,
+        })
     }
 }
