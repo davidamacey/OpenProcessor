@@ -85,7 +85,7 @@ async def put_processing(body: ProcessingUpdate, session: DbSessionDep) -> Proce
         )
     except ChoiceError as err:
         raise _refusal(422, err) from err
-    steps = [] if before is None else backfill_steps(stored.choice.stages - before)
+    steps = [] if before is None else backfill_steps(stored.choice.stages - before, kind)
     return await view_of(session, project_id, stored.choice, stored.row, steps)
 
 

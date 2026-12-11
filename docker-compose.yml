@@ -182,18 +182,20 @@ services:
       memlock: -1
     healthcheck:
       # Healthy means serving (KServe ModelReady of the frame model): the front answers only after the
-      # preload, and a healthy answer inside start_period marks the container healthy at once. start_period
-      # is only how long a start that is still loading may fail the probe without counting against
-      # retries (Docker healthcheck reference); it is not a load-time budget. The engine reports no
-      # preload progress to size it from, so the figure is a floor, not the cold-load time. Measured at
-      # Gate 2 (docs/design/v080_rust/02_sources.md section E): loads take turns, so a cold start pays
-      # the sum of its preloaded models' loads (175 s for a model of the warm-up-graph build, 498 s
-      # for one of max_batch_size 128 on a loaded host); the build that drops the FP32 warm-up graphs
-      # is what shortens it, and this value is not raised to match the slow figures.
+      # preload, and a healthy answer inside start_period marks the container healthy at once. Probes
+      # that fail inside start_period do not count against retries (Docker healthcheck reference,
+      # https://docs.docker.com/reference/dockerfile/#healthcheck; compose spec healthcheck), so the
+      # period is the load budget: a dependent with `condition: service_healthy` waits for the engine
+      # and `compose up` fails only when the engine stays unhealthy after it. Measured loads take
+      # turns, so a cold start pays the sum of its preloaded models' loads: 175 s (warm-up-graph build,
+      # Gate 2, docs/design/v080_rust/02_sources.md section E), about 300 s on a fresh install
+      # (first model to serving, 2026-12-11; a 300 s period ended before it served and `up` failed),
+      # 498 s for one of max_batch_size 128 on a loaded host. 900 s is that worst figure with
+      # margin, the same budget as the video engine.
       test: ["CMD", "op-frame-engine", "health"]
       interval: 10s
       timeout: 5s
-      start_period: 300s
+      start_period: 900s
       retries: 3
     deploy:
       resources:

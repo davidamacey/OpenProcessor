@@ -30,7 +30,7 @@ describe('BackfillRunner', () => {
   it('posts the served reprocess as it is and shows the job status', async () => {
     const d = deps();
     const r = new BackfillRunner(d);
-    await r.run(step('detect'), 'library');
+    await r.run(step('detect'));
     expect(d.reprocess).toHaveBeenCalledWith(
       step('detect').suggested_reprocess,
       expect.anything(),
@@ -43,26 +43,41 @@ describe('BackfillRunner', () => {
     });
   });
 
-  it('starts the near-duplicate run for its action, by the project kind', async () => {
+  it('posts the near-duplicate request the step carries, whatever the project kind', async () => {
     const d = deps();
     const r = new BackfillRunner(d);
-    await r.run(step('near_duplicates'), 'library');
+    const served = step('near_duplicates');
+    await r.run({ ...served, near_duplicates_request: { level: 'item', mode: 'full' } });
     expect(d.nearDup).toHaveBeenCalledWith(
-      { level: 'image', mode: 'full' },
-      expect.anything(),
-    );
-    await r.run(step('near_duplicates'), 'workspace');
-    expect(d.nearDup).toHaveBeenLastCalledWith(
       { level: 'item', mode: 'full' },
       expect.anything(),
     );
     expect(d.reprocess).not.toHaveBeenCalled();
+    await r.run(served);
+    expect(d.nearDup).toHaveBeenLastCalledWith(
+      served.near_duplicates_request,
+      expect.anything(),
+    );
   });
 
-  it('starts the cluster run for its action', async () => {
+  it('posts the cluster target the step carries', async () => {
     const d = deps();
-    await new BackfillRunner(d).run(step('clustering'), 'library');
-    expect(d.cluster).toHaveBeenCalledWith('region_box', expect.anything());
+    const served = step('clustering');
+    await new BackfillRunner(d).run({
+      ...served,
+      cluster_request: { target: 'item', level: 'class' },
+    });
+    expect(d.cluster).toHaveBeenCalledWith('item', expect.anything());
+    await new BackfillRunner(d).run(served);
+    expect(d.cluster).toHaveBeenLastCalledWith('region_box', expect.anything());
+  });
+
+  it('refuses an action step that carries no request', async () => {
+    const d = deps();
+    const r = new BackfillRunner(d);
+    await r.run({ ...step('clustering'), cluster_request: null });
+    expect(d.cluster).not.toHaveBeenCalled();
+    expect(r.states['clustering']?.phase).toBe('failed');
   });
 
   it('shows the served refusal and lets the person press again', async () => {
@@ -70,7 +85,7 @@ describe('BackfillRunner', () => {
       reprocess: vi.fn().mockRejectedValueOnce(new Error('A job is already running.')),
     });
     const r = new BackfillRunner(d);
-    await r.run(step('faces'), 'library');
+    await r.run(step('faces'));
     expect(r.states['faces']).toEqual({
       phase: 'failed',
       error: 'A job is already running.',
@@ -81,7 +96,7 @@ describe('BackfillRunner', () => {
   it('shows the error of a job that did not complete', async () => {
     const d = deps({ follow: vi.fn(async () => job('failed', 'Out of memory.')) });
     const r = new BackfillRunner(d);
-    await r.run(step('detect'), 'library');
+    await r.run(step('detect'));
     expect(r.states['detect']).toEqual({
       phase: 'finished',
       status: 'failed',

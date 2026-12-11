@@ -52,6 +52,9 @@ model_setup_redact() {
 # -----------------------------------------------------------------------------
 # The JSON line build_engines.py prints for an engine it failed to build.
 ENGINE_FAILED_LINE='^\{"model": "[^"]*", "precision": "[^"]*", "status": "failed", "reason": "'
+# A Python traceback with a frame in build_engines.py: the builder died on an exception it did not catch
+# (a ModelOpt KeyError), which writes no failed-status line.
+ENGINE_TRACEBACK_FRAME='^  File "[^"]*build_engines\.py", line [0-9]+'
 
 # classify_failure LOGFILE [EXIT_CODE]
 # Prints one of: transient | permanent:<why> | unknown
@@ -101,6 +104,10 @@ classify_failure() {
         echo "transient"
         return 0
     fi
+    if grep -qE "$ENGINE_TRACEBACK_FRAME" "$logfile" && grep -q '^Traceback (most recent call last):' "$logfile"; then
+        echo "permanent:engine_build"
+        return 0
+    fi
 
     echo "unknown"
 }
@@ -115,6 +122,10 @@ engine_build_failures() {
         sed -nE 's/^\{"model": "([^"]*)", "precision": "([^"]*)", "status": "failed", "reason": "(([^"\\]|\\.)*)".*/\1 \2: \3/p' "$1" \
             | sed -E 's/\\n.*//'
     )
+    if [[ -z "$out" ]]; then
+        # No failed-status line: the builder died on an exception; its last line names it.
+        out="$(grep -E '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit|Interrupt)\b' "$1" | tail -n 1)"
+    fi
     printf '%s\n' "$out"
 }
 

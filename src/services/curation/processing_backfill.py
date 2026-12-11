@@ -4,7 +4,8 @@ that fills the stage for the photos stored while it was off (design section 3.9 
 Pure: the stages turned on in, the steps out. The payloads are the shape of ``POST .../reprocess``
 (:class:`~src.schemas.curation.processing.BackfillReprocess`; a test checks that
 :class:`~src.services.curation.reprocess_models.ReprocessRequest` takes each of them), and the two
-stages a run fills (duplicate stacks, clusters) name the action. Large previews have no step: they
+stages a run fills (duplicate stacks, clusters) name the action and carry the body of its route, so a
+client posts what it is served and chooses nothing. Large previews have no step: they
 render on first view.
 """
 
@@ -14,6 +15,8 @@ from typing import TYPE_CHECKING
 
 from src.domain import processing_words as words
 from src.domain.processing_choice import STAGES
+from src.schemas.curation.cluster_partitions import ClusterRunRequest
+from src.schemas.curation.near_duplicates import NearDupRunRequest
 from src.schemas.curation.processing import (
     BackfillEmbed,
     BackfillFilter,
@@ -26,7 +29,7 @@ from src.schemas.curation.processing import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from src.domain.processing_choice import ProcessingStage
+    from src.domain.processing_choice import ChoiceKind, ProcessingStage
 
 _ACTIONS: dict[ProcessingStage, str] = {
     'near_duplicates': 'near_duplicates_run',
@@ -61,7 +64,12 @@ def _reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
             return None
 
 
-def backfill_steps(turned_on: Iterable[ProcessingStage]) -> list[BackfillStep]:
+def _near_duplicates_request(kind: ChoiceKind) -> NearDupRunRequest:
+    """A library groups its photos, a workspace its items."""
+    return NearDupRunRequest(level='image' if kind == 'library' else 'item', mode='full')
+
+
+def backfill_steps(turned_on: Iterable[ProcessingStage], kind: ChoiceKind) -> list[BackfillStep]:
     """One step for each stage of ``turned_on`` that has one, in stage order."""
     on = set(turned_on)
     steps: list[BackfillStep] = []
@@ -75,6 +83,12 @@ def backfill_steps(turned_on: Iterable[ProcessingStage]) -> list[BackfillStep]:
                 sentence=words.BACKFILL_SENTENCES[stage],
                 suggested_reprocess=None if action else _reprocess_of(stage),
                 action=action,
+                near_duplicates_request=(
+                    _near_duplicates_request(kind) if action == 'near_duplicates_run' else None
+                ),
+                cluster_request=(
+                    ClusterRunRequest(target='region_box') if action == 'cluster_run' else None
+                ),
             )
         )
     return steps

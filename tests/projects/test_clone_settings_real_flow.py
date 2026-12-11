@@ -4,6 +4,7 @@ target, drafts are never promoted, and a conflicting target is refused before an
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -36,6 +37,13 @@ def policy_copy(monkeypatch) -> AsyncMock:
     copy = AsyncMock(return_value=False)
     monkeypatch.setattr(clone_settings, 'clone_policy', copy)
     monkeypatch.setattr(clone_settings, 'async_session_factory', MagicMock())
+    # The processing choice is a row too: the source never stored one, so the clone has none to copy
+    # (the choice's own clone is proven in the processing store's database tests).
+    monkeypatch.setattr(
+        clone_settings.processing_store,
+        'read',
+        AsyncMock(return_value=SimpleNamespace(row=None, choice=None)),
+    )
     return copy
 
 

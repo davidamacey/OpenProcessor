@@ -521,6 +521,8 @@ def document() -> dict[str, Any]:
 def needed_document() -> dict[str, Any]:
     from trt import build_engines as be
 
+    from src.config.settings import TritonModelConfig
+
     good = {
         'model': 'yolo26_small_trt',
         'version': 1,
@@ -538,12 +540,17 @@ def needed_document() -> dict[str, Any]:
         # the one-network families (plan 09 section 3.4): an FP16 engine of each, as the frame engine
         # asks for it next to its FP32 rerun engine
         'accepted_pe_fp16': json.dumps(
-            {**good, 'model': 'pe_crop_encoder', 'family': 'pe', 'shapes': [[224, 224]]}
+            {
+                **good,
+                'model': TritonModelConfig.PE_CROP_MODEL,
+                'family': 'pe',
+                'shapes': [[224, 224]],
+            }
         ),
         'accepted_clip_fp16': json.dumps(
             {
                 **good,
-                'model': 'mobileclip2_s2_image_encoder',
+                'model': TritonModelConfig.CLIP_IMAGE_MODEL,
                 'family': 'clip',
                 'shapes': [[256, 256]],
             }

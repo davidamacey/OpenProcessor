@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.settings import SettingsRow
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.system_capabilities import IdentityTextStatus
 
@@ -137,6 +138,16 @@ def values_of(stored: Mapping[str, Any], revision: int = 0) -> LibraryValues:
     if 'search_languages' in known:
         known['search_languages'] = tuple(known['search_languages'])
     return LibraryValues(**known, revision=revision)
+
+
+def stored_library(row: SettingsRow | None) -> Mapping[str, Any]:
+    """The ``library`` object of a settings row; empty when the project has no row yet."""
+    return {} if row is None else row.library
+
+
+def row_values(row: SettingsRow | None) -> LibraryValues:
+    """The library settings of a settings row over the defaults (the defaults when there is no row)."""
+    return values_of(stored_library(row), 0 if row is None else row.revision)
 
 
 def _invalid(message: str, valid: list[str] | None = None) -> Exception:

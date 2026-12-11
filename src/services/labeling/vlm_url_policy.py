@@ -70,6 +70,7 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'curation-trainer',
         'model-export',
         'model-export-worker',
+        'engine-build',
         'interactive-worker',
         'mlflow',
         'prometheus',

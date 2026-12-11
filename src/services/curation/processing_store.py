@@ -33,7 +33,12 @@ from src.domain.processing_choice import (
     stored_runs,
 )
 from src.schemas.curation.library_create import LibrarySettingsPatch
-from src.services.library.settings import patched, values_of
+from src.services.library.settings import (
+    patched,
+    row_values,
+    stored_library as stored_library_of,
+    values_of,
+)
 from src.services.rejections import rejection
 
 
@@ -80,7 +85,7 @@ class StoredProcessing:
 
 
 def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
-    faces = None if kind == 'workspace' else values_of(row.library if row else {}).faces_enabled
+    faces = None if kind == 'workspace' else row_values(row).faces_enabled
     revision = 0 if row is None else row.revision
     try:
         choice = stored_choice(
@@ -186,7 +191,7 @@ async def write(
         row = await settings_repo.get_settings(session, project_id, for_update=True)
         changes: dict[str, object] = {'processing': stored_form(choice)}
         if kind == 'library' and faces_enabled():
-            stored_library = {} if row is None else row.library
+            stored_library = stored_library_of(row)
             faces_now = 'faces' in choice.stages
             if faces_now != values_of(stored_library).faces_enabled:
                 if faces_now and await erasure_purges.faces_purge_running(session, project_id):
@@ -238,7 +243,7 @@ async def clone_choice(
     """
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
-        faces = kind == 'library' and values_of(row.library if row else {}).faces_enabled
+        faces = kind == 'library' and row_values(row).faces_enabled
         wanted = carried_stages(source) | ({'faces'} if faces else set())
         choice = resolve_choice(kind, stages=wanted, faces_enabled=True)
         await settings_repo.put_settings(

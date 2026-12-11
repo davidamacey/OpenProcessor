@@ -50,6 +50,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.immich_compare import cmpkit
+from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 
 
 #: Truth files, under the data root.
@@ -111,9 +113,11 @@ class Op:
     def __init__(self, args: argparse.Namespace) -> None:
         key = args.key_file.read_text().strip()
         self.http = httpx.Client(
-            base_url=args.base_url, headers={'Authorization': f'Bearer {key}'}, timeout=120
+            base_url=args.base_url,
+            headers=api_auth.auth_headers(api_auth.ApiKey(key), args.base_url),
+            timeout=120,
         )
-        self.base = f'/curation/projects/{args.project}'
+        self.base = f'{curation_api_prefix()}/projects/{args.project}'
         # Every photo of the project (a filter-only search lists the grid; a search with no words and no filter
         # ranks nothing), then each photo's file name (``PhotoDetail.file_name``) mapped to its path in the set.
         # ``POST .../ingest/path_lookup`` does not know folder-ingested photos (their key is a store key).

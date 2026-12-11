@@ -96,5 +96,5 @@ def test_the_healthcheck_marks_serving_and_gives_a_loading_start_a_grace_period(
     # loading would turn unhealthy after retries x interval.
     health = _engine()['healthcheck']
     assert 'health' in health['test']
-    assert int(str(health['start_period']).rstrip('s')) >= 300
+    assert int(str(health['start_period']).rstrip('s')) >= 900
     assert int(health['retries']) >= 3
