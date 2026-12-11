@@ -76,9 +76,10 @@ impl PrecisionChoice {
 }
 
 /// The precision choice of each family whose engine is one network writing rows: the image encoders
-/// (PE and the MobileCLIP image tower) and the OCR networks with the plate reader. Only the
-/// TensorRT executor runs these at FP16 (an `AutoCast` engine, plan 09 section 3.4); the `rust`
-/// executor has no FP16 form of them.
+/// (PE and the MobileCLIP image tower) and the OCR networks with the plate reader. The TensorRT
+/// executor runs them FP16 as an `AutoCast` engine; the `rust` executor runs the FP16 forms of the
+/// `vit_rs` and `ppocr_rs` crates, by the rule of [`RowsPrecisions::on_rust`] (plan 09 section
+/// 3.4). The text towers have no FP16 form and stay FP32 under every setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RowsPrecisions {
     /// `OP_FRAME_ENGINE_ENCODER_PRECISION`.
@@ -158,14 +159,15 @@ pub struct NativeSettings {
     /// counted.
     pub faces_precision: PrecisionChoice,
     /// `OP_FRAME_ENGINE_ENCODER_PRECISION`: the precision of the image encoders (PE and the MobileCLIP
-    /// image tower) on the TensorRT executor: `auto` (the default: an FP16 engine on compute
-    /// capability 8.0 and newer, FP32 below), `fp32` or `fp16`. An FP16 image whose outputs hold
-    /// a NaN or an infinity is rerun on the FP32 engine and counted. The `rust` executor runs
-    /// them FP32 (`PE_PRECISION` below chooses its linear layers' math); `fp16` there refuses the
-    /// model.
+    /// image tower; the text towers stay FP32): `auto` (the default: FP16 on compute capability
+    /// 8.0 and newer, FP32 below), `fp32` or `fp16`. An FP16 image whose outputs hold a NaN or an
+    /// infinity is rerun in FP32 and counted, on both executors. On the `rust` executor a named
+    /// `fp16` on a card below 8.0 refuses the model, and at FP16 `PE_PRECISION` below names
+    /// nothing (the rerun is the exact FP32 forward).
     pub encoder_precision: PrecisionChoice,
-    /// `OP_FRAME_ENGINE_OCR_PRECISION`: the same for the PP-OCR detector and recogniser and the
-    /// plate reader.
+    /// `OP_FRAME_ENGINE_OCR_PRECISION`: the same for the PP-OCR detector and the plate reader. The
+    /// PP-OCR recogniser stays FP32 under `auto` (its FP16 form reads 97.98% of lines the same,
+    /// below the 99% bar) and runs FP16 only when `fp16` is named.
     pub ocr_precision: PrecisionChoice,
     /// `OP_FRAME_ENGINE_PE_PRECISION`: `auto` (the default: TF32 linear layers on compute
     /// capability 8.0 and newer, FP32 below), `fp32` or `tf32`. TF32 keeps FP32's exponent range,

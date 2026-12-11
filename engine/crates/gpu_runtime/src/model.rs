@@ -102,8 +102,10 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
 pub struct LoadContext<'a, D: DeviceBackend> {
     /// The model being loaded.
     pub id: &'a ModelId,
-    /// The card's weight store: load tensors through it so shared ones are resident once.
-    pub weights: &'a WeightStore<D>,
+    /// The card's weight store: load tensors through it so shared ones are resident once. The
+    /// handle is shared, for a session that keeps the store to load a weight after the load (the
+    /// OCR networks lower a shape when its first image arrives).
+    pub weights: &'a Arc<WeightStore<D>>,
     /// The card.
     pub device: &'a Arc<D>,
 }

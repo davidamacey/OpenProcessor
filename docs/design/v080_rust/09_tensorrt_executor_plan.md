@@ -198,8 +198,13 @@ The per-image FP32 rerun is replaced by what TensorRT offers, plus one runtime g
    gets its own value only when its accuracy rows (below) show the need, recorded in `engine.json` with the reason.
    The load follows the trunk's rules: the FP16 engine runs with the guard and the FP32 engine is the rerun; a missing
    or stale FP16 engine under `auto` serves the FP32 engine (or `rust` when there is none) with the reason in the log
-   and the gauge; a named `fp16` is refused instead, and so is `fp16` on the `rust` executor, which has no FP16 form of
-   these networks (under `auto` it stays FP32 and says so). The guard and the rerun are the trunk's own: one flag per
+   and the gauge; a named `fp16` is refused instead under `tensorrt`, and under `auto` it is served by the `rust` executor,
+   which has the FP16 forms (lane `v8-fp16-wire`). **On the `rust` executor** the card's sessions apply one rule
+   (`RowsPrecisions::on_rust`): `auto` at compute capability 8.0 or newer runs PE, the MobileCLIP image tower, the plate
+   reader and the OCR detector FP16 and the OCR recogniser FP32 (its FP16 form reads 97.98 % of lines the same, bar 99 %,
+   not met); `auto` below 8.0 runs everything FP32; a named `fp16` runs every network that has an FP16 form FP16, the
+   recogniser included, and a card below 8.0 refuses with a sentence naming the setting and the card; `fp32` is the
+   unchanged exact forward. The text towers stay FP32 under every setting. The reruns reach the same two counters. The guard and the rerun are the trunk's own: one flag per
    image from the `norm` area, `Reruns` over the FP32 engine, the same two counters. The recogniser's best-class read
    (`run_best_from_device`) reads the flags with the arg-max, and a flagged image's steps are replaced by the FP32
    engine's best classes. The accuracy bars the wave holds these engines to, against the FP32 engine: encoders cosine

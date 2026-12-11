@@ -6,7 +6,7 @@
 
 mod device;
 
-pub use device::{DeviceError, DeviceSession, Network};
+pub use device::{BestOutcome, DeviceError, DeviceSession, Network};
 
 use gpu_nn::net::host::HostError;
 use gpu_nn::net::session::{SessionError, run_host};
