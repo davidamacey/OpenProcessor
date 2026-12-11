@@ -351,6 +351,21 @@ class TestPut:
         library.put(URL, json={'preset': 'detect_and_label', 'expected_revision': 0})
         assert fake.writes[0]['library'] == {'faces_enabled': False}
 
+    @pytest.mark.parametrize('preset', ['detect_and_label', 'full'])
+    def test_a_write_never_moves_the_library_faces_setting_while_the_server_has_faces_off(
+        self,
+        library: TestClient,
+        fake: FakeSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        preset: str,
+    ) -> None:
+        # the library's own wish stays for the day the server turns faces on
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        fake.seed(library={'faces_enabled': True}, revision=1)
+        response = library.put(URL, json={'preset': preset, 'expected_revision': 1})
+        assert response.status_code == 200, response.text
+        assert set(fake.writes[0]) == {'processing'}
+
     def test_faces_cannot_turn_on_while_a_purge_runs(
         self, library: TestClient, fake: FakeSettings
     ) -> None:

@@ -1029,7 +1029,9 @@ Answered here from the standards, not asked:
   this project can run"), the routes' default plans already leave the face branches out while the switch is off
   (`processing_plan.resolve`), and refusing "Everything" would leave a person who only wants to label objects with
   no working default and a refusal about a stage they never asked for. Fail closed still holds: a choice read on
-  such a server never holds `faces`, so no ingest plan runs a face branch.
+  such a server never holds `faces`, so no ingest plan runs a face branch. A processing write on such a server
+  leaves the library's `faces_enabled` alone: it is the library's own wish for the day the server turns faces on,
+  and a write never moves it as a side effect.
 
 ## 10. Review 10 Dec (lane `v8-plan10-review`)
 
