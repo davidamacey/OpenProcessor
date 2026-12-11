@@ -5,6 +5,10 @@
    "dependencies": []
   },
   {
+   "name": "gpu_ctx_gate",
+   "dependencies": []
+  },
+  {
    "name": "frame_engine",
    "dependencies": [
     {
