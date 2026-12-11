@@ -3,7 +3,8 @@
 ``GET /ingest/status`` reads the photo counts (the summary view; one run's photos by
 ``ix_photos_run_tag``; the last 14 days by ``ix_photos_created_brin``, a BRIN on ``created_at`` alone: it narrows the read to
 the blocks of the last 14 days of every project, then ``project_id`` filters them), ``POST /ingest/path_lookup``
-and the object ingest read a photo by its client identifier (``ix_photos_source_identifier``), and
+and the object ingest read a photo by its client identifier (``ix_photos_source_identifier``), path_lookup also by the key of a
+source-folder file (``ix_photos_storage_key``), and
 ``GET /ingest/region_drain`` counts the pending region results (``ix_item_region_results_pending``).
 Each holds no sequential scan of ``photos``, ``items`` or ``item_region_results``. Following
 ``test_capture_record_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names a project, else a
@@ -28,6 +29,7 @@ from src.db.repos.photos import (
     ingest_summary_days_statement,
     ingest_summary_sources_statement,
     known_source_identifiers_statement,
+    known_storage_keys_statement,
 )
 
 
@@ -114,6 +116,14 @@ def test_the_identifier_lookup_reads_the_identifier_index(planner) -> None:
     conn, project = planner
     plan = _explain(conn, known_source_identifiers_statement(project, ['a', 'b']))
     _assert_indexed(plan, 'ix_photos_source_identifier')
+
+
+def test_the_storage_key_lookup_reads_the_storage_key_index(planner) -> None:
+    conn, project = planner
+    plan = _explain(
+        conn, known_storage_keys_statement(project, ['source/a/x.jpg', 'source/a/y.jpg'])
+    )
+    _assert_indexed(plan, 'ix_photos_storage_key')
 
 
 def test_the_pending_count_reads_the_pending_index(planner) -> None:

@@ -394,12 +394,10 @@ async def curation_ingest_path_lookup(
     """Filter a list of paths down to those already ingested.
 
     Used by an ingest walker to short-circuit the read+hash work for
-    re-scans of immutable archive media. Matches on ``image_path`` OR
-    ``source_identifier``: a byte-upload ingest's client identifier
-    is recorded as ``source_identifier`` now that ``image_path`` is the
-    server-persisted path, so a re-scan driver that only knows its own
-    identifiers still gets a hit. Both fields are mapped keyword on the
-    images index.
+    re-scans of immutable archive media. A path matches the photo read in
+    place from that source-folder file (the photo's ``storage_key``) or the
+    ``source_identifier`` of an upload or object ingest, so a re-scan driver
+    that only knows its own identifiers still gets a hit.
     """
     if not body.image_paths:
         return _PathLookupResponse(known_paths={})

@@ -111194,7 +111194,7 @@
     },
     "/curation/projects/{project}/ingest/path_lookup": {
       "post": {
-        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. Matches on ``image_path`` OR\n``source_identifier``: a byte-upload ingest's client identifier\nis recorded as ``source_identifier`` now that ``image_path`` is the\nserver-persisted path, so a re-scan driver that only knows its own\nidentifiers still gets a hit. Both fields are mapped keyword on the\nimages index.",
+        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. A path matches the photo read in\nplace from that source-folder file (the photo's ``storage_key``) or the\n``source_identifier`` of an upload or object ingest, so a re-scan driver\nthat only knows its own identifiers still gets a hit.",
         "operationId": "curation_ingest_path_lookup_curation_projects__project__ingest_path_lookup_post",
         "parameters": [
           {
