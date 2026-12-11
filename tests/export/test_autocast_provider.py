@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import onnx
 import pytest
+from onnx import TensorProto, helper
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
-from trt import backend as bk, engine_key as ek, streaming_reference as sr
+from trt import backend as bk, engine_key as ek, onnx_cut, streaming_reference as sr
 
 
 if TYPE_CHECKING:
@@ -102,6 +103,12 @@ def test_bake_fp16_hands_autocast_the_cuda_provider(
     monkeypatch.setitem(sys.modules, 'modelopt', types.ModuleType('modelopt'))
     monkeypatch.setitem(sys.modules, 'modelopt.onnx', types.SimpleNamespace(autocast=autocast_mod))
     monkeypatch.setitem(sys.modules, 'modelopt.onnx.autocast', autocast_mod)
+    onnx.save(
+        helper.make_model(
+            helper.make_graph([], 'g', [], []), opset_imports=[helper.make_opsetid('', 17)]
+        ),
+        str(tmp_path / 'in.onnx'),
+    )
     bk.TensorRtBackend().bake_fp16(
         tmp_path / 'in.onnx',
         tmp_path / 'out.onnx',
@@ -155,3 +162,59 @@ def test_streaming_reference_swaps_the_runner_and_restores_it(
     with sr.streaming_reference():
         assert convert.ReferenceRunner is streaming
     assert convert.ReferenceRunner is original
+
+
+def _graph_with_if() -> onnx.ModelProto:
+    then = helper.make_graph(
+        [helper.make_node('Identity', ['x'], ['t'], name='then_id')],
+        'then',
+        [],
+        [helper.make_tensor_value_info('t', TensorProto.FLOAT, [None])],
+    )
+    other = helper.make_graph(
+        [helper.make_node('Neg', ['x'], ['e'], name='else_neg')],
+        'else',
+        [],
+        [helper.make_tensor_value_info('e', TensorProto.FLOAT, [None])],
+    )
+    graph = helper.make_graph(
+        [
+            helper.make_node('Greater', ['s', 'zero'], ['c'], name='cmp'),
+            helper.make_node('If', ['c'], ['y'], name='pick', then_branch=then, else_branch=other),
+        ],
+        'g',
+        [
+            helper.make_tensor_value_info('x', TensorProto.FLOAT, [None]),
+            helper.make_tensor_value_info('s', TensorProto.FLOAT, []),
+        ],
+        [helper.make_tensor_value_info('y', TensorProto.FLOAT, [None])],
+        [helper.make_tensor('zero', TensorProto.FLOAT, [], [0.0])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
+    model.ir_version = 9
+    return model
+
+
+def test_control_flow_nodes_are_named_in_graph_order() -> None:
+    assert onnx_cut.control_flow_nodes(_graph_with_if()) == ['If pick']
+
+
+def test_a_graph_without_subgraphs_has_no_control_flow_nodes() -> None:
+    model = _graph_with_if()
+    del model.graph.node[1]
+    assert onnx_cut.control_flow_nodes(model) == []
+
+
+def test_the_bake_refuses_a_graph_with_a_subgraph_before_autocast_is_imported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # ModelOpt 0.48 AutoCast raises KeyError on such a graph after the reference run (precisionconverter.py,
+    # _convert_subgraph_precision keys node_is_low by id(node)); the refusal names the node and costs nothing.
+    monkeypatch.setitem(sys.modules, 'modelopt', None)
+    source = tmp_path / 'in.onnx'
+    onnx.save(_graph_with_if(), str(source))
+    autocast = ek.Autocast(data_max=512, init_max=65504, nodes_to_exclude=[], reason='default')
+    with pytest.raises(bk.BuildError, match=r'subgraphs.*If pick'):
+        bk.TensorRtBackend().bake_fp16(
+            source, tmp_path / 'out.onnx', {'x': np.zeros(1, np.float32)}, autocast
+        )
