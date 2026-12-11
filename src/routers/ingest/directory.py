@@ -5,7 +5,7 @@ runner, queue, ledger and cancel, on the built-in ``core`` project. The run inge
 way ``POST /ingest`` does: the library's own processing choice, narrowed by the ``enable_*``,
 ``detect_near_duplicates`` and ``defer_heavy_ops`` switches (a switch that is off skips its stage for the whole
 run; one that is on asks for a stage the choice must have on, else 422 ``stage_not_in_choice``). A value the run
-cannot honour (``recursive=false``, ``max_images``, ``skip_duplicates=false``) is refused with 422 rather than
+cannot honor (``recursive=false``, ``max_images``, ``skip_duplicates=false``) is refused with 422 rather than
 ignored. The folder must lie under a configured source root.
 """
 
