@@ -104,11 +104,28 @@ def test_whole_path_allowlist_entry_exempts_every_hit_in_that_file(tmp_path: Pat
 
 def test_directory_prefix_entry_exempts_domain_vocabulary_under_it(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
-    _write_and_track(repo, 'examples/thing.yaml', 'name: ' + 'license' + '_plate\n')
+    _write_and_track(repo, 'examples/thing.yaml', 'name: ' + 'hdd' + '_source\n')
     allowlist = _allowlist(repo, 'examples/ # domain examples directory\n')
     hits, entries = leaks.run_scans(repo, allowlist, scans={'B': leaks.SCAN_B})
     assert hits['B'] == []
     assert entries[0].used is True
+
+
+def test_plate_words_are_public_and_the_vendor_vocabulary_still_hits(tmp_path: Path) -> None:
+    """Plates are a built-in feature (owner, 11 Dec 2026): plate_detector, LPR, nanov11 and
+    "license plate" are public words, while gemma and the retired worker names stay guarded."""
+    repo = _init_repo(tmp_path)
+    _write_and_track(
+        repo,
+        'src/plates.py',
+        'a = "plate_detector"\nb = "plate_reader"\nc = "LPR"\nd = "nanov11"\ne = "license plate"\n'
+        'f = "license_plate"\n',
+    )
+    hits, _ = leaks.run_scans(repo, _allowlist(repo, ''), scans={'B': leaks.SCAN_B})
+    assert hits['B'] == []
+    _write_and_track(repo, 'src/vendor.py', 'a = "Gemma"\nb = "sam_worker"\n')
+    hits, _ = leaks.run_scans(repo, _allowlist(repo, ''), scans={'B': leaks.SCAN_B})
+    assert len(hits['B']) == 2
 
 
 def test_directory_prefix_entry_never_exempts_a_scan_a_leak(tmp_path: Path) -> None:
