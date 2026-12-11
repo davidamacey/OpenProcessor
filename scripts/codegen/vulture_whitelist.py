@@ -150,3 +150,6 @@ _.execution_mode  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOpti
 _.graph_optimization_level  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (ORT_DISABLE_ALL)
 _.inter_op_num_threads  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime
 _.allow_tf32  # scripts/native_parity/oracle_torch.py: torch backend switches read by torch (TF32 off for the FP32 oracle)
+_.enable_profiling  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (the probe run that sizes each node output)
+_.profile_file_prefix  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (where the probe's profile is written)
+_.log_severity_level  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (quiet reference sessions)

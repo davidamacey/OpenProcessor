@@ -211,7 +211,8 @@ def refuse_build_environment() -> None:
 
 def verify_loads_in_clean_process(plan: Path) -> None:
     """Deserialize ``plan`` and create an execution context in a fresh process without ``NVIDIA_TF32_OVERRIDE``,
-    the way the frame engine loads it.
+    the way the frame engine loads it. ``-P`` keeps the current directory off the path; ``-I`` would too but also drops
+    the user's site packages, where the export image installs ``tensorrt``.
 
     Raises:
         BuildError: The plan does not load there (or the check does not finish).
@@ -219,7 +220,7 @@ def verify_loads_in_clean_process(plan: Path) -> None:
     env = {k: v for k, v in os.environ.items() if k != TF32_VARIABLE}
     try:
         done = subprocess.run(  # nosec B603  # fixed argument list: this interpreter, the check above, one path of ours
-            [sys.executable, '-c', _LOAD_CHECK, str(plan)],
+            [sys.executable, '-P', '-c', _LOAD_CHECK, str(plan)],
             env=env,
             cwd=plan.parent,
             capture_output=True,

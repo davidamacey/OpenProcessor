@@ -65,3 +65,22 @@ def test_a_plan_that_does_not_load_in_a_clean_process_fails_the_build(
     monkeypatch.setattr(bk.subprocess, 'run', run)
     with pytest.raises(bk.BuildError, match='Inconsistent setting'):
         bk.verify_loads_in_clean_process(tmp_path / 'engine.plan')
+
+
+def test_the_load_check_keeps_the_users_site_packages_where_tensorrt_is_installed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The export image installs tensorrt for the user (~/.local); `python -I` drops that site and the check could
+    # not import it ("No module named 'tensorrt'"), failing every engine it had just built. `-P` keeps the
+    # current directory off the path, which is what the isolation was for.
+    seen: dict[str, Any] = {}
+
+    def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen['cmd'] = cmd
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+
+    monkeypatch.setattr(bk.subprocess, 'run', run)
+    bk.verify_loads_in_clean_process(tmp_path / 'engine.plan')
+    assert '-I' not in seen['cmd']
+    assert '-s' not in seen['cmd']
+    assert '-P' in seen['cmd']
