@@ -32,6 +32,7 @@ case "$1" in
     run)
         case "$*" in
             *"engines needed"*)
+                [[ -e "$SHIM_STATE/empty_needed" ]] && exit 0
                 echo '{"model": "m_one", "version": 1, "family": "yolo", "precision": "fp16", "shapes": [[640, 640]], "max_batch": 8, "opt_batch": 4}'
                 echo '{"model": "m_two", "version": 1, "family": "yolo", "precision": "fp16", "shapes": [[640, 640]], "max_batch": 8, "opt_batch": 4}'
                 ;;
@@ -251,3 +252,60 @@ def test_a_failing_needed_step_builds_no_engine(env: dict[str, str], tmp_path: P
     steps = {s['step'] for s in report(tmp_path)['steps']}
     assert 'engine' not in steps
     assert 'preload' not in steps
+
+
+def needed_call(env: dict[str, str]) -> str:
+    return next(c for c in calls(env) if 'engines needed' in c)
+
+
+def test_engines_needed_gets_the_preload_of_the_selected_groups_and_the_executor(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    done = run(env, tmp_path, '--group', 'faces', '--executor', 'tensorrt')
+    assert done.returncode == 0, done.stderr
+    call = needed_call(env)
+    assert '-e OP_FRAME_ENGINE_MODEL_DIR=/models' in call
+    assert '-e OP_FRAME_ENGINE_PRELOAD=scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8 ' in call
+    assert '-e OP_FRAME_ENGINE_EXECUTOR=tensorrt' in call
+
+
+def test_the_executor_defaults_to_the_installers_auto_and_precisions_pass_through(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    env['OP_FRAME_ENGINE_YOLO_PRECISION'] = 'fp16'
+    run(env, tmp_path)
+    call = needed_call(env)
+    assert '-e OP_FRAME_ENGINE_EXECUTOR=auto' in call
+    assert '-e OP_FRAME_ENGINE_YOLO_PRECISION=fp16' in call
+    assert 'FACES_PRECISION' not in call
+
+
+def test_a_bad_executor_is_refused(env: dict[str, str], tmp_path: Path) -> None:
+    done = run(env, tmp_path, '--executor', 'cuda')
+    assert done.returncode == 2
+    assert '--executor must be' in done.stderr
+
+
+def test_an_empty_engine_list_under_tensorrt_fails_closed(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    (Path(env['SHIM_STATE']) / 'empty_needed').touch()
+    done = run(env, tmp_path, '--executor', 'tensorrt')
+    assert done.returncode == 1
+    assert 'engines needed listed no engine' in done.stderr
+    assert 'OP_FRAME_ENGINE_PRELOAD' in done.stderr
+    rep = report(tmp_path)
+    assert rep['ok'] is False
+    assert [s['exit'] for s in rep['steps'] if s['step'] == 'needed'] == [1]
+
+
+def test_an_empty_engine_list_under_rust_is_correct_and_said_so(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    (Path(env['SHIM_STATE']) / 'empty_needed').touch()
+    done = run(env, tmp_path, '--executor', 'rust')
+    assert done.returncode == 0, done.stderr
+    rep = report(tmp_path)
+    assert rep['ok'] is True
+    assert rep['note'] == 'no engines: rust executor'
+    assert not any('build_engines.py' in c for c in calls(env))
