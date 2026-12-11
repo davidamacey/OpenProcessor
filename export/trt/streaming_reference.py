@@ -19,7 +19,10 @@ or one shared with other work has free. The run is therefore made in passes: the
 into groups whose measured size (ONNX Runtime's own profile of one run, ``output_type_shape`` of each node) fits the
 card's free memory, and the model is run once per group with only that group marked, so the rest is freed as soon as
 its last consumer has run. ``absmax``, ``min``, ``max`` and the shape of a tensor depend on that tensor alone, so the
-statistics are the same under any split (``tests/export/test_streaming_passes.py``). A card with room for everything
+statistics are the same under any split (``tests/export/test_streaming_passes.py``), given the same arithmetic: the
+sessions run with graph optimisation off (``session_options``), because ONNX Runtime's fusions depend on which outputs
+are marked and moved about a quarter of the PE tensors by about 1e-6 between a one-pass and a four-pass run; off, the
+two runs are identical on all 4738 tensors. A card with room for everything
 runs one pass, as before; a tensor that does not fit alone is refused, never run on the CPU.
 
 Docs read: ONNX Runtime 1.30 "Profiling Tools" (``enable_profiling``, ``profile_file_prefix``, the node events'
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
 
     import numpy as np
     import onnx
+    import onnxruntime as ort
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +130,22 @@ def initializer_bytes(model: onnx.ModelProto) -> int:
     return sum(_initializer_size(init) for init in model.graph.initializer)
 
 
+def session_options() -> ort.SessionOptions:
+    """The options of every session of the reference: graph optimisation off and warnings quiet.
+
+    With optimisation on, ONNX Runtime fuses nodes around the outputs that are not marked, so the float rounding of a
+    tensor depends on which group it is in (measured on the PE graph, 4 photos: 1090 of 4738 tensors differ at about
+    1e-6 between one pass and four). Off, one pass and four are identical (0 differ), and a session holds no copy of
+    a fused weight.
+    """
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    options.log_severity_level = 3
+    return options
+
+
 def profile_output_bytes(
     model: onnx.ModelProto,
     feed: Mapping[str, np.ndarray],
@@ -133,20 +153,17 @@ def profile_output_bytes(
 ) -> dict[str, int]:
     """The bytes of each node output as ONNX Runtime ran it on ``feed``, from its own profile of the run.
 
-    The session is made by ``make_session(model, options)`` with profiling on and graph optimisation off, so each
+    The session is made by ``make_session(model, options)`` with profiling on and ``session_options()``, so each
     node keeps its name and its outputs; only the outputs of the model are held, so this fits where the all-outputs
     run does not. A node ONNX Runtime did not time (a ``Constant``, folded into the initializers) has no entry.
 
     Raises:
         ReferenceMemoryError: A timed node's outputs do not match the node, or have a type of unknown size.
     """
-    import onnxruntime as ort
-
     with tempfile.TemporaryDirectory(prefix='ort-profile-') as scratch:
-        options = ort.SessionOptions()
+        options = session_options()
         options.enable_profiling = True
         options.profile_file_prefix = str(Path(scratch) / 'profile')
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
         session = make_session(model, options)
         session.run(None, dict(feed))
         events = json.loads(Path(session.end_profiling()).read_text(encoding='utf-8'))
@@ -344,23 +361,13 @@ def streaming_runner_class() -> type:
                 super()._prepare_ep_list_with_trt_plugin_path(providers, trt_plugins)
             )
 
-        @contextlib.contextmanager
-        def _open(self, marked: Any) -> Iterator[Callable[[dict[str, Any]], Any]]:
-            runners, scratch = self._get_ort_runner(lambda: marked)
-            try:
-                with runners[0] as runner:
-                    yield lambda feed: runner.infer(feed_dict=feed)
-            finally:
-                if scratch is not None:
-                    scratch.cleanup()
-
-        def _probe_session(self, model: Any, options: Any) -> Any:
+        def _session(self, model: Any, options: Any) -> Any:
             import onnxruntime as ort
 
             if onnx_utils.check_model_uses_external_data(
                 model
             ) or onnx_utils.is_model_too_large_for_protobuf(model):
-                with tempfile.TemporaryDirectory(prefix='ort-probe-') as scratch:
+                with tempfile.TemporaryDirectory(prefix='ort-session-') as scratch:
                     path = str(Path(scratch) / 'model.onnx')
                     onnx_utils.save_onnx(model, path, save_as_external_data=True)
                     return ort.InferenceSession(path, options, providers=self.providers)
@@ -368,13 +375,19 @@ def streaming_runner_class() -> type:
                 model.SerializeToString(), options, providers=self.providers
             )
 
+        @contextlib.contextmanager
+        def _open(self, marked: Any) -> Iterator[Callable[[dict[str, Any]], Any]]:
+            session = self._session(marked, session_options())
+            names = [out.name for out in session.get_outputs()]
+            yield lambda feed: dict(zip(names, session.run(names, feed), strict=True))
+
         def _groups(self, model: Any, first: Any) -> list[list[str]]:
             names = node_output_names(model)
             device = cuda_device_of(self.providers)
             if device is None:
                 return [names]
             budget = group_budget(device_free_bytes(device), initializer_bytes(model))
-            sizes = complete_sizes(model, profile_output_bytes(model, first, self._probe_session))
+            sizes = complete_sizes(model, profile_output_bytes(model, first, self._session))
             groups = plan_groups(sizes, budget)
             logger.info(
                 'reference: %d outputs, %d MiB, %d MiB a pass may hold: %d pass(es)',

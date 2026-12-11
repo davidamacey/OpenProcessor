@@ -72,7 +72,7 @@ def _session(
 ) -> ort.InferenceSession:
     return ort.InferenceSession(
         model.SerializeToString(),
-        options or ort.SessionOptions(),
+        options or sr.session_options(),
         providers=['CPUExecutionProvider'],
     )
 
@@ -260,3 +260,12 @@ def test_a_cast_onnx_runtime_elides_is_bounded_by_its_input_and_a_large_one_is_r
     assert sr.complete_sizes(model, {'sh': 16}) == {'sh': 16, 'c': 8 * 16}
     with pytest.raises(sr.ReferenceMemoryError, match='cast'):
         sr.complete_sizes(model, {'sh': sr.MAX_ELIDED_BYTES})
+
+
+def test_every_pass_runs_with_graph_optimisation_off() -> None:
+    # With it on, ONNX Runtime fuses nodes around the outputs that are not marked, so a tensor's float rounding
+    # depends on which group it is in (measured on the PE graph: 1090 of 4738 tensors differ at ~1e-6 between one
+    # pass and four); off, one pass and four are identical (0 differ).
+    options = sr.session_options()
+    assert options.graph_optimization_level == ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+    assert options.log_severity_level == 3
