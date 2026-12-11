@@ -683,6 +683,10 @@ def test_a_symlinked_engine_folder_is_removed_by_prune_without_following_it(
         (RuntimeError('onnxruntime says no'), 'RuntimeError'),
         (IndexError('tuple index out of range'), 'IndexError'),
         (common.ConversionError('no such module'), 'ConversionError'),
+        # ModelOpt AutoCast raised a bare KeyError from its precision converter and ended the whole run
+        (KeyError('/model/layers.0/attn/Add_output_0'), 'KeyError'),
+        (AttributeError("'NoneType' object has no attribute 'op_type'"), 'AttributeError'),
+        (TypeError('unsupported operand'), 'TypeError'),
     ],
 )
 def test_a_library_failure_is_a_failed_line_with_its_type_and_the_next_engine_still_builds(
