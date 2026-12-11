@@ -8,7 +8,7 @@ use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, EvictingGovernor, LoadContext, LoadError, ModelId};
 
 use super::{
-    EngineState, Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Resolution,
+    Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Reason, Resolution,
     TrtPlacement, resolve, verdict,
 };
 use crate::models::clip::TextRun;
@@ -80,23 +80,29 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             .executor_chosen(model, resolution.executor.name(), resolution.reason.name());
     }
 
-    /// A family the TensorRT executor serves no engine of in this build: `rust`, or the refusal
-    /// of a family set to `tensorrt`.
-    fn rust_only(&self, id: &ModelId, family: Family) -> Result<(), LoadError> {
-        let state = EngineState::Missing(format!(
-            "the TensorRT executor serves no {} engine in this build",
-            family.name()
-        ));
-        let resolution = resolve(
-            family,
+    /// A text tower has no TensorRT form (plan 09 section 3.3: the build requests no engine of it,
+    /// and it stays FP32 under every setting), so it runs on the `rust` executor whatever the
+    /// setting of its family, `tensorrt` included. That is not a fallback and not a refusal: the
+    /// log says so once per load and the gauge carries the reason `text_tower`.
+    fn text_tower(&self, id: &ModelId) {
+        let resolution = if self.choices.of(Family::Clip) == ExecutorChoice::Rust {
+            Resolution::rust_chosen()
+        } else {
+            tracing::info!(
+                model = %id.as_str(),
+                "a text tower has no TensorRT engine: the rust executor serves it under every executor setting"
+            );
+            Resolution {
+                executor: Executor::Rust,
+                reason: Reason::TextTower,
+                detail: None,
+            }
+        };
+        self.metrics.executor_chosen(
             id.as_str(),
-            self.choices.of(family),
-            verdict(family),
-            &state,
-        )
-        .map_err(|e| LoadError::Failed(e.to_string()))?;
-        self.record(id.as_str(), &resolution);
-        Ok(())
+            resolution.executor.name(),
+            resolution.reason.name(),
+        );
     }
 }
 
@@ -353,7 +359,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         at: &Folder,
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn TextRun>, LoadError> {
-        self.rust_only(ctx.id, Family::Clip)?;
+        self.text_tower(ctx.id);
         self.rust.clip_text(ctx, at, manifest)
     }
 

@@ -392,9 +392,15 @@ What a failed check does depends on the choice:
 | Choice for the family | Engine current | Engine missing or stale |
 |---|---|---|
 | `tensorrt` | TensorRT | the load is **refused** with the reason (`ModelStatus` and `/health` carry it); the start fails if the model is preloaded |
-| `auto`, verdict `tensorrt` (the default for every family) | TensorRT | `rust`, with the reason in the log once per load, in `ModelStatus`, and in `op_frame_engine_model_executor{model, executor, reason}` (a gauge of 1 per loaded model; reasons `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`) |
+| `auto`, verdict `tensorrt` (the default for every family) | TensorRT | `rust`, with the reason in the log once per load, in `ModelStatus`, and in `op_frame_engine_model_executor{model, executor, reason}` (a gauge of 1 per loaded model; reasons `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`, `text_tower`) |
 | `auto`, verdict `rust` | `rust` | `rust` |
 | `rust` | `rust` | `rust` |
+
+A text tower (`pe_text_encoder`, `mobileclip2_s2_text_encoder`; architecture `clip_text`) has no TensorRT form: the
+build requests no engine of it (`needed`, `embed::serving` is `None`) and it stays FP32 under every setting, so it
+runs on the `rust` executor whatever the choice for its family, `tensorrt` included, with reason `text_tower` in the
+gauge and one log line per load. This is not a fallback: a model that has neither a TensorRT form nor a `rust` form
+still refuses the load by name.
 
 A stale engine never runs. Under `auto` the `rust` executor answers instead: it is a gated executor that passes the same
 bars against the same reference, not a guess; the reason is loud (owner, 10 Dec: fall back loudly under `auto`, refuse

@@ -153,6 +153,8 @@ pub enum Reason {
     EngineMissing,
     /// `auto`, and the engine is stale or corrupt.
     EngineStale,
+    /// A text tower: it has no TensorRT form, so every setting but `rust` runs it on `rust`.
+    TextTower,
 }
 
 impl Reason {
@@ -164,6 +166,7 @@ impl Reason {
             Self::VerdictRust => "verdict_rust",
             Self::EngineMissing => "engine_missing",
             Self::EngineStale => "engine_stale",
+            Self::TextTower => "text_tower",
         }
     }
 }
