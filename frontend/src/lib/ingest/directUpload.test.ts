@@ -149,6 +149,21 @@ describe('directUpload', () => {
     expect(res.results[0]!.source_identifier).toBe('upload/a.jpg');
   });
 
+  it('names the skipped stages in the finish request', async () => {
+    const file = new File(['abc'], 'a.jpg', { type: 'image/jpeg' });
+    sign([postFile(0, 'incoming/p/u/0.jpg')]);
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(finishDirectUpload).mockResolvedValue(
+      finishAnswer([ingested('upload/a.jpg', 'img1')]),
+    );
+
+    await directUpload({ ...mkReq(file), stages: { ocr: false } });
+
+    expect(vi.mocked(finishDirectUpload).mock.calls[0]![1]).toMatchObject({
+      stages: { ocr: false },
+    });
+  });
+
   it('sends a three-part file as three PUTs and finishes with the ETags in order', async () => {
     const file = new File(['012345678'], 'big.jpg', { type: 'image/jpeg' });
     sign([
