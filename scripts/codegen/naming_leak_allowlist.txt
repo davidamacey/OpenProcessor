@@ -188,3 +188,6 @@ models/identity_text_detector/labels.txt:license_plate # the plate detector's on
 # MIT code): the converter reads its layers by them and the tiny test graph reproduces them.
 export/weights/identity_text.py:plate_1/dense_20_1 # the public reader graph's node names (fast-plate-ocr cct-s-v2-global export), read by name; not the private plate_ vocabulary
 tests/export/identity_text_tiny.py:plate_1/dense_20_1 # the same public node names, reproduced by the tiny synthetic stand-in graph
+
+# The plan of the plate-name rename spells every Scan B term it keeps and drops (owner decision of 11 Dec 2026).
+docs/design/v080_rust/plate_names_rename_plan.md # the rename plan names the scanned vocabulary (gemma, v6, sam_worker, lpr, plate_, license plate) to say which terms the scan keeps
