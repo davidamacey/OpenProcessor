@@ -114,11 +114,26 @@ pub static PROFILE: Profile = Profile {
     extra_symbols: ExtraSymbols::NONE,
 };
 
+/// A stream of a context object, taking turns with any stream capture of the process (the first stream
+/// of a context object synchronizes the context); the one way product code makes one.
+pub use gpu_runtime::gated::new_stream;
+
 /// How to open an [`NnRuntime`] (cudakit's options), re-exported so the family crates never name the driver crate.
 pub use cudakit::Options;
 
 /// A device opened for the engine's kernels.
 pub type NnRuntime = Runtime<NnKernels>;
+
+/// Opens `ordinal` for the engine's kernels, taking turns with any stream capture of the process:
+/// cudakit's `Runtime::open` synchronizes the context, which a capture running anywhere forbids
+/// (`gpu_ctx_gate`). Every open of an [`NnRuntime`] in product code goes through here.
+///
+/// # Errors
+///
+/// cudakit's, as `Runtime::open`.
+pub fn open_runtime(ordinal: usize, options: Options) -> Result<NnRuntime, cudakit::Error> {
+    gpu_runtime::gated::open_runtime(ordinal, options)
+}
 
 /// The kernel areas, one PTX module each (`engine/kernels/manifest.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

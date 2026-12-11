@@ -35,6 +35,7 @@ pub mod checkpoint;
 mod cuda;
 pub mod device;
 mod error;
+pub mod gated;
 pub mod governor;
 pub mod graphs;
 pub mod manifest;

@@ -18,6 +18,8 @@ gpu-tests = []
 [dependencies]
 # The driver context NVDEC decodes in, reached as `cudakit::cudarc` (never upstream `cudarc`).
 cudakit.workspace = true
+# A capture elsewhere in the process and this crate's first stream of a context cannot overlap.
+gpu_ctx_gate = { path = "../gpu_ctx_gate" }
 # libnvcuvid is the driver's, not the toolkit's: it is opened at run time, so a build needs no card.
 libloading.workspace = true
 # The sample tables and fragments of the MP4 and MOV container (https://docs.rs/mp4-atom/0.17.1).

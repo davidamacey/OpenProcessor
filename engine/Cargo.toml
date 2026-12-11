@@ -3,6 +3,7 @@
 [workspace]
 members = [
     "crates/faces_rs",
+    "crates/gpu_ctx_gate",
     "crates/gpu_frame",
     "crates/gpu_kernels_ptx_sm75",
     "crates/gpu_kernels_ptx_sm80",

@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use frame_engine::metrics::Metrics;
 use frame_engine::models::device::CudaSessions;
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 
 #[test]
 fn each_session_gets_a_runtime_and_a_stream_of_its_own() {
     let metrics = Metrics::new();
-    let first = Arc::new(NnRuntime::open(0, Options::default()).expect("the first runtime"));
+    let first = Arc::new(open_runtime(0, Options::default()).expect("the first runtime"));
     let sessions = CudaSessions::new(first.clone(), Precision::Fp16, metrics.models.clone());
     let a = sessions.session_runtime().expect("a runtime");
     let b = sessions.session_runtime().expect("a runtime");
@@ -26,7 +26,7 @@ fn each_session_gets_a_runtime_and_a_stream_of_its_own() {
 #[test]
 fn a_runtime_whose_session_is_gone_is_the_next_sessions() {
     let metrics = Metrics::new();
-    let first = Arc::new(NnRuntime::open(0, Options::default()).expect("the first runtime"));
+    let first = Arc::new(open_runtime(0, Options::default()).expect("the first runtime"));
     let sessions = CudaSessions::new(first, Precision::Fp16, metrics.models.clone());
     let kept = sessions.session_runtime().expect("a runtime");
     let gone = sessions.session_runtime().expect("a runtime");

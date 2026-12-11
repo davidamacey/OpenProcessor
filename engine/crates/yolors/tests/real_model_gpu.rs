@@ -21,7 +21,7 @@ use common::{MAX_ROWS, put_row, write_f32 as write};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{
@@ -139,7 +139,7 @@ fn a_real_model_on_the_card_writes_its_rows() {
     let n = bytes.len() / pixels;
 
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
     );

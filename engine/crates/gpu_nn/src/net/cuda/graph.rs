@@ -7,7 +7,8 @@
 //! must stay at its captured address for as long as the graph exists. [`CapturedSession`] owns all
 //! of it, declares the graphs first (fields drop in order) and waits for the stream in `Drop`.
 //!
-//! cudakit's [`Gpu::capture_nonempty`](cudakit::Gpu::capture_nonempty) is the one call that can
+//! cudakit's [`Gpu::capture_nonempty`](cudakit::Gpu::capture_nonempty), reached through
+//! [`gpu_runtime::gated::capture_nonempty`] so no synchronize of the context overlaps it, is the one call that can
 //! be made wrong: it is `unsafe` for exactly the buffer contract above, which this module keeps by
 //! ownership. cuBLASLt plans cannot be prepared during a capture (`Error::Capturing`), so every
 //! size runs once eagerly first, which also loads the kernels and fills the plan cache.
@@ -26,6 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use cudakit::Graph;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream};
+use gpu_runtime::gated;
 
 use super::run::{
     Bound, CompactRead, CudaRunError, DeviceInput, Read, Readback, RowsRead, RowsReadSpec, Runner,
@@ -200,10 +202,9 @@ impl CapturedSession {
             // thread, the runner's stream is its own (one runtime per session). (3): `Drop`
             // synchronizes the stream, and the graphs drop before the buffers (field order).
             let graph = unsafe {
-                runner
-                    .runtime()
-                    .gpu()
-                    .capture_nonempty::<CudaRunError>(|| bound.run(&runner, &input, &views))
+                gated::capture_nonempty::<CudaRunError>(runner.runtime().gpu(), || {
+                    bound.run(&runner, &input, &views)
+                })
             }?;
             counts.graphs += 1;
             GRAPHS_CAPTURED.fetch_add(1, Ordering::Relaxed);

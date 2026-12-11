@@ -24,7 +24,6 @@ fn the_device_runner_matches_the_host_runner_on_a_concatenation() -> Result<(), 
     let (program, weights, arena) = concat();
     let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 37 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime).expect("the areas are built");
     let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
     let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
@@ -64,7 +63,6 @@ fn the_device_runner_matches_the_host_runner_on_a_transformer_block() -> Result<
     };
     let (program, weights, arena) = transformer();
     let want = host::run(&program, &weights, &arena, BATCH, &[]).expect("the host run");
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .expect("the areas are built and cuBLASLt loads");
@@ -112,7 +110,6 @@ fn the_device_runner_matches_the_host_runner_on_the_max_blur_pool() -> Result<()
     let (program, weights, arena) = maxblur();
     let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime).expect("the areas are built");
     let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
     let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");
@@ -151,7 +148,6 @@ fn device_run(
     let Some(runtime) = open()? else {
         return Ok(Vec::new());
     };
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_clip)
@@ -201,7 +197,7 @@ fn the_device_runner_matches_the_host_runner_on_a_token_program() -> Result<(), 
         .fold(0.0_f32, f32::max);
     assert!(worst < 1e-4, "worst relative difference {worst}");
     // An id outside the vocabulary is refused before anything is queued.
-    let runtime = std::sync::Arc::new(open()?.expect("a device"));
+    let runtime = open()?.expect("a device");
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_transformer)
         .and_then(Runner::with_clip)
@@ -225,7 +221,6 @@ fn the_device_runner_matches_the_host_runner_on_the_face_steps() -> Result<(), c
     let (program, weights, arena) = faces();
     let input: Vec<u8> = (0..BATCH * 3 * 16).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime)
         .and_then(Runner::with_linear)
         .expect("the areas are built and cuBLASLt loads");
@@ -335,7 +330,6 @@ fn the_device_runner_matches_the_host_runner_on_the_window_pools() -> Result<(),
     let (program, weights, arena) = windows();
     let input: Vec<u8> = (0..BATCH * 3 * 54).map(|i| (i * 53 % 251) as u8).collect();
     let want = host::run(&program, &weights, &arena, BATCH, &input).expect("the host run");
-    let runtime = std::sync::Arc::new(runtime);
     let runner = Runner::load(&runtime).expect("the areas are built");
     let device_arena = runner.alloc_arena(arena.total_bytes).expect("an arena");
     let mut bound = Bound::new(&runner, &program, &arena, BATCH, &device_arena).expect("bound");

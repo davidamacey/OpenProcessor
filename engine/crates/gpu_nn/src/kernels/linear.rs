@@ -27,6 +27,7 @@
 pub use cudakit::Math;
 use cudakit::cudarc::driver::{CudaView, CudaViewMut};
 use cudakit::{Epilogue, Error, Gpu, Library, Matmul, MatmulCache, Operands, Scale};
+use gpu_runtime::gated;
 
 use super::attn::{Operand, Target};
 use super::conv::{check_holds, view_len};
@@ -73,7 +74,7 @@ impl Linear {
     /// [`Error::LibraryForbidden`] under a driver-only profile, [`Error::LibraryUnavailable`]
     /// when cuBLASLt cannot be loaded.
     pub fn load(gpu: &Gpu, math: Math) -> Result<Self, Error> {
-        gpu.prepare(Library::CublasLt)?;
+        gated::prepare(gpu, Library::CublasLt)?;
         Ok(Self {
             plans: MatmulCache::new(None),
             math,

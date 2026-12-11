@@ -18,6 +18,7 @@ use std::sync::Arc;
 use cudakit::Graph;
 use cudakit::cudarc::driver::CudaSlice;
 use gpu_runtime::TransferSink;
+use gpu_runtime::gated;
 
 use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
 use crate::kernels::NnRuntime;
@@ -273,12 +274,9 @@ impl TrunkSession {
                 // synchronizes the stream, and the graphs drop before everything else (field
                 // order).
                 let graph = unsafe {
-                    runner
-                        .runtime()
-                        .gpu()
-                        .capture_nonempty::<TrunkSessionError>(|| {
-                            pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), true))
-                        })
+                    gated::capture_nonempty::<TrunkSessionError>(runner.runtime().gpu(), || {
+                        pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), true))
+                    })
                 }?;
                 Ok::<_, TrunkSessionError>((graph, bound))
             })?;

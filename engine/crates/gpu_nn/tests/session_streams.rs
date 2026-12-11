@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use cudakit::cudarc::driver::{DevicePtr, result};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{
     Consumed, DeviceSource, Model, PrecisionSessions, ReadyEvent, session_arena_bytes,
 };
@@ -54,7 +54,7 @@ fn card() -> Option<Card> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
     );
@@ -171,7 +171,7 @@ fn weights(program: &Program, scale: f32) -> Vec<Vec<f32>> {
 
 /// Opens a session on a runtime of its own, as the engine does for every model.
 fn open(card: &Card, name: &str, fp16: bool, scale: f32) -> PrecisionSessions {
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime per session"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime per session"));
     open_on(card, &runtime, name, fp16, scale)
 }
 
@@ -494,7 +494,7 @@ fn release(gate: &Gate) {
 #[test]
 fn unloading_a_session_does_not_wait_for_a_stream_held_back() {
     let Some(card) = card() else { return };
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let transient = open_on(&card, &runtime, "transient", true, SCALE);
     let writer = card
         .runtime
@@ -614,7 +614,7 @@ fn picture(hw: (usize, usize), seed: usize) -> Vec<u8> {
 #[test]
 fn a_shape_set_shares_one_arena_captures_only_at_load_and_holds_its_weights_once() {
     let Some(card) = card() else { return };
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let programs: Vec<Program> = SHAPES.iter().map(|&hw| chain_at(hw)).collect();
     let refs: Vec<&Program> = programs.iter().collect();
     let own: Vec<u64> = refs
@@ -706,7 +706,7 @@ fn serve_every_shape_twice(sessions: &mut [PrecisionSessions]) {
 #[test]
 fn a_shape_larger_than_the_arena_it_is_given_is_refused() {
     let Some(card) = card() else { return };
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
     let small = chain_at(SHAPES[0]);
     let arena = PrecisionSessions::shared_arena(&runtime, &[&small], (MAX_BATCH, true))
         .expect("an arena for the small shape");
@@ -733,7 +733,7 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
     let Some(card) = card() else { return };
     for fp16 in [true, false] {
         let name = if fp16 { "bi16" } else { "bi32" };
-        let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+        let runtime = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
         let programs: Vec<Program> = SHAPES.iter().map(|&hw| chain_at(hw)).collect();
         let refs: Vec<&Program> = programs.iter().collect();
         let arena =
@@ -746,7 +746,7 @@ fn batch_one_equals_batch_n_at_every_shape_and_one_shape_never_changes_another()
         let mut alone: Vec<PrecisionSessions> = SHAPES
             .iter()
             .map(|&hw| {
-                let own = Arc::new(NnRuntime::open(0, Options::default()).expect("a runtime"));
+                let own = Arc::new(open_runtime(0, Options::default()).expect("a runtime"));
                 open_shape(&card, &own, (&format!("{name}_alone"), hw, fp16), None)
             })
             .collect();
