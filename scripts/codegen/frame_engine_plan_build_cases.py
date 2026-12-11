@@ -215,6 +215,7 @@ def _ingest(
                                 'crop_size': crop_size,
                             },
                             'crop_vectors': {'kind': crops, 'classes': classes},
+                            'frame_vector': 'embed_frame' in plan.branches,
                             'text': plan.to_json(),
                         }
                     )

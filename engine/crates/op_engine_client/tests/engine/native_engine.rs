@@ -43,6 +43,7 @@ async fn native_engine_answers_equal_the_python_clients() {
         &IngestPlan {
             detector,
             crop_vectors: CropVectors::Every,
+            frame_vector: true,
         },
         &EncoderModels::from_env(&env).unwrap(),
     );

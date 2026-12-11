@@ -38,6 +38,7 @@ fn ingest(crop_vectors: CropVectors) -> EnginePlan {
         &IngestPlan {
             detector: detector(),
             crop_vectors,
+            frame_vector: true,
         },
         &encoders(),
     )
