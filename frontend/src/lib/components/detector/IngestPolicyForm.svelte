@@ -21,15 +21,11 @@
   const MODE_HELP: Record<EmbeddingMode, string> = {
     all: 'Every detection gets a vector at ingest.',
     selected: 'Only detections matching the criteria below get a vector.',
-    lazy: 'No detection gets a vector at ingest; embed them later. The whole-frame vector is still stored.',
-    none: 'Detection only: no vector of any kind, the whole-frame vector included. Embed later.',
   };
 
   const MODE_LABEL: Record<EmbeddingMode, string> = {
     all: 'Every detection',
     selected: 'Only detections that match',
-    lazy: 'Later, from the whole photo now',
-    none: 'No vectors now',
   };
 
   function num(v: string): number | null {
@@ -42,9 +38,6 @@
 
   function setEmbedding(patch: Record<string, unknown>): void {
     editor.draft.embedding = { ...(editor.draft.embedding ?? {}), ...patch };
-  }
-  function setClustering(patch: Record<string, unknown>): void {
-    editor.draft.clustering = { ...(editor.draft.clustering ?? {}), ...patch };
   }
   function setDetect(patch: Record<string, unknown>): void {
     editor.draft.detect = { ...(editor.draft.detect ?? {}), ...patch };
@@ -111,23 +104,6 @@
         </label>
       </div>
     {/if}
-  </section>
-
-  <section class="surface space-y-2 p-4">
-    <h2 class="text-body font-semibold">Clustering</h2>
-    <label class="flex items-center gap-2 text-meta">
-      <input
-        type="checkbox"
-        data-testid="policy-clustering-automatic"
-        checked={draft.clustering?.automatic ?? true}
-        onchange={(e) => setClustering({ automatic: e.currentTarget.checked })}
-      />
-      <span class="text-fg-1">Cluster automatically</span>
-    </label>
-    <p class="text-meta text-fg-3">
-      Off: new items are not placed in clusters and the scheduled cluster refresh skips
-      this project. You can still cluster by hand.
-    </p>
   </section>
 
   <Disclosure

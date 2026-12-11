@@ -53,11 +53,12 @@ describe('ingest sources contract', () => {
         'batch_size',
         'concurrency',
         'triggers',
+        'stages',
       ],
       'IngestSourceRequest',
     );
     pin<IngestSourcePatch>(
-      ['name', 'extensions', 'source', 'batch_size', 'concurrency', 'triggers'],
+      ['name', 'extensions', 'source', 'batch_size', 'concurrency', 'triggers', 'stages'],
       'IngestSourcePatch',
     );
     pin<S3Location>(['bucket', 'prefix'], 'S3Location');
@@ -81,6 +82,7 @@ describe('ingest sources contract', () => {
         'batch_size',
         'concurrency',
         'triggers',
+        'stages',
         'created_at',
         'counts',
         'scan',

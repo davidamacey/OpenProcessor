@@ -5,12 +5,7 @@
  * it polls next and what a cron means are the backend's answers; this class only
  * holds the form, sends mutations and refreshes.
  */
-import {
-  skippedFrom,
-  skipsOf,
-  type StageName,
-  type WithSkippedStages,
-} from '$lib/processing/skipStages';
+import { skippedFrom, skipsOf, type StageName } from '$lib/processing/skipStages';
 import { apiErrorText } from '$lib/api_errors';
 import {
   createIngestSource,
@@ -105,8 +100,7 @@ function formFromStatus(s: IngestSourceStatus): SourceForm {
     scheduleEnabled: s.triggers.schedule?.enabled ?? false,
     cron: s.triggers.schedule?.cron ?? '',
     webhook: s.triggers.webhook_enabled ?? false,
-    // PENDING BACKEND: a stored override is read from the source's `stages` once it is served.
-    skipped: skippedFrom((s as WithSkippedStages).stages),
+    skipped: skippedFrom(s.stages),
   };
 }
 
@@ -129,8 +123,8 @@ function triggersOf(f: SourceForm) {
   };
 }
 
-export function toRequest(f: SourceForm): IngestSourceRequest & WithSkippedStages {
-  const body: IngestSourceRequest & WithSkippedStages = {
+export function toRequest(f: SourceForm): IngestSourceRequest {
+  const body: IngestSourceRequest = {
     name: f.name.trim(),
     backend: f.backend,
     source: f.source.trim() || 'source',
@@ -147,8 +141,8 @@ export function toRequest(f: SourceForm): IngestSourceRequest & WithSkippedStage
   return body;
 }
 
-export function toPatch(f: SourceForm): IngestSourcePatch & WithSkippedStages {
-  const patch: IngestSourcePatch & WithSkippedStages = {
+export function toPatch(f: SourceForm): IngestSourcePatch {
+  const patch: IngestSourcePatch = {
     name: f.name.trim(),
     source: f.source.trim() || 'source',
     triggers: triggersOf(f),

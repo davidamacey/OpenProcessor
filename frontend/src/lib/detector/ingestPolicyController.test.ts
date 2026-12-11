@@ -127,7 +127,7 @@ describe('IngestPolicyEditor', () => {
     });
     const ed = new IngestPolicyEditor(deps({ previewPolicy }));
     await ed.load();
-    ed.draft.embedding = { ...ed.draft.embedding, mode: 'lazy' };
+    ed.draft.embedding = { ...ed.draft.embedding, mode: 'selected' };
     ed.schedulePreview();
     ed.draft.embedding = { ...ed.draft.embedding, mode: 'selected' };
     ed.schedulePreview();
@@ -147,12 +147,12 @@ describe('IngestPolicyEditor', () => {
     const d = deps();
     const ed = new IngestPolicyEditor(d);
     await ed.load();
-    ed.draft.embedding = { ...ed.draft.embedding, mode: 'lazy' };
+    ed.draft.embedding = { ...ed.draft.embedding, mode: 'selected' };
     expect(d.putPolicy).not.toHaveBeenCalled();
     await ed.save();
     expect(d.putPolicy).toHaveBeenCalledTimes(1);
     expect(vi.mocked(d.putPolicy).mock.calls[0]![0]).toMatchObject({
-      embedding: { mode: 'lazy' },
+      embedding: { mode: 'selected' },
       expected_revision: 4,
     });
     expect(ed.revision).toBe(5);
@@ -183,7 +183,7 @@ describe('IngestPolicyEditor', () => {
     });
     const ed = new IngestPolicyEditor(deps({ getPolicy, putPolicy }));
     await ed.load();
-    ed.draft.embedding = { ...ed.draft.embedding, mode: 'lazy' };
+    ed.draft.embedding = { ...ed.draft.embedding, mode: 'selected' };
     await ed.save();
     expect(ed.conflict).toBe(true);
     expect(ed.saveLines).toEqual(['The policy changed.']);
@@ -192,7 +192,7 @@ describe('IngestPolicyEditor', () => {
     await ed.keepMyEdits();
     expect(ed.conflict).toBe(false);
     expect(ed.revision).toBe(9);
-    expect(ed.draft.embedding?.mode).toBe('lazy');
+    expect(ed.draft.embedding?.mode).toBe('selected');
 
     // conflict again, then Reload drops the edits
     await ed.save();

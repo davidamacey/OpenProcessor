@@ -6,11 +6,7 @@
  * already live and what a start resumes are the backend's answers.
  */
 import { apiErrorText } from '$lib/api_errors';
-import {
-  skipsOf,
-  type StageName,
-  type WithSkippedStages,
-} from '$lib/processing/skipStages';
+import { skipsOf, type StageName } from '$lib/processing/skipStages';
 import {
   cancelBulkIngest,
   getBulkIngest,
@@ -118,9 +114,9 @@ export class BulkIngest {
 
   /** The request exactly as the form states it; unset options stay unset so the
    *  backend's served defaults apply. */
-  get request(): BulkIngestRequest & WithSkippedStages {
+  get request(): BulkIngestRequest {
     const f = this.form;
-    const body: BulkIngestRequest & WithSkippedStages = {
+    const body: BulkIngestRequest = {
       ...this.previewRequest,
       source: f.source.trim() || 'bulk_ingest',
     };
@@ -244,9 +240,7 @@ export class BulkIngest {
     }
   }
 
-  async start(
-    request: BulkIngestRequest & WithSkippedStages = this.request,
-  ): Promise<boolean> {
+  async start(request: BulkIngestRequest = this.request): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
     this.actionError = null;

@@ -5,6 +5,7 @@
  * Pinned field-for-field to the vendored OpenAPI (OpenProcessor f582aa05)
  * by `contract/datasetsContract.test.ts`.
  */
+import type { StageSkips } from '$lib/processing/skipStages';
 import type { ItemFilter, SelectionSample } from '$lib/types_itemFilter';
 
 /** `LabeledChoice`: a served vocabulary entry (`value` is the wire id). */
@@ -113,6 +114,8 @@ export interface DatasetImportOptions {
   name?: string;
   source_tag?: string;
   force?: boolean;
+  /** The stages this import skips (`false` each); see `SkipStages`. */
+  stages?: StageSkips | null;
 }
 
 /** `DatasetPreviewRequest` — no `project` field. */

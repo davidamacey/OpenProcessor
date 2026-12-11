@@ -4,6 +4,7 @@
  * `contract/bulkIngestContract.test.ts`.
  */
 
+import type { StageSkips } from '$lib/processing/skipStages';
 import type { S3Location } from '$lib/types_ingestSources';
 
 export type BulkIngestStatus =
@@ -115,6 +116,7 @@ export interface BulkIngestRequest {
   extensions?: string[] | null;
   batch_size?: number;
   concurrency?: number;
+  stages?: StageSkips | null;
 }
 
 export interface BulkSource {
@@ -130,6 +132,7 @@ export interface BulkOptions {
   source_tag: string;
   batch_size: number;
   concurrency: number;
+  stages?: StageSkips;
 }
 
 export interface BulkIngestProgress {

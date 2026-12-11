@@ -31,7 +31,6 @@ export function servedIngestPolicy(
       classes: [],
       ...over.embedding,
     },
-    clustering: { automatic: true },
     revision: over.revision ?? 1,
   };
 }

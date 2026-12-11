@@ -3,6 +3,7 @@
  * (`/ingest/*`).
  */
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
+import type { WithSkips } from '$lib/processing/skipStages';
 import type {
   CurationBatchIngestResponse,
   DirectUploadFinishRequest,
@@ -81,7 +82,7 @@ export function signDirectUpload(
 /** `POST {API_PREFIX}/uploads/direct/{upload_id}/finish`: the files are in the bucket, ingest them. */
 export function finishDirectUpload(
   uploadId: string,
-  req: DirectUploadFinishRequest,
+  req: WithSkips<DirectUploadFinishRequest>,
   signal?: AbortSignal,
 ): Promise<DirectUploadFinishResponse> {
   return apiFetch<DirectUploadFinishResponse>(

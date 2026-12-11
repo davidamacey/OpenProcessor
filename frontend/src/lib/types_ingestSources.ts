@@ -5,6 +5,8 @@
  * `contract/ingestSourcesContract.test.ts`.
  */
 
+import type { StageSkips } from '$lib/processing/skipStages';
+
 export type SourceBackend = 's3' | 'folder';
 
 /** Why a source cannot be run now; served, never derived here. */
@@ -44,6 +46,7 @@ export interface IngestSourceRequest {
   batch_size?: number;
   concurrency?: number;
   triggers?: Triggers;
+  stages?: StageSkips;
 }
 
 /** `PATCH /ingest/sources/{id}`: options and triggers; the location never changes. */
@@ -54,6 +57,8 @@ export interface IngestSourcePatch {
   batch_size?: number | null;
   concurrency?: number | null;
   triggers?: Triggers | null;
+  /** Replaces the stages the source skips; `{}` clears them, absent leaves them. */
+  stages?: StageSkips | null;
 }
 
 export interface SourceCounts {
@@ -141,6 +146,7 @@ export interface IngestSourceStatus {
   batch_size: number;
   concurrency: number;
   triggers: Triggers;
+  stages?: StageSkips;
   created_at: string;
   counts: SourceCounts;
   scan: SourceScanStatus;

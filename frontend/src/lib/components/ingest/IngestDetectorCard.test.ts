@@ -90,13 +90,13 @@ describe('IngestDetectorCard', () => {
     render({
       detector: DETECTOR,
       policy: servedIngestPolicy({
-        embedding: { mode: 'lazy' },
+        embedding: { mode: 'selected' },
         detect: { min_confidence: 0.4 },
         revision: 3,
       }),
     });
     const line = target.querySelector('[data-testid="detector-policy-summary"]')!;
-    expect(line.textContent).toContain('Embedding: lazy');
+    expect(line.textContent).toContain('Embedding: selected');
     expect(line.textContent).toContain('min confidence 0.4');
     const a = target.querySelector('a[href$="/settings/ingest-policy"]');
     expect(a).not.toBeNull();

@@ -27,7 +27,7 @@
 
 import { ApiError } from '$lib/api_errors';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
-import type { WithSkippedStages } from '$lib/processing/skipStages';
+import type { StageSkips } from '$lib/processing/skipStages';
 import type {
   IngestPathLookupResponse,
   IngestUploadRequest,
@@ -63,7 +63,8 @@ export interface IngestTotals {
   n_filtered: number;
 }
 
-export interface IngestRunStartOpts extends WithSkippedStages {
+export interface IngestRunStartOpts {
+  stages?: StageSkips;
   source: string;
   identifierPrefix: string;
   skipLookup: boolean;

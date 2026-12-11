@@ -80,11 +80,11 @@ describe('ingest policy', () => {
   it('PUT carries expected_revision with the draft', async () => {
     setScopedPrefix(PROJECT);
     const last = capture({ revision: 3 });
-    await putIngestPolicy({ embedding: { mode: 'lazy' }, expected_revision: 2 });
+    await putIngestPolicy({ embedding: { mode: 'selected' }, expected_revision: 2 });
     expect(last()).toEqual({
       url: `${PROJECT}/ingest/policy`,
       method: 'PUT',
-      body: { embedding: { mode: 'lazy' }, expected_revision: 2 },
+      body: { embedding: { mode: 'selected' }, expected_revision: 2 },
     });
   });
 
