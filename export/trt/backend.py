@@ -219,8 +219,9 @@ def verify_loads_in_clean_process(plan: Path) -> None:
     env = {k: v for k, v in os.environ.items() if k != TF32_VARIABLE}
     try:
         done = subprocess.run(  # nosec B603  # fixed argument list: this interpreter, the check above, one path of ours
-            [sys.executable, '-I', '-c', _LOAD_CHECK, str(plan)],
+            [sys.executable, '-c', _LOAD_CHECK, str(plan)],
             env=env,
+            cwd=plan.parent,
             capture_output=True,
             text=True,
             check=False,
@@ -229,7 +230,7 @@ def verify_loads_in_clean_process(plan: Path) -> None:
     except subprocess.TimeoutExpired as exc:
         raise BuildError(f'{plan.name}: the clean-process load check timed out') from exc
     if done.returncode != 0:
-        tail = (done.stderr or done.stdout).strip().splitlines()[-5:]
+        tail = f'{done.stdout}\n{done.stderr}'.strip().splitlines()[-6:]
         raise BuildError(
             f'{plan.name}: the plan does not load in a clean process: {" | ".join(tail)}'
         )
