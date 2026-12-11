@@ -72,6 +72,17 @@ def _path(loc: Sequence[str | int]) -> str:
     return out
 
 
+def _error_text(err: Any) -> str:
+    """One pydantic error as a sentence; the retired detector ``output`` field says why it is gone."""
+    path = _path(err['loc'])
+    if err['type'] == 'extra_forbidden' and err['loc'][-1:] == ('output',):
+        return (
+            f'{path}: the detector output field was retired and raw output is no longer served; '
+            'save a new revision without it'
+        )
+    return f'{path}: {err["msg"]}'
+
+
 def _shape_issues(body: dict[str, Any]) -> list[ValidationIssue]:
     try:
         IngestProfileBody.model_validate(body)
@@ -80,12 +91,21 @@ def _shape_issues(body: dict[str, Any]) -> list[ValidationIssue]:
             _issue(
                 'ingest_profile_field_invalid',
                 'error',
-                f'{_path(err["loc"])}: {err["msg"]}',
+                _error_text(err),
                 field=_path(err['loc']) or None,
             )
             for err in exc.errors()
         ]
     return []
+
+
+def invalid_reason(body: dict[str, Any]) -> str | None:
+    """Why a stored body no longer reads as an ingest profile, or ``None`` when it does.
+
+    A profile saved by an older release can carry a field since retired (``output: raw``); it is listed
+    with this reason instead of failing the list, and refused wherever it would be used."""
+    issues = _shape_issues(body)
+    return '; '.join(i.message for i in issues) if issues else None
 
 
 def _list_issues(body: IngestProfileBody) -> list[ValidationIssue]:
@@ -228,4 +248,4 @@ async def validate_ingest_profile(
     )
 
 
-__all__ = ['taken_message', 'validate_ingest_profile']
+__all__ = ['invalid_reason', 'taken_message', 'validate_ingest_profile']

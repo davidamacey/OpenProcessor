@@ -17,6 +17,8 @@ vi.mock('$lib/api_libraryMetadata', () => ({
     track_id: null,
   }),
 }));
+vi.mock('$lib/api_reprocess', () => ({ reprocessImage: vi.fn() }));
+import { reprocessImage } from '$lib/api_reprocess';
 import InfoPanel from '$components/library/viewer/InfoPanel.svelte';
 import SlotProbe from '$components/library/SlotProbe.test.svelte';
 import { SLOTS } from '$lib/library/slots';
@@ -48,7 +50,7 @@ const photo = {
   },
   place: null,
   objects: [],
-  text: { ocr: '', available: true },
+  text: { ocr: '', available: true, failure: null, retry_scope: null },
   title: null,
   caption: null,
   keywords: [],
@@ -221,12 +223,52 @@ describe('the info panel people', () => {
   });
 });
 
+describe('a failed text read', () => {
+  const failed = {
+    ocr: '',
+    available: false,
+    failure: 'The reading engine stopped while it read this one.',
+    retry_scope: 'ocr',
+  };
+
+  it('says the read failed with the served reason, not that it is not read yet', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, text: failed } });
+    const text = (panel.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain('The text in this photo could not be read.');
+    expect(text).toContain(failed.failure);
+    expect(text).not.toContain('has not been read yet');
+  });
+
+  it('offers a retry that runs the served scope on this photo and reads the photo again', async () => {
+    const onchanged = vi.fn();
+    vi.mocked(reprocessImage).mockResolvedValue({} as never);
+    const panel = mountUi(InfoPanel, { photo: { ...photo, text: failed }, onchanged });
+    panel.querySelector<HTMLButtonElement>('[data-testid=info-ocr-retry]')?.click();
+    await vi.waitFor(() => expect(onchanged).toHaveBeenCalled());
+    expect(reprocessImage).toHaveBeenCalledWith('p1', {
+      scopes: ['ocr'],
+      dry_run: false,
+    });
+  });
+
+  it('offers no retry when the server names no scope', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: { ...photo, text: { ...failed, retry_scope: null } },
+    });
+    expect(panel.querySelector('[data-testid=info-ocr-retry]')).toBeNull();
+  });
+});
+
 describe('the info panel words follow the media kind', () => {
   const sentences = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
 
   it('says video, never photo, in the sentences of an opened video', () => {
     const panel = mountUi(InfoPanel, {
-      photo: { ...photo, media_kind: 'video', text: { ocr: '', available: false } },
+      photo: {
+        ...photo,
+        media_kind: 'video',
+        text: { ocr: '', available: false, failure: null, retry_scope: null },
+      },
     });
     const text = sentences(panel);
     expect(text).toContain('No objects were found in this video');

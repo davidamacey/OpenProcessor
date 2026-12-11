@@ -15,6 +15,8 @@ _CLI_CORE_SH_LOADED=1
 source "$(dirname "${BASH_SOURCE[0]}")/cli_footprint.sh"
 # shellcheck source=cli_layout.sh
 source "$(dirname "${BASH_SOURCE[0]}")/cli_layout.sh"
+# shellcheck source=cli_config_set.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cli_config_set.sh"
 
 # =============================================================================
 # Model Management
@@ -658,6 +660,8 @@ Maintenance:
 Deploy:
   sample coco [--full]  Fetch the public COCO sample (inside the API image)
   config show           Print the footprint, where files are kept and .env with every secret redacted
+  config image SERVICE TAG|IMAGE  Set the image of one service (its OP_*_IMAGE key); checks the image exists
+  config workers [N]    Show or set API_WORKERS, the API's process count (both layouts)
   gpu plan              Show the GPU placement from .env
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
   quarantine on|off|status
@@ -745,8 +749,16 @@ cmd_config() {
             # without a leading `export`.
             sed -E 's/^([[:space:]]*(export[[:space:]]+)?[A-Z0-9_]*(TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*)=.*/\1=***/' "$env_file"
             ;;
+        image)
+            shift
+            cmd_config_image "$@"
+            ;;
+        workers)
+            shift
+            cmd_config_workers "$@"
+            ;;
         *)
-            log_error "unknown config subcommand: $sub"
+            log_error "unknown config subcommand: $sub (show, image SERVICE TAG|IMAGE, workers [N])"
             return 1
             ;;
     esac

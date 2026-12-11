@@ -15720,6 +15720,7 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "ingest_profile_invalid",
               "keyword_exists",
               "keyword_has_children",
               "location_forbidden",
@@ -31657,6 +31658,17 @@
             "title": "Etag",
             "type": "string"
           },
+          "invalid_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Reason"
+          },
           "models": {
             "items": {
               "type": "string"
@@ -31705,6 +31717,11 @@
               }
             ],
             "title": "Updated At"
+          },
+          "valid": {
+            "default": true,
+            "title": "Valid",
+            "type": "boolean"
           }
         },
         "required": [
@@ -51962,8 +51979,10 @@
             },
             "source_state": "present",
             "text": {
-              "available": true,
-              "ocr": "TAP Air Portugal"
+              "available": false,
+              "failure": "The reading engine stopped while it read this one.",
+              "ocr": "",
+              "retry_scope": "ocr"
             },
             "width": 4000
           }
@@ -53247,25 +53266,54 @@
         "additionalProperties": false,
         "examples": [
           {
-            "available": true,
-            "ocr": "TAP Air Portugal"
+            "available": false,
+            "failure": "The reading engine stopped while it read this one.",
+            "ocr": "",
+            "retry_scope": "ocr"
           }
         ],
         "properties": {
           "available": {
-            "description": "False while the text has not been read yet.",
+            "description": "False while the text has not been read yet, and when the read failed (see `failure`).",
             "title": "Available",
             "type": "boolean"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A plain sentence that says why the read failed; null unless it did.",
+            "title": "Failure"
           },
           "ocr": {
             "description": "The text read in the photo; empty when none.",
             "title": "Ocr",
             "type": "string"
+          },
+          "retry_scope": {
+            "anyOf": [
+              {
+                "const": "ocr",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reprocess scope that reads the text again (`POST /images/{image_id}/reprocess` with `scopes: [retry_scope]`); null when the read did not fail or no scope applies to this item.",
+            "title": "Retry Scope"
           }
         },
         "required": [
           "ocr",
-          "available"
+          "available",
+          "failure",
+          "retry_scope"
         ],
         "title": "PhotoText",
         "type": "object"
@@ -111177,7 +111225,7 @@
     },
     "/curation/projects/{project}/ingest/path_lookup": {
       "post": {
-        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. Matches on ``image_path`` OR\n``source_identifier``: a byte-upload ingest's client identifier\nis recorded as ``source_identifier`` now that ``image_path`` is the\nserver-persisted path, so a re-scan driver that only knows its own\nidentifiers still gets a hit. Both fields are mapped keyword on the\nimages index.",
+        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. A path matches the photo read in\nplace from that source-folder file (the photo's ``storage_key``) or the\n``source_identifier`` of an upload or object ingest, so a re-scan driver\nthat only knows its own identifiers still gets a hit.",
         "operationId": "curation_ingest_path_lookup_curation_projects__project__ingest_path_lookup_post",
         "parameters": [
           {

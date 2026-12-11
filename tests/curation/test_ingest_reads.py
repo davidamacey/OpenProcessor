@@ -121,6 +121,91 @@ def test_the_identifier_statement_is_project_scoped_and_bound() -> None:
     assert 'OFFSET' not in sql
 
 
+def test_the_storage_key_statement_is_project_scoped_and_bound() -> None:
+    sql = _sql(photos_repo.known_storage_keys_statement(PROJECT, ['source/photos/a.jpg']))
+    assert 'photos.project_id =' in sql
+    assert 'photos.storage_key = ANY' in sql
+    assert 'OFFSET' not in sql
+
+
+@pytest.mark.asyncio
+async def test_a_photo_ingested_from_a_folder_is_found_by_the_path_of_its_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A folder-source photo has no client identifier: its file's key is what it is stored under."""
+    asked: list[Any] = []
+
+    async def no_identifiers(_session: Any, _project: Any, _identifiers: Any) -> dict[str, str]:
+        return {}
+
+    async def at_keys(_session: Any, project: Any, keys: Any) -> dict[str, str]:
+        asked.append((project, sorted(keys)))
+        return {'source/photos/2024/a.jpg': 'i1'}
+
+    async def workspace(_session: Any, _project: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(photos_repo, 'known_source_identifiers', no_identifiers)
+    monkeypatch.setattr(photos_repo, 'known_storage_keys', at_keys)
+    monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
+    monkeypatch.setattr(
+        ingest_reads.photo_path_keys,
+        'file_key',
+        lambda path: 'source/photos/' + path.removeprefix('/data/source/photos/'),
+    )
+    found = await known_image_paths(
+        object(),  # type: ignore[arg-type]
+        ['/data/source/photos/2024/a.jpg', '/data/source/photos/2024/new.jpg', 'client-id'],
+    )
+    assert found == {'/data/source/photos/2024/a.jpg': 'i1'}
+    assert asked == [(PROJECT, ['source/photos/2024/a.jpg', 'source/photos/2024/new.jpg'])]
+
+
+@pytest.mark.asyncio
+async def test_a_path_outside_every_source_root_is_not_looked_up_by_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def none(_session: Any, _project: Any, _identifiers: Any) -> dict[str, str]:
+        return {}
+
+    async def never(_session: Any, _project: Any, keys: Any) -> dict[str, str]:
+        assert not list(keys)
+        return {}
+
+    async def workspace(_session: Any, _project: Any) -> bool:
+        return False
+
+    def refuse(path: str) -> str:
+        raise ingest_reads.photo_path_keys.UnservablePathError(path)
+
+    monkeypatch.setattr(photos_repo, 'known_source_identifiers', none)
+    monkeypatch.setattr(photos_repo, 'known_storage_keys', never)
+    monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
+    monkeypatch.setattr(ingest_reads.photo_path_keys, 'file_key', refuse)
+    assert await known_image_paths(object(), ['/etc/passwd']) == {}  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_client_identifier_wins_over_the_key_of_the_same_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def by_identifier(_session: Any, _project: Any, _identifiers: Any) -> dict[str, str]:
+        return {'/data/source/photos/a.jpg': 'client-photo'}
+
+    async def at_keys(_session: Any, _project: Any, _keys: Any) -> dict[str, str]:
+        return {'source/photos/a.jpg': 'folder-photo'}
+
+    async def workspace(_session: Any, _project: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(photos_repo, 'known_source_identifiers', by_identifier)
+    monkeypatch.setattr(photos_repo, 'known_storage_keys', at_keys)
+    monkeypatch.setattr(ingest_reads.photo_state, 'is_library', workspace)
+    monkeypatch.setattr(ingest_reads.photo_path_keys, 'file_key', lambda _p: 'source/photos/a.jpg')
+    found = await known_image_paths(object(), ['/data/source/photos/a.jpg'])  # type: ignore[arg-type]
+    assert found == {'/data/source/photos/a.jpg': 'client-photo'}
+
+
 @pytest.mark.asyncio
 async def test_summary_has_the_wire_shape_and_an_empty_one_is_zero() -> None:
     day = SimpleNamespace(day=dt.datetime(2026, 11, 18, tzinfo=dt.UTC), n=3)
