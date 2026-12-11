@@ -84,12 +84,16 @@ def _static_batch_safe_rearrange(module: Any) -> Iterator[None]:
         module.rearrange = original
 
 
-def export_onnx(checkpoint: Path, work: Path, size: int) -> Path:
+def export_onnx(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
     """The ONNX of the vision tower of ``checkpoint`` at ``size`` x ``size``: input ``images`` (the model's own
-    normalised float input), output ``projected`` (the embedding before ``L2Norm``), dynamic batch."""
+    normalised float input), output ``projected`` (the embedding before ``L2Norm``), dynamic batch.
+
+    ``source_url`` is where the checkpoint was published, as ``model.json`` records it: the loader keeps it in its
+    source entry, which holds a real URL and nothing else. The checkpoint itself is not downloaded here; the build
+    already checked its SHA-256 against the one ``model.json`` was converted from."""
     import torch
 
-    loaded = pe_weights.load_checkpoint(checkpoint, VARIANT, '')
+    loaded = pe_weights.load_checkpoint(checkpoint, VARIANT, source_url)
     work.mkdir(parents=True, exist_ok=True)
     path = work / 'pe.onnx'
 
@@ -139,7 +143,7 @@ def prepare(
         raise CutError(
             f'{folder}: size {size} is not a bucket of the model {manifest.spec["buckets"]}'
         )
-    full = export_onnx(checkpoint, work, size)
+    full = export_onnx(checkpoint, work, size, manifest.source.url)
     cut_path = work / 'cut.onnx'
     cut = single.cut_to_rows(
         full,
