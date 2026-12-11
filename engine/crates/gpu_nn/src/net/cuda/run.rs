@@ -18,25 +18,24 @@ use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DevicePtr, Driver
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
-use super::face_ops::PreluOp;
-use super::lower::{
-    AttnOp, ConvOp, FirstOp, LaunchPlan, LowerError, MaxBlurOp, Op, PoolOp, WindowOp, launches,
-};
+use super::lower::{LaunchPlan, LowerError, Op, launches};
 use super::run_heads::{
     anchor_decode, avg_pool, box_decode, decode, distribution, nms, obb_decode, obb_nms, softmax,
 };
+use super::run_ops::{attention, convolve, first_layer, max_blur, no_ids, pool, prelu, window};
 use super::run16::{self, Fp16Kernels};
 use super::segpose;
+use super::seq16::{self, Ocr16Kernels};
 use super::transformer::{self, Transformer};
 use super::views::{Table, f16_weights, f32_weights, i32_ids};
 use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::anchor::Anchor;
-use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
+use crate::kernels::conv::Conv;
 use crate::kernels::linear::{Linear, Math};
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
-use crate::kernels::yolo::{Target, Yolo, YoloNms, YoloTask};
+use crate::kernels::yolo::{Yolo, YoloNms, YoloTask};
 use crate::net::Program;
 use crate::net::fp16::Format;
 use crate::net::host::Arena;
@@ -100,6 +99,9 @@ pub enum CudaRunError {
     /// The program has FP16 steps and the runner was not given the `convmma` area.
     #[error("the program has FP16 steps; load the runner with `Runner::with_convmma`")]
     ConvmmaNotLoaded,
+    /// The program has FP16 pooling or gate steps and the runner was not given the `ocr16` area.
+    #[error("the program has FP16 pooling steps; load the runner with `Runner::with_ocr16`")]
+    Ocr16NotLoaded,
 }
 
 /// The areas the runner launches from, in the order it loads them.
@@ -124,7 +126,7 @@ pub(super) fn check_areas(areas: &[NnKernels]) -> Result<(), CudaRunError> {
 pub struct Runner {
     runtime: Arc<NnRuntime>,
     pub(super) stream: Arc<CudaStream>,
-    conv: Conv,
+    pub(super) conv: Conv,
     pub(super) yolo: Yolo,
     yolo_task: YoloTask,
     pub(super) yolo_nms: YoloNms,
@@ -135,6 +137,7 @@ pub struct Runner {
     anchor: Option<Anchor>,
     clip: Option<ClipKernels>,
     convmma: Option<Fp16Kernels>,
+    ocr16: Option<Ocr16Kernels>,
     /// The words the axis-aligned suppression reads per image ([`SuppressParams::words`]), at a
     /// fixed address every captured graph points at; written before a replay by
     /// [`Self::set_suppression`].
@@ -186,6 +189,7 @@ impl Runner {
             anchor: None,
             clip: None,
             convmma: None,
+            ocr16: None,
             suppression: Mutex::new(
                 runtime
                     .stream()
@@ -218,6 +222,31 @@ impl Runner {
 
     pub(super) fn convmma(&self) -> Result<&Fp16Kernels, CudaRunError> {
         self.convmma.as_ref().ok_or(CudaRunError::ConvmmaNotLoaded)
+    }
+
+    /// [`Self::check_built`] for the area [`Self::with_ocr16`] adds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the `ocr16` area embeds no variant.
+    pub fn check_ocr16_built() -> Result<(), CudaRunError> {
+        check_areas(&seq16::AREAS)
+    }
+
+    /// Adds the `ocr16` area (the FP16 pooling window, global average pool and gate product), so
+    /// an FP16 program with those steps can be bound.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::AreaNotBuilt`] when the binary embeds no PTX for it; cudakit's error when
+    /// it is not built for this device.
+    pub fn with_ocr16(mut self) -> Result<Self, CudaRunError> {
+        self.ocr16 = Some(Ocr16Kernels::load(&self.runtime)?);
+        Ok(self)
+    }
+
+    pub(super) fn ocr16(&self) -> Result<&Ocr16Kernels, CudaRunError> {
+        self.ocr16.as_ref().ok_or(CudaRunError::Ocr16NotLoaded)
     }
 
     /// [`Self::check_built`] for the area [`Self::with_obb`] adds.
@@ -554,6 +583,9 @@ impl Bound {
         if plan.ops.iter().any(Op::needs_convmma) {
             runner.convmma()?;
         }
+        if plan.ops.iter().any(Op::needs_ocr16) {
+            runner.ocr16()?;
+        }
         if plan.batch > SuppressParams::MAX_IMAGES
             && plan.ops.iter().any(|op| matches!(op, Op::Nms(_)))
         {
@@ -717,6 +749,15 @@ impl Bound {
                 Op::AttnFlash(a) => fp16.attn_flash(table, a)?,
                 Op::AttnGemm(a) => fp16.attn_gemm(table, a)?,
                 Op::Cast(c) => fp16.cast(table, c, self.flag.as_mut())?,
+                Op::Window16(w) => fp16.window(table, w)?,
+                Op::GlobalPool16(p) => fp16.global_pool(table, p)?,
+                Op::Scale16(s) => fp16.gate(table, s)?,
+                Op::Gelu16(g) => fp16.gelu(table, *g)?,
+                Op::LayerNorm16(n) => fp16.layer_norm(table, n)?,
+                Op::Rope16(r) => fp16.rope(table, r)?,
+                Op::Sdpa16(a) => fp16.sdpa(table, a)?,
+                Op::Rows16(r) => fp16.rows(table, r)?,
+                Op::Linear16(l) => fp16.linear(table, l)?,
             }
         }
         Ok(())
@@ -789,169 +830,6 @@ impl Bound {
         })?;
         Ok(self.arena.buffer.slice(first..first + out.len * 4))
     }
-}
-
-fn attention(runner: &Runner, table: &mut Table, a: &AttnOp) -> Result<(), CudaRunError> {
-    let qkv = table.f32_read[a.qkv.slot].view();
-    let [ctx, v] = table
-        .f32_write
-        .get_disjoint_mut([a.ctx.slot, a.v.slot])
-        .map_err(|_| CudaRunError::Operands("attention writes one span twice".to_owned()))?;
-    let (mut ctx_view, mut v_view) = (ctx.view_mut(), v.view_mut());
-    runner.yolo.attn(
-        &runner.stream,
-        &a.shape,
-        ConvOperand {
-            data: &qkv,
-            layout: a.qkv.layout,
-        },
-        (
-            Target {
-                data: &mut ctx_view,
-                layout: a.ctx.layout,
-            },
-            Target {
-                data: &mut v_view,
-                layout: a.v.layout,
-            },
-        ),
-    )?;
-    Ok(())
-}
-
-fn no_ids() -> CudaRunError {
-    CudaRunError::Operands("a token step in a program fed planar pixels".to_owned())
-}
-
-fn convolve(
-    runner: &Runner,
-    table: &mut Table,
-    c: &ConvOp,
-    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
-) -> Result<(), CudaRunError> {
-    let src = table.f32_read[c.src.slot].view();
-    let residual = c
-        .residual
-        .map(|r| (table.f32_read[r.slot].view(), r.layout));
-    let args = ConvArgs {
-        shape: c.shape,
-        src: ConvOperand {
-            data: &src,
-            layout: c.src.layout,
-        },
-        weight: &weights[c.weight.0 as usize],
-        wc: c.wc,
-        bias: &weights[c.bias.0 as usize],
-        act: c.act,
-        residual: residual.as_ref().map(|(data, layout)| ConvOperand {
-            data,
-            layout: *layout,
-        }),
-    };
-    let mut dst = table.f32_write[c.dst.slot].view_mut();
-    if c.depthwise {
-        runner
-            .conv
-            .conv_dw(&runner.stream, &args, &mut dst, c.dst.layout)?;
-    } else {
-        runner
-            .conv
-            .conv(&runner.stream, &args, &mut dst, c.dst.layout)?;
-    }
-    Ok(())
-}
-
-fn first_layer(
-    runner: &Runner,
-    table: &mut Table,
-    f: &FirstOp,
-    (input, weights): (&CudaView<'_, u8>, &[CudaView<'_, f32>]),
-) -> Result<(), CudaRunError> {
-    let mut dst = table.f32_write[f.dst.slot].view_mut();
-    runner.conv.conv_first_u8(
-        &runner.stream,
-        &f.shape,
-        input,
-        (
-            &weights[f.weight.0 as usize],
-            f.wc,
-            &weights[f.bias.0 as usize],
-        ),
-        (f.act, f.centred),
-        (&mut dst, f.dst.layout),
-    )?;
-    Ok(())
-}
-
-fn max_blur(
-    runner: &Runner,
-    table: &mut Table,
-    m: &MaxBlurOp,
-    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
-) -> Result<(), CudaRunError> {
-    let src = table.f32_read[m.src.slot].view();
-    let mut dst = table.f32_write[m.dst.slot].view_mut();
-    runner.conv.max_blur(
-        &runner.stream,
-        &m.shape,
-        ConvOperand {
-            data: &src,
-            layout: m.src.layout,
-        },
-        &weights[m.weight.0 as usize],
-        (&mut dst, m.dst.layout),
-    )?;
-    Ok(())
-}
-
-fn window(runner: &Runner, table: &mut Table, w: &WindowOp) -> Result<(), CudaRunError> {
-    let src = table.f32_read[w.src.slot].view();
-    let mut dst = table.f32_write[w.dst.slot].view_mut();
-    runner.conv.window(
-        &runner.stream,
-        (&w.shape, w.mode),
-        ConvOperand {
-            data: &src,
-            layout: w.src.layout,
-        },
-        (&mut dst, w.dst.layout),
-    )?;
-    Ok(())
-}
-
-fn prelu(
-    runner: &Runner,
-    table: &mut Table,
-    p: &PreluOp,
-    weights: &[cudakit::cudarc::driver::CudaView<'_, f32>],
-) -> Result<(), CudaRunError> {
-    let mut x = table.f32_write[p.x.slot].view_mut();
-    runner.conv.prelu(
-        &runner.stream,
-        &p.shape,
-        (&mut x, p.x.layout),
-        &weights[p.slope.0 as usize],
-    )?;
-    Ok(())
-}
-
-fn pool(runner: &Runner, table: &mut Table, p: &PoolOp) -> Result<(), CudaRunError> {
-    let src = table.f32_read[p.src.slot].view();
-    let mut dst = table.f32_write[p.dst.slot].view_mut();
-    let from = ConvOperand {
-        data: &src,
-        layout: p.src.layout,
-    };
-    let to = Target {
-        data: &mut dst,
-        layout: p.dst.layout,
-    };
-    if p.upsample {
-        runner.yolo.upsample2(&runner.stream, &p.shape, from, to)?;
-    } else {
-        runner.yolo.maxpool5(&runner.stream, &p.shape, from, to)?;
-    }
-    Ok(())
 }
 
 /// The views of every weight: FP32 ones in the first list, FP16 ones in the second. A weight of the

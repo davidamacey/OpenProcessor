@@ -26,15 +26,13 @@ use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
 };
-use crate::kernels::NnKernels;
-use crate::kernels::convmma::Tile;
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::yolo::Decode as DecodeDims;
 use crate::net::fp16::Format;
 use crate::net::host::Arena;
 use crate::net::{
     Attn, BufferId, Conv, ConvKind, Decode, FirstConv, MaxBlur, Pool, Program, ProgramError,
-    ProgramInput, RowForm, Step, View, WeightId,
+    ProgramInput, RowForm, Step, View, WeightId, Window,
 };
 use crate::shape::{
     Activation, AttnShape, ConvShape, Layout, Levels, LinearShape, MapShape, RopeShape, RowsShape,
@@ -434,156 +432,24 @@ pub enum Op {
     AttnGemm(AttnGemmOp),
     /// `convmma_cast_f16_f32` or `convmma_cast_f32_f16`.
     Cast(CastOp),
-}
-
-impl Op {
-    /// Whether the op needs the launchers [`super::Runner::with_transformer`] loads (the layer
-    /// norms are the `norm` area's, which every runner has).
-    #[must_use]
-    pub fn needs_transformer(&self) -> bool {
-        matches!(
-            self,
-            Self::Gelu(_) | Self::Rope(_) | Self::Sdpa(_) | Self::Rows(_)
-        )
-    }
-
-    /// Whether the op needs the cuBLASLt products [`super::Runner::with_linear`] prepares.
-    #[must_use]
-    pub fn needs_linear(&self) -> bool {
-        matches!(self, Self::Linear(_))
-    }
-
-    /// Whether the op needs the `anchor` area [`super::Runner::with_anchor`] loads.
-    #[must_use]
-    pub fn needs_anchor(&self) -> bool {
-        matches!(self, Self::Anchor(_))
-    }
-
-    /// Whether the op needs the `obb` area [`super::Runner::with_obb`] loads (the one-to-one
-    /// oriented rows are written by it too).
-    #[must_use]
-    pub fn needs_obb(&self) -> bool {
-        matches!(
-            self,
-            Self::ObbDecode(_)
-                | Self::ObbNms(_)
-                | Self::Decode(DecodeOp {
-                    form: RowForm::Oriented,
-                    ..
-                })
-        )
-    }
-
-    /// Whether the op needs the `convmma` area [`super::Runner::with_convmma`] loads.
-    #[must_use]
-    pub fn needs_convmma(&self) -> bool {
-        matches!(
-            self,
-            Self::First16(_)
-                | Self::ConvMma(_)
-                | Self::Dw16(_)
-                | Self::Pool16(_)
-                | Self::MaxBlur16(_)
-                | Self::Prelu16(_)
-                | Self::AttnFlash(_)
-                | Self::AttnGemm(_)
-                | Self::Cast(_)
-        )
-    }
-
-    /// Whether the op needs the `clip` area [`super::Runner::with_clip`] loads.
-    #[must_use]
-    pub fn needs_clip(&self) -> bool {
-        matches!(self, Self::Scale(_) | Self::Gather(_) | Self::Eot(_))
-    }
-
-    /// The kernels this op launches, in launch order, as `(area, entry point)`; every entry is
-    /// listed in its area's `ENTRIES` and `ABI` tables, which `tests/kernel_abi.rs` holds to the
-    /// device source.
-    #[must_use]
-    pub fn entries(&self) -> &'static [(NnKernels, &'static str)] {
-        use NnKernels::{Anchor, Attn, Clip, Conv, Convmma, Gelu, Norm, Obb, Yolo};
-        match self {
-            Self::First(_) => &[(Conv, "conv_first_u8_f32")],
-            Self::Conv(c) if c.depthwise => &[(Conv, "conv_dw_f32")],
-            Self::Conv(_) => &[(Conv, "conv_nhwc_f32")],
-            Self::Pool(p) if p.upsample => &[(Yolo, "yolo_upsample2_f32")],
-            Self::Pool(_) => &[(Yolo, "yolo_maxpool5_f32")],
-            Self::MaxBlur(_) => &[(Conv, "conv_maxblur_f32")],
-            Self::Window(_) => &[(Conv, "conv_window_f32")],
-            Self::Attn(_) => &[(Yolo, "yolo_attn_f32")],
-            Self::Decode(d) if d.form == RowForm::Oriented => &[
-                (Norm, "norm_argmax_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_gather_scores_f32"),
-                (Norm, "norm_topk_select"),
-                (Obb, "obb_rows_topk_f32"),
-            ],
-            Self::Decode(_) => &[
-                (Norm, "norm_argmax_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_gather_scores_f32"),
-                (Norm, "norm_topk_select"),
-                (Yolo, "yolo_decode_rows_f32"),
-            ],
-            // cuBLASLt, not a kernel of an area.
-            Self::Linear(_) => &[],
-            Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
-            Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
-            Self::Rope(_) => &[(Attn, "attn_rope_f32")],
-            Self::Sdpa(_) => &[(Attn, "attn_sdpa_f32")],
-            Self::Rows(r) if r.add => &[(Attn, "attn_addrows_f32")],
-            Self::Rows(_) => &[(Attn, "attn_setrows_f32")],
-            Self::L2Norm(_) => &[(Norm, "norm_l2_f32")],
-            Self::AvgPool(_) => &[(Yolo, "yolo_avgpool_f32")],
-            Self::Softmax(_) => &[(Norm, "norm_softmax_f32")],
-            Self::Dfl(_) => &[(Yolo, "yolo_dfl_f32")],
-            Self::ObbDecode(_) => &[(Obb, "obb_decode_f32")],
-            Self::ObbNms(_) => &[
-                (Norm, "norm_argmax_f32"),
-                (Obb, "obb_suppress_f32"),
-                (Norm, "norm_topk_select"),
-                (Obb, "obb_rows_nms_f32"),
-            ],
-            Self::Prelu(_) => &[(Conv, "conv_prelu_f32")],
-            Self::BoxDecode(_) => &[(Yolo, "yolo_boxes_f32")],
-            Self::Anchor(_) => &[(Anchor, "anchor_decode_f32")],
-            Self::Nms(_) => &[
-                (Norm, "norm_argmax_f32"),
-                (Yolo, "yolo_nms_f32"),
-                (Yolo, "yolo_rows_nms_f32"),
-            ],
-            Self::ConvT2(_) => &[(Yolo, "yolo_convt2_f32")],
-            Self::RowsExtra(_) => &[(Yolo, "yolo_rows_extra_f32")],
-            Self::Keypoints(_) => &[(Yolo, "yolo_kpts_f32")],
-            Self::Masks(_) => &[(Yolo, "yolo_mask_logits_f32"), (Yolo, "yolo_masks_f32")],
-            Self::Scale(_) => &[(Clip, "clip_scale_f32")],
-            Self::Gather(_) => &[(Clip, "clip_gather_f32")],
-            Self::Eot(_) => &[(Clip, "clip_eot_f32")],
-            Self::First16(_) => &[(Convmma, "convmma_first_u8_f16")],
-            Self::ConvMma(c) => tile_entry(c.tile),
-            Self::Dw16(_) => &[(Convmma, "convmma_dw_f16")],
-            Self::Pool16(p) if p.upsample => &[(Convmma, "convmma_upsample2_f16")],
-            Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],
-            Self::MaxBlur16(_) => &[(Convmma, "convmma_maxblur_f16")],
-            Self::Prelu16(_) => &[(Convmma, "convmma_prelu_f16")],
-            Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
-            // The two products' tile entries are `AttnGemmOp::tiles`.
-            Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],
-            Self::Cast(c) if c.to == Format::F32 => &[(Convmma, "convmma_cast_f16_f32")],
-            Self::Cast(_) => &[(Convmma, "convmma_cast_f32_f16")],
-        }
-    }
-}
-
-fn tile_entry(tile: Tile) -> &'static [(NnKernels, &'static str)] {
-    match tile {
-        Tile::T64x128 => &[(NnKernels::Convmma, "convmma_f16_t64x128")],
-        Tile::T64x64W8 => &[(NnKernels::Convmma, "convmma_f16_t64x64w8")],
-        Tile::T64x64W4 => &[(NnKernels::Convmma, "convmma_f16_t64x64w4")],
-        Tile::T64x32 => &[(NnKernels::Convmma, "convmma_f16_t64x32")],
-        Tile::T32x32 => &[(NnKernels::Convmma, "convmma_f16_t32x32")],
-    }
+    /// `ocr16_window_f16`.
+    Window16(WindowOp),
+    /// `ocr16_gpool_f16`.
+    GlobalPool16(AvgPoolOp),
+    /// `ocr16_scale_f16`.
+    Scale16(ScaleOp),
+    /// `gelu_erf_f16`.
+    Gelu16(GeluOp),
+    /// `norm_layernorm_f16`.
+    LayerNorm16(LayerNormOp),
+    /// `attn_rope_f16`.
+    Rope16(RopeOp),
+    /// `attn_sdpa_f16`.
+    Sdpa16(SdpaOp),
+    /// `attn_addrows_f16` or `attn_setrows_f16`.
+    Rows16(RowsOp),
+    /// One cuBLASLt product per image with FP16 operands and FP32 accumulation.
+    Linear16(LinearOp),
 }
 
 /// Why a program cannot be lowered onto an arena.
@@ -775,6 +641,15 @@ pub(super) fn operand(at: &Places<'_>, pool: &mut Spans, view: View) -> Operand 
     }
 }
 
+pub(super) fn window_op(at: &Places<'_>, roles: Roles<'_>, w: &Window) -> WindowOp {
+    WindowOp {
+        mode: w.mode,
+        shape: w.shape(at.batch),
+        src: operand(at, roles.read, w.src),
+        dst: operand(at, roles.write, w.dst),
+    }
+}
+
 pub(super) fn max_blur_op(at: &Places<'_>, roles: Roles<'_>, m: &MaxBlur) -> MaxBlurOp {
     MaxBlurOp {
         shape: MapShape {
@@ -800,23 +675,18 @@ pub(super) fn lower_step(
         Step::MaxPool5(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, false)),
         Step::Upsample2(p) => Op::Pool(pool_op(at, Roles::f32(pools), p, true)),
         Step::MaxBlur(m) => Op::MaxBlur(max_blur_op(at, Roles::f32(pools), m)),
-        Step::Window(w) => Op::Window(WindowOp {
-            mode: w.mode,
-            shape: w.shape(at.batch),
-            src: operand(at, &mut pools.f32_read, w.src),
-            dst: operand(at, &mut pools.f32_write, w.dst),
-        }),
+        Step::Window(w) => Op::Window(window_op(at, Roles::f32(pools), w)),
         Step::Attn(a) => Op::Attn(attn(at, Roles::f32(pools), a)),
         Step::Decode(d) => Op::Decode(decode(at, pools, d)?),
-        Step::Linear(l) => Op::Linear(linear(at, pools, index, l)?),
-        Step::LayerNorm(n) => Op::LayerNorm(layer_norm(at, pools, index, n)?),
-        Step::Gelu(g) => Op::Gelu(gelu(at, pools, index, g)?),
-        Step::Rope(r) => Op::Rope(rope(at, pools, r)),
-        Step::Sdpa(a) => Op::Sdpa(sdpa(at, pools, a)),
-        Step::AddRows(r) => Op::Rows(rows(at, pools, r, true)),
-        Step::SetRows(r) => Op::Rows(rows(at, pools, r, false)),
+        Step::Linear(l) => Op::Linear(linear(at, Roles::f32(pools), index, l)?),
+        Step::LayerNorm(n) => Op::LayerNorm(layer_norm(at, Roles::f32(pools), index, n)?),
+        Step::Gelu(g) => Op::Gelu(gelu(at, Roles::f32(pools), index, g)?),
+        Step::Rope(r) => Op::Rope(rope(at, Roles::f32(pools), r)),
+        Step::Sdpa(a) => Op::Sdpa(sdpa(at, Roles::f32(pools), a)),
+        Step::AddRows(r) => Op::Rows(rows(at, Roles::f32(pools), r, true)),
+        Step::SetRows(r) => Op::Rows(rows(at, Roles::f32(pools), r, false)),
         Step::L2Norm(n) => Op::L2Norm(l2_norm(at, pools, index, n)?),
-        Step::GlobalPool(p) => Op::AvgPool(avg_pool(at, pools, p)),
+        Step::GlobalPool(p) => Op::AvgPool(avg_pool(at, Roles::f32(pools), p)),
         Step::Softmax(x) => Op::Softmax(softmax(at, pools, index, x)?),
         Step::Dfl(d) => Op::Dfl(dfl(at, pools, d)),
         Step::ObbDecode(d) => Op::ObbDecode(obb_decode(at, pools, d)),
@@ -830,7 +700,7 @@ pub(super) fn lower_step(
         Step::RowsExtra(r) => Op::RowsExtra(rows_extra(at, pools, r)),
         Step::Keypoints(k) => Op::Keypoints(keypoints(at, pools, k)),
         Step::Masks(m) => Op::Masks(masks(at, pools, m)),
-        Step::ChannelScale(c) => Op::Scale(scale(at, pools, c)),
+        Step::ChannelScale(c) => Op::Scale(scale(at, Roles::f32(pools), c)),
         Step::Gather(g) => Op::Gather(gather(at, pools, g)),
         Step::PoolEot(p) => Op::Eot(eot(at, pools, p)),
     })
