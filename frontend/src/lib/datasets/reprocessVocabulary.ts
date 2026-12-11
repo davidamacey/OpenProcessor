@@ -20,6 +20,7 @@ export const REPROCESS_SCOPES: readonly ReprocessScope[] = [
   'embed',
   'faces',
   'ocr',
+  'signals',
 ];
 
 export const REGION_MODES: readonly ReprocessRegionMode[] = ['redetect', 'reverify'];

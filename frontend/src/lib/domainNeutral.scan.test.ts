@@ -63,6 +63,7 @@ const PLATE_FEATURE_FILES: readonly string[] = [
   'lib/api_libraryPlates.ts',
   'lib/api_libraryVehicles.ts',
   'lib/api_sharing.test.ts',
+  'lib/test/fixtures/processingServed.json',
   'lib/components/library/calendar/LibrarySettings.svelte',
   'lib/components/library/plates/PlateBoxes.svelte',
   'lib/components/library/plates/PlateFilter.svelte',

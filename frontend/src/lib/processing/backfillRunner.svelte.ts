@@ -82,10 +82,7 @@ export class BackfillRunner {
     signal: AbortSignal,
   ): Promise<string | null> {
     if (step.suggested_reprocess) {
-      const answer = await this.#deps.reprocess(
-        step.suggested_reprocess as Parameters<BackfillDeps['reprocess']>[0],
-        signal,
-      );
+      const answer = await this.#deps.reprocess(step.suggested_reprocess, signal);
       return answer.job?.job_id ?? null;
     }
     if (step.action === 'near_duplicates_run') {

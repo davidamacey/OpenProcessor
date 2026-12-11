@@ -101,7 +101,7 @@ describe('processing page', () => {
     expect(q('preset-card-custom')).toBeNull();
     expect(q('processing-always-decode')!.textContent).toContain('Decoding');
     expect(q('processing-linked-identity_text')!.textContent).toContain(
-      'Plate and sign text',
+      'in its own section',
     );
     expect(q('processing-linked-video')).not.toBeNull();
   });
