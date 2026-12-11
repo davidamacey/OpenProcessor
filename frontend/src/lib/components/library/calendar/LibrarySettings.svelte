@@ -34,6 +34,7 @@
   import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
   import {
     THINGS_STATE_LABELS,
@@ -214,6 +215,19 @@
         <Button size="sm" onclick={() => attempt++}>Reload settings</Button>
       </p>
     {/if}
+
+    <Section
+      title="Processing"
+      description="Which stages new photos go through: faces, text, duplicates, vectors and more."
+    >
+      <a
+        class="btn touch:min-h-11"
+        href={resolve(projectHref('/settings/processing') as '/')}
+        data-testid="settings-processing-link"
+      >
+        Open Processing settings
+      </a>
+    </Section>
 
     <Section title="Titles" description="How memories and events are named.">
       <div class="flex flex-col gap-4">

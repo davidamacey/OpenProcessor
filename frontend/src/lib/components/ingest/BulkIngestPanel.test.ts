@@ -13,6 +13,11 @@ import {
   runFixture,
 } from '$lib/test/fixtures/bulkIngest';
 
+vi.mock('$lib/api_processing', () => ({ getProcessing: vi.fn() }));
+
+import { getProcessing } from '$lib/api_processing';
+import { processingView } from '$lib/test/fixtures/processing';
+
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
 
@@ -55,6 +60,28 @@ async function render(ctl: BulkIngest): Promise<void> {
 
 const text = () => target.textContent ?? '';
 const byId = (id: string) => target.querySelector(`[data-testid="${id}"]`);
+
+describe('BulkIngestPanel skip stages', () => {
+  it('starts the run with the ticked stages in `stages`', async () => {
+    vi.mocked(getProcessing).mockResolvedValue(processingView());
+    const { ctl, deps } = controller(
+      runFixture({ status: 'completed', poll_after_s: null }),
+    );
+    await render(ctl);
+    ctl.run = null;
+    ctl.form.path = '/data/source/coco';
+    flushSync();
+    await vi.waitFor(() => expect(byId('skip-stage-ocr')).not.toBeNull());
+    (byId('skip-stage-ocr') as HTMLInputElement).click();
+    flushSync();
+    (byId('bulk-start') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(deps.startBulkIngest).toHaveBeenCalled());
+    expect(deps.startBulkIngest.mock.calls[0]![0]).toMatchObject({
+      folder: '/data/source/coco',
+      stages: { ocr: false },
+    });
+  });
+});
 
 describe('BulkIngestPanel', () => {
   it('lists the served roots and disables start until a path is typed', async () => {

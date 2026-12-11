@@ -8,6 +8,8 @@
   import Card from '$components/ui/Card.svelte';
   import IngestStatusTable from '$lib/components/ingest/IngestStatusTable.svelte';
   import RegionDrainPanel from '$lib/components/ingest/RegionDrainPanel.svelte';
+  import StagesCard from '$components/processing/StagesCard.svelte';
+  import type { StageName } from '$lib/processing/skipStages';
   import { panelFor } from '$lib/projects/projectPanels';
   import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
   import { projectsStore } from '$stores/projects.svelte';
@@ -16,10 +18,16 @@
     refreshToken: number;
     regionConfigured: boolean;
     drainPollIntervalS: number;
+    skipped: StageName[];
     onDrainUpdate: (next: IngestRegionDrainResponse | null, observedAt: number) => void;
   }
-  let { refreshToken, regionConfigured, drainPollIntervalS, onDrainUpdate }: Props =
-    $props();
+  let {
+    refreshToken,
+    regionConfigured,
+    drainPollIntervalS,
+    skipped,
+    onDrainUpdate,
+  }: Props = $props();
 </script>
 
 <aside
@@ -31,6 +39,7 @@
   <Card>
     <IngestStatusTable {refreshToken} />
   </Card>
+  <StagesCard {skipped} />
   {#if regionConfigured}
     <Card data-testid="ingest-rail-detection">
       <RegionDrainPanel

@@ -174,7 +174,7 @@ describe('ingest policy page', () => {
 
   it('saves only after the confirm, with expected_revision', async () => {
     await mountPage();
-    await chooseMode('lazy');
+    await chooseMode('selected');
     q('policy-save')!.click();
     flushSync();
     expect(puts()).toHaveLength(0);
@@ -184,28 +184,7 @@ describe('ingest policy page', () => {
     confirm.click();
     await vi.waitFor(() => expect(puts()).toHaveLength(1));
     expect(puts()[0]!.body).toMatchObject({
-      embedding: { mode: 'lazy' },
-      expected_revision: 4,
-    });
-  });
-
-  it('saves detection-only mode with automatic clustering off', async () => {
-    await mountPage();
-    await chooseMode('none');
-    const box = q('policy-clustering-automatic') as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    box.checked = false;
-    box.dispatchEvent(new Event('change', { bubbles: true }));
-    flushSync();
-    q('policy-save')!.click();
-    flushSync();
-    [...document.querySelectorAll('button')]
-      .find((b) => b.textContent?.trim() === 'Save policy' && b !== q('policy-save'))!
-      .click();
-    await vi.waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0]!.body).toMatchObject({
-      embedding: { mode: 'none' },
-      clustering: { automatic: false },
+      embedding: { mode: 'selected' },
       expected_revision: 4,
     });
   });
@@ -213,7 +192,7 @@ describe('ingest policy page', () => {
   it('shows a served unknown_names warning after a save', async () => {
     putResponse = () => json({ ...POLICY, revision: 5, unknown_names: ['gizmo'] });
     await mountPage();
-    await chooseMode('lazy');
+    await chooseMode('selected');
     q('policy-save')!.click();
     flushSync();
     [...document.querySelectorAll('button')]
@@ -232,7 +211,7 @@ describe('ingest policy page', () => {
         409,
       );
     await mountPage();
-    await chooseMode('lazy');
+    await chooseMode('selected');
     q('policy-save')!.click();
     flushSync();
     [...document.querySelectorAll('button')]
@@ -260,7 +239,7 @@ describe('ingest policy page', () => {
         422,
       );
     await mountPage();
-    await chooseMode('lazy');
+    await chooseMode('selected');
     q('policy-save')!.click();
     flushSync();
     [...document.querySelectorAll('button')]
@@ -285,7 +264,7 @@ describe('ingest policy page', () => {
         422,
       );
     await mountPage();
-    await chooseMode('lazy');
+    await chooseMode('selected');
     q('policy-save')!.click();
     flushSync();
     [...document.querySelectorAll('button')]

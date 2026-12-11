@@ -56,7 +56,6 @@ function bodyOf(p: IngestPolicy | IngestPolicyPutResponse): IngestPolicyBody {
   const body: IngestPolicyBody = {};
   if (p.detect !== undefined) body.detect = structuredClone(p.detect);
   if (p.embedding !== undefined) body.embedding = structuredClone(p.embedding);
-  if (p.clustering !== undefined) body.clustering = structuredClone(p.clustering);
   return body;
 }
 

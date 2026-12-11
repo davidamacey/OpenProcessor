@@ -5,6 +5,7 @@
  * Pinned field-for-field to the vendored OpenAPI (OpenProcessor f582aa05)
  * by `contract/datasetsContract.test.ts`.
  */
+import type { StageSkips } from '$lib/processing/skipStages';
 import type { ItemFilter, SelectionSample } from '$lib/types_itemFilter';
 
 /** `LabeledChoice`: a served vocabulary entry (`value` is the wire id). */
@@ -113,6 +114,8 @@ export interface DatasetImportOptions {
   name?: string;
   source_tag?: string;
   force?: boolean;
+  /** The stages this import skips (`false` each); see `SkipStages`. */
+  stages?: StageSkips | null;
 }
 
 /** `DatasetPreviewRequest` — no `project` field. */
@@ -428,9 +431,9 @@ export interface DatasetErrorDetail {
 export type OpenVocabStatus = 'pending' | 'done' | 'skipped_gate' | 'failed';
 
 export type ReprocessScope =
-  'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed' | 'faces' | 'ocr';
-/** The analyses a staged ingest can leave pending (`ReprocessFilter.analysis_pending`). */
-export type AnalysisScope = 'faces' | 'ocr';
+  'detect' | 'open_vocab' | 'region' | 'vlm' | 'embed' | 'faces' | 'ocr' | 'signals';
+/** The analyses a staged ingest can leave pending or a run can skip (`ReprocessFilter.analysis_pending`, `analysis_skipped`). */
+export type AnalysisScope = 'faces' | 'ocr' | 'signals';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
@@ -438,6 +441,7 @@ export type ReprocessRegionMode = 'redetect' | 'reverify';
 export interface ReprocessFilter extends ItemFilter {
   all_images?: boolean;
   analysis_pending?: AnalysisScope[];
+  analysis_skipped?: AnalysisScope[];
   detector?: string[];
   include_detected?: boolean;
   missing_provenance?: boolean;

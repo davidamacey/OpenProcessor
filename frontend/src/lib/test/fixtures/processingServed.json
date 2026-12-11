@@ -1,0 +1,1311 @@
+{
+  "library_full": {
+    "kind": "library",
+    "preset": "full",
+    "stages": {
+      "detect": true,
+      "region": true,
+      "embed_crops": true,
+      "embed_frame": true,
+      "faces": true,
+      "ocr": true,
+      "near_duplicates": true,
+      "signals": true,
+      "clustering": true,
+      "previews": false
+    },
+    "revision": 3,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds the cars, people and products in each new photo.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "region",
+        "label": "Region boxes",
+        "description": "Boxes are proposed in new photos when a region profile is active.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_crops",
+        "label": "Object vectors",
+        "description": "Each detected object gets a vector, which clusters and AI labeling use.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": ["clustering"],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-photo vectors",
+        "description": "Each new photo gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["near_duplicates"],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in new photos and grouped into people.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in photos",
+        "description": "Text in new photos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "near_duplicates",
+        "label": "Duplicate stacks",
+        "description": "New photos are grouped with the photos that look almost the same.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_frame"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "signals",
+        "label": "Colors and sharpness",
+        "description": "Colors, sharpness and exposure are measured for culling.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "clustering",
+        "label": "Clusters",
+        "description": "New objects are placed in clusters when they are added.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_crops"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "previews",
+        "label": "Large previews",
+        "description": "The large preview is made when a photo is added, not the first time it is opened.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "detect_and_label",
+        "label": "Detect and label",
+        "description": "Find the objects and label them in your own classes. Nothing else is made.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": false,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": false,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "detect_cluster_label",
+        "label": "Detect, cluster and label",
+        "description": "Find the objects, group them in clusters and label them cluster by cluster.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every stage this project can run, except large previews.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": true,
+          "faces": true,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": true,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "like_immich",
+        "label": "Like Immich",
+        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "stages": {
+          "detect": false,
+          "region": false,
+          "embed_crops": false,
+          "embed_frame": true,
+          "faces": true,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": false,
+          "clustering": false,
+          "previews": true
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the stages one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "search_by_meaning",
+        "label": "Search by meaning",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "things",
+        "label": "Things in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "near_duplicate_stacks",
+        "label": "Duplicate stacks",
+        "available": true,
+        "sentence": null,
+        "needs": ["near_duplicates"]
+      },
+      {
+        "feature": "people",
+        "label": "People",
+        "available": true,
+        "sentence": null,
+        "needs": ["faces"]
+      },
+      {
+        "feature": "text_search",
+        "label": "Text in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "colours_culling",
+        "label": "Colors, sharpness, culling",
+        "available": true,
+        "sentence": null,
+        "needs": ["signals"]
+      },
+      {
+        "feature": "objects",
+        "label": "Objects and labels",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "clusters",
+        "label": "Clusters",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "assist_loop",
+        "label": "AI labeling by cluster",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "plates",
+        "label": "Plate reading",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      }
+    ],
+    "linked": [
+      {
+        "key": "identity_text",
+        "on": false,
+        "sentence": "Plate and sign text on objects is set in its own section.",
+        "section": "identity_text"
+      },
+      {
+        "key": "vlm",
+        "on": false,
+        "sentence": "AI labeling is set in its own section.",
+        "section": "vlm"
+      },
+      {
+        "key": "video",
+        "on": null,
+        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
+        "section": null
+      }
+    ],
+    "always": [
+      {
+        "key": "decode",
+        "label": "Decoding with the right orientation"
+      },
+      {
+        "key": "thumbnails",
+        "label": "Thumbnails"
+      },
+      {
+        "key": "metadata",
+        "label": "Metadata"
+      }
+    ],
+    "staged": false,
+    "backfill": []
+  },
+  "library_full_faces_off": {
+    "kind": "library",
+    "preset": "full",
+    "stages": {
+      "detect": true,
+      "region": true,
+      "embed_crops": true,
+      "embed_frame": true,
+      "faces": false,
+      "ocr": true,
+      "near_duplicates": true,
+      "signals": true,
+      "clustering": true,
+      "previews": false
+    },
+    "revision": 3,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds the cars, people and products in each new photo.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "region",
+        "label": "Region boxes",
+        "description": "Boxes are proposed in new photos when a region profile is active.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_crops",
+        "label": "Object vectors",
+        "description": "Each detected object gets a vector, which clusters and AI labeling use.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": ["clustering"],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-photo vectors",
+        "description": "Each new photo gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["near_duplicates"],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in new photos and grouped into people.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Face recognition is off for this server.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in photos",
+        "description": "Text in new photos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "near_duplicates",
+        "label": "Duplicate stacks",
+        "description": "New photos are grouped with the photos that look almost the same.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_frame"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "signals",
+        "label": "Colors and sharpness",
+        "description": "Colors, sharpness and exposure are measured for culling.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "clustering",
+        "label": "Clusters",
+        "description": "New objects are placed in clusters when they are added.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_crops"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "previews",
+        "label": "Large previews",
+        "description": "The large preview is made when a photo is added, not the first time it is opened.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "detect_and_label",
+        "label": "Detect and label",
+        "description": "Find the objects and label them in your own classes. Nothing else is made.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": false,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": false,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "detect_cluster_label",
+        "label": "Detect, cluster and label",
+        "description": "Find the objects, group them in clusters and label them cluster by cluster.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every stage this project can run, except large previews.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": true,
+          "faces": false,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": true,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "like_immich",
+        "label": "Like Immich",
+        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "stages": {
+          "detect": false,
+          "region": false,
+          "embed_crops": false,
+          "embed_frame": true,
+          "faces": false,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": false,
+          "clustering": false,
+          "previews": true
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the stages one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "search_by_meaning",
+        "label": "Search by meaning",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "things",
+        "label": "Things in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "near_duplicate_stacks",
+        "label": "Duplicate stacks",
+        "available": true,
+        "sentence": null,
+        "needs": ["near_duplicates"]
+      },
+      {
+        "feature": "people",
+        "label": "People",
+        "available": false,
+        "sentence": "Faces are not found in new photos, so People does not grow.",
+        "needs": ["faces"]
+      },
+      {
+        "feature": "text_search",
+        "label": "Text in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "colours_culling",
+        "label": "Colors, sharpness, culling",
+        "available": true,
+        "sentence": null,
+        "needs": ["signals"]
+      },
+      {
+        "feature": "objects",
+        "label": "Objects and labels",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "clusters",
+        "label": "Clusters",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "assist_loop",
+        "label": "AI labeling by cluster",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "plates",
+        "label": "Plate reading",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      }
+    ],
+    "linked": [
+      {
+        "key": "identity_text",
+        "on": false,
+        "sentence": "Plate and sign text on objects is set in its own section.",
+        "section": "identity_text"
+      },
+      {
+        "key": "vlm",
+        "on": false,
+        "sentence": "AI labeling is set in its own section.",
+        "section": "vlm"
+      },
+      {
+        "key": "video",
+        "on": null,
+        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
+        "section": null
+      }
+    ],
+    "always": [
+      {
+        "key": "decode",
+        "label": "Decoding with the right orientation"
+      },
+      {
+        "key": "thumbnails",
+        "label": "Thumbnails"
+      },
+      {
+        "key": "metadata",
+        "label": "Metadata"
+      }
+    ],
+    "staged": false,
+    "backfill": []
+  },
+  "workspace_detect_cluster_label": {
+    "kind": "workspace",
+    "preset": "detect_cluster_label",
+    "stages": {
+      "detect": true,
+      "region": true,
+      "embed_crops": true,
+      "embed_frame": false,
+      "faces": false,
+      "ocr": false,
+      "near_duplicates": false,
+      "signals": false,
+      "clustering": true,
+      "previews": false
+    },
+    "revision": 5,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds the cars, people and products in each new photo.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "region",
+        "label": "Region boxes",
+        "description": "Boxes are proposed in new photos when a region profile is active.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": [],
+        "note": "No region profile is active, so no region boxes are proposed."
+      },
+      {
+        "stage": "embed_crops",
+        "label": "Object vectors",
+        "description": "Each detected object gets a vector, which clusters and AI labeling use.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": ["clustering"],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-photo vectors",
+        "description": "Each new photo gets one vector, which search by meaning uses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["near_duplicates"],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in new photos and grouped into people.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Faces is not available for this kind of project.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in photos",
+        "description": "Text in new photos is read so it can be searched.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Text in photos is not available for this kind of project.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "near_duplicates",
+        "label": "Duplicate stacks",
+        "description": "New photos are grouped with the photos that look almost the same.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_frame"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "signals",
+        "label": "Colors and sharpness",
+        "description": "Colors, sharpness and exposure are measured for culling.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Colors and sharpness is not available for this kind of project.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "clustering",
+        "label": "Clusters",
+        "description": "New objects are placed in clusters when they are added.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_crops"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "previews",
+        "label": "Large previews",
+        "description": "The large preview is made when a photo is added, not the first time it is opened.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Large previews is not available for this kind of project.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "detect_and_label",
+        "label": "Detect and label",
+        "description": "Find the objects and label them in your own classes. Nothing else is made.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": false,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": false,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "detect_cluster_label",
+        "label": "Detect, cluster and label",
+        "description": "Find the objects, group them in clusters and label them cluster by cluster.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every stage this project can run, except large previews.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": true,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": true,
+          "signals": false,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "like_immich",
+        "label": "Like Immich",
+        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "stages": null,
+        "available": false,
+        "unavailable_reason": "This kind of project cannot use this preset."
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the stages one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "search_by_meaning",
+        "label": "Search by meaning",
+        "available": false,
+        "sentence": "Search by meaning finds no new photos: whole-photo vectors are off.",
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "things",
+        "label": "Things in photos",
+        "available": false,
+        "sentence": "Things in photos are not found in new photos: whole-photo vectors are off.",
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "near_duplicate_stacks",
+        "label": "Duplicate stacks",
+        "available": false,
+        "sentence": "New photos are not grouped into duplicate stacks.",
+        "needs": ["near_duplicates"]
+      },
+      {
+        "feature": "objects",
+        "label": "Objects and labels",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "clusters",
+        "label": "Clusters",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "assist_loop",
+        "label": "AI labeling by cluster",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "plates",
+        "label": "Plate reading",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      }
+    ],
+    "linked": [
+      {
+        "key": "identity_text",
+        "on": false,
+        "sentence": "Plate and sign text on objects is set in its own section.",
+        "section": "identity_text"
+      },
+      {
+        "key": "vlm",
+        "on": false,
+        "sentence": "AI labeling is set in its own section.",
+        "section": "vlm"
+      }
+    ],
+    "always": [
+      {
+        "key": "decode",
+        "label": "Decoding with the right orientation"
+      },
+      {
+        "key": "thumbnails",
+        "label": "Thumbnails"
+      },
+      {
+        "key": "metadata",
+        "label": "Metadata"
+      }
+    ],
+    "staged": false,
+    "backfill": []
+  },
+  "library_saved_with_backfill": {
+    "kind": "library",
+    "preset": "full",
+    "stages": {
+      "detect": true,
+      "region": true,
+      "embed_crops": true,
+      "embed_frame": true,
+      "faces": true,
+      "ocr": true,
+      "near_duplicates": true,
+      "signals": true,
+      "clustering": true,
+      "previews": false
+    },
+    "revision": 4,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds the cars, people and products in each new photo.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["region", "embed_crops"],
+        "note": null
+      },
+      {
+        "stage": "region",
+        "label": "Region boxes",
+        "description": "Boxes are proposed in new photos when a region profile is active.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_crops",
+        "label": "Object vectors",
+        "description": "Each detected object gets a vector, which clusters and AI labeling use.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["detect"],
+        "needed_by": ["clustering"],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-photo vectors",
+        "description": "Each new photo gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": ["near_duplicates"],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in new photos and grouped into people.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in photos",
+        "description": "Text in new photos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "near_duplicates",
+        "label": "Duplicate stacks",
+        "description": "New photos are grouped with the photos that look almost the same.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_frame"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "signals",
+        "label": "Colors and sharpness",
+        "description": "Colors, sharpness and exposure are measured for culling.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "clustering",
+        "label": "Clusters",
+        "description": "New objects are placed in clusters when they are added.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": ["embed_crops"],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "previews",
+        "label": "Large previews",
+        "description": "The large preview is made when a photo is added, not the first time it is opened.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "detect_and_label",
+        "label": "Detect and label",
+        "description": "Find the objects and label them in your own classes. Nothing else is made.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": false,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": false,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "detect_cluster_label",
+        "label": "Detect, cluster and label",
+        "description": "Find the objects, group them in clusters and label them cluster by cluster.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": false,
+          "faces": false,
+          "ocr": false,
+          "near_duplicates": false,
+          "signals": false,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every stage this project can run, except large previews.",
+        "stages": {
+          "detect": true,
+          "region": true,
+          "embed_crops": true,
+          "embed_frame": true,
+          "faces": true,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": true,
+          "clustering": true,
+          "previews": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "like_immich",
+        "label": "Like Immich",
+        "description": "The work Immich does when a photo is added: whole-photo vectors, faces, text, duplicates and large previews. No object detection.",
+        "stages": {
+          "detect": false,
+          "region": false,
+          "embed_crops": false,
+          "embed_frame": true,
+          "faces": true,
+          "ocr": true,
+          "near_duplicates": true,
+          "signals": false,
+          "clustering": false,
+          "previews": true
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the stages one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "search_by_meaning",
+        "label": "Search by meaning",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "things",
+        "label": "Things in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "near_duplicate_stacks",
+        "label": "Duplicate stacks",
+        "available": true,
+        "sentence": null,
+        "needs": ["near_duplicates"]
+      },
+      {
+        "feature": "people",
+        "label": "People",
+        "available": true,
+        "sentence": null,
+        "needs": ["faces"]
+      },
+      {
+        "feature": "text_search",
+        "label": "Text in photos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "colours_culling",
+        "label": "Colors, sharpness, culling",
+        "available": true,
+        "sentence": null,
+        "needs": ["signals"]
+      },
+      {
+        "feature": "objects",
+        "label": "Objects and labels",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "clusters",
+        "label": "Clusters",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "assist_loop",
+        "label": "AI labeling by cluster",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_crops", "clustering"]
+      },
+      {
+        "feature": "plates",
+        "label": "Plate reading",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      }
+    ],
+    "linked": [
+      {
+        "key": "identity_text",
+        "on": false,
+        "sentence": "Plate and sign text on objects is set in its own section.",
+        "section": "identity_text"
+      },
+      {
+        "key": "vlm",
+        "on": false,
+        "sentence": "AI labeling is set in its own section.",
+        "section": "vlm"
+      },
+      {
+        "key": "video",
+        "on": null,
+        "sentence": "This page covers photos. Videos are analyzed with their own settings.",
+        "section": null
+      }
+    ],
+    "always": [
+      {
+        "key": "decode",
+        "label": "Decoding with the right orientation"
+      },
+      {
+        "key": "thumbnails",
+        "label": "Thumbnails"
+      },
+      {
+        "key": "metadata",
+        "label": "Metadata"
+      }
+    ],
+    "staged": false,
+    "backfill": [
+      {
+        "stage": "detect",
+        "sentence": "Find objects in the photos stored before.",
+        "suggested_reprocess": {
+          "targets": {
+            "filter": {
+              "all_images": true,
+              "missing_status": false,
+              "analysis_skipped": []
+            }
+          },
+          "scopes": ["detect"],
+          "region_mode": "redetect",
+          "embed": {
+            "only_missing": false,
+            "parts": null
+          },
+          "dry_run": false
+        },
+        "action": null
+      },
+      {
+        "stage": "faces",
+        "sentence": "Find faces in the photos stored while faces were off.",
+        "suggested_reprocess": {
+          "targets": {
+            "filter": {
+              "all_images": false,
+              "missing_status": false,
+              "analysis_skipped": ["faces"]
+            }
+          },
+          "scopes": ["faces"],
+          "region_mode": "redetect",
+          "embed": {
+            "only_missing": false,
+            "parts": null
+          },
+          "dry_run": false
+        },
+        "action": null
+      },
+      {
+        "stage": "near_duplicates",
+        "sentence": "Group the photos stored before into duplicate stacks.",
+        "suggested_reprocess": null,
+        "action": "near_duplicates_run"
+      },
+      {
+        "stage": "clustering",
+        "sentence": "Place the objects stored before into clusters.",
+        "suggested_reprocess": null,
+        "action": "cluster_run"
+      }
+    ]
+  }
+}

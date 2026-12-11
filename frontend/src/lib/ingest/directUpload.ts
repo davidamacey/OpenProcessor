@@ -296,7 +296,11 @@ export async function directUpload(
     sent.length > 0
       ? await finishDirectUpload(
           sign.upload_id,
-          { files: sent, source: req.source },
+          {
+            files: sent,
+            source: req.source,
+            ...(req.stages ? { stages: req.stages } : {}),
+          },
           signal,
         )
       : null;

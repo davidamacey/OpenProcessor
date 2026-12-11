@@ -5,7 +5,9 @@
    * omitted from the request, so the server's own default applies (plan
    * §8 question 6).
    */
+  import SkipStages from '$components/processing/SkipStages.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
+  import { skippedFrom, skipsOf } from '$lib/processing/skipStages';
   import type { ImportWizard } from '$lib/datasets/importWizardController.svelte';
   import type { DatasetFormatsResponse, DatasetImportOptions } from '$lib/types_import';
 
@@ -188,6 +190,13 @@
       </label>
     </div>
   </Disclosure>
+
+  <SkipStages
+    bind:skipped={
+      () => skippedFrom(wizard.options.stages),
+      (v) => wizard.setOption('stages', skipsOf(v))
+    }
+  />
 
   {#if wizard.preview?.force_allowed}
     <label class="flex items-center gap-2 text-warn-text" data-testid="force-toggle">

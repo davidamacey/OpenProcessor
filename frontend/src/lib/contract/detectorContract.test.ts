@@ -67,7 +67,6 @@ const CASES: [string, string[]][] = [
   [
     'IngestPolicy',
     keys<keyof T.IngestPolicy>({
-      clustering: true,
       detect: true,
       embedding: true,
       revision: true,
@@ -76,7 +75,6 @@ const CASES: [string, string[]][] = [
   [
     'IngestPolicyBody',
     keys<keyof T.IngestPolicyBody>({
-      clustering: true,
       detect: true,
       embedding: true,
     }),
@@ -84,7 +82,6 @@ const CASES: [string, string[]][] = [
   [
     'IngestPolicyUpdate',
     keys<keyof T.IngestPolicyUpdate>({
-      clustering: true,
       detect: true,
       embedding: true,
       expected_revision: true,
@@ -93,7 +90,6 @@ const CASES: [string, string[]][] = [
   [
     'IngestPolicyPutResponse',
     keys<keyof T.IngestPolicyPutResponse>({
-      clustering: true,
       detect: true,
       embedding: true,
       revision: true,

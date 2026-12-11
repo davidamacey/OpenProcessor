@@ -8,6 +8,7 @@
    */
   import Disclosure from '$components/ui/Disclosure.svelte';
   import Button from '$components/ui/Button.svelte';
+  import SkipStages from '$components/processing/SkipStages.svelte';
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
@@ -23,6 +24,8 @@
     type IngestRunState,
   } from '$lib/ingest/ingestRunController.svelte';
   import type { IngestResultKind } from '$lib/ingest/ingestResults.svelte';
+  import { findIngestShell } from '$lib/ingest/ingestShell.svelte';
+  import { skipsOf, type StageName } from '$lib/processing/skipStages';
 
   interface Props {
     files: IngestFile[];
@@ -36,6 +39,14 @@
   let identifierPrefix = $state('upload/');
   let identifierPrefixTouched = $state(false);
   let skipLookup = $state(false);
+  let skippedStages = $state<StageName[]>([]);
+  const shell = findIngestShell();
+  $effect(() => {
+    if (shell) shell.skipped = skippedStages;
+    return () => {
+      if (shell) shell.skipped = [];
+    };
+  });
   let concurrency = $state(DEFAULT_UPLOAD_CONCURRENCY);
   let activeTab = $state<IngestResultKind>('failed');
   // BA-7: the Failed tab's error_kind filter chip. `null` = no filter
@@ -80,7 +91,12 @@
 
   async function start(): Promise<void> {
     pageOffset = { ingested: 0, duplicate: 0, failed: 0, skipped: 0, not_sent: 0 };
-    await run.start(files, { source, identifierPrefix, skipLookup });
+    await run.start(files, {
+      source,
+      identifierPrefix,
+      skipLookup,
+      stages: skipsOf(skippedStages),
+    });
     // land on a tab that actually has rows (a duplicate-only
     // re-upload otherwise opened on an empty Failed tab).
     if (run.results.countOf(activeTab) === 0) {
@@ -225,6 +241,14 @@
       </label>
     </div>
   </Disclosure>
+
+  <SkipStages
+    bind:skipped={skippedStages}
+    disabled={isRunning}
+    unavailable={config.uploadDirect
+      ? 'Skipping stages is not available for uploads sent straight to the bucket yet.'
+      : undefined}
+  />
 
   {#if run.pauseReason}
     <p class="text-meta text-warn-text">Paused — {run.pauseReason}</p>

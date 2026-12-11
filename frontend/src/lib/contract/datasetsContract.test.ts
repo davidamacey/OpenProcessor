@@ -112,6 +112,7 @@ const CASES: [string, string[]][] = [
       name: true,
       source_tag: true,
       force: true,
+      stages: true,
     } satisfies Record<keyof T.DatasetImportOptions, true>),
   ],
   [
@@ -392,6 +393,7 @@ const CASES: [string, string[]][] = [
     keys({
       all_images: true,
       analysis_pending: true,
+      analysis_skipped: true,
       audit_outcome: true,
       class_id: true,
       class_names: true,

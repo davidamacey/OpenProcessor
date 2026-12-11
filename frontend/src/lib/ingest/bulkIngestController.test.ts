@@ -135,6 +135,18 @@ describe('actions', () => {
     });
   });
 
+  it('sends the stages to skip as `stages`, only the ones ticked, and not on a preview', () => {
+    const { ctl } = make([]);
+    ctl.form.path = '/data/source/coco';
+    ctl.form.skipped = ['faces', 'ocr'];
+    expect(ctl.request).toEqual({
+      folder: '/data/source/coco',
+      source: 'bulk_ingest',
+      stages: { faces: false, ocr: false },
+    });
+    expect(ctl.previewRequest).toEqual({ folder: '/data/source/coco' });
+  });
+
   it('cannot start without a path or while a run is live', async () => {
     const { ctl } = make([]);
     expect(ctl.canStart).toBe(false);

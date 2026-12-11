@@ -14,8 +14,17 @@
     ondiscard: () => void;
     /** What is dirty, in words (`3 shortcuts changed`); the default says unsaved changes. */
     message?: string;
+    /** Why Save is off while there are changes (a refused draft): the served sentence. */
+    blockedReason?: string;
   }
-  let { dirty, saving = false, onsave, ondiscard, message }: Props = $props();
+  let {
+    dirty,
+    saving = false,
+    onsave,
+    ondiscard,
+    message,
+    blockedReason,
+  }: Props = $props();
 </script>
 
 <div
@@ -30,8 +39,8 @@
   {/if}
   <Button
     variant="primary"
-    disabled={!dirty || saving}
-    disabledReason="There are no changes to save."
+    disabled={!dirty || saving || !!blockedReason}
+    disabledReason={blockedReason ?? 'There are no changes to save.'}
     loading={saving}
     onclick={onsave}
   >

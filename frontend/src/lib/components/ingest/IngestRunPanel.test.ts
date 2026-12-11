@@ -7,6 +7,8 @@ import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
 import { directUpload } from '$lib/ingest/directUpload';
 import type { IngestFile } from '$lib/ingest/fileSource';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
+import { getProcessing } from '$lib/api_processing';
+import { processingView } from '$lib/test/fixtures/processing';
 
 vi.mock('$lib/api_ingest', async () => {
   const actual =
@@ -15,6 +17,7 @@ vi.mock('$lib/api_ingest', async () => {
 });
 
 vi.mock('$lib/ingest/directUpload', () => ({ directUpload: vi.fn() }));
+vi.mock('$lib/api_processing', () => ({ getProcessing: vi.fn() }));
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -33,6 +36,49 @@ afterEach(() => {
   instance = undefined;
   target.remove();
   vi.restoreAllMocks();
+});
+
+describe('IngestRunPanel skip stages', () => {
+  const okResponse = (id: string): CurationBatchIngestResponse =>
+    ({
+      status: 'success',
+      summary: {},
+      results: [{ status: 'success', image_path: id, source_identifier: id }],
+    }) as unknown as CurationBatchIngestResponse;
+
+  async function mountWithSkip(config = resolveIngestConfig(servedIngestConfig())) {
+    vi.mocked(getProcessing).mockResolvedValue(processingView());
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    vi.mocked(ingestUpload).mockResolvedValue(okResponse('upload/a.jpg'));
+    instance = mount(IngestRunPanel, {
+      target,
+      props: { files: [mkFile('a.jpg')], config },
+    });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('[data-testid="skip-stages"]')).not.toBeNull();
+    });
+  }
+
+  it('sends the ticked stages with the upload', async () => {
+    await mountWithSkip();
+    target.querySelector<HTMLInputElement>('[data-testid="skip-stage-faces"]')!.click();
+    flushSync();
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Start')!
+      .click();
+    await vi.waitFor(() => expect(ingestUpload).toHaveBeenCalled());
+    expect(vi.mocked(ingestUpload).mock.calls[0]![0].stages).toEqual({ faces: false });
+  });
+
+  it('sends no stages field when nothing is ticked', async () => {
+    await mountWithSkip();
+    [...target.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Start')!
+      .click();
+    await vi.waitFor(() => expect(ingestUpload).toHaveBeenCalled());
+    expect(vi.mocked(ingestUpload).mock.calls[0]![0]).not.toHaveProperty('stages');
+  });
 });
 
 describe('IngestRunPanel', () => {

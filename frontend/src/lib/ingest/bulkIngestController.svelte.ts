@@ -6,6 +6,7 @@
  * already live and what a start resumes are the backend's answers.
  */
 import { apiErrorText } from '$lib/api_errors';
+import { skipsOf, type StageName } from '$lib/processing/skipStages';
 import {
   cancelBulkIngest,
   getBulkIngest,
@@ -55,6 +56,8 @@ export interface BulkForm {
   extensions: string;
   batchSize: number | null;
   concurrency: number | null;
+  /** The stages to leave out of this run (the request's `stages` override). */
+  skipped: StageName[];
 }
 
 export class BulkIngest {
@@ -78,6 +81,7 @@ export class BulkIngest {
     extensions: '',
     batchSize: null,
     concurrency: null,
+    skipped: [],
   });
 
   #deps: BulkDeps;
@@ -118,6 +122,8 @@ export class BulkIngest {
     };
     if (f.batchSize) body.batch_size = f.batchSize;
     if (f.concurrency) body.concurrency = f.concurrency;
+    const stages = skipsOf(f.skipped);
+    if (stages) body.stages = stages;
     return body;
   }
 

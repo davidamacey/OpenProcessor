@@ -133,6 +133,7 @@ const SUBPAGE_LABELS: Partial<Record<ProjectSection, Record<string, string>>> = 
   settings: {
     'embedding-spaces': 'Embedding spaces',
     'ingest-policy': 'Ingest policy',
+    processing: 'Processing',
     keyboard: 'Keyboard shortcuts',
     system: 'System status',
     'cluster-profiles': 'Cluster profiles',

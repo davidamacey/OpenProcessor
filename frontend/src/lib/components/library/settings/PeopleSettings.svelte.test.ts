@@ -61,6 +61,13 @@ describe('PeopleSettings', () => {
     expect(box(host, 'setting-face-regions-export').checked).toBe(false);
   });
 
+  it('never shows faces as on while the server has face recognition off', () => {
+    const { host } = open({ faces_enabled: true, faces_available: false });
+    const faces = box(host, 'setting-faces-enabled');
+    expect(faces.checked).toBe(false);
+    expect(faces.disabled).toBe(true);
+  });
+
   it('writes a switch only through the page writer, with its message and its undo', () => {
     const { host, apply } = open();
     const faces = box(host, 'setting-faces-enabled');

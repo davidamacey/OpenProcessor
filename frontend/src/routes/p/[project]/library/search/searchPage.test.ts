@@ -26,6 +26,21 @@ vi.mock('$lib/api_libraryBrowse', () => ({
   getColourPhotos: vi.fn(),
   saveSearch: vi.fn(),
 }));
+vi.mock('$lib/api_processing', () => ({
+  getProcessing: vi.fn(() =>
+    Promise.resolve({
+      effects: [
+        {
+          feature: 'text_search',
+          label: 'Text in photos',
+          available: false,
+          sentence: 'Text in new photos is not read, so it cannot be searched.',
+          needs: ['ocr'],
+        },
+      ],
+    }),
+  ),
+}));
 vi.mock('$lib/api_libraryPlaces', () => ({
   getSearch: vi.fn(() => new Promise(() => {})),
   getFacets: vi.fn(() => new Promise(() => {})),
@@ -49,6 +64,17 @@ describe('the search page, before a search', () => {
     const aside = el.querySelector('aside')!;
     const title = el.querySelector(`#${aside.getAttribute('aria-labelledby')}`)!;
     expect(title.textContent!.trim()).toBe('Filters');
+  });
+
+  it('shows the served sentence when the Processing choice turned text reading off', async () => {
+    const el = mountUi(Page);
+    await vi.waitFor(() => {
+      flushSync();
+      expect(el.querySelector('[data-testid=stage-off-banner]')).not.toBeNull();
+    });
+    expect(el.querySelector('[data-testid=stage-off-banner]')!.textContent).toContain(
+      'Text in new photos is not read, so it cannot be searched.',
+    );
   });
 
   it('says in the box help that a note is searched too', () => {

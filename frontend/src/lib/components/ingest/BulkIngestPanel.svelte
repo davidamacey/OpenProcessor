@@ -7,11 +7,13 @@
    * served run and sends start/cancel. All state is in `bulkIngestController`.
    */
   import Disclosure from '$components/ui/Disclosure.svelte';
+  import SkipStages from '$components/processing/SkipStages.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     BulkIngest,
     FAILURES_PAGE_SIZE,
   } from '$lib/ingest/bulkIngestController.svelte';
+  import { findIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { formatDuration } from '$lib/format/duration';
   import {
     decodeRouteRows,
@@ -27,6 +29,14 @@
     controller?: BulkIngest;
   }
   let { controller = new BulkIngest() }: Props = $props();
+
+  const shell = findIngestShell();
+  $effect(() => {
+    if (shell) shell.skipped = controller.form.skipped;
+    return () => {
+      if (shell) shell.skipped = [];
+    };
+  });
 
   onMount(() => void controller.init());
   onDestroy(() => controller.stop());
@@ -136,6 +146,7 @@
           {controller.previewing ? 'Scanning… (click to cancel)' : 'Preview'}
         </button>
       </div>
+      <SkipStages bind:skipped={controller.form.skipped} disabled={controller.live} />
       <Disclosure class="text-meta text-fg-2">
         {#snippet summary()}Advanced{/snippet}
         <div class="mt-2 flex flex-wrap items-end gap-3">

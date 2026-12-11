@@ -56,6 +56,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     keywords: 'defaults sort strategy VLM scope budget confirm',
   },
   {
+    id: 'processing',
+    label: 'Processing',
+    path: '/settings/processing',
+    group: 'project',
+    scope: 'Project',
+    keywords: 'stages preset faces text ocr duplicates immich skip',
+  },
+  {
     id: 'ingest-policy',
     label: 'Ingest policy',
     path: '/settings/ingest-policy',

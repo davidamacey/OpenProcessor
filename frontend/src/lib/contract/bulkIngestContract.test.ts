@@ -52,6 +52,7 @@ describe('bulk ingest contract', () => {
         'extensions',
         'batch_size',
         'concurrency',
+        'stages',
       ],
       'BulkIngestRequest',
     );
@@ -68,7 +69,10 @@ describe('bulk ingest contract', () => {
       'BulkIngestConfig',
     );
     pin<BulkSource>(['kind', 'path', 'extensions', 'label'], 'BulkSourceWire');
-    pin<BulkOptions>(['source_tag', 'batch_size', 'concurrency'], 'BulkOptionsWire');
+    pin<BulkOptions>(
+      ['source_tag', 'batch_size', 'concurrency', 'stages'],
+      'BulkOptionsWire',
+    );
   });
 
   it('preview request, config and answer types', () => {
