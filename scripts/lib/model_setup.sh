@@ -226,21 +226,30 @@ _ms_export() { dc run --rm --no-deps -T -w /app model-export "$@"; }
 # weights pair at models/<name>/1/ (the sources are kept in the model cache's pytorch_models/).
 _ms_install_weights() { _ms_export python /app/export/install_weights.py --models-dir /app/models "$@"; }
 
-# _ms_engines_build: the engines the frame engine's settings need (`op-frame-engine engines needed`, the one source
-# of truth for models, shapes and batch sizes) go to the builder on the engine's card, which writes each engine next
-# to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even a current engine; --prune removes
-# what the new engines replace. A failing stage fails the step.
-_ms_engines_build() {
+# _ms_engines_needed: the engines the frame engine's settings need (`op-frame-engine engines needed`, the one source
+# of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
+_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --model-dir /models; }
+
+# _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;
+# the builder writes each engine next to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even
+# a current engine; --prune removes what the new engines replace. A failing stage fails the step. Also called one
+# model at a time by scripts/release/install_steps_check.sh.
+_ms_engines_build_from() {
     local -a rebuild=()
-    local needed rc=0
     [[ "${MODEL_SETUP_ENGINES_REBUILD:-0}" == 1 ]] && rebuild=(--rebuild)
+    dc run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py \
+        --needed - --models-dir /app/models --prune "${rebuild[@]}" < "$1"
+}
+
+# _ms_engines_build: every needed engine, built (see the two helpers above).
+_ms_engines_build() {
+    local needed rc=0
     needed="$(mktemp)" || return 1
-    dc run --rm --no-deps -T frame-engine engines needed --model-dir /models > "$needed" || rc=$?
+    _ms_engines_needed > "$needed" || rc=$?
     # A dry run prints the compose line instead of running it: show it, it is not an engine list.
     [[ "${OP_DRY_RUN:-0}" == "1" ]] && cat -- "$needed"
     if ((rc == 0)); then
-        dc run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py \
-            --needed - --models-dir /app/models --prune "${rebuild[@]}" < "$needed" || rc=$?
+        _ms_engines_build_from "$needed" || rc=$?
     fi
     rm -f -- "$needed"
     return "$rc"
