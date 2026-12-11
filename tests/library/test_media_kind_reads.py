@@ -656,6 +656,7 @@ _put(
     'photo_page_statement',
     'ingest_summary_sources_statement',
     'known_source_identifiers_statement',
+    'known_storage_keys_statement',
     'keys_still_held',
 )
 _put(

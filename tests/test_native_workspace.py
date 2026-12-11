@@ -38,13 +38,18 @@ DEVICE_TESTS_CHECK = (
 # `working-directory`) so rustup resolves engine/rust-toolchain.toml.
 CARGO_HOOKS = {
     'cargo-fmt': 'cargo fmt --all -- --check',
-    'cargo-clippy': 'cargo clippy --workspace --all-targets --locked -- -D warnings',
-    'cargo-doc': 'cargo doc --workspace --no-deps --locked',
-    'cargo-test': 'cargo test --workspace --locked',
     'cargo-check-device-tests': DEVICE_TESTS_CHECK,
     'cargo-deny': 'cargo deny check licenses bans sources',
 }
 ADVISORIES = 'cargo deny check advisories'
+# The three scoped gates (plan 11 section 2.2): the hook passes the changed files to the scoped wrapper,
+# which runs this command on the affected crates (`$scope` is `-p a -p b` or `--workspace`).
+SCOPED_WRAPPER = 'scripts/dev/native_cargo_scoped.sh'
+SCOPED_HOOKS = {
+    'cargo-clippy': ('clippy', 'cargo clippy $scope --all-targets --locked -- -D warnings'),
+    'cargo-doc': ('doc', 'cargo doc $scope --no-deps --locked'),
+    'cargo-test': ('test', 'cargo test $scope --locked'),
+}
 
 
 def _hooks() -> dict[str, dict[str, Any]]:
@@ -60,6 +65,21 @@ def test_cargo_hook_runs_its_documented_command_on_native_only(hook_id: str, com
     assert hook['pass_filenames'] is False
     assert hook['language'] == 'system'
     assert 'stages' not in hook, 'the four gates run at commit time'
+
+
+@pytest.mark.parametrize(('hook_id', 'mode_and_command'), sorted(SCOPED_HOOKS.items()))
+def test_scoped_cargo_hook_passes_its_files_to_the_scoped_wrapper(
+    hook_id: str, mode_and_command: tuple[str, str]
+) -> None:
+    mode, command = mode_and_command
+    hook = _hooks()[hook_id]
+    assert hook['entry'] == f'{SCOPED_WRAPPER} {mode}'
+    assert hook['files'] == '^engine/'
+    assert hook['pass_filenames'] is True
+    assert hook['require_serial'] is True
+    assert hook['language'] == 'system'
+    assert 'stages' not in hook, 'the four gates run at commit time'
+    assert command in (ROOT / SCOPED_WRAPPER).read_text(encoding='utf-8')
 
 
 def test_advisories_run_before_push_on_native_only() -> None:
@@ -93,7 +113,7 @@ def test_ci_pre_commit_job_skips_the_hooks_the_native_job_runs() -> None:
     run_all = next(s for s in steps if s.get('name') == 'Run all hooks')
     skipped = set(run_all['env']['SKIP'].split(','))
     # cargo-shear runs in the native job too (`cargo shear --deny-warnings --locked`)
-    assert skipped == {*CARGO_HOOKS, 'cargo-deny-advisories', 'cargo-shear'}
+    assert skipped == {*CARGO_HOOKS, *SCOPED_HOOKS, 'cargo-deny-advisories', 'cargo-shear'}
 
 
 def test_dependabot_watches_the_native_workspace() -> None:
