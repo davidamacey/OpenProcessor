@@ -55,8 +55,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Device memory kept back from the outputs of a pass: the CUDA context, cuBLAS and cuDNN handles and ONNX Runtime's
-#: own buffers (measured: 2.3 GiB beside 1.2 GiB of PE weights, so about 1 GiB beyond the weights).
-RESERVE_BYTES = 1 << 30
+#: own buffers. Measured on GPU 1: a PE session holds 2.3 GiB before any output (1.2 GiB of weights, so 1.1 GiB beyond
+#: them); at a simulated 6 GiB free a 1 GiB reserve peaked at 6.3 GiB, 1.5 GiB leaves room for the difference.
+RESERVE_BYTES = 3 << 29
 #: The default arena extends by powers of two, so what it holds can be up to twice what a pass asks for.
 ARENA_FACTOR = 2
 
