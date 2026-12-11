@@ -604,7 +604,8 @@ fn capture(
 /// tails of every shape it serves): cuBLASLt for a linear layer, the `gelu` and `attn` areas for the
 /// transformer steps, the `clip` area for a gate product (the FP32 rerun's), the `obb` area for the
 /// oriented-box steps, the `convmma` area for an FP16 session (`fp`: the program's FP16 form) and the
-/// `ocr16` area when that form has a pooling window, a global pool or a gate product; the others stay
+/// `ocr16` area when that form has a pooling window, a global pool or a gate product, the `vit16` area
+/// when it has attention of a head of 64 or 32 channels; the others stay
 /// unloaded, so a detector needs neither built.
 pub(super) fn runner_for(
     runtime: &Arc<NnRuntime>,
@@ -632,6 +633,9 @@ pub(super) fn runner_for(
         runner = runner.with_convmma()?;
         if fp.needs_ocr16() {
             runner = runner.with_ocr16()?;
+        }
+        if fp.needs_vit16() {
+            runner = runner.with_vit16()?;
         }
     }
     if gated {

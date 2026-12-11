@@ -23,7 +23,7 @@ use crate::cct::graph::{CctWeight, Stop, lower};
 use crate::cct::spec::CctSpec;
 use crate::cct::tensors::expected_tensors;
 use crate::cct::weights::build;
-use crate::exec::{DeviceError, Item, ProgramSet, check_batch};
+use crate::exec::{DeviceError, Item, Outcome, Precision, ProgramSet, check_batch};
 use crate::weights;
 
 /// The key of the one program of a reader.
@@ -56,7 +56,7 @@ fn weight_name(source: &CctWeight) -> String {
 }
 
 impl DeviceSession {
-    /// Loads `model` on `runtime`'s card for batches of up to `max_batch` crops.
+    /// Loads `model` on `runtime`'s card for batches of up to `max_batch` crops, in FP32.
     ///
     /// # Errors
     ///
@@ -70,8 +70,23 @@ impl DeviceSession {
         model: ModelFiles<'_>,
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
+        Self::with_precision(runtime, owner, model, (max_batch, Precision::Fp32))
+    }
+
+    /// [`Self::new`] at `precision`: at FP16 the graphs are captured at FP16 only and a crop whose
+    /// casts flagged a value FP16 cannot hold is rerun alone in FP32 ([`Outcome::fell_back`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`]; at FP16 also [`DeviceError::Session`] for a program with no FP16 form, a
+    /// weight FP16 cannot hold or a card below compute capability 8.0.
+    pub fn with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_>,
+        (max_batch, precision): (usize, Precision),
+    ) -> Result<Self, DeviceError> {
         check_batch(max_batch)?;
-        let runner = Runner::load(runtime)?.with_transformer()?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
         let lowered = lower(model.spec, Stop::Logits)?;
         let host = build(&lowered.weights, &ckpt, model.spec)?;
@@ -86,12 +101,24 @@ impl DeviceSession {
                 .map(|(plan, values)| (weight_name(&plan.source), values))
                 .collect(),
         };
-        let set = ProgramSet::load(runner, owner, vec![item], (max_batch, per_image))?;
+        let set = match precision {
+            Precision::Fp32 => {
+                let runner = Runner::load(runtime)?.with_transformer()?;
+                ProgramSet::load(runner, owner, vec![item], (max_batch, per_image))?
+            }
+            Precision::Fp16 => ProgramSet::load_half(runtime, owner, vec![item], max_batch)?,
+        };
         Ok(Self {
             set,
             classes: model.spec.classes,
             per_image,
         })
+    }
+
+    /// The precision [`Self::run`] serves.
+    #[must_use]
+    pub fn precision(&self) -> Precision {
+        self.set.precision()
     }
 
     /// The program.
@@ -114,6 +141,15 @@ impl DeviceSession {
     /// [`DeviceError::Batch`] for an empty or too large batch or an input of the wrong size;
     /// [`DeviceError::Cuda`] when a launch or the copy fails.
     pub fn run(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_at(batch, input)?.rows)
+    }
+
+    /// [`Self::run`] with what the precision came to ([`Outcome::fell_back`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`].
+    pub fn run_at(&mut self, batch: usize, input: &[u8]) -> Result<Outcome, DeviceError> {
         self.set.run(KEY, (batch, self.per_image), input)
     }
 

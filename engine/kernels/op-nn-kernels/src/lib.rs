@@ -51,5 +51,7 @@ pub mod obb;
 pub mod track;
 #[cfg(feature = "vprep")]
 pub mod vprep;
+#[cfg(feature = "vit16")]
+pub mod vit16;
 #[cfg(feature = "yolo")]
 pub mod yolo;

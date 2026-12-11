@@ -19,7 +19,7 @@ use gpu_nn::net::{Program, ProgramInput};
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use super::recipe::{Lowered, Recipe, build};
-use crate::exec::{DeviceError, Item, ModelFiles, ProgramSet, check_batch};
+use crate::exec::{DeviceError, Item, ModelFiles, Outcome, Precision, ProgramSet, check_batch};
 use crate::mobileclip::{self, MciSpec, Stop as ImageStop};
 use crate::text::{self, Stop as TextStop, TextSpec};
 use crate::weights::{self, Checkpoint};
@@ -51,7 +51,7 @@ impl std::fmt::Debug for DeviceSession {
 
 impl DeviceSession {
     /// Loads `lowered` with weights made from `ckpt` on `runtime`'s card for batches of up to
-    /// `max_batch`.
+    /// `max_batch`, in FP32.
     ///
     /// # Errors
     ///
@@ -64,8 +64,30 @@ impl DeviceSession {
         (lowered, ckpt): (Lowered, &Checkpoint),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
+        Self::with_precision(
+            runtime,
+            owner,
+            (lowered, ckpt),
+            (max_batch, Precision::Fp32),
+        )
+    }
+
+    /// [`Self::new`] at `precision`: at FP16 the tower's graphs are captured at FP16 only and an
+    /// image whose casts flagged a value FP16 cannot hold is rerun alone in FP32
+    /// ([`Outcome::fell_back`]). Only a tower fed pixels has an FP16 session.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`]; at FP16 also [`DeviceError::Session`] for a program with no FP16 form, a
+    /// weight FP16 cannot hold or a card below compute capability 8.0, and [`DeviceError::Batch`]
+    /// for a tower fed token ids.
+    pub fn with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        (lowered, ckpt): (Lowered, &Checkpoint),
+        (max_batch, precision): (usize, Precision),
+    ) -> Result<Self, DeviceError> {
         check_batch(max_batch)?;
-        let runner = Runner::load(runtime)?.with_transformer()?.with_clip()?;
         let host = build(&lowered.weights, ckpt)?;
         let per_image = lowered.program.input.bytes(1);
         let item = Item {
@@ -78,7 +100,13 @@ impl DeviceSession {
                 .map(|(plan, values)| (weight_name(&plan.source), values))
                 .collect(),
         };
-        let set = ProgramSet::load(runner, owner, vec![item], (max_batch, per_image))?;
+        let set = match precision {
+            Precision::Fp32 => {
+                let runner = Runner::load(runtime)?.with_transformer()?.with_clip()?;
+                ProgramSet::load(runner, owner, vec![item], (max_batch, per_image))?
+            }
+            Precision::Fp16 => ProgramSet::load_half(runtime, owner, vec![item], max_batch)?,
+        };
         Ok(Self { set, per_image })
     }
 
@@ -93,10 +121,30 @@ impl DeviceSession {
         model: ModelFiles<'_, MciSpec>,
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
+        Self::image_with_precision(runtime, owner, model, (max_batch, Precision::Fp32))
+    }
+
+    /// [`Self::image`] at `precision` ([`Self::with_precision`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_precision`]; also the weight file's refusals.
+    pub fn image_with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_, MciSpec>,
+        sizes: (usize, Precision),
+    ) -> Result<Self, DeviceError> {
         let plan = mobileclip::expected_tensors(model.spec, model.manifest)?;
         let ckpt = weights::read(model.folder, model.manifest, &plan)?;
         let lowered = mobileclip::lower(model.spec, model.manifest, &ImageStop::Embedding)?;
-        Self::new(runtime, owner, (lowered, &ckpt), max_batch)
+        Self::with_precision(runtime, owner, (lowered, &ckpt), sizes)
+    }
+
+    /// The precision [`Self::run_image`] serves.
+    #[must_use]
+    pub fn precision(&self) -> Precision {
+        self.set.precision()
     }
 
     /// Loads the text tower of `model.folder` for rows of `tokens` ids: the full context for a
@@ -137,6 +185,15 @@ impl DeviceSession {
     /// [`DeviceError::Batch`] for an empty or too large batch, an input of the wrong size or a
     /// text tower; [`DeviceError::Cuda`] when a launch or the copy fails.
     pub fn run_image(&mut self, batch: usize, input: &[u8]) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_image_at(batch, input)?.rows)
+    }
+
+    /// [`Self::run_image`] with what the precision came to ([`Outcome::fell_back`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_image`].
+    pub fn run_image_at(&mut self, batch: usize, input: &[u8]) -> Result<Outcome, DeviceError> {
         if !matches!(
             self.set.program(KEY).map(|p| p.input),
             Some(ProgramInput::Planes { .. })

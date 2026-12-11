@@ -297,6 +297,81 @@ fn the_attention_program_lowers_to_the_f16_entries_of_the_attn_area() {
     assert!(!plan.ops.iter().any(Op::needs_ocr16));
 }
 
+/// The head of a vision transformer: a residual stream a layer norm and a residual product update,
+/// then a projection and an L2 normalisation (the program's output).
+fn projected_stream() -> Program {
+    use gpu_nn::net::vit::{L2Norm, Linear, Rows};
+    Program {
+        buffers: vec![desc(1, 16), desc(1, 16), desc(1, 8), desc(1, 8)],
+        weights: vec![
+            weight(16),
+            weight(16),
+            weight(16),
+            weight(16 * 16),
+            weight(16),
+            weight(8 * 16),
+            weight(8),
+        ],
+        steps: vec![
+            Step::SetRows(Rows {
+                x: whole(0, 16),
+                rows: 1,
+                table: WeightId(0),
+            }),
+            Step::LayerNorm(LayerNorm {
+                src: whole(0, 16),
+                dst: whole(1, 16),
+                weight: WeightId(1),
+                bias: WeightId(2),
+                rows: 1,
+                eps: 1e-5,
+            }),
+            Step::Linear(Linear {
+                src: whole(1, 16),
+                dst: whole(0, 16),
+                residual: Some(whole(0, 16)),
+                weight: WeightId(3),
+                bias: WeightId(4),
+                rows: 1,
+            }),
+            linear(whole(0, 16), whole(2, 8), 5, 1),
+            Step::L2Norm(L2Norm {
+                src: whole(2, 8),
+                dst: whole(3, 8),
+                rows: 1,
+                eps: 1e-12,
+            }),
+        ],
+        input: ProgramInput::Planes { hw: (1, 1) },
+        output: BufferId(3),
+    }
+}
+
+#[test]
+fn a_projection_out_of_a_residual_stream_reads_a_cast_of_it_and_the_stream_stays_fp16() {
+    let p = projected_stream();
+    assert_eq!(
+        island_steps(&p),
+        [false, false, false, true, false],
+        "only the projection that the normalisation reads"
+    );
+    let fp = fp16(&p);
+    assert_eq!(fp.formats[1], Format::F16);
+    // The stream is touched by the FP16 steps and the island projection: its twin is cast whole to
+    // FP32 just before the projection.
+    assert_eq!(fp.casts.len(), 1);
+    assert_eq!((fp.casts[0].to, fp.casts[0].at), (Format::F32, 3));
+    assert_eq!(fp.casts[0].dst, whole(0, 16));
+    // The residual product updates the twin: its residual follows its output there.
+    let Step::Linear(update) = &fp.program.steps[2] else {
+        panic!("the residual product");
+    };
+    assert_eq!(update.residual, Some(update.dst));
+    assert_ne!(update.dst.buf, BufferId(0), "the twin");
+    assert_eq!(fp.weight_formats[3], Format::F16, "the residual product");
+    assert_eq!(fp.weight_formats[5], Format::F32, "the island projection");
+}
+
 #[test]
 fn a_gelu_between_two_products_keeps_the_first_in_fp16_when_the_second_is_the_answer() {
     // A program cut at the end of a block: product, GELU in place, product (the answer). The second
@@ -345,4 +420,64 @@ fn a_gelu_between_two_products_keeps_the_first_in_fp16_when_the_second_is_the_an
         Format::F32,
         "the product the answer reads"
     );
+}
+
+/// Self-attention of `heads` heads of `head_dim` over 8 tokens of a fused `qkv` buffer, the program's
+/// answer.
+fn self_attention(heads: usize, head_dim: usize, causal: bool) -> Program {
+    use gpu_nn::net::vit::Sdpa;
+    let c = heads * head_dim;
+    let part = |at: usize| seq_programs::view(0, at * c, c);
+    Program {
+        buffers: vec![desc(8, 3 * c), desc(8, c)],
+        weights: vec![],
+        steps: vec![Step::Sdpa(Sdpa {
+            q: part(0),
+            k: part(1),
+            v: part(2),
+            out: whole(1, c),
+            lq: 8,
+            lk: 8,
+            heads,
+            head_dim,
+            scale: (head_dim as f32).powf(-0.5),
+            causal,
+        })],
+        input: ProgramInput::Planes { hw: (1, 1) },
+        output: BufferId(1),
+    }
+}
+
+#[test]
+fn attention_of_heads_of_64_and_32_lowers_to_the_tensor_core_kernels_and_the_rest_to_the_scalar_one()
+ {
+    let entry = |heads, head_dim, causal| {
+        let p = self_attention(heads, head_dim, causal);
+        let fp = fp16(&p);
+        let plan = launches_fp16(&fp, &arena_of(&fp, 2), 2, &Fixed).expect("lowers");
+        let ops: Vec<_> = plan
+            .ops
+            .iter()
+            .filter(|o| matches!(o, Op::Sdpa16(_) | Op::SdpaFlash16(_)))
+            .collect();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(
+            fp.needs_vit16(),
+            ops[0].needs_vit16(),
+            "the program says what its op needs"
+        );
+        ops[0].entries().to_vec()
+    };
+    assert_eq!(
+        entry(2, 64, false),
+        [(NnKernels::Vit16, "vit16_attn_h64_f16")]
+    );
+    assert_eq!(
+        entry(4, 32, false),
+        [(NnKernels::Vit16, "vit16_attn_h32_f16")]
+    );
+    // A head the kernels are not built for, and a causal mask, stay on the scalar kernel.
+    assert_eq!(entry(2, 128, false), [(NnKernels::Attn, "attn_sdpa_f16")]);
+    assert_eq!(entry(2, 56, false), [(NnKernels::Attn, "attn_sdpa_f16")]);
+    assert_eq!(entry(2, 64, true), [(NnKernels::Attn, "attn_sdpa_f16")]);
 }

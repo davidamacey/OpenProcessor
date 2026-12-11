@@ -446,6 +446,8 @@ pub enum Op {
     Rope16(RopeOp),
     /// `attn_sdpa_f16`.
     Sdpa16(SdpaOp),
+    /// `vit16_attn_h64_f16` or `vit16_attn_h32_f16`: the same attention on tensor cores.
+    SdpaFlash16(SdpaOp),
     /// `attn_addrows_f16` or `attn_setrows_f16`.
     Rows16(RowsOp),
     /// One cuBLASLt product per image with FP16 operands and FP32 accumulation.

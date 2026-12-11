@@ -226,6 +226,27 @@ pub(crate) const fn vprep() -> AreaPtx {
         )
 }
 
+/// The embedded variants of the `vit16` area (built).
+pub(crate) const fn vit16() -> AreaPtx {
+    AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75"],
+                "ptx/vit16.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
+        .with(
+            PtxTier::Sm80,
+            tier_ptx!(
+                ["kernels-sm80", "kernels-sm120"],
+                "ptx/vit16.sm80",
+                [80, 86, 89, 90, 120]
+            ),
+        )
+}
+
 /// The embedded variants of the `ocr16` area (built).
 pub(crate) const fn ocr16() -> AreaPtx {
     AreaPtx::EMPTY

@@ -4,7 +4,7 @@
 use gpu_nn::net::cuda::DeviceSource;
 
 use super::{DeviceSession, KEY};
-use crate::exec::DeviceError;
+use crate::exec::{DeviceError, Outcome};
 
 impl DeviceSession {
     /// [`Self::run`] with the `batch` crops read from `parts` (planar `uint8` RGB,
@@ -18,6 +18,19 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_from_device_at(batch, parts)?.rows)
+    }
+
+    /// [`Self::run_from_device`] with what the precision came to ([`Outcome::fell_back`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device`].
+    pub fn run_from_device_at(
+        &mut self,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Outcome, DeviceError> {
         self.set
             .run_from_device(KEY, (batch, self.per_image), parts)
     }

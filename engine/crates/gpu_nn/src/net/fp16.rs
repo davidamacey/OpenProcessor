@@ -339,16 +339,24 @@ fn sequence_operands(step: &mut Step) -> Vec<Operand<'_>> {
             view: &mut r.x,
             written: Some(r.rows),
         }],
-        Step::Linear(l) => vec![
-            Operand {
-                view: &mut l.src,
+        Step::Linear(l) => {
+            let mut v = vec![
+                Operand {
+                    view: &mut l.src,
+                    written: None,
+                },
+                Operand {
+                    view: &mut l.dst,
+                    written: Some(l.rows),
+                },
+            ];
+            // The residual is the product's own output: it follows `dst` to its twin.
+            v.extend(l.residual.as_mut().map(|r| Operand {
+                view: r,
                 written: None,
-            },
-            Operand {
-                view: &mut l.dst,
-                written: Some(l.rows),
-            },
-        ],
+            }));
+            v
+        }
         _ => Vec::new(),
     }
 }
@@ -462,12 +470,26 @@ pub fn island_steps(program: &Program) -> Vec<bool> {
         };
         if wants_f32[dst.0 as usize] {
             island[index] = true;
-            if let Some(src) = src {
+            // The FP32 reading of `src` reaches back to the step that wrote it only when that is
+            // all `src` is for (the pool ahead of a class head): a buffer other FP16 steps also
+            // read and write (a residual stream a head projects out of) is read through a cast
+            // of its twin, which keeps its FP16 steps, instead of turning the steps that update it
+            // into islands that an FP16 layer norm between them could not follow.
+            if let Some(src) = src.filter(|s| steps_touching(program, *s) <= 2) {
                 wants_f32[src.0 as usize] = true;
             }
         }
     }
     island
+}
+
+/// How many steps read or write `buffer`.
+fn steps_touching(program: &Program, buffer: BufferId) -> usize {
+    program
+        .steps
+        .iter()
+        .filter(|s| s.buffers().contains(&buffer))
+        .count()
 }
 
 /// The region of a buffer the FP16 steps wrote: channels `c0..c1`, rows `r0..r1`.
@@ -840,6 +862,16 @@ impl Fp16Program {
                         Step::Window(_) | Step::GlobalPool(_) | Step::ChannelScale(_)
                     )
             })
+    }
+
+    /// Whether the program has FP16 attention of a head the tensor-core kernels of the `vit16` area
+    /// are built for (the lowering picks them where the views allow it).
+    #[must_use]
+    pub fn needs_vit16(&self) -> bool {
+        self.program
+            .steps
+            .iter()
+            .any(|step| matches!(step, Step::Sdpa(a) if crate::kernels::vit16::fits(a.head_dim, a.causal)))
     }
 
     /// The casts that run just before step `at` (`at` equal to the step count: after the last step).
