@@ -70,7 +70,12 @@ def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
     faces = None if kind == 'workspace' else values_of(row.library if row else {}).faces_enabled
     revision = 0 if row is None else row.revision
     try:
-        choice = stored_choice(kind, None if row is None else row.processing, library_faces=faces)
+        choice = stored_choice(
+            kind,
+            None if row is None else row.processing,
+            library_faces=faces,
+            faces_enabled=faces_enabled(),
+        )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
     return StoredProcessing(choice, revision, row)
@@ -117,7 +122,9 @@ async def write(
     expected_revision: int,
 ) -> StoredProcessing:
     """Store the choice. A library whose ``faces`` stage moves has its ``faces_enabled`` setting
-    written in the same call, so the two columns never disagree.
+    written in the same call, so the two columns never disagree. While the server has faces off the
+    stage cannot be chosen and the setting is left alone: it is the library's own wish for the day
+    the server turns faces on (the contract of ``faces_enabled``), never moved as a side effect.
 
     Raises:
         ChoiceError: the proposal breaks the rules (nothing is written).
@@ -130,7 +137,7 @@ async def write(
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
         changes: dict[str, object] = {'processing': stored_form(choice)}
-        if kind == 'library':
+        if kind == 'library' and faces_enabled():
             stored_library = {} if row is None else row.library
             faces_now = 'faces' in choice.stages
             if faces_now != values_of(stored_library).faces_enabled:
