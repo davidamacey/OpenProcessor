@@ -66,6 +66,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from scripts.lib.skip_stages import add_skip_argument, skipped_stages
 from src.config import get_curation_config
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 from src.utils.byte_format import format_bytes
@@ -126,6 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='N',
         help='Print up to N failed images when the run ends (default 20)',
     )
+    add_skip_argument(parser)
     api_auth.add_api_key_argument(parser)
     add_project_argument(parser)
     return parser
@@ -168,6 +170,8 @@ def _start_body(args: argparse.Namespace) -> dict[str, Any]:
         body['batch_size'] = args.batch_size
     if args.concurrency:
         body['concurrency'] = args.concurrency
+    if skipped := skipped_stages(args):
+        body['stages'] = skipped
     return body
 
 

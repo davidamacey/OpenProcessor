@@ -1,0 +1,2 @@
+# Plan 10 card P5: the staged-analysis plan test follows the read that also finds rows skipped for stage_off.
+tests/db/test_staged_analysis_plans.py::test_the_pending_rows_of_a_chunk_are_read_by_the_ledger_key	python: tests/db/test_staged_analysis_plans.py::test_the_waiting_rows_of_a_chunk_are_read_by_the_ledger_key

@@ -10,10 +10,17 @@ The rules, in the order they are checked:
 1. **The preset exists for the kind.** ``like_immich`` needs a face and a text store, which a
    workspace has not (``preset_not_supported``). ``custom`` is not a set to pick: send the stages.
 2. **The kind allows every stage** (:data:`KIND_ALLOWED`; ``stage_not_supported``).
-3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). Only a write
-   checks this one: the switch is deployment state, not part of the stored choice.
+3. **Faces need the deployment's switch** (``OP_FACES_ENABLED``; ``faces_disabled``). A stage set
+   that names ``faces`` is refused while it is off; a preset means its stages this server can run
+   (:func:`preset_stages`), so it leaves ``faces`` out, as the routes' default plans do
+   (:func:`src.domain.processing_plan.resolve`); a read leaves ``faces`` out too. The switch is
+   deployment state, not part of the stored choice, so turning it off never makes a stored choice
+   invalid, and no choice read on a server with faces off ever runs them.
 4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
    missing stage).
+
+A request may only narrow the stored choice (:func:`narrow`): a stage the choice has off cannot be
+turned on for one run (``stage_not_in_choice``).
 
 Nothing is added or dropped to make a set valid: the person fixes the set. The stored choice of a
 project is read by :func:`stored_choice` under rules 2 and 4 plus its shape, and a stored value
@@ -26,6 +33,7 @@ holds it (design section 3.5). :func:`stored_choice` takes it from the caller.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
@@ -33,7 +41,7 @@ from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
 
 
 ProcessingStage = Literal[
@@ -58,6 +66,7 @@ ChoiceErrorReason = Literal[
     'faces_disabled',
     'preset_not_supported',
     'stored_malformed',
+    'stage_not_in_choice',
 ]
 
 STAGES: Final[tuple[ProcessingStage, ...]] = get_args(ProcessingStage)
@@ -177,10 +186,23 @@ class FeatureEffect:
     needs: tuple[ProcessingStage, ...]
 
 
-def preset_named(kind: ChoiceKind, stages: frozenset[ProcessingStage]) -> PresetName:
-    """The preset whose set for ``kind`` is exactly ``stages``, else ``custom``."""
+def preset_stages(
+    name: PresetName, kind: ChoiceKind, *, faces_enabled: bool
+) -> frozenset[ProcessingStage] | None:
+    """The stages of preset ``name`` for ``kind`` on this server: its set, less ``faces`` while the
+    deployment switch is off. ``None`` for a preset the kind refuses (and for ``custom``)."""
+    chosen = PRESET_STAGES[name][kind]
+    if chosen is None or faces_enabled:
+        return chosen
+    return chosen - {'faces'}
+
+
+def preset_named(
+    kind: ChoiceKind, stages: frozenset[ProcessingStage], *, faces_enabled: bool
+) -> PresetName:
+    """The preset whose set for ``kind`` on this server is exactly ``stages``, else ``custom``."""
     for name in PRESETS:
-        if PRESET_STAGES[name][kind] == stages:
+        if preset_stages(name, kind, faces_enabled=faces_enabled) == stages:
             return name
     return 'custom'
 
@@ -223,7 +245,8 @@ def resolve_choice(
     """The choice a write asks for. ``faces_enabled`` is the deployment switch (``OP_FACES_ENABLED``).
 
     Exactly one of ``preset`` and ``stages`` is given. ``stages`` holds the effective stage set,
-    ``faces`` included for a library.
+    ``faces`` included for a library. A preset gives its stages this server can run
+    (:func:`preset_stages`); a stage set is taken as written and refused, never trimmed.
 
     Raises:
         ChoiceError: the choice cannot run exactly as written.
@@ -234,7 +257,7 @@ def resolve_choice(
         msg = 'give exactly one of preset and stages'
         raise ValueError(msg)
     if preset is not None:
-        chosen = PRESET_STAGES[preset][kind]
+        chosen = preset_stages(preset, kind, faces_enabled=faces_enabled)
         if chosen is None:
             raise ChoiceError('preset_not_supported', preset)
     else:
@@ -243,7 +266,7 @@ def resolve_choice(
     if 'faces' in chosen and not faces_enabled:
         raise ChoiceError('faces_disabled', 'faces')
     _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen), chosen)
+    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
 
 
 STORED_STAGE_KEYS: Final[tuple[ProcessingStage, ...]] = tuple(s for s in STAGES if s != 'faces')
@@ -260,13 +283,18 @@ def stored_form(choice: ProcessingChoice) -> dict[str, Any]:
 
 
 def stored_choice(
-    kind: ChoiceKind, stored: Mapping[str, object] | None, *, library_faces: bool | None
+    kind: ChoiceKind,
+    stored: Mapping[str, object] | None,
+    *,
+    library_faces: bool | None,
+    faces_enabled: bool,
 ) -> ProcessingChoice:
-    """The choice a project has: its stored document, or ``full`` when it has none.
+    """The choice a project runs: its stored document, or ``full`` when it has none.
 
     ``library_faces`` is the library setting ``faces_enabled`` for a library and ``None`` for a
-    workspace (anything else is a caller bug). The stored ``preset`` is not trusted: the name comes
-    from the set, so it cannot disagree with it after the faces switch moves on its own.
+    workspace (anything else is a caller bug). ``faces_enabled`` is the deployment switch: ``faces``
+    is on only when both are, the rule of ``faces_on``. The stored ``preset`` is not trusted: the
+    name comes from the set, so it cannot disagree with it after a faces switch moves on its own.
 
     Raises:
         ChoiceError: ``stored_malformed`` for a document of the wrong shape, ``stage_not_supported``
@@ -281,17 +309,20 @@ def stored_choice(
         on.discard('faces')
     else:
         on = _stored_on(stored)
-    if library_faces:
+    if library_faces and faces_enabled:
         on.add('faces')
     chosen = frozenset(s for s in STAGES if s in on)
     _check_kind(kind, chosen)
     _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen), chosen)
+    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
 
 
-def _stored_on(stored: Mapping[str, object]) -> set[str]:
-    """The stages a stored document switches on, after checking its shape: exactly ``preset`` and
-    ``stages``, every stage key present, every value a bool."""
+def _stored_on(stored: object) -> set[str]:
+    """The stages a stored document switches on, after checking its shape: an object with exactly
+    ``preset`` and ``stages``, every stage key present, every value a bool."""
+    if not isinstance(stored, Mapping):
+        # a JSON array, string or number in the column (a hand edit)
+        raise ChoiceError('stored_malformed')
     stages = stored.get('stages')
     if (
         set(stored) != {'preset', 'stages'}
@@ -307,6 +338,63 @@ def _stored_on(stored: Mapping[str, object]) -> set[str]:
     ):
         raise ChoiceError('stored_malformed')
     return {s for s, on in stages.items() if on}
+
+
+@dataclass(frozen=True)
+class Narrowed:
+    """A choice narrowed for one run, and which stages the narrowing took away."""
+
+    choice: ProcessingChoice
+    dropped: tuple[ProcessingStage, ...]
+    """The stages the run does not run that the stored choice does: the ones asked off and the ones
+    that needed them, in stage order. Empty when the override changed nothing."""
+
+
+def narrow(
+    choice: ProcessingChoice, override: Mapping[str, bool], *, faces_enabled: bool
+) -> Narrowed:
+    """``choice`` for one run (``faces_enabled`` is the deployment switch, which names the preset): a ``False`` drops that stage and every stage that needs it, a ``True``
+    for a stage the choice has on is a no-op. A request never widens a project's choice.
+
+    Raises:
+        ChoiceError: ``stage_not_supported`` for a name that is no stage; ``stage_not_in_choice`` for
+            a ``True`` on a stage the choice has off.
+    """
+    _named_stages(override)
+    for stage, wanted in override.items():
+        if wanted and stage not in choice.stages:
+            raise ChoiceError('stage_not_in_choice', stage)
+    kept = set(choice.stages) - {s for s, wanted in override.items() if not wanted}
+    shrinking = True
+    while shrinking:  # a stage whose need was dropped goes too, and what needed that
+        gone = {s for s in kept if any(n not in kept for n in STAGE_REQUIRES.get(s, ()))}
+        kept -= gone
+        shrinking = bool(gone)
+    stages = frozenset(s for s in STAGES if s in kept)
+    dropped = tuple(s for s in STAGES if s in choice.stages and s not in stages)
+    return Narrowed(
+        ProcessingChoice(
+            choice.kind, preset_named(choice.kind, stages, faces_enabled=faces_enabled), stages
+        ),
+        dropped,
+    )
+
+
+def stored_runs(stored: Mapping[str, object] | None, stage: ProcessingStage) -> bool:
+    """Whether a stored document runs ``stage``, without the kind: a reader that only needs one stage
+    (a gate on a background step) calls this on the settings row it already holds. ``None`` is ``full``.
+    ``faces`` is not stored (a library keeps it in its own setting), so it is refused.
+
+    Raises:
+        ChoiceError: the document is malformed (see :func:`stored_choice`).
+        ValueError: ``stage`` is ``faces`` (a caller bug).
+    """
+    if stage == 'faces':
+        msg = 'faces is the library setting faces_enabled, not a stored stage'
+        raise ValueError(msg)
+    if stored is None:
+        return stage in _FULL_LIBRARY
+    return stage in _stored_on(stored)
 
 
 def engine_branches(choice: ProcessingChoice) -> tuple[Branch, ...]:

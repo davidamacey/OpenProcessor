@@ -25,8 +25,8 @@ use super::cleanup::Scope;
 use super::core::{self, CoreForm, Dialect};
 use super::errors::body_refusal;
 use super::form::{
-    default_identifier, is_accepted, is_blank, parse_image_paths, unsupported_message,
-    upload_extension,
+    default_identifier, is_accepted, is_blank, parse_image_paths, parse_stages,
+    unsupported_message, upload_extension,
 };
 use super::grant::UploadGrant;
 use super::handoff::{self, Handoff};
@@ -71,6 +71,9 @@ struct Fields {
     paths: Option<Result<Vec<String>, Refusal>>,
     source: Option<String>,
     run_id: Option<String>,
+    /// The curation form's `stages`: a JSON object, parsed at the end of the form and forwarded
+    /// as it is (the Python API owns the vocabulary).
+    stages: Option<String>,
 }
 
 pub(super) struct Intake<S: PartSink> {
@@ -228,6 +231,7 @@ impl<S: PartSink> Intake<S> {
                 self.fields.paths = (!is_blank(&text)).then(|| parse_image_paths(&text));
             }
             "source" => self.fields.source = (!text.is_empty()).then_some(text),
+            "stages" => self.fields.stages = (!is_blank(&text)).then_some(text),
             _ => self.fields.run_id = (!text.is_empty()).then_some(text),
         }
     }
@@ -361,6 +365,12 @@ impl<S: PartSink> Intake<S> {
         } else {
             None
         };
+        let stages = self
+            .fields
+            .stages
+            .take()
+            .map(|t| parse_stages(&t))
+            .transpose()?;
         self.resolve_held().await?;
         let early = self.early_failures();
         if let Some(handoff) = self.handoff.take() {
@@ -372,6 +382,7 @@ impl<S: PartSink> Intake<S> {
                 project: self.project,
                 source: self.fields.source.take().unwrap_or_else(|| "upload".into()),
                 run_id: self.fields.run_id.take(),
+                stages,
                 options: options.clone(),
                 grant: self.grant.clone(),
             };

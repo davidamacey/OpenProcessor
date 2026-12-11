@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import io
+import uuid
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 from PIL import Image
 
 from src.config import CurationConfig, DetectionProfile
+from src.config.project_context import current_project
+from src.domain.processing_choice import ProcessingStage, narrow, stored_choice
 from src.services.core_encoder import install_encoder
 from src.services.curation.ingest import CurationIngestService
-from src.services.curation.ingest_library import is_library
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 
 
@@ -114,6 +116,7 @@ def _make_service(
     batch_limit: int = 8,
     detector_version: str = '1',
     later_profiles: tuple[DetectionProfile, ...] = (),
+    kind: Literal['library', 'workspace'] | None = None,
 ) -> tuple[CurationIngestService, FakeTritonPool]:
     triton = FakeTritonPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
@@ -136,16 +139,26 @@ def _make_service(
         later_profiles=later_profiles,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
-        recipe=bound_recipe(),
+        recipe=bound_recipe(kind=kind),
     )
     _attach_engine(svc, triton, detections)
     return svc, triton
 
 
-def bound_recipe() -> IngestRecipe:
-    """The recipe of the bound project, as ``with_library_settings`` builds it for a library that
-    never chose an encoder (the install's); a workspace's PE."""
-    return curation_recipe(install_encoder() if is_library() else None)
+def bound_recipe(
+    *stages_off: ProcessingStage, kind: Literal['library', 'workspace'] | None = None
+) -> IngestRecipe:
+    """The recipe of the bound project (or of a ``kind`` the test names, for a library plan built
+    under the default workspace binding), as ``project_recipe`` builds it for a project that never
+    stored a choice (``full``): a library's with the install's encoder, a workspace's with PE. Each of
+    ``stages_off`` is turned off, with the stages that need it (a request's override)."""
+    kind = kind or current_project().record.kind
+    choice = stored_choice(
+        kind, None, library_faces=None if kind == 'workspace' else True, faces_enabled=True
+    )
+    if stages_off:
+        choice = narrow(choice, dict.fromkeys(stages_off, False), faces_enabled=True).choice
+    return curation_recipe(install_encoder() if kind == 'library' else None, choice)
 
 
 async def adopted_context(
@@ -177,3 +190,31 @@ async def adopted_context(
         whole_frame=ctx.created,
     )
     return ctx
+
+
+class _NoSession:
+    """A session context that opens nothing: the stand-in of ``processing_store.read`` ignores it."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def project_has_no_stored_choice(monkeypatch: Any) -> None:
+    """``project_recipe`` for a bound project that never stored a choice (``full``), with no database:
+    the stored-choice read answers the default and the session opens nothing."""
+    from types import SimpleNamespace
+
+    from src.services.curation import ingest_library_settings
+    from src.services.curation.processing_store import StoredProcessing
+
+    async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
+        faces = None if kind == 'workspace' else True
+        choice = stored_choice(kind, None, library_faces=faces, faces_enabled=True)
+        return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
+    monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)
+    monkeypatch.setattr(ingest_library_settings, 'current_project_id', lambda: uuid.UUID(int=1))

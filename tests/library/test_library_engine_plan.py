@@ -26,7 +26,7 @@ def _fresh_ready_cache() -> None:
 
 
 def test_a_library_plan_adds_faces_face_vectors_and_text_with_the_existing_specs(tmp_path) -> None:
-    svc, *_ = engine_service(tmp_path)
+    svc, *_ = engine_service(tmp_path, kind='library')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     assert plan.branches == (
         'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'signals',
@@ -36,7 +36,7 @@ def test_a_library_plan_adds_faces_face_vectors_and_text_with_the_existing_specs
 
 
 def test_faces_off_drops_the_two_face_branches_and_nothing_else(tmp_path, monkeypatch) -> None:
-    svc, *_ = engine_service(tmp_path)
+    svc, *_ = engine_service(tmp_path, kind='library')
     on = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     off = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
@@ -58,7 +58,7 @@ def test_the_plan_of_a_workspace_is_todays(tmp_path) -> None:
 
 
 def test_a_library_plan_survives_the_engine_wire(tmp_path) -> None:
-    svc, *_ = engine_service(tmp_path)
+    svc, *_ = engine_service(tmp_path, kind='library')
     plan = ingest_gpu_decode.ingest_engine_plan(svc, library=True)
     assert wire.parse_plan(plan.to_json().encode(), has_boxes=False, derived_work=False) == plan
 

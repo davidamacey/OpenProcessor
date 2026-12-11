@@ -49,7 +49,9 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 """Chunks of a pure ``embed`` pass embedded at once: the next chunk starts on its images while the
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
-IMAGE_SCOPES: tuple[ReprocessScope, ...] = ('detect', 'open_vocab', 'embed', 'faces', 'ocr')
+IMAGE_SCOPES: tuple[ReprocessScope, ...] = (
+    'detect', 'open_vocab', 'embed', 'faces', 'ocr', 'signals',
+)  # fmt: skip
 
 
 def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:

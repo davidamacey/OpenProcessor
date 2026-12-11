@@ -10,7 +10,6 @@
 use faces_rs::scrfd::{Heads, ScrfdSpec};
 use gpu_nn::net::cuda::{DeviceSource, ImageRows};
 use gpu_runtime::Fault;
-use ppocr_rs::buckets::Shape;
 use ppocr_rs::decode::unshuffle_map;
 use vit_rs::cct::decode::read;
 
@@ -449,89 +448,6 @@ impl<R: RowsRun> Forward for OcrRecForward<R> {
                 ]
             })
             .collect())
-    }
-}
-
-impl RowsRun for vit_rs::exec::DeviceSession {
-    fn rows(
-        &mut self,
-        trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        let size = match trailing {
-            [3, h, w] if h == w => usize::try_from(*h).unwrap_or(0),
-            other => return Err(Fault::Failed(format!("a PE input of shape {other:?}"))),
-        };
-        self.run_from_device(size, batch, parts)
-            .map_err(|e| fault(&e))
-    }
-}
-
-impl RowsRun for vit_rs::clip::DeviceSession {
-    fn rows(
-        &mut self,
-        _trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        self.run_image_from_device(batch, parts)
-            .map_err(|e| fault(&e))
-    }
-}
-
-impl RowsRun for vit_rs::cct::exec::DeviceSession {
-    fn rows(
-        &mut self,
-        _trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        self.run_from_device(batch, parts).map_err(|e| fault(&e))
-    }
-}
-
-impl RowsRun for ppocr_rs::exec::DeviceSession {
-    fn rows(
-        &mut self,
-        trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, Fault> {
-        let dims: Vec<usize> = trailing
-            .iter()
-            .map(|&d| usize::try_from(d).unwrap_or(0))
-            .collect();
-        let shape = match dims.as_slice() {
-            [3, 48, w] => Shape::rec(*w),
-            [3, h, w] => Shape::det(*h, *w),
-            other => {
-                return Err(Fault::Failed(format!("an OCR input of shape {other:?}")));
-            }
-        }
-        .map_err(|e| fault(&e))?;
-        self.run_from_device(shape, batch, parts)
-            .map_err(|e| fault(&e))
-    }
-
-    fn best_rows(
-        &mut self,
-        trailing: &[i64],
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Option<BestRows>, Fault> {
-        let shape = match trailing {
-            [3, 48, w] => Shape::rec(usize::try_from(*w).unwrap_or(0)),
-            other => {
-                return Err(Fault::Failed(format!(
-                    "a recogniser input of shape {other:?}"
-                )));
-            }
-        }
-        .map_err(|e| fault(&e))?;
-        self.best_classes_from_device(shape, batch, parts)
-            .map(Some)
-            .map_err(|e| fault(&e))
     }
 }
 

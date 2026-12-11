@@ -17,7 +17,7 @@ from _content_fake import offline_files
 
 from curation.class_by_name_common import GAPPED, MODEL_NAMES, write_model_labels
 from curation.engine_fakes import engine_service, register
-from curation.ingest_fakes import _jpeg_bytes
+from curation.ingest_fakes import _jpeg_bytes, bound_recipe
 from curation.test_class_resolution_by_name import _Registry
 from src.config import DetectionProfile
 from src.domain import frame_engine_wire as wire
@@ -142,7 +142,7 @@ def test_a_later_entry_carries_its_own_class_ids_for_the_policy_class_names(
 
 def test_a_plan_without_crop_vectors_gives_a_later_entry_no_class_ids(tmp_path: Path) -> None:
     svc, *_ = engine_service(tmp_path, later_profiles=(_later('later_a'),))
-    svc.policy = IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))
+    svc.recipe = bound_recipe('embed_crops')
     [later] = ingest_gpu_decode.ingest_engine_plan(svc).more_detectors
     assert later.embed_classes is None
 

@@ -12,9 +12,9 @@ use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::{
     Attn, BufferDesc, BufferId, Conv, ConvKind, FirstConv, MaxBlur, Pool, Program, ProgramInput,
-    Step, View, WeightDesc, WeightId, Window,
+    Step, View, WeightDesc, WeightId,
 };
-use gpu_nn::shape::{Activation, AttnShape, ConvShape, WindowMode};
+use gpu_nn::shape::{Activation, AttnShape, ConvShape};
 
 const BATCH: usize = 2;
 
@@ -627,25 +627,4 @@ fn a_relu_after_the_residual_lowers_to_the_tensor_core_convolution() {
         o,
         Op::ConvMma(c) if c.act == Activation::ReluAfterResidual && c.residual.is_some()
     )));
-}
-
-#[test]
-fn a_pooling_window_has_no_fp16_form_and_is_refused() {
-    let mut p = chain();
-    p.steps[2] = Step::Window(Window {
-        mode: WindowMode::Max,
-        src: view(1, 0, 16, 0),
-        dst: view(2, 0, 16, 0),
-        in_hw: (8, 8),
-        window: (2, 2),
-        stride: (1, 1),
-        pad_end: (1, 1),
-    });
-    assert_eq!(
-        Fp16Program::new(&p),
-        Err(Fp16Error::NoFp16Form {
-            step: 2,
-            what: "the pooling window"
-        })
-    );
 }

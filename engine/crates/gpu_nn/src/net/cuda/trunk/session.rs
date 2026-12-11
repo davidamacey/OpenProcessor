@@ -17,15 +17,18 @@ use std::sync::Arc;
 
 use cudakit::Graph;
 use cudakit::cudarc::driver::CudaSlice;
+use cudakit::cudarc::driver::sys::CUdevice_attribute;
 use gpu_runtime::TransferSink;
+use gpu_runtime::gated;
+use gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT;
 
 use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
 use crate::kernels::NnRuntime;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
 use crate::net::cuda::run::{
-    Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, RowsRead,
-    RowsReadSpec, Runner, expect_total,
+    BestRead, Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback,
+    RowsRead, RowsReadSpec, Runner, expect_total,
 };
 use crate::net::cuda::suppression::SuppressionSlot;
 use crate::net::cuda::views::{Alias, alias_buffers};
@@ -51,6 +54,31 @@ pub enum TrunkSessionError {
     /// A context the session was not built for, or an input of the wrong size.
     #[error("{0}")]
     Operands(String),
+    /// The card's CUDA memory alignment is not one the layout's scratch offsets satisfy.
+    #[error(
+        "the card's CUDA memory alignment is {card} bytes; an engine's scratch range is placed at a multiple of {CONTEXT_MEMORY_ALIGNMENT}, which only an alignment that divides it satisfies"
+    )]
+    ScratchAlignment {
+        /// `CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT` of the card.
+        card: i64,
+    },
+}
+
+/// Whether a scratch range at a multiple of [`CONTEXT_MEMORY_ALIGNMENT`] meets the card's CUDA
+/// memory alignment property (`cudaDeviceProp::textureAlignment`), which `setDeviceMemoryV2` asks
+/// the range to be aligned to ("using `cudaGetDeviceProperties()`", `TensorRT` 11.5): the card's value
+/// must be positive and divide ours.
+///
+/// # Errors
+///
+/// [`TrunkSessionError::ScratchAlignment`] for any other value.
+pub fn check_scratch_alignment(card: i64) -> Result<(), TrunkSessionError> {
+    let wanted = CONTEXT_MEMORY_ALIGNMENT as i64;
+    if card > 0 && wanted % card == 0 {
+        Ok(())
+    } else {
+        Err(TrunkSessionError::ScratchAlignment { card })
+    }
 }
 
 impl From<BatchOutOfRange> for TrunkSessionError {
@@ -190,7 +218,8 @@ impl TrunkSession {
     ///
     /// # Errors
     ///
-    /// [`TrunkSessionError::Layout`] for tails that do not match the engine's outputs or a profile
+    /// [`TrunkSessionError::ScratchAlignment`] for a card whose CUDA memory alignment the layout does
+    /// not satisfy; [`TrunkSessionError::Layout`] for tails that do not match the engine's outputs or a profile
     /// shorter than `max_batch`; [`TrunkSessionError::Trunk`] for a refused binding or a failed
     /// enqueue; [`TrunkSessionError::Cuda`] for a missing kernel area, a failed allocation or eager
     /// pass; [`TrunkSessionError::Graph`] for a capture that fails or comes back empty.
@@ -210,10 +239,16 @@ impl TrunkSession {
             weights,
             sink,
         } = params;
+        let card = runtime
+            .gpu()
+            .context()
+            .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT)
+            .map_err(CudaRunError::from)?;
+        check_scratch_alignment(i64::from(card))?;
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
         let suppression = suppression_of(&tails)?;
-        let runner = runner_for(runtime, &tails, false)?;
+        let runner = runner_for(runtime, &tails, None)?;
         suppression.prime(&runner)?;
         let stream = Arc::clone(runner.stream());
         let arena = runner.alloc_arena(layout.arena_bytes())?;
@@ -273,12 +308,9 @@ impl TrunkSession {
                 // synchronizes the stream, and the graphs drop before everything else (field
                 // order).
                 let graph = unsafe {
-                    runner
-                        .runtime()
-                        .gpu()
-                        .capture_nonempty::<TrunkSessionError>(|| {
-                            pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), true))
-                        })
+                    gated::capture_nonempty::<TrunkSessionError>(runner.runtime().gpu(), || {
+                        pass.queue(trunk.as_mut(), &mut bound, (guard.as_mut(), true))
+                    })
                 }?;
                 Ok::<_, TrunkSessionError>((graph, bound))
             })?;
@@ -440,19 +472,21 @@ impl TrunkSession {
     /// after the replay (`norm_argmax_f32`, [`Bound::read_best`]) and two words per row are copied
     /// back. The read of a classifier whose host wants each row's best class only (the OCR
     /// recogniser's rows on the TensorRT executor, 18,712 classes per time step); a row with
-    /// nothing comparable answers `(u32::MAX, -inf)`. [`Self::run_from_device`] stays the read of
-    /// every row, the parity tools'.
+    /// nothing comparable answers `(u32::MAX, -inf)`. With the guard the images whose trunk
+    /// outputs held a non-finite value are listed in [`BestRead::flagged`], read with the same
+    /// wait: their rows are not an answer. [`Self::run_from_device`] stays the read of every row,
+    /// the parity tools'.
     ///
     /// # Errors
     ///
-    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] for a session built with the
-    /// guard (its flags would go unread) or an output that is not whole rows of `columns`.
+    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] for an output that is not
+    /// whole rows of `columns`.
     pub fn run_best_from_device(
         &mut self,
         key: ContextKey,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
+    ) -> Result<BestRead, TrunkSessionError> {
         let outcome = self.run_best_unsettled(key, parts, columns);
         self.settle_on_error(&outcome);
         outcome
@@ -463,18 +497,20 @@ impl TrunkSession {
         key: ContextKey,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
-        if self.guard.is_some() {
-            return Err(TrunkSessionError::Operands(
-                "a best-class read asked of a session with the non-finite guard, whose flags it would not read"
-                    .to_owned(),
-            ));
-        }
+    ) -> Result<BestRead, TrunkSessionError> {
         expect_total(parts, self.input_bytes(key)?)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
-        Ok(bound.read_best(&self.runner, columns)?)
+        if let Some(g) = &self.guard {
+            return Ok(bound.read_best_flagged(&self.runner, columns, &g.flags)?);
+        }
+        let (index, value) = bound.read_best(&self.runner, columns)?;
+        Ok(BestRead {
+            index,
+            value,
+            flagged: Vec::new(),
+        })
     }
 
     /// The layout the session was built on.

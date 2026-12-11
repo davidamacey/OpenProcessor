@@ -6,8 +6,7 @@ this file alone. Paths are relative to the repository root. Find code by symbol,
 **[E]** read in the code or measured, **[P]** this plan's design, **[U]** unknown until a lane checks it.
 
 This plan supersedes the curation part (section 3.5) and the metrics part (section 8) of
-[`../processing_plans_plan.md`](../processing_plans_plan.md). That file still describes the Triton BLS route,
-which is gone. Lane P5 deletes it. Its pure module, `src/domain/processing_plan.py`, stays and is extended here.
+`processing_plans_plan.md`, which described the Triton BLS route (gone) and is deleted. Its pure module, `src/domain/processing_plan.py`, stays and is extended here.
 
 ## 0. The app's job, and what this plan adds
 
@@ -234,16 +233,18 @@ Functions, each raising `ChoiceError(reason, stage)` (a `ValueError`, the shape 
 
 - `resolve_choice(kind, *, preset=None, stages=None, faces_enabled: bool) -> ProcessingChoice`. Exactly one of
   `preset` and `stages` is given. A stage the kind does not allow is refused with `stage_not_supported`. A stage
-  whose need is off is refused with `missing_dependency`, naming the missing stage. `faces` while the deployment
-  switch (`OP_FACES_ENABLED`) is off is refused with `faces_disabled`. `like_immich` on a workspace is refused with
+  whose need is off is refused with `missing_dependency`, naming the missing stage. A stage set that names `faces`
+  while the deployment switch (`OP_FACES_ENABLED`) is off is refused with `faces_disabled`; a preset means its
+  stages this server can run (`preset_stages`), so it leaves `faces` out (section 9). `like_immich` on a workspace is refused with
   `preset_not_supported`. Nothing is added or dropped to make a set valid. The person fixes it, and the preview
   route shows why.
-- `stored_choice(kind, stored: Mapping | None, *, library_faces: bool | None) -> ProcessingChoice` reads the
+- `stored_choice(kind, stored: Mapping | None, *, library_faces: bool | None, faces_enabled: bool) -> ProcessingChoice` reads the
   stored column (`None` gives `full`). For a library, `faces` is the `faces_enabled` library setting (section
   3.5). A stored set that breaks `STAGE_REQUIRES` or `KIND_ALLOWED` (a hand edit, a restored backup) is refused with
   `ChoiceError`, never repaired, and ingest of that project answers 409 `processing_invalid`: fail closed. The
   deployment switch is not stored in the choice, so `OP_FACES_ENABLED=false` later does not make a stored choice
-  invalid; `faces_on` still gates the branch.
+  invalid; the read leaves `faces` out while the switch is off (`faces` is on only when both switches are, the rule
+  of `faces_on`), so no plan built from it runs a face branch.
 - `narrow(choice, override: Mapping[ProcessingStage, bool]) -> ProcessingChoice` (**added by lane P5**, with the
   `stage_not_in_choice` reason: nothing before P5 calls it, and the unused-code ratchet would flag it). A `False`
   drops the stage and every stage that needs it, and the answer reports the drop. A `True` for a stage the choice has
@@ -619,10 +620,9 @@ in `engine/crates/frame_engine/src/photo/clock.rs`, and the contract in `scripts
   - `letterbox`, `detect`, `blur`, `crop_copy` and `crop_jpeg` map to `detect`;
   - the `face_*` stages split between `faces` and `face_embed`;
   - `ocr_*` maps to `ocr`, `signals` to `signals` and `region` to `region`;
-  - `embed_pe` [E] is the deadline label of the model call for both the frame and the crop embeddings
-    (`photo/rounds.rs`: `call: ("embed_frame", EMBED_PE, ...)`), while the clock seconds go to `embed_frame` and
-    `embed_crops` (the `LateCall.stage` field). So it maps to `always`, and a test pins that it records no
-    observation (if it does, the lane splits it by branch and renames the contract stage with no alias).
+  - `embed_pe` [E] was a clock stage, not only a deadline label: the wait of both the frame and the crop encoder
+    calls was added to it, so lane P2 split it into `embed_pe_frame` (branch `embed_frame`) and `embed_pe_crops`
+    (branch `embed_crops`), renamed in the contract with no alias.
 
   Rust mirrors the map in `clock.rs` as a const, and a test pins the two equal.
 
@@ -1019,6 +1019,17 @@ Answered here from the standards, not asked:
 - `previews` is a new stage, so "Like Immich" does the same work Immich does at ingest.
 - The harness code moves into the repo, and its private runbook and results stay local.
 - Video is out of this plan's scope, and the UI says so.
+- **Faces off for the server (`OP_FACES_ENABLED=false`): a preset means every stage this server can run**
+  (review lane `v8-proc-review`, 11 Dec). `full` and `like_immich` stay available and leave `faces` out
+  (`preset_stages`); a library with no stored choice reads as `full`; the faces row is served unavailable with
+  "Face recognition is off for this server." A stage set that names `faces` is still refused with `faces_disabled`:
+  nothing a person wrote is trimmed. Why: presets are already relative to the kind ("Everything" is "every stage
+  this project can run"), the routes' default plans already leave the face branches out while the switch is off
+  (`processing_plan.resolve`), and refusing "Everything" would leave a person who only wants to label objects with
+  no working default and a refusal about a stage they never asked for. Fail closed still holds: a choice read on
+  such a server never holds `faces`, so no ingest plan runs a face branch. A processing write on such a server
+  leaves the library's `faces_enabled` alone: it is the library's own wish for the day the server turns faces on,
+  and a write never moves it as a side effect.
 
 ## 10. Review 10 Dec (lane `v8-plan10-review`)
 
@@ -1057,7 +1068,7 @@ stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the 
    follow `run_id`), and `tests/routers/test_ingest_directory.py` pins today's refusal.
 9. P2 missed `engine/crates/frame_engine/tests/golden/metrics_families.json` (`tests/parity_metrics.rs` fails on an
    unlisted series) and the operator page `ingest-stage-timing.mdx`; the region call site is `photo/region.rs`
-   (`run_region`), not `branches/`; `embed_pe` is a call deadline label, not a branch cost (the [U] is settled).
+   (`run_region`), not `branches/`; `embed_pe` turned out to be a clock stage and is split into `embed_pe_frame` and `embed_pe_crops` (P2).
 10. Frontend paths were wrong for `IngestRunPanel`, `BulkIngestPanel`, `SourceForm` (all under `components/ingest/`),
     `PeopleSettings` (`components/library/settings/`) and `FacesOffState` (`components/library/people/`).
 11. The plan said a labeled item is "embedded later by the reprocess" under `embed_crops` off, but

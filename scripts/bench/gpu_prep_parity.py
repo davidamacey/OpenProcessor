@@ -86,6 +86,7 @@ def build_plan(
     (``src.services.curation.ingest_gpu_decode.ingest_engine_plan``) for the one-grey letterbox
     fill and every class embedded; ``frame`` is that plan without the crop branch and without
     inline crops."""
+    from src.domain.processing_choice import resolve_choice
     from src.services.curation.ingest_gpu_decode import ingest_engine_plan
     from src.services.curation.ingest_recipe import curation_recipe
 
@@ -99,7 +100,9 @@ def build_plan(
         ),
         later_profiles=(),
         suppression={},
-        recipe=curation_recipe(),
+        recipe=curation_recipe(
+            None, resolve_choice('workspace', preset='full', faces_enabled=True)
+        ),
     )
     built: Any = ingest_engine_plan(service)  # type: ignore[arg-type]
     if plan == 'frame':

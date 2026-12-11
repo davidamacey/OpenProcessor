@@ -1,6 +1,7 @@
 //! The detector at one input size: body, feature pyramid, large-kernel neck, branch stacks and the
 //! two transposed convolutions as phases.
 
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::shape::Activation;
 
 use super::Lowered;
@@ -30,8 +31,23 @@ fn none(k: usize, stride: usize) -> ConvSpec {
 ///
 /// [`SpecError::Shape`] for a size that is not a bucket of the detector.
 pub fn lower_det(spec: &DetSpec, hw: (usize, usize)) -> Result<Lowered, SpecError> {
+    lower_det_at(spec, hw, Precision::Fp32)
+}
+
+/// [`lower_det`] for `precision`: the FP16 form pads the normalised input map to
+/// [`super::FP16_INPUT_CHANNELS`] channels (the first convolution reads zeros from the extra ones),
+/// which a tensor-core convolution needs; every other step and weight is the FP32 program's.
+///
+/// # Errors
+///
+/// As [`lower_det`].
+pub fn lower_det_at(
+    spec: &DetSpec,
+    hw: (usize, usize),
+    precision: Precision,
+) -> Result<Lowered, SpecError> {
     Shape::det(hw.0, hw.1)?;
-    let mut low = Low::default();
+    let mut low = Low::at(precision);
     let outs = lower_body(
         &mut low,
         BodySpec {

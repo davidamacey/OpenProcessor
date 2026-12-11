@@ -12,7 +12,7 @@ project's ingest policy, its VLM activation and VLM policy, and
 
 | Mode | What runs | How you select it |
 |---|---|---|
-| [(a) Detection only](#a-detection-only) | Core stack; ingest stores boxes | Ingest policy `embedding.mode=none`, `clustering.automatic=false` |
+| [(a) Detection only](#a-detection-only) | Core stack; ingest stores boxes | Processing choice `detect_and_label` |
 | [(b) Detection, embedding, clustering](#b-detection-embedding-and-clustering) | Core stack plus `curation` workers | The default |
 | [(c) VLM-assisted labeling](#c-vlm-assisted-labeling-of-a-large-batch) | Mode (b) plus a VLM | VLM endpoint activation and VLM policy |
 | [Selective VLM](#recipe-cluster-name-by-hand-then-run-the-vlm-for-one-thing) | Mode (b), VLM for one cluster or filter | The recipe below |
@@ -24,7 +24,8 @@ project's ingest policy, its VLM activation and VLM policy, and
 |---|---|---|
 | Compose profiles | `COMPOSE_PROFILES` or `--profile` | Which services exist. See [Compose profiles](../getting-started/compose-profiles.mdx). |
 | GPU profile | `./openprocessor profile` | Frame engine model sizes only. See [GPU sizing](../deployment/gpu-sizing.mdx#gpu-profiles). |
-| Ingest policy | `GET`/`PUT .../ingest/policy` | What is stored, `embedding.mode` (`all`, `selected`, `lazy`, `none`), `clustering.automatic`. See [Ingest policy](./ingest-policy.mdx). |
+| Ingest policy | `GET`/`PUT .../ingest/policy` | What is stored, `embedding.mode` (`all`, `selected`). See [Ingest policy](./ingest-policy.mdx). |
+| Processing choice | `GET`/`PUT .../processing` | Which stages run for new photos: detection, object and whole-photo vectors, faces, text, duplicates, clustering. See [Ingest policy](./ingest-policy.mdx). |
 | VLM activation | `POST .../vlm/endpoints/{name}/activate`, `.../vlm/endpoints/deactivate` | Which VLM a project calls. A new project has none. |
 | VLM policy | `GET`/`PUT .../vlm/policy` | `scope` (`all`, `uncertain`, `representatives`, `off`), `per_cluster`, `max_crops_per_day`, `sample_frac`. See [VLM selection](./vlm-selection.mdx#scope-and-budget). |
 | Region profile, prompt pack | config store | What the detection worker's cascade does per item. See [Region profiles](./region-profiles.mdx). |
@@ -46,18 +47,17 @@ curl -s -X POST $API/detect -F "image=@000000000139.jpg"
 
 `POST /detect/batch` takes up to 64 images.
 
-**Stored, no vectors, no clustering.** Set the policy before you ingest. `none` stores
-every detection as `deferred` with no vector, the whole-frame vector included:
+**Stored, no vectors, no clustering.** Set the processing choice before you ingest.
+`detect_and_label` runs the detector and stores every detection with no vector, the
+whole-photo vector included, and places nothing in clusters:
 
 ```bash
-curl -s -X PUT $API/curation/projects/cars/ingest/policy \
+curl -s -X PUT $API/curation/projects/cars/processing \
   -H 'content-type: application/json' \
-  -d '{"expected_revision": 0, "embedding": {"mode": "none"},
-       "clustering": {"automatic": false}}'
+  -d '{"expected_revision": 1, "preset": "detect_and_label"}'
 ```
 
-Then ingest ([Ingest a large folder](./ingest-large-folder.mdx)). Items with a human or
-imported label still get a vector.
+Then ingest ([Ingest a large folder](./ingest-large-folder.mdx)).
 
 **Embed and cluster later.** One auto-label job does both; `embed_missing` embeds the
 deferred items first, and an explicit job ignores `clustering.automatic`:
@@ -122,14 +122,14 @@ within the last minute. The run writes a new partition; the profile's `activatio
 `PUT .../clusters/activation`. Change the rule by saving a new cluster profile revision,
 not an environment variable.
 
-A project with `clustering.automatic=false` is skipped by the refresh and by ingest-time
-placement (read at each tick). Explicit clustering (`POST .../clusters/runs`, an
+A project whose processing choice has `clustering` off is skipped by the refresh and by
+ingest-time placement (read at each tick). Explicit clustering (`POST .../clusters/runs`, an
 auto-label job) always runs. Neither calls the VLM unless a job asks for it.
 
 ## (c) VLM-assisted labeling of a large batch
 
 Many unlabeled items, a VLM proposing classes under a budget. The VLM only looks at items
-that have a `pe_embedding`; embed first if the policy was `lazy`.
+that have a `pe_embedding`; embed first if the project's choice has `embed_crops` off.
 
 **1. Provide a VLM.** Run one in the stack or register one elsewhere
 ([VLM selection](./vlm-selection.mdx#register-an-endpoint)):

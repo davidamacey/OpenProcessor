@@ -6,25 +6,30 @@
 //! reference) are the wave's (`tests/gpu`). A refused weight stays the governor's refusal
 //! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::kernels::linear::Math;
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
-use super::config::{MatmulChoice, PrecisionChoice};
+use super::config::{MatmulChoice, PrecisionChoice, RowsPrecisions};
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
 use super::families::{Folder, Sessions};
 use super::metrics::{ByModel, ModelMetrics};
 use super::rows::RowsRun;
+use super::rows_precision::RowsNet;
 use super::wired::fault;
 use super::yolo::DetectRun;
+
+mod counted;
+use counted::Counted;
 
 /// The most cells of one score column a compact face read gathers per image: a few faces' worth
 /// of cells (a face covers a handful of anchors over its pyramid levels), 3 % of the 8,400 cells
@@ -45,6 +50,9 @@ pub struct CudaSessions {
     precision: Precision,
     faces: PrecisionChoice,
     pe: MatmulChoice,
+    rows: RowsPrecisions,
+    /// The networks whose precision was logged: once each, not once per bucket model.
+    announced: Mutex<HashSet<RowsNet>>,
     tiles: TuneTable,
     metrics: ModelMetrics,
     /// Every runtime handed to a session; one whose session has gone is the next session's.
@@ -60,6 +68,8 @@ impl CudaSessions {
             precision,
             faces: PrecisionChoice::default(),
             pe: MatmulChoice::default(),
+            rows: RowsPrecisions::default(),
+            announced: Mutex::new(HashSet::new()),
             tiles: TuneTable::new(),
             metrics,
             session_runtimes: Mutex::new(Vec::new()),
@@ -84,7 +94,7 @@ impl CudaSessions {
             return Ok(Arc::clone(idle));
         }
         let card = self.runtime.gpu().context().ordinal();
-        let runtime = NnRuntime::open(card, Options::default())
+        let runtime = open_runtime(card, Options::default())
             .map(Arc::new)
             .map_err(|e| LoadError::Failed(format!("the session's kernel runtime: {e}")))?;
         all.push(Arc::clone(&runtime));
@@ -103,6 +113,44 @@ impl CudaSessions {
     pub fn with_pe_precision(mut self, pe: MatmulChoice) -> Self {
         self.pe = pe;
         self
+    }
+
+    /// The image encoders, the plate reader and the OCR networks run at `rows` (`auto` until
+    /// named): [`RowsPrecisions::on_rust`] is the rule.
+    #[must_use]
+    pub fn with_rows_precisions(mut self, rows: RowsPrecisions) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    /// The precision `net` is built at on this card, logged the first time it is asked.
+    ///
+    /// # Errors
+    ///
+    /// [`LoadError::Failed`] for a named `fp16` on a card below compute capability 8.0.
+    pub fn rows_precision(&self, net: RowsNet) -> Result<Precision, LoadError> {
+        let capability = self.runtime.gpu().compute_capability();
+        let card = (capability.major, capability.minor);
+        let chosen = self.rows.on_rust(net, card).map_err(|why| {
+            LoadError::Failed(format!(
+                "card {}: {why}",
+                self.runtime.gpu().context().ordinal()
+            ))
+        })?;
+        let first = self
+            .announced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(net);
+        if first {
+            tracing::info!(
+                "{} runs {:?} on the rust executor: {}",
+                net.label(),
+                chosen.precision,
+                chosen.why
+            );
+        }
+        Ok(chosen.precision)
     }
 
     /// The math of the PE image encoder's linear layers on this card: TF32 on compute capability
@@ -337,7 +385,8 @@ impl Sessions<CudaDevice> for CudaSessions {
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::arch::PeSpec::from_manifest(manifest).map_err(failed)?;
-        let session = vit_rs::exec::DeviceSession::new(
+        let precision = self.rows_precision(RowsNet::Pe)?;
+        let session = vit_rs::exec::DeviceSession::with_precision(
             &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
@@ -346,10 +395,13 @@ impl Sessions<CudaDevice> for CudaSessions {
                 spec: &spec,
             },
             at.max_batch,
-            self.pe_math()?,
+            (precision, self.pe_math()?),
         )
         .map_err(vit_failed)?;
-        Ok(Box::new(session))
+        Ok(Box::new(Counted {
+            session,
+            reruns: Reruns::of(&self.metrics, ctx.id),
+        }))
     }
 
     fn clip_image(
@@ -359,7 +411,8 @@ impl Sessions<CudaDevice> for CudaSessions {
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::mobileclip::MciSpec::from_manifest(manifest).map_err(failed)?;
-        let session = vit_rs::clip::DeviceSession::image(
+        let precision = self.rows_precision(RowsNet::ClipImage)?;
+        let session = vit_rs::clip::DeviceSession::image_with_precision(
             &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
@@ -367,10 +420,13 @@ impl Sessions<CudaDevice> for CudaSessions {
                 manifest,
                 spec: &spec,
             },
-            at.max_batch,
+            (at.max_batch, precision),
         )
         .map_err(vit_failed)?;
-        Ok(Box::new(session))
+        Ok(Box::new(Counted {
+            session,
+            reruns: Reruns::of(&self.metrics, ctx.id),
+        }))
     }
 
     fn clip_text(
@@ -404,7 +460,8 @@ impl Sessions<CudaDevice> for CudaSessions {
         manifest: &vit_rs::manifest::Manifest,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::cct::CctSpec::from_manifest(manifest).map_err(failed)?;
-        let session = vit_rs::cct::exec::DeviceSession::new(
+        let precision = self.rows_precision(RowsNet::Plate)?;
+        let session = vit_rs::cct::exec::DeviceSession::with_precision(
             &self.runtime,
             (ctx.weights, ctx.id),
             vit_rs::cct::exec::ModelFiles {
@@ -412,10 +469,13 @@ impl Sessions<CudaDevice> for CudaSessions {
                 manifest,
                 spec: &spec,
             },
-            at.max_batch,
+            (at.max_batch, precision),
         )
         .map_err(vit_failed)?;
-        Ok(Box::new(session))
+        Ok(Box::new(Counted {
+            session,
+            reruns: Reruns::of(&self.metrics, ctx.id),
+        }))
     }
 
     fn faces(
@@ -521,11 +581,13 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Rec { .. } => None,
                 })
                 .collect();
-            ppocr_rs::exec::DeviceSession::det(
+            let precision = self.rows_precision(RowsNet::OcrDet)?;
+            ppocr_rs::exec::DeviceSession::det_with_precision(
                 &self.runtime,
                 owner,
                 (&spec, &ckpt, &hw),
                 at.max_batch,
+                (precision, &self.tiles),
             )
         } else {
             let spec = ppocr_rs::RecSpec::from_manifest(manifest).map_err(failed)?;
@@ -539,18 +601,23 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Det { .. } => None,
                 })
                 .collect();
-            ppocr_rs::exec::DeviceSession::rec(
+            let precision = self.rows_precision(RowsNet::OcrRec)?;
+            ppocr_rs::exec::DeviceSession::rec_with_precision(
                 &self.runtime,
                 owner,
                 (&spec, &ckpt, &widths),
                 at.max_batch,
+                (precision, &self.tiles),
             )
         }
         .map_err(|e| match e {
             ppocr_rs::exec::DeviceError::Store(w) => LoadError::Weights(w),
             other => failed(other),
         })?;
-        Ok(Box::new(session))
+        Ok(Box::new(Counted {
+            session,
+            reruns: Reruns::of(&self.metrics, ctx.id),
+        }))
     }
 }
 

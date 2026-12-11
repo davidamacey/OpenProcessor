@@ -1,11 +1,11 @@
 //! Opening the device and moving tensors of either precision.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cudakit::cudarc::driver::{CudaStream, ValidAsZeroBits};
 use cudakit::{Error, Options};
-use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::launch::Element;
+use gpu_nn::kernels::{NnRuntime, open_runtime};
 use gpu_nn::reference::storage::Storage;
 use gpu_parity::Agreement;
 use half::f16;
@@ -13,13 +13,24 @@ use half::f16;
 use crate::common::{cmp16, cmp32, round16, round32};
 use crate::scaled::cmp16_scaled;
 
-/// The device runtime, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-pub fn open() -> Result<Option<NnRuntime>, Error> {
+/// Runtimes of the tests that ran, kept to the end of the process: the engine keeps its runtimes for
+/// its life too, because dropping one that prepared cuBLAS handles waits for the context and
+/// invalidates a capture running on any other thread (`gpu_ctx_gate`). Tests run in parallel, and
+/// several of them capture.
+static KEPT: Mutex<Vec<Arc<NnRuntime>>> = Mutex::new(Vec::new());
+
+/// A device runtime of its own (its stream is the test's), or `None` (with a note) unless
+/// `CUDAKIT_REQUIRE_GPU=1`. It is never dropped.
+pub fn open() -> Result<Option<Arc<NnRuntime>>, Error> {
     if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|value| value != "1") {
         eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
         return Ok(None);
     }
-    NnRuntime::open(0, Options::default()).map(Some)
+    let runtime = Arc::new(open_runtime(0, Options::default())?);
+    KEPT.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Arc::clone(&runtime));
+    Ok(Some(runtime))
 }
 
 /// A device element type and the host type that stands for it.

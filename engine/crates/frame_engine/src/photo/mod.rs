@@ -330,6 +330,7 @@ where
         let mut clock = StageClock::new(Arc::clone(&photo.request), Arc::clone(&self.metrics));
         clock.add(QUEUE, photo.request.arrived().elapsed().as_secs_f64());
         let plan = photo.plan.clone();
+        let request = Arc::clone(&photo.request);
         let mut size = (0, 0);
         let mut whole_budget = false;
         let answer = match self
@@ -356,6 +357,10 @@ where
                 decode_route: answer.decode_route.clone(),
             })
             .inc();
+        if answer.status == "ok" {
+            self.metrics
+                .publish_plan(&plan.branches, request.arrived().elapsed().as_secs_f64());
+        }
         Ok(answer)
     }
 

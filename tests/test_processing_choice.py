@@ -27,8 +27,10 @@ from src.domain.processing_choice import (
     effects,
     engine_branches,
     ingest_plan,
+    narrow,
     needed_by,
     preset_named,
+    preset_stages,
     resolve_choice,
     stored_choice,
     stored_form,
@@ -136,10 +138,12 @@ class TestPresets:
         choice = resolve_choice('library', stages={'detect', 'ocr'}, faces_enabled=True)
         assert choice.preset == 'custom'
 
-    def test_presets_of_one_kind_are_distinct_sets(self) -> None:
+    @pytest.mark.parametrize('faces_enabled', [True, False])
+    def test_presets_of_one_kind_are_distinct_sets(self, faces_enabled: bool) -> None:
         for kind in KINDS:
-            sets = [PRESET_STAGES[n][kind] for n in NAMED if PRESET_STAGES[n][kind] is not None]
-            assert len(set(sets)) == len(sets)
+            sets = [preset_stages(n, kind, faces_enabled=faces_enabled) for n in NAMED]
+            named = [s for s in sets if s is not None]
+            assert len(set(named)) == len(named)
 
     def test_the_set_is_not_changed_to_fit_the_preset_name(self) -> None:
         stages = set(_set('full', 'library'))
@@ -147,9 +151,12 @@ class TestPresets:
         assert resolve_choice('library', stages=stages, faces_enabled=True).preset == 'custom'
 
     def test_preset_named_matches_only_an_exact_set(self) -> None:
-        assert preset_named('library', frozenset({'detect', 'region'})) == 'detect_and_label'
-        assert preset_named('library', frozenset({'detect'})) == 'custom'
-        assert preset_named('library', frozenset()) == 'custom'
+        def named(stages: set[str]) -> str:
+            return preset_named('library', frozenset(stages), faces_enabled=True)  # type: ignore[arg-type]
+
+        assert named({'detect', 'region'}) == 'detect_and_label'
+        assert named({'detect'}) == 'custom'
+        assert named(set()) == 'custom'
 
 
 class TestRefusals:
@@ -192,10 +199,21 @@ class TestRefusals:
     def test_faces_with_the_deployment_switch_off(self) -> None:
         assert _reason('library', {'faces'}, faces_enabled=False) == ('faces_disabled', 'faces')
 
-    def test_a_preset_with_faces_is_refused_while_the_deployment_has_them_off(self) -> None:
-        for name in ('full', 'like_immich'):
-            err = _refused('library', preset=name, faces_enabled=False)
-            assert err.reason == 'faces_disabled'
+    @pytest.mark.parametrize('name', ['full', 'like_immich'])
+    def test_a_preset_means_its_stages_this_server_can_run(self, name: PresetName) -> None:
+        # faces off for the server: the preset leaves faces out and keeps its name
+        choice = resolve_choice('library', preset=name, faces_enabled=False)
+        assert choice.stages == _set(name, 'library') - {'faces'}
+        assert choice.preset == name
+
+    def test_a_stage_set_naming_faces_is_still_refused_not_trimmed(self) -> None:
+        stages = set(_set('full', 'library'))
+        err = _refused('library', stages=stages, faces_enabled=False)
+        assert (err.reason, err.stage) == ('faces_disabled', 'faces')
+
+    def test_a_default_library_reads_as_full_on_a_server_with_faces_off(self) -> None:
+        choice = stored_choice('library', None, library_faces=True, faces_enabled=False)
+        assert (choice.preset, choice.stages) == ('full', _set('full', 'library') - {'faces'})
 
     def test_a_preset_without_faces_does_not_care_about_the_switch(self) -> None:
         choice = resolve_choice('library', preset='detect_and_label', faces_enabled=False)
@@ -243,22 +261,22 @@ class TestStoredChoice:
         return {'preset': 'custom', 'stages': {s: stages.get(s, False) for s in keys}}
 
     def test_no_stored_choice_reads_as_full(self) -> None:
-        library = stored_choice('library', None, library_faces=True)
+        library = stored_choice('library', None, library_faces=True, faces_enabled=True)
         assert (library.preset, library.stages) == ('full', _set('full', 'library'))
-        workspace = stored_choice('workspace', None, library_faces=None)
+        workspace = stored_choice('workspace', None, library_faces=None, faces_enabled=True)
         assert (workspace.preset, workspace.stages) == ('full', _set('full', 'workspace'))
 
     def test_a_library_takes_faces_from_its_setting_not_from_the_document(self) -> None:
         stored = stored_form(resolve_choice('library', preset='full', faces_enabled=True))
         assert 'faces' not in stored['stages']
-        on = stored_choice('library', stored, library_faces=True)
-        off = stored_choice('library', stored, library_faces=False)
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        off = stored_choice('library', stored, library_faces=False, faces_enabled=True)
         assert 'faces' in on.stages
         assert 'faces' not in off.stages
         assert (on.preset, off.preset) == ('full', 'custom')
 
     def test_the_default_without_faces_is_full_minus_faces(self) -> None:
-        off = stored_choice('library', None, library_faces=False)
+        off = stored_choice('library', None, library_faces=False, faces_enabled=True)
         assert off.stages == _set('full', 'library') - {'faces'}
 
     @pytest.mark.parametrize('kind', KINDS)
@@ -268,25 +286,28 @@ class TestStoredChoice:
             return
         written = resolve_choice(kind, preset=name, faces_enabled=True)
         faces = None if kind == 'workspace' else 'faces' in written.stages
-        assert stored_choice(kind, stored_form(written), library_faces=faces) == written
+        assert (
+            stored_choice(kind, stored_form(written), library_faces=faces, faces_enabled=True)
+            == written
+        )
 
     def test_a_set_that_breaks_a_dependency_is_refused_never_repaired(self) -> None:
         stored = self._stored('library', embed_crops=True)  # needs detect
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=False)
+            stored_choice('library', stored, library_faces=False, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('missing_dependency', 'detect')
 
     def test_a_set_the_kind_does_not_allow_is_refused(self) -> None:
         stored = self._stored('workspace', ocr=True)
         with pytest.raises(ChoiceError) as err:
-            stored_choice('workspace', stored, library_faces=None)
+            stored_choice('workspace', stored, library_faces=None, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
 
     def test_a_workspace_with_a_faces_setting_cannot_have_faces(self) -> None:
         with pytest.raises(ValueError, match='library_faces'):
-            stored_choice('workspace', None, library_faces=True)
+            stored_choice('workspace', None, library_faces=True, faces_enabled=True)
         with pytest.raises(ValueError, match='library_faces'):
-            stored_choice('library', None, library_faces=None)
+            stored_choice('library', None, library_faces=None, faces_enabled=True)
 
     @pytest.mark.parametrize(
         'stored',
@@ -302,34 +323,54 @@ class TestStoredChoice:
     )
     def test_a_document_of_the_wrong_shape_is_refused(self, stored: dict) -> None:
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert err.value.reason == 'stored_malformed'
+
+    @pytest.mark.parametrize('stored', [['detect'], 'full', 3, True])
+    def test_a_document_that_is_not_an_object_is_refused(self, stored: object) -> None:
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)  # type: ignore[arg-type]
         assert err.value.reason == 'stored_malformed'
 
     def test_a_non_bool_value_is_refused(self) -> None:
         stored = self._stored('library')
         stored['stages']['detect'] = 1
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
     def test_a_stored_faces_key_in_a_library_is_refused(self) -> None:
         stored = self._stored('library')
         stored['stages']['faces'] = True
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
     def test_an_unknown_stage_key_is_refused_naming_it(self) -> None:
         stored = self._stored('library')
         stored['stages']['teleport'] = True
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, library_faces=True)
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'teleport')
 
-    def test_the_deployment_switch_is_not_part_of_a_stored_choice(self) -> None:
-        # stored_choice has no deployment parameter: a stored choice with faces stays valid
-        stored = stored_form(resolve_choice('library', preset='full', faces_enabled=True))
-        assert 'faces' in stored_choice('library', stored, library_faces=True).stages
+    @pytest.mark.parametrize('stored_full', [True, False])
+    def test_the_deployment_switch_keeps_faces_out_of_what_runs_and_never_invalidates(
+        self, stored_full: bool
+    ) -> None:
+        # a library whose own setting wants faces, on a server with faces off: faces never runs,
+        # and the stored choice stays valid for the day the server turns faces on
+        stored = (
+            stored_form(resolve_choice('library', preset='full', faces_enabled=True))
+            if stored_full
+            else None
+        )
+        off = stored_choice('library', stored, library_faces=True, faces_enabled=False)
+        assert 'faces' not in off.stages
+        assert {'faces', 'face_embed'}.isdisjoint(ingest_plan(off).branches)
+        people = next(e for e in effects(off) if e.feature == 'people')
+        assert not people.available
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert 'faces' in on.stages
 
 
 class TestEnginePlan:
@@ -426,3 +467,66 @@ def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
     assert needed_by('embed_crops') == ('clustering',)
     assert needed_by('embed_frame') == ('near_duplicates',)
     assert needed_by('faces') == ()
+
+
+class TestNarrow:
+    """A run may only narrow the project's choice."""
+
+    FULL = resolve_choice('library', preset='full', faces_enabled=True)
+
+    def test_an_empty_override_changes_nothing(self) -> None:
+        narrowed = narrow(self.FULL, {}, faces_enabled=True)
+        assert narrowed.choice == self.FULL
+        assert narrowed.dropped == ()
+
+    def test_a_false_drops_the_stage(self) -> None:
+        narrowed = narrow(self.FULL, {'ocr': False}, faces_enabled=True)
+        assert narrowed.choice.stages == self.FULL.stages - {'ocr'}
+        assert narrowed.choice.preset == 'custom'
+        assert narrowed.dropped == ('ocr',)
+
+    def test_a_false_drops_every_stage_that_needs_it_and_reports_them(self) -> None:
+        narrowed = narrow(self.FULL, {'detect': False}, faces_enabled=True)
+        assert narrowed.dropped == ('detect', 'region', 'embed_crops', 'clustering')
+        assert not narrowed.choice.stages & set(narrowed.dropped)
+
+    def test_the_drop_follows_a_chain(self) -> None:
+        """clustering needs embed_crops which needs detect: the closure goes the whole way."""
+        assert narrow(self.FULL, {'embed_crops': False}, faces_enabled=True).dropped == (
+            'embed_crops',
+            'clustering',
+        )
+        assert narrow(self.FULL, {'embed_frame': False}, faces_enabled=True).dropped == (
+            'embed_frame',
+            'near_duplicates',
+        )
+
+    def test_a_true_for_a_stage_the_choice_has_on_is_a_no_op(self) -> None:
+        assert narrow(self.FULL, {'faces': True}, faces_enabled=True).choice == self.FULL
+
+    def test_a_true_for_a_stage_the_choice_has_off_is_refused(self) -> None:
+        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
+        with pytest.raises(ChoiceError) as err:
+            narrow(like_immich, {'detect': True}, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_in_choice', 'detect')
+
+    def test_a_false_for_a_stage_already_off_drops_nothing(self) -> None:
+        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
+        narrowed = narrow(like_immich, {'detect': False}, faces_enabled=True)
+        assert narrowed.choice == like_immich
+        assert narrowed.dropped == ()
+
+    def test_an_unknown_stage_is_refused(self) -> None:
+        with pytest.raises(ChoiceError) as err:
+            narrow(self.FULL, {'sharpen': False}, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'sharpen')
+
+    def test_the_narrowed_choice_still_obeys_the_needs_table(self) -> None:
+        for stage in STAGES:
+            narrowed = narrow(self.FULL, {stage: False}, faces_enabled=True).choice
+            for kept in narrowed.stages:
+                assert set(STAGE_REQUIRES.get(kept, ())) <= narrowed.stages
+
+    def test_the_stored_choice_is_never_changed(self) -> None:
+        narrow(self.FULL, {'detect': False}, faces_enabled=True)
+        assert 'detect' in self.FULL.stages

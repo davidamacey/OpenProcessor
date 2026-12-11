@@ -77,6 +77,29 @@ fill is not one gray (503 `engine_unavailable`); there is no host stage. **A pho
 decoded nowhere**: it fails with a kind (`engine_unavailable`, `decode_failed`,
 `detector_infer`). The embed reprocess pass is the one place that still falls back per photo.
 
+## What a project runs: the processing choice
+
+The plan is not a constant. Every project has a processing choice (`src/domain/processing_choice.py`, stored in
+`project_settings.processing`, read and written through `GET`/`PUT .../processing`; none stored reads as `full`).
+`ingest_library_settings.project_recipe` reads it once per request or job and builds the `IngestRecipe`
+(`ingest_recipe.py`); a service is always given its recipe. The engine branches of the plan are exactly the ones the
+choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` with `face_embed`, `ocr`, `signals`):
+
+- A plan with `detect` off needs no detector and no letterbox fill, and asks for no crops or crop vectors.
+- A plan with `embed_frame` off makes no whole-photo vector (it is neither computed nor stored).
+- A plan may name no branch at all: the photo is stored with its thumbnail and metadata only.
+- `previews` adds the large preview to the derived files the engine writes.
+- The stages that gate Python steps are read with `recipe.stage(...)`: `region` (the region stage is seeded for new
+  objects), `clustering` (new objects are placed in the serving partition), `near_duplicates` (the writers of
+  `near_dup_pending` mark photos, once, in `near_duplicates/pending.py`).
+- A stage left out writes a `skipped` ledger row with the reason `stage_off` (`face_detector`, `text_reader`,
+  `detector`, `signals`), which the reprocess selector `analysis_skipped` finds again when the stage is turned on.
+- The plate pass (`library_identity_text`) does nothing while `detect` is off, and never lists a photo stored with
+  `detect` off: a "no vehicle" it never looked for is not stored.
+
+The built-in `core` library is a library like any other: its recipe comes from its own choice, and the `enable_*`
+and `detect_near_duplicates` options of the core routes only narrow it for the request.
+
 ## The ingest flow
 
 A photo reaches the flow three ways: the Rust upload receiver (`op_ingest`) streams it to the landing zone and

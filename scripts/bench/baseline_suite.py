@@ -90,10 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--idle-samples', type=int, default=30)
     p.add_argument('--skip-cluster', action='store_true', help='no cluster training after ingest')
     p.add_argument(
-        '--embedding-mode',
-        choices=('all', 'lazy'),
-        default='all',
-        help='ingest embedding policy of each run project: all (detect + embed) or lazy (detect only)',
+        '--skip',
+        action='append',
+        default=[],
+        metavar='STAGE',
+        help='a processing stage to turn off in each run project (repeatable), e.g. embed_crops',
     )
     p.add_argument('--endpoint-images', type=int, default=200)
     p.add_argument('--vlm-crops', type=int, default=200)

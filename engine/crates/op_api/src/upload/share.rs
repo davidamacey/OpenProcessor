@@ -400,6 +400,7 @@ mod tests {
             source: "upload".to_owned(),
             run_id: None,
             photos: Vec::new(),
+            stages: None,
             options: None,
         };
         assert!(py.uploaded(&request, &forward).await.is_err());

@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod ocr;
 pub mod pe;
 pub mod rows;
+pub mod rows_precision;
 pub mod stub;
 pub mod trt;
 pub mod wired;

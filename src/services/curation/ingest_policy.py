@@ -1,20 +1,19 @@
 """The per-project ingest policy: which detections are stored and which get a vector.
 
-Three independent stages, all off by default (an absent policy changes nothing):
+Two independent stages, all off by default (an absent policy changes nothing):
 
 * ``detect``: a filter on the detector output. Filtered detections are not
   stored (the explicit user choice); the count is reported.
-* ``embedding``: ``all`` (default) embeds every stored detection, ``selected``
-  embeds only those matching the criteria, ``lazy`` embeds no detection at
-  ingest (the image's whole-frame vector is still stored) and ``none`` embeds
-  nothing at all, the whole-frame vector included (detection only).
-  A detection without a vector is still stored, with ``embedding_state``
-  ``not_selected`` or ``deferred``, and can be embedded later.
-* ``clustering``: whether ingest places a freshly embedded item into the
-  existing clusters and the background retrains run. Off, clustering runs only
-  when asked.
+* ``embedding``: ``all`` (default) embeds every stored detection and ``selected``
+  embeds only those matching the criteria. A detection without a vector is still
+  stored, with ``embedding_state`` ``not_selected`` (or ``deferred`` while the
+  project's processing choice runs no ``embed_crops``), and can be embedded later.
 
-An item that carries a human or imported label always gets a vector.
+Whether vectors are made at all, and whether new items are placed in clusters, are not policy
+settings: they are the ``embed_crops``, ``embed_frame`` and ``clustering`` stages of the project's
+processing choice (:mod:`src.domain.processing_choice`).
+
+An item that carries a human or imported label always asks for a vector.
 Criteria combine with AND; class names are an OR-list matched by NAME
 (:mod:`~src.services.curation.name_match`).
 """
@@ -65,7 +64,7 @@ class DetectFilter(_Criteria):
 
 
 class EmbeddingPolicy(_Criteria):
-    mode: Literal['all', 'selected', 'lazy', 'none'] = 'all'
+    mode: Literal['all', 'selected'] = 'all'
     classes: list[str] = Field(default_factory=list)
 
     @model_validator(mode='after')
@@ -81,23 +80,11 @@ class EmbeddingPolicy(_Criteria):
         return self
 
 
-class ClusteringPolicy(BaseModel):
-    """``automatic`` false: ingest and embed runs place no item into a cluster,
-    the cluster-refresh daemon starts no retrain and the auto-label worker's
-    idle centroid retrain skips the project. Explicit clustering requests
-    (``/clusters/*`` and auto-label jobs) are unaffected."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    automatic: bool = True
-
-
 class IngestPolicyBody(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     detect: DetectFilter = Field(default_factory=DetectFilter)
     embedding: EmbeddingPolicy = Field(default_factory=EmbeddingPolicy)
-    clustering: ClusteringPolicy = Field(default_factory=ClusteringPolicy)
 
 
 class IngestPolicy(IngestPolicyBody):
@@ -194,14 +181,17 @@ def apply_detect_filter(
     return kept, len(items) - len(kept)
 
 
-def embedding_states(cands: Sequence[Candidate], policy: EmbeddingPolicy) -> list[str]:
+def embedding_states(
+    cands: Sequence[Candidate], policy: EmbeddingPolicy, *, embed_crops: bool
+) -> list[str]:
     """Per candidate of one image: ``embedded`` when it should be embedded
     now, else the state it is stored with (``not_selected`` for mode
-    ``selected``, ``deferred`` for ``lazy`` and ``none``). A labeled one always
-    embeds."""
-    if policy.mode == 'all':
+    ``selected``, ``deferred`` while the project's choice has ``embed_crops`` off). A labeled one
+    always asks to embed; with ``embed_crops`` off the engine makes no crop vector for it
+    (the ingest stamps it ``failed``, as ``lazy`` did)."""
+    if embed_crops and policy.mode == 'all':
         return [EMBEDDED] * len(cands)
-    if policy.mode in ('lazy', 'none'):
+    if not embed_crops:
         wanted = [False] * len(cands)
         skipped = DEFERRED
     else:
@@ -211,10 +201,17 @@ def embedding_states(cands: Sequence[Candidate], policy: EmbeddingPolicy) -> lis
 
 
 def select_for_embedding(
-    items: Sequence[DetectedItem], policy: EmbeddingPolicy, width: int, height: int
+    items: Sequence[DetectedItem],
+    policy: EmbeddingPolicy,
+    width: int,
+    height: int,
+    *,
+    embed_crops: bool,
 ) -> list[str]:
     """:func:`embedding_states` for one image's freshly detected items."""
-    return embedding_states([candidate_from_item(it, width, height) for it in items], policy)
+    return embedding_states(
+        [candidate_from_item(it, width, height) for it in items], policy, embed_crops=embed_crops
+    )
 
 
 def awaits_class_by_name(item: DetectedItem, low_conf_source: str | None = None) -> bool:

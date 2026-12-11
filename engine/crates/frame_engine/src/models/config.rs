@@ -1,7 +1,8 @@
 //! The settings of the in-process models (plan sections 6.3 and 6.5), read with the engine's other
 //! `OP_FRAME_ENGINE_*` settings by [`crate::settings::Settings`]: where the models' files are, the
-//! precision of the YOLO detectors, the face networks and the PE image encoder, how much card memory stays out of the ledger and which models
-//! load at start.
+//! precision of the YOLO detectors, the face networks, the image encoders and the OCR networks, the
+//! linear layers of the PE image encoder on the `rust` executor, how much card memory stays out of
+//! the ledger and which models load at start.
 //!
 //! A value that is set but malformed or out of range refuses the start, as every other setting.
 
@@ -19,6 +20,8 @@ use crate::settings::{Env, SettingsError, refuse};
 const YOLO_PRECISION: &str = "OP_FRAME_ENGINE_YOLO_PRECISION";
 const FACES_PRECISION: &str = "OP_FRAME_ENGINE_FACES_PRECISION";
 const PE_PRECISION: &str = "OP_FRAME_ENGINE_PE_PRECISION";
+const ENCODER_PRECISION: &str = "OP_FRAME_ENGINE_ENCODER_PRECISION";
+const OCR_PRECISION: &str = "OP_FRAME_ENGINE_OCR_PRECISION";
 const MODEL_DIR: &str = "OP_FRAME_ENGINE_MODEL_DIR";
 const PRELOAD: &str = "OP_FRAME_ENGINE_PRELOAD";
 const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
@@ -72,6 +75,42 @@ impl PrecisionChoice {
     }
 }
 
+/// The precision choice of each family whose engine is one network writing rows: the image encoders
+/// (PE and the MobileCLIP image tower) and the OCR networks with the plate reader. The TensorRT
+/// executor runs them FP16 as an `AutoCast` engine; the `rust` executor runs the FP16 forms of the
+/// `vit_rs` and `ppocr_rs` crates, by the rule of [`RowsPrecisions::on_rust`] (plan 09 section
+/// 3.4). The text towers have no FP16 form and stay FP32 under every setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RowsPrecisions {
+    /// `OP_FRAME_ENGINE_ENCODER_PRECISION`.
+    pub encoder: PrecisionChoice,
+    /// `OP_FRAME_ENGINE_OCR_PRECISION`.
+    pub ocr: PrecisionChoice,
+}
+
+impl RowsPrecisions {
+    /// The choice that applies to `family`; `None` for a family that has its own setting (the
+    /// YOLO detectors, the face networks).
+    #[must_use]
+    pub fn of(self, family: Family) -> Option<PrecisionChoice> {
+        match family {
+            Family::Pe | Family::Clip => Some(self.encoder),
+            Family::Ocr | Family::Plate => Some(self.ocr),
+            Family::Yolo | Family::Faces => None,
+        }
+    }
+
+    /// The setting that chooses `family`'s precision, for a message that names it.
+    #[must_use]
+    pub fn setting(family: Family) -> Option<&'static str> {
+        match family {
+            Family::Pe | Family::Clip => Some(ENCODER_PRECISION),
+            Family::Ocr | Family::Plate => Some(OCR_PRECISION),
+            Family::Yolo | Family::Faces => None,
+        }
+    }
+}
+
 /// The precision the linear layers of the PE image encoder multiply at. The encoder's other steps
 /// (layer norm, GELU, rotary embedding, attention) are FP32 at every choice: they have no FP16
 /// form, so there is no `fp16` here.
@@ -119,6 +158,17 @@ pub struct NativeSettings {
     /// newer, FP32 below), `fp32` or `fp16`; an FP16 batch that overflows is rerun in FP32 and
     /// counted.
     pub faces_precision: PrecisionChoice,
+    /// `OP_FRAME_ENGINE_ENCODER_PRECISION`: the precision of the image encoders (PE and the MobileCLIP
+    /// image tower; the text towers stay FP32): `auto` (the default: FP16 on compute capability
+    /// 8.0 and newer, FP32 below), `fp32` or `fp16`. An FP16 image whose outputs hold a NaN or an
+    /// infinity is rerun in FP32 and counted, on both executors. On the `rust` executor a named
+    /// `fp16` on a card below 8.0 refuses the model, and at FP16 `PE_PRECISION` below names
+    /// nothing (the rerun is the exact FP32 forward).
+    pub encoder_precision: PrecisionChoice,
+    /// `OP_FRAME_ENGINE_OCR_PRECISION`: the same for the PP-OCR detector and the plate reader. The
+    /// PP-OCR recogniser stays FP32 under `auto` (its FP16 form reads 97.98% of lines the same,
+    /// below the 99% bar) and runs FP16 only when `fp16` is named.
+    pub ocr_precision: PrecisionChoice,
     /// `OP_FRAME_ENGINE_PE_PRECISION`: `auto` (the default: TF32 linear layers on compute
     /// capability 8.0 and newer, FP32 below), `fp32` or `tf32`. TF32 keeps FP32's exponent range,
     /// so no batch is rerun.
@@ -146,6 +196,8 @@ impl Default for NativeSettings {
         Self {
             yolo_precision: YOLO_DEFAULT,
             faces_precision: PrecisionChoice::Auto,
+            encoder_precision: PrecisionChoice::Auto,
+            ocr_precision: PrecisionChoice::Auto,
             pe_precision: MatmulChoice::Auto,
             model_dir: None,
             vram_reserve_mib: 1024,
@@ -157,6 +209,15 @@ impl Default for NativeSettings {
 }
 
 impl NativeSettings {
+    /// The precision choices of the one-network row families.
+    #[must_use]
+    pub fn rows_precisions(&self) -> RowsPrecisions {
+        RowsPrecisions {
+            encoder: self.encoder_precision,
+            ocr: self.ocr_precision,
+        }
+    }
+
     /// The settings of `env`.
     ///
     /// # Errors
@@ -177,6 +238,8 @@ impl NativeSettings {
         Ok(Self {
             yolo_precision: read_precision(env, YOLO_PRECISION, YOLO_DEFAULT)?,
             faces_precision: read_precision(env, FACES_PRECISION, PrecisionChoice::Auto)?,
+            encoder_precision: read_precision(env, ENCODER_PRECISION, PrecisionChoice::Auto)?,
+            ocr_precision: read_precision(env, OCR_PRECISION, PrecisionChoice::Auto)?,
             pe_precision: read_matmul(env, PE_PRECISION)?,
             preload,
             model_dir,
@@ -348,6 +411,61 @@ mod tests {
         assert_eq!(s.faces_precision, PrecisionChoice::Auto);
         let s = read(&[(FACES_PRECISION, "fp32")]).expect("reads");
         assert_eq!(s.yolo_precision, YOLO_DEFAULT);
+    }
+
+    /// The choice each of the four one-network families has under `env`.
+    fn rows_of(env: &[(&str, &str)]) -> [Option<PrecisionChoice>; 4] {
+        let rows = read(env).expect("reads").rows_precisions();
+        [Family::Pe, Family::Clip, Family::Ocr, Family::Plate].map(|f| rows.of(f))
+    }
+
+    #[test]
+    fn the_encoder_precision_moves_the_encoders_only() {
+        let auto = Some(PrecisionChoice::Auto);
+        assert_eq!(rows_of(&[]), [auto; 4]);
+        for (text, want) in [
+            ("fp32", PrecisionChoice::Fp32),
+            (" fp16 ", PrecisionChoice::Fp16),
+        ] {
+            let got = rows_of(&[(ENCODER_PRECISION, text)]);
+            assert_eq!(got, [Some(want), Some(want), auto, auto], "{text}");
+        }
+    }
+
+    #[test]
+    fn the_ocr_precision_moves_the_ocr_networks_and_the_plate_reader_only() {
+        let auto = Some(PrecisionChoice::Auto);
+        for (text, want) in [
+            ("fp32", PrecisionChoice::Fp32),
+            (" fp16 ", PrecisionChoice::Fp16),
+        ] {
+            let got = rows_of(&[(OCR_PRECISION, text)]);
+            assert_eq!(got, [auto, auto, Some(want), Some(want)], "{text}");
+        }
+    }
+
+    #[test]
+    fn the_detectors_the_face_networks_and_the_pe_matmul_have_settings_of_their_own() {
+        let s = read(&[(ENCODER_PRECISION, "fp16"), (OCR_PRECISION, "fp16")]).expect("reads");
+        assert_eq!(s.yolo_precision, YOLO_DEFAULT);
+        assert_eq!(s.faces_precision, PrecisionChoice::Auto);
+        assert_eq!(s.pe_precision, MatmulChoice::Auto);
+        let rows = s.rows_precisions();
+        assert_eq!(
+            (rows.of(Family::Yolo), rows.of(Family::Faces)),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn a_bad_encoder_or_ocr_precision_is_refused_naming_it_and_its_choices() {
+        for name in [ENCODER_PRECISION, OCR_PRECISION] {
+            for bad in ["tf32", "int8"] {
+                let why = read(&[(name, bad)]).expect_err(bad);
+                assert!(why.contains(name), "{why}");
+                assert!(why.contains("`auto`, `fp32` or `fp16`"), "{why}");
+            }
+        }
     }
 
     #[test]

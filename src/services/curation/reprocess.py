@@ -92,7 +92,7 @@ if TYPE_CHECKING:
 # Execution order: detection first, derived vectors last, so an embed pass
 # sees the items a detect pass just wrote.
 _ORDER: tuple[ReprocessScope, ...] = (
-    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr',
+    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals',
 )  # fmt: skip
 
 ServiceFactory = Callable[[], Awaitable['CurationIngestService']]
@@ -263,16 +263,17 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
         if has_image_selector(flt):
             if any(s in ('region', 'vlm') for s in scopes):
                 raise ReprocessTargetsError(
-                    'all_images / open_vocab_status / analysis_pending select images; '
+                    'all_images / open_vocab_status / analysis_pending / analysis_skipped select images; '
                     'region and vlm work on items'
                 )
             if flt != type(flt)(
                 all_images=flt.all_images,
                 open_vocab_status=flt.open_vocab_status,
                 analysis_pending=flt.analysis_pending,
+                analysis_skipped=flt.analysis_skipped,
             ):
                 raise ReprocessTargetsError(
-                    'all_images / open_vocab_status / analysis_pending cannot be combined with the '
+                    'all_images / open_vocab_status / analysis_pending / analysis_skipped cannot be combined with the '
                     'item selectors'
                 )
         elif region_only_fields(flt) and any(s != 'region' for s in scopes):

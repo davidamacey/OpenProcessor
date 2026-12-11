@@ -37,7 +37,7 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
         let needed = Needed {
             model: parsed["model"].as_str().expect("model").to_owned(),
             version: parsed["version"].as_u64().expect("version"),
-            family: Family::Yolo,
+            family: Family::named(parsed["family"].as_str().expect("family")).expect("a family"),
             precision: match parsed["precision"].as_str() {
                 Some("fp16") => Precision::Fp16,
                 _ => Precision::Fp32,
@@ -50,7 +50,10 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
         assert_eq!(needed.line(), line, "{}", case["name"]);
         written += 1;
     }
-    assert_eq!(written, 2);
+    assert_eq!(
+        written, 7,
+        "the two detector lines and one FP16 line per one-network family"
+    );
 }
 
 /// A repository with one detector (the tracked config of `yolo26_small_trt`, the manifest of the
@@ -239,34 +242,48 @@ fn encoder_repository() -> tempfile::TempDir {
     repo
 }
 
+/// The engines `model` needs under `s`: the FP16 engine then the FP32 one, or just the FP32 one.
+fn engines_of(repo: &Path, model: &str, s: &NativeSettings) -> Vec<Needed> {
+    needed_for(repo, model, s).expect(model)
+}
+
 #[test]
-fn an_encoder_needs_one_fp32_engine_at_the_input_its_config_names_and_a_text_tower_none() {
+fn an_encoder_or_ocr_network_needs_an_fp16_and_an_fp32_engine_at_the_input_its_config_names() {
     let repo = encoder_repository();
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
-    let one = |model: &str| {
-        let got = needed_for(repo.path(), model, &auto).expect(model);
+    for (model, family, shapes) in [
+        ("pe_crop_encoder", Family::Pe, vec![(224, 224)]),
+        (
+            "mobileclip2_s2_image_encoder",
+            Family::Clip,
+            vec![(256, 256)],
+        ),
+        ("identity_text_reader", Family::Plate, vec![(64, 128)]),
+    ] {
+        let got = engines_of(repo.path(), model, &auto);
+        let precisions: Vec<Precision> = got.iter().map(|n| n.precision).collect();
         assert_eq!(
-            got.len(),
-            1,
-            "{model}: FP32 only, whatever the detectors' setting"
+            precisions,
+            [Precision::Fp16, Precision::Fp32],
+            "{model}: the FP16 engine and its rerun engine"
         );
-        assert_eq!(got[0].precision, Precision::Fp32, "{model}");
-        got[0].clone()
-    };
-    let pe = one("pe_crop_encoder");
-    assert_eq!(
-        (pe.family, pe.shapes.as_slice()),
-        (Family::Pe, &[(224, 224)][..])
-    );
-    let clip = one("mobileclip2_s2_image_encoder");
-    assert_eq!((clip.family, clip.shapes), (Family::Clip, vec![(256, 256)]));
-    let reader = one("identity_text_reader");
-    assert_eq!(
-        (reader.family, reader.shapes),
-        (Family::Plate, vec![(64, 128)])
-    );
-    // the line is the build's request: a family name the build's SOURCES know
-    assert!(pe.line().contains("\"family\": \"pe\""), "{}", pe.line());
+        for n in &got {
+            assert_eq!((n.family, &n.shapes), (family, &shapes), "{model}");
+            // the line is the build's request: a family name the build's SOURCES know
+            let line = n.line();
+            assert!(
+                line.contains(&format!("\"family\": \"{}\"", family.name())),
+                "{line}"
+            );
+            assert!(
+                line.contains(&format!(
+                    "\"precision\": \"{}\"",
+                    precision_name(n.precision)
+                )),
+                "{line}"
+            );
+        }
+    }
     assert!(
         needed_for(repo.path(), "mobileclip2_s2_text_encoder", &auto)
             .expect("reads")
@@ -276,12 +293,64 @@ fn an_encoder_needs_one_fp32_engine_at_the_input_its_config_names_and_a_text_tow
 }
 
 #[test]
+fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_ones() {
+    let repo = encoder_repository();
+    let encoders = ["pe_crop_encoder", "mobileclip2_s2_image_encoder"];
+    let ocr = [
+        "paddleocr_det_trt_uint8",
+        "paddleocr_rec_trt_uint8",
+        "identity_text_reader",
+    ];
+    let counts = |s: &NativeSettings| {
+        (
+            encoders.map(|m| engines_of(repo.path(), m, s).len()),
+            ocr.map(|m| engines_of(repo.path(), m, s).len()),
+        )
+    };
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    assert_eq!(counts(&auto), ([2, 2], [2, 2, 2]));
+    // fp32 asks for the one FP32 engine, of its families only
+    let encoder_fp32 = NativeSettings {
+        encoder_precision: PrecisionChoice::Fp32,
+        ..auto.clone()
+    };
+    assert_eq!(counts(&encoder_fp32), ([1, 1], [2, 2, 2]));
+    let ocr_fp32 = NativeSettings {
+        ocr_precision: PrecisionChoice::Fp32,
+        ..auto.clone()
+    };
+    assert_eq!(counts(&ocr_fp32), ([2, 2], [1, 1, 1]));
+    for n in engines_of(repo.path(), "pe_crop_encoder", &encoder_fp32) {
+        assert_eq!(n.precision, Precision::Fp32);
+    }
+    // a named fp16 builds both too: the rerun engine is the same safety as under auto
+    let fp16 = NativeSettings {
+        encoder_precision: PrecisionChoice::Fp16,
+        ocr_precision: PrecisionChoice::Fp16,
+        ..auto.clone()
+    };
+    assert_eq!(counts(&fp16), ([2, 2], [2, 2, 2]));
+    // the detectors' and the face networks' settings move none of them
+    let others = NativeSettings {
+        yolo_precision: PrecisionChoice::Fp32,
+        faces_precision: PrecisionChoice::Fp32,
+        ..auto
+    };
+    assert_eq!(counts(&others), ([2, 2], [2, 2, 2]));
+}
+
+#[test]
 fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     let repo = encoder_repository();
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
-    assert_eq!((det.len(), rec.len()), (1, 1));
+    assert_eq!(
+        (det.len(), rec.len()),
+        (2, 2),
+        "the FP16 engine and the FP32 one"
+    );
+    let (det, rec) = (&det[..1], &rec[..1]);
     assert_eq!(det[0].family, Family::Ocr);
     assert!(det[0].shapes.contains(&(640, 640)) && det[0].shapes.len() == 9);
     assert!(rec[0].shapes.iter().all(|s| s.0 == 48) && rec[0].shapes.len() == 8);

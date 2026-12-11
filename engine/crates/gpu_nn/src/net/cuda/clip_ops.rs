@@ -2,7 +2,7 @@
 //! [`Gather`] and [`PoolEot`] steps as the launches the device runner makes (see [`super::lower`]
 //! for the spans and operands they share with the other ops).
 
-use super::lower::{Operand, Places, Pools, operand};
+use super::lower::{Operand, Places, Pools, Roles, operand};
 use crate::net::ProgramInput;
 use crate::net::WeightId;
 use crate::net::clip::{ChannelScale, Gather, PoolEot};
@@ -50,11 +50,11 @@ fn map_shape(at: &Places<'_>, hw: (usize, usize), c: usize) -> MapShape {
     }
 }
 
-pub(super) fn scale(at: &Places<'_>, pools: &mut Pools, c: &ChannelScale) -> ScaleOp {
+pub(super) fn scale(at: &Places<'_>, roles: Roles<'_>, c: &ChannelScale) -> ScaleOp {
     ScaleOp {
         shape: map_shape(at, c.hw, c.x.c),
-        x: operand(at, &mut pools.f32_write, c.x),
-        gate: operand(at, &mut pools.f32_read, c.gate),
+        x: operand(at, roles.write, c.x),
+        gate: operand(at, roles.read, c.gate),
     }
 }
 

@@ -32,7 +32,7 @@ from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
 
 
 _STAGE_METRIC = 'op_pipeline_stage_seconds'
@@ -119,8 +119,11 @@ class HttpBatchSender:
         api_prefix: str,
         project: str,
         metrics_url: str | None = None,
+        stages: Mapping[str, bool] | None = None,
     ) -> None:
         self._client = client
+        # The stages the run skips; sent with every batch, left out of the body when none.
+        self._stages = dict(stages or {})
         # The front refuses /metrics on its public port; the stage timers live in the Python app.
         self._metrics_url = metrics_url or default_metrics_url()
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/batch'
@@ -129,7 +132,11 @@ class HttpBatchSender:
         return {
             'items': [{'path': p, 'source': source} for p in paths],
             'ingest_run_id': run_id,
+            **self._stages_field(),
         }
+
+    def _stages_field(self) -> dict[str, Any]:
+        return {'stages': self._stages} if self._stages else {}
 
     def _answer(self, body: dict[str, Any], paths: list[str]) -> dict[str, Any]:  # noqa: ARG002  # interface method; this implementation does not need the argument
         return body
@@ -215,8 +222,11 @@ class ObjectBatchSender(HttpBatchSender):
         api_prefix: str,
         project: str,
         metrics_url: str | None = None,
+        stages: Mapping[str, bool] | None = None,
     ) -> None:
-        super().__init__(client, api_prefix=api_prefix, project=project, metrics_url=metrics_url)
+        super().__init__(
+            client, api_prefix=api_prefix, project=project, metrics_url=metrics_url, stages=stages
+        )
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/objects'
 
     def _request_body(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
@@ -227,7 +237,7 @@ class ObjectBatchSender(HttpBatchSender):
             if ref.version_id:
                 item['version_id'] = ref.version_id
             items.append(item)
-        return {'items': items, 'source': source, 'ingest_run_id': run_id}
+        return {'items': items, 'source': source, 'ingest_run_id': run_id, **self._stages_field()}
 
     def _answer(self, body: dict[str, Any], paths: list[str]) -> dict[str, Any]:
         sent: dict[tuple[str, str], list[ObjectRef]] = {}
@@ -284,9 +294,14 @@ def make_client(base_url: str) -> httpx.AsyncClient:
 
 
 def url_sender(
-    base_url: str, *, api_prefix: str, project: str, objects: bool = False
+    base_url: str,
+    *,
+    api_prefix: str,
+    project: str,
+    objects: bool = False,
+    stages: Mapping[str, bool] | None = None,
 ) -> HttpBatchSender:
     """A sender aimed at an explicit API address (a job has no request to take the
-    listening socket from)."""
+    listening socket from). ``stages`` are the stages the run skips, sent with every batch."""
     cls = ObjectBatchSender if objects else HttpBatchSender
-    return cls(make_client(base_url), api_prefix=api_prefix, project=project)
+    return cls(make_client(base_url), api_prefix=api_prefix, project=project, stages=stages)

@@ -14,6 +14,15 @@
 //! 8-bit exponent, so a TF32 product overflows only where the FP32 one does: it needs no
 //! rerun guard, unlike FP16 activations.
 //!
+//! The FP16 form ([`Linear::run`] at `u16`) is cudakit's `Operands::F16` with `Output::F16`:
+//! `CUDA_R_16F` inputs, output and bias with `CUBLAS_COMPUTE_32F`, so the products accumulate in
+//! FP32 and only the stored result is rounded to FP16 (cuBLAS 13 docs, `cublasGemmEx` and
+//! `cublasLtMatmul`: the compute type is separate from the data types). cudakit keeps split-K
+//! reductions that would sum in the 16-bit output type out of the heuristic's candidates, so the
+//! accumulation stays FP32 whatever algorithm is picked. The weight, the bias and the residual a
+//! product reads are FP16 too (the bias must be the output's type); a result past 65,504 is an
+//! infinity, which the casts of the FP16 program flag.
+//!
 //! Batch invariance (plan section 9.2, BI-1): the algorithm is part of the plan, chosen once per
 //! product key by cuBLASLt's first heuristic result, and the key here is the geometry of one
 //! image (`rows`, `n`, `k`, the two row strides), never the batch. A batch is `batch` launches of
@@ -26,24 +35,27 @@
 
 pub use cudakit::Math;
 use cudakit::cudarc::driver::{CudaView, CudaViewMut};
-use cudakit::{Epilogue, Error, Gpu, Library, Matmul, MatmulCache, Operands, Scale};
+use cudakit::{
+    Epilogue, Error, Gpu, Library, Matmul, MatmulCache, MatmulElement, Operands, Output, Scale,
+};
+use gpu_runtime::gated;
 
 use super::attn::{Operand, Target};
 use super::conv::{check_holds, view_len};
-use super::launch::unsupported;
+use super::launch::{Element, Precision, unsupported};
 use crate::shape::LinearShape;
 
-/// The views of a linear launch.
+/// The views of a linear launch, in `T` (`f32`, or `u16` FP16 bits).
 #[derive(Debug)]
-pub struct LinearOperands<'a, 'b> {
+pub struct LinearOperands<'a, 'b, T: Element = f32> {
     /// The input tokens, `shape.k` channels from the view's first channel and row.
-    pub src: Operand<'a, f32>,
+    pub src: Operand<'a, T>,
     /// The weight `[n][k]` (`F.linear`'s layout), exactly `n * k` values.
-    pub weight: &'a CudaView<'a, f32>,
+    pub weight: &'a CudaView<'a, T>,
     /// One bias per output, `n` values.
-    pub bias: &'a CudaView<'a, f32>,
+    pub bias: &'a CudaView<'a, T>,
     /// The output, `shape.n` channels; with `accumulate` it also holds the residual.
-    pub dst: Target<'a, 'b, f32>,
+    pub dst: Target<'a, 'b, T>,
     /// Add the product to what `dst` holds (`beta = 1`) instead of overwriting it.
     pub accumulate: bool,
 }
@@ -55,6 +67,22 @@ pub fn product(shape: &LinearShape, src_pix: usize, dst_pix: usize, math: Math) 
     Matmul::linear(shape.rows, shape.n, shape.k, Operands::F32(math))
         .with_epilogue(Epilogue::Bias)
         .with_strides(Some(src_pix), None, Some(dst_pix))
+}
+
+/// [`product`] for operands of `T`: FP16 operands, output and bias with FP32 accumulation for
+/// `u16`, `math` for `f32`.
+fn product_of<T: Element>(
+    shape: &LinearShape,
+    (src_pix, dst_pix): (usize, usize),
+    math: Math,
+) -> Matmul {
+    match T::PRECISION {
+        Precision::F32 => product(shape, src_pix, dst_pix, math),
+        Precision::F16 => Matmul::linear(shape.rows, shape.n, shape.k, Operands::F16)
+            .with_output(Output::F16)
+            .with_epilogue(Epilogue::Bias)
+            .with_strides(Some(src_pix), None, Some(dst_pix)),
+    }
 }
 
 /// The linear launcher of one device: its plans, and cuBLASLt prepared on the device.
@@ -73,7 +101,7 @@ impl Linear {
     /// [`Error::LibraryForbidden`] under a driver-only profile, [`Error::LibraryUnavailable`]
     /// when cuBLASLt cannot be loaded.
     pub fn load(gpu: &Gpu, math: Math) -> Result<Self, Error> {
-        gpu.prepare(Library::CublasLt)?;
+        gated::prepare(gpu, Library::CublasLt)?;
         Ok(Self {
             plans: MatmulCache::new(None),
             math,
@@ -99,11 +127,11 @@ impl Linear {
     /// [`Error::Unsupported`] for an empty shape or a row stride below the channels;
     /// [`Error::BufferLength`] when a view does not cover the shape; cuBLASLt's error, including
     /// a pointer that is not 16-byte aligned ([`cudakit::MATMUL_ALIGNMENT`]).
-    pub fn run(
+    pub fn run<T: Element + MatmulElement>(
         &self,
         gpu: &Gpu,
         shape: &LinearShape,
-        ops: LinearOperands<'_, '_>,
+        ops: LinearOperands<'_, '_, T>,
     ) -> Result<(), Error> {
         let context = "linear";
         let LinearShape { batch, rows, k, n } = *shape;
@@ -124,7 +152,7 @@ impl Linear {
         let bias = exact(ops.bias, n)?;
         let plan = self
             .plans
-            .plan(gpu, product(shape, src.pix, dst.pix, self.math))?;
+            .plan(gpu, product_of::<T>(shape, (src.pix, dst.pix), self.math))?;
         let scale = if ops.accumulate {
             Scale::ACCUMULATE
         } else {
@@ -147,16 +175,16 @@ impl Linear {
 }
 
 /// The first `len` elements of `view`.
-fn exact<'v>(view: &'v CudaView<'_, f32>, len: usize) -> Result<CudaView<'v, f32>, Error> {
+fn exact<'v, T: Element>(view: &'v CudaView<'_, T>, len: usize) -> Result<CudaView<'v, T>, Error> {
     check_holds("linear", len, view.len())?;
     view.try_slice(0..len)
         .ok_or_else(|| unsupported("linear", "a weight view out of range"))
 }
 
-fn slice_mut<'v>(
-    view: &'v mut CudaViewMut<'_, f32>,
+fn slice_mut<'v, T: Element>(
+    view: &'v mut CudaViewMut<'_, T>,
     at: usize,
     len: usize,
-) -> Option<CudaViewMut<'v, f32>> {
+) -> Option<CudaViewMut<'v, T>> {
     view.try_slice_mut(at..at + len)
 }

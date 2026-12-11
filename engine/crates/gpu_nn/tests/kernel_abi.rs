@@ -4,8 +4,8 @@
 //! constants the launch shapes share with the device crate agree.
 
 use gpu_nn::kernels::{
-    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, track, vprep,
-    yolo,
+    anchor, attn, clip, conv, convmma, convmma_layers, elementwise, gelu, norm, obb, ocr16, track,
+    vit16, vprep, yolo,
 };
 use gpu_nn::reference::emulate;
 
@@ -58,12 +58,18 @@ const CONVMMA_ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/conv
 const CONVMMA_LAYERS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/layers.rs");
 const CONVMMA_VTRANS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/vtrans.rs");
 
+const OCR16_WINDOW: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/window.rs");
+const OCR16_GPOOL: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/gpool.rs");
+const VIT16_FLASH: &str = include_str!("../../../kernels/op-nn-kernels/src/vit16/flash.rs");
+const VIT16_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/vit16/mod.rs");
+const OCR16_SCALE: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/scale.rs");
+
 const ROPE: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rope.rs");
 const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs");
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 44] = [
+const SOURCES: [&str; 48] = [
     FINITE,
     ROWS_ABOVE,
     VPREP_CONVERT,
@@ -108,6 +114,10 @@ const SOURCES: [&str; 44] = [
     ROPE,
     SDPA,
     ROWS,
+    OCR16_WINDOW,
+    OCR16_GPOOL,
+    OCR16_SCALE,
+    VIT16_FLASH,
 ];
 
 /// The parameters of `pub fn name(...)` in the sources, normalised: no `mut`, one space after each
@@ -290,6 +300,28 @@ fn the_attention_launch_shape_shares_the_vit_device_constants() {
 #[test]
 fn the_yolo_launchers_follow_the_device_signatures() {
     check(yolo::ENTRIES, &[plain(yolo::ABI)]);
+}
+
+#[test]
+fn the_vit16_launchers_follow_the_device_signatures() {
+    check(vit16::ENTRIES, &[plain(vit16::ABI)]);
+}
+
+#[test]
+fn the_vit16_launch_shape_shares_the_device_constants() {
+    assert_eq!(constant(VIT16_MOD, "KEY_TILE"), vit16::KEY_TILE);
+    assert_eq!(constant(VIT16_MOD, "FLASH_WARPS"), vit16::FLASH_WARPS);
+    for head_dim in [32, 64] {
+        assert!(vit16::shared_bytes(head_dim) <= 48 * 1024, "{head_dim}");
+    }
+    // The device crate's `shared_bytes` is the same formula: queries of four warps, two key and two
+    // value tiles, rows padded by 8 halves.
+    assert!(VIT16_MOD.contains("(16 * FLASH_WARPS + 4 * KEY_TILE) * (head_dim + 8) * 2"));
+}
+
+#[test]
+fn the_ocr16_launchers_follow_the_device_signatures() {
+    check(ocr16::ENTRIES, &[plain(ocr16::ABI)]);
 }
 
 #[test]
@@ -508,13 +540,10 @@ fn the_tiled_launch_shapes_share_the_device_constants() {
     assert_eq!(constant(CONV, "DENSE_CHANNELS"), conv::DENSE_CHANNELS);
     assert_eq!(conv::DENSE_THREADS % 32, 0);
     assert_eq!(
-        constant(AVGPOOL, "AVGPOOL_THREADS"),
+        constant(COMMON, "AVGPOOL_THREADS"),
         yolo::AVGPOOL_THREADS as usize
     );
-    assert_eq!(
-        constant(AVGPOOL, "AVGPOOL_CHANNELS"),
-        yolo::AVGPOOL_CHANNELS
-    );
+    assert_eq!(constant(COMMON, "AVGPOOL_CHANNELS"), yolo::AVGPOOL_CHANNELS);
     assert_eq!(yolo::AVGPOOL_THREADS as usize % yolo::AVGPOOL_CHANNELS, 0);
 }
 

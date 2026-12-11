@@ -71,7 +71,7 @@ impl Dialect {
     #[must_use]
     pub fn text_fields(self) -> &'static [&'static str] {
         match self {
-            Self::Curation => &["image_paths", "source", "run_id"],
+            Self::Curation => &["image_paths", "source", "run_id", "stages"],
             Self::CoreSingle => &SINGLE_FIELDS,
             Self::CoreBatch => &BATCH_FIELDS,
         }
@@ -87,10 +87,6 @@ impl Dialect {
 /// What the core form carries besides the photos, as `options` of the `uploaded` call
 /// (`src/schemas/curation/internal_ingest.py`, `CoreOptions`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the options of the form, one flag per field of the wire"
-)]
 pub struct CoreOptions {
     /// One entry per image of the form: the client's id, or none.
     pub image_ids: Vec<Option<String>>,
@@ -100,16 +96,17 @@ pub struct CoreOptions {
     pub metadata: Option<String>,
     /// `skip_duplicates`.
     pub skip_duplicates: bool,
-    /// `detect_near_duplicates`.
-    pub detect_near_duplicates: bool,
-    /// `enable_ocr`.
-    pub enable_ocr: bool,
-    /// `enable_detection`.
-    pub enable_detection: bool,
-    /// `enable_faces`.
-    pub enable_faces: bool,
-    /// `enable_clip`.
-    pub enable_clip: bool,
+    /// `detect_near_duplicates`; `None` when the form did not carry it (the library's own choice
+    /// decides), so an explicit `true` can be told from an absent field.
+    pub detect_near_duplicates: Option<bool>,
+    /// `enable_ocr`; `None` when absent.
+    pub enable_ocr: Option<bool>,
+    /// `enable_detection`; `None` when absent.
+    pub enable_detection: Option<bool>,
+    /// `enable_faces`; `None` when absent.
+    pub enable_faces: Option<bool>,
+    /// `enable_clip`; `None` when absent.
+    pub enable_clip: Option<bool>,
     /// `defer_heavy_ops` (batch route).
     pub defer_heavy_ops: bool,
 }
@@ -129,13 +126,14 @@ impl CoreForm {
         self.values.get(name).and_then(Value::as_str)
     }
 
-    fn flag(&self, name: &str, default: bool) -> Result<bool, Refusal> {
+    /// A boolean field as FastAPI reads it; `None` when the form did not carry the field.
+    fn stated_flag(&self, name: &str) -> Result<Option<bool>, Refusal> {
         let Some(text) = self.text(name) else {
-            return Ok(default);
+            return Ok(None);
         };
         match text.trim().to_ascii_lowercase().as_str() {
-            "1" | "on" | "t" | "true" | "y" | "yes" => Ok(true),
-            "0" | "off" | "f" | "false" | "n" | "no" => Ok(false),
+            "1" | "on" | "t" | "true" | "y" | "yes" => Ok(Some(true)),
+            "0" | "off" | "f" | "false" | "n" | "no" => Ok(Some(false)),
             _ => Err(Refusal::Validation(vec![json!({
                 "type": "bool_parsing",
                 "loc": ["body", name],
@@ -143,6 +141,11 @@ impl CoreForm {
                 "input": text,
             })])),
         }
+    }
+
+    /// A boolean field with its default for an absent one.
+    fn flag(&self, name: &str, default: bool) -> Result<bool, Refusal> {
+        Ok(self.stated_flag(name)?.unwrap_or(default))
     }
 
     /// A JSON array of strings or nulls, one entry per image (`_json_list` of the Python route).
@@ -196,11 +199,11 @@ impl CoreForm {
                 .filter(|t| !t.is_empty())
                 .map(str::to_string),
             skip_duplicates: self.flag("skip_duplicates", true)?,
-            detect_near_duplicates: self.flag("detect_near_duplicates", true)?,
-            enable_ocr: self.flag("enable_ocr", true)?,
-            enable_detection: self.flag("enable_detection", true)?,
-            enable_faces: self.flag("enable_faces", true)?,
-            enable_clip: self.flag("enable_clip", true)?,
+            detect_near_duplicates: self.stated_flag("detect_near_duplicates")?,
+            enable_ocr: self.stated_flag("enable_ocr")?,
+            enable_detection: self.stated_flag("enable_detection")?,
+            enable_faces: self.stated_flag("enable_faces")?,
+            enable_clip: self.stated_flag("enable_clip")?,
             defer_heavy_ops: self.flag("defer_heavy_ops", false)?,
         })
     }

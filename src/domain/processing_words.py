@@ -93,6 +93,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'faces_disabled': 'Face recognition is off for this server.',
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
+    'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
 }
 _STAGE_LABEL_OF: Final[dict[str, str]] = {str(k): v for k, v in STAGE_LABELS.items()}
 
@@ -101,6 +102,19 @@ ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
     'decode': 'Decoding with the right orientation',
     'thumbnails': 'Thumbnails',
     'metadata': 'Metadata',
+}
+
+# What a stage turned on offers for the photos stored while it was off (one button each; previews have none).
+BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
+    'detect': 'Find objects in the photos stored before.',
+    'region': 'Propose region boxes for the objects stored before.',
+    'embed_crops': 'Make vectors for the objects stored without one.',
+    'embed_frame': 'Make whole-photo vectors for the photos stored without one.',
+    'faces': 'Find faces in the photos stored while faces were off.',
+    'ocr': 'Read the text of the photos stored while text reading was off.',
+    'near_duplicates': 'Group the photos stored before into duplicate stacks.',
+    'signals': 'Measure colors and sharpness of the photos stored without them.',
+    'clustering': 'Place the objects stored before into clusters.',
 }
 
 LINKED_IDENTITY_TEXT: Final = 'Plate and sign text on objects is set in its own section.'

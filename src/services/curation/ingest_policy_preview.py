@@ -56,7 +56,8 @@ class PolicyPreviewCounts:
 async def preview_embedding(
     session: AsyncSession, project_id: uuid.UUID, policy: EmbeddingPolicy
 ) -> PolicyPreviewCounts:
-    """The counts ``policy`` would give over the stored items of the project."""
+    """The counts ``policy`` would give over the stored items of the project, as if the project's
+    choice runs ``embed_crops`` (the preview answers what the embedding settings select)."""
     async with project_tx(session, project_id):
         total = await count_subjects(session, project_id, Target.ITEM)
         space = await get_primary_space(session, project_id, Target.ITEM)
@@ -82,8 +83,10 @@ async def preview_embedding(
             for r in stored
             for c in (candidate_from_state(r),)
         ]
-        states = embedding_states(cands, policy)
-        unlabeled = embedding_states([dataclasses.replace(c, labeled=False) for c in cands], policy)
+        states = embedding_states(cands, policy, embed_crops=True)
+        unlabeled = embedding_states(
+            [dataclasses.replace(c, labeled=False) for c in cands], policy, embed_crops=True
+        )
         for cand, state, bare in zip(cands, states, unlabeled, strict=True):
             # Class identity is the NAME (the detector label as stored), never the slug.
             raw = cand.class_name or cand.proposal_name or ''

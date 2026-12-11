@@ -21,7 +21,7 @@ from src.config.faces import faces_enabled
 from src.db.repos import erasure_purges, settings as settings_repo
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
-from src.domain import people_words
+from src.domain import people_words, processing_words
 from src.domain.processing_choice import (
     STAGES,
     ChoiceError,
@@ -30,6 +30,7 @@ from src.domain.processing_choice import (
     resolve_choice,
     stored_choice,
     stored_form,
+    stored_runs,
 )
 from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library.settings import patched, values_of
@@ -57,6 +58,18 @@ class StoredChoiceInvalidError(Exception):
         self.revision = revision
 
 
+def refused(err: ChoiceError, status: int = 422) -> Exception:
+    """The ``processing_invalid`` refusal of ``err`` as a service raises it: the reason code, the stage
+    at fault and the sentence (the routes answer the same body)."""
+    return rejection(
+        status,
+        'processing_invalid',
+        processing_words.refusal(err.reason, err.stage),
+        reason=err.reason,
+        stage=err.stage,
+    )
+
+
 @dataclass(frozen=True)
 class StoredProcessing:
     """A project's choice, the settings revision it was read at, and the row it was read from."""
@@ -70,7 +83,12 @@ def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
     faces = None if kind == 'workspace' else values_of(row.library if row else {}).faces_enabled
     revision = 0 if row is None else row.revision
     try:
-        choice = stored_choice(kind, None if row is None else row.processing, library_faces=faces)
+        choice = stored_choice(
+            kind,
+            None if row is None else row.processing,
+            library_faces=faces,
+            faces_enabled=faces_enabled(),
+        )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
     return StoredProcessing(choice, revision, row)
@@ -83,7 +101,42 @@ async def read(session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind) -
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     async with project_tx(session, project_id):
-        return _read(kind, await settings_repo.get_settings(session, project_id))
+        return await read_in_tx(session, project_id, kind)
+
+
+async def read_in_tx(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind
+) -> StoredProcessing:
+    """:func:`read` inside the caller's project transaction.
+
+    Raises:
+        StoredChoiceInvalidError: the stored document breaks the rules.
+    """
+    return _read(kind, await settings_repo.get_settings(session, project_id))
+
+
+async def runs_stage(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, stage: ProcessingStage
+) -> bool:
+    """Whether the project runs ``stage``, for a job that starts work only when it does; runs inside
+    the caller's project transaction. A stored choice that breaks the rules answers ``False``: fail
+    closed, nothing starts until a person writes a new choice (ingest answers 409
+    ``processing_invalid`` meanwhile)."""
+    try:
+        return (await read_in_tx(session, project_id, kind)).choice.runs(stage)
+    except StoredChoiceInvalidError:
+        return False
+
+
+def row_runs(row: SettingsRow | None, stage: ProcessingStage) -> bool:
+    """Whether the settings ``row`` runs ``stage``, for a writer that marks work for a later job
+    inside its own transaction (the row it already read). A document that breaks the rules counts as
+    on: a mark costs one idempotent run, a missing one loses a change, and the person is told by the
+    refused ingest. ``stage`` is not ``faces``."""
+    try:
+        return stored_runs(None if row is None else row.processing, stage)
+    except ChoiceError:
+        return True
 
 
 def _proposed(proposal: ProcessingProposal, kind: ChoiceKind) -> ProcessingChoice:
@@ -117,7 +170,9 @@ async def write(
     expected_revision: int,
 ) -> StoredProcessing:
     """Store the choice. A library whose ``faces`` stage moves has its ``faces_enabled`` setting
-    written in the same call, so the two columns never disagree.
+    written in the same call, so the two columns never disagree. While the server has faces off the
+    stage cannot be chosen and the setting is left alone: it is the library's own wish for the day
+    the server turns faces on (the contract of ``faces_enabled``), never moved as a side effect.
 
     Raises:
         ChoiceError: the proposal breaks the rules (nothing is written).
@@ -130,7 +185,7 @@ async def write(
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
         changes: dict[str, object] = {'processing': stored_form(choice)}
-        if kind == 'library':
+        if kind == 'library' and faces_enabled():
             stored_library = {} if row is None else row.library
             faces_now = 'faces' in choice.stages
             if faces_now != values_of(stored_library).faces_enabled:

@@ -23,7 +23,9 @@ from src.domain.staged_analysis import AnalysisScope
 from src.services.curation.item_selection import Sample
 
 
-ReprocessScope = Literal['detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr']
+ReprocessScope = Literal[
+    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals'
+]
 RegionMode = Literal['redetect', 'reverify']
 
 MAX_TARGET_IDS = 5000
@@ -60,10 +62,13 @@ class ReprocessFilter(ItemFilter):
     all_images: bool = False
     open_vocab_status: list[OpenVocabStatus] = Field(default_factory=list)
     analysis_pending: list[AnalysisScope] = Field(default_factory=list)
-    """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``) select
-    photos (the open-vocabulary entry of the analysis ledger, or the ``pending`` ledger entry of the
-    faces or text analysis a staged ingest left), so they also reach photos with no
-    item yet; they only combine with the image-unit scopes and not with the item selectors."""
+    analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+    """Image-level selectors (``all_images``, ``open_vocab_status``, ``analysis_pending``,
+    ``analysis_skipped``) select photos (the open-vocabulary entry of the analysis ledger, the ``pending``
+    ledger entry of the faces or text analysis a staged ingest left, or the ledger entry ``skipped`` for
+    ``stage_off`` of a stage the project's processing choice had off when the photo was stored), so they
+    also reach photos with no item yet; they only combine with the image-unit scopes and not with the
+    item selectors."""
 
 
 class ReprocessTargets(BaseModel):

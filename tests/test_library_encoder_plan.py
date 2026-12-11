@@ -23,6 +23,7 @@ from src.config.projects import new_project_record
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
+from src.domain.processing_choice import resolve_choice
 from src.services import core_encoder as ce
 from src.services.curation import ingest_gpu_decode, reprocess_gpu_embed, semantic_search_image
 from src.services.curation.ingest_recipe import curation_recipe
@@ -133,7 +134,9 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
         later_profiles=(),
         suppression={},
         policy=IngestPolicy(),
-        recipe=curation_recipe(ce.install_encoder()),
+        recipe=curation_recipe(
+            ce.install_encoder(), resolve_choice('library', preset='full', faces_enabled=True)
+        ),
     )
     plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)  # type: ignore[arg-type]
     assert plan.embed is not None

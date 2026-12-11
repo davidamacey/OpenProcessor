@@ -37,7 +37,7 @@ pub mod library;
 pub mod runtime;
 
 pub use allocator::{Allocator, DeviceBlock, DeviceMemory, MAX_ALIGNMENT};
-pub use context::{ADDRESS_ALIGNMENT, Context};
+pub use context::{ADDRESS_ALIGNMENT, Context, DEVICE_MEMORY_ALIGNMENT};
 pub use engine::{DataType, Engine, IoMode, IoTensor, Profile, ProfileShape, TensorFormat};
 pub use errors::{AllocError, ErrorCode, Recorded, RecordedError, TrtError};
 pub use library::{LIBRARY_FILE, Library, TrtVersion};

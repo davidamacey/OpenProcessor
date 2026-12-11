@@ -35,6 +35,7 @@ pub mod checkpoint;
 mod cuda;
 pub mod device;
 mod error;
+pub mod gated;
 pub mod governor;
 pub mod graphs;
 pub mod manifest;
@@ -67,7 +68,7 @@ pub use model::{Fault, Job, JobError, LoadContext, LoadError, Model, ModelBuilde
 pub use nvml::{
     GpuIdentity, GpuMetricsSink, GpuSample, NvmlLib, NvmlSampler, NvmlSource, SamplerHandle,
 };
-pub use planner::{ALIGNMENT, MemoryPlan, PlanError, TensorLife};
+pub use planner::{ALIGNMENT, CONTEXT_MEMORY_ALIGNMENT, MemoryPlan, PlanError, TensorLife};
 pub use plans::{PlanStore, PlanStoreError};
 pub use registry::{ModelHandle, ModelRegistry, RegistryError, RuntimeSettings, Unload};
 pub use residency::ModelStatus;

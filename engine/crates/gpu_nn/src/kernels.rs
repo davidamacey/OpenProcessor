@@ -9,7 +9,7 @@
 //! cudakit's typed `AreaTierNotCompiledIn`.
 //!
 //! The launchers of the areas are the submodules, one file per area so the kernel lanes never
-//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`], [`convmma`], [`track`], [`anchor`] and [`vprep`], over the helpers of [`launch`];
+//! share one: [`elementwise`], [`gelu`], [`norm`], [`conv`], [`yolo`], [`obb`], [`attn`], [`clip`], [`convmma`], [`track`], [`anchor`], [`vprep`], [`ocr16`] and [`vit16`], over the helpers of [`launch`];
 //! [`linear`] is the one launcher that is no area, a cuBLASLt product without `unsafe`. The area launchers are
 //! the only `unsafe` of the crate: each launch states the kernel's parameter list it follows in a
 //! `// SAFETY:` note and checks every buffer against the shape first, because kernels index
@@ -75,7 +75,17 @@ pub mod obb;
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
 )]
+pub mod ocr16;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
 pub mod track;
+#[expect(
+    unsafe_code,
+    reason = "kernel launches are driver FFI; each carries a SAFETY note"
+)]
+pub mod vit16;
 #[expect(
     unsafe_code,
     reason = "kernel launches are driver FFI; each carries a SAFETY note"
@@ -114,11 +124,26 @@ pub static PROFILE: Profile = Profile {
     extra_symbols: ExtraSymbols::NONE,
 };
 
+/// A stream of a context object, taking turns with any stream capture of the process (the first stream
+/// of a context object synchronizes the context); the one way product code makes one.
+pub use gpu_runtime::gated::new_stream;
+
 /// How to open an [`NnRuntime`] (cudakit's options), re-exported so the family crates never name the driver crate.
 pub use cudakit::Options;
 
 /// A device opened for the engine's kernels.
 pub type NnRuntime = Runtime<NnKernels>;
+
+/// Opens `ordinal` for the engine's kernels, taking turns with any stream capture of the process:
+/// cudakit's `Runtime::open` synchronizes the context, which a capture running anywhere forbids
+/// (`gpu_ctx_gate`). Every open of an [`NnRuntime`] in product code goes through here.
+///
+/// # Errors
+///
+/// cudakit's, as `Runtime::open`.
+pub fn open_runtime(ordinal: usize, options: Options) -> Result<NnRuntime, cudakit::Error> {
+    gpu_runtime::gated::open_runtime(ordinal, options)
+}
 
 /// The kernel areas, one PTX module each (`engine/kernels/manifest.toml`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -150,11 +175,15 @@ pub enum NnKernels {
     Anchor,
     /// Video prep: a decoded frame to RGB and the model-input canvases made from it.
     Vprep,
+    /// The FP16 pooling window, global average pool and gate product of the convolutional families.
+    Ocr16,
+    /// The tensor-core attention of the FP16 vision transformers (`sm_80` and newer).
+    Vit16,
 }
 
 impl NnKernels {
     /// Every area, in manifest order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Copy,
         Self::Elementwise,
         Self::Gelu,
@@ -168,6 +197,8 @@ impl NnKernels {
         Self::Track,
         Self::Anchor,
         Self::Vprep,
+        Self::Ocr16,
+        Self::Vit16,
     ];
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
@@ -187,6 +218,8 @@ impl NnKernels {
             Self::Track => track::ENTRIES,
             Self::Anchor => anchor::ENTRIES,
             Self::Vprep => vprep::ENTRIES,
+            Self::Ocr16 => ocr16::ENTRIES,
+            Self::Vit16 => vit16::ENTRIES,
         }
     }
 }
@@ -212,6 +245,8 @@ impl KernelArea for NnKernels {
             Self::Track => "track",
             Self::Anchor => "anchor",
             Self::Vprep => "vprep",
+            Self::Ocr16 => "ocr16",
+            Self::Vit16 => "vit16",
         }
     }
 
@@ -246,5 +281,7 @@ fn embedded_variants(area: NnKernels) -> AreaPtx {
         NnKernels::Track => embedded::track(),
         NnKernels::Anchor => embedded::anchor(),
         NnKernels::Vprep => embedded::vprep(),
+        NnKernels::Ocr16 => embedded::ocr16(),
+        NnKernels::Vit16 => embedded::vit16(),
     }
 }

@@ -128,6 +128,31 @@ async fn no_given_boxes_answer_empty_tensors_and_make_no_call() {
 }
 
 #[tokio::test]
+async fn the_region_branch_has_a_stage_of_its_own_and_none_of_the_detectors() {
+    let b = bed();
+    b.fake
+        .set(|s| s.detections = vec![[100.0, 120.0, 300.0, 400.0, 0.9, 4.0]]);
+    b.flow
+        .process(region_photo(GIVEN.to_vec()))
+        .await
+        .expect("answer");
+    let text = b.flow.metrics.render();
+    assert!(
+        text.contains("op_frame_engine_stage_observations_total{stage=\"region\"} 1"),
+        "{text}"
+    );
+    for other in ["detect", "letterbox"] {
+        assert!(
+            !text.contains(&format!(
+                "op_frame_engine_stage_observations_total{{stage=\"{other}\"}}"
+            )),
+            "{other} was recorded for a plan with the region branch only:\n{text}"
+        );
+    }
+    assert!(text.contains("op_frame_engine_plan_photos_total{plan=\"region\"} 1"));
+}
+
+#[tokio::test]
 async fn a_failed_call_ends_the_region_branch_and_not_the_photo() {
     let b = bed();
     b.fake.set(|s| {

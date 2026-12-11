@@ -33,7 +33,7 @@ for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
 
 import identity_text_tiny as reader_tiny
 import ppocr_tiny
-from trt import build_engines as be, onnx_cut, uint8_input
+from trt import build_engines as be, calibration, engine_key as ek, onnx_cut, uint8_input
 from trt.sources import (
     mobileclip as mobileclip_source,
     pe as pe_source,
@@ -41,7 +41,7 @@ from trt.sources import (
     ppocr as ppocr_source,
     single,
 )
-from weights import common, identity_text, ppocr as ppocr_weights
+from weights import common, identity_text, ppocr as ppocr_weights, public_images
 
 
 URL = 'https://example.test/tiny.onnx'
@@ -317,10 +317,18 @@ def _projection_graph(path: Path, size: int, width: int, *, seed: int = 0) -> Pa
     return path
 
 
+CHECKPOINT_URL = 'https://example.test/tower.pt'
+
+
 @dataclasses.dataclass
 class FakeManifest:
     architecture: str
     spec: dict[str, Any]
+    source: common.SourceEntry = dataclasses.field(
+        default_factory=lambda: common.SourceEntry(
+            name='tower.pt', url=CHECKPOINT_URL, sha256='0' * 64
+        )
+    )
 
 
 @pytest.fixture
@@ -329,11 +337,11 @@ def stub_towers(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (pe_source, mobileclip_source):
         monkeypatch.setattr(module, 'prove_identity', lambda *a, **k: {})
 
-    def pe_export(checkpoint: Path, work: Path, size: int) -> Path:
+    def pe_export(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
         work.mkdir(parents=True, exist_ok=True)
         return _projection_graph(work / 'pe.onnx', size, 8)
 
-    def clip_export(checkpoint: Path, work: Path) -> Path:
+    def clip_export(checkpoint: Path, work: Path, source_url: str) -> Path:
         work.mkdir(parents=True, exist_ok=True)
         return _projection_graph(work / 'mobileclip.onnx', 256, 8)
 
@@ -415,6 +423,59 @@ def test_mobileclip_is_cut_to_one_embedding_row_at_its_own_size(
         mobileclip_source.prepare(tmp_path, tmp_path / 'x.pt', tmp_path / 'w2', [(224, 224)])
 
 
+class _LoaderReachedError(Exception):
+    """Raised by the stand-in loaders once the source entry they were given has been built."""
+
+
+@pytest.mark.parametrize(
+    ('module', 'weights', 'loader', 'manifest', 'shapes'),
+    [
+        (
+            pe_source,
+            pe_source.pe_weights,
+            'load_checkpoint',
+            FakeManifest('pe', {'buckets': [336, 224], 'output_dim': 8}),
+            [(336, 336)],
+        ),
+        (
+            mobileclip_source,
+            mobileclip_source.mobileclip_weights,
+            'load_image',
+            FakeManifest('mobileclip', {'output_dim': 8}),
+            [(256, 256)],
+        ),
+    ],
+    ids=['pe', 'mobileclip'],
+)
+def test_the_real_export_hands_its_loader_the_source_url_model_json_records(
+    module: Any,
+    weights: Any,
+    loader: str,
+    manifest: FakeManifest,
+    shapes: list[tuple[int, int]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The weights are converted at install from a pinned checkpoint and the build gets the file, not a download:
+    the loader's source entry still validates (a URL of at least one character), so the export passes the URL of
+    the folder's own ``model.json`` and builds no entry of its own with an empty one."""
+    _fake_folder(monkeypatch, module, manifest)
+    checkpoint = tmp_path / 'tower.pt'
+    checkpoint.write_bytes(b'a checkpoint')
+    seen: list[str] = []
+
+    def loader_of_the_real_entry(path: Path, *args: str, **_: Any) -> None:
+        url = args[-1]
+        common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+        seen.append(url)
+        raise _LoaderReachedError
+
+    monkeypatch.setattr(weights, loader, loader_of_the_real_entry)
+    with pytest.raises(_LoaderReachedError):
+        module.prepare(tmp_path, checkpoint, tmp_path / 'work', shapes)
+    assert seen == [CHECKPOINT_URL]
+
+
 def test_embedding_calibration_photos_are_rgb_over_255_at_the_profiles_side() -> None:
     photo = np.zeros((10, 20, 3), dtype=np.uint8)
     photo[:, :, 0] = 255  # blue in BGR: the last RGB plane
@@ -450,3 +511,98 @@ def test_the_cut_to_rows_helper_refuses_a_tensor_that_is_not_float(tmp_path: Pat
         single.cut_to_rows(
             path, tmp_path / 'o.onnx', 'x', 'y', role='embedding', rows=1, channels=4
         )
+
+
+# ----------------------------------------------------------------- the FP16 engine of each family
+
+
+class _Host:
+    """TensorRT and the card as the build asks for them."""
+
+    def trt(self) -> ek.Trt:
+        return ek.Trt(version='11.5.0.63', lib_version=110500, cuda='cu13')
+
+    def card(self) -> tuple[str, str]:
+        return ('8.6', 'NVIDIA RTX A6000')
+
+    def bake_fp16(self, *args: Any, **kwargs: Any) -> None:
+        raise AssertionError('the key is read without baking')
+
+    def build(self, *args: Any, **kwargs: Any) -> be.Built:
+        raise AssertionError('the key is read without building')
+
+
+def _expected_pair(
+    folder: Path, family: str, shapes: list[tuple[int, int]], tmp_path: Path
+) -> tuple[dict[str, ek.Expected], be.Context]:
+    """What an FP16 and an FP32 request of ``family`` for the model in ``folder`` ask of an engine."""
+    ctx = be.Context(
+        models_dir=tmp_path,
+        source_dir=tmp_path,
+        cache_dir=tmp_path,
+        calibration_dir=public_images.PHOTO_DIR,
+        autocast=ek.Autocast(data_max=512, init_max=65504, nodes_to_exclude=[], reason='default'),
+    )
+    out = {}
+    for precision in ('fp16', 'fp32'):
+        needed = be.Needed(
+            model='tiny',
+            version=1,
+            family=family,
+            precision=precision,
+            shapes=tuple(shapes),
+            max_batch=4,
+            opt_batch=2,
+        )
+        out[precision] = be.expected_for(needed, folder, _Host(), ctx)
+    return out, ctx
+
+
+def _assert_fp16_is_baked_and_fp32_is_not(pair: dict[str, ek.Expected], ctx: be.Context) -> None:
+    fp16, fp32 = pair['fp16'], pair['fp32']
+    digest = calibration.calibration_sha256(calibration.calibration_files(ctx.calibration_dir))
+    assert (fp16.precision, fp16.autocast, fp16.calibration_sha256) == (
+        'fp16',
+        ctx.autocast,
+        digest,
+    )
+    assert (fp32.precision, fp32.autocast, fp32.calibration_sha256) == ('fp32', None, None)
+    # the two engines of one model are two keys: the rerun engine never replaces the FP16 one
+    assert fp16 != fp32
+
+
+def test_an_fp16_ocr_engine_is_baked_on_the_public_photos_and_its_fp32_rerun_engine_is_not(
+    ocr: tuple[str, Path, Path], tmp_path: Path
+) -> None:
+    kind, folder, _ = ocr
+    pair, ctx = _expected_pair(folder, 'ocr', _shapes(kind), tmp_path)
+    _assert_fp16_is_baked_and_fp32_is_not(pair, ctx)
+
+
+def test_an_fp16_plate_engine_is_baked_on_the_public_photos_and_its_fp32_rerun_engine_is_not(
+    reader_folder: tuple[Path, Path], tmp_path: Path
+) -> None:
+    pair, ctx = _expected_pair(reader_folder[0], 'plate', [(64, 128)], tmp_path)
+    _assert_fp16_is_baked_and_fp32_is_not(pair, ctx)
+
+
+@pytest.mark.parametrize(('kind', 'width'), [('det', 96), ('rec', 160), ('rec', 1280)])
+def test_ocr_calibration_planes_follow_the_served_side_of_each_network(
+    kind: str, width: int
+) -> None:
+    """The FP16 bake of the OCR networks observes planes of the side the profile serves: the detector's
+    square (a multiple of 32), the recogniser's 48 rows at the bucket's width."""
+    side = 480 if kind == 'det' else width
+    cut = onnx_cut.CutTensor(
+        tensor='t',
+        buffer='b',
+        shape=(-1, -1, 1),
+        dtype='float32',
+        layout='nrc',
+        role='map' if kind == 'det' else 'probabilities',
+    )
+    prepared = onnx_cut.Prepared(Path('x'), 'x', (cut,), '', side)
+    data = ppocr_source.calibration_input([np.zeros((30, 50, 3), np.uint8)], prepared)
+    height = side if kind == 'det' else ppocr_weights.REC_HEIGHT
+    assert data.shape == (1, 3, height, side)
+    assert height % (32 if kind == 'det' else 16) == 0

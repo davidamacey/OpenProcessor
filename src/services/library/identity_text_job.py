@@ -7,8 +7,10 @@ re-searches, a changed reader set re-reads the stored boxes (:func:`~src.service
 Counts and codes only: no reading is logged or put in a job row.
 
 It does nothing while the library's text-on-objects mode is ``off`` (the person turned plate reading off, or the
-deployment ceiling did) and while the plate detector is not installed: it never stores a "nothing found" it did
-not look for. An engine that is down raises and the job retries. It shares the exclusive group of the other
+deployment ceiling did), while the library's processing choice has ``detect`` off (a plate is found on a vehicle,
+and no vehicle is detected) and while the plate detector is not installed: it never stores a "nothing found" it
+did not look for. A photo stored while ``detect`` was off (its ``detector`` ledger row says ``stage_off``) is not on
+its work list for the same reason. An engine that is down raises and the job retries. It shares the exclusive group of the other
 writers of readings (``region_text_write``), so it never runs beside a re-read, a vote or a purge.
 
 It is started when a photo run of the library ends and when a reprocess ends (:func:`start_after_run`), and by the
@@ -26,6 +28,7 @@ from src.config.project_context import current_project
 from src.db.repos.analysers import photos_needing
 from src.db.repos.region_text import finish_run, open_run
 from src.db.session import async_session_factory, project_tx
+from src.services.curation import processing_store
 from src.services.curation.identity_text_mode import project_mode
 from src.services.curation.region_text_reread import COUNT_NAMES, ENGINE_CLIENT
 from src.services.detection.cascade_detect.ocr_recognizer import (
@@ -100,6 +103,7 @@ async def _walk(
                 analyser_id=analyser,
                 after_photo_key=state['after'],
                 limit=PAGE,
+                detected_only=True,
             )
         if not keys:
             state.update(phase=READ_PHASE if phase == BOXES_PHASE else 'done', after=0)
@@ -128,6 +132,8 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
         async with ctx.session() as session:
             if await project_mode(session, project) == 'off':
                 return {'skipped': 1, 'off': 1}
+            if not await processing_store.runs_stage(session, project, 'library', 'detect'):
+                return {'skipped': 1, 'detect_off': 1}
         if not await model_installed(IDENTITY_TEXT_DETECTOR):
             return {'skipped': 1, 'detector_missing': 1}
         async with ctx.session() as session:
@@ -156,6 +162,8 @@ async def wants_run(project: uuid.UUID) -> bool:
     start (the next photo run, the stages page) finds it again."""
     async with async_session_factory()() as session, project_tx(session, project):
         if await project_mode(session, project) == 'off':
+            return False
+        if not await processing_store.runs_stage(session, project, 'library', 'detect'):
             return False
         try:
             if not await model_installed(IDENTITY_TEXT_DETECTOR):

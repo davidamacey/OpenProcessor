@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
 from src.domain.processing_words import AlwaysKey
+from src.domain.staged_analysis import AnalysisScope
 
 
 class _Wire(BaseModel):
@@ -33,6 +34,31 @@ class ProcessingStages(_Wire):
     signals: bool
     clustering: bool
     previews: bool
+
+
+class StageOverride(_Wire):
+    """What one run skips. A run may only narrow the project's choice: `false` skips the stage (and the
+    stages that need it), `true` or absent leaves the project's choice alone, and `true` for a stage
+    the project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`)."""
+
+    detect: bool | None = None
+    region: bool | None = None
+    embed_crops: bool | None = None
+    embed_frame: bool | None = None
+    faces: bool | None = None
+    ocr: bool | None = None
+    near_duplicates: bool | None = None
+    signals: bool | None = None
+    clustering: bool | None = None
+    previews: bool | None = None
+
+    def stated(self) -> dict[str, bool]:
+        """The stages the run says something about, as the domain's :func:`narrow` takes them."""
+        return self.model_dump(exclude_none=True)
+
+    def skipped(self) -> dict[str, bool]:
+        """Only the stages the run skips (`false` each): what a source or a run keeps, a `true` being the choice itself."""
+        return {stage: False for stage, wanted in self.stated().items() if not wanted}
 
 
 class ProcessingProposal(_Wire):
@@ -114,6 +140,50 @@ class AlwaysPart(_Wire):
     label: str
 
 
+class BackfillFilter(_Wire):
+    """The photos a backfill reads: the shape of the reprocess filter, limited to what a backfill needs."""
+
+    all_images: bool = False
+    missing_status: bool = False
+    analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+
+
+class BackfillTargets(_Wire):
+    filter: BackfillFilter
+
+
+class BackfillEmbed(_Wire):
+    only_missing: bool = False
+    parts: list[Literal['crop', 'frame', 'region']] | None = None
+
+
+class BackfillReprocess(_Wire):
+    """A reprocess request, as `POST /reprocess` takes it: send it back verbatim to run the backfill."""
+
+    targets: BackfillTargets
+    scopes: list[Literal['detect', 'region', 'embed', 'faces', 'ocr', 'signals']]
+    region_mode: Literal['redetect', 'reverify'] = 'redetect'
+    embed: BackfillEmbed = Field(default_factory=BackfillEmbed)
+    dry_run: bool = False
+
+
+class BackfillStep(_Wire):
+    """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
+    the action of a run that fills the stage, never both."""
+
+    stage: ProcessingStage
+    sentence: str
+    suggested_reprocess: BackfillReprocess | None = Field(
+        description='The request to `POST .../reprocess`; null for a stage an action fills.'
+    )
+    action: Literal['near_duplicates_run', 'cluster_run'] | None = Field(
+        description=(
+            '`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is '
+            '`POST .../clusters/runs`; null for a stage a reprocess fills.'
+        )
+    )
+
+
 class ProcessingView(_Wire):
     kind: ChoiceKind
     preset: PresetName
@@ -126,4 +196,11 @@ class ProcessingView(_Wire):
     always: list[AlwaysPart]
     staged: bool = Field(
         description='Faces and text wait for the follow-up pass while `OP_STAGED_INGEST` is on.'
+    )
+    backfill: list[BackfillStep] = Field(
+        default_factory=list,
+        description=(
+            'Filled only in the answer of a write: one step for each stage the write turned on, '
+            'to run over the photos stored while it was off. Empty on a read and on a preview.'
+        ),
     )

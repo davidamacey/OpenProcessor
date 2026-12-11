@@ -527,3 +527,29 @@ class = "exact"
 
 [kernels.vprep_letterbox_u8]
 class = "exact"
+
+# The `ocr16` area (lane v8-ocr-fp16): the FP16 forms of the pooling window, the global average pool and the gate
+# product of the convolutional families. Rows are the classes' own limits until the device legs measure them.
+
+# The maximum or a strided pick of FP16 values is a copy of one of them; the mean of at most six FP16 values is an FP32
+# sum and one division rounded once to FP16, against the f64 mean rounded once (a double-rounding tie moves it by 1 ulp).
+[kernels.ocr16_window_f16]
+class = "one_rounding"
+
+# An FP32 sum of FP16 values in blocks of 16 pixels and groups of 16 blocks, one division, one rounding to FP16.
+[kernels.ocr16_gpool_f16]
+class = "one_rounding"
+
+# One FP32 product of two FP16 values, rounded once: the correctly rounded product.
+[kernels.ocr16_scale_f16]
+class = "exact"
+
+# The `vit16` area: attention fused flash-style on tensor cores. FP32 scores from `mma`, an online softmax with FP32
+# `exp`, probabilities rounded to FP16 for `P V`, one rounding of the output: the same bound as `convmma_attn_f16`.
+[kernels.vit16_attn_h64_f16]
+class = "fused"
+max_scaled_excess = 1.0
+
+[kernels.vit16_attn_h32_f16]
+class = "fused"
+max_scaled_excess = 1.0

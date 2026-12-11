@@ -73,7 +73,10 @@ async fn a_single_ingest_gets_the_recorded_core_answer() {
             assert_eq!(call["photos"].as_array().unwrap().len(), 1);
             assert_eq!(call["options"]["image_ids"], json!([id]));
             assert_eq!(call["options"]["enable_ocr"], false);
-            assert_eq!(call["options"]["enable_faces"], true);
+            // a field the form did not carry is null, not true: only an explicit true can be
+            // told from "the library's own choice decides"
+            assert_eq!(call["options"]["enable_faces"], json!(null));
+            assert_eq!(call["options"]["detect_near_duplicates"], json!(null));
             assert_eq!(call["options"]["skip_duplicates"], true);
         }
     })
@@ -190,6 +193,33 @@ async fn a_curation_upload_is_not_given_the_core_dialect() {
             StatusCode::UNPROCESSABLE_ENTITY,
             "the single route reads `image`"
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_curation_upload_forwards_its_stages_field() {
+    bounded("a_curation_upload_forwards_its_stages_field", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        let skipped = r#"{"faces": false, "ocr": false}"#;
+        let answer = post(
+            &front,
+            "/curation/projects/p7/ingest/upload",
+            multipart(&[Part::File("a.jpg", BYTES), Part::Text("stages", skipped)]),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let plain = post(
+            &front,
+            "/curation/projects/p7/ingest/upload",
+            multipart(&[Part::File("a.jpg", BYTES)]),
+        )
+        .await;
+        assert_eq!(plain.status, StatusCode::OK);
+        let calls = control.uploaded.lock().unwrap().clone();
+        assert_eq!(calls[0]["stages"], json!({"faces": false, "ocr": false}));
+        assert!(calls[1].get("stages").is_none(), "{}", calls[1]);
     })
     .await;
 }

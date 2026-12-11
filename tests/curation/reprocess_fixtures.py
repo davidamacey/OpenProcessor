@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from curation.engine_fakes import DetectionsEngine
+from curation.ingest_fakes import bound_recipe
 from src.config import DetectionProfile, RegionStatus, get_curation_config
 from src.services.curation.ingest import CurationIngestService
 
@@ -261,6 +262,7 @@ def make_service(triton: FakeTriton, pe: FakePE | None = None) -> CurationIngest
         profile=profile,
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
+        recipe=bound_recipe(),
     )
     svc.frame_engine = _TritonEngine(triton)
     return svc

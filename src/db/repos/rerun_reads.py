@@ -18,6 +18,7 @@ from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import FilterSql
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.rerun_locks import CLASS_LOCKED, ITEM_LOCKED, REGION_SET_LOCKED
+from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.wire_ids import to_uuid, to_wire
 
 
@@ -117,6 +118,33 @@ async def photos_in_ledger_states(
             'AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
         ),
         {'project': project_id, 'kind': kind, 'states': list(states), 'after': after, 'n': limit},
+    )
+    return [StoredPhoto(r.photo_key, to_wire(r.image_id), r.storage_key) for r in rows]
+
+
+STAGE_OFF_PAGE = text(
+    'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
+    "JOIN photos p ON p.photo_key = l.photo_key AND p.media_kind = 'photo' "
+    "WHERE l.project_id = :project AND l.kind = :kind AND l.state = 'skipped' "
+    'AND l.reason = :stage_off AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
+)
+
+
+async def photos_stage_off(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, *, after: int, limit: int
+) -> list[StoredPhoto]:
+    """A keyset page of the photos whose ledger row of ``kind`` is ``skipped`` for ``stage_off`` (the stage was
+    left out of the project's processing choice when they were stored); a row skipped for any other reason is not
+    selected (``ix_analysis_ledger_open``)."""
+    rows = await session.execute(
+        STAGE_OFF_PAGE,
+        {
+            'project': project_id,
+            'kind': kind,
+            'stage_off': STAGE_OFF_REASON,
+            'after': after,
+            'n': limit,
+        },
     )
     return [StoredPhoto(r.photo_key, to_wire(r.image_id), r.storage_key) for r in rows]
 

@@ -15,6 +15,7 @@ workspace = true
 bytes.workspace = true
 crossbeam-channel.workspace = true
 cudakit.workspace = true
+gpu_ctx_gate = { path = "../gpu_ctx_gate" }
 libloading.workspace = true
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 

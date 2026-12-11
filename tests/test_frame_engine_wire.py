@@ -54,9 +54,8 @@ def test_the_ingest_plan_parses_and_round_trips() -> None:
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
 
 
-def test_the_engine_branches_are_the_plan_vocabulary_minus_api_branches() -> None:
-    assert set(wire.ENGINE_BRANCHES) <= set(BRANCHES)
-    assert set(BRANCHES) - set(wire.ENGINE_BRANCHES) == {'near_duplicates'}
+def test_the_engine_branches_are_the_plan_vocabulary() -> None:
+    assert wire.ENGINE_BRANCHES == BRANCHES
     assert set(wire.ENGINE_BRANCHES) >= wire.BUILT_BRANCHES - {wire.DERIVATIVES}
     assert {'signals'} <= set(wire.ENGINE_BRANCHES)
 

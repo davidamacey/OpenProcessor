@@ -3,10 +3,27 @@
 //! runs on the session's stream after the pass and only its index and value per row are copied, where
 //! a full read ([`Bound::read_output`]) copies every row.
 //!
+//! A session with the guard reads the images it flagged after the arg-max (`Bound::read_best_flagged`).
+//!
 //! Docs read: cudarc 0.19.10 `CudaStream::alloc_zeros` and `CudaStream::clone_dtoh`; the
 //! `norm_argmax_f32` contract in `kernels::norm`.
 
+use cudakit::cudarc::driver::CudaSlice;
+
 use super::{Bound, CudaRunError, Runner};
+
+/// What a best-class read answered: each row's best index and value, and the images a guarded
+/// session flagged (a NaN or an infinity in a trunk output): their rows are not an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BestRead {
+    /// The lowest index of each row's maximum, `[batch][rows]`.
+    pub index: Vec<u32>,
+    /// Each row's maximum, `[batch][rows]`.
+    pub value: Vec<f32>,
+    /// The images (by position in the batch) whose trunk outputs held a non-finite value. Empty
+    /// without the guard.
+    pub flagged: Vec<usize>,
+}
 
 impl Bound {
     /// Waits for the queued pass and returns, for every row of `d` output values, the lowest index
@@ -55,5 +72,35 @@ impl Bound {
             runner.stream.clone_dtoh(&index)?,
             runner.stream.clone_dtoh(&value)?,
         ))
+    }
+
+    /// [`Self::read_best`] for a session with the non-finite guard: the guard's `flags` (one word
+    /// per image of the session's largest batch, zeroed and set on this stream by the pass) come
+    /// down after the arg-max, which waited for the pass, so they are final. The flagged images'
+    /// rows are not an answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_best`]; [`CudaRunError::Driver`] when the copy of the flags failed.
+    pub(in crate::net::cuda) fn read_best_flagged(
+        &self,
+        runner: &Runner,
+        d: usize,
+        flags: &CudaSlice<u32>,
+    ) -> Result<BestRead, CudaRunError> {
+        let (index, value) = self.read_best(runner, d)?;
+        let flagged = runner
+            .stream
+            .clone_dtoh(flags)?
+            .iter()
+            .enumerate()
+            .filter(|(_, word)| **word != 0)
+            .map(|(image, _)| image)
+            .collect();
+        Ok(BestRead {
+            index,
+            value,
+            flagged,
+        })
     }
 }

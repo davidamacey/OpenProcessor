@@ -86,6 +86,7 @@ fn the_ingest_plan_is_what_the_python_server_builds() {
             &IngestPlan {
                 detector,
                 crop_vectors,
+                frame_vector: case["frame_vector"].as_bool().unwrap(),
             },
             &encoders(&case["encoders"]),
         );

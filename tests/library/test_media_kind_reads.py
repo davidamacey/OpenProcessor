@@ -68,6 +68,7 @@ _put(
     'the work list of an analyzer kind: a video has its own analysis job, never the photo engine (fact 17)',
     '_OPEN_OF_IMAGES',
     '_WORK_LIST',
+    '_WORK_LIST_DETECTED',
     'newest_waiting_sql',
     '_RUN_WITHOUT_LEDGER',
 )
@@ -90,6 +91,7 @@ _put(
     'photos_by_image_ids',
     'photos_page',
     'photos_in_ledger_states',
+    'STAGE_OFF_PAGE',
 )
 _put(
     _repo('reindex_reads'),
@@ -1233,6 +1235,7 @@ def test_a_video_aware_entry_names_its_lane() -> None:
     ('module', 'unit'),
     [
         ('src/db/repos/analysers.py', '_WORK_LIST'),
+        ('src/db/repos/analysers.py', '_WORK_LIST_DETECTED'),
         ('src/db/repos/analysers.py', '_RUN_WITHOUT_LEDGER'),
         ('src/db/repos/analysers.py', '_OPEN_OF_IMAGES'),
         ('src/db/repos/face_regions.py', 'PHOTOS_PAGE'),

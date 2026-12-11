@@ -211,7 +211,7 @@ async def test_an_erased_source_photo_is_not_ingested_again_by_the_folder_walk(
     async def fingerprints(_paths: Any) -> list[Any]:
         return [PhotoFile(key, content)]
 
-    async def service(_registry: Any) -> _Service:
+    async def service(_registry: Any, *, stages: Any = None) -> _Service:
         return _Service()
 
     monkeypatch.setattr(ingest, 'is_servable_image_path', lambda _path: True)

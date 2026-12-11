@@ -17,7 +17,7 @@ from sqlalchemy import exists, func, select
 
 from src.db.models.jobs import Job
 from src.db.models.training import Promotion, TrainingRun
-from src.db.repos import near_dup as near_dup_repo
+from src.db.repos import near_dup as near_dup_repo, settings as settings_repo
 from src.db.repos.photo_reads import photo_totals
 from src.db.repos.review_counts import has_probe_predictions, tab_totals
 from src.db.session import project_tx
@@ -33,6 +33,7 @@ from src.services.curation.detector_adoption import detector_census, plan_adopti
 from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP
 from src.services.curation.export_datasets import scan_export_datasets
 from src.services.curation.open_vocab_run import OPEN_VOCAB_CLASS_GROUP
+from src.services.curation.processing_store import row_runs
 from src.services.curation.region_class import REGION_CLASS_GROUP
 from src.services.curation.review_filters import ReviewFilters
 from src.services.curation.review_listing import review_tab_totals
@@ -64,6 +65,10 @@ class WorkflowFacts:
     item_partitions: int = 0
     item_partition_serving: bool = False
     image_near_dup_run: bool = False
+    clustering_on: bool = True
+    """The project's processing choice runs ``clustering``: the cluster steps are part of its workflow."""
+    near_duplicates_on: bool = True
+    """The project's processing choice runs ``near_duplicates``: the near-duplicate step is part of its workflow."""
     exports: int = 0
     training_runs: int = 0
     training_finished: int = 0
@@ -215,18 +220,11 @@ def _disagreements_step(f: WorkflowFacts) -> WorkflowStep:
     )
 
 
-def build_steps(f: WorkflowFacts) -> WorkflowSteps:
-    steps = [
-        WorkflowStep(
-            id='ingest',
-            label='Add images',
-            detail=f'{_plural(f.images, "image", "images")} indexed.'
-            if f.images
-            else 'No images yet.',
-            done=f.images > 0,
-            section='ingest',
-        ),
-        _classes_step(f),
+def _cluster_steps(f: WorkflowFacts) -> list[WorkflowStep]:
+    """The two cluster steps, left out while the choice has ``clustering`` off (never shown as undone)."""
+    if not f.clustering_on:
+        return []
+    return [
         WorkflowStep(
             id='cluster',
             label='Cluster items',
@@ -247,14 +245,14 @@ def build_steps(f: WorkflowFacts) -> WorkflowSteps:
             section='workspace',
             query='view=clusters',
         ),
-        _label_step(f),
-        WorkflowStep(
-            id='hotkeys',
-            label='Give every class a hotkey letter',
-            detail=_hotkeys_detail(f),
-            done=f.active_classes > 0 and (f.hotkeys_missing == 0 or f.hotkeys_free == 0),
-            section='classes',
-        ),
+    ]
+
+
+def _near_dup_steps(f: WorkflowFacts) -> list[WorkflowStep]:
+    """The near-duplicate step, left out while the choice has ``near_duplicates`` off."""
+    if not f.near_duplicates_on:
+        return []
+    return [
         WorkflowStep(
             id='near_dups',
             label='Find near-duplicate images',
@@ -265,6 +263,31 @@ def build_steps(f: WorkflowFacts) -> WorkflowSteps:
             section='workspace',
             query='view=gallery&near_dup=collapsed',
         ),
+    ]
+
+
+def build_steps(f: WorkflowFacts) -> WorkflowSteps:
+    steps = [
+        WorkflowStep(
+            id='ingest',
+            label='Add images',
+            detail=f'{_plural(f.images, "image", "images")} indexed.'
+            if f.images
+            else 'No images yet.',
+            done=f.images > 0,
+            section='ingest',
+        ),
+        _classes_step(f),
+        *_cluster_steps(f),
+        _label_step(f),
+        WorkflowStep(
+            id='hotkeys',
+            label='Give every class a hotkey letter',
+            detail=_hotkeys_detail(f),
+            done=f.active_classes > 0 and (f.hotkeys_missing == 0 or f.hotkeys_free == 0),
+            section='classes',
+        ),
+        *_near_dup_steps(f),
         WorkflowStep(
             id='export',
             label='Export the dataset',
@@ -366,6 +389,7 @@ async def gather_facts(
     async with project_tx(session, project):
         probe_scored = await has_probe_predictions(session, project)
         census = await detector_census(session, project)
+        settings = await settings_repo.get_settings(session, project)
     audit_pending = await has_pending_audit(session, project)
     plan = plan_adoption(census, classes)
     async with project_tx(session, project):
@@ -389,6 +413,8 @@ async def gather_facts(
             classes_below_floor=below,
             item_partitions=len(partitions),
             item_partition_serving=serving is not None,
+            clustering_on=row_runs(settings, 'clustering'),
+            near_duplicates_on=row_runs(settings, 'near_duplicates'),
             image_near_dup_run=await near_dup_repo.current_run(session, project, 'image')
             is not None,
             exports=len(await asyncio.to_thread(scan_export_datasets)),

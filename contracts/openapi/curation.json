@@ -6169,6 +6169,188 @@
         "title": "Automations",
         "type": "object"
       },
+      "BackfillEmbed": {
+        "additionalProperties": false,
+        "properties": {
+          "only_missing": {
+            "default": false,
+            "title": "Only Missing",
+            "type": "boolean"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "crop",
+                    "frame",
+                    "region"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parts"
+          }
+        },
+        "title": "BackfillEmbed",
+        "type": "object"
+      },
+      "BackfillFilter": {
+        "additionalProperties": false,
+        "description": "The photos a backfill reads: the shape of the reprocess filter, limited to what a backfill needs.",
+        "properties": {
+          "all_images": {
+            "default": false,
+            "title": "All Images",
+            "type": "boolean"
+          },
+          "analysis_skipped": {
+            "items": {
+              "enum": [
+                "faces",
+                "ocr",
+                "signals"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Skipped",
+            "type": "array"
+          },
+          "missing_status": {
+            "default": false,
+            "title": "Missing Status",
+            "type": "boolean"
+          }
+        },
+        "title": "BackfillFilter",
+        "type": "object"
+      },
+      "BackfillReprocess": {
+        "additionalProperties": false,
+        "description": "A reprocess request, as `POST /reprocess` takes it: send it back verbatim to run the backfill.",
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "embed": {
+            "$ref": "#/components/schemas/BackfillEmbed"
+          },
+          "region_mode": {
+            "default": "redetect",
+            "enum": [
+              "redetect",
+              "reverify"
+            ],
+            "title": "Region Mode",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "detect",
+                "region",
+                "embed",
+                "faces",
+                "ocr",
+                "signals"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "targets": {
+            "$ref": "#/components/schemas/BackfillTargets"
+          }
+        },
+        "required": [
+          "targets",
+          "scopes"
+        ],
+        "title": "BackfillReprocess",
+        "type": "object"
+      },
+      "BackfillStep": {
+        "additionalProperties": false,
+        "description": "What turning a stage on offers for the photos stored while it was off: a reprocess to run, or\nthe action of a run that fills the stage, never both.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "near_duplicates_run",
+                  "cluster_run"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is `POST .../clusters/runs`; null for a stage a reprocess fills.",
+            "title": "Action"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "region",
+              "embed_crops",
+              "embed_frame",
+              "faces",
+              "ocr",
+              "near_duplicates",
+              "signals",
+              "clustering",
+              "previews"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "suggested_reprocess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackfillReprocess"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request to `POST .../reprocess`; null for a stage an action fills."
+          }
+        },
+        "required": [
+          "stage",
+          "sentence",
+          "suggested_reprocess",
+          "action"
+        ],
+        "title": "BackfillStep",
+        "type": "object"
+      },
+      "BackfillTargets": {
+        "additionalProperties": false,
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/BackfillFilter"
+          }
+        },
+        "required": [
+          "filter"
+        ],
+        "title": "BackfillTargets",
+        "type": "object"
+      },
       "BackupCheckAnswer": {
         "additionalProperties": false,
         "examples": [
@@ -9392,6 +9574,17 @@
               }
             ],
             "title": "Source Id"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages of the project's processing choice this run skips: `false` skips one and the stages that need it; `true` or absent leaves the choice alone. A run cannot turn on a stage the choice has off (422 `processing_invalid`, reason `stage_not_in_choice`)."
           }
         },
         "title": "BulkIngestRequest",
@@ -9543,6 +9736,10 @@
           "source_tag": {
             "title": "Source Tag",
             "type": "string"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageOverride",
+            "description": "The stages this run skips (`false` each)."
           }
         },
         "required": [
@@ -14162,19 +14359,6 @@
           "cluster_uid"
         ],
         "title": "ClusterTarget",
-        "type": "object"
-      },
-      "ClusteringPolicy": {
-        "additionalProperties": false,
-        "description": "``automatic`` false: ingest and embed runs place no item into a cluster,\nthe cluster-refresh daemon starts no retrain and the auto-label worker's\nidle centroid retrain skips the project. Explicit clustering requests\n(``/clusters/*`` and auto-label jobs) are unaffected.",
-        "properties": {
-          "automatic": {
-            "default": true,
-            "title": "Automatic",
-            "type": "boolean"
-          }
-        },
-        "title": "ClusteringPolicy",
         "type": "object"
       },
       "CocoAnnotationFileSpec": {
@@ -18810,6 +18994,17 @@
             "minLength": 1,
             "title": "Source Tag",
             "type": "string"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages of the project's processing choice this import skips for the photos it stores (`false` skips one and the stages that need it); an import cannot turn on a stage the choice has off."
           }
         },
         "title": "DatasetImportOptions",
@@ -20811,6 +21006,17 @@
             "minLength": 1,
             "title": "Source",
             "type": "string"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages this upload skips; see `stages` of `POST .../ingest/bulk`."
           }
         },
         "required": [
@@ -21613,9 +21819,7 @@
             "default": "all",
             "enum": [
               "all",
-              "selected",
-              "lazy",
-              "none"
+              "selected"
             ],
             "title": "Mode",
             "type": "string"
@@ -30596,6 +30800,17 @@
             "minItems": 1,
             "title": "Items",
             "type": "array"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages this batch skips; see `stages` of `POST .../ingest/bulk`."
           }
         },
         "required": [
@@ -30967,6 +31182,17 @@
             "minLength": 1,
             "title": "Source",
             "type": "string"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages this call skips; see `stages` of `POST .../ingest/bulk`."
           }
         },
         "required": [
@@ -30978,9 +31204,6 @@
       "IngestPolicy": {
         "additionalProperties": false,
         "properties": {
-          "clustering": {
-            "$ref": "#/components/schemas/ClusteringPolicy"
-          },
           "detect": {
             "$ref": "#/components/schemas/DetectFilter"
           },
@@ -30999,9 +31222,6 @@
       "IngestPolicyBody": {
         "additionalProperties": false,
         "properties": {
-          "clustering": {
-            "$ref": "#/components/schemas/ClusteringPolicy"
-          },
           "detect": {
             "$ref": "#/components/schemas/DetectFilter"
           },
@@ -31069,9 +31289,6 @@
       "IngestPolicyPutResponse": {
         "additionalProperties": false,
         "properties": {
-          "clustering": {
-            "$ref": "#/components/schemas/ClusteringPolicy"
-          },
           "detect": {
             "$ref": "#/components/schemas/DetectFilter"
           },
@@ -31098,9 +31315,6 @@
         "additionalProperties": false,
         "description": "``PUT`` body: the policy plus the revision the caller read.",
         "properties": {
-          "clustering": {
-            "$ref": "#/components/schemas/ClusteringPolicy"
-          },
           "detect": {
             "$ref": "#/components/schemas/DetectFilter"
           },
@@ -32146,6 +32360,17 @@
             ],
             "title": "Source"
           },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageOverride"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the stages the source skips; `{}` clears them, absent leaves them."
+          },
           "triggers": {
             "anyOf": [
               {
@@ -32235,6 +32460,10 @@
             "minLength": 1,
             "title": "Source",
             "type": "string"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageOverride",
+            "description": "The stages every run of the source skips (`false` each); see `stages` of `POST .../ingest/bulk`."
           },
           "triggers": {
             "$ref": "#/components/schemas/TriggersWire"
@@ -32390,6 +32619,10 @@
           "source_id": {
             "title": "Source Id",
             "type": "string"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageOverride",
+            "description": "The stages every run of the source skips (`false` each)."
           },
           "triggers": {
             "$ref": "#/components/schemas/TriggersWire"
@@ -52124,10 +52357,8 @@
             },
             "source_state": "present",
             "text": {
-              "available": false,
-              "failure": "The reading engine stopped while it read this one.",
-              "ocr": "",
-              "retry_scope": "ocr"
+              "available": true,
+              "ocr": "TAP Air Portugal"
             },
             "width": 4000
           }
@@ -53411,10 +53642,8 @@
         "additionalProperties": false,
         "examples": [
           {
-            "available": false,
-            "failure": "The reading engine stopped while it read this one.",
-            "ocr": "",
-            "retry_scope": "ocr"
+            "available": true,
+            "ocr": "TAP Air Portugal"
           }
         ],
         "properties": {
@@ -58268,6 +58497,14 @@
               "$ref": "#/components/schemas/AlwaysPart"
             },
             "title": "Always",
+            "type": "array"
+          },
+          "backfill": {
+            "description": "Filled only in the answer of a write: one step for each stage the write turned on, to run over the photos stored while it was off. Empty on a read and on a preview.",
+            "items": {
+              "$ref": "#/components/schemas/BackfillStep"
+            },
+            "title": "Backfill",
             "type": "array"
           },
           "effects": {
@@ -66733,11 +66970,24 @@
             "items": {
               "enum": [
                 "faces",
-                "ocr"
+                "ocr",
+                "signals"
               ],
               "type": "string"
             },
             "title": "Analysis Pending",
+            "type": "array"
+          },
+          "analysis_skipped": {
+            "items": {
+              "enum": [
+                "faces",
+                "ocr",
+                "signals"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Skipped",
             "type": "array"
           },
           "audit_outcome": {
@@ -67437,7 +67687,8 @@
                 "vlm",
                 "embed",
                 "faces",
-                "ocr"
+                "ocr",
+                "signals"
               ],
               "type": "string"
             },
@@ -67505,7 +67756,8 @@
                 "vlm",
                 "embed",
                 "faces",
-                "ocr"
+                "ocr",
+                "signals"
               ],
               "type": "string"
             },
@@ -67549,7 +67801,8 @@
                 "vlm",
                 "embed",
                 "faces",
-                "ocr"
+                "ocr",
+                "signals"
               ],
               "type": "string"
             },
@@ -67626,7 +67879,8 @@
               "vlm",
               "embed",
               "faces",
-              "ocr"
+              "ocr",
+              "signals"
             ],
             "title": "Scope",
             "type": "string"
@@ -79126,6 +79380,124 @@
           "stacks"
         ],
         "title": "Stacks",
+        "type": "object"
+      },
+      "StageOverride": {
+        "additionalProperties": false,
+        "description": "What one run skips. A run may only narrow the project's choice: `false` skips the stage (and the\nstages that need it), `true` or absent leaves the project's choice alone, and `true` for a stage\nthe project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`).",
+        "properties": {
+          "clustering": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clustering"
+          },
+          "detect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detect"
+          },
+          "embed_crops": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embed Crops"
+          },
+          "embed_frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embed Frame"
+          },
+          "faces": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Faces"
+          },
+          "near_duplicates": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Duplicates"
+          },
+          "ocr": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr"
+          },
+          "previews": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previews"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "signals": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signals"
+          }
+        },
+        "title": "StageOverride",
         "type": "object"
       },
       "StageRow": {
@@ -148675,7 +149047,7 @@
         ]
       },
       "put": {
-        "description": "Replace the choice with a preset or a whole stage set. Nothing is added or dropped to make a\nset valid: a refused set answers 422 `processing_invalid` with the reason, the stage at fault\nand the sentence. 409 `revision_conflict` when `expected_revision` is not the settings\nrevision, 409 `in_use` while a faces purge runs and faces would turn on. Affects new photos\nonly; stored data is never changed. A library's `faces` stage is its `faces_enabled` setting\nand the two are written together.",
+        "description": "Replace the choice with a preset or a whole stage set. Nothing is added or dropped to make a\nset valid: a refused set answers 422 `processing_invalid` with the reason, the stage at fault\nand the sentence. 409 `revision_conflict` when `expected_revision` is not the settings\nrevision, 409 `in_use` while a faces purge runs and faces would turn on. Affects new photos\nonly; stored data is never changed. A library's `faces` stage is its `faces_enabled` setting\nand the two are written together. The answer's `backfill` lists, for each stage the write turned on, the\nrequest that fills it for the photos stored while it was off.",
         "operationId": "put_processing_curation_projects__project__processing_put",
         "parameters": [
           {

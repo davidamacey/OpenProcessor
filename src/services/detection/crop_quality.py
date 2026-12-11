@@ -29,17 +29,17 @@ def variance_from_sums(n: int, total: int, squares: int) -> float:
     return round((n * squares - total * total) / (n * n), 2)
 
 
-def blur_ratio(box_var: float | None, full_var: float) -> float | None:
+def blur_ratio(box_var: float | None, full_var: float | None) -> float | None:
     """Crop/full Laplacian-variance ratio, or ``None`` when undefined.
 
     Args:
         box_var: Crop Laplacian variance (or ``None``).
-        full_var: Full-image Laplacian variance.
+        full_var: Full-image Laplacian variance (``None`` when the frame was not measured).
 
     Returns:
-        ``round(box_var / full_var, 2)`` or ``None`` if ``box_var`` is missing
-        or ``full_var`` is ~0 (flat frame).
+        ``round(box_var / full_var, 2)`` or ``None`` if ``box_var`` is missing,
+        ``full_var`` is missing or ``full_var`` is ~0 (flat frame).
     """
-    if box_var is None or full_var <= _FULL_VAR_EPS:
+    if box_var is None or full_var is None or full_var <= _FULL_VAR_EPS:
         return None
     return round(box_var / full_var, 2)

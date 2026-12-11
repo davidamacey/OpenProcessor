@@ -31,6 +31,7 @@ from src.domain.processing_choice import (
 )
 from src.schemas.curation.processing import (
     AlwaysPart,
+    BackfillStep,
     FeatureEffect,
     LinkedSwitch,
     PresetOption,
@@ -97,7 +98,10 @@ def _preset_option(choice: ProcessingChoice, name: PresetName, facts: ViewFacts)
     reason = None
     if name != 'custom':
         try:
-            resolve_choice(choice.kind, preset=name, faces_enabled=facts.faces_deployment)
+            # the set this server runs for the preset, not the table's: faces off leaves faces out
+            chosen = resolve_choice(
+                choice.kind, preset=name, faces_enabled=facts.faces_deployment
+            ).stages
         except ChoiceError as err:
             reason = words.refusal(err.reason, err.stage)
     return PresetOption(
@@ -125,8 +129,11 @@ def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:
     return out
 
 
-def build_view(choice: ProcessingChoice, facts: ViewFacts) -> ProcessingView:
-    """The view of ``choice``: one row per stage, one option per preset, one effect per feature."""
+def build_view(
+    choice: ProcessingChoice, facts: ViewFacts, backfill: list[BackfillStep] | None = None
+) -> ProcessingView:
+    """The view of ``choice``: one row per stage, one option per preset, one effect per feature, and the
+    ``backfill`` steps of a write."""
     return ProcessingView(
         kind=choice.kind,
         preset=choice.preset,
@@ -147,6 +154,7 @@ def build_view(choice: ProcessingChoice, facts: ViewFacts) -> ProcessingView:
         linked=_linked(choice, facts),
         always=[AlwaysPart(key=k, label=v) for k, v in words.ALWAYS_LABELS.items()],
         staged=facts.staged and choice.kind == 'library',
+        backfill=backfill or [],
     )
 
 
@@ -175,9 +183,13 @@ async def gather_context(
 
 
 async def view_of(
-    session: AsyncSession, project_id: uuid.UUID, choice: ProcessingChoice, row: SettingsRow | None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    choice: ProcessingChoice,
+    row: SettingsRow | None,
+    backfill: list[BackfillStep] | None = None,
 ) -> ProcessingView:
     """The served view of ``choice`` for the project, with the facts read in a project transaction."""
     async with project_tx(session, project_id):
         facts = await gather_context(session, project_id, row)
-    return build_view(choice, facts)
+    return build_view(choice, facts, backfill)

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{Golden, error, tiny_det, tiny_rec};
-use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -49,7 +49,7 @@ fn card() -> Option<Card> {
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
     let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("the kernel runtime"));
+    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     Some(Card { runtime, store })
 }
 
@@ -123,7 +123,7 @@ fn the_recogniser_on_the_card_reads_what_the_host_reads_at_two_widths() {
 }
 
 #[test]
-fn a_shape_the_session_was_not_built_for_is_refused() {
+fn a_batch_the_session_was_not_built_for_is_refused_and_a_new_shape_is_lowered_on_its_first_call() {
     let Some(card) = card() else { return };
     let (_, spec, ckpt) = tiny_rec();
     let owner = ModelId::new("tiny_rec_refusal");
@@ -134,15 +134,29 @@ fn a_shape_the_session_was_not_built_for_is_refused() {
         1,
     )
     .expect("a session");
+    // A width of the network the session was not loaded with is lowered when first asked
+    // (`ShapeSlots`), never run at a near one; a batch past the session's is refused.
     let planes = vec![0u8; 3 * 48 * 80];
     assert!(
+        !session
+            .shapes()
+            .contains(&Shape::rec(80).expect("a bucket"))
+    );
+    session
+        .run(Shape::rec(80).expect("a bucket"), 1, &planes)
+        .expect("a width lowered on its first call");
+    assert!(
         session
-            .run(Shape::rec(80).expect("a bucket"), 1, &planes)
-            .is_err()
+            .shapes()
+            .contains(&Shape::rec(80).expect("a bucket"))
     );
     assert!(
         session
             .run(Shape::rec(72).expect("a bucket"), 2, &planes)
             .is_err()
+    );
+    assert!(
+        Shape::rec(8).is_err(),
+        "a width outside the buckets is no shape"
     );
 }

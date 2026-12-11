@@ -235,7 +235,7 @@ impl PrecisionSessions {
             )));
         }
         let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
-        let runner = runner_for(runtime, &[program], fp.is_some())?;
+        let runner = runner_for(runtime, &[program], fp.as_ref())?;
         let suppression = SuppressionSlot::of(program);
         suppression.prime(&runner)?;
         let arena = match shared {
@@ -601,13 +601,16 @@ fn capture(
 }
 
 /// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
-/// tails of every shape it serves): cuBLASLt for a linear layer, the `obb` area
-/// for the oriented-box steps, the `convmma` area for an FP16 session; the others stay unloaded, so a
-/// detector needs neither built.
+/// tails of every shape it serves): cuBLASLt for a linear layer, the `gelu` and `attn` areas for the
+/// transformer steps, the `clip` area for a gate product (the FP32 rerun's), the `obb` area for the
+/// oriented-box steps, the `convmma` area for an FP16 session (`fp`: the program's FP16 form) and the
+/// `ocr16` area when that form has a pooling window, a global pool or a gate product, the `vit16` area
+/// when it has attention of a head of 64 or 32 channels; the others stay
+/// unloaded, so a detector needs neither built.
 pub(super) fn runner_for(
     runtime: &Arc<NnRuntime>,
     programs: &[&Program],
-    fp16: bool,
+    fp: Option<&Fp16Program>,
 ) -> Result<Runner, CudaRunError> {
     let mut steps = programs.iter().flat_map(|p| p.steps.iter());
     let linear = steps
@@ -617,10 +620,29 @@ pub(super) fn runner_for(
         matches!(s, Step::ObbDecode(_) | Step::ObbNms(_))
             || matches!(s, Step::Decode(d) if d.form == RowForm::Oriented)
     });
+    let transformer = steps.clone().any(|s| {
+        matches!(
+            s,
+            Step::Gelu(_) | Step::Rope(_) | Step::Sdpa(_) | Step::AddRows(_) | Step::SetRows(_)
+        )
+    });
+    let gated = steps.clone().any(|s| matches!(s, Step::ChannelScale(_)));
     let anchored = steps.any(|s| matches!(s, Step::AnchorDecode(_)));
     let mut runner = Runner::load(runtime)?;
-    if fp16 {
+    if let Some(fp) = fp {
         runner = runner.with_convmma()?;
+        if fp.needs_ocr16() {
+            runner = runner.with_ocr16()?;
+        }
+        if fp.needs_vit16() {
+            runner = runner.with_vit16()?;
+        }
+    }
+    if gated {
+        runner = runner.with_clip()?;
+    }
+    if transformer {
+        runner = runner.with_transformer()?;
     }
     if anchored {
         runner = runner.with_anchor()?;

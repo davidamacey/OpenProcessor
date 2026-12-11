@@ -8,6 +8,36 @@ export interface AlwaysPart {
   label: string;
 }
 
+export interface BackfillEmbed {
+  only_missing: boolean;
+  parts: ('crop' | 'frame' | 'region')[] | null;
+}
+
+export interface BackfillFilter {
+  all_images: boolean;
+  missing_status: boolean;
+  analysis_skipped: ('faces' | 'ocr' | 'signals')[];
+}
+
+export interface BackfillReprocess {
+  targets: BackfillTargets;
+  scopes: ('detect' | 'region' | 'embed' | 'faces' | 'ocr' | 'signals')[];
+  region_mode: 'redetect' | 'reverify';
+  embed: BackfillEmbed;
+  dry_run: boolean;
+}
+
+export interface BackfillStep {
+  stage: 'detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  sentence: string;
+  suggested_reprocess: BackfillReprocess | null;
+  action: 'near_duplicates_run' | 'cluster_run' | null;
+}
+
+export interface BackfillTargets {
+  filter: BackfillFilter;
+}
+
 export interface BatchIngestSummaryResponse {
   successful: number;
   duplicates: number;
@@ -24,10 +54,6 @@ export interface BatchIngestSummaryResponse {
   indexed_faces: number;
   indexed_ocr: number;
   near_duplicates: number;
-}
-
-export interface ClusteringPolicy {
-  automatic: boolean;
 }
 
 export interface CurationBatchIngestResponse {
@@ -73,6 +99,7 @@ export interface DirectUploadFinishPart {
 export interface DirectUploadFinishRequest {
   files: DirectUploadFinishFile[];
   source: string;
+  stages: StageOverride | null;
 }
 
 export interface DirectUploadFinishResponse {
@@ -124,7 +151,7 @@ export interface EmbeddingPolicy {
   min_confidence: number | null;
   min_box_area_frac: number | null;
   max_per_image: number | null;
-  mode: 'all' | 'selected' | 'lazy' | 'none';
+  mode: 'all' | 'selected';
   classes: string[];
 }
 
@@ -150,6 +177,7 @@ export interface IngestBatchItem {
 export interface IngestBatchRequest {
   items: IngestBatchItem[];
   ingest_run_id: string | null;
+  stages: StageOverride | null;
 }
 
 export interface IngestConfigResponse {
@@ -220,19 +248,18 @@ export interface IngestObjectsRequest {
   items: ObjectItem[];
   source: string;
   ingest_run_id: string | null;
+  stages: StageOverride | null;
 }
 
 export interface IngestPolicy {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   revision: number;
 }
 
 export interface IngestPolicyBody {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
 }
 
 export interface IngestPolicyPreview {
@@ -249,7 +276,6 @@ export interface IngestPolicyPreview {
 export interface IngestPolicyPutResponse {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   revision: number;
   unknown_names: string[];
 }
@@ -257,7 +283,6 @@ export interface IngestPolicyPutResponse {
 export interface IngestPolicyUpdate {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   expected_revision: number;
 }
 
@@ -492,6 +517,7 @@ export interface ProcessingView {
   linked: LinkedSwitch[];
   always: AlwaysPart[];
   staged: boolean;
+  backfill: BackfillStep[];
 }
 
 export interface RegionDependencyStatusResponse {
@@ -505,6 +531,19 @@ export interface RegionDependencyStatusResponse {
 export interface SourceBucket {
   key: string;
   doc_count: number;
+}
+
+export interface StageOverride {
+  detect: boolean | null;
+  region: boolean | null;
+  embed_crops: boolean | null;
+  embed_frame: boolean | null;
+  faces: boolean | null;
+  ocr: boolean | null;
+  near_duplicates: boolean | null;
+  signals: boolean | null;
+  clustering: boolean | null;
+  previews: boolean | null;
 }
 
 export interface StageRow {

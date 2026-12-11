@@ -50,10 +50,13 @@ pub mod lower;
 mod lower16;
 mod lower_vit;
 mod nms;
+mod op_info;
 mod run;
 mod run16;
 mod run_heads;
+mod run_ops;
 mod segpose;
+mod seq16;
 mod suppression;
 mod transformer;
 mod trunk;
@@ -80,13 +83,14 @@ pub use lower::{
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{
-    Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource,
-    ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner, expect_total,
+    BestRead, Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput,
+    DeviceSource, ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner,
+    expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
 pub use suppression::SuppressionSlot;
 pub use trunk::{
     Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
     TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
-    bind_contexts,
+    bind_contexts, check_scratch_alignment,
 };

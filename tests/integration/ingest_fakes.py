@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from curation.engine_fakes import Engine, PlantedBoxEngine
+from curation.ingest_fakes import project_has_no_stored_choice
 from fastapi.testclient import TestClient
 from fused_output import GpuDecodeAbsent, fused_tensor
 from PIL import Image
@@ -188,6 +189,8 @@ def curation_app(
     monkeypatch.setattr(
         'src.services.curation.location_policy_store.read_location_policy', default_policy
     )
+    # the project's processing choice is a settings row too: the project never stored one (everything runs)
+    project_has_no_stored_choice(monkeypatch)
     # ingest.py's service factory reaches AppResources.async_triton_pool /
     # app.state.pe_encoder directly (not via FastAPI Depends()), and the
     # lifespan startup below unconditionally (re)builds both -- so these

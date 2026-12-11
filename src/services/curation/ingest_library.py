@@ -34,7 +34,7 @@ from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.quality_signals import QualityValues, photo_quality
-from src.domain.staged_analysis import STAGED_REASON
+from src.domain.staged_analysis import STAGE_OFF_REASON, STAGED_REASON
 from src.domain.wire_ids import to_uuid, to_wire
 from src.services.engine_inference import (
     FACE_CONFIDENCE,
@@ -83,6 +83,8 @@ class LibraryAnswer:
     is then the lines, or ``None`` because no text branch was asked for)."""
     text_pending: bool = False
     """The text is left for the ``ocr`` scope of the reprocess (staged ingest): its ledger row is written ``pending``."""
+    signals_off: bool = False
+    """The project's processing choice runs no ``signals``: the photo's ledger row says ``skipped``/``stage_off``."""
     signals_failed: bool = False
     """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
     every value NULL and ``colours_read`` false, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
@@ -102,6 +104,7 @@ def library_answer(
     text_on: bool = True,
     faces_pending: bool = False,
     text_pending: bool = False,
+    signals_on: bool = True,
 ) -> LibraryAnswer:
     """Read the faces and text of an engine answer whose frame is ``width`` x ``height`` pixels.
 
@@ -133,6 +136,7 @@ def library_answer(
         _signals(eng),
         text_reason=text_reason or None,
         text_pending=text_pending and not text_on,
+        signals_off=not signals_on,
         signals_failed=eng.branch_error('signals') is not None,
     )
 
@@ -272,7 +276,7 @@ def _text_entry(photo: LibraryPhoto, analyser: int) -> LedgerEntry:
         return LedgerEntry(
             photo.photo_key, 'text_reader', analyser, 'failed', photo.answer.text_reason
         )
-    return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'skipped', 'text_disabled')
+    return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'skipped', STAGE_OFF_REASON)
 
 
 def library_rows(
@@ -287,7 +291,7 @@ def library_rows(
     ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
     ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
     when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
-    text reading off): the state the ``text_read`` trigger of a rule waits for, and what tells "no
+    text reading off, ``stage_off``): the state the ``text_read`` trigger of a rule waits for, and what tells "no
     text found" from "text not read" to the meanings' keep-out band.
 
     ``faces_part`` and ``text_part`` name the parts this write covers: the reprocess of one of them
@@ -306,7 +310,13 @@ def library_rows(
         if text_part and photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
         values = photo.answer.signals
-        if values is not None or photo.answer.signals_failed:
+        if photo.answer.signals_off and analysers.signals is not None:
+            ledger.append(
+                LedgerEntry(
+                    photo.photo_key, 'signals', analysers.signals, 'skipped', STAGE_OFF_REASON
+                )
+            )
+        elif values is not None or photo.answer.signals_failed:
             if analysers.signals is None:
                 raise ValueError('a photo carries signals but the group has no signals analyzer')
             signals.append(
@@ -323,7 +333,7 @@ def library_rows(
             status = photo.answer.faces_status
             reason = photo.answer.faces_reason if status == 'failed' else None
             if status == 'skipped':
-                reason = 'faces_disabled'
+                reason = STAGE_OFF_REASON
             elif status == 'pending':
                 reason = STAGED_REASON
             ledger.append(
@@ -414,7 +424,7 @@ async def store_library(
         await photo_text_analyser(session, ocr_spec()),
         await face_grouping_analyser(session),
         await signals_analyser(session)
-        if any(p.answer.signals or p.answer.signals_failed for p in photos)
+        if any(p.answer.signals or p.answer.signals_failed or p.answer.signals_off for p in photos)
         else None,
     )
     rows = library_rows(photos, analysers, faces_part=faces_part, text_part=text_part)

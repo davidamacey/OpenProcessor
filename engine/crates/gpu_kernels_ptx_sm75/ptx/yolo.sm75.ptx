@@ -7,9 +7,9 @@
 .address_size 64
 
 	// .globl	yolo_attn_f32           // -- Begin function yolo_attn_f32
+.visible .shared .align 4 .b8 __shared_mem_d55ab73d0265953d_a88a526f7bcdd7b3[1024];
 .visible .shared .align 4 .b8 __shared_mem_d55ab73d0265953d_27b7c3b97123d563[128];
 .visible .shared .align 4 .b8 __shared_mem_d55ab73d0265953d_b5c2763894d14e82[16384];
-.visible .shared .align 4 .b8 __shared_mem_d55ab73d0265953d_a88a526f7bcdd7b3[1024];
 .visible .shared .align 4 .b8 __shared_mem_d55ab73d0265953d_40916da12187ba2c[128];
                                         // @yolo_attn_f32
 .visible .entry yolo_attn_f32(
@@ -561,13 +561,13 @@ $L__BB1_14:                             // %bb38
 $L__BB1_15:                             // %bb40
 	ld.param.b32 	%r19, [yolo_avgpool_f32_param_9];
 	cvt.rn.f32.u32 	%r36, %r16;
+	div.rn.f32 	%r37, %r45, %r36;
 	cvt.u64.u32 	%rd49, %r19;
 	mul.lo.s64 	%rd50, %rd49, %rd7;
 	shl.b64 	%rd51, %rd50, 2;
 	add.s64 	%rd52, %rd2, %rd51;
 	shl.b64 	%rd53, %rd6, 2;
 	add.s64 	%rd54, %rd52, %rd53;
-	div.rn.f32 	%r37, %r45, %r36;
 	st.global.b32 	[%rd54], %r37;
 $L__BB1_16:                             // %bb41
 	ret;

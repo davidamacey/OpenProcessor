@@ -789,27 +789,67 @@ __op_define() {
     # backup_install -> dumps the database, copies the current release files, .env and state into
     # backups/<UTC timestamp>/ and prints that directory
     backup_install() {
-        local ts dest rel
+        local ts dest part rel
         # stdout of this function is the backup directory; the dump logs to stderr
         dump_database_before_upgrade >&2 || return 1
         ts="$(date -u +%Y%m%dT%H%M%SZ)"
         dest="${OP_DIR}/backups/${ts}"
-        mkdir -p "$dest"
-        chmod 700 "${OP_DIR}/backups" "$dest"
-        # a backup that is not whole is no way back: it is removed, never left for --rollback to find
+        # The files are copied into a directory outside backups/ and moved there in one step: a backups/<ts> that
+        # exists is whole, so a stop part way (a kill included) leaves nothing for --rollback or a resume to trust.
+        part="${OP_DIR}/.install/backup-partial"
+        [[ ! -e "$dest" ]] || return 1
+        rm -rf "$part"
+        mkdir -p "$part" "${OP_DIR}/backups"
+        chmod 700 "${OP_DIR}/backups" "$part"
         while IFS= read -r rel; do
-            mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || {
-                rm -rf "$dest"; return 1
+            mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
+                rm -rf "$part"; return 1
             }
         done < <(manifest_installed_files "$OP_DIR")
         for rel in .env .install/state.json .install/managed.env .install/groups.tsv; do
             if [[ -f "${OP_DIR}/${rel}" ]]; then
-                mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || {
-                    rm -rf "$dest"; return 1
+                mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
+                    rm -rf "$part"; return 1
                 }
             fi
         done
+        mv -T -- "$part" "$dest" || {
+            rm -rf "$part"; return 1
+        }
         echo "$dest"
+    }
+
+    # upgrade_backup_whole DIR VERSION -- DIR is a backups/<timestamp> that backup_install published (it moves a
+    # finished copy into place in one step, so a directory that is there is complete) of the install that
+    # VERSION names: it holds the .env and the state of that version.
+    upgrade_backup_whole() {
+        local dir="$1" ver="$2"
+        [[ -d "$dir" && -s "${dir}/.env" && -s "${dir}/.install/state.json" ]] || return 1
+        [[ "$(STATE_FILE="${dir}/.install/state.json" state_get version || true)" == "$ver" ]]
+    }
+
+    # load_unfinished_upgrade -- an earlier run backed up the install, switched its files and .env to a new
+    # release and stopped before db-migrate and the health check passed (state.json holds the upgrade record).
+    # rc 1: there is none. rc 0: its record is loaded into UPGRADE_* (so every state_write keeps it) and the
+    # backup it names is whole; that backup stays the way back and no second dump is taken: the database is as
+    # that run's dump left it, because model setup (its `--no-deps` one-shot containers) never opens it and
+    # the migration is the new release's `up`, which did not run. A record whose backup is gone or not whole
+    # refuses the run, before anything is downloaded or changed.
+    load_unfinished_upgrade() {
+        local rel from tag label dir
+        rel="$(state_get upgrade_backup || true)"
+        [[ -n "$rel" ]] || return 1
+        from="$(state_get upgrade_from_version || true)"
+        tag="$(state_get upgrade_from_image_tag || true)"
+        label="$(_short_ref "$from")${tag:+ (images ${tag})}"
+        dir="${OP_DIR}/${rel}"
+        if [[ "$rel" != backups/* || "$rel" == *..* ]] || ! upgrade_backup_whole "$dir" "$from"; then
+            die "an earlier upgrade from ${label} stopped before it finished, and the backup taken before it (${dir}) is missing or not whole, so it cannot be resumed and nothing was changed: run ./setup-openprocessor.sh --rollback to put back the newest backup of another version from backups/, or restore ${dir} from a copy first"
+        fi
+        UPGRADE_FROM_VERSION="$from"
+        UPGRADE_FROM_IMAGE_TAG="$tag"
+        UPGRADE_BACKUP="$rel"
+        log_info "an earlier upgrade from ${label} stopped before it finished; resuming it, keeping the backup taken at ${dir}"
     }
 
     # install_staged STAGING -> copy verified files into OP_DIR (preserve-flagged
@@ -2805,6 +2845,43 @@ WORDS
         echo $((total_kib / 1024 / 1024))
     }
 
+    # _state_upgrade_lines -- the record of an upgrade that is not finished, as state.json lines (none when no
+    # upgrade is in progress): the version and image tag the database schema belongs to, and the backup taken
+    # before the first file changed. state_write keeps them; state_mark_upgrade adds them; state_clear_upgrade
+    # drops them once the new release has migrated the database and passed its health check.
+    _state_upgrade_lines() {
+        [[ -n "${UPGRADE_BACKUP:-}" ]] || return 0
+        echo "  \"upgrade_from_version\": $(_json_str "${UPGRADE_FROM_VERSION:-}"),"
+        echo "  \"upgrade_from_image_tag\": $(_json_str "${UPGRADE_FROM_IMAGE_TAG:-}"),"
+        echo "  \"upgrade_backup\": $(_json_str "$UPGRADE_BACKUP"),"
+    }
+
+    # state_mark_upgrade FROM_VERSION FROM_IMAGE_TAG BACKUP -- recorded in the state file of the install as it
+    # stands (still the old version's), right after the backup is whole and before any file changes: a stop
+    # from here on is an upgrade in progress. BACKUP is relative to the install dir (backups/<timestamp>).
+    state_mark_upgrade() {
+        local tmp line
+        UPGRADE_FROM_VERSION="$1"
+        UPGRADE_FROM_IMAGE_TAG="$2"
+        UPGRADE_BACKUP="$3"
+        tmp="$(mktemp "${OP_DIR}/.install/state.XXXXXX")"
+        chmod 600 "$tmp"
+        while IFS= read -r line; do
+            [[ "$line" == '  "groups": {'* ]] && _state_upgrade_lines
+            printf '%s\n' "$line"
+        done < "$STATE_FILE" > "$tmp"
+        mv -f "$tmp" "$STATE_FILE"
+    }
+
+    # state_clear_upgrade -- the upgrade is done: db-migrate ran and the health check passed. The backup stays in
+    # backups/ as the way back; it is no longer the one this install resumes from.
+    state_clear_upgrade() {
+        UPGRADE_FROM_VERSION=""
+        UPGRADE_FROM_IMAGE_TAG=""
+        UPGRADE_BACKUP=""
+        state_write
+    }
+
     state_write() {
         local tmp groups="" g st secs first=1
         if [[ -f "${OP_DIR}/.install/groups.tsv" ]]; then
@@ -2840,6 +2917,7 @@ WORDS
                 echo "${IMAGE_DIGESTS[*]:-}"
             )"),"
             echo "  \"health\": $(_json_str "${HEALTH_RESULT:-not-run}"),"
+            _state_upgrade_lines
             echo "  \"groups\": {${groups}"
             echo "  }"
             echo "}"
@@ -4397,6 +4475,8 @@ EOF
         local prev
         prev="$(state_get version || true)"
         if ((existing)); then refuse_pre_070 "$prev" "$INSTALL_REF"; fi
+        local resumed=0
+        if ((existing)) && load_unfinished_upgrade; then resumed=1; fi
         # An upgrade's tiers are the installed ones (or --tiers), so its disk is known now: refuse here,
         # before the consent prompt, the backup, the file switch and the stop of the running services.
         # A new install learns its tiers from the GPU plan and checks below.
@@ -4409,7 +4489,11 @@ EOF
         if ((existing)) && [[ -n "$prev" && "$prev" != "$INSTALL_REF" && "$mode" != repair ]]; then
             upgrading=1
             log_info "upgrade: $(_short_ref "$prev") -> $(_short_ref "$INSTALL_REF")"
-            require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
+            if ((resumed)); then
+                require_destructive_consent "Resume the interrupted upgrade of ${OP_PROJECT} from $(_short_ref "$UPGRADE_FROM_VERSION") to $(_short_ref "$INSTALL_REF") (the backup taken before it is kept)"
+            else
+                require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
+            fi
         fi
         fetch_release_artifacts "$INSTALL_REF" "$RESOLVED_MODE" "${OP_DIR}/.install/staging"
         log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
@@ -4423,7 +4507,7 @@ EOF
             unfinished=1
             log_info "the earlier install never finished: resuming it (nothing to back up yet)"
         fi
-        if ((existing && ! unfinished)); then
+        if ((existing && ! unfinished && ! resumed)); then
             local bdir
             # The backup starts postgres with the CURRENT install's files and .env; only the library that
             # builds the file list comes from the new, verified release.
@@ -4432,6 +4516,9 @@ EOF
             log_info "backed up the current install to ${bdir}"
             # From here every file is the new release's until the commit below: a stop before it puts them back.
             if [[ "$OP_DRY_RUN" != 1 ]]; then
+                # Any run that backs up can change the images and so the schema: until the new release has
+                # migrated the database and passed its health check, a re-run resumes from this backup.
+                state_mark_upgrade "$prev" "$(state_get image_tag || true)" "backups/$(basename "$bdir")"
                 _OP_UNDO_VERSION="$(_short_ref "$prev")"
                 _OP_UNDO_DIR="$bdir"
             fi
@@ -4937,7 +5024,12 @@ EOF
         else
             log_warn "backup: no backup place yet; run ./openprocessor backup init once the stack is healthy"
         fi
-        state_write
+        if [[ "$OP_DRY_RUN" != 1 && "$health_rc" == 0 && -n "$UPGRADE_BACKUP" ]]; then
+            log_info "the upgrade from $(_short_ref "$UPGRADE_FROM_VERSION") is done: the database was migrated and the health check passed; the backup taken before it stays at ${OP_DIR}/${UPGRADE_BACKUP}"
+            state_clear_upgrade
+        else
+            state_write
+        fi
         print_summary "$(_health_host)"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
             print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
@@ -5013,6 +5105,9 @@ EOF
         FORCED_REF=""
         FORCED_MODE=""
         INSTALLED_AT=""
+        UPGRADE_FROM_VERSION=""
+        UPGRADE_FROM_IMAGE_TAG=""
+        UPGRADE_BACKUP=""
         HEALTH_RESULT="not-run"
         IMAGE_DIGESTS=()
         PINNED_IMAGES=()
