@@ -110,6 +110,39 @@ def test_the_engine_build_hint_names_each_failed_model_and_its_reason(tmp_path: 
     assert str(log) in hint
 
 
+BUILDER_TRACEBACK = (
+    'Traceback (most recent call last):\n'
+    '  File "/app/export/build_engines.py", line 412, in <module>\n'
+    '    main()\n'
+    '  File "/opt/modelopt/quantize.py", line 88, in calibrate\n'
+    '    scale = table[name]\n'
+    "KeyError: 'model.layers.3.amax'\n"
+)
+
+
+def test_a_builder_traceback_is_a_permanent_engine_build_failure(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'engines_build.log'
+    log.write_text('building\n' + BUILDER_TRACEBACK)
+    assert bash(_source(f'classify_failure "{log}"')).stdout.strip() == 'permanent:engine_build'
+
+
+def test_the_hint_of_a_builder_traceback_is_its_last_exception_line(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'engines_build.log'
+    log.write_text('building\n' + BUILDER_TRACEBACK)
+    hint = bash(_source(f'permanent_hint permanent:engine_build "{log}"')).stdout
+    assert "KeyError: 'model.layers.3.amax'" in hint, hint
+    assert str(log) in hint
+
+
+def test_a_traceback_of_another_script_is_not_an_engine_build(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'step.log'
+    log.write_text(
+        'Traceback (most recent call last):\n  File "/app/other.py", line 1, in <module>\n'
+        'RuntimeError: nope\n'
+    )
+    assert bash(_source(f'classify_failure "{log}"')).stdout.strip() == 'unknown'
+
+
 def test_a_failed_engine_build_step_says_why_and_is_not_retried(tmp_path: Path, bash) -> None:
     marker = tmp_path / 'attempt_count'
     fake_step = tmp_path / 'fake_step.sh'
