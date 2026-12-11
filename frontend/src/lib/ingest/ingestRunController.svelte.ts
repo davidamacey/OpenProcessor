@@ -27,6 +27,7 @@
 
 import { ApiError } from '$lib/api_errors';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
+import type { WithSkippedStages } from '$lib/processing/skipStages';
 import type {
   IngestPathLookupResponse,
   IngestUploadRequest,
@@ -62,7 +63,7 @@ export interface IngestTotals {
   n_filtered: number;
 }
 
-export interface IngestRunStartOpts {
+export interface IngestRunStartOpts extends WithSkippedStages {
   source: string;
   identifierPrefix: string;
   skipLookup: boolean;
@@ -316,6 +317,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       files: chunk.map((f) => f.file),
       identifiers: chunk.map(identifierFor),
       source: runOpts!.source,
+      ...(runOpts!.stages ? { stages: runOpts!.stages } : {}),
     };
     try {
       const res = await deps.upload(req, abortController.signal);

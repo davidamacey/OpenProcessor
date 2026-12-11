@@ -58,6 +58,7 @@ export function ingestUpload(
   for (const f of req.files) fd.append('images', f, f.name);
   fd.append('image_paths', JSON.stringify(req.identifiers));
   fd.append('source', req.source);
+  if (req.stages) fd.append('stages', JSON.stringify(req.stages));
   return apiFetch<CurationBatchIngestResponse>(
     `${scoped()}/ingest/upload`,
     { method: 'POST', body: fd },

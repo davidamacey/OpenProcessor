@@ -7,7 +7,9 @@ export interface IngestPathLookupResponse {
   known_paths: Record<string, string>;
 }
 
-export interface IngestUploadRequest {
+import type { WithSkippedStages } from '$lib/processing/skipStages';
+
+export interface IngestUploadRequest extends WithSkippedStages {
   files: File[];
   identifiers: string[];
   source: string;

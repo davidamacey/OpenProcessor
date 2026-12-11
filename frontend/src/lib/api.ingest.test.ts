@@ -127,6 +127,24 @@ describe('ingestUpload', () => {
     expect(fd.get('source')).toBe('src');
   });
 
+  it('sends the skipped stages as a JSON `stages` field, only when there are some', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      jsonResponse({ status: 'success', summary: {}, results: [], disagreements: [] }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await ingestUpload({
+      files: [],
+      identifiers: [],
+      source: 'x',
+      stages: { ocr: false },
+    });
+    await ingestUpload({ files: [], identifiers: [], source: 'x' });
+    const first = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+    const second = (fetchMock.mock.calls[1] as [string, RequestInit])[1].body as FormData;
+    expect(JSON.parse(first.get('stages') as string)).toEqual({ ocr: false });
+    expect(second.has('stages')).toBe(false);
+  });
+
   it('never sets a JSON Content-Type header for a multipart body', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({

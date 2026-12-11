@@ -7,6 +7,7 @@
  */
 import { apiFetch, scoped } from '$lib/api';
 import type { BulkIngestRun } from '$lib/types_bulkIngest';
+import type { WithSkippedStages } from '$lib/processing/skipStages';
 import type {
   IngestSourceList,
   IngestSourcePatch,
@@ -24,7 +25,7 @@ export function listIngestSources(signal?: AbortSignal): Promise<IngestSourceLis
 }
 
 export function createIngestSource(
-  body: IngestSourceRequest,
+  body: IngestSourceRequest & WithSkippedStages,
   signal?: AbortSignal,
 ): Promise<IngestSourceStatus> {
   return apiFetch<IngestSourceStatus>(
@@ -36,7 +37,7 @@ export function createIngestSource(
 
 export function updateIngestSource(
   id: string,
-  body: IngestSourcePatch,
+  body: IngestSourcePatch & WithSkippedStages,
   signal?: AbortSignal,
 ): Promise<IngestSourceStatus> {
   return apiFetch<IngestSourceStatus>(

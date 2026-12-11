@@ -5,6 +5,7 @@
  * never re-exported from `api.ts` (that would make the two modules circular).
  */
 import { apiFetch, qs, scoped } from '$lib/api';
+import type { WithSkippedStages } from '$lib/processing/skipStages';
 import type {
   BulkIngestConfig,
   BulkIngestFailurePage,
@@ -22,7 +23,7 @@ export function getBulkIngestConfig(signal?: AbortSignal): Promise<BulkIngestCon
 /** `POST /ingest/bulk` (202): a new run, or the interrupted run of the same
  *  source continued (`resumed: true`). 409 `bulk_ingest_busy` while one is live. */
 export function startBulkIngest(
-  body: BulkIngestRequest,
+  body: BulkIngestRequest & WithSkippedStages,
   signal?: AbortSignal,
 ): Promise<BulkIngestRun> {
   return apiFetch<BulkIngestRun>(

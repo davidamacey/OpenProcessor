@@ -7,6 +7,11 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import {
+  skipsOf,
+  type StageName,
+  type WithSkippedStages,
+} from '$lib/processing/skipStages';
+import {
   cancelBulkIngest,
   getBulkIngest,
   getBulkIngestConfig,
@@ -55,6 +60,8 @@ export interface BulkForm {
   extensions: string;
   batchSize: number | null;
   concurrency: number | null;
+  /** The stages to leave out of this run (the request's `stages` override). */
+  skipped: StageName[];
 }
 
 export class BulkIngest {
@@ -78,6 +85,7 @@ export class BulkIngest {
     extensions: '',
     batchSize: null,
     concurrency: null,
+    skipped: [],
   });
 
   #deps: BulkDeps;
@@ -110,14 +118,16 @@ export class BulkIngest {
 
   /** The request exactly as the form states it; unset options stay unset so the
    *  backend's served defaults apply. */
-  get request(): BulkIngestRequest {
+  get request(): BulkIngestRequest & WithSkippedStages {
     const f = this.form;
-    const body: BulkIngestRequest = {
+    const body: BulkIngestRequest & WithSkippedStages = {
       ...this.previewRequest,
       source: f.source.trim() || 'bulk_ingest',
     };
     if (f.batchSize) body.batch_size = f.batchSize;
     if (f.concurrency) body.concurrency = f.concurrency;
+    const stages = skipsOf(f.skipped);
+    if (stages) body.stages = stages;
     return body;
   }
 
@@ -234,7 +244,9 @@ export class BulkIngest {
     }
   }
 
-  async start(request: BulkIngestRequest = this.request): Promise<boolean> {
+  async start(
+    request: BulkIngestRequest & WithSkippedStages = this.request,
+  ): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
     this.actionError = null;

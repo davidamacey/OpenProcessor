@@ -15,9 +15,9 @@ import type {
   ProcessingView,
 } from '$contracts/ts/curationWire';
 import { getProcessing, previewProcessing, putProcessing } from '$lib/api_processing';
+import type { StageName } from './skipStages';
 import { ApiError, apiErrorText, structuredErrorCode } from '$lib/api_errors';
 
-export type StageName = keyof ProcessingStages;
 export type PresetName = ProcessingView['preset'];
 
 export interface ProcessingDeps {

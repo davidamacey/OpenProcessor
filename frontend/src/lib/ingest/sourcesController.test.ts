@@ -80,6 +80,18 @@ describe('IngestSources', () => {
     expect(toPatch(f)).not.toHaveProperty('backend');
   });
 
+  it('sends the stages to skip on create (only when ticked) and always on a patch', () => {
+    const f = blankForm();
+    f.name = 'S';
+    f.bucket = 'b';
+    expect(toRequest(f)).not.toHaveProperty('stages');
+    f.skipped = ['faces'];
+    expect(toRequest(f).stages).toEqual({ faces: false });
+    expect(toPatch(f).stages).toEqual({ faces: false });
+    f.skipped = [];
+    expect(toPatch(f).stages).toEqual({});
+  });
+
   it('creating refreshes the list; a refusal is shown as served and keeps the form open', async () => {
     const d = deps();
     const ctl = new IngestSources(d);

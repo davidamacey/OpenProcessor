@@ -82,6 +82,36 @@ function baseDeps(overrides: Partial<IngestRunDeps> = {}): IngestRunDeps {
   };
 }
 
+describe('createIngestRun — skipped stages', () => {
+  it("sends the run's skip list with every chunk", async () => {
+    const upload = vi.fn(async (req: IngestUploadRequest) =>
+      successResponse(req.identifiers),
+    );
+    const run = createIngestRun(baseDeps({ upload, concurrency: 1 }));
+    await run.start([mkFile('a.jpg'), mkFile('b.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: true,
+      stages: { faces: false },
+    });
+    expect(upload.mock.calls.length).toBeGreaterThan(0);
+    for (const [req] of upload.mock.calls) expect(req.stages).toEqual({ faces: false });
+  });
+
+  it('leaves the field out when nothing is skipped', async () => {
+    const upload = vi.fn(async (req: IngestUploadRequest) =>
+      successResponse(req.identifiers),
+    );
+    const run = createIngestRun(baseDeps({ upload }));
+    await run.start([mkFile('a.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: true,
+    });
+    expect(upload.mock.calls[0]![0]).not.toHaveProperty('stages');
+  });
+});
+
 describe('createIngestRun — prefilter', () => {
   it('skips files whose identifier the server already knows', async () => {
     const lookup = vi.fn(async (): Promise<IngestPathLookupResponse> => ({

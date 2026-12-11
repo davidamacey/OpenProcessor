@@ -7,6 +7,7 @@
    * served run and sends start/cancel. All state is in `bulkIngestController`.
    */
   import Disclosure from '$components/ui/Disclosure.svelte';
+  import SkipStages from '$components/processing/SkipStages.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     BulkIngest,
@@ -136,6 +137,7 @@
           {controller.previewing ? 'Scanning… (click to cancel)' : 'Preview'}
         </button>
       </div>
+      <SkipStages bind:skipped={controller.form.skipped} disabled={controller.live} />
       <Disclosure class="text-meta text-fg-2">
         {#snippet summary()}Advanced{/snippet}
         <div class="mt-2 flex flex-wrap items-end gap-3">

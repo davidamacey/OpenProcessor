@@ -5,6 +5,12 @@
  * it polls next and what a cron means are the backend's answers; this class only
  * holds the form, sends mutations and refreshes.
  */
+import {
+  skippedFrom,
+  skipsOf,
+  type StageName,
+  type WithSkippedStages,
+} from '$lib/processing/skipStages';
 import { apiErrorText } from '$lib/api_errors';
 import {
   createIngestSource,
@@ -59,6 +65,8 @@ export interface SourceForm {
   scheduleEnabled: boolean;
   cron: string;
   webhook: boolean;
+  /** The stages every scan of this source leaves out (the request's `stages` override). */
+  skipped: StageName[];
 }
 
 export function blankForm(): SourceForm {
@@ -77,6 +85,7 @@ export function blankForm(): SourceForm {
     scheduleEnabled: false,
     cron: '',
     webhook: false,
+    skipped: [],
   };
 }
 
@@ -96,6 +105,8 @@ function formFromStatus(s: IngestSourceStatus): SourceForm {
     scheduleEnabled: s.triggers.schedule?.enabled ?? false,
     cron: s.triggers.schedule?.cron ?? '',
     webhook: s.triggers.webhook_enabled ?? false,
+    // PENDING BACKEND: a stored override is read from the source's `stages` once it is served.
+    skipped: skippedFrom((s as WithSkippedStages).stages),
   };
 }
 
@@ -118,8 +129,8 @@ function triggersOf(f: SourceForm) {
   };
 }
 
-export function toRequest(f: SourceForm): IngestSourceRequest {
-  const body: IngestSourceRequest = {
+export function toRequest(f: SourceForm): IngestSourceRequest & WithSkippedStages {
+  const body: IngestSourceRequest & WithSkippedStages = {
     name: f.name.trim(),
     backend: f.backend,
     source: f.source.trim() || 'source',
@@ -131,14 +142,18 @@ export function toRequest(f: SourceForm): IngestSourceRequest {
   if (ext) body.extensions = ext;
   if (f.batchSize) body.batch_size = f.batchSize;
   if (f.concurrency) body.concurrency = f.concurrency;
+  const stages = skipsOf(f.skipped);
+  if (stages) body.stages = stages;
   return body;
 }
 
-export function toPatch(f: SourceForm): IngestSourcePatch {
-  const patch: IngestSourcePatch = {
+export function toPatch(f: SourceForm): IngestSourcePatch & WithSkippedStages {
+  const patch: IngestSourcePatch & WithSkippedStages = {
     name: f.name.trim(),
     source: f.source.trim() || 'source',
     triggers: triggersOf(f),
+    // Always sent on an edit, so an empty list clears an override stored earlier.
+    stages: skipsOf(f.skipped) ?? {},
   };
   const ext = parseExtensions(f.extensions);
   if (ext) patch.extensions = ext;

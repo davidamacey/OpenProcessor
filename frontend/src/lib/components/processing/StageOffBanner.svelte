@@ -24,10 +24,8 @@
     // `getProcessing` throws at once when no project is open; that too leaves no banner.
     Promise.resolve()
       .then(() => getProcessing(ctrl.signal))
-      .then(
-        (view) => (effects = view.effects),
-        () => (effects = []),
-      );
+      .then((view) => (effects = view.effects))
+      .catch(() => (effects = []));
     return () => ctrl.abort();
   });
 

@@ -5,6 +5,7 @@
    * existing source is fixed. Validation (allow-list, cron, minimum interval) is the
    * backend's; its refusal is shown as served.
    */
+  import SkipStages from '$components/processing/SkipStages.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
 
@@ -193,6 +194,8 @@
       </label>
     </div>
   </Disclosure>
+
+  <SkipStages bind:skipped={controller.form.skipped} scope="every scan" />
 
   {#if controller.actionError}
     <p class="text-meta text-danger-text" data-testid="source-form-error">
