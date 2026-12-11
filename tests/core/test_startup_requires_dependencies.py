@@ -1,4 +1,7 @@
-"""The API refuses to start when the database, queue, OpenSearch or Triton is unreachable.
+"""The API refuses to start when the database or the queue is unreachable.
+
+The frame engine is not a startup dependency: it opens its port only after its models load
+(minutes), and the routes that need it answer 503 ``engine_unavailable`` meanwhile.
 
 The probes are injected (the conftest binds an all-ready gate for every other test), and the
 clock is faked, so a 60 s wait costs nothing.
@@ -25,10 +28,10 @@ def _down() -> None:
 
 
 def _probes(down: str | None) -> dict:
-    return {n: (_down if n == down else _up) for n in ('database', 'queue', 'opensearch', 'triton')}
+    return {n: (_down if n == down else _up) for n in ('database', 'queue')}
 
 
-@pytest.mark.parametrize('down', ['database', 'queue', 'opensearch', 'triton'])
+@pytest.mark.parametrize('down', ['database', 'queue'])
 def test_each_unreachable_dependency_refuses_the_start_naming_it(
     monkeypatch: pytest.MonkeyPatch, down: str
 ) -> None:
@@ -44,7 +47,7 @@ def test_each_unreachable_dependency_refuses_the_start_naming_it(
 
 
 def test_several_unreachable_dependencies_are_all_named(monkeypatch: pytest.MonkeyPatch) -> None:
-    probes = {'database': _down, 'queue': _down, 'opensearch': _up, 'triton': _up}
+    probes = {'database': _down, 'queue': _down}
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda: probes)
     with pytest.raises(DependencyUnavailableError, match='database, queue'):
         asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))
@@ -127,3 +130,32 @@ def test_the_queue_probe_passes_when_the_broker_answers(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(task_queue, 'ping', lambda: True)
     startup_gate._queue_probe()
+
+
+def test_the_frame_engine_is_not_a_startup_dependency(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen live: the engine serves 175 to 498 s after the API starts; a probe for it killed
+    every worker. The gate's real probe set holds the database and the queue only."""
+    from src.config import frame_engine
+
+    monkeypatch.undo()  # the conftest binds an empty probe set; this test reads the real one
+    monkeypatch.setattr(
+        frame_engine, 'frame_engine_url', lambda: pytest.fail('the gate asked for the engine url')
+    )
+    assert set(startup_gate.startup_probes()) == {'database', 'queue'}
+
+
+def test_the_start_completes_while_the_engine_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tritonclient.grpc as triton_grpc
+
+    from src.db import schema_check
+
+    def unreachable(*_a: object, **_k: object) -> None:
+        pytest.fail('the gate called the engine')
+
+    monkeypatch.setattr(triton_grpc, 'InferenceServerClient', unreachable)
+    monkeypatch.setattr(startup_gate, 'startup_probes', lambda: {'database': _up, 'queue': _up})
+    monkeypatch.setattr(schema_check, 'check_control_plane', lambda: None)
+    monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
+    asyncio.run(startup_gate.require_control_plane(ManualClock().clock()))

@@ -427,7 +427,7 @@ front of Cropwright, set `OP_TRUSTED_PROXIES` (the installer does not).
 ### Control-plane-only mode (removed in 0.7.0)
 
 `--control-plane-only` (and `OP_CONTROL_PLANE_ONLY`) no longer exists. Every service needs its
-dependencies and the API refuses to start without the frame engine, so a stack without it cannot run.
+dependencies: the API starts while the frame engine loads its models, but every route that needs the engine answers 503 `engine_unavailable` until it serves, so a stack without it cannot work.
 The installer and `./openprocessor` refuse the flag, and an upgrade of an install that was made
 with it stops before changing anything. Install on a host with an NVIDIA GPU and the NVIDIA
 container runtime, or stay on 0.6.0.
