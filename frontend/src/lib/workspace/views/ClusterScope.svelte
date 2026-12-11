@@ -5,6 +5,7 @@
    * stay as they were, and the crop selection is the Workspace's.
    */
   import CropDetailModal from '$components/CropDetailModal.svelte';
+  import StageOffBanner from '$components/processing/StageOffBanner.svelte';
   import ReprocessControl from '$components/datasets/ReprocessControl.svelte';
   import type { MenuItem } from '$components/ui/Menu.svelte';
   import BulkBar from '$components/workspace/BulkBar.svelte';
@@ -149,6 +150,7 @@
 </script>
 
 <div class="flex h-full flex-col">
+  <StageOffBanner features={['clusters']} />
   <ClusterScopeHeader
     {ws}
     {view}

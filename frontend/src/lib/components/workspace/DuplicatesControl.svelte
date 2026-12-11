@@ -7,6 +7,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import StageOffBanner from '$components/processing/StageOffBanner.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Popover from '$components/ui/Popover.svelte';
   import { formatInstant } from '$lib/format/date';
@@ -93,6 +94,7 @@
         run whether to keep one photo per group. One rule is fixed: a group never sits on
         both sides of the train/test split, so the test score is not inflated.
       </p>
+      <StageOffBanner features={['near_duplicate_stacks']} />
       <div role="radiogroup" aria-label="Duplicates" class="flex flex-col gap-1">
         {#each OPTIONS as o (o.value)}
           <button

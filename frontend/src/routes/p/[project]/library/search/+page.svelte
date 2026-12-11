@@ -41,6 +41,7 @@
   import EncoderMismatchNotice from '$components/library/encoder/EncoderMismatchNotice.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
+  import StageOffBanner from '$components/processing/StageOffBanner.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type {
@@ -490,6 +491,10 @@
       />
     </div>
   </PageShell>
+
+  <div class="px-4 empty:hidden md:px-gutter">
+    <StageOffBanner features={['search_by_meaning', 'text_search']} />
+  </div>
 
   {#if search.filter.smart_album}
     {#key search.filter.smart_album}
