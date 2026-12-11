@@ -426,12 +426,7 @@ class ObjectCount(LibraryResponse):
 
 
 class PhotoText(LibraryResponse):
-    model_config = example(
-        ocr='',
-        available=False,
-        failure='The reading engine stopped while it read this one.',
-        retry_scope='ocr',
-    )
+    model_config = example(ocr='TAP Air Portugal', available=True, failure=None, retry_scope=None)
 
     ocr: str = Field(description='The text read in the photo; empty when none.')
     available: bool = Field(
