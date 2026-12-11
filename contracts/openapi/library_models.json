@@ -29539,7 +29539,9 @@
             "source_state": "present",
             "text": {
               "available": true,
-              "ocr": "TAP Air Portugal"
+              "failure": null,
+              "ocr": "TAP Air Portugal",
+              "retry_scope": null
             },
             "title": null,
             "track_id": null,
@@ -30873,24 +30875,55 @@
         "examples": [
           {
             "available": true,
-            "ocr": "TAP Air Portugal"
+            "failure": null,
+            "ocr": "TAP Air Portugal",
+            "retry_scope": null
           }
         ],
         "properties": {
           "available": {
-            "description": "False while the text has not been read yet.",
+            "description": "False while the text has not been read yet, and when the read failed (see `failure`).",
             "title": "Available",
             "type": "boolean"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A plain sentence that says why the read failed; null unless it did.",
+            "title": "Failure"
           },
           "ocr": {
             "description": "The text read in the photo; empty when none.",
             "title": "Ocr",
             "type": "string"
+          },
+          "retry_scope": {
+            "anyOf": [
+              {
+                "const": "ocr",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The reprocess scope that reads the text again (`POST /images/{image_id}/reprocess` with `scopes: [retry_scope]`); null when the read did not fail or no scope applies to this item.",
+            "title": "Retry Scope"
           }
         },
         "required": [
           "ocr",
-          "available"
+          "available",
+          "failure",
+          "retry_scope"
         ],
         "title": "PhotoText",
         "type": "object"

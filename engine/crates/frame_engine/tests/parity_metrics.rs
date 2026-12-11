@@ -19,6 +19,7 @@ type Seen = BTreeMap<String, (String, Option<Vec<String>>)>;
 fn used() -> std::sync::Arc<Metrics> {
     let m = Metrics::new();
     let by_outcome = |o: &str| ByOutcome { outcome: o.into() };
+    m.publish_plan(&["detect".to_owned(), "embed_frame".to_owned()], 0.5);
     m.budget_waits.get_or_create(&by_outcome("admitted")).inc();
     m.triton_errors
         .get_or_create(&ByModelCall {

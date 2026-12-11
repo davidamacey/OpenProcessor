@@ -1,0 +1,670 @@
+"""`GET/PUT /processing` and `POST /processing/preview` over a fake settings repository (no database).
+
+The fake keeps the one behaviour the routes lean on: a single settings revision that every write must
+present, and one `put_settings` call per write. The real row, the lock and the plan are the `db` tier's
+(`tests/db/test_processing_store.py`, pending the wave run).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.db.repos.config_base import RevisionConflictError
+from src.db.repos.settings import SettingsRow
+from src.domain import people_words
+from src.domain.processing_choice import PRESET_STAGES, STAGES, stored_form
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+URL = '/curation/projects/default/processing'
+PROJECT = uuid.UUID(int=7)
+ALL_OFF = dict.fromkeys(STAGES, False)
+
+
+def _stages(*on: str) -> dict[str, bool]:
+    return {s: s in on for s in STAGES}
+
+
+class FakeSettings:
+    """One settings row of the bound project, and a log of what was written."""
+
+    def __init__(self) -> None:
+        self.row: SettingsRow | None = None
+        self.writes: list[dict[str, Any]] = []
+        self.purge_running = False
+
+    def seed(self, **columns: Any) -> None:
+        base: dict[str, Any] = {
+            'defaults': {},
+            'ingest_policy': None,
+            'vlm_policy': None,
+            'vlm_scope_reps': None,
+            'search': None,
+            'location_policy': 'store',
+            'training_set': None,
+            'library': {},
+            'processing': None,
+            'revision': 1,
+        }
+        self.row = self._make({**base, **columns})
+
+    @staticmethod
+    def _make(columns: dict[str, Any]) -> SettingsRow:
+        return SettingsRow(
+            project_id=PROJECT, updated_at=dt.datetime.now(dt.UTC), updated_by='test', **columns
+        )
+
+    async def get_settings(self, _session: Any, _project: Any, *, for_update: bool = False):
+        return self.row
+
+    async def put_settings(
+        self,
+        _session: Any,
+        _project: Any,
+        *,
+        expected_revision: int,
+        changes: dict[str, Any],
+        by=None,
+    ) -> SettingsRow:
+        current = 0 if self.row is None else self.row.revision
+        if expected_revision != current:
+            raise RevisionConflictError(current)
+        self.writes.append(dict(changes))
+        columns = {} if self.row is None else {
+            f: getattr(self.row, f)
+            for f in (
+                'defaults', 'ingest_policy', 'vlm_policy', 'vlm_scope_reps', 'search',
+                'location_policy', 'training_set', 'library', 'processing',
+            )
+        }  # fmt: skip
+        if self.row is None:
+            columns = {
+                'defaults': {}, 'ingest_policy': None, 'vlm_policy': None, 'vlm_scope_reps': None,
+                'search': None, 'location_policy': 'store', 'training_set': None, 'library': {},
+                'processing': None,
+            }  # fmt: skip
+        self.row = self._make({**columns, **changes, 'revision': current + 1})
+        return self.row
+
+    async def faces_purge_running(self, _session: Any, _project: Any) -> bool:
+        return self.purge_running
+
+
+@asynccontextmanager
+async def _no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+    yield
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
+    from src.services.curation import processing_store, processing_view
+
+    repo = FakeSettings()
+    monkeypatch.setattr(processing_store.settings_repo, 'get_settings', repo.get_settings)
+    monkeypatch.setattr(processing_store.settings_repo, 'put_settings', repo.put_settings)
+    monkeypatch.setattr(
+        processing_store.erasure_purges, 'faces_purge_running', repo.faces_purge_running
+    )
+    monkeypatch.setattr(processing_store, 'project_tx', _no_tx)
+    monkeypatch.setattr(processing_view, 'project_tx', _no_tx)
+
+    async def mode(_session: Any, _project: Any) -> str:
+        return 'raw'
+
+    async def no_profile(_session: Any, _project: Any) -> None:
+        return None
+
+    monkeypatch.setattr(processing_view, 'project_mode', mode)
+    monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    monkeypatch.setenv('OP_STAGED_INGEST', 'false')
+    return repo
+
+
+def _client(monkeypatch: pytest.MonkeyPatch, kind: str) -> TestClient:
+    from _curation_app import mount_curation_routers
+
+    from src.core.db_session import get_db
+    from src.routers.curation import processing as router_module, router as curation_router
+
+    monkeypatch.setattr(router_module, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setattr(
+        router_module, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(kind=kind))
+    )
+
+    async def no_database() -> Any:
+        yield None
+
+    app = FastAPI()
+    mount_curation_routers(app, curation_router)
+    app.dependency_overrides[get_db] = no_database
+    return TestClient(app)
+
+
+@pytest.fixture
+def workspace(fake: FakeSettings, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    return _client(monkeypatch, 'workspace')
+
+
+@pytest.fixture
+def library(fake: FakeSettings, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    return _client(monkeypatch, 'library')
+
+
+def _detail(response: Any) -> dict[str, Any]:
+    return response.json()['detail']
+
+
+class TestGet:
+    def test_a_project_with_no_choice_reads_as_full(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        body = workspace.get(URL).json()
+        assert (body['kind'], body['preset'], body['revision']) == ('workspace', 'full', 0)
+        on = {s for s, v in body['stages'].items() if v}
+        assert on == set(PRESET_STAGES['full']['workspace'] or ())
+        assert fake.writes == []
+
+    def test_a_row_with_no_choice_reads_as_full_at_its_revision(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(revision=4)
+        body = library.get(URL).json()
+        assert (body['preset'], body['revision']) == ('full', 4)
+
+    def test_the_view_serves_every_decision(self, library: TestClient, fake: FakeSettings) -> None:
+        body = library.get(URL).json()
+        rows = {r['stage']: r for r in body['stage_rows']}
+        assert list(rows) == list(STAGES)
+        assert rows['clustering']['needs'] == ['embed_crops']
+        assert rows['detect']['needed_by'] == ['region', 'embed_crops']
+        assert rows['clustering']['label']
+        assert {p['name'] for p in body['presets']} == {
+            'detect_and_label',
+            'detect_cluster_label',
+            'full',
+            'like_immich',
+            'custom',
+        }
+        assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
+        assert [x['key'] for x in body['linked']] == ['identity_text', 'vlm', 'video']
+        assert all(e['available'] and e['sentence'] is None for e in body['effects'])
+        assert body['staged'] is False
+
+    def test_a_workspace_is_offered_no_faces_text_or_video(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        body = workspace.get(URL).json()
+        rows = {r['stage']: r for r in body['stage_rows']}
+        for stage in ('faces', 'ocr', 'signals', 'previews'):
+            assert rows[stage]['available'] is False
+            assert rows[stage]['unavailable_reason']
+        assert [x['key'] for x in body['linked']] == ['identity_text', 'vlm']
+        presets = {p['name']: p for p in body['presets']}
+        assert presets['like_immich']['available'] is False
+        assert presets['like_immich']['unavailable_reason']
+        assert {e['feature'] for e in body['effects']}.isdisjoint({'people', 'text_search'})
+
+    def test_a_library_with_faces_off_reads_the_library_setting(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(library={'faces_enabled': False})
+        body = library.get(URL).json()
+        assert body['stages']['faces'] is False
+        assert body['preset'] == 'custom'
+        people = next(e for e in body['effects'] if e['feature'] == 'people')
+        assert people['available'] is False
+        assert people['sentence'] == 'Faces are not found in new photos, so People does not grow.'
+
+    def test_the_deployment_switch_makes_faces_unavailable_and_presets_leave_it_out(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        body = library.get(URL).json()
+        assert body['preset'] == 'full'
+        rows = {r['stage']: r for r in body['stage_rows']}
+        assert rows['faces']['available'] is False
+        assert rows['faces']['unavailable_reason'] == 'Face recognition is off for this server.'
+        presets = {p['name']: p for p in body['presets']}
+        for name in ('full', 'like_immich', 'detect_and_label'):
+            assert presets[name]['available'], name
+            assert presets[name]['stages']['faces'] is False, name
+
+    def test_faces_never_reads_on_while_the_deployment_has_them_off(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # the library's own setting wants faces (its default), the server runs none
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        fake.seed(library={'faces_enabled': True})
+        body = library.get(URL).json()
+        assert body['stages']['faces'] is False
+        rows = {r['stage']: r for r in body['stage_rows']}
+        assert rows['faces']['on'] is False
+        people = next(e for e in body['effects'] if e['feature'] == 'people')
+        assert people['available'] is False
+
+    def test_the_staged_note_and_the_region_note(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_STAGED_INGEST', 'true')
+        body = library.get(URL).json()
+        assert body['staged'] is True
+        region = next(r for r in body['stage_rows'] if r['stage'] == 'region')
+        assert region['note'] == 'No region profile is active, so no region boxes are proposed.'
+
+    def test_a_stored_choice_that_breaks_the_rules_is_a_409_with_the_revision_to_repair(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        stages = _stages('embed_crops')
+        del stages['faces']
+        bad = {'preset': 'custom', 'stages': stages}
+        fake.seed(processing=bad, revision=3)
+        response = workspace.get(URL)
+        assert response.status_code == 409
+        detail = _detail(response)
+        assert detail['error'] == 'processing_invalid'
+        assert (detail['reason'], detail['stage'], detail['current_revision']) == (
+            'missing_dependency',
+            'detect',
+            3,
+        )
+        assert detail['message'] == 'Find objects must be on first.'
+
+    def test_a_stored_document_that_is_not_an_object_is_a_409(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(processing=['detect'])
+        response = workspace.get(URL)
+        assert response.status_code == 409
+        assert _detail(response)['reason'] == 'stored_malformed'
+
+    def test_a_garbled_stored_document_is_a_409_and_not_read(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(processing={'preset': 'full'})
+        detail = _detail(workspace.get(URL))
+        assert detail['reason'] == 'stored_malformed'
+        assert 'stage' not in detail
+
+
+class TestPut:
+    def test_a_preset_is_stored_under_its_name(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        response = workspace.put(URL, json={'preset': 'detect_and_label', 'expected_revision': 0})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body['preset'], body['revision']) == ('detect_and_label', 1)
+        assert fake.writes == [{'processing': stored_form_of('workspace', 'detect_and_label')}]
+        assert workspace.get(URL).json()['stages'] == body['stages']
+
+    def test_a_stage_set_equal_to_a_preset_stores_that_preset_else_custom(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        same = workspace.put(
+            URL, json={'stages': _stages('detect', 'region'), 'expected_revision': 0}
+        )
+        assert same.json()['preset'] == 'detect_and_label'
+        other = workspace.put(URL, json={'stages': _stages('detect'), 'expected_revision': 1})
+        assert other.json()['preset'] == 'custom'
+        assert fake.writes[-1]['processing']['preset'] == 'custom'
+
+    def test_a_write_returns_the_effects_of_what_it_stored(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        body = workspace.put(
+            URL, json={'preset': 'detect_and_label', 'expected_revision': 0}
+        ).json()
+        off = {e['feature']: e['sentence'] for e in body['effects'] if not e['available']}
+        assert off['clusters'] == 'New objects are not placed in clusters.'
+
+    def test_a_library_faces_write_moves_both_columns_in_one_call_and_one_revision(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(library={'language': 'en', 'faces_enabled': False}, revision=5)
+        response = library.put(
+            URL,
+            json={'stages': _stages('detect', 'region', 'faces'), 'expected_revision': 5},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()['revision'] == 6
+        assert len(fake.writes) == 1
+        change = fake.writes[0]
+        assert set(change) == {'processing', 'library'}
+        assert change['library'] == {'language': 'en', 'faces_enabled': True}
+        assert 'faces' not in change['processing']['stages']
+
+    def test_a_library_write_that_leaves_faces_alone_does_not_touch_the_library_column(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        response = library.put(
+            URL, json={'stages': _stages('detect', 'faces'), 'expected_revision': 0}
+        )
+        assert response.status_code == 200, response.text
+        assert set(fake.writes[0]) == {'processing'}
+
+    def test_turning_faces_off_writes_the_library_setting_off(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        library.put(URL, json={'preset': 'detect_and_label', 'expected_revision': 0})
+        assert fake.writes[0]['library'] == {'faces_enabled': False}
+
+    @pytest.mark.parametrize('preset', ['detect_and_label', 'full'])
+    def test_a_write_never_moves_the_library_faces_setting_while_the_server_has_faces_off(
+        self,
+        library: TestClient,
+        fake: FakeSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        preset: str,
+    ) -> None:
+        # the library's own wish stays for the day the server turns faces on
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        fake.seed(library={'faces_enabled': True}, revision=1)
+        response = library.put(URL, json={'preset': preset, 'expected_revision': 1})
+        assert response.status_code == 200, response.text
+        assert set(fake.writes[0]) == {'processing'}
+
+    def test_faces_cannot_turn_on_while_a_purge_runs(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(library={'faces_enabled': False}, revision=2)
+        fake.purge_running = True
+        response = library.put(URL, json={'preset': 'full', 'expected_revision': 2})
+        assert response.status_code == 409
+        assert _detail(response)['error'] == 'in_use'
+        assert _detail(response)['message'] == people_words.PURGE_RUNNING
+        assert fake.writes == []
+
+    def test_a_purge_does_not_block_a_write_that_keeps_faces_off(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(library={'faces_enabled': False}, revision=2)
+        fake.purge_running = True
+        response = library.put(URL, json={'preset': 'detect_and_label', 'expected_revision': 2})
+        assert response.status_code == 200, response.text
+
+    def test_a_stale_revision_is_409_and_writes_nothing(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(revision=3)
+        response = workspace.put(URL, json={'preset': 'full', 'expected_revision': 2})
+        assert response.status_code == 409
+        assert (_detail(response)['error'], _detail(response)['current_revision']) == (
+            'revision_conflict',
+            3,
+        )
+        assert fake.writes == []
+
+    def test_a_write_repairs_a_stored_choice_that_breaks_the_rules(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(processing={'preset': 'full'}, revision=3)
+        assert workspace.get(URL).status_code == 409
+        response = workspace.put(URL, json={'preset': 'full', 'expected_revision': 3})
+        assert response.status_code == 200, response.text
+        assert workspace.get(URL).status_code == 200
+
+
+class TestRefusals:
+    """Every impossible combination is a 422 `processing_invalid` with the reason, the stage and a sentence."""
+
+    @pytest.mark.parametrize(
+        ('body', 'reason', 'stage', 'sentence'),
+        [
+            (
+                {'stages': _stages('embed_crops')},
+                'missing_dependency',
+                'detect',
+                'Find objects must be on first.',
+            ),
+            (
+                {'stages': _stages('detect', 'clustering')},
+                'missing_dependency',
+                'embed_crops',
+                'Object vectors must be on first.',
+            ),
+            (
+                {'stages': _stages('near_duplicates')},
+                'missing_dependency',
+                'embed_frame',
+                'Whole-photo vectors must be on first.',
+            ),
+            (
+                {'stages': _stages('region')},
+                'missing_dependency',
+                'detect',
+                'Find objects must be on first.',
+            ),
+            (
+                {'stages': _stages('ocr')},
+                'stage_not_supported',
+                'ocr',
+                'Text in photos is not available for this kind of project.',
+            ),
+            (
+                {'preset': 'like_immich'},
+                'preset_not_supported',
+                'like_immich',
+                'This kind of project cannot use this preset.',
+            ),
+            (
+                {'preset': 'custom'},
+                'preset_not_supported',
+                'custom',
+                'This kind of project cannot use this preset.',
+            ),
+        ],
+    )
+    def test_a_workspace(
+        self,
+        workspace: TestClient,
+        fake: FakeSettings,
+        body: dict,
+        reason: str,
+        stage: str,
+        sentence: str,
+    ) -> None:
+        response = workspace.put(URL, json={**body, 'expected_revision': 0})
+        assert response.status_code == 422, response.text
+        detail = _detail(response)
+        assert detail['error'] == 'processing_invalid'
+        assert (detail['reason'], detail['stage'], detail['message']) == (reason, stage, sentence)
+        assert fake.writes == []
+
+    def test_faces_while_the_deployment_has_them_off(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        response = library.put(
+            URL, json={'stages': _stages('embed_frame', 'faces'), 'expected_revision': 0}
+        )
+        assert response.status_code == 422
+        assert (_detail(response)['reason'], _detail(response)['stage']) == (
+            'faces_disabled',
+            'faces',
+        )
+        assert fake.writes == []
+
+    def test_a_preset_with_faces_is_stored_without_them_while_the_deployment_has_them_off(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        response = library.put(URL, json={'preset': 'like_immich', 'expected_revision': 0})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body['preset'], body['stages']['faces']) == ('like_immich', False)
+
+    def test_a_library_refuses_a_missing_need_too(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        response = library.put(
+            URL, json={'stages': _stages('detect', 'clustering'), 'expected_revision': 0}
+        )
+        assert _detail(response)['reason'] == 'missing_dependency'
+
+    @pytest.mark.parametrize(
+        'body',
+        [
+            {'expected_revision': 0},
+            {'preset': 'full', 'stages': _stages('detect'), 'expected_revision': 0},
+            {'preset': 'nonsense', 'expected_revision': 0},
+            {'preset': 'full'},
+            {'stages': {'detect': True}, 'expected_revision': 0},
+            {'stages': {**_stages(), 'teleport': True}, 'expected_revision': 0},
+            {'preset': 'full', 'expected_revision': -1},
+            {'preset': 'full', 'expected_revision': 0, 'extra': 1},
+        ],
+    )
+    def test_a_body_of_the_wrong_shape_is_refused_by_the_wire_model(
+        self, workspace: TestClient, fake: FakeSettings, body: dict
+    ) -> None:
+        assert workspace.put(URL, json=body).status_code == 422
+        assert fake.writes == []
+
+
+class TestPreview:
+    def test_it_answers_the_proposed_choice_and_writes_nothing(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(revision=4)
+        response = workspace.post(f'{URL}/preview', json={'preset': 'detect_and_label'})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body['preset'], body['revision']) == ('detect_and_label', 4)
+        assert not next(e for e in body['effects'] if e['feature'] == 'clusters')['available']
+        assert fake.writes == []
+        assert workspace.get(URL).json()['preset'] == 'full'
+
+    def test_it_shows_why_a_set_is_refused(self, workspace: TestClient, fake: FakeSettings) -> None:
+        response = workspace.post(f'{URL}/preview', json={'stages': _stages('clustering')})
+        assert response.status_code == 422
+        assert _detail(response)['reason'] == 'missing_dependency'
+        assert fake.writes == []
+
+    def test_it_needs_no_revision_and_refuses_one(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        body = {'preset': 'full', 'expected_revision': 0}
+        assert workspace.post(f'{URL}/preview', json=body).status_code == 422
+
+    def test_it_is_declared_read_only(self) -> None:
+        from src.main import app
+
+        spec = app.openapi()
+        op = spec['paths']['/curation/projects/{project}/processing/preview']['post']
+        assert op.get('x-read-only') is not None or 'x-op-read-only' in op or op.get('x-readonly')
+
+
+def stored_form_of(kind: str, preset: str) -> dict:
+    from src.domain.processing_choice import resolve_choice
+
+    return stored_form(resolve_choice(kind, preset=preset, faces_enabled=True))  # type: ignore[arg-type]
+
+
+class TestClone:
+    """A settings clone carries the stages but `faces` and refuses, before any write, a set the target cannot run."""
+
+    @staticmethod
+    def _source(kind: str, preset: str):
+        from src.domain.processing_choice import resolve_choice
+
+        return resolve_choice(kind, preset=preset, faces_enabled=True)  # type: ignore[arg-type]
+
+    def test_faces_is_not_carried(self) -> None:
+        from src.services.curation.processing_store import carried_stages
+
+        assert 'faces' not in carried_stages(self._source('library', 'full'))
+        assert 'embed_frame' in carried_stages(self._source('library', 'full'))
+
+    def test_a_library_choice_with_text_cannot_be_cloned_into_a_workspace(self) -> None:
+        from src.domain.processing_choice import ChoiceError
+        from src.services.curation.processing_store import check_clone
+
+        with pytest.raises(ChoiceError) as err:
+            check_clone(self._source('library', 'full'), 'workspace')
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
+
+    def test_a_choice_both_kinds_can_run_clones_across_kinds(self) -> None:
+        from src.services.curation.processing_store import check_clone
+
+        check_clone(self._source('library', 'detect_cluster_label'), 'workspace')
+        check_clone(self._source('workspace', 'full'), 'library')
+
+    @pytest.mark.asyncio
+    async def test_a_clone_into_a_library_never_moves_its_faces_switch(
+        self, fake: FakeSettings
+    ) -> None:
+        from src.services.curation import processing_store
+
+        fake.seed(library={'faces_enabled': False}, revision=3)
+        session: Any = None  # the fake repository takes no session
+        await processing_store.clone_choice(
+            session, PROJECT, 'library', self._source('workspace', 'detect_cluster_label')
+        )
+        assert set(fake.writes[0]) == {'processing'}
+        doc = fake.writes[0]['processing']
+        assert 'faces' not in doc['stages']
+        assert doc['preset'] == 'detect_cluster_label'
+
+    @pytest.mark.asyncio
+    async def test_a_refused_clone_writes_nothing_at_all(
+        self, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.core.exceptions import RequestRejectedError
+        from src.services.curation import processing_store, settings_store
+        from src.services.projects import clone_settings
+
+        written: list[str] = []
+
+        async def refuse_read(*_a: Any, **_k: Any) -> Any:
+            return SimpleNamespace(
+                choice=self._source('library', 'full'),
+                row=SimpleNamespace(processing={'x': 1}),
+            )
+
+        async def settings(**_k: Any) -> dict[str, Any]:
+            return {'defaults': {}, 'revision': 1}
+
+        async def policy() -> Any:
+            return SimpleNamespace(revision=0)
+
+        async def update(*_a: Any, **_k: Any) -> None:
+            written.append('defaults')
+
+        @asynccontextmanager
+        async def session_factory_cm() -> AsyncIterator[None]:
+            yield None
+
+        monkeypatch.setattr(processing_store, 'read', refuse_read)
+        monkeypatch.setattr(clone_settings, 'async_session_factory', lambda: session_factory_cm)
+        monkeypatch.setattr(clone_settings, 'current_project_id', lambda: PROJECT)
+        monkeypatch.setattr(clone_settings, 'get_ingest_policy', policy)
+        monkeypatch.setattr(clone_settings, 'get_vlm_policy', policy)
+        monkeypatch.setattr(settings_store, 'get_curation_settings', settings)
+        monkeypatch.setattr(settings_store, 'update_curation_settings', update)
+
+        def record(kind: str) -> Any:
+            return SimpleNamespace(kind=kind)
+
+        with pytest.raises(RequestRejectedError) as err:
+            await clone_settings.clone_settings_document(
+                source=record('library'), target_record=record('workspace')
+            )
+        assert err.value.status_code == 422
+        assert err.value.detail['error'] == 'processing_invalid'
+        assert (err.value.detail['reason'], err.value.detail['stage']) == (
+            'stage_not_supported',
+            'ocr',
+        )
+        assert written == []
+        assert fake.writes == []

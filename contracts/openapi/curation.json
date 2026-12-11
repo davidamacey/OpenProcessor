@@ -2314,6 +2314,30 @@
         "title": "Albums",
         "type": "object"
       },
+      "AlwaysPart": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "enum": [
+              "decode",
+              "thumbnails",
+              "metadata"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "AlwaysPart",
+        "type": "object"
+      },
       "AnnotationSet": {
         "additionalProperties": false,
         "examples": [
@@ -15708,6 +15732,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "processing_invalid",
               "face_exists",
               "protected_by_model",
               "detector_in_use",
@@ -15720,6 +15745,7 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "ingest_profile_invalid",
               "keyword_exists",
               "keyword_has_children",
               "location_forbidden",
@@ -16248,6 +16274,17 @@
               }
             ],
             "title": "Scope Now"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
           },
           "unbound_class_hotkeys": {
             "anyOf": [
@@ -26267,6 +26304,64 @@
         "title": "FailedTask",
         "type": "object"
       },
+      "FeatureEffect": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether the feature works for new photos.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "enum": [
+                "detect",
+                "region",
+                "embed_crops",
+                "embed_frame",
+                "faces",
+                "ocr",
+                "near_duplicates",
+                "signals",
+                "clustering",
+                "previews"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is lost, shown as a banner; null when it works.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "available",
+          "sentence",
+          "needs"
+        ],
+        "title": "FeatureEffect",
+        "type": "object"
+      },
       "Featured": {
         "additionalProperties": false,
         "description": "``GET {L}/featured``: today's photos from earlier years.",
@@ -31657,6 +31752,17 @@
             "title": "Etag",
             "type": "string"
           },
+          "invalid_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Reason"
+          },
           "models": {
             "items": {
               "type": "string"
@@ -31705,6 +31811,11 @@
               }
             ],
             "title": "Updated At"
+          },
+          "valid": {
+            "default": true,
+            "title": "Valid",
+            "type": "boolean"
           }
         },
         "required": [
@@ -39327,6 +39438,57 @@
           "sentence"
         ],
         "title": "LinkView",
+        "type": "object"
+      },
+      "LinkedSwitch": {
+        "additionalProperties": false,
+        "description": "A switch shown here but stored elsewhere: this route never writes it.",
+        "properties": {
+          "key": {
+            "enum": [
+              "identity_text",
+              "vlm",
+              "video"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for video, which has no switch on this page.",
+            "title": "On"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The settings section that changes it, or null.",
+            "title": "Section"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "on",
+          "sentence",
+          "section"
+        ],
+        "title": "LinkedSwitch",
         "type": "object"
       },
       "LocalCaHelp": {
@@ -53253,19 +53415,46 @@
         ],
         "properties": {
           "available": {
-            "description": "False while the text has not been read yet.",
+            "description": "False while the text has not been read yet, and when the read failed (see `failure`).",
             "title": "Available",
             "type": "boolean"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A plain sentence that says why the read failed; null unless it did.",
+            "title": "Failure"
           },
           "ocr": {
             "description": "The text read in the photo; empty when none.",
             "title": "Ocr",
             "type": "string"
+          },
+          "retry_scope": {
+            "anyOf": [
+              {
+                "const": "ocr",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reprocess scope that reads the text again (`POST /images/{image_id}/reprocess` with `scopes: [retry_scope]`); null when the read did not fail or no scope applies to this item.",
+            "title": "Retry Scope"
           }
         },
         "required": [
           "ocr",
-          "available"
+          "available",
+          "failure",
+          "retry_scope"
         ],
         "title": "PhotoText",
         "type": "object"
@@ -54711,6 +54900,66 @@
           "checks"
         ],
         "title": "PreflightReport",
+        "type": "object"
+      },
+      "PresetOption": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "enum": [
+              "detect_and_label",
+              "detect_cluster_label",
+              "full",
+              "like_immich",
+              "custom"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages the preset sets for this kind; null for `custom`."
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description",
+          "stages",
+          "available",
+          "unavailable_reason"
+        ],
+        "title": "PresetOption",
         "type": "object"
       },
       "PresetsResponse": {
@@ -57860,6 +58109,237 @@
           "transfer_function"
         ],
         "title": "ProbeVideo",
+        "type": "object"
+      },
+      "ProcessingProposal": {
+        "additionalProperties": false,
+        "description": "A choice to preview: exactly one of a named preset and a whole stage set.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "detect_and_label",
+                  "detect_cluster_label",
+                  "full",
+                  "like_immich",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A named preset. `custom` is not a set to pick: send `stages` instead.",
+            "title": "Preset"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it."
+          }
+        },
+        "title": "ProcessingProposal",
+        "type": "object"
+      },
+      "ProcessingStages": {
+        "additionalProperties": false,
+        "description": "Whether each stage runs. Every field is required: a stage set is written whole.",
+        "properties": {
+          "clustering": {
+            "title": "Clustering",
+            "type": "boolean"
+          },
+          "detect": {
+            "title": "Detect",
+            "type": "boolean"
+          },
+          "embed_crops": {
+            "title": "Embed Crops",
+            "type": "boolean"
+          },
+          "embed_frame": {
+            "title": "Embed Frame",
+            "type": "boolean"
+          },
+          "faces": {
+            "title": "Faces",
+            "type": "boolean"
+          },
+          "near_duplicates": {
+            "title": "Near Duplicates",
+            "type": "boolean"
+          },
+          "ocr": {
+            "title": "Ocr",
+            "type": "boolean"
+          },
+          "previews": {
+            "title": "Previews",
+            "type": "boolean"
+          },
+          "region": {
+            "title": "Region",
+            "type": "boolean"
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detect",
+          "region",
+          "embed_crops",
+          "embed_frame",
+          "faces",
+          "ocr",
+          "near_duplicates",
+          "signals",
+          "clustering",
+          "previews"
+        ],
+        "title": "ProcessingStages",
+        "type": "object"
+      },
+      "ProcessingUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT`` body: the choice plus the settings revision the caller read.",
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` of the view the caller read; the settings row has one.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "detect_and_label",
+                  "detect_cluster_label",
+                  "full",
+                  "like_immich",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A named preset. `custom` is not a set to pick: send `stages` instead.",
+            "title": "Preset"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. For a library, `faces` is the library setting of the same name and is written with it."
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ProcessingUpdate",
+        "type": "object"
+      },
+      "ProcessingView": {
+        "additionalProperties": false,
+        "properties": {
+          "always": {
+            "items": {
+              "$ref": "#/components/schemas/AlwaysPart"
+            },
+            "title": "Always",
+            "type": "array"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureEffect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "linked": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedSwitch"
+            },
+            "title": "Linked",
+            "type": "array"
+          },
+          "preset": {
+            "enum": [
+              "detect_and_label",
+              "detect_cluster_label",
+              "full",
+              "like_immich",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetOption"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The settings row revision to send as `expected_revision`.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "stage_rows": {
+            "items": {
+              "$ref": "#/components/schemas/StageRow"
+            },
+            "title": "Stage Rows",
+            "type": "array"
+          },
+          "staged": {
+            "description": "Faces and text wait for the follow-up pass while `OP_STAGED_INGEST` is on.",
+            "title": "Staged",
+            "type": "boolean"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/ProcessingStages"
+          }
+        },
+        "required": [
+          "kind",
+          "preset",
+          "stages",
+          "revision",
+          "stage_rows",
+          "presets",
+          "effects",
+          "linked",
+          "always",
+          "staged"
+        ],
+        "title": "ProcessingView",
         "type": "object"
       },
       "Profile": {
@@ -78642,6 +79122,121 @@
           "stacks"
         ],
         "title": "Stacks",
+        "type": "object"
+      },
+      "StageRow": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether this kind of project and this server can run it.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needed_by": {
+            "description": "Stages that need this one: turning it off turns them off first.",
+            "items": {
+              "enum": [
+                "detect",
+                "region",
+                "embed_crops",
+                "embed_frame",
+                "faces",
+                "ocr",
+                "near_duplicates",
+                "signals",
+                "clustering",
+                "previews"
+              ],
+              "type": "string"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "needs": {
+            "description": "Stages that must be on for this one.",
+            "items": {
+              "enum": [
+                "detect",
+                "region",
+                "embed_crops",
+                "embed_frame",
+                "faces",
+                "ocr",
+                "near_duplicates",
+                "signals",
+                "clustering",
+                "previews"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence about this stage in this project, or null.",
+            "title": "Note"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "region",
+              "embed_crops",
+              "embed_frame",
+              "faces",
+              "ocr",
+              "near_duplicates",
+              "signals",
+              "clustering",
+              "previews"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sentence that says why not.",
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "description",
+          "on",
+          "available",
+          "unavailable_reason",
+          "needs",
+          "needed_by",
+          "note"
+        ],
+        "title": "StageRow",
         "type": "object"
       },
       "StartCampaignResponse": {
@@ -111177,7 +111772,7 @@
     },
     "/curation/projects/{project}/ingest/path_lookup": {
       "post": {
-        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. Matches on ``image_path`` OR\n``source_identifier``: a byte-upload ingest's client identifier\nis recorded as ``source_identifier`` now that ``image_path`` is the\nserver-persisted path, so a re-scan driver that only knows its own\nidentifiers still gets a hit. Both fields are mapped keyword on the\nimages index.",
+        "description": "Filter a list of paths down to those already ingested.\n\nUsed by an ingest walker to short-circuit the read+hash work for\nre-scans of immutable archive media. A path matches the photo read in\nplace from that source-folder file (the photo's ``storage_key``) or the\n``source_identifier`` of an upload or object ingest, so a re-scan driver\nthat only knows its own identifiers still gets a hit.",
         "operationId": "curation_ingest_path_lookup_curation_projects__project__ingest_path_lookup_post",
         "parameters": [
           {
@@ -148020,6 +148615,177 @@
         "tags": [
           "Curation"
         ]
+      }
+    },
+    "/curation/projects/{project}/processing": {
+      "get": {
+        "description": "The project's processing choice: the preset and stages it runs (everything until a person\npicks), one row per stage with what it needs, the presets this project can use, what each\nstage that is off costs, and the switches that live in other sections. 409 `processing_invalid`\nwhen the stored choice breaks the rules (write a new one to repair it).",
+        "operationId": "get_processing_curation_projects__project__processing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ]
+      },
+      "put": {
+        "description": "Replace the choice with a preset or a whole stage set. Nothing is added or dropped to make a\nset valid: a refused set answers 422 `processing_invalid` with the reason, the stage at fault\nand the sentence. 409 `revision_conflict` when `expected_revision` is not the settings\nrevision, 409 `in_use` while a faces purge runs and faces would turn on. Affects new photos\nonly; stored data is never changed. A library's `faces` stage is its `faces_enabled` setting\nand the two are written together.",
+        "operationId": "put_processing_curation_projects__project__processing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessingUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/processing/preview": {
+      "post": {
+        "description": "The view of a proposed choice, written nowhere: the effects the picker warns about, or the\n422 `processing_invalid` that says why the set is refused.",
+        "operationId": "preview_processing_curation_projects__project__processing_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessingProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Preview Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/prompt_packs": {

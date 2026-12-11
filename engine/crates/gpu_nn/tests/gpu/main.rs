@@ -12,6 +12,7 @@ mod anchor;
 #[path = "../anchor_case/mod.rs"]
 mod anchor_case;
 mod attn;
+mod capture_isolation;
 mod clip;
 #[expect(
     dead_code,

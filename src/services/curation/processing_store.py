@@ -1,0 +1,201 @@
+"""Storage of a project's processing choice (``project_settings.processing``).
+
+The choice is per-project state like the ingest and VLM policies, so it sits in a settings column,
+under the settings row's one revision. It does not use :mod:`~src.services.curation.policy_doc_store`
+because a library's ``faces`` stage is the library setting ``faces_enabled`` in another column of the
+same row: a write that moves it must write both columns in one ``put_settings`` call under one
+revision, after the same ``409 in_use`` guard as ``PATCH {L}/settings`` (design section 3.5), and that
+needs the row locked in the caller's transaction.
+
+Reads fail closed: a stored document that breaks the rules of
+:mod:`src.domain.processing_choice` raises :class:`~src.domain.processing_choice.ChoiceError` and is
+never repaired.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.config.faces import faces_enabled
+from src.db.repos import erasure_purges, settings as settings_repo
+from src.db.repos.config_base import RevisionConflictError
+from src.db.session import project_tx
+from src.domain import people_words
+from src.domain.processing_choice import (
+    STAGES,
+    ChoiceError,
+    ChoiceKind,
+    ProcessingChoice,
+    resolve_choice,
+    stored_choice,
+    stored_form,
+)
+from src.schemas.curation.library_create import LibrarySettingsPatch
+from src.services.library.settings import patched, values_of
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.settings import SettingsRow
+    from src.domain.processing_choice import ProcessingStage
+    from src.schemas.curation.processing import ProcessingProposal
+
+
+class StoredChoiceInvalidError(Exception):
+    """The stored choice breaks the rules (a hand edit, a restored backup). ``error`` says which;
+    ``revision`` is what a repairing write must send. Ingest of the project answers 409
+    ``processing_invalid`` on it."""
+
+    def __init__(self, error: ChoiceError, revision: int) -> None:
+        super().__init__(str(error))
+        self.error = error
+        self.revision = revision
+
+
+@dataclass(frozen=True)
+class StoredProcessing:
+    """A project's choice, the settings revision it was read at, and the row it was read from."""
+
+    choice: ProcessingChoice
+    revision: int
+    row: SettingsRow | None
+
+
+def _read(kind: ChoiceKind, row: SettingsRow | None) -> StoredProcessing:
+    faces = None if kind == 'workspace' else values_of(row.library if row else {}).faces_enabled
+    revision = 0 if row is None else row.revision
+    try:
+        choice = stored_choice(
+            kind,
+            None if row is None else row.processing,
+            library_faces=faces,
+            faces_enabled=faces_enabled(),
+        )
+    except ChoiceError as err:
+        raise StoredChoiceInvalidError(err, revision) from err
+    return StoredProcessing(choice, revision, row)
+
+
+async def read(session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind) -> StoredProcessing:
+    """The project's choice (``full`` when it never stored one), in its own project transaction.
+
+    Raises:
+        StoredChoiceInvalidError: the stored document breaks the rules.
+    """
+    async with project_tx(session, project_id):
+        return _read(kind, await settings_repo.get_settings(session, project_id))
+
+
+def _proposed(proposal: ProcessingProposal, kind: ChoiceKind) -> ProcessingChoice:
+    """The choice a proposal asks for, under the deployment's face switch (the rules decide)."""
+    stages = None if proposal.stages is None else [s for s in STAGES if getattr(proposal.stages, s)]
+    return resolve_choice(
+        kind, preset=proposal.preset, stages=stages, faces_enabled=faces_enabled()
+    )
+
+
+async def preview(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, proposal: ProcessingProposal
+) -> tuple[ProcessingChoice, SettingsRow | None]:
+    """The choice ``proposal`` would store and the row it would replace; nothing is written. The
+    stored choice need not be valid: a person repairs it by writing a new one.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules.
+    """
+    choice = _proposed(proposal, kind)
+    async with project_tx(session, project_id):
+        return choice, await settings_repo.get_settings(session, project_id)
+
+
+async def write(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    kind: ChoiceKind,
+    proposal: ProcessingProposal,
+    *,
+    expected_revision: int,
+) -> StoredProcessing:
+    """Store the choice. A library whose ``faces`` stage moves has its ``faces_enabled`` setting
+    written in the same call, so the two columns never disagree. While the server has faces off the
+    stage cannot be chosen and the setting is left alone: it is the library's own wish for the day
+    the server turns faces on (the contract of ``faces_enabled``), never moved as a side effect.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules (nothing is written).
+        StoredChoiceInvalidError: the saved row reads back invalid (cannot happen for a choice the
+            rules just accepted; the read is the proof).
+        RequestRejectedError: 409 ``in_use`` while a faces purge runs and faces would turn on; 409
+            ``revision_conflict`` when ``expected_revision`` is not the row's revision.
+    """
+    choice = _proposed(proposal, kind)
+    async with project_tx(session, project_id):
+        row = await settings_repo.get_settings(session, project_id, for_update=True)
+        changes: dict[str, object] = {'processing': stored_form(choice)}
+        if kind == 'library' and faces_enabled():
+            stored_library = {} if row is None else row.library
+            faces_now = 'faces' in choice.stages
+            if faces_now != values_of(stored_library).faces_enabled:
+                if faces_now and await erasure_purges.faces_purge_running(session, project_id):
+                    raise rejection(409, 'in_use', people_words.PURGE_RUNNING)
+                changes['library'] = patched(
+                    stored_library,
+                    LibrarySettingsPatch(
+                        faces_enabled=faces_now, expected_revision=expected_revision
+                    ),
+                )
+        try:
+            saved = await settings_repo.put_settings(
+                session, project_id, expected_revision=expected_revision, changes=changes
+            )
+        except RevisionConflictError as exc:
+            raise rejection(
+                409,
+                'revision_conflict',
+                'the processing choice changed since you loaded it',
+                current_revision=exc.current_revision,
+            ) from exc
+        return _read(kind, saved)
+
+
+def carried_stages(source: ProcessingChoice) -> frozenset[ProcessingStage]:
+    """The stages a settings clone carries: every stage but ``faces``, which is a library setting
+    (a clone does not copy library settings), so a clone never moves a face switch."""
+    return source.stages - {'faces'}
+
+
+def check_clone(source: ProcessingChoice, target_kind: ChoiceKind) -> None:
+    """Refuse, before the clone writes anything, a source choice the target's kind cannot run.
+
+    Raises:
+        ChoiceError: a carried stage the target kind has no store for (a library's text into a
+            workspace); nothing is dropped to make it fit.
+    """
+    resolve_choice(target_kind, stages=carried_stages(source), faces_enabled=True)
+
+
+async def clone_choice(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, source: ProcessingChoice
+) -> None:
+    """Store the carried stages of ``source`` as the project's choice (a settings clone). A library
+    keeps its own ``faces_enabled``; it decides the ``faces`` stage the stored name is derived from.
+
+    Raises:
+        ChoiceError: see :func:`check_clone`.
+    """
+    async with project_tx(session, project_id):
+        row = await settings_repo.get_settings(session, project_id, for_update=True)
+        faces = kind == 'library' and values_of(row.library if row else {}).faces_enabled
+        wanted = carried_stages(source) | ({'faces'} if faces else set())
+        choice = resolve_choice(kind, stages=wanted, faces_enabled=True)
+        await settings_repo.put_settings(
+            session,
+            project_id,
+            expected_revision=0 if row is None else row.revision,
+            changes={'processing': stored_form(choice)},
+        )

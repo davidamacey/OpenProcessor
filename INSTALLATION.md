@@ -642,6 +642,11 @@ reads for its worker count ([uvicorn settings](https://www.uvicorn.org/settings/
 when `WEB_CONCURRENCY` is unset. The installer writes `min(nproc, 32)` once, keeps a value you set, and adds it on
 `upgrade` when missing; without it compose falls back to 8.
 
+The home layout has the same knob: the combined `api` container reads `API_WORKERS` and its Python API member
+(`docker/app/s6-rc.d/api-py/run`) exports it as `WEB_CONCURRENCY`; the installer proposes `min(nproc, 8)` there. A
+`WEB_CONCURRENCY` line of your own in `.env` is ignored on both layouts. `./openprocessor config workers` shows the
+value and `./openprocessor config workers N` sets it and prints the `restart` that applies it.
+
 Each process takes an equal share of three deployment totals, so more workers do not mean more connections:
 
 | Total | Per process |
@@ -744,6 +749,8 @@ directory created. Run `./openprocessor help` for the list.
 | `curation [up\|down\|logs\|status]` | start, stop, follow or list the curation workers (`status` is the default) |
 | `sample coco [--full]` | fetch the public COCO sample into `data/samples/` using the export image |
 | `config show` | print the `footprint:`, `storage:` and `upload:` lines, then `.env` with every token, key, secret and password redacted |
+| `config image SERVICE TAG\|IMAGE` | set the image of one service without touching the others: `TAG` keeps the repository the install uses, `IMAGE` is a whole reference. The service must be one of the install's compose services, and the image must exist in the local image store or in its registry, or nothing is written. It writes the service's `OP_*_IMAGE` key (never printing other values of `.env`) and prints the `restart` command that applies it. A key that several services read (`OP_API_IMAGE` is the Python API, its workers and the combined `api` container) moves them together, and the command says so. A digest-pinned key set by tag is no longer verified against `images.lock`, and the command says that too |
+| `config workers [N]` | show or set `API_WORKERS`, the API's process count on both layouts (compose passes it to the Python API as `WEB_CONCURRENCY`; on the home layout the member's run script does). A `WEB_CONCURRENCY` line in `.env` changes nothing. Refused when `N` times `OP_API_REPLICAS` exceeds `OP_DB_API_CONNECTIONS_TOTAL`; warns above the footprint's proposed count. Prints the `restart` command that applies it |
 | `footprint [show]` | the footprint of this install, its layout, the tiers that are off and the values in force |
 | `layout [show]` / `layout set home\|scale [--wait] [--timeout SECONDS]` | show the layout, or change it: runs this install's installer with `--layout`, stops what the new layout does not run and starts the new set; no data moves (see [Layouts](#layouts-home-and-scale)) |
 | `reload MEMBER` | home layout: restart one process of the `api` container (code edits only; a changed `.env` needs `restart`). Scale: restarts that service |

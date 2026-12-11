@@ -1760,12 +1760,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu_ctx_gate"
+version = "0.7.0"
+
+[[package]]
 name = "gpu_frame"
 version = "0.7.0"
 dependencies = [
  "bytes",
  "crossbeam-channel",
  "cudakit",
+ "gpu_ctx_gate",
  "libloading 0.9.1",
  "tokio",
 ]
@@ -1815,6 +1820,7 @@ name = "gpu_runtime"
 version = "0.7.0"
 dependencies = [
  "cudakit",
+ "gpu_ctx_gate",
  "gpu_sched",
  "memmap2",
  "nvml-wrapper",
@@ -1865,6 +1871,7 @@ name = "gpu_video"
 version = "0.7.0"
 dependencies = [
  "cudakit",
+ "gpu_ctx_gate",
  "libloading 0.9.1",
  "matroska-demuxer",
  "mp4-atom",

@@ -83,8 +83,9 @@ pub use lower::{
 pub use lower16::{AttnGemmOp, CastOp, ConvMmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{
-    Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput, DeviceSource,
-    ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner, expect_total,
+    BestRead, Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput,
+    DeviceSource, ImageRows, KeptRows, Read, Readback, ReadyEvent, RowsRead, RowsReadSpec, Runner,
+    expect_total,
 };
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
 pub use suppression::SuppressionSlot;

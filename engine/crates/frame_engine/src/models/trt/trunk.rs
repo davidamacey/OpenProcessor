@@ -61,6 +61,19 @@ pub trait TrunkTails {
     }
 }
 
+/// Tails that know the device bytes of a session of an engine of any record they fit: the arena, the
+/// input and, with the guard, the flags. The FP32 rerun of an FP16 engine leases its own session
+/// from the same tails.
+pub trait LeasedTails: TrunkTails + Clone + Send + 'static {
+    /// The bytes of a session of `record`'s engine at batches up to `max_batch`, once the record is
+    /// shown to be this family's.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal.
+    fn lease(&self, record: &EngineRecord, max_batch: usize, guard: bool) -> Result<u64, String>;
+}
+
 /// Why an engine cannot be the trunk of a session: the record and the engine, or the record and
 /// the tail, disagree.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

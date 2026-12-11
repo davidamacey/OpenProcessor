@@ -535,6 +535,38 @@ def needed_document() -> dict[str, Any]:
         'accepted_fp32_one_shape': json.dumps(
             {**good, 'precision': 'fp32', 'shapes': [[640, 640]]}
         ),
+        # the one-network families (plan 09 section 3.4): an FP16 engine of each, as the frame engine
+        # asks for it next to its FP32 rerun engine
+        'accepted_pe_fp16': json.dumps(
+            {**good, 'model': 'pe_crop_encoder', 'family': 'pe', 'shapes': [[224, 224]]}
+        ),
+        'accepted_clip_fp16': json.dumps(
+            {
+                **good,
+                'model': 'mobileclip2_s2_image_encoder',
+                'family': 'clip',
+                'shapes': [[256, 256]],
+            }
+        ),
+        'accepted_ocr_det_fp16': json.dumps(
+            {
+                **good,
+                'model': 'paddleocr_det_trt_uint8',
+                'family': 'ocr',
+                'shapes': [[480, 480], [480, 640], [640, 480], [640, 640]],
+            }
+        ),
+        'accepted_ocr_rec_fp16': json.dumps(
+            {
+                **good,
+                'model': 'paddleocr_rec_trt_uint8',
+                'family': 'ocr',
+                'shapes': [[48, 96], [48, 160], [48, 224]],
+            }
+        ),
+        'accepted_plate_fp16': json.dumps(
+            {**good, 'model': 'identity_text_reader', 'family': 'plate', 'shapes': [[64, 128]]}
+        ),
         'not_json': '{no',
         'duplicate_key': _swap(
             json.dumps(good), '"family": "yolo", ', '"family": "yolo", "family": "yolo", '

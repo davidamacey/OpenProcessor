@@ -46,6 +46,8 @@ ErrorCode = Literal[
     'target_not_empty',
     'preview_stale',
     'in_use',
+    # a processing choice (preset or stage set) the server cannot run exactly as written
+    'processing_invalid',
     # a face drawn where the photo already holds one
     'face_exists',
     # A trained model of the project was trained on these photos: delete the model first.
@@ -62,6 +64,8 @@ ErrorCode = Literal[
     'model_name_reserved',
     'internal_isolation_error',
     'revision_conflict',
+    # a stored ingest profile an older release wrote that this one cannot read
+    'ingest_profile_invalid',
     # the library's metadata edits
     'keyword_exists',
     'keyword_has_children',
@@ -573,8 +577,10 @@ class ConfigErrorDetail(BaseModel):
     pool: str | None = None
     unit: str | None = None
     floor: int | None = None
-    # 409 resume_blocked: why the loop cannot be resumed yet.
+    # 409 resume_blocked: why the loop cannot be resumed yet; 409/422 processing_invalid: the reason code.
     reason: str | None = None
+    # 409/422 processing_invalid: the stage at fault (null when no one stage is).
+    stage: str | None = None
     limit: int | None = None
     # 422 too_few_items: the smallest pool the clustering route accepts.
     min_items: int | None = None

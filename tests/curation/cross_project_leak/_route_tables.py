@@ -230,6 +230,13 @@ NO_WRITE: dict[tuple[str, str], str] = {
     ),
     ('POST', '/events/publish'): 'publishes an event (checked separately), writes no data',
     ('POST', '/ingest/path_lookup'): 'read-only lookup under POST',
+    ('PUT', '/processing'): (
+        'the sweep names settings revision 0 on a project that has a settings row, which answers 409 '
+        'revision_conflict and writes nothing, so the revisions the other bodies name stay valid; the '
+        'write lands in the bound project only (tests/curation/test_processing_routes.py, '
+        'tests/db/test_processing_store.py)'
+    ),
+    ('POST', '/processing/preview'): 'resolves a proposed choice for the view; writes nothing',
     (
         'POST',
         '/ingest/policy/preview',

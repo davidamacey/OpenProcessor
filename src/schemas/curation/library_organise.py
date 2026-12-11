@@ -426,10 +426,21 @@ class ObjectCount(LibraryResponse):
 
 
 class PhotoText(LibraryResponse):
-    model_config = example(ocr='TAP Air Portugal', available=True)
+    model_config = example(ocr='TAP Air Portugal', available=True, failure=None, retry_scope=None)
 
     ocr: str = Field(description='The text read in the photo; empty when none.')
-    available: bool = Field(description='False while the text has not been read yet.')
+    available: bool = Field(
+        description='False while the text has not been read yet, and when the read failed (see `failure`).'
+    )
+    failure: str | None = Field(
+        default=None,
+        description='A plain sentence that says why the read failed; null unless it did.',
+    )
+    retry_scope: Literal['ocr'] | None = Field(
+        default=None,
+        description='The reprocess scope that reads the text again (`POST /images/{image_id}/reprocess` with '
+        '`scopes: [retry_scope]`); null when the read did not fail or no scope applies to this item.',
+    )
 
 
 IdentityTextState = Literal['off', 'pending', 'done', 'none_found']

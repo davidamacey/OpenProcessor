@@ -15,7 +15,7 @@ use super::conv::{check_holds, launch_first_u8, launch_max_blur, scalars_of, vie
 use super::convmma::Operand;
 use super::launch::{elements, unsupported};
 use super::{NnKernels, NnRuntime};
-use crate::shape::{Activation, ConvShape, Layout, MapShape};
+use crate::shape::{Activation, ConvShape, Layout, MapShape, POOL5_PAD};
 
 /// The entry points of this file; the area's list in [`super::convmma::ENTRIES`] holds them too.
 pub const LAYER_ENTRIES: &[&str] = &[
@@ -121,6 +121,9 @@ fn map_op(
     (dst, dst_layout): (&mut CudaViewMut<'_, u16>, Layout),
 ) -> Result<(), Error> {
     let MapShape { batch, h, w, c } = *shape;
+    shape
+        .check_reach(POOL5_PAD)
+        .map_err(|e| unsupported(context, e))?;
     check_holds(
         context,
         view_len(src.layout, batch, h * w, c),

@@ -1,0 +1,468 @@
+"""The processing choice (plan 10, card P1): presets per kind, every refusal, the stored document and
+the engine plan a choice gives. Pure rules, no I/O."""
+
+from __future__ import annotations
+
+from itertools import combinations
+from typing import get_args
+
+import pytest
+
+from src.config.projects import ProjectKind
+from src.domain import processing_words as words
+from src.domain.processing_choice import (
+    FEATURE_NEEDS,
+    KIND_ALLOWED,
+    KINDS,
+    PRESET_STAGES,
+    PRESETS,
+    STAGE_REQUIRES,
+    STAGES,
+    ChoiceError,
+    ChoiceErrorReason,
+    ChoiceKind,
+    PresetName,
+    ProcessingChoice,
+    ProcessingStage,
+    effects,
+    engine_branches,
+    ingest_plan,
+    needed_by,
+    preset_named,
+    preset_stages,
+    resolve_choice,
+    stored_choice,
+    stored_form,
+)
+from src.domain.processing_plan import ALLOWED, PlanRequest, resolve
+
+
+def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:
+    chosen = PRESET_STAGES[name][kind]
+    assert chosen is not None
+    return chosen
+
+
+NAMED = tuple(p for p in PRESETS if p != 'custom')
+
+
+def _refused(kind: ChoiceKind, **kw) -> ChoiceError:
+    kw.setdefault('faces_enabled', True)
+    with pytest.raises(ChoiceError) as err:
+        resolve_choice(kind, **kw)
+    return err.value
+
+
+def _reason(kind: ChoiceKind, stages: set[str], *, faces_enabled: bool = True) -> tuple:
+    err = _refused(kind, stages=stages, faces_enabled=faces_enabled)
+    return err.reason, err.stage
+
+
+class TestVocabulary:
+    def test_the_kind_vocabulary_is_the_project_kind(self) -> None:
+        # declared here because the frame-engine image has no src.config; pinned equal
+        assert set(KINDS) == set(get_args(ProjectKind))
+
+    def test_every_dependency_names_known_stages(self) -> None:
+        for stage, needs in STAGE_REQUIRES.items():
+            assert stage in STAGES
+            assert set(needs) <= set(STAGES)
+            assert stage not in needs
+
+    def test_a_workspace_allows_a_subset_of_a_library(self) -> None:
+        assert KIND_ALLOWED['workspace'] < KIND_ALLOWED['library'] == set(STAGES)
+
+    def test_every_word_exists(self) -> None:
+        assert set(words.STAGE_LABELS) == set(words.STAGE_DESCRIPTIONS) == set(STAGES)
+        assert set(words.PRESET_LABELS) == set(words.PRESET_DESCRIPTIONS) == set(PRESETS)
+        assert set(words.FEATURE_LABELS) == set(words.FEATURE_OFF_SENTENCES) == set(FEATURE_NEEDS)
+        assert set(words.REFUSAL_SENTENCES) == set(get_args(ChoiceErrorReason))
+
+    def test_the_words_of_a_missing_stage_carry_its_label(self) -> None:
+        text = words.refusal('missing_dependency', 'embed_crops')
+        assert text == 'Object vectors must be on first.'
+
+
+class TestPresets:
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('name', NAMED)
+    def test_every_preset_resolves_or_is_refused_for_its_reason(
+        self, kind: ChoiceKind, name: PresetName
+    ) -> None:
+        wanted = PRESET_STAGES[name][kind]
+        if wanted is None:
+            assert (_refused(kind, preset=name).reason) == 'preset_not_supported'
+            return
+        choice = resolve_choice(kind, preset=name, faces_enabled=True)
+        assert (choice.preset, choice.stages) == (name, wanted)
+
+    def test_like_immich_is_the_backend_work_of_immich(self) -> None:
+        assert _set('like_immich', 'library') == {
+            'embed_frame',
+            'faces',
+            'ocr',
+            'near_duplicates',
+            'previews',
+        }
+
+    def test_like_immich_on_a_workspace_is_refused(self) -> None:
+        err = _refused('workspace', preset='like_immich')
+        assert (err.reason, err.stage) == ('preset_not_supported', 'like_immich')
+
+    def test_custom_is_not_a_set_to_pick(self) -> None:
+        assert _refused('library', preset='custom').reason == 'preset_not_supported'
+
+    def test_full_leaves_out_previews_and_a_workspace_has_no_faces_text_or_signals(self) -> None:
+        assert 'previews' not in _set('full', 'library')
+        assert _set('full', 'workspace') == {
+            'detect',
+            'region',
+            'embed_crops',
+            'embed_frame',
+            'near_duplicates',
+            'clustering',
+        }
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('name', NAMED)
+    def test_a_stage_set_equal_to_a_preset_stores_that_preset_else_custom(
+        self, kind: ChoiceKind, name: PresetName
+    ) -> None:
+        wanted = PRESET_STAGES[name][kind]
+        if wanted is None:
+            return
+        assert resolve_choice(kind, stages=wanted, faces_enabled=True).preset == name
+
+    def test_a_set_that_is_no_preset_is_custom(self) -> None:
+        choice = resolve_choice('library', stages={'detect', 'ocr'}, faces_enabled=True)
+        assert choice.preset == 'custom'
+
+    @pytest.mark.parametrize('faces_enabled', [True, False])
+    def test_presets_of_one_kind_are_distinct_sets(self, faces_enabled: bool) -> None:
+        for kind in KINDS:
+            sets = [preset_stages(n, kind, faces_enabled=faces_enabled) for n in NAMED]
+            named = [s for s in sets if s is not None]
+            assert len(set(named)) == len(named)
+
+    def test_the_set_is_not_changed_to_fit_the_preset_name(self) -> None:
+        stages = set(_set('full', 'library'))
+        stages.discard('signals')
+        assert resolve_choice('library', stages=stages, faces_enabled=True).preset == 'custom'
+
+    def test_preset_named_matches_only_an_exact_set(self) -> None:
+        def named(stages: set[str]) -> str:
+            return preset_named('library', frozenset(stages), faces_enabled=True)  # type: ignore[arg-type]
+
+        assert named({'detect', 'region'}) == 'detect_and_label'
+        assert named({'detect'}) == 'custom'
+        assert named(set()) == 'custom'
+
+
+class TestRefusals:
+    def test_the_dependency_table_is_the_plans(self) -> None:
+        assert dict(STAGE_REQUIRES) == {
+            'region': ('detect',),
+            'embed_crops': ('detect',),
+            'clustering': ('embed_crops',),
+            'near_duplicates': ('embed_frame',),
+        }
+
+    @pytest.mark.parametrize(
+        ('stage', 'missing'),
+        [
+            ('region', 'detect'),
+            ('embed_crops', 'detect'),
+            ('clustering', 'embed_crops'),
+            ('near_duplicates', 'embed_frame'),
+        ],
+    )
+    def test_every_dependency_edge_is_refused_and_names_the_missing_stage(
+        self, stage: ProcessingStage, missing: str
+    ) -> None:
+        err = _refused('library', stages={stage}, faces_enabled=True)
+        assert (err.reason, err.stage) == ('missing_dependency', missing)
+
+    def test_nothing_is_added_to_make_a_set_valid(self) -> None:
+        assert _reason('library', {'embed_crops'}) == ('missing_dependency', 'detect')
+        assert _reason('library', {'clustering', 'detect'}) == ('missing_dependency', 'embed_crops')
+        assert _reason('library', {'near_duplicates'}) == ('missing_dependency', 'embed_frame')
+        assert _reason('library', {'region'}) == ('missing_dependency', 'detect')
+
+    @pytest.mark.parametrize('stage', ['faces', 'ocr', 'signals', 'previews'])
+    def test_a_workspace_refuses_the_stages_it_has_no_store_for(self, stage: str) -> None:
+        assert _reason('workspace', {stage}) == ('stage_not_supported', stage)
+
+    def test_an_unknown_stage_is_not_supported(self) -> None:
+        assert _reason('library', {'teleport'}) == ('stage_not_supported', 'teleport')
+
+    def test_faces_with_the_deployment_switch_off(self) -> None:
+        assert _reason('library', {'faces'}, faces_enabled=False) == ('faces_disabled', 'faces')
+
+    @pytest.mark.parametrize('name', ['full', 'like_immich'])
+    def test_a_preset_means_its_stages_this_server_can_run(self, name: PresetName) -> None:
+        # faces off for the server: the preset leaves faces out and keeps its name
+        choice = resolve_choice('library', preset=name, faces_enabled=False)
+        assert choice.stages == _set(name, 'library') - {'faces'}
+        assert choice.preset == name
+
+    def test_a_stage_set_naming_faces_is_still_refused_not_trimmed(self) -> None:
+        stages = set(_set('full', 'library'))
+        err = _refused('library', stages=stages, faces_enabled=False)
+        assert (err.reason, err.stage) == ('faces_disabled', 'faces')
+
+    def test_a_default_library_reads_as_full_on_a_server_with_faces_off(self) -> None:
+        choice = stored_choice('library', None, library_faces=True, faces_enabled=False)
+        assert (choice.preset, choice.stages) == ('full', _set('full', 'library') - {'faces'})
+
+    def test_a_preset_without_faces_does_not_care_about_the_switch(self) -> None:
+        choice = resolve_choice('library', preset='detect_and_label', faces_enabled=False)
+        assert choice.stages == {'detect', 'region'}
+
+    def test_the_kind_is_checked_before_the_switch_and_the_switch_before_the_needs(self) -> None:
+        # a workspace asking for faces: the kind refuses first
+        assert _reason('workspace', {'faces'}, faces_enabled=False)[0] == 'stage_not_supported'
+        # faces off and a missing need: the switch is the earlier rule
+        assert _reason('library', {'faces', 'embed_crops'}, faces_enabled=False)[0] == (
+            'faces_disabled'
+        )
+
+    def test_exactly_one_of_preset_and_stages(self) -> None:
+        with pytest.raises(ValueError, match='exactly one'):
+            resolve_choice('library', faces_enabled=True)
+        with pytest.raises(ValueError, match='exactly one'):
+            resolve_choice('library', preset='full', stages=set(), faces_enabled=True)
+
+    def test_an_empty_set_is_a_valid_bare_store(self) -> None:
+        choice = resolve_choice('library', stages=set(), faces_enabled=True)
+        assert (choice.preset, choice.stages) == ('custom', frozenset())
+
+    @pytest.mark.parametrize('kind', KINDS)
+    def test_over_every_subset_a_choice_is_refused_or_closed_under_its_needs(
+        self, kind: ChoiceKind
+    ) -> None:
+        accepted = 0
+        for size in range(len(STAGES) + 1):
+            for subset in combinations(STAGES, size):
+                try:
+                    choice = resolve_choice(kind, stages=subset, faces_enabled=True)
+                except ChoiceError:
+                    continue
+                accepted += 1
+                assert choice.stages == set(subset) <= KIND_ALLOWED[kind]
+                for stage in choice.stages:
+                    assert set(STAGE_REQUIRES.get(stage, ())) <= choice.stages
+        assert accepted > 0
+
+
+class TestStoredChoice:
+    def _stored(self, kind: ChoiceKind, **stages: bool) -> dict:
+        keys = [s for s in STAGES if s != 'faces']
+        return {'preset': 'custom', 'stages': {s: stages.get(s, False) for s in keys}}
+
+    def test_no_stored_choice_reads_as_full(self) -> None:
+        library = stored_choice('library', None, library_faces=True, faces_enabled=True)
+        assert (library.preset, library.stages) == ('full', _set('full', 'library'))
+        workspace = stored_choice('workspace', None, library_faces=None, faces_enabled=True)
+        assert (workspace.preset, workspace.stages) == ('full', _set('full', 'workspace'))
+
+    def test_a_library_takes_faces_from_its_setting_not_from_the_document(self) -> None:
+        stored = stored_form(resolve_choice('library', preset='full', faces_enabled=True))
+        assert 'faces' not in stored['stages']
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        off = stored_choice('library', stored, library_faces=False, faces_enabled=True)
+        assert 'faces' in on.stages
+        assert 'faces' not in off.stages
+        assert (on.preset, off.preset) == ('full', 'custom')
+
+    def test_the_default_without_faces_is_full_minus_faces(self) -> None:
+        off = stored_choice('library', None, library_faces=False, faces_enabled=True)
+        assert off.stages == _set('full', 'library') - {'faces'}
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('name', NAMED)
+    def test_a_written_choice_reads_back_the_same(self, kind: ChoiceKind, name: PresetName) -> None:
+        if PRESET_STAGES[name][kind] is None:
+            return
+        written = resolve_choice(kind, preset=name, faces_enabled=True)
+        faces = None if kind == 'workspace' else 'faces' in written.stages
+        assert (
+            stored_choice(kind, stored_form(written), library_faces=faces, faces_enabled=True)
+            == written
+        )
+
+    def test_a_set_that_breaks_a_dependency_is_refused_never_repaired(self) -> None:
+        stored = self._stored('library', embed_crops=True)  # needs detect
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=False, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('missing_dependency', 'detect')
+
+    def test_a_set_the_kind_does_not_allow_is_refused(self) -> None:
+        stored = self._stored('workspace', ocr=True)
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('workspace', stored, library_faces=None, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
+
+    def test_a_workspace_with_a_faces_setting_cannot_have_faces(self) -> None:
+        with pytest.raises(ValueError, match='library_faces'):
+            stored_choice('workspace', None, library_faces=True, faces_enabled=True)
+        with pytest.raises(ValueError, match='library_faces'):
+            stored_choice('library', None, library_faces=None, faces_enabled=True)
+
+    @pytest.mark.parametrize(
+        'stored',
+        [
+            {},
+            {'preset': 'full'},
+            {'stages': {}},
+            {'preset': 'nonsense', 'stages': {}},
+            {'preset': 'custom', 'stages': 'detect'},
+            {'preset': 'custom', 'stages': {'detect': True}},  # keys missing
+            {'preset': 'custom', 'stages': {}, 'extra': 1},
+        ],
+    )
+    def test_a_document_of_the_wrong_shape_is_refused(self, stored: dict) -> None:
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert err.value.reason == 'stored_malformed'
+
+    @pytest.mark.parametrize('stored', [['detect'], 'full', 3, True])
+    def test_a_document_that_is_not_an_object_is_refused(self, stored: object) -> None:
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)  # type: ignore[arg-type]
+        assert err.value.reason == 'stored_malformed'
+
+    def test_a_non_bool_value_is_refused(self) -> None:
+        stored = self._stored('library')
+        stored['stages']['detect'] = 1
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert err.value.reason == 'stored_malformed'
+
+    def test_a_stored_faces_key_in_a_library_is_refused(self) -> None:
+        stored = self._stored('library')
+        stored['stages']['faces'] = True
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert err.value.reason == 'stored_malformed'
+
+    def test_an_unknown_stage_key_is_refused_naming_it(self) -> None:
+        stored = self._stored('library')
+        stored['stages']['teleport'] = True
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'teleport')
+
+    @pytest.mark.parametrize('stored_full', [True, False])
+    def test_the_deployment_switch_keeps_faces_out_of_what_runs_and_never_invalidates(
+        self, stored_full: bool
+    ) -> None:
+        # a library whose own setting wants faces, on a server with faces off: faces never runs,
+        # and the stored choice stays valid for the day the server turns faces on
+        stored = (
+            stored_form(resolve_choice('library', preset='full', faces_enabled=True))
+            if stored_full
+            else None
+        )
+        off = stored_choice('library', stored, library_faces=True, faces_enabled=False)
+        assert 'faces' not in off.stages
+        assert {'faces', 'face_embed'}.isdisjoint(ingest_plan(off).branches)
+        people = next(e for e in effects(off) if e.feature == 'people')
+        assert not people.available
+        on = stored_choice('library', stored, library_faces=True, faces_enabled=True)
+        assert 'faces' in on.stages
+
+
+class TestEnginePlan:
+    @pytest.mark.parametrize('kind', KINDS)
+    def test_every_valid_set_gives_a_plan_its_route_accepts(self, kind: ChoiceKind) -> None:
+        checked = 0
+        for size in range(len(STAGES) + 1):
+            for subset in combinations(STAGES, size):
+                try:
+                    choice = resolve_choice(kind, stages=subset, faces_enabled=True)
+                except ChoiceError:
+                    continue
+                plan = ingest_plan(choice)
+                assert set(plan.branches) <= ALLOWED[plan.route]
+                if plan.branches:
+                    again = resolve(plan.route, PlanRequest(plan.branches), faces_enabled=True)
+                    assert again == plan
+                checked += 1
+        assert checked > 0
+
+    def test_faces_gives_both_face_branches(self) -> None:
+        choice = resolve_choice('library', stages={'faces'}, faces_enabled=True)
+        assert engine_branches(choice) == ('faces', 'face_embed')
+
+    def test_stages_that_gate_python_steps_are_not_engine_branches(self) -> None:
+        choice = resolve_choice(
+            'library',
+            stages={'detect', 'region', 'embed_crops', 'clustering', 'near_duplicates', 'previews'}
+            | {'embed_frame'},
+            faces_enabled=True,
+        )
+        assert engine_branches(choice) == ('detect', 'embed_frame', 'embed_crops')
+
+    def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
+        choice = resolve_choice('library', preset='full', faces_enabled=True)
+        assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region'}
+
+    def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
+        for stages in (set(), {'previews'}):
+            choice = resolve_choice('library', stages=stages, faces_enabled=True)
+            assert engine_branches(choice) == ()
+            plan = ingest_plan(choice)
+            assert (plan.route, plan.branches) == ('library_ingest', ())
+
+    def test_the_route_follows_the_kind(self) -> None:
+        library = resolve_choice('library', preset='detect_and_label', faces_enabled=True)
+        workspace = resolve_choice('workspace', preset='detect_and_label', faces_enabled=True)
+        assert ingest_plan(library).route == 'library_ingest'
+        assert ingest_plan(workspace).route == 'curation_ingest'
+        assert ingest_plan(workspace).branches == ('detect',)
+
+
+class TestEffects:
+    def _states(self, choice: ProcessingChoice) -> dict[str, bool]:
+        return {e.feature: e.available for e in effects(choice)}
+
+    def test_everything_works_under_full(self) -> None:
+        choice = resolve_choice('library', preset='full', faces_enabled=True)
+        assert all(self._states(choice).values())
+        assert set(self._states(choice)) == set(FEATURE_NEEDS)
+
+    def test_detect_and_label_loses_everything_but_objects_and_plates(self) -> None:
+        choice = resolve_choice('library', preset='detect_and_label', faces_enabled=True)
+        on = {f for f, ok in self._states(choice).items() if ok}
+        assert on == {'objects', 'plates'}
+
+    def test_like_immich_has_no_objects_and_no_clusters(self) -> None:
+        states = self._states(resolve_choice('library', preset='like_immich', faces_enabled=True))
+        assert all(states[f] for f in ('search_by_meaning', 'people', 'text_search'))
+        assert states['near_duplicate_stacks']
+        assert not any(states[f] for f in ('objects', 'clusters', 'assist_loop', 'plates'))
+        assert not states['colours_culling']
+
+    def test_a_feature_needing_two_stages_needs_both(self) -> None:
+        choice = resolve_choice('library', stages={'detect', 'embed_crops'}, faces_enabled=True)
+        assert not self._states(choice)['clusters']
+
+    def test_a_workspace_is_offered_only_the_features_it_can_run(self) -> None:
+        choice = resolve_choice('workspace', preset='full', faces_enabled=True)
+        offered = set(self._states(choice))
+        assert not {'people', 'text_search'} & offered
+        assert offered == {
+            f for f, n in FEATURE_NEEDS.items() if set(n) <= KIND_ALLOWED['workspace']
+        }
+
+    def test_each_effect_carries_its_stages(self) -> None:
+        choice = resolve_choice('library', preset='full', faces_enabled=True)
+        for e in effects(choice):
+            assert e.needs == FEATURE_NEEDS[e.feature]
+
+
+def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
+    assert needed_by('detect') == ('region', 'embed_crops')
+    assert needed_by('embed_crops') == ('clustering',)
+    assert needed_by('embed_frame') == ('near_duplicates',)
+    assert needed_by('faces') == ()

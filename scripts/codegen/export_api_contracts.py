@@ -91,6 +91,7 @@ CURATION_WIRE_PREFIXES = (
     'BatchIngest',
     'CurationBatchIngest',
     'DirectUpload',
+    'Processing',
 )
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
 LIBRARY_MODEL_MODULES = (

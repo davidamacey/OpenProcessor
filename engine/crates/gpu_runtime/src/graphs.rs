@@ -17,6 +17,8 @@ use std::sync::Arc;
 use cudakit::Gpu;
 use cudakit::cudarc::driver::CudaStream;
 
+use crate::gated;
+
 /// Why a graph could not be stored.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -138,7 +140,7 @@ impl<B> CapturedGraph<B> {
         // returned value, which hands out no way to replace a buffer; moving the owning struct
         // does not move device memory. (2) holds because `&mut Gpu` is exclusive. (3) is the
         // `Drop` below, which waits on the stream.
-        let graph = unsafe { gpu.capture_nonempty(|| enqueue(&mut buffers)) }?;
+        let graph = unsafe { gated::capture_nonempty(gpu, || enqueue(&mut buffers)) }?;
         Ok(Self {
             graph,
             stream: Arc::clone(gpu.stream()),

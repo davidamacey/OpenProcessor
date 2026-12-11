@@ -43,6 +43,7 @@ SETTINGS_COLUMNS = (
     'location_policy',
     'training_set',
     'library',
+    'processing',
 )
 
 
@@ -57,6 +58,7 @@ class SettingsRow:
     location_policy: str
     training_set: dict[str, Any] | None
     library: dict[str, Any]
+    processing: dict[str, Any] | None
     revision: int
     updated_at: dt.datetime
     updated_by: str
@@ -105,6 +107,7 @@ def _settings_row(row: ProjectSettings) -> SettingsRow:
         row.location_policy,
         row.training_set,
         row.library,
+        row.processing,
         row.revision,
         row.updated_at,
         row.updated_by,

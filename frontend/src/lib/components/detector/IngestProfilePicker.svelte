@@ -156,34 +156,43 @@
             {/each}
           </span>
           <span class="grow"></span>
-          <a
-            class="btn btn-sm"
-            href={resolve(editorPath(p.name))}
-            data-testid="ingest-profile-edit"
-            aria-label="Edit {p.name}"
-          >
-            Edit
-          </a>
-          {#if p.active}
+          {#if p.valid === false}
             <span
-              class="rounded border border-success/40 bg-success/10 px-2 py-0.5 text-success-text"
-              data-testid="ingest-profile-active-chip"
+              class="basis-full rounded border border-danger/40 bg-danger/10 px-2 py-1 text-danger-text"
+              data-testid="ingest-profile-invalid"
             >
-              Active
+              Cannot be used. {p.invalid_reason}
             </span>
           {:else}
-            <button
-              type="button"
+            <a
               class="btn btn-sm"
-              data-testid="ingest-profile-activate"
-              aria-label="{ctl.activating === p.name
-                ? 'Activating'
-                : 'Activate'} {p.name}"
-              aria-disabled={ctl.activating !== null}
-              onclick={() => activate(p.name)}
+              href={resolve(editorPath(p.name))}
+              data-testid="ingest-profile-edit"
+              aria-label="Edit {p.name}"
             >
-              {ctl.activating === p.name ? 'Activating...' : 'Activate'}
-            </button>
+              Edit
+            </a>
+            {#if p.active}
+              <span
+                class="rounded border border-success/40 bg-success/10 px-2 py-0.5 text-success-text"
+                data-testid="ingest-profile-active-chip"
+              >
+                Active
+              </span>
+            {:else}
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-testid="ingest-profile-activate"
+                aria-label="{ctl.activating === p.name
+                  ? 'Activating'
+                  : 'Activate'} {p.name}"
+                aria-disabled={ctl.activating !== null}
+                onclick={() => activate(p.name)}
+              >
+                {ctl.activating === p.name ? 'Activating...' : 'Activate'}
+              </button>
+            {/if}
           {/if}
         </li>
       {/each}

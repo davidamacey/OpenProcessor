@@ -20,7 +20,7 @@ use super::trt::detect::{DetectorTails, detector_lease};
 use super::trt::engine_dir::{CurrentEngine, Expected};
 use super::trt::engine_json::EngineRecord;
 use super::trt::faces::{FaceTails, face_lease};
-use super::trt::trunk::{RoleMaps, TrunkTails};
+use super::trt::trunk::{LeasedTails, RoleMaps, TrunkTails};
 use super::wired::SessionPlan;
 
 mod sessions;
@@ -335,6 +335,12 @@ impl PlacedTails {
             Self::Detector(t) => detector_lease(record, t, max_batch, guard),
             Self::Faces(t) => face_lease(record, t, max_batch, guard),
         }
+    }
+}
+
+impl LeasedTails for PlacedTails {
+    fn lease(&self, record: &EngineRecord, max_batch: usize, guard: bool) -> Result<u64, String> {
+        Self::lease(self, record, max_batch, guard)
     }
 }
 

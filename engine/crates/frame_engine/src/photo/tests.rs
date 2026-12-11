@@ -233,7 +233,7 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
     assert_eq!(events[3], Event::Launch { writes: 1, blur: 4 });
     let text = b.flow.metrics.render();
     // the ingest plan runs no face, text, rendition or signals branch
-    let other = ["face_", "ocr_", "derivative_", "signals"];
+    let other = ["face_", "ocr_", "derivative_", "signals", "region"];
     for stage in clock::ALL
         .iter()
         .filter(|s| !other.iter().any(|o| s.starts_with(o)))
@@ -247,6 +247,53 @@ async fn the_hand_offs_come_in_the_python_order_and_each_stage_is_observed() {
     }
     assert!(text.contains("op_frame_engine_images_total{status=\"ok\",decode_route=\"gpu\"} 1"));
     assert!(text.contains("op_frame_engine_budget_waits_total{outcome=\"admitted\"} 1"));
+}
+
+#[tokio::test]
+async fn a_plan_without_faces_records_no_face_stage() {
+    let b = bed();
+    let answer = b.flow.process(photo(FRAME)).await.expect("answer");
+    assert_eq!(answer.status, "ok");
+    let text = b.flow.metrics.render();
+    for stage in clock::ALL.iter().filter(|s| s.starts_with("face_")) {
+        assert!(
+            !text.contains(&format!(
+                "op_frame_engine_stage_observations_total{{stage=\"{stage}\"}}"
+            )),
+            "{stage} was recorded for a plan with no faces:\n{text}"
+        );
+    }
+    // the encoder's wait is the whole-frame one: the plan has no crops
+    assert!(text.contains("stage_observations_total{stage=\"embed_pe_frame\"} 1"));
+    assert!(!text.contains("stage=\"embed_pe_crops\""));
+}
+
+#[tokio::test]
+async fn a_photo_counts_once_under_its_plans_canonical_key_and_a_refused_one_not_at_all() {
+    let b = bed();
+    for expected in [1, 2] {
+        let answer = b.flow.process(photo(FRAME)).await.expect("answer");
+        assert_eq!(answer.status, "ok");
+        let text = b.flow.metrics.render();
+        assert!(
+            text.contains(&format!(
+                "op_frame_engine_plan_photos_total{{plan=\"detect+embed_frame\"}} {expected}"
+            )),
+            "{text}"
+        );
+        assert!(text.contains("op_frame_engine_plan_seconds_total{plan=\"detect+embed_frame\"} "));
+    }
+    let refused = b
+        .flow
+        .process(photo_of(Bytes::from_static(b"not an image at all"), FRAME))
+        .await
+        .expect("answer");
+    assert_ne!(refused.status, "ok");
+    let text = b.flow.metrics.render();
+    assert!(
+        text.contains("op_frame_engine_plan_photos_total{plan=\"detect+embed_frame\"} 2"),
+        "a refused photo is not counted:\n{text}"
+    );
 }
 
 #[tokio::test]

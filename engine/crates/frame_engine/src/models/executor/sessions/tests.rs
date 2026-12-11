@@ -16,6 +16,7 @@ use yolors::Answer;
 use yolors::arch::{Spec, Task, Template};
 
 use super::*;
+use crate::models::config::{PrecisionChoice, RowsPrecisions};
 use crate::models::executor::PlacedTails;
 use crate::models::executor::Reason;
 use crate::models::metrics::ModelEvents;
@@ -278,6 +279,24 @@ fn sessions(
     (made, trt)
 }
 
+/// Sessions whose image encoders and OCR networks are asked for the precisions `rows`.
+fn sessions_at(
+    f: &Fixture,
+    host: Result<TrtHost, String>,
+    choices: ExecutorChoices,
+    rows: RowsPrecisions,
+) -> (ExecutorSessions<FakeDevice>, Arc<FakeTrtSide>) {
+    let (s, trt) = sessions(f, host, choices);
+    (s.with_rows_precisions(rows), trt)
+}
+
+fn encoder_at(encoder: PrecisionChoice) -> RowsPrecisions {
+    RowsPrecisions {
+        encoder,
+        ..RowsPrecisions::default()
+    }
+}
+
 fn every(choice: ExecutorChoice) -> ExecutorChoices {
     ExecutorChoices {
         default: choice,
@@ -456,6 +475,8 @@ struct Output<'a> {
     levels: &'a [i64],
     source: &'a str,
     hw: (usize, usize),
+    /// `fp32` or `fp16`.
+    precision: &'a str,
 }
 
 /// The `engine.json` of an FP32 engine with the one output `out`, at `card`, in the folder of
@@ -470,6 +491,11 @@ fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
     let sha = "0".repeat(64);
     let (name, role) = out.name;
     let (rows, c) = out.resolved;
+    let fp16 = out.precision == "fp16";
+    let autocast = fp16.then(
+        || json!({"data_max": 512, "init_max": 65504, "nodes_to_exclude": [], "reason": "default"}),
+    );
+    let calibration = fp16.then(|| sha.clone());
     let engine = json!({
         "schema_version": 1, "model": out.model.0, "version": 1, "family": out.model.1,
         "source_sha256": manifest["source"]["sha256"], "onnx_sha256": sha,
@@ -477,8 +503,9 @@ fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
         "safetensors_sha256": manifest["file"]["sha256"],
         "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},
         "card": {"compute_capability": "8.6", "name": card},
-        "build": {"precision": "fp32", "tf32": true, "autocast": null, "optimization_level": 3,
-                  "recipe": 2, "calibration_sha256": null, "tool": sha},
+        "build": {"precision": out.precision, "tf32": true, "autocast": autocast,
+                  "optimization_level": 3, "recipe": 2, "calibration_sha256": calibration,
+                  "tool": sha},
         "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
                            "shape": [-1, 3, -1, -1]}],
                "outputs": [{"name": name, "dtype": "float32", "layout": "nrc", "role": role,
@@ -501,7 +528,17 @@ fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
 
 /// The `engine.json` of an FP32 one-output engine of `role` (`rows` x `c` at `HW`), at `card`, in
 /// the folder of `at`.
-fn write_rows_engine(at: &Folder, card: &str, (role, rows, c): (&str, i64, i64)) {
+fn write_rows_engine(at: &Folder, card: &str, spec: (&str, i64, i64)) {
+    write_rows_engine_at(at, card, spec, "fp32");
+}
+
+/// The same at `precision`, `fp32` or `fp16`.
+fn write_rows_engine_at(
+    at: &Folder,
+    card: &str,
+    (role, rows, c): (&str, i64, i64),
+    precision: &str,
+) {
     write_one_output_engine(
         at,
         card,
@@ -513,6 +550,7 @@ fn write_rows_engine(at: &Folder, card: &str, (role, rows, c): (&str, i64, i64))
             levels: &[1],
             source: "embedding",
             hw: HW,
+            precision,
         },
     );
 }
@@ -557,6 +595,7 @@ fn write_face_engine(at: &Folder, card: &str) {
             levels: &[8, 16, 32],
             source: "score_8",
             hw: FACE_HW,
+            precision: "fp32",
         },
     );
 }
@@ -640,7 +679,7 @@ fn a_current_embedding_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
     let p = placement.trt.as_ref().expect("an engine");
     assert_eq!(
         placement.lease(),
-        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH).expect("a lease"))
+        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, false).expect("a lease"))
     );
     assert_eq!(p.tails.channels(), 8);
     assert_eq!(
@@ -707,4 +746,210 @@ fn a_face_network_follows_the_same_table_with_its_own_lease_and_tails() {
     ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("face"), false);
     let placement = load_faces(&f, &s, &at).expect("loads");
     assert_eq!(placement.resolution.executor, Executor::TensorRt);
+}
+
+/// The embedding model `det` with its FP16 and FP32 engines for the card of the fake host, as the
+/// install builds them.
+fn embedding_with_both_engines() -> (tempfile::TempDir, Folder) {
+    let (root, at) = model(None);
+    for precision in ["fp16", "fp32"] {
+        write_rows_engine_at(&at, "NVIDIA RTX A6000", ("embedding", 1, 8), precision);
+    }
+    (root, at)
+}
+
+fn precision_of(p: &TrtRowsPlacement) -> &str {
+    &p.engine.record.build.precision
+}
+
+#[test]
+fn under_auto_an_encoder_runs_its_fp16_engine_guarded_with_the_fp32_engine_to_rerun_on() {
+    let f = fixture_card();
+    let (s, trt) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (_both, at) = embedding_with_both_engines();
+    let placement = load_embedding(&f, &s, &at).expect("loads on TensorRT");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt);
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!(precision_of(p), "fp16", "compute capability 8.6: FP16");
+    assert_eq!(
+        placement.lease(),
+        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, true).expect("a lease")),
+        "the guard's flags are in the lease"
+    );
+    let rerun = p.rerun.as_ref().expect("the FP32 engine to rerun on");
+    assert_eq!(rerun.precision, "fp32");
+    let fp32 = crate::models::trt::engine_dir::verdict(
+        &at.dir.join(crate::models::trt::engine_dir::TRT_DIR),
+        rerun,
+    )
+    .expect("the FP32 engine is current");
+    assert_eq!(fp32.record.build.precision, "fp32");
+    assert_eq!(
+        *trt.opened.lock().expect("lock"),
+        std::slice::from_ref(&p.engine.dir)
+    );
+}
+
+#[test]
+fn a_named_fp32_runs_the_fp32_engine_with_no_guard_and_no_rerun() {
+    let f = fixture_card();
+    let (s, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::Auto),
+        encoder_at(PrecisionChoice::Fp32),
+    );
+    let (_both, at) = embedding_with_both_engines();
+    let placement = load_embedding(&f, &s, &at).expect("loads");
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!(precision_of(p), "fp32");
+    assert!(p.rerun.is_none());
+    assert_eq!(
+        placement.lease(),
+        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, false).expect("a lease"))
+    );
+}
+
+#[test]
+fn under_auto_a_missing_or_stale_fp16_engine_serves_the_fp32_engine_and_under_fp16_it_refuses() {
+    let f = fixture_card();
+    // the FP32 engine only: the install built no FP16 one
+    let (_only, only_fp32) = model(None);
+    write_rows_engine(&only_fp32, "NVIDIA RTX A6000", ("embedding", 1, 8));
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let placement = load_embedding(&f, &auto, &only_fp32).expect("the FP32 engine serves");
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!((precision_of(p), p.rerun.is_none()), ("fp32", true));
+    assert_eq!(
+        gauge(&f.metrics),
+        "op_frame_engine_model_executor{model=\"det\",executor=\"tensorrt\",reason=\"chosen\"} 1"
+    );
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
+    // a stale FP16 engine (another card's) beside a current FP32 one: the same
+    let (_stale, mixed) = model(None);
+    write_rows_engine_at(
+        &mixed,
+        "NVIDIA GeForce RTX 3080 Ti",
+        ("embedding", 1, 8),
+        "fp16",
+    );
+    write_rows_engine(&mixed, "NVIDIA RTX A6000", ("embedding", 1, 8));
+    let placement = load_embedding(&f, &auto, &mixed).expect("the FP32 engine serves");
+    assert_eq!(
+        precision_of(placement.trt.as_ref().expect("an engine")),
+        "fp32"
+    );
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
+
+    // a named fp16 never moves to another precision: the load is refused naming the setting
+    let (named, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::Auto),
+        encoder_at(PrecisionChoice::Fp16),
+    );
+    let why = load_embedding(&f, &named, &only_fp32)
+        .expect_err("no FP16 engine")
+        .to_string();
+    assert!(
+        why.contains("OP_FRAME_ENGINE_ENCODER_PRECISION=fp16") && why.contains("no FP16 form"),
+        "{why}"
+    );
+    let (strict, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::TensorRt),
+        encoder_at(PrecisionChoice::Fp16),
+    );
+    let why = load_embedding(&f, &strict, &only_fp32)
+        .expect_err("no FP16 engine")
+        .to_string();
+    assert!(why.contains("expected fp16"), "{why}");
+    assert_eq!(gauge(&f.metrics), "");
+}
+
+#[test]
+fn with_no_engine_at_all_auto_runs_fp32_on_rust_and_a_named_fp16_is_refused() {
+    let f = fixture_card();
+    let (_none, at) = model(None);
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let placement = load_embedding(&f, &auto, &at).expect("rust serves");
+    assert_eq!(placement.resolution.reason, Reason::EngineMissing);
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
+    // the rust executor has no FP16 form of the encoders, whatever the cause of landing on it
+    for choices in [every(ExecutorChoice::Rust), every(ExecutorChoice::Auto)] {
+        let (named, _) = sessions_at(&f, Ok(host()), choices, encoder_at(PrecisionChoice::Fp16));
+        let why = load_embedding(&f, &named, &at)
+            .expect_err("refused")
+            .to_string();
+        assert!(
+            why.contains("OP_FRAME_ENGINE_ENCODER_PRECISION=fp16") && why.contains("rust executor"),
+            "{why}"
+        );
+    }
+    // fp32 and auto run on rust without a word of refusal
+    let (rust, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Rust));
+    assert!(load_embedding(&f, &rust, &at).is_ok());
+    // no TensorRT library: auto falls back, a named fp16 is refused
+    let (no_library, _) = sessions(
+        &f,
+        Err("cannot load TensorRT".to_owned()),
+        every(ExecutorChoice::Auto),
+    );
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
+    assert!(load_embedding(&f, &no_library, &at).is_ok());
+}
+
+#[test]
+fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
+    let f = fixture_card();
+    let (s, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::Auto),
+        encoder_at(PrecisionChoice::Fp32),
+    );
+    let (_both, at) = model(None);
+    for precision in ["fp16", "fp32"] {
+        write_rows_engine_at(&at, "NVIDIA RTX A6000", ("slots", 1, 8), precision);
+    }
+    let placement = s
+        .place_rows(Family::Plate, "det", &at, (Rows::Slots, &[HW]), &f.governor)
+        .expect("places");
+    let p = placement.trt.as_ref().expect("an engine");
+    assert_eq!(precision_of(p), "fp16", "the OCR setting is still auto");
+    assert!(p.rerun.is_some());
+    let (ocr, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::Auto),
+        RowsPrecisions {
+            ocr: PrecisionChoice::Fp32,
+            ..RowsPrecisions::default()
+        },
+    );
+    let placement = ocr
+        .place_rows(Family::Plate, "det", &at, (Rows::Slots, &[HW]), &f.governor)
+        .expect("places");
+    assert_eq!(
+        precision_of(placement.trt.as_ref().expect("an engine")),
+        "fp32"
+    );
+}
+
+#[test]
+fn a_hosts_compute_capability_is_read_from_its_text() {
+    let on = |text: &str| {
+        capability_of(&TrtHost {
+            compute_capability: text.to_owned(),
+            ..host()
+        })
+    };
+    assert_eq!(on("8.6"), (8, 6));
+    assert_eq!(on("12.0"), (12, 0));
+    assert_eq!(
+        on("unknown"),
+        (0, 0),
+        "a card that cannot be read never gets FP16 under auto"
+    );
 }

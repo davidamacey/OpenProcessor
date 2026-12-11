@@ -33,9 +33,9 @@ use sha2::{Digest, Sha256};
 
 use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, Reruns, TrtDetect, TrunkRun};
 use super::embed::{TrtRows, TrtRowsPlacement};
-use super::engine_dir::{CurrentEngine, verdict};
+use super::engine_dir::{CurrentEngine, Expected, verdict};
 use super::faces::{FaceTails, TrtFaces};
-use super::trunk::{TrtTrunk, TrunkTails};
+use super::trunk::{LeasedTails, TrtTrunk, TrunkTails};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
@@ -198,6 +198,16 @@ impl TrunkRun for Leased {
         TrunkRun::run(&mut self.session, shape, batch, parts)
     }
 
+    fn run_best(
+        &mut self,
+        shape: usize,
+        batch: usize,
+        parts: &[gpu_nn::net::cuda::DeviceSource],
+        columns: usize,
+    ) -> Result<gpu_nn::net::cuda::BestRead, Fault> {
+        TrunkRun::run_best(&mut self.session, shape, batch, parts, columns)
+    }
+
     fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), Fault> {
         TrunkRun::set_suppression(&mut self.session, rows)
     }
@@ -242,7 +252,8 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
                 "a detector was placed on another family's tails".to_owned(),
             ));
         };
-        let (primary, reruns) = TrtSessions::primary_and_reruns(self, ctx, at, placement)?;
+        let (primary, reruns) =
+            TrtSessions::primary_and_reruns(self, ctx, at, placement.parts(&placement.tails))?;
         Ok(Box::new(TrtDetect::new(
             Box::new(primary),
             reruns,
@@ -261,7 +272,8 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
                 "a face network was placed on another family's tails".to_owned(),
             ));
         };
-        let (primary, reruns) = TrtSessions::primary_and_reruns(self, ctx, at, placement)?;
+        let (primary, reruns) =
+            TrtSessions::primary_and_reruns(self, ctx, at, placement.parts(&placement.tails))?;
         Ok(Box::new(TrtFaces::new(
             Box::new(primary),
             reruns,
@@ -275,31 +287,59 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
         at: &Folder,
         placement: &TrtRowsPlacement,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
-        let sink = Arc::clone(ctx.weights.sink());
-        let session = self.session(
-            (ctx.id, ctx.device, sink),
-            &placement.governor,
-            &placement.engine,
-            &*placement.tails,
-            (at.max_batch, false),
-        )?;
-        Ok(Box::new(TrtRows::new(Box::new(session), &placement.tails)))
+        let parts = SessionParts {
+            engine: &placement.engine,
+            tails: &placement.tails,
+            governor: &placement.governor,
+            rerun: &placement.rerun,
+        };
+        let (primary, reruns) = TrtSessions::primary_and_reruns(self, ctx, at, parts)?;
+        Ok(Box::new(TrtRows::new(
+            Box::new(primary),
+            reruns,
+            &placement.tails,
+        )))
+    }
+}
+
+/// What a model's primary session and its rerun path are made from: the engine, the tails, the
+/// card's ledger and, for an FP16 engine, what its FP32 engine must be.
+struct SessionParts<'a, T> {
+    engine: &'a CurrentEngine,
+    tails: &'a T,
+    governor: &'a Arc<EvictingGovernor>,
+    rerun: &'a Option<Expected>,
+}
+
+impl TrtPlacement {
+    fn parts<'a, T>(&'a self, tails: &'a T) -> SessionParts<'a, T> {
+        SessionParts {
+            engine: &self.engine,
+            tails,
+            governor: &self.governor,
+            rerun: &self.rerun,
+        }
     }
 }
 
 impl TrtSessions {
-    /// The session of `placement`'s engine and, for an FP16 engine, the path to its FP32 engine
+    /// The session of `parts`' engine and, for an FP16 engine, the path to its FP32 engine
     /// (opened on the first flagged image, at a batch of one, with a lease of its own).
-    fn primary_and_reruns(
+    fn primary_and_reruns<T: LeasedTails>(
         this: &Arc<Self>,
         ctx: &LoadContext<'_, CudaDevice>,
         at: &Folder,
-        placement: &TrtPlacement,
+        parts: SessionParts<'_, T>,
     ) -> Result<(TrunkSession, Reruns), LoadError> {
-        let (engine, tails, governor) = (&placement.engine, &placement.tails, &placement.governor);
+        let SessionParts {
+            engine,
+            tails,
+            governor,
+            rerun,
+        } = parts;
         let sink = Arc::clone(ctx.weights.sink());
         let parts = (ctx.id, ctx.device, Arc::clone(&sink));
-        let guard = placement.rerun.is_some();
+        let guard = rerun.is_some();
         let primary = this.session(parts, governor, engine, tails, (at.max_batch, guard))?;
         let by = ByModel {
             model: ctx.id.as_str().to_owned(),
@@ -308,7 +348,7 @@ impl TrtSessions {
             batches: this.metrics.fp16_fallbacks.get_or_create(&by).clone(),
             images: this.metrics.fp16_reruns.get_or_create(&by).clone(),
         };
-        let rerun = placement.rerun.clone().map(|expected| {
+        let rerun = rerun.clone().map(|expected| {
             let (me, id, device) = (Arc::clone(this), ctx.id.clone(), Arc::clone(ctx.device));
             let governor = Arc::clone(governor);
             let (dir, tails) = (at.dir.clone(), tails.clone());

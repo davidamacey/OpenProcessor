@@ -7,7 +7,7 @@
 
 use cudakit::Options;
 use cudakit::cudarc::driver::{LaunchConfig, PushKernelArg};
-use gpu_nn::kernels::{COPY_U32, NnKernels, NnRuntime};
+use gpu_nn::kernels::{COPY_U32, NnKernels, open_runtime};
 
 #[test]
 fn the_copy_kernel_copies_every_word_bit_for_bit() -> Result<(), cudakit::Error> {
@@ -15,7 +15,7 @@ fn the_copy_kernel_copies_every_word_bit_for_bit() -> Result<(), cudakit::Error>
         eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
         return Ok(());
     }
-    let runtime = NnRuntime::open(0, Options::default())?;
+    let runtime = open_runtime(0, Options::default())?;
     let function = runtime.load_embedded(NnKernels::Copy)?.function(COPY_U32)?;
     let stream = runtime.stream();
     // A length that is not a multiple of the block size, so the bounds check is exercised.
