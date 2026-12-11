@@ -446,9 +446,14 @@ fn a_best_read_answers_each_rows_first_maximum_and_never_copies_the_rows()
     for batch in 1..=MAX_BATCH {
         let a = map_a(batch);
         let (_input, parts) = on_card(&session, &a[..batch * PER_IMAGE]);
-        let (index, value) = session
+        let read = session
             .run_best_from_device(ContextKey { shape: 0, batch }, &parts, C)
             .expect("a best-class replay");
+        assert!(
+            read.flagged.is_empty(),
+            "an unguarded session flags nothing"
+        );
+        let (index, value) = (read.index, read.value);
         let want = host_answer(batch, &a, &map_b(None));
         assert_eq!(index.len(), batch * ROWS);
         assert_eq!(value.len(), batch * ROWS);
@@ -470,18 +475,41 @@ fn a_best_read_answers_each_rows_first_maximum_and_never_copies_the_rows()
 }
 
 #[test]
-fn a_best_read_asked_of_a_guarded_session_is_refused_and_the_next_full_read_runs()
+fn a_best_read_of_a_guarded_session_names_the_flagged_image_and_answers_the_others()
 -> Result<(), cudakit::Error> {
-    let Some(mut session) = session(None, true)? else {
+    // map `b` of image 1 holds a NaN: the guard flags that image alone, whose rows are no answer
+    let Some(mut session) = session(Some((1, f32::NAN)), true)? else {
         return Ok(());
     };
     let a = map_a(0);
-    let key = ContextKey { shape: 0, batch: 1 };
+    let key = ContextKey {
+        shape: 0,
+        batch: MAX_BATCH,
+    };
+    let (_input, parts) = on_card(&session, &a);
+    let read = session
+        .run_best_from_device(key, &parts, C)
+        .expect("a guarded best-class replay");
+    assert_eq!(read.flagged, [1]);
+    assert_eq!(read.index.len(), MAX_BATCH * ROWS);
+    let want = host_answer(MAX_BATCH, &a, &map_b(None));
+    for image in [0, 2] {
+        for r in 0..ROWS {
+            let row = &want[(image * ROWS + r) * C..][..C];
+            let (mut best, mut at) = (f32::NEG_INFINITY, u32::MAX);
+            for (i, v) in row.iter().enumerate() {
+                if *v > best {
+                    (best, at) = (*v, i as u32);
+                }
+            }
+            assert_eq!(read.index[image * ROWS + r], at, "image {image} row {r}");
+        }
+    }
+    // the flags are set again by the next replay: a clean batch reads none
     let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
-    assert!(session.run_best_from_device(key, &parts, C).is_err());
-    let (_input, parts) = on_card(&session, &a[..PER_IMAGE]);
-    session
-        .run_from_device(key, &parts)
-        .expect("the next call runs");
+    let clean = session
+        .run_best_from_device(ContextKey { shape: 0, batch: 1 }, &parts, C)
+        .expect("the next replay");
+    assert!(clean.flagged.is_empty(), "image 0 is finite");
     Ok(())
 }

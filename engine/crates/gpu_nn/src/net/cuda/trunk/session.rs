@@ -24,8 +24,8 @@ use crate::kernels::NnRuntime;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
 use crate::net::cuda::run::{
-    Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback, RowsRead,
-    RowsReadSpec, Runner, expect_total,
+    BestRead, Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback,
+    RowsRead, RowsReadSpec, Runner, expect_total,
 };
 use crate::net::cuda::suppression::SuppressionSlot;
 use crate::net::cuda::views::{Alias, alias_buffers};
@@ -440,19 +440,21 @@ impl TrunkSession {
     /// after the replay (`norm_argmax_f32`, [`Bound::read_best`]) and two words per row are copied
     /// back. The read of a classifier whose host wants each row's best class only (the OCR
     /// recogniser's rows on the TensorRT executor, 18,712 classes per time step); a row with
-    /// nothing comparable answers `(u32::MAX, -inf)`. [`Self::run_from_device`] stays the read of
-    /// every row, the parity tools'.
+    /// nothing comparable answers `(u32::MAX, -inf)`. With the guard the images whose trunk
+    /// outputs held a non-finite value are listed in [`BestRead::flagged`], read with the same
+    /// wait: their rows are not an answer. [`Self::run_from_device`] stays the read of every row,
+    /// the parity tools'.
     ///
     /// # Errors
     ///
-    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] for a session built with the
-    /// guard (its flags would go unread) or an output that is not whole rows of `columns`.
+    /// As [`Self::run_from_device`]; [`TrunkSessionError::Operands`] for an output that is not
+    /// whole rows of `columns`.
     pub fn run_best_from_device(
         &mut self,
         key: ContextKey,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
+    ) -> Result<BestRead, TrunkSessionError> {
         let outcome = self.run_best_unsettled(key, parts, columns);
         self.settle_on_error(&outcome);
         outcome
@@ -463,18 +465,20 @@ impl TrunkSession {
         key: ContextKey,
         parts: &[DeviceSource],
         columns: usize,
-    ) -> Result<(Vec<u32>, Vec<f32>), TrunkSessionError> {
-        if self.guard.is_some() {
-            return Err(TrunkSessionError::Operands(
-                "a best-class read asked of a session with the non-finite guard, whose flags it would not read"
-                    .to_owned(),
-            ));
-        }
+    ) -> Result<BestRead, TrunkSessionError> {
         expect_total(parts, self.input_bytes(key)?)?;
         self.runner.copy_input_from_device(parts, &mut self.input)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
-        Ok(bound.read_best(&self.runner, columns)?)
+        if let Some(g) = &self.guard {
+            return Ok(bound.read_best_flagged(&self.runner, columns, &g.flags)?);
+        }
+        let (index, value) = bound.read_best(&self.runner, columns)?;
+        Ok(BestRead {
+            index,
+            value,
+            flagged: Vec::new(),
+        })
     }
 
     /// The layout the session was built on.
