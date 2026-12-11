@@ -120,6 +120,7 @@ Issues = "https://github.com/davidamacey/OpenProcessor/issues"
 export = [
     "nvidia-modelopt[onnx]==0.48.0",
     "nvidia-cudnn-cu13==9.26.0.51",
+    "nvidia-curand==10.4.5.76",
     "polygraphy==0.53.6",
     "onnx-graphsurgeon==0.6.1",
     "onnxsim==0.8.1",
