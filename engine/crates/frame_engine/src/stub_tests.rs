@@ -198,10 +198,11 @@ async fn the_rows_follow_the_stored_boxes_or_the_two_detections() {
 #[test]
 fn the_scripts_in_the_image_are_read() {
     assert_eq!(script(b"\xff\xd8").expect("plain"), Script::default());
-    let s = script(b"stub:fail=overload,hold_ms=40,stage=embed_pe,status=corrupt").expect("script");
+    let s = script(b"stub:fail=overload,hold_ms=40,stage=embed_pe_frame,status=corrupt")
+        .expect("script");
     assert_eq!(s.fail.as_deref(), Some("overload"));
     assert_eq!(s.hold, Some(Duration::from_millis(40)));
-    assert_eq!(s.stage, Some("embed_pe"));
+    assert_eq!(s.stage, Some("embed_pe_frame"));
     assert_eq!(s.status.as_deref(), Some("corrupt"));
     for bad in [
         &b"stub:nonsense"[..],
@@ -262,14 +263,14 @@ async fn a_refused_photo_reports_image_failed_for_every_branch_and_no_tensor() {
 #[tokio::test]
 async fn a_held_photo_is_in_the_named_stage_and_a_failed_call_wakes_the_health_tick() {
     let stub = Arc::new(StubPipeline::new(None));
-    let p = photo(b"stub:hold_ms=300,stage=embed_pe", FRAME, None);
+    let p = photo(b"stub:hold_ms=300,stage=embed_pe_frame", FRAME, None);
     let state = Arc::clone(&p.request);
     let running = tokio::spawn({
         let stub = Arc::clone(&stub);
         async move { stub.process(p).await }
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(state.stage(), "embed_pe");
+    assert_eq!(state.stage(), "embed_pe_frame");
     running.await.expect("joined").expect("answered");
     let waiting = tokio::time::timeout(Duration::from_millis(50), stub.wake().notified()).await;
     assert!(waiting.is_err(), "no call failed yet");
