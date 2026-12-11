@@ -235,7 +235,8 @@ impl<D: DeviceBackend> WeightStore<D> {
                 message: e.to_string(),
             }
         })?;
-        self.load(owner, name, &view, Sha256Digest::of(&bytes))
+        let digest = Sha256Digest::of(&bytes);
+        self.resident_or_upload(owner, name, &view, digest)
     }
 
     /// `bits` (FP16 values as `u16` bits) as the F16 tensor `name`, resident on the card: the
@@ -257,7 +258,8 @@ impl<D: DeviceBackend> WeightStore<D> {
                 message: e.to_string(),
             }
         })?;
-        self.load(owner, name, &view, Sha256Digest::of(&bytes))
+        let digest = Sha256Digest::of(&bytes);
+        self.resident_or_upload(owner, name, &view, digest)
     }
 
     /// The tensor `name` of `view`, resident on the card, verified against `declared`.
@@ -285,8 +287,24 @@ impl<D: DeviceBackend> WeightStore<D> {
                 actual,
             });
         }
+        self.resident_or_upload(owner, name, view, declared)
+    }
+
+    /// The resident copy of the tensor of `view` whose bytes hash to `digest`, uploaded when none
+    /// is held. The caller has the digest of these very bytes: [`Self::load`] by checking a file's
+    /// claim, [`Self::load_f32`] and [`Self::load_f16`] by computing it, so the bytes are hashed
+    /// once (a second hash of bytes just hashed proves nothing, and a new OCR shape re-supplies
+    /// every weight of its network: about 0.5 s of SHA-256 per load on a CPU without SHA
+    /// instructions).
+    fn resident_or_upload(
+        &self,
+        owner: &ModelId,
+        name: &str,
+        view: &TensorView<'_>,
+        digest: Sha256Digest,
+    ) -> Result<Arc<ResidentTensor<D>>, WeightError> {
         let key = TensorKey {
-            digest: declared,
+            digest,
             dtype: view.dtype(),
             shape: view.shape().to_vec(),
         };
