@@ -3,6 +3,11 @@
 // DO NOT EDIT BY HAND: edit the Python source and re-run
 // `python3 scripts/codegen/generate_contracts.py`.
 
+export interface AlwaysPart {
+  key: 'decode' | 'thumbnails' | 'metadata';
+  label: string;
+}
+
 export interface BatchIngestSummaryResponse {
   successful: number;
   duplicates: number;
@@ -121,6 +126,14 @@ export interface EmbeddingPolicy {
   max_per_image: number | null;
   mode: 'all' | 'selected' | 'lazy' | 'none';
   classes: string[];
+}
+
+export interface FeatureEffect {
+  feature: string;
+  label: string;
+  available: boolean;
+  sentence: string | null;
+  needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
 }
 
 export interface IngestBatchConfig {
@@ -280,6 +293,13 @@ export interface IngestUploadConfig {
   direct: boolean;
 }
 
+export interface LinkedSwitch {
+  key: 'identity_text' | 'vlm' | 'video';
+  on: boolean | null;
+  sentence: string;
+  section: string | null;
+}
+
 export interface NearDupActiveProfile {
   name: string;
   revision: number;
@@ -428,6 +448,52 @@ export interface PolicyPreviewClass {
   display_name: string;
 }
 
+export interface PresetOption {
+  name: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom';
+  label: string;
+  description: string;
+  stages: ProcessingStages | null;
+  available: boolean;
+  unavailable_reason: string | null;
+}
+
+export interface ProcessingProposal {
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom' | null;
+  stages: ProcessingStages | null;
+}
+
+export interface ProcessingStages {
+  detect: boolean;
+  region: boolean;
+  embed_crops: boolean;
+  embed_frame: boolean;
+  faces: boolean;
+  ocr: boolean;
+  near_duplicates: boolean;
+  signals: boolean;
+  clustering: boolean;
+  previews: boolean;
+}
+
+export interface ProcessingUpdate {
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom' | null;
+  stages: ProcessingStages | null;
+  expected_revision: number;
+}
+
+export interface ProcessingView {
+  kind: 'workspace' | 'library';
+  preset: 'detect_and_label' | 'detect_cluster_label' | 'full' | 'like_immich' | 'custom';
+  stages: ProcessingStages;
+  revision: number;
+  stage_rows: StageRow[];
+  presets: PresetOption[];
+  effects: FeatureEffect[];
+  linked: LinkedSwitch[];
+  always: AlwaysPart[];
+  staged: boolean;
+}
+
 export interface RegionDependencyStatusResponse {
   role: string;
   model: string;
@@ -439,4 +505,16 @@ export interface RegionDependencyStatusResponse {
 export interface SourceBucket {
   key: string;
   doc_count: number;
+}
+
+export interface StageRow {
+  stage: 'detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  label: string;
+  description: string;
+  on: boolean;
+  available: boolean;
+  unavailable_reason: string | null;
+  needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needed_by: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  note: string | null;
 }

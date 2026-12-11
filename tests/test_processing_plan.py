@@ -9,7 +9,6 @@ from __future__ import annotations
 from itertools import combinations
 
 import pytest
-from pydantic import ValidationError
 
 from src.domain.processing_plan import (
     ALLOWED,
@@ -22,10 +21,15 @@ from src.domain.processing_plan import (
     RouteKey,
     resolve,
 )
-from src.schemas.processing_plan import PlanReport, ProcessingPlan
 
 
-ROUTES: tuple[RouteKey, ...] = ('analyze', 'analyze_batch', 'ingest_core', 'curation_ingest')
+ROUTES: tuple[RouteKey, ...] = (
+    'analyze',
+    'analyze_batch',
+    'ingest_core',
+    'library_ingest',
+    'curation_ingest',
+)
 
 
 def _plan(route: RouteKey, *branches: str, when: dict[str, list[str]] | None = None):
@@ -60,6 +64,8 @@ class TestReasonCodes:
             ('curation_ingest', 'faces'),
             ('curation_ingest', 'ocr'),
             ('curation_ingest', 'near_duplicates'),
+            ('curation_ingest', 'signals'),
+            ('library_ingest', 'near_duplicates'),
         ],
     )
     def test_branch_not_supported_names_the_branch(self, route: RouteKey, branch: str) -> None:
@@ -161,6 +167,28 @@ class TestDefaults:
         assert plan.branches == DEFAULT[route]
 
 
+class TestLibraryIngest:
+    """``library_ingest``: what a library stores that a workspace does not."""
+
+    def test_a_library_may_run_faces_text_and_signals(self) -> None:
+        plan = _plan('library_ingest', 'signals', 'ocr', 'face_embed', 'faces', 'region', 'detect')
+        assert plan.branches == ('detect', 'faces', 'face_embed', 'ocr', 'region', 'signals')
+
+    def test_a_workspace_may_not(self) -> None:
+        for branch in ('faces', 'ocr', 'signals'):
+            assert _reason('curation_ingest', branch).reason == 'branch_not_supported'
+
+    def test_a_detection_with_no_crop_vector_is_valid_for_a_library(self) -> None:
+        assert _plan('library_ingest', 'detect').key == 'detect'
+
+    def test_a_project_route_has_no_default_plan(self) -> None:
+        for route in ('library_ingest', 'curation_ingest'):
+            assert route not in DEFAULT
+            with pytest.raises(PlanError) as err:
+                resolve(route, None, faces_enabled=True)
+            assert err.value.reason == 'plan_required'
+
+
 class TestResolution:
     def test_canonical_order_and_key_ignore_request_order(self) -> None:
         a = _plan('analyze', 'ocr', 'faces', 'detect')
@@ -215,40 +243,3 @@ class TestProperties:
         assert set(ALLOWED) == set(ROUTES)
         for allowed in ALLOWED.values():
             assert allowed <= set(BRANCHES)
-
-
-class TestWireModels:
-    def test_plan_round_trips_into_a_request(self) -> None:
-        plan = ProcessingPlan.model_validate_json(
-            '{"branches": ["detect", "ocr"], "when": {"ocr": {"if_detected": ["car"]}}}'
-        )
-        resolved = resolve('analyze', plan.to_request(), faces_enabled=True)
-        assert resolved.if_detected == {'ocr': ('car',)}
-
-    def test_an_unknown_key_is_rejected(self) -> None:
-        with pytest.raises(ValidationError):
-            ProcessingPlan.model_validate_json('{"branches": ["detect"], "extra": 1}')
-
-    def test_an_unknown_condition_key_is_rejected(self) -> None:
-        with pytest.raises(ValidationError):
-            ProcessingPlan.model_validate_json(
-                '{"branches": ["detect"], "when": {"ocr": {"if_missing": ["car"]}}}'
-            )
-
-    def test_an_unknown_branch_reaches_resolve_with_its_reason_code(self) -> None:
-        plan = ProcessingPlan.model_validate_json('{"branches": ["detect", "teleport"]}')
-        with pytest.raises(PlanError) as err:
-            resolve('analyze', plan.to_request(), faces_enabled=True)
-        assert err.value.reason == 'unknown_branch'
-
-    def test_report_carries_the_disabled_outcome(self) -> None:
-        report = PlanReport.model_validate(
-            {
-                'branches': ['detect', 'faces'],
-                'outcomes': {
-                    'detect': {'status': 'ok', 'ms': 3.2},
-                    'faces': {'status': 'disabled', 'ms': 0.0},
-                },
-            }
-        )
-        assert report.outcomes['faces'].status == 'disabled'

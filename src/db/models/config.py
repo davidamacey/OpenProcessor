@@ -232,6 +232,7 @@ class ProjectSettings(Base):
     updated_by: Mapped[str]
     updated_by_user_key: Mapped[int | None] = user_key_column()
     library: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
+    processing: Mapped[Any | None] = mapped_column(JSONB)
 
 
 class ProjectKeymap(Base):
