@@ -619,10 +619,9 @@ in `engine/crates/frame_engine/src/photo/clock.rs`, and the contract in `scripts
   - `letterbox`, `detect`, `blur`, `crop_copy` and `crop_jpeg` map to `detect`;
   - the `face_*` stages split between `faces` and `face_embed`;
   - `ocr_*` maps to `ocr`, `signals` to `signals` and `region` to `region`;
-  - `embed_pe` [E] is the deadline label of the model call for both the frame and the crop embeddings
-    (`photo/rounds.rs`: `call: ("embed_frame", EMBED_PE, ...)`), while the clock seconds go to `embed_frame` and
-    `embed_crops` (the `LateCall.stage` field). So it maps to `always`, and a test pins that it records no
-    observation (if it does, the lane splits it by branch and renames the contract stage with no alias).
+  - `embed_pe` [E] was a clock stage, not only a deadline label: the wait of both the frame and the crop encoder
+    calls was added to it, so lane P2 split it into `embed_pe_frame` (branch `embed_frame`) and `embed_pe_crops`
+    (branch `embed_crops`), renamed in the contract with no alias.
 
   Rust mirrors the map in `clock.rs` as a const, and a test pins the two equal.
 
@@ -1057,7 +1056,7 @@ stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the 
    follow `run_id`), and `tests/routers/test_ingest_directory.py` pins today's refusal.
 9. P2 missed `engine/crates/frame_engine/tests/golden/metrics_families.json` (`tests/parity_metrics.rs` fails on an
    unlisted series) and the operator page `ingest-stage-timing.mdx`; the region call site is `photo/region.rs`
-   (`run_region`), not `branches/`; `embed_pe` is a call deadline label, not a branch cost (the [U] is settled).
+   (`run_region`), not `branches/`; `embed_pe` turned out to be a clock stage and is split into `embed_pe_frame` and `embed_pe_crops` (P2).
 10. Frontend paths were wrong for `IngestRunPanel`, `BulkIngestPanel`, `SourceForm` (all under `components/ingest/`),
     `PeopleSettings` (`components/library/settings/`) and `FacesOffState` (`components/library/people/`).
 11. The plan said a labeled item is "embedded later by the reprocess" under `embed_crops` off, but
