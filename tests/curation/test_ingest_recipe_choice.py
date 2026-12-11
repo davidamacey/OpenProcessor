@@ -46,7 +46,7 @@ def _service(recipe: IngestRecipe, *, fill: int = 114) -> Any:
 def _library(*off: ProcessingStage, preset: Any = 'full') -> IngestRecipe:
     choice = resolve_choice('library', preset=preset, faces_enabled=True)
     if off:
-        choice = narrow(choice, dict.fromkeys(off, False)).choice
+        choice = narrow(choice, dict.fromkeys(off, False), faces_enabled=True).choice
     return curation_recipe(install_encoder(), choice, LibraryValues())
 
 

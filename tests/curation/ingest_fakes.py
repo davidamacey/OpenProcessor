@@ -152,9 +152,11 @@ def bound_recipe(
     stored a choice (``full``): a library's with the install's encoder, a workspace's with PE. Each of
     ``stages_off`` is turned off, with the stages that need it (a request's override)."""
     kind = kind or current_project().record.kind
-    choice = stored_choice(kind, None, library_faces=None if kind == 'workspace' else True)
+    choice = stored_choice(
+        kind, None, library_faces=None if kind == 'workspace' else True, faces_enabled=True
+    )
     if stages_off:
-        choice = narrow(choice, dict.fromkeys(stages_off, False)).choice
+        choice = narrow(choice, dict.fromkeys(stages_off, False), faces_enabled=True).choice
     return curation_recipe(install_encoder() if kind == 'library' else None, choice)
 
 
@@ -209,7 +211,7 @@ def project_has_no_stored_choice(monkeypatch: Any) -> None:
 
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
         faces = None if kind == 'workspace' else True
-        choice = stored_choice(kind, None, library_faces=faces)
+        choice = stored_choice(kind, None, library_faces=faces, faces_enabled=True)
         return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)

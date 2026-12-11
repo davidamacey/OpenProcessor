@@ -27,7 +27,9 @@ def _core_library_recipe(monkeypatch: pytest.MonkeyPatch) -> None:
         recipe = bound_recipe(kind='library')
         if stages is None:
             return recipe
-        return dataclasses.replace(recipe, choice=narrow(recipe.choice, stages.stated()).choice)
+        return dataclasses.replace(
+            recipe, choice=narrow(recipe.choice, stages.stated(), faces_enabled=True).choice
+        )
 
     monkeypatch.setattr(adapter, 'project_recipe', project_recipe)
 

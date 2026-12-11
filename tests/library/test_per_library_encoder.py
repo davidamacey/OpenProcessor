@@ -70,7 +70,11 @@ def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
         encoder = CHOICES[project_id].encoder
         row = SimpleNamespace(library={'encoder': encoder} if encoder else {}, processing=None)
         faces = None if kind == 'workspace' else True
-        return StoredProcessing(stored_choice(kind, None, library_faces=faces), 1, row)  # type: ignore[arg-type]
+        return StoredProcessing(
+            stored_choice(kind, None, library_faces=faces, faces_enabled=True),
+            1,
+            row,  # type: ignore[arg-type]
+        )
 
     monkeypatch.setattr(encoder_choice, 'library_values', library_values)
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
@@ -156,7 +160,9 @@ async def test_the_ingest_recipe_carries_the_bound_library_encoder() -> None:
 
 def test_a_library_spec_without_its_encoder_is_refused_never_the_workspace_pe() -> None:
     with bind_project(_record(CARS)), pytest.raises(ValueError, match='needs its encoder'):
-        curation_recipe(None, stored_choice('library', None, library_faces=True))
+        curation_recipe(
+            None, stored_choice('library', None, library_faces=True, faces_enabled=True)
+        )
     with bind_project(_record(CARS)):
         mobile = ce.encoder_of('mobileclip')
         assert embed_spec(mobile) == wire.EmbedSpec(

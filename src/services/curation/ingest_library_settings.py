@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.faces import faces_enabled
 from src.config.project_context import current_project, current_project_id
 from src.db.session import async_session_factory
 from src.domain.processing_choice import ChoiceError, narrow
@@ -48,7 +49,7 @@ async def project_recipe(stages: StageOverride | None = None) -> IngestRecipe:
     choice = stored.choice
     if stages is not None:
         try:
-            choice = narrow(choice, stages.stated()).choice
+            choice = narrow(choice, stages.stated(), faces_enabled=faces_enabled()).choice
         except ChoiceError as err:
             raise processing_store.refused(err) from err
     if record.kind != 'library':

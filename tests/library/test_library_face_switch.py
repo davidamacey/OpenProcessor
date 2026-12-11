@@ -424,7 +424,11 @@ def _stored_with(values: settings.LibraryValues, kind: Any) -> Any:
 
     faces = None if kind == 'workspace' else values.faces_enabled
     row = SimpleNamespace(library={'faces_enabled': values.faces_enabled}, processing=None)
-    return StoredProcessing(stored_choice(kind, None, library_faces=faces), 1, row)  # type: ignore[arg-type]
+    return StoredProcessing(
+        stored_choice(kind, None, library_faces=faces, faces_enabled=True),
+        1,
+        row,  # type: ignore[arg-type]
+    )
 
 
 @pytest.mark.asyncio

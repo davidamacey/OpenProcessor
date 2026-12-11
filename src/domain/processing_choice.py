@@ -350,8 +350,10 @@ class Narrowed:
     that needed them, in stage order. Empty when the override changed nothing."""
 
 
-def narrow(choice: ProcessingChoice, override: Mapping[str, bool]) -> Narrowed:
-    """``choice`` for one run: a ``False`` drops that stage and every stage that needs it, a ``True``
+def narrow(
+    choice: ProcessingChoice, override: Mapping[str, bool], *, faces_enabled: bool
+) -> Narrowed:
+    """``choice`` for one run (``faces_enabled`` is the deployment switch, which names the preset): a ``False`` drops that stage and every stage that needs it, a ``True``
     for a stage the choice has on is a no-op. A request never widens a project's choice.
 
     Raises:
@@ -371,7 +373,10 @@ def narrow(choice: ProcessingChoice, override: Mapping[str, bool]) -> Narrowed:
     stages = frozenset(s for s in STAGES if s in kept)
     dropped = tuple(s for s in STAGES if s in choice.stages and s not in stages)
     return Narrowed(
-        ProcessingChoice(choice.kind, preset_named(choice.kind, stages), stages), dropped
+        ProcessingChoice(
+            choice.kind, preset_named(choice.kind, stages, faces_enabled=faces_enabled), stages
+        ),
+        dropped,
     )
 
 
