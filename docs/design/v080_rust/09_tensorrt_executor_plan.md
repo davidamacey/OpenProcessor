@@ -133,7 +133,12 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   every family. Its layout: the trunk outputs (each at a 256-byte aligned offset,
   `gpu_runtime::planner::ALIGNMENT` is 256, and each bound by the map it declares, not by position), the tail program's
   activations (planned by `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the
-  largest over the profiles). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
+  largest over the profiles) at a **512-byte** aligned offset: `setDeviceMemoryV2` asks for the card's CUDA memory alignment
+  property (`cudaGetDeviceProperties()`, `textureAlignment`; TensorRT 11.5 answers "memory must be aligned on 512 byte
+  boundary"), twice what `setTensorAddress` asks of a tensor. `gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT` is 512; the
+  arena itself starts at a `cuMemAlloc` address (a multiple of 512, checked when the contexts are bound) and a card that
+  reports another alignment refuses the load. A context given an allocation of its own is always aligned, so only a layout
+  that places scratch at an offset of a shared arena shows the rule (`frame_engine/tests/trt_preload_device.rs`). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
   allocation beside the arena, as for the rust executor, so the hand-off by event (`run/device_input.rs`) is unchanged;
   the lease covers `TrunkLayout::device_bytes(guard)`: the arena, the input, one byte for the tail's empty input and, with
   the guard, one `u32` flag per image. The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked

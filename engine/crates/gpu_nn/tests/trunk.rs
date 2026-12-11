@@ -275,7 +275,7 @@ mod layout {
     }
 
     #[test]
-    fn every_trunk_output_and_the_scratch_sit_at_a_256_byte_offset() {
+    fn every_trunk_output_sits_at_a_256_byte_offset_and_the_scratch_at_a_512_byte_one() {
         let (a, b) = (tail(16), tail(40));
         let fake = Fake::new(vec![profile(16, 4), profile(40, 4)]);
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 4).expect("a layout");
@@ -285,7 +285,8 @@ mod layout {
             for o in &c.outputs {
                 assert_eq!(o % 256, 0, "{:?}", c.key);
             }
-            assert_eq!(c.scratch % 256, 0, "{:?}", c.key);
+            // setDeviceMemoryV2: "aligned with CUDA memory alignment property", 512 on the card
+            assert_eq!(c.scratch % 512, 0, "{:?}", c.key);
             assert!(c.scratch >= c.plan.total_bytes);
             assert_eq!(c.bytes, c.scratch + 1000);
             // The two maps never share bytes: both are written by the engine before the tail runs.
@@ -296,6 +297,14 @@ mod layout {
         let largest = layout.contexts().iter().map(|c| c.bytes).max().unwrap_or(0);
         assert_eq!(layout.arena_bytes(), largest);
         assert_eq!(layout.input_bytes(), 3 * 32 * 32 * 4);
+        // the fixture has plans that end at a 256 but not a 512 boundary, or the check proves nothing
+        assert!(
+            layout
+                .contexts()
+                .iter()
+                .any(|c| c.plan.total_bytes % 512 == 256),
+            "no plan of the fixture ends between two 512 boundaries"
+        );
     }
 
     #[test]
@@ -330,7 +339,7 @@ mod layout {
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 2).expect("a layout");
         let error =
             bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM).expect_err("refused");
-        assert!(error.to_string().contains("1x2"), "{error}");
+        assert!(error.to_string().contains("shape 1 at batch 2"), "{error}");
         assert_eq!(fake.bound.len(), 3);
     }
 
@@ -486,20 +495,38 @@ mod layout {
     }
 
     #[test]
-    fn a_base_address_off_256_or_one_that_overflows_is_refused_naming_it() {
+    fn a_base_address_off_its_alignment_or_one_that_overflows_is_refused_naming_it() {
         let (a, b) = (tail(16), tail(40));
         let mut fake = Fake::new(vec![profile(16, 1), profile(40, 1)]);
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 1).expect("a layout");
         for (arena, input, want) in [
             (0x10_0010, 0x90_0000, "0x100010"),
+            // 256-aligned is enough for a tensor, not for the scratch cut from the arena
+            (0x10_0100, 0x90_0000, "0x100100"),
             (0x10_0000, 0x90_0008, "0x900008"),
-            (u64::MAX - 255, 0x90_0000, "overflows"),
+            (u64::MAX - 511, 0x90_0000, "overflows"),
         ] {
             let error =
                 bind_contexts(&layout, &mut fake, (arena, input), STREAM).expect_err("refused");
             assert!(error.to_string().contains(want), "{error}");
         }
         assert!(fake.bound.is_empty(), "nothing is bound at a bad address");
+    }
+
+    #[test]
+    fn a_card_alignment_the_scratch_offsets_do_not_satisfy_is_refused_naming_it() {
+        use gpu_nn::net::cuda::{TrunkSessionError, check_scratch_alignment};
+        for ok in [512, 256, 128, 1] {
+            assert!(check_scratch_alignment(ok).is_ok(), "{ok}");
+        }
+        for bad in [1024, 768, 0, -512] {
+            let error = check_scratch_alignment(bad).expect_err("refused");
+            assert!(
+                error.to_string().contains(&format!("{bad} bytes")),
+                "{error}"
+            );
+            assert!(matches!(error, TrunkSessionError::ScratchAlignment { card } if card == bad));
+        }
     }
 
     #[test]

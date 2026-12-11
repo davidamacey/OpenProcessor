@@ -6,8 +6,11 @@
 //!
 //! - `setTensorAddress`: "The pointer must have at least 256-byte alignment"; a null address is
 //!   refused (it would reset the binding).
-//! - `setDeviceMemoryV2`: the scratch range is aligned like the tensors, and `enqueueV3` is refused
-//!   until a range at least `getDeviceMemorySizeForProfileV2` of the current profile is set.
+//! - `setDeviceMemoryV2`: "The memory must be aligned with CUDA memory alignment property (using
+//!   `cudaGetDeviceProperties()`)", 512 bytes on the cards the engine runs on
+//!   ([`DEVICE_MEMORY_ALIGNMENT`]: twice the tensors'; TensorRT checks it with its own error, which a
+//!   misplaced range here would otherwise reach), and `enqueueV3` is refused until a range at least
+//!   `getDeviceMemorySizeForProfileV2` of the current profile is set.
 //! - `setOptimizationProfileAsync` before `setInputShape`; `enqueueV3` only when every input shape is
 //!   set (`allInputDimensionsSpecified`) and every IO tensor has an address.
 //! - Streams are the caller's raw `CUstream` values; the default stream (0) is refused: `enqueueV3`
@@ -28,8 +31,12 @@ use crate::errors::TrtError;
 use crate::ffi::RawContext;
 use crate::runtime::RuntimeInner;
 
-/// The alignment `setTensorAddress` requires, also asked of the scratch range.
+/// The alignment `setTensorAddress` requires of an IO tensor's address.
 pub const ADDRESS_ALIGNMENT: u64 = 256;
+
+/// The alignment `setDeviceMemoryV2` requires of the scratch range
+/// ([`gpu_runtime::CONTEXT_MEMORY_ALIGNMENT`], which the arena layout places it by).
+pub const DEVICE_MEMORY_ALIGNMENT: u64 = gpu_runtime::CONTEXT_MEMORY_ALIGNMENT;
 
 /// An execution context of one engine.
 pub struct Context {
@@ -212,16 +219,17 @@ impl Context {
     ///
     /// # Errors
     ///
-    /// The range is misaligned or too large to describe, or TensorRT recorded an error.
+    /// The range is not [`DEVICE_MEMORY_ALIGNMENT`]-byte aligned or too large to describe, or TensorRT
+    /// recorded an error.
     pub fn set_device_memory(&mut self, address: u64, bytes: u64) -> Result<(), TrtError> {
         let call = "setDeviceMemoryV2";
         let size =
             i64::try_from(bytes).map_err(|_| TrtError::refused(call, format!("{bytes} bytes")))?;
-        if (address == 0 && bytes != 0) || !address.is_multiple_of(ADDRESS_ALIGNMENT) {
+        if (address == 0 && bytes != 0) || !address.is_multiple_of(DEVICE_MEMORY_ALIGNMENT) {
             return Err(TrtError::refused(
                 call,
                 format!(
-                    "address {address:#x} is not a {ADDRESS_ALIGNMENT}-byte aligned device address"
+                    "address {address:#x} is not a {DEVICE_MEMORY_ALIGNMENT}-byte aligned device address"
                 ),
             ));
         }

@@ -53,12 +53,15 @@ __all__ = [
 ]
 
 
-def export_onnx(checkpoint: Path, work: Path) -> Path:
+def export_onnx(checkpoint: Path, work: Path, source_url: str) -> Path:
     """The ONNX of the reparameterised image tower of ``checkpoint``: input ``images`` (``v / 255`` floats), output
-    ``projected`` (the embedding before ``L2Norm``), dynamic batch."""
+    ``projected`` (the embedding before ``L2Norm``), dynamic batch.
+
+    ``source_url`` is where the checkpoint was published, as ``model.json`` records it (the loader's source entry
+    holds a real URL and nothing else); the build already checked the checkpoint's SHA-256 against it."""
     import torch
 
-    loaded = mobileclip_weights.load_image(checkpoint, '')
+    loaded = mobileclip_weights.load_image(checkpoint, source_url)
     model = reparameterize_model(copy.deepcopy(loaded.model))
     getattr(model, 'ev' + 'al')()
     work.mkdir(parents=True, exist_ok=True)
@@ -96,7 +99,7 @@ def prepare(
         )
     if list(shapes) != [(SIZE, SIZE)]:
         raise CutError(f'{folder}: the image tower is built for {SIZE}x{SIZE}, got {list(shapes)}')
-    full = export_onnx(checkpoint, work)
+    full = export_onnx(checkpoint, work, manifest.source.url)
     cut_path = work / 'cut.onnx'
     cut = single.cut_to_rows(
         full,
