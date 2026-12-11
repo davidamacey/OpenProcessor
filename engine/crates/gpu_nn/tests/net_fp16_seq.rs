@@ -371,3 +371,53 @@ fn a_projection_out_of_a_residual_stream_reads_a_cast_of_it_and_the_stream_stays
     assert_eq!(fp.weight_formats[3], Format::F16, "the residual product");
     assert_eq!(fp.weight_formats[5], Format::F32, "the island projection");
 }
+
+#[test]
+fn a_gelu_between_two_products_keeps_the_first_in_fp16_when_the_second_is_the_answer() {
+    // A program cut at the end of a block: product, GELU in place, product (the answer). The second
+    // product is the island (the program's output is FP32); the first is read by the GELU, an FP16
+    // step, so it stays FP16 and a cast takes the GELU's result to the island.
+    let p = Program {
+        buffers: vec![desc(64, 16), desc(64, 32), desc(64, 16)],
+        weights: vec![
+            weight(16 * 8),
+            weight(16),
+            weight(32 * 16),
+            weight(32),
+            weight(16 * 32),
+            weight(16),
+        ],
+        steps: vec![
+            Step::First(FirstConv {
+                dst: whole(0, 16),
+                weight: WeightId(0),
+                bias: WeightId(1),
+                wc: 8,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                act: Activation::None,
+                centred: false,
+                in_hw: (8, 8),
+            }),
+            linear(whole(0, 16), whole(1, 32), 2, 64),
+            Step::Gelu(InPlace {
+                x: whole(1, 32),
+                rows: 64,
+            }),
+            linear(whole(1, 32), whole(2, 16), 4, 64),
+        ],
+        input: ProgramInput::Planes { hw: (8, 8) },
+        output: BufferId(2),
+    };
+    assert_eq!(island_steps(&p), [false, false, false, true]);
+    let fp = fp16(&p);
+    assert_eq!(fp.fp16_steps, [true, true, true, false]);
+    assert_eq!(fp.casts.len(), 1);
+    assert_eq!(fp.weight_formats[2], Format::F16);
+    assert_eq!(
+        fp.weight_formats[4],
+        Format::F32,
+        "the product the answer reads"
+    );
+}
