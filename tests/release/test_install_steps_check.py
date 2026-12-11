@@ -172,6 +172,9 @@ def test_a_full_run_reports_every_step_with_time_and_peak_memory(
         True,
     )
     assert [(s['step'], s['model']) for s in rep['steps']] == [
+        ('preflight_image', None),
+        ('preflight_seed', None),
+        ('preflight_profile', None),
         ('weights', 'yolov11_small_trt_end2end'),
         ('weights', 'yolo26_small_trt'),
         ('needed', None),
@@ -309,3 +312,27 @@ def test_an_empty_engine_list_under_rust_is_correct_and_said_so(
     assert rep['ok'] is True
     assert rep['note'] == 'no engines: rust executor'
     assert not any('build_engines.py' in c for c in calls(env))
+
+
+def test_the_installers_preflight_steps_run_first_each_with_its_own_row(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    done = run(env, tmp_path)
+    assert done.returncode == 0, done.stderr
+    rows = [s['step'] for s in report(tmp_path)['steps']]
+    assert rows[:3] == ['preflight_image', 'preflight_seed', 'preflight_profile']
+    assert rows[3] == 'weights'
+    seed = next(c for c in calls(env) if 'sync_model_seed.py' in c)
+    assert '--entrypoint python' in seed
+    assert '/opt/openprocessor/model_repo_seed /app/models' in seed
+    assert any('export.preflight' in c for c in calls(env))
+    assert any('generate_all_configs' in c for c in calls(env))
+
+
+def test_a_failing_seed_stops_before_any_weights_step(env: dict[str, str], tmp_path: Path) -> None:
+    env['SHIM_FAIL'] = 'sync_model_seed.py'
+    done = run(env, tmp_path)
+    assert done.returncode == 1
+    rows = [(s['step'], s['exit']) for s in report(tmp_path)['steps']]
+    assert ('preflight_seed', 1) in rows
+    assert not any(step == 'weights' for step, _ in rows)

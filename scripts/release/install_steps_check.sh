@@ -5,6 +5,7 @@
 #   scripts/release/install_steps_check.sh --models-dir DIR --image-tag TAG --gpu N [options]
 #
 # Runs, once per image build and before any full install, the steps `openprocessor models install` runs:
+#   0. preflight    the installer's preflight group: preflight_image, preflight_seed, preflight_profile
 #   1. weights      export/install_weights.py per model, in the export image
 #   2. needed       `op-frame-engine engines needed`, in the frame-engine image
 #   3. engine       export/trt/build_engines.py --needed - per model, in the export image
@@ -202,7 +203,7 @@ engine_env() {
 
 # ---------------------------------------------------------------------------
 # dc: the compose calls of scripts/lib/model_setup.sh as `docker run`. Only the forms that file uses:
-#   dc run --rm --no-deps -T [-w DIR] SERVICE ARGS...      SERVICE: model-export, engine-build, frame-engine
+#   dc run --rm --no-deps -T [-w DIR] [--entrypoint CMD] SERVICE ARGS...      SERVICE: model-export, engine-build, frame-engine
 # The mounts, environment and limits are those of the services in docker-compose.yml.
 # STEP_CONTAINER names the container so the sampler can read its memory; STEP_TIMEOUT bounds it.
 # ---------------------------------------------------------------------------
@@ -211,12 +212,16 @@ STEP_CONTAINER=""
 dc() {
     [[ ${1:-} == run ]] || die "dc: only 'run' is supported, got: ${1:-}"
     shift
-    local -a workdir=()
+    local -a workdir=() entrypoint=()
     while [[ ${1:-} == -* ]]; do
         case "$1" in
             --rm | --no-deps | -T) ;;
             -w)
                 workdir=(-w "$2")
+                shift
+                ;;
+            --entrypoint)
+                entrypoint=(--entrypoint "$2")
                 shift
                 ;;
             *) die "dc: unsupported option $1" ;;
@@ -227,7 +232,7 @@ dc() {
     shift
     local -a opts=(--rm -i --name "$STEP_CONTAINER" --memory "$MEMORY" --memory-swap "$MEMORY"
         --gpus "device=$GPU" --shm-size 8g --ulimit memlock=-1 --ulimit stack=67108864
-        -e CUDA_DEVICE_ORDER=PCI_BUS_ID "${workdir[@]}")
+        -e CUDA_DEVICE_ORDER=PCI_BUS_ID "${workdir[@]}" "${entrypoint[@]}")
     case "$service" in
         model-export)
             image="$EXPORT_IMAGE"
@@ -318,6 +323,14 @@ run_step() {
     record "$name" "$model" "$rc" "$secs" "${peak:-null}"
     echo "   exit $rc, ${secs}s, peak ${peak:-n/a} MiB"
     return 0
+}
+
+# preflight_runner NAME CMD...: the runner _ms_run_group_steps calls once per step; fails when the step's row did.
+preflight_runner() {
+    local name="$1"
+    shift
+    run_step "$name" "" "$@"
+    [[ "$(awk -F'\t' -v n="$name" '$1 == n { print $3 }' "$STEPS_TSV")" == 0 ]]
 }
 
 # write_report: the TSV into the JSON report.
@@ -425,8 +438,20 @@ main() {
 
     local group model models
     for group in "${GROUPS_WANTED[@]}"; do
+        [[ -n "$(model_setup_group_models "$group")" ]] || die "unknown model group: $group"
+    done
+
+    # The installer's preflight group (image check, model-repository seed, profile configs), the same step list
+    # the installer walks (_ms_run_group_steps), one report row each. A failed one stops the run as it does there:
+    # without the seed the repository has no config.pbtxt and `engines needed` cannot read a model.
+    if ! _ms_run_group_steps preflight preflight_runner; then
+        write_report
+        echo "report: $REPORT"
+        return 1
+    fi
+
+    for group in "${GROUPS_WANTED[@]}"; do
         models="$(model_setup_group_models "$group")"
-        [[ -n $models ]] || die "unknown model group: $group"
         for model in $models; do
             run_step weights "$model" _ms_install_weights "$model"
         done
