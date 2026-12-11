@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
 from src.domain.processing_words import AlwaysKey
 from src.domain.staged_analysis import AnalysisScope
+from src.schemas.curation.cluster_partitions import ClusterRunRequest
+from src.schemas.curation.near_duplicates import NearDupRunRequest
 
 
 class _Wire(BaseModel):
@@ -181,6 +183,12 @@ class BackfillStep(_Wire):
             '`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is '
             '`POST .../clusters/runs`; null for a stage a reprocess fills.'
         )
+    )
+    near_duplicates_request: NearDupRunRequest | None = Field(
+        description='The body to `POST .../near_duplicates/runs`; set exactly for `near_duplicates_run`.'
+    )
+    cluster_request: ClusterRunRequest | None = Field(
+        description='The body to `POST .../clusters/runs`; set exactly for `cluster_run`.'
     )
 
 

@@ -26,6 +26,8 @@ from src.domain.processing_choice import PRESET_STAGES, STAGES, stored_form
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+    from src.domain.processing_choice import ChoiceKind
+
 URL = '/curation/projects/default/processing'
 PROJECT = uuid.UUID(int=7)
 ALL_OFF = dict.fromkeys(STAGES, False)
@@ -714,7 +716,7 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.processing_backfill import backfill_steps
     from src.services.curation.reprocess_models import ReprocessRequest
 
-    steps = backfill_steps(ALL)
+    steps = backfill_steps(ALL, 'library')
     assert [s.stage for s in steps] == [s for s in ALL if s != 'previews']
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
@@ -722,3 +724,24 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
             request = ReprocessRequest.model_validate(step.suggested_reprocess.model_dump())
             assert request.targets.filter is not None
             assert not request.targets.filter.is_empty()
+
+
+@pytest.mark.parametrize(('kind', 'level'), [('library', 'image'), ('workspace', 'item')])
+def test_a_run_step_carries_the_request_its_route_takes(kind: ChoiceKind, level: str) -> None:
+    """The client posts what the step carries: the level of a near-duplicate run follows the kind of
+    project, the cluster run is of the boxes, and a reprocess step carries neither."""
+    from src.domain.processing_choice import STAGES as ALL
+    from src.schemas.curation.cluster_partitions import ClusterRunRequest
+    from src.schemas.curation.near_duplicates import NearDupRunRequest
+    from src.services.curation.processing_backfill import backfill_steps
+
+    by_action = {s.action: s for s in backfill_steps(ALL, kind) if s.action}
+    near, cluster = by_action['near_duplicates_run'], by_action['cluster_run']
+    assert near.near_duplicates_request == NearDupRunRequest(level=level, mode='full')
+    assert near.cluster_request is None
+    assert cluster.cluster_request == ClusterRunRequest(target='region_box')
+    assert cluster.near_duplicates_request is None
+    for step in backfill_steps(ALL, kind):
+        if step.action is None:
+            assert step.near_duplicates_request is None
+            assert step.cluster_request is None

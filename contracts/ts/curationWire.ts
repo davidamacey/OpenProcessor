@@ -32,6 +32,8 @@ export interface BackfillStep {
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
   action: 'near_duplicates_run' | 'cluster_run' | null;
+  near_duplicates_request: NearDupRunRequest | null;
+  cluster_request: ClusterRunRequest | null;
 }
 
 export interface BackfillTargets {
@@ -54,6 +56,11 @@ export interface BatchIngestSummaryResponse {
   indexed_faces: number;
   indexed_ocr: number;
   near_duplicates: number;
+}
+
+export interface ClusterRunRequest {
+  target: 'item' | 'region_box';
+  level: 'class';
 }
 
 export interface CurationBatchIngestResponse {
