@@ -13,12 +13,21 @@ traced batch into a ``Reshape``), cut at the embedding, and prove that the graph
 ``model.safetensors``: ONNX Runtime on the cut graph against the NumPy forward of ``weights/pe_numpy.py`` on the
 converters' public photos, at the converters' bar. A mismatch writes no engine.
 
+The attention-pooling head ends in ``.squeeze(1)``; the legacy tracer cannot prove that axis is 1 under a dynamic
+batch and exports it as ``If(shape[1] == 1) -> Squeeze | Identity``. ModelOpt 0.48 AutoCast fails on any graph
+with a subgraph (``precisionconverter._convert_subgraph_precision`` keys ``node_is_low`` by ``id(node)`` of a protobuf
+wrapper; a subgraph node without inputs, such as the ``Constant`` of the Squeeze axes, is not kept alive and is
+looked up under another ``id``: ``KeyError``), so the export reads the pooled token with ``[:, 0]`` (the head has one
+probe; ``Gather`` of a constant index, the same value, no subgraph).
+
 Not restored from v0.7.0: ``pe_rope_layout`` (a rewrite of the rotary layout that made the TensorRT engine faster
 without changing its function); it is an optimisation to be measured on the card, not part of the contract.
 
 Docs read: PyTorch 2.x ``torch.onnx.export`` (``dynamo=False``, ``dynamic_axes``, ``opset_version``);
 ``perception_models`` ``core/vision_encoder/pe.py`` (``VisionTransformer.forward`` returns the projected
-embedding, ``SelfAttention`` uses ``einops.rearrange``); ``export/weights/pe_numpy.py``.
+embedding, ``SelfAttention`` uses ``einops.rearrange``, ``_pool`` ends in ``.squeeze(1)``); ``export/weights/pe_numpy.py``;
+PyTorch 2.15 ``torch/onnx/.../symbolic_opset11.squeeze`` (an ``If`` when the axis size is not static); ModelOpt 0.48
+``onnx/autocast/precisionconverter.py`` ``_convert_subgraph_precision`` (the ``id(node)`` key).
 """
 
 from __future__ import annotations
@@ -84,6 +93,23 @@ def _static_batch_safe_rearrange(module: Any) -> Iterator[None]:
         module.rearrange = original
 
 
+@contextlib.contextmanager
+def _subgraph_free_pool(model: Any) -> Iterator[None]:
+    """``model._pool`` reads the one pooled probe with ``[:, 0]`` for the length of the block, where the original
+    ``attn_pool(x).squeeze(1)`` exports as an ``If``.
+
+    Raises:
+        CutError: The head is not attention pooling over one probe (``[:, 0]`` would not be ``squeeze(1)``).
+    """
+    if model.pool_type != 'attn' or int(model.attn_pool.probe.shape[1]) != 1:
+        raise CutError('only attention pooling over one probe has a subgraph-free export')
+    model._pool = lambda x: model.attn_pool(x)[:, 0]
+    try:
+        yield
+    finally:
+        del model._pool
+
+
 def export_onnx(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
     """The ONNX of the vision tower of ``checkpoint`` at ``size`` x ``size``: input ``images`` (the model's own
     normalised float input), output ``projected`` (the embedding before ``L2Norm``), dynamic batch.
@@ -108,7 +134,11 @@ def export_onnx(checkpoint: Path, work: Path, size: int, source_url: str) -> Pat
     tower = Tower(loaded.model)
     getattr(tower, 'ev' + 'al')()
     dummy = torch.zeros(TRACE_BATCH, 3, size, size, dtype=torch.float32)
-    with _static_batch_safe_rearrange(pe_weights.import_pe()), torch.no_grad():
+    with (
+        _static_batch_safe_rearrange(pe_weights.import_pe()),
+        _subgraph_free_pool(loaded.model),
+        torch.no_grad(),
+    ):
         torch.onnx.export(
             tower,
             (dummy,),
