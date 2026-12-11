@@ -91,6 +91,10 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     'OP_SERVICE_KEY_FILE': 'a member run script of the combined api container names its own key file',
     'OP_LOG_SOURCE': 'a member run script of the combined api container names itself in its log lines',
     'OP_HOME_CURATION': 'compose derives it from the installed tiers for the combined api container',
+    # Developer-tooling switches read by the commit hooks and the wave runner (scripts/codegen/cargo_affected.py,
+    # scripts/codegen/check_kernel_writer.py), set in a shell; never a deployment setting.
+    'OP_CARGO_SCOPE': 'the wave runner sets it for the scoped cargo hooks; a developer switch, not a setting',
+    'OP_KERNEL_LANE': 'the wave lane table names the one lane that may change kernels; a developer switch',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
