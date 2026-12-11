@@ -135,13 +135,10 @@ describe('BackfillSteps', () => {
     const steps = servedView('library_saved_with_backfill').backfill;
     const run = vi.fn(async () => {});
     const runner = { states: {}, busy: () => false, run } as unknown as BackfillRunner;
-    const el = mountUi(BackfillSteps, { steps, kind: 'library', runner });
+    const el = mountUi(BackfillSteps, { steps, runner });
     expect(q(el, 'backfill-step-detect')!.textContent).toContain(steps[0]!.sentence);
     q(el, 'backfill-run-near_duplicates')!.click();
-    expect(run).toHaveBeenCalledWith(
-      steps.find((s) => s.stage === 'near_duplicates'),
-      'library',
-    );
+    expect(run).toHaveBeenCalledWith(steps.find((s) => s.stage === 'near_duplicates'));
   });
 
   it('shows the job status beside a started step and disables its button', () => {
@@ -151,7 +148,7 @@ describe('BackfillSteps', () => {
       busy: (s: string) => s === 'detect',
       run: vi.fn(),
     } as unknown as BackfillRunner;
-    const el = mountUi(BackfillSteps, { steps, kind: 'library', runner });
+    const el = mountUi(BackfillSteps, { steps, runner });
     expect(q(el, 'backfill-status-detect')!.textContent).toContain('running');
     expect((q(el, 'backfill-run-detect') as HTMLButtonElement).disabled).toBe(true);
     expect((q(el, 'backfill-run-faces') as HTMLButtonElement).disabled).toBe(false);
@@ -164,10 +161,7 @@ describe('BackfillSteps', () => {
       run: vi.fn(),
     } as unknown as BackfillRunner;
     expect(
-      q(
-        mountUi(BackfillSteps, { steps: [], kind: 'library', runner }),
-        'processing-backfill',
-      ),
+      q(mountUi(BackfillSteps, { steps: [], runner }), 'processing-backfill'),
     ).toBeNull();
   });
 });

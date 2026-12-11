@@ -1271,7 +1271,9 @@
           },
           "dry_run": false
         },
-        "action": null
+        "action": null,
+        "near_duplicates_request": null,
+        "cluster_request": null
       },
       {
         "stage": "faces",
@@ -1292,19 +1294,31 @@
           },
           "dry_run": false
         },
-        "action": null
+        "action": null,
+        "near_duplicates_request": null,
+        "cluster_request": null
       },
       {
         "stage": "near_duplicates",
         "sentence": "Group the photos stored before into duplicate stacks.",
         "suggested_reprocess": null,
-        "action": "near_duplicates_run"
+        "action": "near_duplicates_run",
+        "near_duplicates_request": {
+          "level": "image",
+          "mode": "full"
+        },
+        "cluster_request": null
       },
       {
         "stage": "clustering",
         "sentence": "Place the objects stored before into clusters.",
         "suggested_reprocess": null,
-        "action": "cluster_run"
+        "action": "cluster_run",
+        "near_duplicates_request": null,
+        "cluster_request": {
+          "target": "region_box",
+          "level": "class"
+        }
       }
     ]
   }

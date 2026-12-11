@@ -5,15 +5,10 @@
    * or run; the word next to a started one is that job's own status.
    */
   import Icon from '$components/ui/Icon.svelte';
-  import type { BackfillStep, ProcessingView } from '$contracts/ts/curationWire';
+  import type { BackfillStep } from '$contracts/ts/curationWire';
   import type { BackfillRunner } from '$lib/processing/backfillRunner.svelte';
 
-  let {
-    steps,
-    kind,
-    runner,
-  }: { steps: BackfillStep[]; kind: ProcessingView['kind']; runner: BackfillRunner } =
-    $props();
+  let { steps, runner }: { steps: BackfillStep[]; runner: BackfillRunner } = $props();
 
   function statusText(stage: string): string | null {
     const s = runner.states[stage];
@@ -50,7 +45,7 @@
           class="btn btn-sm"
           data-testid="backfill-run-{step.stage}"
           disabled={runner.busy(step.stage)}
-          onclick={() => void runner.run(step, kind)}
+          onclick={() => void runner.run(step)}
         >
           <Icon name="play" size={14} />
           Run now

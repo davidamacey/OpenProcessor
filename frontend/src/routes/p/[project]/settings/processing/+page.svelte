@@ -95,7 +95,7 @@
         title="Photos stored earlier"
         description="You turned stages on. Run each one to fill it for the photos stored while it was off."
       >
-        <BackfillSteps steps={editor.backfill} kind={editor.view.kind} {runner} />
+        <BackfillSteps steps={editor.backfill} {runner} />
       </Section>
     {/if}
 
