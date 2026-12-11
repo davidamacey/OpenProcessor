@@ -176,6 +176,11 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
             }
         },
         ('POST', '/ingest/policy/preview'): {'json': {'embedding': {'mode': 'lazy'}}},
+        # revision 0 is "no row yet". PUT /ingest/policy is declared earlier and creates the row, so
+        # this write is a 409 and the settings revision the later bodies name does not move
+        # (see NO_WRITE)
+        ('PUT', '/processing'): {'json': {'preset': 'detect_and_label', 'expected_revision': 0}},
+        ('POST', '/processing/preview'): {'json': {'preset': 'detect_and_label'}},
         # The sweep checks where the write lands, not the audit gate (its own tests do).
         ('PUT', '/vlm/policy'): {
             'json': {'expected_revision': 0, 'scope': 'uncertain', 'max_crops_per_day': 7}

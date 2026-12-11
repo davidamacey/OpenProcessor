@@ -1,0 +1,129 @@
+"""Wire models of the processing choice: which stages of the photo pipeline a project runs.
+
+The rules are in :mod:`src.domain.processing_choice` and the words in
+:mod:`src.domain.processing_words`. The view serves every decision (what each stage needs, what a
+missing stage breaks, which presets this project can use), so the frontend renders it and computes no
+dependency itself. Every model refuses fields it does not know.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
+from src.domain.processing_words import AlwaysKey
+
+
+class _Wire(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+
+class ProcessingStages(_Wire):
+    """Whether each stage runs. Every field is required: a stage set is written whole."""
+
+    detect: bool
+    region: bool
+    embed_crops: bool
+    embed_frame: bool
+    faces: bool
+    ocr: bool
+    near_duplicates: bool
+    signals: bool
+    clustering: bool
+    previews: bool
+
+
+class ProcessingProposal(_Wire):
+    """A choice to preview: exactly one of a named preset and a whole stage set."""
+
+    preset: PresetName | None = Field(
+        default=None,
+        description='A named preset. `custom` is not a set to pick: send `stages` instead.',
+    )
+    stages: ProcessingStages | None = Field(
+        default=None,
+        description=(
+            'The whole stage set. A set equal to a preset is stored under that preset name, '
+            'any other under `custom`. For a library, `faces` is the library setting of the '
+            'same name and is written with it.'
+        ),
+    )
+
+    @model_validator(mode='after')
+    def _one_of_preset_and_stages(self) -> Self:
+        if (self.preset is None) == (self.stages is None):
+            msg = 'send exactly one of preset and stages'
+            raise ValueError(msg)
+        return self
+
+
+class ProcessingUpdate(ProcessingProposal):
+    """``PUT`` body: the choice plus the settings revision the caller read."""
+
+    expected_revision: int = Field(
+        ge=0, description='The `revision` of the view the caller read; the settings row has one.'
+    )
+
+
+class StageRow(_Wire):
+    stage: ProcessingStage
+    label: str
+    description: str
+    on: bool
+    available: bool = Field(description='Whether this kind of project and this server can run it.')
+    unavailable_reason: str | None = Field(description='The sentence that says why not.')
+    needs: list[ProcessingStage] = Field(description='Stages that must be on for this one.')
+    needed_by: list[ProcessingStage] = Field(
+        description='Stages that need this one: turning it off turns them off first.'
+    )
+    note: str | None = Field(description='A sentence about this stage in this project, or null.')
+
+
+class PresetOption(_Wire):
+    name: PresetName
+    label: str
+    description: str
+    stages: ProcessingStages | None = Field(
+        description='The stages the preset sets for this kind; null for `custom`.'
+    )
+    available: bool
+    unavailable_reason: str | None
+
+
+class FeatureEffect(_Wire):
+    feature: str
+    label: str
+    available: bool = Field(description='Whether the feature works for new photos.')
+    sentence: str | None = Field(description='What is lost, shown as a banner; null when it works.')
+    needs: list[ProcessingStage]
+
+
+class LinkedSwitch(_Wire):
+    """A switch shown here but stored elsewhere: this route never writes it."""
+
+    key: Literal['identity_text', 'vlm', 'video']
+    on: bool | None = Field(description='Null for video, which has no switch on this page.')
+    sentence: str
+    section: str | None = Field(description='The settings section that changes it, or null.')
+
+
+class AlwaysPart(_Wire):
+    key: AlwaysKey
+    label: str
+
+
+class ProcessingView(_Wire):
+    kind: ChoiceKind
+    preset: PresetName
+    stages: ProcessingStages
+    revision: int = Field(description='The settings row revision to send as `expected_revision`.')
+    stage_rows: list[StageRow]
+    presets: list[PresetOption]
+    effects: list[FeatureEffect]
+    linked: list[LinkedSwitch]
+    always: list[AlwaysPart]
+    staged: bool = Field(
+        description='Faces and text wait for the follow-up pass while `OP_STAGED_INGEST` is on.'
+    )

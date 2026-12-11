@@ -22,7 +22,15 @@ vocabulary (`src/domain/processing_plan.py`): `detect`, `embed_frame`, `embed_cr
 class name) and a per-route allowlist. `resolve` returns a plan that runs exactly as written or raises
 `PlanError`: nothing is added, dropped or guessed. A library's ingest
 (`library_ingest`, which stores faces, text and quality signals) and a workspace's (`curation_ingest`,
-which stores none of them) have no default plan: each project's plan comes from its own processing choice.
+which stores none of them) have no default plan: each project's plan comes from its own **processing
+choice**, a named preset or a set of stages (`src/domain/processing_choice.py`). One module holds the
+rules, and they fail closed: a stage whose need is off, a stage the project kind has no store for, faces
+while the server has them off and a preset the kind cannot use are each refused with a reason code and the
+stage at fault, and nothing is added or dropped to make a set valid. A stored choice that breaks the rules
+is refused, never repaired. The choice is read and written with `GET` and `PUT
+/curation/projects/{project}/processing`, and `POST /curation/projects/{project}/processing/preview`
+answers what a proposed choice would do without writing it. A project that never chose runs everything it
+can, as before.
 
 The engine answers per photo and per branch; `engine_inference.py` maps its tensors to the route's
 answer (letterbox boxes to normalized corners, face landmarks, OCR quads to boxes and texts) with the
