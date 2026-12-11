@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.logging import get_logger
@@ -98,12 +98,15 @@ class BulkOptions:
     source_tag: str = 'bulk_ingest'
     batch_size: int = DEFAULT_BATCH_SIZE
     concurrency: int = DEFAULT_CONCURRENCY
+    stages: Mapping[str, bool] = field(default_factory=dict)
+    """The stages the run skips, sent with every batch."""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             'source_tag': self.source_tag,
             'batch_size': self.batch_size,
             'concurrency': self.concurrency,
+            'stages': dict(self.stages),
         }
 
 

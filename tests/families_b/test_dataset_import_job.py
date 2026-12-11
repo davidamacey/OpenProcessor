@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from _content_fake import serve_photos_from
 from curation.dataset_import.harness import WidePEEncoder, write_yolo
+from curation.ingest_fakes import bound_recipe
 from families_b.support import bind_worker_to, project
 from fixtures.job_rows import create_default_vector_tables, seed_default_spaces, sql
 from integration.ingest_fakes import FakeTritonPool, file_engine
@@ -68,6 +69,7 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
                 name='primary', detector_model='fake_item_detector', assigns_class=False
             ),
             pe_encoder=runtime.pe_encoder,
+            recipe=bound_recipe(),
         )
         engine = file_engine()
         engine.embed_dim = dim

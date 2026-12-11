@@ -30,6 +30,7 @@ fn plan() -> EnginePlan {
                 suppression: None,
             },
             crop_vectors: CropVectors::Every,
+            frame_vector: true,
         },
         &EncoderModels {
             image_model: "pe".into(),

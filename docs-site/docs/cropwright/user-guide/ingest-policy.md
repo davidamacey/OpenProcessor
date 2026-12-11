@@ -32,12 +32,9 @@ The page shows, top to bottom, the **Detector (ingest profile)** card, the
 **Ingest profiles** list and the policy form. The form starts from the policy
 the backend serves.
 
-- **Embedding mode**, always open: `all` (every detection), `selected` (only
-  those matching your criteria), `lazy` (no detection vector until asked for;
-  the whole-frame vector of each image is still computed) or `none` (detection
-  only: no vector of any kind).
-- **Clustering**, a checkbox: "Cluster automatically". Unchecked, new items are not
-  placed in clusters and the refresh and idle retrains skip the project.
+- **Embedding mode**, always open: `all` (every detection) or `selected` (only
+  those matching your criteria). Whether detections get vectors at all, and
+  whether new items are placed in clusters, are stages on the Processing page.
 - **Detect filter**, collapsed under advanced: classes, excluded classes,
   confidence, area, a per-image cap and how classes are resolved.
 

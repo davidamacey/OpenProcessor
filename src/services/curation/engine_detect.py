@@ -232,18 +232,21 @@ async def reprocess_context(
 
 
 def _frame_plan(service: CurationIngestService, *, whole_frame: bool) -> wire.EnginePlan:
-    """The stored-boxes plan: the crop vectors unless the policy defers them, and the whole-frame
-    vector for a new image (a plan needs one branch; without crop vectors the frame is it)."""
-    crops = service.policy.embedding.mode not in ('lazy', 'none')
+    """The stored-boxes plan: the crop vectors when the choice runs ``embed_crops``, and the
+    whole-frame vector for a new image when it runs ``embed_frame``. With neither the plan names no
+    branch: the engine still writes the box crops and answers their blur."""
+    recipe = service.recipe
+    frame = whole_frame and recipe.runs('embed_frame')
+    crops = recipe.runs('embed_crops')
     branches: list[wire.EngineBranch] = []
-    if whole_frame or not crops:
+    if frame:
         branches.append('embed_frame')
     if crops:
         branches.append('embed_crops')
     return wire.EnginePlan(
         branches=tuple(branches),
-        embed=service.recipe.embed if 'embed_frame' in branches else None,
-        crop_embed=service.recipe.crop_embed if crops else None,
+        embed=recipe.embed if frame else None,
+        crop_embed=recipe.crop_embed if crops else None,
         crops='inline',
     )
 

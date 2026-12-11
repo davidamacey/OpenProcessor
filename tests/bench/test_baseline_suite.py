@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from scripts.bench import baseline_suite as bs, suite_ingest, suite_probes
+import json
+
+from scripts.bench import baseline_suite as bs, run_baseline as rb, suite_probes
 from scripts.bench.baseline_report import metrics_delta
 
 
@@ -36,7 +38,7 @@ def test_skip_flags_default_off_and_parse() -> None:
     assert on.skip_cluster is True
 
 
-def test_set_embedding_mode_puts_lazy_at_the_current_revision() -> None:
+def test_set_skipped_stages_puts_the_stage_set_at_the_current_revision() -> None:
     import httpx
 
     seen: list[tuple[str, str, bytes]] = []
@@ -44,19 +46,22 @@ def test_set_embedding_mode_puts_lazy_at_the_current_revision() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append((request.method, request.url.path, request.content))
         if request.method == 'GET':
-            return httpx.Response(200, json={'revision': 4})
+            return httpx.Response(
+                200, json={'revision': 4, 'stages': {'detect': True, 'embed_crops': True}}
+            )
         return httpx.Response(200, json={})
 
+    url = 'http://api/curation/projects/p/processing'
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        suite_ingest.set_embedding_mode(client, 'http://api/curation/projects/p', 'all')
+        rb.set_skipped_stages(client, url, [])
         assert seen == []
-        suite_ingest.set_embedding_mode(client, 'http://api/curation/projects/p', 'lazy')
+        rb.set_skipped_stages(client, url, ['embed_crops'])
     assert [(m, p) for m, p, _ in seen] == [
-        ('GET', '/curation/projects/p/ingest/policy'),
-        ('PUT', '/curation/projects/p/ingest/policy'),
+        ('GET', '/curation/projects/p/processing'),
+        ('PUT', '/curation/projects/p/processing'),
     ]
-    assert b'"expected_revision":4' in seen[1][2].replace(b' ', b'')
-    assert b'"lazy"' in seen[1][2]
+    body = json.loads(seen[1][2])
+    assert body == {'stages': {'detect': True, 'embed_crops': False}, 'expected_revision': 4}
 
 
 def test_metrics_url_is_the_python_app_not_the_public_port() -> None:

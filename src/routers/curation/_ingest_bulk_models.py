@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.routers.curation._ingest_bulk_preview_models import BulkPreviewConfig
 from src.routers.curation._ingest_sources_models import S3Location, require_exactly_one_source
+from src.schemas.curation.processing import StageOverride
 from src.services.curation.bulk_ingest.limits import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_CONCURRENCY,
@@ -46,10 +47,22 @@ class BulkIngestRequest(BaseModel):
     extensions: list[str] | None = Field(default=None, max_length=32)
     batch_size: int = Field(default=DEFAULT_BATCH_SIZE, ge=1, le=MAX_BATCH_SIZE)
     concurrency: int = Field(default=DEFAULT_CONCURRENCY, ge=1, le=MAX_CONCURRENCY)
+    stages: StageOverride | None = Field(
+        default=None,
+        description=(
+            "The stages of the project's processing choice this run skips: `false` skips one and the stages "
+            'that need it; `true` or absent leaves the choice alone. A run cannot turn on a stage the choice '
+            'has off (422 `processing_invalid`, reason `stage_not_in_choice`).'
+        ),
+    )
 
     @model_validator(mode='after')
     def _exactly_one_source(self) -> Self:
         require_exactly_one_source(self.folder, self.manifest, self.s3, self.source_id)
+        if self.source_id is not None and self.stages is not None:
+            raise ValueError(
+                'a registered source carries its own stages: change them with PATCH on the source'
+            )
         return self
 
 
@@ -66,6 +79,9 @@ class BulkOptionsWire(BaseModel):
     source_tag: str
     batch_size: int
     concurrency: int
+    stages: StageOverride = Field(
+        default_factory=StageOverride, description='The stages this run skips (`false` each).'
+    )
 
 
 class BulkIngestProgress(BaseModel):

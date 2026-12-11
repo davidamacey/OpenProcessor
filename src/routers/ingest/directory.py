@@ -2,9 +2,11 @@
 
 A thin adapter over the bulk-ingest run of the curation routes (``POST /ingest/bulk``): the same
 runner, queue, ledger and cancel, on the built-in ``core`` project. The run ingests every photo the
-way ``POST /ingest`` does with its defaults (every analysis on), so a query value that asks for
-anything else is refused with 422 rather than ignored. The folder must lie under a configured
-source root.
+way ``POST /ingest`` does: the library's own processing choice, narrowed by the ``enable_*``,
+``detect_near_duplicates`` and ``defer_heavy_ops`` switches (a switch that is off skips its stage for the whole
+run; one that is on asks for a stage the choice must have on, else 422 ``stage_not_in_choice``). A value the run
+cannot honour (``recursive=false``, ``max_images``, ``skip_duplicates=false``) is refused with 422 rather than
+ignored. The folder must lie under a configured source root.
 """
 
 from __future__ import annotations
@@ -23,12 +25,14 @@ from src.routers.core_binding import bind_core
 from src.routers.curation._common import RegistryDep
 from src.routers.curation._ingest_bulk_wire import open_run
 from src.routers.curation.ingest_sources import start_run_now
+from src.schemas.curation.internal_ingest import CoreOptions
 from src.schemas.ingest import (
     BatchIndexedCounts,
     DirectoryIngestAccepted,
     DirectoryIngestResponse,
     DirectoryIngestStatus,
 )
+from src.services import core_ingest_adapter
 from src.services.curation.bulk_ingest import limits
 from src.services.curation.bulk_ingest.source import (
     BulkSource,
@@ -72,24 +76,15 @@ def refuse_unsupported(
     recursive: bool,
     max_images: int | None,
     skip_duplicates: bool,
-    analysis: dict[str, bool],
-    defer_heavy_ops: bool,
 ) -> None:
-    """A directory run walks every sub-folder, stores each photo once and runs every analysis: a
-    value that asks for anything else is refused, never ignored."""
+    """A directory run walks every sub-folder and stores each photo once: a value that asks for
+    anything else is refused, never ignored."""
     if not recursive:
         raise _refuse('recursive', 'a directory run walks every sub-folder')
     if max_images is not None:
         raise _refuse('max_images', 'a directory run takes every photo of the folder')
     if not skip_duplicates:
         raise _refuse('skip_duplicates', 'a photo is stored once per content')
-    for name, on in analysis.items():
-        if not on:
-            raise _refuse(
-                name, 'a directory run runs every analysis; send single photos to /ingest'
-            )
-    if defer_heavy_ops:
-        raise _refuse('defer_heavy_ops', 'a directory run runs every analysis')
 
 
 @router.post(
@@ -120,10 +115,11 @@ answers 400 naming the roots. The originals are never moved or changed.
   photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them
 - Partial failures are allowed - check the result for details
 - A re-run of the same directory stores nothing twice: a photo already stored is a duplicate
-- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,
-  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or
-  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use
-  `POST /ingest` for one photo with its own switches
+- Every sub-folder is walked and each stage the library's processing choice has on runs.
+  `enable_*=false`, `detect_near_duplicates=false` and `defer_heavy_ops=true` skip that stage (and the
+  stages that need it) for the whole run; `enable_*=true` for a stage the choice has off answers 422.
+  `recursive=false`, `max_images` and `skip_duplicates=false` answer 422 (they are not honoured, so
+  they are not accepted)
 """,
 )
 async def ingest_directory(
@@ -143,14 +139,20 @@ async def ingest_directory(
         int, Query(ge=1, le=limits.MAX_BATCH_SIZE, description='Photos per batch of the run')
     ] = limits.DEFAULT_BATCH_SIZE,
     skip_duplicates: Annotated[bool, Query(description='Must be true')] = True,
-    detect_near_duplicates: Annotated[bool, Query(description='Must be true')] = True,
-    enable_ocr: Annotated[bool, Query(description='Must be true')] = True,
-    enable_detection: Annotated[bool, Query(description='Must be true')] = True,
-    enable_faces: Annotated[
-        bool, Query(description='Must be true (faces stay off when OP_FACES_ENABLED=false)')
-    ] = True,
-    enable_clip: Annotated[bool, Query(description='Must be true')] = True,
-    defer_heavy_ops: Annotated[bool, Query(description='Must be false')] = False,
+    detect_near_duplicates: Annotated[
+        bool | None, Query(description='false skips the near-duplicate stage for the run')
+    ] = None,
+    enable_ocr: Annotated[bool | None, Query(description='false skips text reading')] = None,
+    enable_detection: Annotated[
+        bool | None, Query(description='false skips the detector (and what needs it)')
+    ] = None,
+    enable_faces: Annotated[bool | None, Query(description='false skips faces')] = None,
+    enable_clip: Annotated[
+        bool | None, Query(description='false skips the whole-photo vector (and what needs it)')
+    ] = None,
+    defer_heavy_ops: Annotated[
+        bool, Query(description='true skips the near-duplicate stage for the run')
+    ] = False,
     _job_key: JobStartKey = None,
 ) -> DirectoryIngestAccepted:
     """Queue the ingest of a server-side directory and answer with its job."""
@@ -158,14 +160,16 @@ async def ingest_directory(
         recursive=recursive,
         max_images=max_images,
         skip_duplicates=skip_duplicates,
-        analysis={
-            'detect_near_duplicates': detect_near_duplicates,
-            'enable_ocr': enable_ocr,
-            'enable_detection': enable_detection,
-            'enable_faces': enable_faces,
-            'enable_clip': enable_clip,
-        },
-        defer_heavy_ops=defer_heavy_ops,
+    )
+    stages = core_ingest_adapter.override_of(
+        CoreOptions(
+            detect_near_duplicates=detect_near_duplicates,
+            enable_ocr=enable_ocr,
+            enable_detection=enable_detection,
+            enable_faces=enable_faces,
+            enable_clip=enable_clip,
+            defer_heavy_ops=defer_heavy_ops,
+        )
     )
     extensions = normalise_extensions(None)
     try:
@@ -181,9 +185,10 @@ async def ingest_directory(
             source_tag=SOURCE_TAG,
             batch_size=batch_size,
             concurrency=limits.DEFAULT_CONCURRENCY,
+            stages=stages.skipped(),
         )
     )
-    run = await start_run_now(session, source, registry, checked=True)
+    run = await start_run_now(session, source, registry, checked=True, stages=stages)
     return DirectoryIngestAccepted(
         job_id=run.run_id, status='queued', status_url=f'/ingest/directory/{run.run_id}'
     )

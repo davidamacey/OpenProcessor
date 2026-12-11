@@ -57,6 +57,7 @@ def run_params(source: IngestSource, *, scan: bool, fresh: bool) -> dict[str, An
             'source_tag': source.source_tag,
             'batch_size': source.batch_size,
             'concurrency': source.concurrency,
+            'stages': dict(source.stages),
         },
         'source': {
             'kind': source.backend if direct else 'queue',

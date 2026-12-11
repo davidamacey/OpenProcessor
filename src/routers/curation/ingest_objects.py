@@ -84,7 +84,7 @@ async def curation_ingest_objects(
         )
     for item in body.items:
         _check_allowed(s3, item.bucket, item.key)
-    service = await get_ingest_service(registry)
+    service = await get_ingest_service(registry, stages=body.stages)
     refs = [ObjectRef(i.bucket, i.key, i.etag.strip('"'), i.version_id, i.size) for i in body.items]
     outcome = await ingest_objects(
         service,

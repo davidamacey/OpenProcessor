@@ -13,6 +13,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.curation.processing import StageOverride
+
 
 # The finish of a file is named by the index the sign answer gave it.
 UPLOAD_ID_PATTERN = r'^[0-9a-f]{32}$'
@@ -62,6 +64,10 @@ class DirectUploadFinishRequest(BaseModel):
     files: list[DirectUploadFinishFile] = Field(min_length=1, max_length=10_000)
     # The byte upload's ``source`` form field: what the library records as the photos' source.
     source: str = Field(default='upload', min_length=1, max_length=120)
+    stages: StageOverride | None = Field(
+        default=None,
+        description='The stages this upload skips; see `stages` of `POST .../ingest/bulk`.',
+    )
 
     @model_validator(mode='after')
     def _indexes_are_unique(self) -> Self:

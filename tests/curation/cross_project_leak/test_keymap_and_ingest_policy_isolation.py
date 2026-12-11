@@ -39,7 +39,7 @@ def test_ingest_policy_alpha_invisible_to_beta(leak_env: LeakEnv) -> None:
         json={
             'expected_revision': 0,
             'detect': {'exclude_classes': ['person']},
-            'embedding': {'mode': 'lazy'},
+            'embedding': {'mode': 'selected', 'classes': ['car']},
         },
     )
     assert put.status_code == 200, put.text
@@ -48,7 +48,7 @@ def test_ingest_policy_alpha_invisible_to_beta(leak_env: LeakEnv) -> None:
     assert beta_get['revision'] == 0
     assert beta_get['embedding']['mode'] == 'all'
     assert beta_get['detect']['exclude_classes'] == []
-    assert client.get(alpha).json()['embedding']['mode'] == 'lazy'
+    assert client.get(alpha).json()['embedding']['mode'] == 'selected'
 
     stale = client.put(alpha, json={'expected_revision': 0, 'embedding': {'mode': 'all'}})
     assert stale.status_code == 409

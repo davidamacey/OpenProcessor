@@ -63,6 +63,8 @@ class _Ctx:
 class _World:
     mode: str = 'raw'
     installed: bool = True
+    detect: bool = True
+    detected_only: list[bool] = field(default_factory=list)
     lists: dict[str, list[list[int]]] = field(
         default_factory=lambda: {'identity_text_boxes': [], 'identity_text_read': []}
     )
@@ -93,9 +95,20 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def make_plan(_s: Any) -> passes.Plan:
         return passes.Plan(passes.LIBRARY_PLATE_PROFILE, object(), 1, 2)  # type: ignore[arg-type]
 
+    async def detect_on(*_a: Any) -> bool:
+        return w.detect
+
     async def needing(
-        _s: Any, _p: Any, *, kind: str, analyser_id: int, after_photo_key: int, limit: int
+        _s: Any,
+        _p: Any,
+        *,
+        kind: str,
+        analyser_id: int,
+        after_photo_key: int,
+        limit: int,
+        detected_only: bool,
     ) -> list[int]:
+        w.detected_only.append(detected_only)
         later = [p for p in w.lists[kind] if p and p[0] > after_photo_key]
         return later[0] if later else []
 
@@ -128,6 +141,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         'triton_pool_for_job': no_triton,
     }.items():
         monkeypatch.setattr(job, name, fake)
+    monkeypatch.setattr(job.processing_store, 'runs_stage', detect_on)
     monkeypatch.setattr(job.passes, 'make_plan', make_plan)
     monkeypatch.setattr(job.passes, 'find_plates', find)
     monkeypatch.setattr(job.passes, 'read_plates', read)
@@ -141,6 +155,31 @@ async def test_a_library_that_reads_no_plates_does_nothing(world: _World) -> Non
 
     assert await job.run_job(_Ctx()) == {'skipped': 1, 'off': 1}  # type: ignore[arg-type]
     assert world.found == []
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_detection_off_does_nothing(world: _World) -> None:
+    """A plate is found on a vehicle and no vehicle is detected: the job must not settle a photo as
+    "no vehicle" (a nothing it never looked for)."""
+    world.detect = False
+    world.lists['identity_text_boxes'] = [[1, 2]]
+
+    assert await job.run_job(_Ctx()) == {'skipped': 1, 'detect_off': 1}  # type: ignore[arg-type]
+    assert world.found == []
+    assert world.opened == []
+
+
+@pytest.mark.asyncio
+async def test_the_work_lists_leave_out_the_photos_stored_with_detection_off(
+    world: _World,
+) -> None:
+    world.lists['identity_text_boxes'] = [[1]]
+    world.lists['identity_text_read'] = [[1]]
+
+    await job.run_job(_Ctx())  # type: ignore[arg-type]
+
+    assert world.detected_only
+    assert all(world.detected_only)
 
 
 @pytest.mark.asyncio
@@ -214,6 +253,29 @@ def test_the_job_is_a_library_stage_on_the_pausable_library_queue() -> None:
         'region_text_write',
     )
     assert stage.ledger_kind == passes.READ_KIND
+
+
+class _Scope:
+    """An async context that opens nothing (a session, or a project transaction)."""
+
+    def __init__(self, *_a: object) -> None:
+        return None
+
+    async def __aenter__(self) -> object:
+        return object()
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_a_library_with_detection_off_wants_no_run(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(job, 'async_session_factory', lambda: _Scope)
+    monkeypatch.setattr(job, 'project_tx', _Scope)
+    world.detect = False
+    assert await job.wants_run(PROJECT) is False
 
 
 @pytest.mark.asyncio

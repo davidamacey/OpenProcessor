@@ -248,8 +248,6 @@ def _the_one_item(record: Record) -> tuple[dict[str, Any], list[float] | None, s
         ('all', []),
         ('selected', ['widget_thing']),
         ('selected', ['gadget']),
-        ('lazy', []),
-        ('none', []),
     ],
 )
 @pytest.mark.asyncio
@@ -275,7 +273,9 @@ async def test_the_embedding_mask_equals_resolving_classes_first(
         (0.0, 0.0),
     )
     await svc.resolve_classes([reference])
-    expected_state = select_for_embedding(reference, svc.policy.embedding, 640, 480)[0]
+    expected_state = select_for_embedding(
+        reference, svc.policy.embedding, 640, 480, embed_crops=True
+    )[0]
 
     result = await svc.ingest_batch(offline_files([photo]), _paths(1))
     assert result.summary.successful == 1

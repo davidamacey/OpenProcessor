@@ -19,6 +19,9 @@ The rules, in the order they are checked:
 4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
    missing stage).
 
+A request may only narrow the stored choice (:func:`narrow`): a stage the choice has off cannot be
+turned on for one run (``stage_not_in_choice``).
+
 Nothing is added or dropped to make a set valid: the person fixes the set. The stored choice of a
 project is read by :func:`stored_choice` under rules 2 and 4 plus its shape, and a stored value
 that breaks one is refused with :class:`ChoiceError`, never repaired (ingest then answers 409
@@ -63,6 +66,7 @@ ChoiceErrorReason = Literal[
     'faces_disabled',
     'preset_not_supported',
     'stored_malformed',
+    'stage_not_in_choice',
 ]
 
 STAGES: Final[tuple[ProcessingStage, ...]] = get_args(ProcessingStage)
@@ -334,6 +338,63 @@ def _stored_on(stored: object) -> set[str]:
     ):
         raise ChoiceError('stored_malformed')
     return {s for s, on in stages.items() if on}
+
+
+@dataclass(frozen=True)
+class Narrowed:
+    """A choice narrowed for one run, and which stages the narrowing took away."""
+
+    choice: ProcessingChoice
+    dropped: tuple[ProcessingStage, ...]
+    """The stages the run does not run that the stored choice does: the ones asked off and the ones
+    that needed them, in stage order. Empty when the override changed nothing."""
+
+
+def narrow(
+    choice: ProcessingChoice, override: Mapping[str, bool], *, faces_enabled: bool
+) -> Narrowed:
+    """``choice`` for one run (``faces_enabled`` is the deployment switch, which names the preset): a ``False`` drops that stage and every stage that needs it, a ``True``
+    for a stage the choice has on is a no-op. A request never widens a project's choice.
+
+    Raises:
+        ChoiceError: ``stage_not_supported`` for a name that is no stage; ``stage_not_in_choice`` for
+            a ``True`` on a stage the choice has off.
+    """
+    _named_stages(override)
+    for stage, wanted in override.items():
+        if wanted and stage not in choice.stages:
+            raise ChoiceError('stage_not_in_choice', stage)
+    kept = set(choice.stages) - {s for s, wanted in override.items() if not wanted}
+    shrinking = True
+    while shrinking:  # a stage whose need was dropped goes too, and what needed that
+        gone = {s for s in kept if any(n not in kept for n in STAGE_REQUIRES.get(s, ()))}
+        kept -= gone
+        shrinking = bool(gone)
+    stages = frozenset(s for s in STAGES if s in kept)
+    dropped = tuple(s for s in STAGES if s in choice.stages and s not in stages)
+    return Narrowed(
+        ProcessingChoice(
+            choice.kind, preset_named(choice.kind, stages, faces_enabled=faces_enabled), stages
+        ),
+        dropped,
+    )
+
+
+def stored_runs(stored: Mapping[str, object] | None, stage: ProcessingStage) -> bool:
+    """Whether a stored document runs ``stage``, without the kind: a reader that only needs one stage
+    (a gate on a background step) calls this on the settings row it already holds. ``None`` is ``full``.
+    ``faces`` is not stored (a library keeps it in its own setting), so it is refused.
+
+    Raises:
+        ChoiceError: the document is malformed (see :func:`stored_choice`).
+        ValueError: ``stage`` is ``faces`` (a caller bug).
+    """
+    if stage == 'faces':
+        msg = 'faces is the library setting faces_enabled, not a stored stage'
+        raise ValueError(msg)
+    if stored is None:
+        return stage in _FULL_LIBRARY
+    return stage in _stored_on(stored)
 
 
 def engine_branches(choice: ProcessingChoice) -> tuple[Branch, ...]:

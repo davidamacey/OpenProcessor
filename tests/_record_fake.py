@@ -515,6 +515,17 @@ class Record:
         self.ledger += list(entries)
         return len(entries)
 
+    async def clear_stage_off(self, _s: Any, _p: Any, photo_keys: Sequence[int], kind: str) -> int:
+        gone = [
+            e
+            for e in self.ledger
+            if e.kind == kind
+            and e.photo_key in set(photo_keys)
+            and (e.state, e.reason) == ('skipped', 'stage_off')
+        ]
+        self.ledger = [e for e in self.ledger if e not in gone]
+        return len(gone)
+
     async def enqueue_pending(
         self, _s: Any, _p: Any, level: str, ids: Iterable[str], reason: str
     ) -> int:
@@ -575,6 +586,7 @@ class Record:
             'insert_photos',
             'attach',
             'record_ledger',
+            'clear_stage_off',
             'enqueue_pending',
             'apublish_crops_created',
         ):

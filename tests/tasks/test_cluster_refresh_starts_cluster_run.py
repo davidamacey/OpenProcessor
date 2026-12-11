@@ -247,13 +247,17 @@ def test_a_failed_run_is_retried_only_after_the_backoff(pg, world) -> None:
     assert len(runs(pg, project)) == 2
 
 
-def test_a_project_that_turned_automatic_clustering_off_is_left_alone(pg, world) -> None:
+def test_a_project_with_the_clustering_stage_off_is_left_alone(pg, world) -> None:
     project = make_project(pg)
     consumer(pg)
+    stages = (
+        '{"detect": true, "region": true, "embed_crops": true, "embed_frame": true, "ocr": false, '
+        '"near_duplicates": true, "signals": false, "clustering": false, "previews": false}'
+    )
     sql(
         pg,
-        "UPDATE project_settings SET ingest_policy = %s, updated_by = 'test' WHERE project_id = %s",
-        '{"clustering": {"automatic": false}}',
+        "UPDATE project_settings SET processing = %s::jsonb, updated_by = 'test' WHERE project_id = %s",
+        '{"preset": "custom", "stages": ' + stages + '}',
         project,
     )
     tick()

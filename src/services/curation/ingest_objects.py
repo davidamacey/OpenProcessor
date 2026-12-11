@@ -103,6 +103,19 @@ async def detector_analysers(
     return out
 
 
+async def main_detector_analyser(session: AsyncSession, service: CurationIngestService) -> int:
+    """The analyser of the service's main detector, for the ledger row of a photo it did not run on
+    (the project's choice has ``detect`` off)."""
+    identity = detector_identity(service.profile)
+    return await get_or_create_analyser(
+        session,
+        kind='detector',
+        name=identity[0],
+        version=identity[1] or '',
+        params=profile_settings(service)[identity],
+    )
+
+
 async def open_vocab_analysers(
     session: AsyncSession, prepared: Sequence[PreparedImage]
 ) -> dict[int, int]:

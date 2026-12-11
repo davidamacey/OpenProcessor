@@ -27,6 +27,7 @@ from src.domain.processing_choice import (
     effects,
     engine_branches,
     ingest_plan,
+    narrow,
     needed_by,
     preset_named,
     preset_stages,
@@ -466,3 +467,66 @@ def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
     assert needed_by('embed_crops') == ('clustering',)
     assert needed_by('embed_frame') == ('near_duplicates',)
     assert needed_by('faces') == ()
+
+
+class TestNarrow:
+    """A run may only narrow the project's choice."""
+
+    FULL = resolve_choice('library', preset='full', faces_enabled=True)
+
+    def test_an_empty_override_changes_nothing(self) -> None:
+        narrowed = narrow(self.FULL, {}, faces_enabled=True)
+        assert narrowed.choice == self.FULL
+        assert narrowed.dropped == ()
+
+    def test_a_false_drops_the_stage(self) -> None:
+        narrowed = narrow(self.FULL, {'ocr': False}, faces_enabled=True)
+        assert narrowed.choice.stages == self.FULL.stages - {'ocr'}
+        assert narrowed.choice.preset == 'custom'
+        assert narrowed.dropped == ('ocr',)
+
+    def test_a_false_drops_every_stage_that_needs_it_and_reports_them(self) -> None:
+        narrowed = narrow(self.FULL, {'detect': False}, faces_enabled=True)
+        assert narrowed.dropped == ('detect', 'region', 'embed_crops', 'clustering')
+        assert not narrowed.choice.stages & set(narrowed.dropped)
+
+    def test_the_drop_follows_a_chain(self) -> None:
+        """clustering needs embed_crops which needs detect: the closure goes the whole way."""
+        assert narrow(self.FULL, {'embed_crops': False}, faces_enabled=True).dropped == (
+            'embed_crops',
+            'clustering',
+        )
+        assert narrow(self.FULL, {'embed_frame': False}, faces_enabled=True).dropped == (
+            'embed_frame',
+            'near_duplicates',
+        )
+
+    def test_a_true_for_a_stage_the_choice_has_on_is_a_no_op(self) -> None:
+        assert narrow(self.FULL, {'faces': True}, faces_enabled=True).choice == self.FULL
+
+    def test_a_true_for_a_stage_the_choice_has_off_is_refused(self) -> None:
+        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
+        with pytest.raises(ChoiceError) as err:
+            narrow(like_immich, {'detect': True}, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_in_choice', 'detect')
+
+    def test_a_false_for_a_stage_already_off_drops_nothing(self) -> None:
+        like_immich = resolve_choice('library', preset='like_immich', faces_enabled=True)
+        narrowed = narrow(like_immich, {'detect': False}, faces_enabled=True)
+        assert narrowed.choice == like_immich
+        assert narrowed.dropped == ()
+
+    def test_an_unknown_stage_is_refused(self) -> None:
+        with pytest.raises(ChoiceError) as err:
+            narrow(self.FULL, {'sharpen': False}, faces_enabled=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'sharpen')
+
+    def test_the_narrowed_choice_still_obeys_the_needs_table(self) -> None:
+        for stage in STAGES:
+            narrowed = narrow(self.FULL, {stage: False}, faces_enabled=True).choice
+            for kept in narrowed.stages:
+                assert set(STAGE_REQUIRES.get(kept, ())) <= narrowed.stages
+
+    def test_the_stored_choice_is_never_changed(self) -> None:
+        narrow(self.FULL, {'detect': False}, faces_enabled=True)
+        assert 'detect' in self.FULL.stages

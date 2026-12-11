@@ -114,7 +114,7 @@ whose VLM is off does neither.
 ## Which workers to run
 
 [Pipeline modes](../guides/pipeline-modes.mdx) says which to start. Stop automatic
-clustering per project with the ingest policy field `clustering.automatic=false`, or
+clustering per project with the `clustering` stage of its processing choice, or
 for all with `OP_CLUSTER_REFRESH_INTERVAL_S=0`.
 
 ## Heartbeats instead of `pgrep`

@@ -110,6 +110,8 @@ CALL_FAILED = 'call_failed'
 BRANCH_FAILED = 'branch_failed'
 #: The thumbnail every ingested photo gets at ingest.
 GRID_RENDITION = RENDITIONS[0].name
+#: The large preview, rendered at ingest only for a project whose choice runs ``previews``.
+PREVIEW_RENDITION = RENDITIONS[-1].name
 #: The engine could not write the photo's derived files (its status of the same name): a store
 #: problem a retry later can get past.
 DERIVED_FAILED = wire.STATUS_DERIVED_FAILED
@@ -171,9 +173,11 @@ class GpuDecodeFrame:
     def _row(self, item: DetectedItem) -> int:
         return self.det_of[id(item)]
 
-    def full_var(self) -> float:
+    def full_var(self) -> float | None:
+        """The whole frame's Laplacian variance; ``None`` when the plan ran no ``detect`` (the engine
+        counts no pixel for the frame then, and nothing in the photo needs the number)."""
         n, total, squares = (int(v) for v in self.blur_sums[0])
-        return variance_from_sums(n, total, squares)
+        return variance_from_sums(n, total, squares) if n > 0 else None
 
     def box_var(self, item: DetectedItem) -> float | None:
         n, total, squares = (int(v) for v in self.blur_sums[1 + self._row(item)])
@@ -496,7 +500,7 @@ def _embed_class_ids(
     service: CurationIngestService, profile: DetectionProfile
 ) -> frozenset[int] | None:
     """The class ids of ``profile``'s detector whose crops can be embedded at all: the labels that pass the detect
-    filter's class lists and, for the policy ``selected``, its class list (class identity by NAME;
+    filter's class lists and, for the embedding mode ``selected``, its class list (class identity by NAME;
     the ids are only the engine's addressing). ``None`` when no list restricts the classes, or the
     detector has no label names to match them with."""
     policy = service.policy
@@ -523,29 +527,28 @@ def _embed_class_ids(
 
 
 def ingest_engine_plan(service: CurationIngestService, *, library: bool = False) -> wire.EnginePlan:
-    """The one plan every photo of an ingest carries: detect, the whole-frame vector, and the crop
-    vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded. A
-    ``library`` adds the faces with their vectors (unless faces are off), the whole-photo text,
-    each with the spec the public routes run it at, and the ``signals`` branch (the photo's
-    sharpness and exposure; an engine built before the branch refuses the plan: ``unknown_branch``). The service's recipe decides which of these
-    run (a workspace project runs them all) and with which encoders."""
-    det = detector_spec(service)
-    if det is None:
-        raise RuntimeError('the engine plan needs a one-grey letterbox fill (engine_stage_applies)')
+    """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
+    choice runs. The crop vectors are also left out when no class can be embedded (the policy's
+    class lists). A ``library`` adds the faces with their vectors (unless faces are off), the
+    whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
+    photo's sharpness and exposure; an engine built before the branch refuses the plan:
+    ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
+    metadata only, and no detector is needed."""
     recipe = service.recipe
     branches: list[wire.EngineBranch] = []
-    detect = recipe.runs('detect', default=True)
+    detect = recipe.runs('detect')
+    det = detector_spec(service) if detect else None
     if detect:
+        if det is None:
+            raise RuntimeError(
+                'the engine plan needs a one-grey letterbox fill (engine_stage_applies)'
+            )
         branches.append('detect')
-    if recipe.runs('embed_frame', default=True):
+    if recipe.runs('embed_frame'):
         branches.append('embed_frame')
     embed_classes = None
     crop_embed = None
-    if (
-        detect
-        and recipe.runs('embed_crops', default=True)
-        and service.policy.embedding.mode not in ('lazy', 'none')
-    ):
+    if detect and recipe.runs('embed_crops'):
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile)
@@ -557,11 +560,11 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         if recipe.runs_text():
             branches.append('ocr')
             ocr = ocr_spec()
-        if recipe.runs('signals', default=True):
+        if recipe.runs('signals'):
             branches.append('signals')
     return wire.EnginePlan(
         branches=tuple(branches),
-        detector=det if detect else None,
+        detector=det,
         embed=recipe.embed if 'embed_frame' in branches else None,
         crop_embed=crop_embed,
         embed_classes=embed_classes,
@@ -590,14 +593,15 @@ def _crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | No
     return rows, flags
 
 
-def ingest_derived_spec(image_id: str) -> wire.DerivedSpec:
-    """The derived files an ingest has the engine write for one photo: the plain crop of every
-    detected object and the grid thumbnail."""
+def ingest_derived_spec(image_id: str, *, previews: bool, crops: bool) -> wire.DerivedSpec:
+    """The derived files an ingest has the engine write for one photo: the grid thumbnail, the large
+    preview when the choice runs ``previews`` (else it is rendered on first view), and the plain crop
+    of every detected object when ``detect`` runs."""
     return wire.DerivedSpec(
         project_key=current_project_key(),
         image_id=image_id,
-        crops=True,
-        renditions=(GRID_RENDITION,),
+        crops=crops,
+        renditions=(GRID_RENDITION, PREVIEW_RENDITION) if previews else (GRID_RENDITION,),
     )
 
 
@@ -617,7 +621,9 @@ async def run_engine_stage(
         photo,
         ingest_engine_plan(service, library=library),
         caller='ingest',
-        derived=ingest_derived_spec(image_id),
+        derived=ingest_derived_spec(
+            image_id, previews=service.recipe.stage('previews'), crops=service.recipe.runs('detect')
+        ),
         tolerate=LIBRARY_BRANCHES if library else frozenset(),
         deadline_s=deadline_s,
     )
@@ -657,6 +663,7 @@ async def run_engine_stage(
             text_on=service.recipe.runs_text(),
             faces_pending=service.recipe.defers_faces(),
             text_pending=service.recipe.defers_text(),
+            signals_on=service.recipe.runs('signals'),
         )
         if library
         else None,

@@ -93,17 +93,22 @@ pub struct IngestPlan {
     pub detector: DetectorSpec,
     /// Which boxes get a crop vector.
     pub crop_vectors: CropVectors,
+    /// Whether the whole-frame vector is made (the project's `embed_frame` stage).
+    pub frame_vector: bool,
 }
 
 impl EnginePlan {
-    /// The one plan every photo of an ingest carries: detect, the whole-frame vector, the crop
-    /// JPEGs, and the crop vectors unless the policy defers them.
+    /// The one plan every photo of an ingest carries: detect, the whole-frame vector unless the
+    /// project turned it off, the crop JPEGs, and the crop vectors unless the policy defers them.
     #[must_use]
     pub fn ingest(spec: &IngestPlan, encoders: &EncoderModels) -> Self {
-        let mut branches = BTreeSet::from([Branch::Detect, Branch::EmbedFrame]);
+        let mut branches = BTreeSet::from([Branch::Detect]);
+        if spec.frame_vector {
+            branches.insert(Branch::EmbedFrame);
+        }
         let mut plan = Self {
             detector: Some(spec.detector.clone()),
-            embed: Some(encoders.embed()),
+            embed: spec.frame_vector.then(|| encoders.embed()),
             crops: CropsMode::Inline,
             ..Self::default()
         };

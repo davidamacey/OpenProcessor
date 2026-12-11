@@ -74,6 +74,7 @@ impl Rig {
             project: self.project,
             source: "upload".to_owned(),
             run_id: None,
+            stages: None,
             options: None,
             grant: UploadGrant::default(),
         }

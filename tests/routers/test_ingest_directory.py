@@ -17,8 +17,6 @@ def _refuse(**changes: Any) -> RequestRejectedError:
         'recursive': True,
         'max_images': None,
         'skip_duplicates': True,
-        'analysis': {'enable_ocr': True, 'enable_faces': True},
-        'defer_heavy_ops': False,
     }
     args.update(changes)
     with pytest.raises(RequestRejectedError) as refused:
@@ -31,8 +29,6 @@ def test_the_defaults_are_what_a_directory_run_does() -> None:
         recursive=True,
         max_images=None,
         skip_duplicates=True,
-        analysis={'enable_ocr': True},
-        defer_heavy_ops=False,
     )
 
 
@@ -42,8 +38,6 @@ def test_the_defaults_are_what_a_directory_run_does() -> None:
         ({'recursive': False}, 'recursive'),
         ({'max_images': 5}, 'max_images'),
         ({'skip_duplicates': False}, 'skip_duplicates'),
-        ({'analysis': {'enable_ocr': False}}, 'enable_ocr'),
-        ({'defer_heavy_ops': True}, 'defer_heavy_ops'),
     ],
 )
 def test_a_value_the_run_does_not_honour_is_refused_not_ignored(
@@ -53,6 +47,21 @@ def test_a_value_the_run_does_not_honour_is_refused_not_ignored(
     assert refused.status_code == 422
     assert refused.detail['code'] == 'core_directory_parameter_unsupported'
     assert refused.detail['parameter'] == parameter
+
+
+def test_a_switch_that_is_off_skips_its_stage_for_the_run() -> None:
+    from src.schemas.curation.internal_ingest import CoreOptions
+    from src.services.core_ingest_adapter import override_of
+
+    skipped = override_of(CoreOptions(enable_ocr=False, defer_heavy_ops=True)).skipped()
+    assert skipped == {'ocr': False, 'near_duplicates': False}
+
+
+def test_a_switch_the_query_leaves_out_says_nothing() -> None:
+    from src.schemas.curation.internal_ingest import CoreOptions
+    from src.services.core_ingest_adapter import override_of
+
+    assert override_of(CoreOptions()).skipped() == {}
 
 
 def _view(status: str, counters: dict[str, Any], error: str | None = None) -> Any:

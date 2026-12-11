@@ -24,6 +24,7 @@ from src.config.project_context import current_project_id
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.accounts import quota
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.upload_ingest import ingest_landed
@@ -113,7 +114,9 @@ async def ingest_uploaded(
 ) -> BatchIngestResult:
     """Keep the request's landed photos, ingest the kept files and return one result per photo.
 
-    ``recipe`` is the project's ingest recipe when it is not the workspace one (the core library);
+    ``recipe`` is the project's ingest recipe when it is not the workspace one (the core library); with none the project's
+    own is used, narrowed by the request's ``stages`` (the stages this run skips; a ``stages`` that turns on what the
+    choice has off is refused with 422 before any photo is kept);
     ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
     records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
     ``service_factory`` builds the ingest service where the app's own is not there (a worker: the app's encoder
@@ -127,6 +130,8 @@ async def ingest_uploaded(
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
     """
+    if recipe is None and service_factory is None and request.stages is not None:
+        recipe = await project_recipe(request.stages)
     refused = refused or {}
     live = [p for position, p in enumerate(request.photos) if position not in refused]
     if live:

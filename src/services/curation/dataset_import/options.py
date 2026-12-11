@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.curation.exports import ExportSourceRef
+from src.schemas.curation.processing import StageOverride
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 
 
@@ -70,12 +71,22 @@ class DatasetImportOptions(BaseModel):
     name: str = Field(default='dataset_import', min_length=1, max_length=120)
     source_tag: str = Field(default='dataset_import', min_length=1, max_length=120)
     force: bool = False
+    stages: StageOverride | None = Field(
+        default=None,
+        description=(
+            "The stages of the project's processing choice this import skips for the photos it stores "
+            '(`false` skips one and the stages that need it); an import cannot turn on a stage the choice has off.'
+        ),
+    )
 
     def key_fields(self) -> dict[str, object]:
         """The options that change what an import writes, hence
         part of ``import_key``. ``name``, ``source_tag`` and ``force`` label
-        or gate an import without changing its writes."""
+        or gate an import without changing its writes. ``stages`` joins only when it skips something,
+        so the key of an import that skips nothing is the key it always had."""
+        skipped = self.stages.stated() if self.stages else {}
         return {
+            **({'stages': skipped} if skipped else {}),
             'processing': self.processing,
             'label_trust': self.label_trust,
             'parents': self.parents,

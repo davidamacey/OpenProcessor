@@ -56,7 +56,7 @@ class WorkerIngest:
         from src.services.curation.detector_class_map import ensure_detector_classes
         from src.services.curation.ingest import CurationIngestService
         from src.services.curation.ingest_detector import refreshed_ingest_profiles
-        from src.services.curation.ingest_library_settings import with_library_settings
+        from src.services.curation.ingest_library_settings import project_recipe
         from src.services.curation.ingest_policy_store import get_ingest_policy
         from src.services.curation.location_policy_store import get_location_policy
         from src.services.models import suppression as model_suppression
@@ -87,7 +87,7 @@ class WorkerIngest:
             location_policy=get_location_policy,
             class_ensurer=ensure_detector_classes,
             frame_engine=self._engine,
-            recipe=await with_library_settings(None),
+            recipe=await project_recipe(),
             suppression=await model_suppression.stored_for(
                 [p.detector_model for p in profiles.detectors]
             ),

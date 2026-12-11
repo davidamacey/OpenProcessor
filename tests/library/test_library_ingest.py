@@ -425,7 +425,7 @@ def _service() -> Any:
         later_profiles=(),
         suppression={},
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
-        recipe=bound_recipe(),
+        recipe=bound_recipe(kind='library'),
         location_policy=location_policy,
     )
 
@@ -437,7 +437,7 @@ def _library_answer(**kw: Any) -> LibraryAnswer:
             later_profiles=(),
             suppression={},
             policy=IngestPolicy(),
-            recipe=bound_recipe(),
+            recipe=bound_recipe(kind='library'),
         ),  # type: ignore[arg-type]
         library=True,
     )
@@ -607,7 +607,7 @@ async def test_every_new_library_photo_gets_its_text_reader_row(
         k['l']: ('done', None),
         k['b']: ('done', None),
         k['x']: ('failed', wire.MODEL_ERROR),
-        k['o']: ('skipped', 'text_disabled'),
+        k['o']: ('skipped', 'stage_off'),
     }
     reader = record_rows.analysers[
         ('text_reader', 'frame_engine_photo_text', str(wire.PROTOCOL_VERSION))
@@ -655,7 +655,7 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_ro
             later_profiles=(),
             suppression={},
             policy=IngestPolicy(),
-            recipe=bound_recipe(),
+            recipe=bound_recipe(kind='library'),
         ),  # type: ignore[arg-type]
         library=True,
     )
@@ -663,7 +663,7 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_ro
     photo = _photo('off', answer)
     await commit_group(_service(), [photo])
     key = record_rows.photo_keys[photo.ctx.image_id]
-    assert _ledger(record_rows, 'face_detector') == {key: ('skipped', 'faces_disabled')}
+    assert _ledger(record_rows, 'face_detector') == {key: ('skipped', 'stage_off')}
     assert _ledger(record_rows, 'face_grouping') == {key: ('pending', None)}
     assert writes.faces == []
     assert record_rows.vectors_of('face_space') == {}
@@ -850,3 +850,49 @@ async def test_a_photo_with_sidecar_edits_is_marked_pending_in_its_group_before_
     assert seen == [{key: ('pending', None)}]  # marked when the import starts; no other photo
     analyser = record_rows.analysers[('import', 'sidecar_import', '1')]
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'sidecar_import'} == {analyser}
+
+
+# A stage the processing choice leaves out writes a skipped ledger row with the reason stage_off.
+def _stage_off(*stages: Any) -> Any:
+    svc = _service()
+    svc.recipe = bound_recipe(*stages, kind='library')
+    return svc
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('writes', 'bound_library')
+async def test_detect_off_writes_a_skipped_detector_row_for_each_new_photo(
+    record_rows: Any,
+) -> None:
+    photo = _photo('one', _library_answer())
+    await commit_group(_stage_off('detect'), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert _ledger(record_rows, 'detector') == {key: ('skipped', 'stage_off')}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('writes', 'bound_library')
+async def test_detect_on_writes_a_done_detector_row(record_rows: Any) -> None:
+    photo = _photo('one', _library_answer())
+    await commit_group(_service(), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert _ledger(record_rows, 'detector') == {key: ('done', None)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('writes', 'bound_library')
+async def test_a_stored_photo_the_detector_ran_on_now_loses_its_stage_off_row(
+    record_rows: Any,
+) -> None:
+    from src.db.repos.analysers import LedgerEntry
+
+    photo = _photo('one', _library_answer())
+    await commit_group(_stage_off('detect'), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert _ledger(record_rows, 'detector') == {key: ('skipped', 'stage_off')}
+    again = _photo('one', _library_answer())
+    again.ctx.created = False  # the photo is stored; a re-run of the detector reaches it
+    record_rows.ledger.append(LedgerEntry(key, 'text_reader', 1, 'done'))  # another kind stays
+    await commit_group(_service(), [again])
+    assert _ledger(record_rows, 'detector').get(key) != ('skipped', 'stage_off')
+    assert _ledger(record_rows, 'text_reader') == {key: ('done', None)}

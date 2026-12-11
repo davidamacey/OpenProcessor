@@ -68,7 +68,7 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
         calls.append(refs)
         return ObjectIngestOutcome()
 
-    async def fake_service(_registry: object) -> object:
+    async def fake_service(_registry: object, *, stages: object = None) -> object:
         return object()
 
     monkeypatch.setattr(ingest_objects_route, 'ingest_objects', fake_ingest)

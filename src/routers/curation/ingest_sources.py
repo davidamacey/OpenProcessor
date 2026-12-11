@@ -45,6 +45,7 @@ from src.routers.curation._ingest_sources_models import (
     TriggersWire,
     WatchTriggerWire,
 )
+from src.schemas.curation.processing import StageOverride
 from src.services.curation.bulk_ingest import limits
 from src.services.curation.bulk_ingest.object_store import (
     S3Config,
@@ -86,6 +87,7 @@ from src.services.curation.bulk_ingest.sources import (
     source_queue,
     validate_source_definition,
 )
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.list_cursor import CursorError
 
@@ -169,6 +171,7 @@ async def status_wire(
         source=source.source_tag,
         batch_size=source.batch_size,
         concurrency=source.concurrency,
+        stages=StageOverride(**source.stages),
         triggers=TriggersWire(
             watch=WatchTriggerWire(
                 enabled=source.watch.enabled, interval_s=source.watch.interval_s
@@ -255,9 +258,12 @@ async def create_ingest_source(
         source_tag=body.source,
         batch_size=body.batch_size,
         concurrency=body.concurrency,
+        stages=body.stages.skipped(),
     )
     _apply_triggers(source, body.triggers)
     check_definition(source)
+    if body.stages.stated():
+        await project_recipe(body.stages)
     return await _one(session, await _save(source))
 
 
@@ -296,6 +302,9 @@ async def update_ingest_source(
         source.batch_size = body.batch_size
     if body.concurrency is not None:
         source.concurrency = body.concurrency
+    if body.stages is not None:
+        await project_recipe(body.stages)
+        source.stages = body.stages.skipped()
     if body.triggers is not None:
         _apply_triggers(source, body.triggers)
     check_definition(source)
@@ -324,6 +333,7 @@ async def start_run_now(
     registry: RegistryDep,
     *,
     checked: bool = False,
+    stages: StageOverride | None = None,
 ) -> BulkIngestRun:
     """Scan the source, then drain its queue, as a run (409 while the project has one live).
 
@@ -332,7 +342,10 @@ async def start_run_now(
     if not checked:
         check_definition(source)
     # Refuse up front (503) what the first batch would refuse: no detector, no encoder.
-    await get_ingest_service(registry)
+    await get_ingest_service(
+        registry,
+        stages=stages if stages is not None else StageOverride(**source.stages),
+    )
     project = current_project_id()
     state = await asyncio.to_thread(source_queue(source).meta_all)
     previous = await last_run(session, project, state)
@@ -366,6 +379,7 @@ async def resolve_bulk_source(body: BulkIngestRequest) -> IngestSource:
         source_tag=body.source,
         batch_size=body.batch_size,
         concurrency=body.concurrency,
+        stages=body.stages.skipped() if body.stages else {},
     )
     check_definition(source)
     return await one_shot_source(source)

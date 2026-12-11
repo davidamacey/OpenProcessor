@@ -70,7 +70,7 @@ async def test_a_scope_reads_only_the_photos_whose_ledger_row_is_pending(
 ) -> None:
     asked: list[tuple[str, list[int]]] = []
 
-    async def pending_among(_session: Any, _project: Any, kind: str, keys: list[int]) -> set[int]:
+    async def waiting_among(_session: Any, _project: Any, kind: str, keys: list[int]) -> set[int]:
         asked.append((kind, keys))
         return {1, 3}
 
@@ -85,7 +85,7 @@ async def test_a_scope_reads_only_the_photos_whose_ledger_row_is_pending(
         written.append(answers)
         return len(answers)
 
-    monkeypatch.setattr(ra, 'pending_among', pending_among)
+    monkeypatch.setattr(ra, 'waiting_among', waiting_among)
     monkeypatch.setattr(ra, '_read', fake_read)
     monkeypatch.setattr(ra, '_write', fake_write)
     res = ReprocessScopeResult(scope=scope)
@@ -101,13 +101,13 @@ async def test_a_scope_reads_only_the_photos_whose_ledger_row_is_pending(
 async def test_a_chunk_with_nothing_pending_calls_no_engine_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch, db: None
 ) -> None:
-    async def pending_among(*_a: Any) -> set[int]:
+    async def waiting_among(*_a: Any) -> set[int]:
         return set()
 
     async def boom(*_a: Any, **_k: Any) -> None:
         raise AssertionError('the engine or the record was touched')
 
-    monkeypatch.setattr(ra, 'pending_among', pending_among)
+    monkeypatch.setattr(ra, 'waiting_among', waiting_among)
     monkeypatch.setattr(ra, '_read', boom)
     monkeypatch.setattr(ra, '_write', boom)
     res = ReprocessScopeResult(scope='faces')
@@ -120,7 +120,7 @@ async def test_a_chunk_with_nothing_pending_calls_no_engine_and_writes_nothing(
 async def test_an_engine_that_is_down_raises_and_writes_no_row(
     monkeypatch: pytest.MonkeyPatch, db: None
 ) -> None:
-    async def pending_among(*_a: Any) -> set[int]:
+    async def waiting_among(*_a: Any) -> set[int]:
         return {1}
 
     async def down(*_a: Any) -> None:
@@ -129,7 +129,7 @@ async def test_an_engine_that_is_down_raises_and_writes_no_row(
     async def never(*_a: Any) -> int:
         raise AssertionError('a row was written')
 
-    monkeypatch.setattr(ra, 'pending_among', pending_among)
+    monkeypatch.setattr(ra, 'waiting_among', waiting_among)
     monkeypatch.setattr(ra, '_read', down)
     monkeypatch.setattr(ra, '_write', never)
     res = ReprocessScopeResult(scope='ocr')
@@ -142,7 +142,7 @@ async def test_an_engine_that_is_down_raises_and_writes_no_row(
 async def test_a_photo_the_engine_cannot_read_is_written_failed_with_the_reason(
     monkeypatch: pytest.MonkeyPatch, db: None
 ) -> None:
-    async def pending_among(*_a: Any) -> set[int]:
+    async def waiting_among(*_a: Any) -> set[int]:
         return {1, 2}
 
     async def read(_service: Any, _scope: Any, photo: Any) -> Any:
@@ -156,7 +156,7 @@ async def test_a_photo_the_engine_cannot_read_is_written_failed_with_the_reason(
         seen.update(answers=sorted(answers), unread=unread)
         return 2
 
-    monkeypatch.setattr(ra, 'pending_among', pending_among)
+    monkeypatch.setattr(ra, 'waiting_among', waiting_among)
     monkeypatch.setattr(ra, '_read', read)
     monkeypatch.setattr(ra, '_write', write)
     res = ReprocessScopeResult(scope='faces')
@@ -272,3 +272,76 @@ async def test_faces_are_refused_while_face_recognition_is_off(
 
 def test_a_ledger_entry_names_its_kind() -> None:
     assert LedgerEntry(1, LEDGER_KIND['faces'], 1, 'failed', 'x').kind == 'face_detector'
+
+
+# --- turning a stage on later: the stage_off rows and the signals scope ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_analysis_skipped_reads_the_stage_off_rows_and_pending_reads_the_pending_ones(
+    monkeypatch: pytest.MonkeyPatch, db: None
+) -> None:
+    pending: list[str] = []
+    stage_off: list[str] = []
+
+    async def pending_page(
+        _s: Any, _p: Any, kind: str, states: list[str], *, after: int, limit: int
+    ) -> list:
+        assert list(states) == ['pending']
+        pending.append(kind)
+        return [SimpleNamespace(photo_key=4, image_id='i4', storage_key='k')] if after < 4 else []
+
+    async def off_page(_s: Any, _p: Any, kind: str, *, after: int, limit: int) -> list:
+        stage_off.append(kind)
+        return [SimpleNamespace(photo_key=2, image_id='i2', storage_key='k')] if after < 2 else []
+
+    monkeypatch.setattr(reprocess_targets, 'photos_in_ledger_states', pending_page)
+    monkeypatch.setattr(reprocess_targets, 'photos_stage_off', off_page)
+    photos = await reprocess_targets.photos_for_filter(
+        ReprocessFilter(analysis_skipped=['ocr', 'signals'], analysis_pending=['faces'])
+    )
+    assert [p.photo_key for p in photos] == [2, 4]
+    assert pending == ['face_detector']
+    assert stage_off == ['text_reader', 'signals']
+
+
+def test_a_filter_of_skipped_analysis_is_an_image_selector_that_takes_a_limit() -> None:
+    skipped = ReprocessFilter(analysis_skipped=['ocr'])
+    assert reprocess_targets.has_image_selector(skipped)
+    assert validate_targets(ReprocessTargets(filter=skipped, limit=500)) == 'filter'
+
+
+def test_the_signals_scope_runs_the_single_branch_signals() -> None:
+    plan = ra.engine_plan('signals')
+    assert plan.branches == ('signals',)
+    assert LEDGER_KIND['signals'] == 'signals'
+    assert ReprocessRequest(
+        targets=ReprocessTargets(filter=ReprocessFilter(analysis_skipped=['signals'])),
+        scopes=['signals'],
+    ).scopes == ['signals']
+
+
+@pytest.mark.asyncio
+async def test_the_signals_scope_is_refused_in_a_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ra, 'is_library', lambda: False)
+    with pytest.raises(ReprocessTargetsError, match='library'):
+        await ra.require_library_for(['signals'])
+
+
+@pytest.mark.asyncio
+async def test_the_skipped_selection_binds_the_stage_off_reason_and_no_other() -> None:
+    from src.db.repos import pending_analysis, rerun_reads
+
+    seen: list[dict[str, Any]] = []
+
+    class Session:
+        async def execute(self, _statement: Any, params: dict[str, Any]) -> list:
+            seen.append(params)
+            return []
+
+    await rerun_reads.photos_stage_off(Session(), PROJECT, 'signals', after=0, limit=5)  # type: ignore[arg-type]
+    await pending_analysis.waiting_among(Session(), PROJECT, 'signals', [1])  # type: ignore[arg-type]
+    assert [p['stage_off'] for p in seen] == ['stage_off', 'stage_off']
+    assert "state = 'skipped'" in str(rerun_reads.STAGE_OFF_PAGE)

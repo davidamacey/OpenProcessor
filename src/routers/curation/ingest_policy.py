@@ -61,11 +61,7 @@ async def put_policy(body: IngestPolicyUpdate) -> IngestPolicyPutResponse:
     """Replace the policy. ``409`` when ``expected_revision`` is not the stored
     revision (re-read and retry). Affects future ingests and explicit embed
     runs only, never stored data."""
-    policy_body = IngestPolicyBody(
-        detect=body.detect,
-        embedding=body.embedding,
-        clustering=body.clustering,
-    )
+    policy_body = IngestPolicyBody(detect=body.detect, embedding=body.embedding)
     known = (
         await _known_slugs()
     )  # before the write: a refused answer must not follow a stored policy

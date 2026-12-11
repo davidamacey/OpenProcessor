@@ -26,7 +26,6 @@ from src.domain.processing_plan import (
 ROUTES: tuple[RouteKey, ...] = (
     'analyze',
     'analyze_batch',
-    'ingest_core',
     'library_ingest',
     'curation_ingest',
 )
@@ -57,24 +56,16 @@ class TestReasonCodes:
     @pytest.mark.parametrize(
         ('route', 'branch'),
         [
-            ('analyze', 'near_duplicates'),
             ('analyze', 'region'),
             ('analyze_batch', 'region'),
-            ('ingest_core', 'region'),
             ('curation_ingest', 'faces'),
             ('curation_ingest', 'ocr'),
-            ('curation_ingest', 'near_duplicates'),
             ('curation_ingest', 'signals'),
-            ('library_ingest', 'near_duplicates'),
         ],
     )
     def test_branch_not_supported_names_the_branch(self, route: RouteKey, branch: str) -> None:
         # Ask for the branch together with whatever it needs so only the route is at fault.
-        needs = {
-            'face_embed': ('faces',),
-            'near_duplicates': ('embed_frame',),
-            'region': ('detect',),
-        }
+        needs = {'face_embed': ('faces',), 'region': ('detect',)}
         err = _reason(route, branch, *needs.get(branch, ()))
         assert (err.reason, err.branch) == ('branch_not_supported', branch)
 
@@ -83,14 +74,13 @@ class TestReasonCodes:
         [
             (('embed_crops',), 'detect'),
             (('face_embed',), 'faces'),
-            (('near_duplicates',), 'embed_frame'),
             (('region',), 'detect'),
         ],
     )
     def test_missing_dependency_is_refused_not_added(
         self, branches: tuple[str, ...], missing: str
     ) -> None:
-        route: RouteKey = 'curation_ingest' if branches == ('region',) else 'ingest_core'
+        route: RouteKey = 'curation_ingest' if branches == ('region',) else 'library_ingest'
         err = _reason(route, *branches)
         assert (err.reason, err.branch) == ('missing_dependency', missing)
 
@@ -110,10 +100,6 @@ class TestReasonCodes:
         err = _reason('analyze', 'detect', 'ocr', when={'ocr': ['', '  ']})
         assert (err.reason, err.branch) == ('empty_condition', 'ocr')
 
-    def test_core_ingest_detect_without_crop_vectors(self) -> None:
-        err = _reason('ingest_core', 'detect', 'embed_frame')
-        assert (err.reason, err.branch) == ('paired_branches', 'embed_crops')
-
     def test_curation_without_a_plan_is_refused(self) -> None:
         with pytest.raises(PlanError) as err:
             resolve('curation_ingest', None, faces_enabled=True)
@@ -130,7 +116,7 @@ class TestFacesSwitch:
         err = _reason('analyze', 'face_embed', faces_enabled=False)
         assert (err.reason, err.branch) == ('faces_disabled', 'face_embed')
 
-    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch', 'ingest_core'])
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
     def test_default_plan_omits_the_face_branches_when_off(self, route: RouteKey) -> None:
         plan = resolve(route, None, faces_enabled=False)
         assert 'faces' not in plan.branches
@@ -143,7 +129,7 @@ class TestFacesSwitch:
 
 
 class TestDefaults:
-    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch', 'ingest_core'])
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
     def test_default_plan_is_todays_chain(self, route: RouteKey) -> None:
         plan = resolve(route, None, faces_enabled=True)
         assert plan.branches == DEFAULT[route]
@@ -151,17 +137,8 @@ class TestDefaults:
     def test_the_documented_chains(self) -> None:
         assert resolve('analyze', None, faces_enabled=True).key == 'detect+faces+ocr'
         assert resolve('analyze_batch', None, faces_enabled=True).key == 'detect+faces'
-        assert resolve('ingest_core', None, faces_enabled=True).branches == (
-            'detect',
-            'embed_frame',
-            'embed_crops',
-            'faces',
-            'face_embed',
-            'ocr',
-            'near_duplicates',
-        )
 
-    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch', 'ingest_core'])
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
     def test_every_default_is_itself_a_valid_request(self, route: RouteKey) -> None:
         plan = resolve(route, PlanRequest(DEFAULT[route]), faces_enabled=True)
         assert plan.branches == DEFAULT[route]

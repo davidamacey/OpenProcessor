@@ -41,8 +41,8 @@ from src.services.clustering.refresh_schedule import (
     settle_window_s,
     step,
 )
+from src.services.curation import processing_store
 from src.services.curation.assist_loop import service as assist_loop
-from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.policy_doc_store import PolicyConflictError
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs import status as job_status
@@ -194,8 +194,11 @@ async def _start(project: uuid.UUID, level: str, vector_field: str) -> str | Non
 
 
 async def _refresh(project: TickProject, now: float, interval_s: int) -> None:
-    if not (await get_ingest_policy()).clustering.automatic:
-        return
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        if not await processing_store.runs_stage(
+            session, project.id, project.record.kind, 'clustering'
+        ):
+            return
     if not await _consumer_live():
         logger.info('cluster_refresh_no_consumer', project=project.slug)
         return

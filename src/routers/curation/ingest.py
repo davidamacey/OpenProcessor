@@ -58,6 +58,7 @@ from src.routers.curation._ingest_config_models import (
     _PathLookupRequest,
     _PathLookupResponse,
 )
+from src.schemas.curation.processing import StageOverride
 from src.services.core_ingest_adapter import core_totals
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.image_serving import UNSERVABLE_PATH_ERROR, is_servable_image_path
@@ -108,6 +109,10 @@ class IngestBatchRequest(BaseModel):
     items: list[IngestBatchItem] = Field(..., min_length=1)
     # Tag stamped on every images doc of this call (bulk ingest sets its run id).
     ingest_run_id: str | None = Field(default=None, min_length=1, max_length=64)
+    stages: StageOverride | None = Field(
+        default=None,
+        description='The stages this batch skips; see `stages` of `POST .../ingest/bulk`.',
+    )
 
 
 @router.post('/ingest/image', dependencies=[DISK_GUARD], response_model=IngestImageResponse)
@@ -151,7 +156,7 @@ async def curation_ingest_batch(
             status_code=413,
             detail=f'{len(body.items)} items exceeds the per-request limit of {max_items}',
         )
-    service = await get_ingest_service(registry)
+    service = await get_ingest_service(registry, stages=body.stages)
 
     files: list[PhotoFile] = []
     paths: list[str] = []

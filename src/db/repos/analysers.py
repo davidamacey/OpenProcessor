@@ -368,6 +368,26 @@ async def forget_ledger(
     return rows_affected(result)
 
 
+_CLEAR_STAGE_OFF = text(
+    'DELETE FROM analysis_ledger WHERE project_id = :project AND kind = :kind '
+    "AND state = 'skipped' AND reason = 'stage_off' AND photo_key = ANY(:keys)"
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def clear_stage_off(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int], kind: str
+) -> int:
+    """Delete the ``kind`` ledger rows of ``photo_keys`` that say the stage was off (``skipped`` with
+    reason ``stage_off``), because the stage ran on those photos now: the right state afterwards is
+    "no row". A row of any other state or reason is left alone. Returns the number deleted."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        _CLEAR_STAGE_OFF, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
+    )
+    return rows_affected(result)
+
+
 _OPEN_OF_IMAGES = text(
     """
     SELECT l.photo_key, p.storage_key
@@ -428,6 +448,23 @@ _WORK_LIST = text(
 )
 
 
+_WORK_LIST_DETECTED = text(
+    """
+    SELECT p.photo_key
+    FROM photos p
+    LEFT JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind
+    WHERE p.project_id = :project AND p.media_kind = 'photo' AND p.photo_key > :after
+      AND (l.photo_key IS NULL OR l.analyser_id <> :analyser OR l.state <> 'done')
+      AND NOT EXISTS (
+        SELECT 1 FROM analysis_ledger d
+        WHERE d.photo_key = p.photo_key AND d.kind = 'detector'
+          AND d.state = 'skipped' AND d.reason = 'stage_off')
+    ORDER BY p.photo_key
+    LIMIT :n
+    """
+)
+
+
 async def photos_needing(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -436,11 +473,14 @@ async def photos_needing(
     analyser_id: int,
     after_photo_key: int = 0,
     limit: int = 1000,
+    detected_only: bool = False,
 ) -> list[int]:
     """The next page of the re-run work list of one analyser kind: photos with no ledger row, a row
-    of another analyser, or a row that is not ``done``."""
+    of another analyser, or a row that is not ``done``. With ``detected_only`` a photo stored while
+    the project's ``detect`` stage was off (its ``detector`` row is ``skipped`` with ``stage_off``) is
+    left out: it has no objects to work on, and a pass must not settle it as "nothing found"."""
     rows = await session.execute(
-        _WORK_LIST,
+        _WORK_LIST_DETECTED if detected_only else _WORK_LIST,
         {
             'kind': kind,
             'project': project_id,

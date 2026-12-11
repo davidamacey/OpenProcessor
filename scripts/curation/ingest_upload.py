@@ -81,6 +81,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from scripts.lib.skip_stages import add_skip_argument, skipped_stages
 from src.config import get_curation_config
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
@@ -117,6 +118,8 @@ class UploadConfig:
     direct: bool = False
     # The person's key header: sent to the API only, never to a signed store URL (a different host).
     api_headers: dict[str, str] = field(default_factory=dict, repr=False)
+    # The stages this run skips (`false` each); sent with every upload.
+    stages: dict[str, bool] = field(default_factory=dict)
 
 
 @dataclass
@@ -313,6 +316,8 @@ class UploadRunner:
             return await self._direct_batch(batch)
         files = [('images', (_file_name(ident), data)) for ident, data in batch]
         form = {'image_paths': json.dumps([ident for ident, _ in batch]), 'source': self.cfg.source}
+        if self.cfg.stages:
+            form['stages'] = json.dumps(self.cfg.stages)
         resp = await self._send(
             'upload',
             functools.partial(
@@ -363,7 +368,11 @@ class UploadRunner:
             functools.partial(
                 self.client.post,
                 f'{self.cfg.api_base}/uploads/direct/{signed["upload_id"]}/finish',
-                json={'files': sent, 'source': self.cfg.source},
+                json={
+                    'files': sent,
+                    'source': self.cfg.source,
+                    **({'stages': self.cfg.stages} if self.cfg.stages else {}),
+                },
                 headers=self.cfg.api_headers,
                 timeout=self.cfg.request_timeout_s,
             ),
@@ -604,6 +613,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--progress-file', type=Path, default=None, help='JSON progress snapshot')
     p.add_argument('--failed-log', type=Path, default=None, help='JSONL of failed images')
     p.add_argument('--limit', type=int, default=None, help='Stop after N walked files')
+    add_skip_argument(p)
     add_project_argument(p)
     return p
 
@@ -630,6 +640,7 @@ async def _async_main(args: argparse.Namespace) -> int:
         failed_log=args.failed_log,
         limit=args.limit,
         api_headers=api_auth.headers_for(args.api_base, args),
+        stages=skipped_stages(args),
     )
     paths = iter_image_paths(args.root, extensions, workers=args.walk_workers)
     async with httpx.AsyncClient() as client:

@@ -1957,12 +1957,12 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 |---|---|---|---|
 | POST | `/ingest/image` | `IngestImageRequest`: `path`, `source` (`extra='forbid'`) | `IngestImageResponse` |
 | POST | `/ingest/batch` | `IngestBatchRequest`: `items: [{path, source}]` (required, non-empty), `ingest_run_id` (optional tag, at most 64 characters; `extra='forbid'`) | `BatchIngestResponse` |
-| POST | `/ingest/upload` | multipart: `images` (files), `image_paths` (JSON list of identifiers, optional), `source`, `run_id` | `BatchIngestResponse` |
+| POST | `/ingest/upload` | multipart: `images` (files), `image_paths` (JSON list of identifiers, optional), `source`, `run_id`, `stages` (JSON object of the stages this upload skips, each `false`, optional) | `BatchIngestResponse` |
 | POST | `/ingest/path_lookup` | `{image_paths}` (at most 10,000) | `{known_paths: {path: image_id}}` |
 | GET | `/ingest/config` | | limits |
 | GET | `/ingest/status` | query `run_id` | `{total, by_source[], by_day[]}` |
 | GET | `/ingest/region_drain` | | drain state |
-| POST | `/ingest/bulk` | `BulkIngestRequest`: exactly one of `folder`, `manifest`; `source`, `extensions`, `batch_size`, `concurrency` (`extra='forbid'`) | `BulkIngestRun` (202) |
+| POST | `/ingest/bulk` | `BulkIngestRequest`: exactly one of `folder`, `manifest`, `s3`, `source_id`; `source`, `extensions`, `batch_size`, `concurrency`, `stages` (the stages this run skips, each `false`; not with `source_id`) (`extra='forbid'`) | `BulkIngestRun` (202) |
 | GET | `/ingest/bulk` | query `page`, `page_size` | `BulkIngestList`, newest first |
 | GET | `/ingest/bulk/config` | | `BulkIngestConfig` (includes `preview`: the caps and the measured figures the estimate uses) |
 | POST | `/ingest/bulk/preview` | `BulkPreviewRequest`: exactly one of `folder`, `manifest`, `s3`, `source_id`; `extensions` (`extra='forbid'`) | `BulkPreview` (200): read-only; counts, bytes, extensions, size sample, estimate; `partial` with `stop_reason` when a cap or a client disconnect ended the walk |

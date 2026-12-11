@@ -139,6 +139,23 @@ The status has `counts` (`pending`, `done`, `failed`, `dead`), `scan`, `watch`
 `errors`, and `can_run` with `blocked_reason` and `blocked_message` (S3 not configured,
 outside the allow-list, invalid definition, or another run live).
 
+### Skip stages for a source
+
+A source can leave stages out of the project's [processing choice](../architecture/frame-engine-and-ingest.mdx)
+for every run it makes. Send `stages` with only the stages to skip, each `false`:
+
+```bash
+curl -s -X PATCH $S/<source_id> -H 'Content-Type: application/json' \
+  -d '{"stages": {"faces": false, "ocr": false}}'
+```
+
+`POST` takes the same field. A PATCH with `"stages": {}` clears them; leaving the field out keeps them. The status
+serves them as `stages`. Skipping a stage also skips the stages that need it (without `detect` there are no object
+vectors and no clusters). A source can only narrow the choice: `true` for a stage the project has off answers
+422 `processing_invalid` with the reason `stage_not_in_choice`. The same `stages` field is on `POST .../ingest/bulk`
+(not together with `source_id`: a registered source carries its own). Photos stored with a stage skipped are listed
+for it later: turn the stage on in the project's processing settings and run the backfill it offers.
+
 In Cropwright use the Ingest page: **Add a source**, **Run now**, and **Retry the N that gave up**
 ([Ingest in Cropwright](../cropwright/user-guide/ingest.md)).
 

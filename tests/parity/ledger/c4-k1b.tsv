@@ -1,5 +1,5 @@
 # Lane K1b (chapter 4 stage 3): core ingest on the library, answered by the Rust front; the Python /ingest routes and the directory_ingest job are deleted.
-tests/curation/test_ingest_recipe.py::test_every_flag_off_is_an_empty_plan	python: tests/curation/test_ingest_recipe.py::test_every_flag_off_stores_the_photo_with_no_analysis
+tests/curation/test_ingest_recipe.py::test_every_flag_off_is_an_empty_plan	python: tests/curation/test_ingest_recipe_choice.py::test_every_stage_off_stores_the_photo_with_no_analysis
 tests/test_core_ingest_adapter.py::test_a_field_the_library_cannot_honour_is_refused_not_ignored	python: tests/test_core_ingest_adapter.py::test_skip_duplicates_false_is_refused_not_ignored
 tests/compose/test_core_index_fields.py::test_every_field_the_live_test_queries_is_in_the_index_mapping	gone: the core indexes of the old search service are deleted; the live core ingest is covered by the wave run of tests/test_full_system.py
 tests/compose/test_core_index_fields.py::test_every_ocr_result_key_the_live_test_reads_is_in_the_response_model	gone: the core indexes of the old search service are deleted; the live core ingest is covered by the wave run of tests/test_full_system.py

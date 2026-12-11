@@ -7251,7 +7251,7 @@
     },
     "/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,\n  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or\n  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use\n  `POST /ingest` for one photo with its own switches",
+        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and each stage the library's processing choice has on runs.\n  `enable_*=false`, `detect_near_duplicates=false` and `defer_heavy_ops=true` skip that stage (and the\n  stages that need it) for the whole run; `enable_*=true` for a stage the choice has off answers 422.\n  `recursive=false`, `max_images` and `skip_duplicates=false` answer 422 (they are not honoured, so\n  they are not accepted)",
         "operationId": "ingest_directory_ingest_directory_post",
         "parameters": [
           {
@@ -7324,73 +7324,103 @@
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the near-duplicate stage for the run",
             "in": "query",
             "name": "detect_near_duplicates",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Detect Near Duplicates",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the near-duplicate stage for the run",
+              "title": "Detect Near Duplicates"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips text reading",
             "in": "query",
             "name": "enable_ocr",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Ocr",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips text reading",
+              "title": "Enable Ocr"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the detector (and what needs it)",
             "in": "query",
             "name": "enable_detection",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Detection",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the detector (and what needs it)",
+              "title": "Enable Detection"
             }
           },
           {
-            "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
+            "description": "false skips faces",
             "in": "query",
             "name": "enable_faces",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
-              "title": "Enable Faces",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips faces",
+              "title": "Enable Faces"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the whole-photo vector (and what needs it)",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Clip",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the whole-photo vector (and what needs it)",
+              "title": "Enable Clip"
             }
           },
           {
-            "description": "Must be false",
+            "description": "true skips the near-duplicate stage for the run",
             "in": "query",
             "name": "defer_heavy_ops",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Must be false",
+              "description": "true skips the near-duplicate stage for the run",
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }
@@ -10733,7 +10763,7 @@
     },
     "/v1/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,\n  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or\n  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use\n  `POST /ingest` for one photo with its own switches",
+        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and each stage the library's processing choice has on runs.\n  `enable_*=false`, `detect_near_duplicates=false` and `defer_heavy_ops=true` skip that stage (and the\n  stages that need it) for the whole run; `enable_*=true` for a stage the choice has off answers 422.\n  `recursive=false`, `max_images` and `skip_duplicates=false` answer 422 (they are not honoured, so\n  they are not accepted)",
         "operationId": "ingest_directory_v1_ingest_directory_post",
         "parameters": [
           {
@@ -10806,73 +10836,103 @@
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the near-duplicate stage for the run",
             "in": "query",
             "name": "detect_near_duplicates",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Detect Near Duplicates",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the near-duplicate stage for the run",
+              "title": "Detect Near Duplicates"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips text reading",
             "in": "query",
             "name": "enable_ocr",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Ocr",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips text reading",
+              "title": "Enable Ocr"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the detector (and what needs it)",
             "in": "query",
             "name": "enable_detection",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Detection",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the detector (and what needs it)",
+              "title": "Enable Detection"
             }
           },
           {
-            "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
+            "description": "false skips faces",
             "in": "query",
             "name": "enable_faces",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
-              "title": "Enable Faces",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips faces",
+              "title": "Enable Faces"
             }
           },
           {
-            "description": "Must be true",
+            "description": "false skips the whole-photo vector (and what needs it)",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
-              "default": true,
-              "description": "Must be true",
-              "title": "Enable Clip",
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "false skips the whole-photo vector (and what needs it)",
+              "title": "Enable Clip"
             }
           },
           {
-            "description": "Must be false",
+            "description": "true skips the near-duplicate stage for the run",
             "in": "query",
             "name": "defer_heavy_ops",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Must be false",
+              "description": "true skips the near-duplicate stage for the run",
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }

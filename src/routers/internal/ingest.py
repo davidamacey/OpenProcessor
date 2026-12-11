@@ -102,7 +102,7 @@ async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnsw
         raise RequestRejectedError(
             status_code=422, detail='options belong to the core library; this project is not it'
         )
-    recipe = core.recipe_of(body.options)
+    recipe = await core.recipe_of(body.options)
     result = await ingest_uploaded(
         body,
         registry=registry,

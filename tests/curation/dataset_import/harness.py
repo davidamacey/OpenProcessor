@@ -22,6 +22,7 @@ from fixtures.job_rows import sql
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
 from PIL import Image
 
+from curation.ingest_fakes import bound_recipe
 from src.clients import photo_path, photo_path_keys
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
@@ -231,6 +232,7 @@ class Harness:
             profile=self.profile,
             pe_encoder=self.pe,
             config=self.cfg,
+            recipe=bound_recipe(),
         )
         # the import reads no picture: the front names each file's key and the engine reads it
         front = PhotoFront((root or tmp_path).resolve())

@@ -175,7 +175,9 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
                 'embedding': {'mode': 'selected', 'classes': [f'{slug}_policy_class']},
             }
         },
-        ('POST', '/ingest/policy/preview'): {'json': {'embedding': {'mode': 'lazy'}}},
+        ('POST', '/ingest/policy/preview'): {
+            'json': {'embedding': {'mode': 'selected', 'classes': ['car']}}
+        },
         # revision 0 is "no row yet". PUT /ingest/policy is declared earlier and creates the row, so
         # this write is a 409 and the settings revision the later bodies name does not move
         # (see NO_WRITE)

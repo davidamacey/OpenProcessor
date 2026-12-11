@@ -52,6 +52,7 @@ from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESU
 from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.dataset_import.upload import UploadTooLargeError
 from src.services.curation.export_support import ExportNotFoundError
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.training_protection import refuse_protected_undo
 
 
@@ -171,6 +172,8 @@ async def start_dataset_import(
             project=_slug(),
         )
     _refuse_unmapped_or_blocked(prepared, body)
+    if body.options.stages is not None:
+        await project_recipe(body.options.stages)  # 422 before any class is created
     live = await control.live_import_id()
     if live is not None:
         raise api_error(

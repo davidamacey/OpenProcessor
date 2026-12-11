@@ -1,8 +1,10 @@
-"""The ``faces`` and ``ocr`` reprocess scopes: read the faces or the whole-photo text of stored photos that wait for it.
+"""The ``faces``, ``ocr`` and ``signals`` reprocess scopes: read the faces, the whole-photo text or the colors and
+sharpness of stored photos that wait for it.
 
 A library on the ``tiny`` footprint ingests staged, so a photo's ``face_detector`` and ``text_reader`` ledger rows
-start ``pending`` (:mod:`src.domain.staged_analysis`). A scope takes the photos of its chunk whose row is still
-``pending`` (read before the engine call and again under the photo lock, so a photo another run or an ingest already
+start ``pending`` (:mod:`src.domain.staged_analysis`); a photo stored while the project's processing choice had a
+stage off has the row ``skipped`` for ``stage_off``. A scope takes the photos of its chunk whose row is still
+``pending`` or ``stage_off`` (a person asking for the stage after turning it on; read before the engine call and again under the photo lock, so a photo another run or an ingest already
 analysed is left alone and counted ``already_done``), sends each to the frame engine by its stored key with only that
 branch (the engine decodes; nothing decodes here), and writes the answer the way ingest does
 (:func:`~src.services.curation.ingest_library.store_library`, its faces or its text part), with the same ledger
@@ -25,11 +27,13 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.analysers import (
     LedgerEntry,
+    clear_stage_off,
     face_detector_analyser,
     photo_text_analyser,
     record_ledger,
+    signals_analyser,
 )
-from src.db.repos.pending_analysis import pending_among
+from src.db.repos.pending_analysis import waiting_among
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import faces_of_photos
 from src.db.session import async_session_factory, project_tx
@@ -83,6 +87,8 @@ def engine_plan(scope: AnalysisScope) -> wire.EnginePlan:
     """The engine plan of a scope: the face branches (a vector per face) or the whole-photo text, and nothing else."""
     if scope == 'faces':
         return wire.EnginePlan(branches=('faces', 'face_embed'), faces=face_spec(FACE_CONFIDENCE))
+    if scope == 'signals':
+        return wire.EnginePlan(branches=('signals',))
     return wire.EnginePlan(branches=('ocr',), ocr=ocr_spec())
 
 
@@ -114,14 +120,14 @@ async def count_pending(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> 
     for at in range(0, len(photos), COUNT_CHUNK):
         keys = [p.photo_key for p in photos[at : at + COUNT_CHUNK]]
         async with async_session_factory()() as session, project_tx(session, project):
-            waiting += len(await pending_among(session, project, kind, keys))
+            waiting += len(await waiting_among(session, project, kind, keys))
     return waiting
 
 
 async def _pending(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> list[StoredPhoto]:
     project = current_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
-        keys = await pending_among(
+        keys = await waiting_among(
             session, project, LEDGER_KIND[scope], [p.photo_key for p in photos]
         )
     return [p for p in photos if p.photo_key in keys]
@@ -157,12 +163,28 @@ async def _read(
         photo.image_id,
         width,
         height,
-        library_answer(answer, width, height, faces_on=scope == 'faces', text_on=scope == 'ocr'),
+        library_answer(
+            answer,
+            width,
+            height,
+            faces_on=scope == 'faces',
+            text_on=scope == 'ocr',
+            signals_on=scope == 'signals',
+        ),
     )
 
 
 def _failed(scope: AnalysisScope, photo_key: int, analyser: int, reason: str) -> LedgerEntry:
     return LedgerEntry(photo_key, LEDGER_KIND[scope], analyser, 'failed', reason)
+
+
+async def _analyser_of(session: AsyncSession, scope: AnalysisScope) -> int:
+    """The registered analyser whose ledger rows ``scope`` writes."""
+    if scope == 'faces':
+        return await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))
+    if scope == 'ocr':
+        return await photo_text_analyser(session, ocr_spec())
+    return await signals_analyser(session)
 
 
 async def _write(
@@ -179,14 +201,10 @@ async def _write(
     asked = {*answers, *unread}
     async with async_session_factory()() as session, project_tx(session, project):
         held = set(await lock_photos(session, asked))
-        waiting = await pending_among(session, project, LEDGER_KIND[scope], sorted(held))
+        waiting = await waiting_among(session, project, LEDGER_KIND[scope], sorted(held))
         res.add_count('already_done', len(held) - len(waiting))
         res.not_found += len(asked) - len(held)
-        analyser = (
-            await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))
-            if scope == 'faces'
-            else await photo_text_analyser(session, ocr_spec())
-        )
+        analyser = await _analyser_of(session, scope)
         ledger = [_failed(scope, k, analyser, why) for k, why in unread.items() if k in waiting]
         stored = [a for k, a in answers.items() if k in waiting]
         if scope == 'faces' and stored:
@@ -208,6 +226,9 @@ async def _write(
                 faces_part=scope == 'faces',
                 text_part=scope == 'ocr',
             )
+        if scope == 'signals':
+            # the stage ran on these photos now: the right state is "no row", not a stage_off one
+            await clear_stage_off(session, project, [p.photo_key for p in stored], 'signals')
         await record_ledger(session, project, ledger)
     return len(waiting)
 

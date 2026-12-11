@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.curation.processing import StageOverride
+
 
 #: The front's per-call limit of items; ``src.clients.photo_path.MAX_ITEMS`` is the same number.
 MAX_UPLOADED_PHOTOS = 512
@@ -59,7 +61,9 @@ class UploadedPhoto(BaseModel):
 class CoreOptions(BaseModel):
     """What the core ``/ingest`` routes send besides the photos: the client's ids and the request's
     switches, exactly as the form carried them (``image_ids`` has one entry per image of the form).
-    The front fills it only for the core dialect; a call without it is a workspace upload."""
+    The front fills it only for the core dialect; a call without it is a workspace upload. A switch the form did
+    not carry is ``None``: the library's own processing choice decides; ``False`` skips the stage for this
+    request; ``True`` is refused (422 ``processing_invalid``, ``stage_not_in_choice``) for a stage the choice has off."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -67,11 +71,11 @@ class CoreOptions(BaseModel):
     image_paths: list[str | None] = Field(default_factory=list)
     metadata: str | None = None
     skip_duplicates: bool = True
-    detect_near_duplicates: bool = True
-    enable_ocr: bool = True
-    enable_detection: bool = True
-    enable_faces: bool = True
-    enable_clip: bool = True
+    detect_near_duplicates: bool | None = None
+    enable_ocr: bool | None = None
+    enable_detection: bool | None = None
+    enable_faces: bool | None = None
+    enable_clip: bool | None = None
     defer_heavy_ops: bool = False
 
 
@@ -84,6 +88,7 @@ class UploadedRequest(BaseModel):
     source: str = 'upload'
     run_id: str | None = None
     photos: list[UploadedPhoto] = Field(min_length=1, max_length=MAX_UPLOADED_PHOTOS)
+    stages: StageOverride | None = None
     options: CoreOptions | None = None
 
     @model_validator(mode='after')
