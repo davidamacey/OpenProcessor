@@ -4,7 +4,8 @@
 that names its members by wire id calls (curation ingest, re-embed, deletes, dataset import and
 combine): the wire ids become member keys here, in one read; a wire id with no record row has no
 member to mark and is skipped. ``enqueue_keys`` takes the keys a writer already holds (a verdict,
-the item chain). The call goes
+the item chain). A project whose processing choice has ``near_duplicates`` off marks no photo
+(``image`` level), in either function and so for every caller. The call goes
 before the write it describes: if the write then fails, the extra row costs one idempotent
 rescore; if the row were written after, a crash between the two would leave a stale group nobody
 knows about.
@@ -14,10 +15,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.db.repos import items, near_dup_pending as pending_repo, photos
+from src.db.repos import items, near_dup_pending as pending_repo, photos, settings as settings_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import near_dup as rules
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.processing_store import row_runs
 
 
 if TYPE_CHECKING:
@@ -40,6 +42,15 @@ def _check(level: str, reason: str) -> None:
         raise PendingError(msg)
 
 
+async def _marks(session: AsyncSession, project: uuid.UUID, level: str) -> bool:
+    """Whether a writer marks members of ``level`` at all: not the ``image`` level of a project whose
+    processing choice has ``near_duplicates`` off (new photos are not grouped, so there is nothing to
+    rescore). This is the one gate: every caller goes through the two functions below."""
+    if level != 'image':
+        return True
+    return row_runs(await settings_repo.get_settings(session, project), 'near_duplicates')
+
+
 async def enqueue_keys(
     session: AsyncSession,
     project: uuid.UUID,
@@ -55,6 +66,8 @@ async def enqueue_keys(
     here so a typo is an error at the call site, not a CHECK violation in a later flush.
     """
     _check(level, reason)
+    if not await _marks(session, project, level):
+        return 0
     return await pending_repo.enqueue_pending(session, project, level, member_keys, reason)
 
 
@@ -67,6 +80,8 @@ async def enqueue_pending(
 ) -> int:
     """:func:`enqueue_keys` for members named by wire id (image ids or crop ids)."""
     _check(level, reason)
+    if not await _marks(session, project, level):
+        return 0
     ids = set(member_ids)
     if level == 'image':
         keys = await photos.photo_keys_by_image_id(session, project, ids)

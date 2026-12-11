@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from scripts.bench.baseline_report import failed_photos, metrics_delta, percentile
-from scripts.bench.run_baseline import API_METRIC_PREFIXES, JOB_TERMINAL, map_path
+from scripts.bench.run_baseline import (
+    API_METRIC_PREFIXES,
+    JOB_TERMINAL,
+    map_path,
+    set_skipped_stages,
+)
 from scripts.bench.suite_lib import engine_stats_delta, summarize_runs
 from scripts.bench.suite_probes import (
     ENGINE,
@@ -107,15 +112,6 @@ def run_cluster_job(client: httpx.Client, base: str, timeout: float = 3600.0) ->
     return {'status': state['status'], 'wall_s': time.monotonic() - started, 'stage_durations': {}}
 
 
-def set_embedding_mode(client: httpx.Client, base: str, mode: str) -> None:
-    """Set a fresh project's ingest embedding mode (the default, ``all``, needs no call)."""
-    if mode == 'all':
-        return
-    revision = client.get(f'{base}/ingest/policy').raise_for_status().json()['revision']
-    body = {'embedding': {'mode': mode}, 'expected_revision': revision}
-    client.put(f'{base}/ingest/policy', json=body).raise_for_status()
-
-
 def ingest_rep(
     args: argparse.Namespace,
     mode: str,
@@ -138,7 +134,7 @@ def ingest_rep(
             f'{args.api_url}{curation_api_prefix()}/projects',
             json={'slug': slug, 'display_name': slug},
         ).raise_for_status()
-        set_embedding_mode(client, base, getattr(args, 'embedding_mode', 'all'))
+        set_skipped_stages(client, f'{base}/processing', getattr(args, 'skip', []))
         batches = chunks(files, args.batch_size)
         before_t = engine_snapshot(client, args.engine_metrics_url)
         before_m = scrape(client, args.api_metrics_url)
@@ -226,11 +222,7 @@ def phase_ingest(args: argparse.Namespace) -> dict[str, Any]:
             'concurrency': args.concurrency,
             'reps': args.reps,
             'warmup_images': args.warmup,
-            'policy': (
-                'all (detector + whole-image and per-detection embeddings)'
-                if getattr(args, 'embedding_mode', 'all') == 'all'
-                else 'lazy (detector + whole-image embedding; no per-detection embeddings)'
-            ),
+            'skipped_stages': sorted(getattr(args, 'skip', [])),
         },
         **{
             m: {'summary': summarize_runs([r['flat'] for r in rs]), 'runs': rs}

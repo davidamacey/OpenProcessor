@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import bind_project, current_project_id
 from src.db.session import async_session_factory
-from src.domain import processing_words
 from src.domain.processing_choice import ChoiceError
 from src.services.curation import processing_store
 from src.services.curation.identity_text_policy import clone_policy
@@ -16,22 +15,11 @@ from src.services.curation.ingest_policy import IngestPolicyBody
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
 from src.services.curation.vlm_policy import VlmPolicyBody
 from src.services.curation.vlm_policy_store import get_vlm_policy, put_vlm_policy
-from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
     from src.domain.processing_choice import ProcessingChoice
-
-
-def _refused(err: ChoiceError) -> Exception:
-    return rejection(
-        422,
-        'processing_invalid',
-        processing_words.refusal(err.reason, err.stage),
-        reason=err.reason,
-        stage=err.stage,
-    )
 
 
 async def _source_choice(source: ProjectRecord) -> ProcessingChoice | None:
@@ -42,7 +30,7 @@ async def _source_choice(source: ProjectRecord) -> ProcessingChoice | None:
         try:
             stored = await processing_store.read(session, current_project_id(), source.kind)
         except processing_store.StoredChoiceInvalidError as exc:
-            raise _refused(exc.error) from exc
+            raise processing_store.refused(exc.error) from exc
     return stored.choice if stored.row is not None and stored.row.processing is not None else None
 
 
@@ -64,7 +52,7 @@ async def clone_settings_document(*, source: ProjectRecord, target_record: Proje
         try:
             processing_store.check_clone(source_choice, target_record.kind)
         except ChoiceError as err:
-            raise _refused(err) from err
+            raise processing_store.refused(err) from err
     with bind_project(target_record):
         target_settings = await get_curation_settings(fresh=True)
         await update_curation_settings(

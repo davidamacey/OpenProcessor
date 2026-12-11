@@ -286,6 +286,9 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
 
+    from curation.ingest_fakes import project_has_no_stored_choice
+
+    project_has_no_stored_choice(monkeypatch)
     plain = await ingest_router.get_ingest_service(registry)
     assert plain.profile.detector_model == 'env_model'
 
@@ -418,13 +421,13 @@ def test_the_policy_rejects_a_detector_and_publishes_none(world: Any) -> None:
     assert 'detector' not in client.get(URL).json()
 
 
-def test_put_stores_the_clustering_switch(world: Any) -> None:
+def test_the_policy_no_longer_takes_a_clustering_switch(world: Any) -> None:
+    """``clustering.automatic`` is the ``clustering`` stage of the processing choice now."""
     client, *_ = world
     client.get(f'{PROFILES}/active')  # a worker that has loaded its store
     body_ = {'expected_revision': 0, 'clustering': {'automatic': False}}
-    put = client.put(URL, json=body_)
-    assert put.status_code == 200, put.text
-    assert client.get(URL).json()['clustering'] == {'automatic': False}
+    assert client.put(URL, json=body_).status_code == 422
+    assert 'clustering' not in client.get(URL).json()
 
 
 @pytest.mark.asyncio

@@ -5,8 +5,10 @@ title: Ingest policy, filter and select
 
 # Ingest policy, filter and select
 
-Each project has an ingest policy: which detections an ingest keeps, which get an embedding
-vector, and whether clustering runs on its own. Set it **before** a large ingest
+Each project has an ingest policy: which detections an ingest keeps and which get an embedding
+vector. Whether vectors are made at all, and whether new objects are placed in clusters,
+are stages of the project's processing choice (`GET`/`PUT .../processing`), not policy
+settings. Set the policy **before** a large ingest
 ([Ingest a large folder](./ingest-large-folder.mdx)); it applies to future ingests and
 explicit embed runs only and never rewrites what is stored. A project with no saved policy
 stores and embeds every detection.
@@ -19,7 +21,7 @@ curl -s $B                                  # current policy and its revision
 curl -s -X POST $B/preview -H 'content-type: application/json' \
   -d '{"embedding": {"mode": "selected", "classes": ["person"]}}'
 curl -s -X PUT $B -H 'content-type: application/json' \
-  -d '{"expected_revision": 0, "embedding": {"mode": "lazy"}}'
+  -d '{"expected_revision": 0, "embedding": {"mode": "selected", "classes": ["person"]}}'
 ```
 
 - `GET` returns the policy and its `revision` (0 until the first save).
@@ -51,20 +53,25 @@ curl -s -X PUT $B -H 'content-type: application/json' \
 |---|---|
 | `all` (default) | Every stored detection is embedded |
 | `selected` | Only detections meeting the `embedding` criteria (`classes`, `min_confidence`, `min_box_area_frac`, `max_per_image`; at least one required). The rest are `not_selected` |
-| `lazy` | None embedded at ingest; stored as `deferred`. The whole-frame vector is still stored |
-| `none` | Detection only: nothing embedded and no whole-frame vector; the image encoder does not run at ingest. Stored as `deferred` |
 
-An item with a human or imported label always gets a vector, whatever the mode.
+An item with a human or imported label always asks for a vector, whatever the mode. While the
+project's processing choice has `embed_crops` off, no detection is embedded at ingest: each is
+stored as `deferred`, and a labeled one is stored without a vector too (marked `failed`, since
+the engine made none). Turn the stage on and run the `embed` scope of [Reprocess](./reprocess.mdx)
+to fill them.
 
-**`clustering.automatic`** (default `true`). `false` means ingest and the `embed` scope place
-no newly embedded item into a cluster, and the cluster refresh tick skips the project.
-Clustering you ask for (`POST .../clusters/runs`, an auto-label job) always runs. With
-`embedding.mode=none` and `clustering.automatic=false` the project is detection only
-([Pipeline modes](./pipeline-modes.mdx#a-detection-only)):
+**Retired switches.** `embedding.mode` used to take `lazy` and `none`, and the policy had a
+`clustering.automatic` switch. They are the `embed_crops`, `embed_frame` and `clustering`
+stages of the processing choice now (`lazy` is `embed_crops` off, `none` is `embed_crops` and
+`embed_frame` off, `automatic: false` is `clustering` off), moved there by the database
+migration `0072`; a request that still sends them is refused with 422. `clustering` needs
+`embed_crops`, so a project that had `lazy` or `none` also has `clustering` off. A detection-only
+project ([Pipeline modes](./pipeline-modes.mdx#a-detection-only)) is a processing choice with
+`detect` on and every vector stage off:
 
 ```bash
-curl -s -X PUT $B -H 'content-type: application/json' \
-  -d '{"expected_revision": 0, "embedding": {"mode": "none"}, "clustering": {"automatic": false}}'
+curl -s -X PUT http://localhost:4603/curation/projects/<slug>/processing -H 'content-type: application/json' \
+  -d '{"expected_revision": 1, "preset": "detect_and_label"}'
 ```
 
 The policy does not choose the detector: a project's detector is its active

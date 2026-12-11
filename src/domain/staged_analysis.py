@@ -21,6 +21,10 @@ LEDGER_KIND: Final[dict[AnalysisScope, str]] = {'faces': 'face_detector', 'ocr':
 STAGED_REASON: Final = 'staged'
 """The reason of a ``pending`` row a staged ingest wrote."""
 
+STAGE_OFF_REASON: Final = 'stage_off'
+"""The reason of a ``skipped`` ledger row of a stage the project's processing choice (or the run) left out:
+the photos a later switch-on finds again (the ``analysis_skipped`` selector of the reprocess)."""
+
 FACES_KEPT_REASON: Final = 'faces_kept'
 """The reason of a ``skipped`` face row: the photo already holds faces of the machine (a staged refresh keeps the
 old faces), which the face rule of a refresh owns, so the faces scope leaves them as they are."""
@@ -35,6 +39,7 @@ __all__ = [
     'FACES_KEPT_REASON',
     'LEDGER_KIND',
     'STAGED_REASON',
+    'STAGE_OFF_REASON',
     'AnalysisScope',
     'is_analysis_scope',
 ]

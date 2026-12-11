@@ -93,6 +93,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'faces_disabled': 'Face recognition is off for this server.',
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
+    'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
 }
 _STAGE_LABEL_OF: Final[dict[str, str]] = {str(k): v for k, v in STAGE_LABELS.items()}
 

@@ -204,10 +204,7 @@ DECODED_NONE = 'none'
 EngineBranch = Literal[
     'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'
 ]
-ENGINE_BRANCHES: tuple[EngineBranch, ...] = cast(
-    'tuple[EngineBranch, ...]',
-    tuple(b for b in BRANCHES if b != 'near_duplicates'),
-)
+ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
     {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region',

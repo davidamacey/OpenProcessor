@@ -21,6 +21,7 @@ from src.config.project_context import bind_project
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Target
+from src.domain.processing_choice import stored_choice
 from src.routers.curation import library_encoder as routes
 from src.routers.curation._common import router
 from src.routers.curation._project_deps import require_project_owner
@@ -29,6 +30,7 @@ from src.services import core_encoder as ce
 from src.services.curation import ingest_library_settings, semantic_search_image
 from src.services.curation.ingest_gpu_decode import crop_embed_spec, embed_spec
 from src.services.curation.ingest_recipe import curation_recipe
+from src.services.curation.processing_store import StoredProcessing
 from src.services.embedding_spaces import encoder_guard
 from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library import encoder, encoder_choice
@@ -47,6 +49,16 @@ def _record(project_id: uuid.UUID, *, kind: str = 'library', reserved: bool = Fa
     )
 
 
+class _NoSession:
+    """A session context that opens nothing: the stand-in of ``processing_store.read`` ignores it."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
 @pytest.fixture(autouse=True)
 def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
@@ -54,8 +66,15 @@ def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
     async def library_values(project_id: uuid.UUID) -> LibraryValues:
         return CHOICES[project_id]
 
+    async def read(_session: Any, project_id: uuid.UUID, kind: Any) -> Any:
+        encoder = CHOICES[project_id].encoder
+        row = SimpleNamespace(library={'encoder': encoder} if encoder else {}, processing=None)
+        faces = None if kind == 'workspace' else True
+        return StoredProcessing(stored_choice(kind, None, library_faces=faces), 1, row)  # type: ignore[arg-type]
+
     monkeypatch.setattr(encoder_choice, 'library_values', library_values)
-    monkeypatch.setattr(ingest_library_settings, 'library_values', library_values)
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
+    monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)
 
 
 def _index(*missing: str) -> list[dict[str, str]]:
@@ -125,19 +144,19 @@ def test_built_encoders_needs_every_model_of_a_family() -> None:
 @pytest.mark.asyncio
 async def test_the_ingest_recipe_carries_the_bound_library_encoder() -> None:
     with bind_project(_record(CARS)):
-        recipe = await ingest_library_settings.with_library_settings(None)
+        recipe = await ingest_library_settings.project_recipe()
     assert recipe is not None
     assert recipe.embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
     assert recipe.crop_embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
     with bind_project(_record(TRIPS)):
-        recipe = await ingest_library_settings.with_library_settings(None)
+        recipe = await ingest_library_settings.project_recipe()
     assert recipe is not None
     assert recipe.embed.model == TritonModelConfig.PE_IMAGE_MODEL
 
 
 def test_a_library_spec_without_its_encoder_is_refused_never_the_workspace_pe() -> None:
     with bind_project(_record(CARS)), pytest.raises(ValueError, match='needs its encoder'):
-        curation_recipe()
+        curation_recipe(None, stored_choice('library', None, library_faces=True))
     with bind_project(_record(CARS)):
         mobile = ce.encoder_of('mobileclip')
         assert embed_spec(mobile) == wire.EmbedSpec(

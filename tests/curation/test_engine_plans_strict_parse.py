@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.engine_fakes import engine_service
-from curation.ingest_fakes import _jpeg_bytes
+from curation.ingest_fakes import _jpeg_bytes, bound_recipe
 from src.domain import frame_engine_wire as wire
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
@@ -53,21 +53,23 @@ def labels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.mark.parametrize(
-    'policy',
+    ('policy', 'stages_off'),
     [
-        IngestPolicy(),
-        IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')),
-        IngestPolicy(embedding=EmbeddingPolicy(mode='none')),
-        IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['Widget'])),
-        IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])),
+        (IngestPolicy(), ()),
+        (IngestPolicy(), ('embed_crops',)),
+        (IngestPolicy(), ('embed_crops', 'embed_frame')),
+        (IngestPolicy(), ('detect',)),
+        (IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['Widget'])), ()),
+        (IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])), ()),
     ],
 )
 def test_the_ingest_plan_passes_the_strict_parser(
-    tmp_path: Path, labels: Path, policy: IngestPolicy
+    tmp_path: Path, labels: Path, policy: IngestPolicy, stages_off: tuple[Any, ...]
 ) -> None:
     svc, *_ = engine_service(tmp_path)
     svc.profile = dataclasses.replace(svc.profile, labels_path=str(labels))
     svc.policy = policy
+    svc.recipe = bound_recipe(*stages_off)
     plan = ingest_gpu_decode.ingest_engine_plan(svc)
     _assert_strict(plan.to_json(), plan, has_boxes=False)
 

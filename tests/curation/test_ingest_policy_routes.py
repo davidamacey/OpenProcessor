@@ -118,7 +118,9 @@ def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
 def test_stale_expected_revision_is_409_and_writes_nothing(client: TestClient) -> None:
     assert client.put(URL, json={'expected_revision': 0}).status_code == 200
     stored_policies = copy.deepcopy(current().policies)
-    stale = client.put(URL, json={'expected_revision': 0, 'embedding': {'mode': 'lazy'}})
+    stale = client.put(
+        URL, json={'expected_revision': 0, 'embedding': {'mode': 'selected', 'classes': ['car']}}
+    )
     assert stale.status_code == 409
     assert current().policies == stored_policies
     assert client.get(URL).json()['embedding']['mode'] == 'all'
@@ -205,7 +207,7 @@ def test_preview_equals_the_ingest_selection_and_names_labeled_extras(
     ingest = sum(
         s == 'embedded'
         for items in by_image.values()
-        for s in select_for_embedding(items, policy, 100, 100)
+        for s in select_for_embedding(items, policy, 100, 100, embed_crops=True)
     )
     body = client.post(f'{URL}/preview', json={'embedding': policy.model_dump()}).json()
     assert body['would_embed'] == ingest == 2

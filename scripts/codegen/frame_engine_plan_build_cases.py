@@ -37,7 +37,7 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from _case_file import run
 
@@ -135,23 +135,39 @@ def _ingest(
     ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]], *, library: bool = False
 ) -> list[dict[str, Any]]:
     from src.config import DetectionProfile
+    from src.domain.processing_choice import resolve_choice
     from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
     from src.services.curation.ingest_recipe import curation_recipe
 
-    policies: list[tuple[str, IngestPolicy]] = [
-        ('default', IngestPolicy()),
-        ('lazy', IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))),
-        ('none', IngestPolicy(embedding=EmbeddingPolicy(mode='none'))),
+    kind: Literal['library', 'workspace'] = 'library' if library else 'workspace'
+    everything = resolve_choice(kind, preset='full', faces_enabled=True)
+    stages = everything.stages
+    # what the project's processing choice leaves off, besides the policy: the crop vectors, then
+    # the whole-photo vector as well (a detection-only project)
+    crops_off = resolve_choice(
+        kind, stages=stages - {'embed_crops', 'clustering'}, faces_enabled=True
+    )
+    frame_and_crops_off = resolve_choice(
+        kind,
+        stages=stages - {'embed_crops', 'clustering', 'embed_frame', 'near_duplicates'},
+        faces_enabled=True,
+    )
+    policies: list[tuple[str, IngestPolicy, Any]] = [
+        ('default', IngestPolicy(), everything),
+        ('crops_off', IngestPolicy(), crops_off),
+        ('frame_and_crops_off', IngestPolicy(), frame_and_crops_off),
         ('all_with_classes_ignored',
-         IngestPolicy(embedding=EmbeddingPolicy(mode='all', classes=['widget']))),
-        ('selected', IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['Widget']))),
-        ('detect_classes', IngestPolicy(detect=DetectFilter(classes=['gadget', 'widget']))),
+         IngestPolicy(embedding=EmbeddingPolicy(mode='all', classes=['widget'])), everything),
+        ('selected',
+         IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['Widget'])), everything),
+        ('detect_classes', IngestPolicy(detect=DetectFilter(classes=['gadget', 'widget'])),
+         everything),
         ('selected_and_detect', IngestPolicy(
             detect=DetectFilter(classes=['gadget', 'widget']),
-            embedding=EmbeddingPolicy(mode='selected', classes=['widget', 'gizmo']))),
-        ('excluded', IngestPolicy(detect=DetectFilter(exclude_classes=['gadget']))),
+            embedding=EmbeddingPolicy(mode='selected', classes=['widget', 'gizmo'])), everything),
+        ('excluded', IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])), everything),
         ('nothing_can_be_embedded', IngestPolicy(
-            embedding=EmbeddingPolicy(mode='selected', classes=['nonesuch']))),
+            embedding=EmbeddingPolicy(mode='selected', classes=['nonesuch'])), everything),
     ]  # fmt: skip
     detectors = [('det', 640, 114), ('yolo_b', 1280, 0)]
     out: list[dict[str, Any]] = []
@@ -171,13 +187,13 @@ def _ingest(
                     letterbox_fill=(fill, fill, fill),
                     labels_path=str(labels),
                 )
-                for name, policy in policies:
+                for name, policy, choice in policies:
                     service = SimpleNamespace(
                         profile=profile,
                         later_profiles=(),
                         suppression={},
                         policy=policy,
-                        recipe=curation_recipe(),
+                        recipe=curation_recipe(None, choice),
                     )
                     plan = ingest_gpu_decode.ingest_engine_plan(service, library=library)
                     crops = 'deferred'

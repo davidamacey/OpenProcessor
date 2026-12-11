@@ -782,10 +782,12 @@ large share (mount, trial run, resume, time and disk estimate) is
 
 ### Ingest policy
 
-Each project has a policy with three independent parts: a `detect` filter on the
-detector output, an `embedding.mode` (`all`, `selected`, `lazy` or `none`, the last
-being detection only with no vector at all) and a `clustering.automatic` switch. It
-affects future ingests only. [Ingest policy](../docs-site/docs/guides/ingest-policy.mdx).
+Each project has a policy with two independent parts: a `detect` filter on the
+detector output and an `embedding.mode` (`all` or `selected`). It affects future ingests
+only. Whether objects get vectors at all, whether the whole photo gets one and whether new
+objects are placed in clusters are not policy settings: they are stages of the project's
+processing choice (`GET`/`PUT /curation/projects/{project}/processing`).
+[Ingest policy](../docs-site/docs/guides/ingest-policy.mdx).
 
 ### Ingest profiles
 
@@ -804,7 +806,8 @@ detector until a profile is activated.
 
 An item stored without a vector has `embedding_state` `not_selected`, `deferred` or
 `failed`. `not_selected` comes from the `selected` mode. `deferred` comes from a
-combine that dropped a vector, and from `lazy` and `none` ingest. Clustering, kNN search and the
+combine that dropped a vector, and from an ingest of a project whose processing choice
+has `embed_crops` off. Clustering, kNN search and the
 VLM stage skip these items. Embed them with
 `POST /curation/projects/{project}/reprocess`, scope `embed`, `only_missing: true`.
 [Embedding state in Cropwright](../docs-site/docs/cropwright/user-guide/embedding-state.md).

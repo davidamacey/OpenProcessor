@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import current_project
-from src.config.projects import CORE_SLUG
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.curation.ingest import CurationIngestService
@@ -13,9 +11,8 @@ from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
-from src.services.curation.ingest_library_settings import with_library_settings
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_policy_store import get_ingest_policy
-from src.services.curation.ingest_recipe import CoreFlags, core_recipe
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.models import suppression as model_suppression
 
@@ -27,9 +24,10 @@ if TYPE_CHECKING:
 async def get_ingest_service(
     registry: Any, recipe: IngestRecipe | None = None
 ) -> CurationIngestService:
-    """The ingest service for ``recipe``; with none, the bound project's own: the core library's
-    default (every analysis on, the deployment's encoder), else the workspace recipe. Refuses with 503
-    until the app has started and a detector is configured."""
+    """The ingest service for ``recipe``; with none, the bound project's own (its stored processing
+    choice, :func:`~src.services.curation.ingest_library_settings.project_recipe`). Refuses with 503
+    until the app has started, and with 503 when a detector is needed (the choice runs ``detect``) and
+    none is configured."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
 
@@ -45,7 +43,9 @@ async def get_ingest_service(
         raise RequestRejectedError(status_code=503, detail=f'ingest misconfigured: {exc}') from exc
     profile = profiles.detectors[0]
     policy = await get_ingest_policy()
-    if not profile.detector_model:
+    if recipe is None:
+        recipe = await project_recipe()
+    if recipe.runs('detect') and not profile.detector_model:
         raise RequestRejectedError(
             status_code=503,
             detail=(
@@ -55,9 +55,6 @@ async def get_ingest_service(
                 'proposals for this deployment'
             ),
         )
-    if recipe is None and current_project().record.slug == CORE_SLUG:
-        recipe = core_recipe(CoreFlags())
-    recipe = await with_library_settings(recipe)
     return CurationIngestService(
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),

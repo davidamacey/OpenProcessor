@@ -190,11 +190,6 @@ def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
     )
 
 
-def frame_embed_spec() -> wire.EmbedSpec:
-    """The whole-frame encoder of the core routes (``OP_CORE_ENCODER``)."""
-    return embed_spec_of(_use('frame'))
-
-
 def crop_embed_spec() -> wire.CropEmbedSpec:
     """The crop encoder of the core routes (``OP_CORE_ENCODER``)."""
     return crop_spec_of(_use('crop'))
@@ -851,8 +846,7 @@ async def core_products(
     face_confidence: float = FACE_CONFIDENCE,
     ocr_filter: tuple[float, float] = (0.5, 0.8),
 ) -> CoreProducts:
-    """One engine call for ``/analyze`` (``analyze``, ``analyze_batch``) or core ``/ingest``
-    (``ingest_core``) with the branches asked for, planned by
+    """One engine call for ``/analyze`` (``analyze``, ``analyze_batch``) with the branches asked for, planned by
     :func:`src.domain.processing_plan.resolve` (so a route cannot ask for a branch it may not run).
 
     Args:

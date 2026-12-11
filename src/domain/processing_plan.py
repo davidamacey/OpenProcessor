@@ -27,11 +27,10 @@ Branch = Literal[
     'faces',
     'face_embed',
     'ocr',
-    'near_duplicates',
     'region',
     'signals',
 ]
-RouteKey = Literal['analyze', 'analyze_batch', 'ingest_core', 'library_ingest', 'curation_ingest']
+RouteKey = Literal['analyze', 'analyze_batch', 'library_ingest', 'curation_ingest']
 PlanErrorReason = Literal[
     'unknown_branch',
     'empty_plan',
@@ -40,7 +39,6 @@ PlanErrorReason = Literal[
     'missing_dependency',
     'condition_on_unconditional',
     'empty_condition',
-    'paired_branches',
     'faces_disabled',
     'plan_required',
 ]
@@ -51,7 +49,6 @@ BRANCHES: tuple[Branch, ...] = get_args(Branch)
 REQUIRES: Mapping[Branch, tuple[Branch, ...]] = {
     'embed_crops': ('detect',),
     'face_embed': ('faces',),
-    'near_duplicates': ('embed_frame',),
     'region': ('detect',),
 }
 
@@ -65,19 +62,8 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
     'analyze_batch': frozenset(
         {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr'}
     ),
-    'ingest_core': frozenset(
-        {
-            'detect',
-            'embed_frame',
-            'embed_crops',
-            'faces',
-            'face_embed',
-            'ocr',
-            'near_duplicates',
-        }
-    ),
-    # A library stores faces, text and quality signals; duplicate groups are made after ingest by
-    # their own run, so ``near_duplicates`` is not an engine branch of ingest.
+    # A library stores faces, text and quality signals. Duplicate groups are made after ingest by their
+    # own run: ``near_duplicates`` is a stage of the processing choice, not a branch of the plan.
     'library_ingest': frozenset(
         {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'}
     ),
@@ -91,15 +77,6 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
 DEFAULT: Mapping[RouteKey, tuple[Branch, ...]] = {
     'analyze': ('detect', 'faces', 'ocr'),
     'analyze_batch': ('detect', 'faces'),
-    'ingest_core': (
-        'detect',
-        'embed_frame',
-        'embed_crops',
-        'faces',
-        'face_embed',
-        'ocr',
-        'near_duplicates',
-    ),
 }
 
 
@@ -166,9 +143,6 @@ def _check_branches(
             for needed in REQUIRES.get(branch, ()):
                 if needed not in chosen:
                     raise PlanError('missing_dependency', needed)
-    # Core ingest stores per-category vector indexes: a detection with no vector has nowhere to go.
-    if route == 'ingest_core' and 'detect' in chosen and 'embed_crops' not in chosen:
-        raise PlanError('paired_branches', 'embed_crops')
     return tuple(b for b in BRANCHES if b in chosen)
 
 

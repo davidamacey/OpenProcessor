@@ -22,9 +22,10 @@ from src.domain.embedding_spaces import Target
 from src.domain.object_classes import DetectionCategory, category_of_name
 from src.domain.wire_ids import public_image_id, to_uuid
 from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
+from src.schemas.curation.processing import StageOverride
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_models import IngestResult, IngestSummary
-from src.services.curation.ingest_recipe import CoreFlags, IngestRecipe, core_recipe
 from src.services.library.search import frame_space
 from src.services.near_duplicates import profiles
 from src.services.vector_index.search import apply_plain_settings
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from src.domain.embedding_spaces import ResolvedSpace
     from src.schemas.curation.internal_ingest import CoreOptions, UploadedRequest
     from src.services.curation.ingest_models import BatchIngestResult
+    from src.services.curation.ingest_recipe import IngestRecipe
 
 #: Neighbours read per photo; a request lists at most this many candidates.
 CANDIDATE_K = 10
@@ -47,8 +49,25 @@ def _refusal(code: str, detail: str) -> RequestRejectedError:
     return RequestRejectedError(status_code=422, detail={'code': code, 'detail': detail})
 
 
-def recipe_of(options: CoreOptions) -> IngestRecipe:
-    """The recipe a core request ingests with.
+def override_of(options: CoreOptions) -> StageOverride:
+    """What the request's switches skip for this run: a switch that is off turns its stage off (the
+    stages that need it go too, :func:`~src.domain.processing_choice.narrow`); one that is on says
+    nothing, so the library's own choice decides. ``detect_near_duplicates`` is also off with
+    ``defer_heavy_ops``."""
+    return StageOverride(
+        detect=None if options.enable_detection else False,
+        embed_frame=None if options.enable_clip else False,
+        faces=None if options.enable_faces else False,
+        ocr=None if options.enable_ocr else False,
+        near_duplicates=(
+            None if options.detect_near_duplicates and not options.defer_heavy_ops else False
+        ),
+    )
+
+
+async def recipe_of(options: CoreOptions) -> IngestRecipe:
+    """The recipe a core request ingests with: the core library's processing choice narrowed by the
+    request's switches.
 
     A request with every ``enable_*`` switch off is valid: the photo is stored with no analysis.
 
@@ -62,15 +81,7 @@ def recipe_of(options: CoreOptions) -> IngestRecipe:
             'skip_duplicates=false is not supported: a photo is stored once per content; '
             'erase it first (DELETE /query/image/{image_id}) to send it again',
         )
-    return core_recipe(
-        CoreFlags(
-            detection=options.enable_detection,
-            clip=options.enable_clip,
-            faces=options.enable_faces,
-            ocr=options.enable_ocr,
-            near_duplicates=options.detect_near_duplicates and not options.defer_heavy_ops,
-        )
-    )
+    return await project_recipe(override_of(options))
 
 
 def client_metadata_of(request: UploadedRequest) -> list[dict[str, Any] | None]:
@@ -226,7 +237,7 @@ class _Stats:
         self.faces: dict[int, int] = {}
         self.texts: dict[int, tuple[int, str]] = {}
         self.near: dict[int, list[tuple[reads.PhotoName, float]]] = {}
-        self.frame_vectors = recipe.runs('embed_frame', default=True)
+        self.frame_vectors = recipe.runs('embed_frame')
         self.ocr_ran = recipe.runs_text()
 
 
@@ -235,7 +246,7 @@ async def _read_stats(
 ) -> tuple[dict[str, reads.PhotoName], _Stats]:
     """The stored photos of ``batch`` by content id, and what the new ones hold."""
     project = await bound_project_id()
-    wants_near = recipe.runs('near_duplicates', default=False)
+    wants_near = recipe.stage('near_duplicates')
     space = await frame_space() if wants_near else None  # before the session opens
     stats = _Stats(recipe)
     stored_ids = [to_uuid(r.image_id) for r in batch.results if r.status != 'failed' and r.image_id]
@@ -280,9 +291,9 @@ async def core_batch(
 async def core_totals(batch: BatchIngestResult) -> IngestSummary:
     """``batch``'s summary with the library counts of the photos it stored: the frame vectors,
     vehicles, people, faces and photos with text indexed, and the photos with near-duplicate
-    candidates (the numbers the core ``/ingest/batch`` answer carries under ``indexed``). A directory run
-    ingests with every analysis on, so the recipe is the default one."""
-    names, stats = await _read_stats(batch, core_recipe(CoreFlags()))
+    candidates (the numbers the core ``/ingest/batch`` answer carries under ``indexed``), read under the
+    core library's own choice."""
+    names, stats = await _read_stats(batch, await project_recipe())
     totals = batch.summary.model_copy()
     for result in batch.results:
         stored = names.get(result.image_id)

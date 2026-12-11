@@ -213,3 +213,25 @@ def test_class_facts_count_only_user_created_classes_as_missing_a_letter() -> No
     classes = [cls(0, 'detector'), cls(1, 'region'), cls(2, 'unknown'), cls(3, 'unknown', 'a')]
     active, missing, _below, free = class_facts(classes, ClassCounts(), reserved=['b', 'c'])
     assert (active, missing, free) == (4, 1, 23)
+
+
+def test_a_project_with_clustering_off_has_no_cluster_steps() -> None:
+    """The cluster and activate steps are part of the workflow only while the choice runs clustering."""
+    off = [s.id for s in build_steps(dataclasses.replace(EMPTY, clustering_on=False)).steps]
+    assert 'cluster' not in off
+    assert 'activate' not in off
+    on = [s.id for s in build_steps(EMPTY).steps]
+    assert {'cluster', 'activate'} <= set(on)
+
+
+def test_a_project_with_near_duplicates_off_has_no_near_duplicate_step() -> None:
+    off = [s.id for s in build_steps(dataclasses.replace(EMPTY, near_duplicates_on=False)).steps]
+    assert 'near_dups' not in off
+    assert 'near_dups' in [s.id for s in build_steps(EMPTY).steps]
+
+
+def test_the_next_step_skips_a_step_that_is_left_out() -> None:
+    facts = dataclasses.replace(EMPTY, images=5, active_classes=1, clustering_on=False)
+    result = build_steps(facts)
+    assert result.next is not None
+    assert result.next.id not in {'cluster', 'activate'}

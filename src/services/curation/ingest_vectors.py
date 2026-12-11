@@ -103,7 +103,7 @@ async def write_vectors(
     attached: AttachOutcome,
     before: Mapping[int, int],
     *,
-    frame_mode_none: bool,
+    frame_off: bool,
 ) -> None:
     """The vectors of the items created now and of the new photos; a gap for each that has none.
     A kept item of a stored photo whose box token moved since ``before`` (the machine gave it a new
@@ -161,9 +161,7 @@ async def write_vectors(
         if whole is not None and len(whole):
             frames.append(VectorRow(group.photo_keys[i], [float(v) for v in whole]))
         else:
-            frame_gaps.append(
-                (group.photo_keys[i], 'not_selected' if frame_mode_none else 'failed')
-            )
+            frame_gaps.append((group.photo_keys[i], 'not_selected' if frame_off else 'failed'))
     await insert_vectors(session, project, lock_key, spaces.frame, frames)
     await record_gaps(session, project, spaces.frame.id, frame_gaps)
 

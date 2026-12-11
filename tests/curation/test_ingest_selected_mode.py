@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _content_fake import offline_file, offline_files
 
-from curation.ingest_fakes import _jpeg_bytes, _make_service
+from curation.ingest_fakes import _jpeg_bytes, _make_service, bound_recipe
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
 
 
@@ -79,8 +79,9 @@ async def test_selected_mode_still_embeds_an_unclassed_item_above_the_minimum(
 
 
 @pytest.mark.asyncio
-async def test_lazy_mode_stores_everything_deferred(record_rows: Record) -> None:
-    svc = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
+async def test_embed_crops_off_stores_everything_deferred(record_rows: Record) -> None:
+    svc = _service(IngestPolicy())
+    svc.recipe = bound_recipe('embed_crops')
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded) == (0, 3)
     assert result.n_embed_failed == 0

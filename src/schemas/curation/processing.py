@@ -35,6 +35,27 @@ class ProcessingStages(_Wire):
     previews: bool
 
 
+class StageOverride(_Wire):
+    """What one run skips. A run may only narrow the project's choice: `false` skips the stage (and the
+    stages that need it), `true` or absent leaves the project's choice alone, and `true` for a stage
+    the project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`)."""
+
+    detect: bool | None = None
+    region: bool | None = None
+    embed_crops: bool | None = None
+    embed_frame: bool | None = None
+    faces: bool | None = None
+    ocr: bool | None = None
+    near_duplicates: bool | None = None
+    signals: bool | None = None
+    clustering: bool | None = None
+    previews: bool | None = None
+
+    def stated(self) -> dict[str, bool]:
+        """The stages the run says something about, as the domain's :func:`narrow` takes them."""
+        return self.model_dump(exclude_none=True)
+
+
 class ProcessingProposal(_Wire):
     """A choice to preview: exactly one of a named preset and a whole stage set."""
 

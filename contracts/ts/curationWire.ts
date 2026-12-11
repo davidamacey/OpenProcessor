@@ -26,10 +26,6 @@ export interface BatchIngestSummaryResponse {
   near_duplicates: number;
 }
 
-export interface ClusteringPolicy {
-  automatic: boolean;
-}
-
 export interface CurationBatchIngestResponse {
   status: 'success' | 'partial' | 'error';
   summary: BatchIngestSummaryResponse;
@@ -124,7 +120,7 @@ export interface EmbeddingPolicy {
   min_confidence: number | null;
   min_box_area_frac: number | null;
   max_per_image: number | null;
-  mode: 'all' | 'selected' | 'lazy' | 'none';
+  mode: 'all' | 'selected';
   classes: string[];
 }
 
@@ -225,14 +221,12 @@ export interface IngestObjectsRequest {
 export interface IngestPolicy {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   revision: number;
 }
 
 export interface IngestPolicyBody {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
 }
 
 export interface IngestPolicyPreview {
@@ -249,7 +243,6 @@ export interface IngestPolicyPreview {
 export interface IngestPolicyPutResponse {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   revision: number;
   unknown_names: string[];
 }
@@ -257,7 +250,6 @@ export interface IngestPolicyPutResponse {
 export interface IngestPolicyUpdate {
   detect: DetectFilter;
   embedding: EmbeddingPolicy;
-  clustering: ClusteringPolicy;
   expected_revision: number;
 }
 

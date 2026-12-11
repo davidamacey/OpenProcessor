@@ -3,18 +3,33 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import uuid
 from typing import Any
 
 import pytest
+from curation.ingest_fakes import bound_recipe
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import core_ingest_reads as reads
+from src.domain.processing_choice import narrow
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.internal_ingest import CoreOptions, UploadedRequest
 from src.services import core_ingest_adapter as adapter
 from src.services.curation.ingest_models import BatchIngestResult, DetectorError, IngestResult
-from src.services.curation.ingest_recipe import CoreFlags, core_recipe, curation_recipe
+
+
+@pytest.fixture(autouse=True)
+def _core_library_recipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The core library's stored choice is ``full``: ``project_recipe`` narrows it by the request."""
+
+    async def project_recipe(stages: Any = None) -> Any:
+        recipe = bound_recipe(kind='library')
+        if stages is None:
+            return recipe
+        return dataclasses.replace(recipe, choice=narrow(recipe.choice, stages.stated()).choice)
+
+    monkeypatch.setattr(adapter, 'project_recipe', project_recipe)
 
 
 PROJECT = uuid.uuid4()
@@ -49,34 +64,46 @@ def _code(exc: pytest.ExceptionInfo[RequestRejectedError]) -> str:
     return exc.value.detail['code']
 
 
-def test_a_plain_request_is_the_default_core_recipe() -> None:
-    recipe = adapter.recipe_of(CoreOptions())
-    assert recipe.route == 'ingest_core'
-    assert recipe.plan is not None
-    assert recipe.plan.runs('near_duplicates')
-    assert recipe.runs('faces', default=False)
+@pytest.mark.asyncio
+async def test_a_plain_request_is_the_core_librarys_own_choice() -> None:
+    recipe = await adapter.recipe_of(CoreOptions())
+    assert recipe.route == 'library_ingest'
+    assert recipe.stage('near_duplicates')
+    assert recipe.runs('faces')
+    assert recipe.runs(
+        'signals'
+    )  # the core library gained the signals branch (plan 10, section 3.2)
 
 
-def test_defer_heavy_ops_drops_only_the_candidate_lookup() -> None:
-    recipe = adapter.recipe_of(CoreOptions(defer_heavy_ops=True))
-    assert recipe.plan is not None
-    assert not recipe.plan.runs('near_duplicates')
-    assert recipe.plan.runs('embed_frame')
+@pytest.mark.asyncio
+async def test_defer_heavy_ops_drops_only_the_candidate_lookup() -> None:
+    recipe = await adapter.recipe_of(CoreOptions(defer_heavy_ops=True))
+    assert not recipe.stage('near_duplicates')
+    assert recipe.runs('embed_frame')
 
 
-def test_skip_duplicates_false_is_refused_not_ignored() -> None:
+@pytest.mark.asyncio
+async def test_clip_off_takes_the_candidate_lookup_with_it() -> None:
+    recipe = await adapter.recipe_of(CoreOptions(enable_clip=False))
+    assert not recipe.runs('embed_frame')
+    assert not recipe.stage('near_duplicates')  # it needs the frame vector
+
+
+@pytest.mark.asyncio
+async def test_skip_duplicates_false_is_refused_not_ignored() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        adapter.recipe_of(CoreOptions(skip_duplicates=False))
+        await adapter.recipe_of(CoreOptions(skip_duplicates=False))
     assert refused.value.status_code == 422
     assert _code(refused) == 'core_duplicates_not_reingested'
 
 
-def test_a_request_with_every_switch_off_is_a_bare_store() -> None:
-    recipe = adapter.recipe_of(
+@pytest.mark.asyncio
+async def test_a_request_with_every_switch_off_still_stores_signals() -> None:
+    """Every ``enable_*`` off leaves only the stages the request has no switch for."""
+    recipe = await adapter.recipe_of(
         CoreOptions(enable_ocr=False, enable_detection=False, enable_faces=False, enable_clip=False)
     )
-    assert recipe.plan is not None
-    assert recipe.plan.branches == ()
+    assert recipe.plan.branches == ('signals',)
 
 
 def test_metadata_and_the_photos_path_are_kept_under_the_keys_the_reads_use() -> None:
@@ -180,7 +207,7 @@ async def test_a_stored_photo_gets_its_counts_by_category_and_its_clients_id(
     core = await adapter.core_batch(
         _request(['client-new', None, None]),
         _batch(),
-        core_recipe(CoreFlags(near_duplicates=False)),
+        bound_recipe('near_duplicates', kind='library'),
     )
     new, dup, failed = core.photos
     assert (new.status, new.image_id) == ('success', 'client-new')
@@ -217,14 +244,14 @@ async def test_a_batch_summary_carries_the_library_counts_of_its_new_photos(
 async def test_a_photo_sent_without_an_id_is_named_by_its_content(stored: dict[str, Any]) -> None:
     stored['names'][NEW] = reads.PhotoName(10, NEW, None)
     core = await adapter.core_batch(
-        _request([None, None, None]), _batch(), core_recipe(CoreFlags(near_duplicates=False))
+        _request([None, None, None]), _batch(), bound_recipe('near_duplicates', kind='library')
     )
     assert core.photos[0].image_id == NEW
 
 
 @pytest.mark.asyncio
 async def test_ocr_and_clip_off_report_no_text_and_no_frame_vector(stored: dict[str, Any]) -> None:
-    recipe = core_recipe(CoreFlags(ocr=False, clip=False, near_duplicates=False))
+    recipe = bound_recipe('ocr', 'embed_frame', kind='library')
     core = await adapter.core_batch(_request(['a', 'b', 'c']), _batch(), recipe)
     assert core.photos[0].ocr_texts is None
     assert core.photos[0].frame_vector is False
@@ -248,8 +275,9 @@ async def test_a_client_id_that_names_other_bytes_is_refused_before_anything_is_
     assert refused[0].source_identifier == 'taken'
 
 
-def test_the_workspace_recipe_is_not_the_core_one() -> None:
-    assert curation_recipe().route == 'curation_ingest'
+def test_the_workspace_recipe_is_not_the_library_one() -> None:
+    assert bound_recipe(kind='workspace').route == 'curation_ingest'
+    assert bound_recipe(kind='library').route == 'library_ingest'
 
 
 def test_a_stored_photo_is_called_by_its_path_then_its_id_then_its_content() -> None:

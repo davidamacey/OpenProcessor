@@ -1,6 +1,6 @@
 """One-command baseline run: ingest a manifest into a throwaway project and report.
 
-Creates a project ``<slug-prefix>-<utc stamp>``, sets its ingest policy, ingests
+Creates a project ``<slug-prefix>-<utc stamp>``, sets its ingest policy and the stages it skips, ingests
 the manifest through ``POST /curation/projects/{slug}/ingest/batch``, waits for
 the requested later stages, and writes ``<out>.json`` and ``<out>.md``: images/s,
 items/s, bytes moved, per-stage timers (the ``op_pipeline_stage_*`` series plus
@@ -18,7 +18,7 @@ kernel to drop the page cache of every manifest file before each repetition, so 
 the device. The report records the load average at the start and end of a run and marks the run
 noisy when the 1-minute average at the start was above 16 (repeat it before it decides anything).
 
-    run_baseline.py MANIFEST --api-url URL --slug-prefix NAME --policy all|selected|lazy \\
+    run_baseline.py MANIFEST --api-url URL --slug-prefix NAME --policy all|selected [--skip STAGE ...] \\
         --out PATH_NO_SUFFIX [--stages ingest,embed,region,vlm,cluster] \\
         [--worker-metrics-url URL] \\
         [--frame-engine-metrics-url URL] \\
@@ -199,6 +199,18 @@ def _set_policy(client: httpx.Client, slug: str, policy: str, classes: list[str]
     client.put(_scoped(slug, '/ingest/policy'), json=body).raise_for_status()
 
 
+def set_skipped_stages(client: httpx.Client, url: str, skip: list[str]) -> None:
+    """Turn ``skip`` off in the project's processing choice (``url`` is its ``.../processing``
+    route). Nothing else is changed: the server refuses a set that breaks a dependency, so name a
+    stage and every stage that needs it."""
+    if not skip:
+        return
+    view = client.get(url).raise_for_status().json()
+    stages = {**view['stages'], **dict.fromkeys(skip, False)}
+    body = {'stages': stages, 'expected_revision': view['revision']}
+    client.put(url, json=body).raise_for_status()
+
+
 def _ingest_batch(
     client: httpx.Client, slug: str, paths: list[str], clock: Callable[[], float]
 ) -> BatchOutcome:
@@ -335,7 +347,14 @@ def build_parser() -> argparse.ArgumentParser:
     api_auth.add_api_key_argument(p)
     p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     p.add_argument('--slug-prefix', required=True)
-    p.add_argument('--policy', choices=('all', 'selected', 'lazy'), required=True)
+    p.add_argument('--policy', choices=('all', 'selected'), required=True)
+    p.add_argument(
+        '--skip',
+        action='append',
+        default=[],
+        metavar='STAGE',
+        help='a processing stage to turn off for the run project (repeatable), e.g. embed_crops',
+    )
     p.add_argument(
         '--selected-classes', nargs='*', default=[], help='classes for --policy selected'
     )
@@ -416,6 +435,7 @@ def run(
     ) as client:
         client.post('/projects', json={'slug': slug, 'display_name': slug}).raise_for_status()
         _set_policy(client, slug, args.policy, args.selected_classes)
+        set_skipped_stages(client, _scoped(slug, '/processing'), args.skip)
 
         warm = min(args.warmup, len(sent))
         batches = [
@@ -452,7 +472,7 @@ def run(
             'vlm': {'run_vlm': 'true'},
         }
         for name, params in label_runs.items():
-            if name in stages and (name != 'embed' or args.policy == 'lazy'):
+            if name in stages and (name != 'embed' or 'embed_crops' in args.skip):
                 stage_wall[name] = {'wall_s': _run_autolabel(client, slug, params, **wait)}
         if 'cluster' in stages:
             stage_wall['cluster'] = {'wall_s': _run_cluster(client, slug, **wait)}
@@ -475,6 +495,7 @@ def run(
         },
         'config': {
             'policy': args.policy,
+            'skipped_stages': sorted(args.skip),
             'batch_size': args.batch_size,
             'warmup': warm,
             'stages': sorted(stages),

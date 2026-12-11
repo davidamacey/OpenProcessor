@@ -121,7 +121,7 @@ a policy change on the stored data without writing:
 
 ```bash
 curl -s -X POST http://localhost:4603/curation/projects/nas-photos/ingest/policy/preview \
-  -H 'content-type: application/json' -d '{"embedding": {"mode": "lazy"}}'
+  -H 'content-type: application/json' -d '{"embedding": {"mode": "selected", "classes": ["person"]}}'
 ```
 
 Re-running the same images costs almost nothing: stored images are recognized by content

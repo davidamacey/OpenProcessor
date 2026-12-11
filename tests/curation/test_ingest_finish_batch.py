@@ -20,7 +20,13 @@ import numpy as np
 import pytest
 from _content_fake import offline_files
 
-from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
+from curation.ingest_fakes import (
+    FakePEEncoder,
+    FakeTritonPool,
+    _attach_engine,
+    _jpeg_bytes,
+    bound_recipe,
+)
 from curation.ingest_session_fakes import Sessions, count_sessions
 from src.config import CurationConfig, DetectionProfile
 from src.domain.content_ref import imohash_hex
@@ -88,6 +94,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
         config=CurationConfig(),
         policy=IngestPolicy(),
         class_ensurer=ensurer,
+        recipe=bound_recipe(),
     )
     _attach_engine(svc, triton, detections)
     return svc

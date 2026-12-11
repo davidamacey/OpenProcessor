@@ -434,7 +434,9 @@ async def _read_photo(
 async def waiting(session: AsyncSession, project: uuid.UUID, plan: Plan) -> bool:
     """Whether either work list has a photo (a new analyser, a photo with no row or one that is not ``done``)."""
     for kind, analyser in ((BOXES_KIND, plan.boxes_analyser), (READ_KIND, plan.read_analyser)):
-        if await photos_needing(session, project, kind=kind, analyser_id=analyser, limit=1):
+        if await photos_needing(
+            session, project, kind=kind, analyser_id=analyser, limit=1, detected_only=True
+        ):
             return True
     return False
 

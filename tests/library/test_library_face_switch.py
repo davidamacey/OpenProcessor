@@ -10,6 +10,7 @@ settings row and run the erasure of one library beside another.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -333,7 +334,7 @@ def _off_service(tmp_path: Any) -> Any:
 
     from curation.engine_fakes import engine_service
 
-    svc, *_ = engine_service(tmp_path)
+    svc, *_ = engine_service(tmp_path, kind='library')
     svc.recipe = dataclasses.replace(svc.recipe, library_values=OFF)
     return svc
 
@@ -345,7 +346,7 @@ def test_the_plan_of_a_library_that_is_off_has_no_face_branch_while_another_libr
 
     from src.services.curation import ingest_gpu_decode
 
-    other, *_ = engine_service(tmp_path)
+    other, *_ = engine_service(tmp_path, kind='library')
     plan = ingest_gpu_decode.ingest_engine_plan(_off_service(tmp_path), library=True)
     assert plan.branches == ('detect', 'embed_frame', 'embed_crops', 'ocr', 'signals')
     assert plan.faces is None
@@ -391,16 +392,39 @@ async def test_a_photo_of_a_library_that_is_off_is_stored_with_faces_skipped(
     assert not calls.plans[0].runs('faces')
 
 
-def test_the_core_recipe_drops_the_face_flag_of_a_library_that_is_off(
+def test_a_library_recipe_runs_no_faces_for_a_library_that_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.services.curation.ingest_recipe import CoreFlags, core_recipe
+    from curation.ingest_fakes import bound_recipe
 
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
-    assert core_recipe(CoreFlags()).runs('faces', default=False)
-    off = core_recipe(CoreFlags(), OFF)
-    assert not off.runs('faces', default=True)
+    on = bound_recipe(kind='library')
+    assert on.runs('faces')
+    assert on.runs_faces()
+    off = dataclasses.replace(on, library_values=OFF)
+    assert off.runs('faces')  # the choice is unchanged: the library switch is the second key
+    assert not off.runs_faces()
     assert off.library_values == OFF
+
+
+class _NoSession:
+    """A session context that opens nothing: the stand-in of ``processing_store.read`` ignores it."""
+
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+def _stored_with(values: settings.LibraryValues, kind: Any) -> Any:
+    """What ``processing_store.read`` answers for a project that never stored a choice."""
+    from src.domain.processing_choice import stored_choice
+    from src.services.curation.processing_store import StoredProcessing
+
+    faces = None if kind == 'workspace' else values.faces_enabled
+    row = SimpleNamespace(library={'faces_enabled': values.faces_enabled}, processing=None)
+    return StoredProcessing(stored_choice(kind, None, library_faces=faces), 1, row)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
@@ -423,9 +447,9 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
 
         return IngestPolicy()
 
-    async def values(project: uuid.UUID) -> settings.LibraryValues:
+    async def read(_session: Any, project: uuid.UUID, kind: Any) -> Any:
         seen.append(project)
-        return OFF
+        return _stored_with(OFF, kind)
 
     class Registry:
         async def snapshot(self) -> Any:
@@ -436,7 +460,8 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     monkeypatch.setattr(factory, 'refreshed_ingest_profiles', profiles)
     monkeypatch.setattr(factory, 'get_ingest_policy', policy)
-    monkeypatch.setattr(ingest_library_settings, 'library_values', values)
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
+    monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)
     monkeypatch.setattr(factory, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
     import dataclasses
 
@@ -483,9 +508,9 @@ def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[u
 
         return IngestPolicy()
 
-    async def read(project: uuid.UUID) -> Any:
+    async def read(_session: Any, project: uuid.UUID, kind: Any) -> Any:
         seen.append(project)
-        return values
+        return _stored_with(values, kind)
 
     class Registry:
         async def snapshot(self) -> Any:
@@ -499,7 +524,8 @@ def _patch_worker_ingest(monkeypatch: pytest.MonkeyPatch, values: Any) -> list[u
     monkeypatch.setattr(ingest_detector, 'refreshed_ingest_profiles', profiles)
     monkeypatch.setattr(ingest_policy_store, 'get_ingest_policy', policy)
     monkeypatch.setattr(ingest_module, 'CurationIngestService', lambda **kw: SimpleNamespace(**kw))
-    monkeypatch.setattr(ingest_library_settings, 'library_values', read)
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
+    monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)
     return seen
 
 
@@ -533,12 +559,15 @@ async def test_the_worker_ingest_of_a_workspace_is_unchanged(
     seen = _patch_worker_ingest(monkeypatch, OFF)
     worker = WorkerIngest()
     try:
-        with bind_project(workspace_record):
+        with bind_project(dataclasses.replace(workspace_record, id=PROJECT)):
             service = await worker.service()
     finally:
         await worker.aclose()
-    assert getattr(service, 'recipe', None) is None  # the service builds its own default, as before
-    assert seen == []  # a workspace has no library settings to read
+    assert service.recipe.route == 'curation_ingest'
+    assert (
+        service.recipe.library_values == settings.LibraryValues()
+    )  # a workspace has no library settings
+    assert seen == [PROJECT]  # only its processing choice is read
 
 
 @pytest.mark.asyncio
@@ -577,10 +606,11 @@ async def test_the_dataset_import_of_a_workspace_is_unchanged(
     seen = _patch_worker_ingest(monkeypatch, OFF)
     monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
     runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
-    with bind_project(workspace_record):
+    with bind_project(dataclasses.replace(workspace_record, id=PROJECT)):
         service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
-    assert getattr(service, 'recipe', None) is None
-    assert seen == []
+    assert service.recipe.route == 'curation_ingest'
+    assert service.recipe.library_values == settings.LibraryValues()
+    assert seen == [PROJECT]  # only its processing choice is read
 
 
 # --- the people stage and the assignment job obey the switch ---------------------------------------------

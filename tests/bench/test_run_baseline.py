@@ -26,6 +26,7 @@ class FakeStack:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str]] = []
         self.policy: dict | None = None
+        self.processing: dict | None = None
         self.metric_reads = 0
         self.drain_polls = 0
         self.cluster_polls = 0
@@ -51,6 +52,13 @@ class FakeStack:
         if path.endswith('/ingest/policy') and request.method == 'PUT':
             self.policy = json.loads(body)
             return httpx.Response(200, json={'revision': 4})
+        if path.endswith('/processing') and request.method == 'GET':
+            return httpx.Response(
+                200, json={'revision': 2, 'stages': {'detect': True, 'embed_crops': True}}
+            )
+        if path.endswith('/processing') and request.method == 'PUT':
+            self.processing = json.loads(body)
+            return httpx.Response(200, json={})
         if path.endswith('/ingest/batch'):
             n = len(json.loads(body)['items'])
             return httpx.Response(
@@ -150,6 +158,29 @@ def test_full_run_report_math_and_calls(manifest: Path, tmp_path: Path) -> None:
     assert start[0] == 'POST'
     assert json.loads(start[2]) == {'target': 'item'}
     assert not any('auto_label' in c[1] for c in stack.calls)
+
+
+def test_skip_turns_the_stage_off_before_the_first_ingest(manifest: Path, tmp_path: Path) -> None:
+    stack = FakeStack()
+    report = _run(_args(manifest, tmp_path, ['--skip', 'embed_crops']), stack)
+    assert stack.processing == {
+        'stages': {'detect': True, 'embed_crops': False},
+        'expected_revision': 2,
+    }
+    assert report['config']['skipped_stages'] == ['embed_crops']
+    put = next(
+        i for i, c in enumerate(stack.calls) if c[0] == 'PUT' and c[1].endswith('/processing')
+    )
+    first_batch = next(i for i, c in enumerate(stack.calls) if c[1].endswith('/ingest/batch'))
+    assert put < first_batch
+
+
+def test_a_run_without_skip_never_touches_the_processing_choice(
+    manifest: Path, tmp_path: Path
+) -> None:
+    stack = FakeStack()
+    _run(_args(manifest, tmp_path), stack)
+    assert not any(c[1].endswith('/processing') for c in stack.calls)
 
 
 def test_outputs_contain_no_image_paths(manifest: Path, tmp_path: Path) -> None:

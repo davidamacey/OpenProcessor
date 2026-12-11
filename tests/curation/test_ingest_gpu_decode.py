@@ -14,7 +14,7 @@ from _content_fake import offline_file, offline_files
 from tritonclient.utils import InferenceServerException
 
 from curation.engine_fakes import engine_service, register
-from curation.ingest_fakes import _jpeg_bytes
+from curation.ingest_fakes import _jpeg_bytes, bound_recipe
 from src.clients import frame_engine
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
@@ -140,9 +140,9 @@ def test_the_plan_carries_the_class_ids_whose_names_pass_the_class_lists(
 
 
 @pytest.mark.asyncio
-async def test_lazy_embedding_asks_for_no_crop_vectors(tmp_path, record_rows: Record) -> None:
+async def test_embed_crops_off_asks_for_no_crop_vectors(tmp_path, record_rows: Record) -> None:
     svc, _triton, engine, sizes = engine_service(tmp_path)
-    svc.policy = IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))
+    svc.recipe = bound_recipe('embed_crops')
     big = register(sizes, _jpeg_bytes((640, 480), seed=5), (640, 480))
     await svc.ingest_batch(offline_files([big]), ['/x/l.jpg'])
     [call] = engine.calls

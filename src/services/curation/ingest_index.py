@@ -47,7 +47,7 @@ from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.config.project_context import current_project_key
 from src.core.logging import get_logger
-from src.db.repos.analysers import LedgerEntry, record_ledger, renditions_analyser
+from src.db.repos.analysers import LedgerEntry, clear_stage_off, record_ledger, renditions_analyser
 from src.db.repos.library_files import stored_at_keys
 from src.db.repos.photos import (
     NewPhoto,
@@ -62,9 +62,9 @@ from src.db.repos.photos import (
 from src.db.session import async_session_factory, project_tx
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.embedding_state import EMBEDDED, FAILED
+from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.storage_keys import STORE_ROOT, is_quarantinable, original_sha
 from src.services.accounts import quota
-from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_group_rows import (
@@ -100,6 +100,7 @@ from src.services.curation.ingest_objects import (
     detector_analysers,
     found_objects,
     import_analysers,
+    main_detector_analyser,
     open_vocab_analysers,
     origin_analyser,
     profile_settings,
@@ -147,14 +148,12 @@ _DATABASE_DOWN = (PoolTimeoutError, OperationalError)
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.library_files import StoredAtKey
     from src.db.repos.photo_refresh import PhotoFace
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
-    from src.services.clustering.assign import Placement
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.record.attach import AttachOutcome
@@ -219,18 +218,6 @@ class IndexOutcome:
     what a re-run of one photo reports."""
 
 
-async def place_vectors(item_ids: Sequence[str], vectors: np.ndarray) -> list[Placement]:
-    """Place items by the serving partition's prototypes (4F ``assign.place_new``) in a read of
-    their own; empty when the project has no serving partition for the item target. A failure of
-    the read refuses the call: a placement that silently vanished would leave an item looking
-    unclustered. This is the re-embed pass's read."""
-    project = await bound_project_id()
-    async with async_session_factory()() as session, project_tx(session, project):
-        return await place_new(
-            session, project=project, target='item', item_ids=item_ids, vectors=vectors
-        )
-
-
 async def embed_items(
     service: CurationIngestService,
     items: list[DetectedItem],
@@ -241,9 +228,16 @@ async def embed_items(
 ) -> None:
     """Give the items the project's embedding policy selects a vector and
     stamp every item's ``embedding_state``: ``embedded``, ``failed`` (the
-    encoder raised) or the policy's skip state. Only selected crops reach the
-    encoder; a skipped item keeps no vector of any kind."""
-    states = select_for_embedding(items, service.policy.embedding, width, height)
+    encoder raised, or the choice runs no ``embed_crops`` so the engine made no crop vector) or the
+    policy's skip state. Only selected crops reach the encoder; a skipped item keeps no vector of
+    any kind."""
+    states = select_for_embedding(
+        items,
+        service.policy.embedding,
+        width,
+        height,
+        embed_crops=service.recipe.runs('embed_crops'),
+    )
     wanted: list[int] = []
     for i, state in enumerate(states):
         if state == EMBEDDED:
@@ -261,10 +255,9 @@ async def embed_items(
 
 
 async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext) -> Any:
-    """The image's whole-frame vector, or ``None`` for detection only (mode ``none``
-    stores no vector of any kind; the GPU decode computes this one in its single pass
-    and it is dropped here) or when the encoder fails."""
-    if service.policy.embedding.mode == 'none':
+    """The image's whole-frame vector, or ``None`` when the choice runs no ``embed_frame`` (the
+    engine computed none) or when the encoder fails."""
+    if not service.recipe.runs('embed_frame'):
         return None
     try:
         return ctx.require_frame().whole_embedding
@@ -281,7 +274,7 @@ class PreparedImage:
     items: list[DetectedItem]
     cids: list[str]
     bnorms: list[list[float]]
-    full_var: float
+    full_var: float | None
     box_vars: list[float | None]
     whole_frame_embedding: Any
     detector_errors: list[DetectorError]
@@ -783,23 +776,33 @@ async def _store_group(
     )
     await write_vectors(
         session, project, lock_key, spaces, group, attached, before,
-        frame_mode_none=(
-            service.policy.embedding.mode == 'none'
-            or not service.recipe.runs('embed_frame', default=True)
-        ),
+        frame_off=not service.recipe.runs('embed_frame'),
     )  # fmt: skip
-    await place_created(session, project, group, attached)
-    await seed_region_stage(
-        session,
-        project,
-        [*new_items(prepared, group, attached), *kept_items(prepared, group, attached)],
-        context,
-    )
-    main = detectors.get(detector_identity(service.profile))
-    if main is not None:
+    if service.recipe.stage('clustering'):
+        await place_created(session, project, group, attached)
+    if service.recipe.stage('region'):
+        await seed_region_stage(
+            session,
+            project,
+            [*new_items(prepared, group, attached), *kept_items(prepared, group, attached)],
+            context,
+        )
+    if not service.recipe.runs('detect'):
+        skipped = await main_detector_analyser(session, service)
         ledger += [
-            LedgerEntry(group.photo_keys[i], 'detector', main, 'done') for i in group.inserted
+            LedgerEntry(group.photo_keys[i], 'detector', skipped, 'skipped', STAGE_OFF_REASON)
+            for i in group.inserted
         ]
+    else:
+        # a stored photo the detector ran on now (a re-run) is no longer one stored with detect off
+        stored_before = [
+            group.photo_keys[i] for i in sorted(group.photo_keys) if i not in group.inserted
+        ]
+        await clear_stage_off(session, project, stored_before, 'detector')
+        if (main := detectors.get(detector_identity(service.profile))) is not None:
+            ledger += [
+                LedgerEntry(group.photo_keys[i], 'detector', main, 'done') for i in group.inserted
+            ]
     if spaces.face is not None:
         await forget_old_faces(session, project, lock_key, group.faces)
         ledger += await store_library(
@@ -933,6 +936,5 @@ __all__ = [
     'Replaces',
     'commit_group',
     'index_items',
-    'place_vectors',
     'prepare_image',
 ]

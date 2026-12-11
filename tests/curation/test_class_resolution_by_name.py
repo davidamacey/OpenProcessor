@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from _content_fake import offline_file
 
-from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
+from curation.ingest_fakes import (
+    FakePEEncoder,
+    FakeTritonPool,
+    _attach_engine,
+    _jpeg_bytes,
+    bound_recipe,
+)
 from src.config import CurationConfig, DetectionProfile
 from src.domain.ingest_class_sources import (
     DETECTOR_CLASS_SOURCE,
@@ -177,6 +183,7 @@ def _service(
         config=CurationConfig(),
         policy=policy,
         class_ensurer=ensurer,
+        recipe=bound_recipe(),
     )
     _attach_engine(svc, triton, detections)
     return svc
