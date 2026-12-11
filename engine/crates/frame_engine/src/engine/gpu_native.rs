@@ -79,12 +79,10 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
             family.name()
         ));
     }
-    let sessions = Arc::new(ExecutorSessions::new(
-        rust,
-        Arc::new(trt),
-        choices,
-        metrics.models.clone(),
-    ));
+    let sessions = Arc::new(
+        ExecutorSessions::new(rust, Arc::new(trt), choices, metrics.models.clone())
+            .with_rows_precisions(s.native.rows_precisions()),
+    );
     let cfg = NativeConfig {
         pool_bytes: u64::from(s.pool_mib) * MIB,
         reserve_bytes: u64::from(s.native.vram_reserve_mib) * MIB,
