@@ -8,6 +8,7 @@ import numpy as np
 
 from src.clients import frame_engine
 from src.domain import frame_engine_wire as wire
+from src.domain.suppression import SuppressionSettings
 from src.services import engine_inference
 
 
@@ -107,8 +108,10 @@ def install(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     monkeypatch.setattr(frame_engine, 'process', fake.process)
     monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: object())
 
-    async def detector(model: str, **_: Any) -> wire.DetectorSpec:
-        return wire.DetectorSpec(model, 640, 114)
+    async def detector(
+        model: str, suppression: SuppressionSettings | None = None
+    ) -> wire.DetectorSpec:
+        return wire.DetectorSpec(model, 640, 114, suppression or SuppressionSettings())
 
     monkeypatch.setattr(engine_inference, 'detector_spec', detector)
     monkeypatch.setattr('src.utils.class_names.get_class_names', lambda _m: {0: 'cat', 1: 'dog'})

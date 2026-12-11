@@ -137,11 +137,11 @@ def test_a_primary_serving_the_fused_tensor_activates(client: TestClient, pool: 
     assert client.post(f'{PREFIX}/birds/activate', json={}).status_code == 200
 
 
-def test_the_secondary_is_checked_against_the_raw_output_contract(
+def test_a_later_detector_is_checked_against_the_same_output_contract_as_the_main(
     client: TestClient, pool: Pool
 ) -> None:
-    both = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}]}
-    client.post(PREFIX, json={'name': 'both', 'body': both})
+    both = {'detectors': [{'model': 'birds'}, {'model': 'cls'}]}
+    assert client.post(PREFIX, json={'name': 'both', 'body': both}).status_code == 201
     pool.outputs['cls'] = ['num_dets']
     r = client.post(f'{PREFIX}/both/activate', json={})
     assert r.status_code == 422
@@ -210,12 +210,8 @@ def test_validate_route_and_schema(client: TestClient, pool: Pool) -> None:
     assert gated.json()['ok'] is False
     fields = client.get(f'{PREFIX}/schema').json()['fields']
     assert {f['scope'] for f in fields} == {'main', 'later'}
-    assert {f['field'] for f in fields} >= {'model', 'output', 'confidence_floor', 'batch_limit'}
-    outputs = {f['scope']: f for f in fields if f['field'] == 'output'}
-    assert set(outputs) == {'main', 'later'}
-    assert all(f['choices'] == ['fused', 'raw'] for f in outputs.values())
-    assert outputs['main']['help'] != outputs['later']['help']
-    assert 'fused boxes only' in outputs['main']['help']
+    assert {f['field'] for f in fields} >= {'model', 'confidence_floor', 'batch_limit'}
+    assert 'output' not in {f['field'] for f in fields}, 'every detector answers fused rows'
 
 
 def test_the_schema_serves_the_detector_cap(
@@ -247,18 +243,15 @@ def test_the_list_round_trips_and_the_summaries_name_the_first_two(client: TestC
     listed = {
         'detectors': [
             {'model': 'birds', 'input_size': 320},
-            {'model': 'cls', 'output': 'raw'},
-            {'model': 'cars', 'output': 'fused', 'confidence_floor': 0.7},
+            {'model': 'cls'},
+            {'model': 'cars', 'confidence_floor': 0.7},
         ]
     }
     created = client.post(PREFIX, json={'name': 'trio', 'body': listed})
     assert created.status_code == 201, created.text
     stored = created.json()['body']['detectors']
-    assert [(d['model'], d['output']) for d in stored] == [
-        ('birds', 'fused'),
-        ('cls', 'raw'),
-        ('cars', 'fused'),
-    ]
+    assert [d['model'] for d in stored] == ['birds', 'cls', 'cars']
+    assert all('output' not in d for d in stored)
     assert stored[0]['input_size'] == 320
     assert stored[2]['confidence_floor'] == 0.7
     row = next(p for p in client.get(PREFIX).json()['profiles'] if p['name'] == 'trio')
@@ -271,7 +264,7 @@ def test_a_list_of_one_has_no_secondary_summary(client: TestClient) -> None:
     assert row['models'] == ['birds']
 
 
-def test_the_cap_a_duplicate_a_raw_first_entry_and_an_at_sign_are_refused(
+def test_the_cap_a_duplicate_and_an_at_sign_are_refused(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
@@ -294,12 +287,6 @@ def test_the_cap_a_duplicate_a_raw_first_entry_and_an_at_sign_are_refused(
     errors = r.json()['detail']['report']['errors']
     assert [(e['code'], e['field']) for e in errors] == [
         ('ingest_profile_field_invalid', 'detectors[1].model')
-    ]
-
-    r = client.post(PREFIX, json={'name': 'rawfirst', 'body': _detectors('a', output='raw')})
-    errors = r.json()['detail']['report']['errors']
-    assert [(e['code'], e['field']) for e in errors] == [
-        ('ingest_profile_field_invalid', 'detectors[0].output')
     ]
 
     r = client.post(PREFIX, json={'name': 'at', 'body': _detectors('a@2')})

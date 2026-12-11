@@ -483,6 +483,58 @@ pub struct Suppress {
     pub agnostic: bool,
 }
 
+/// What the axis-aligned suppression of one image runs with: the [`Suppress`] rule and the most rows it
+/// keeps. A program holds the model's own values; a call may give its own per image, which reach the
+/// kernel through a small device buffer written before the replay (CUDA C++ Programming Guide, "CUDA
+/// Graphs": a replay reuses the kernel arguments of its capture, a buffer's contents are free to change).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SuppressParams {
+    /// The score floor, the overlap threshold and the class rule.
+    pub rule: Suppress,
+    /// Rows kept at most, `1..`; a value past the program's rows keeps all of them.
+    pub max_det: u32,
+}
+
+impl SuppressParams {
+    /// Words one image takes in the kernel's parameter buffer: `conf`, `iou`, `agnostic` (0 or 1),
+    /// `max_det`, all `f32` (`max_det` is exact below 2^24).
+    pub const WORDS: usize = 4;
+
+    /// The most images one parameter buffer holds.
+    pub const MAX_IMAGES: usize = 256;
+
+    /// The four words of the kernel's buffer.
+    #[must_use]
+    pub fn words(&self) -> [f32; Self::WORDS] {
+        [
+            self.rule.conf,
+            self.rule.iou,
+            f32::from(u8::from(self.rule.agnostic)),
+            self.max_det as f32,
+        ]
+    }
+
+    /// Whether the values mean something: a floor and a threshold within 0 to 1 (NaN is not) and at
+    /// least one row kept.
+    ///
+    /// # Errors
+    ///
+    /// The first value outside its bounds, named.
+    pub fn check(&self) -> Result<(), String> {
+        let fraction = |v: f32| (0.0..=1.0).contains(&v);
+        if !fraction(self.rule.conf) {
+            return Err(format!("conf {} is not within 0 to 1", self.rule.conf));
+        }
+        if !fraction(self.rule.iou) {
+            return Err(format!("iou {} is not within 0 to 1", self.rule.iou));
+        }
+        if self.max_det == 0 || self.max_det >= 1 << 24 {
+            return Err(format!("max_det {} is not within 1 to 2^24", self.max_det));
+        }
+        Ok(())
+    }
+}
+
 /// How Ultralytics' `NMSModel` scales a box for the suppression (`engine/exporter.py`): `multiplier * (box / size)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scaling {

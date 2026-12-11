@@ -8,7 +8,7 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr identity_text_detector identity_text pe video)
+MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr identity_text_detector identity_text pe video engines)
 
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
@@ -44,6 +44,24 @@ model_setup_core_encoder() {
     esac
 }
 
+# model_setup_engines_enabled -> 0 the TensorRT engines are built, 1 they are not (every family is on the rust
+# executor), 2 not an executor. OP_FRAME_ENGINE_EXECUTOR is the installer's --executor (default auto, the engine's
+# own default); with rust the build is skipped unless OP_FRAME_ENGINE_EXECUTOR_FAMILIES gives a family
+# tensorrt or auto (plan 09 section 8: `engines needed` lists exactly what the settings ask for).
+model_setup_engines_enabled() {
+    local v="${OP_FRAME_ENGINE_EXECUTOR:-auto}"
+    case "$v" in
+        auto | tensorrt) return 0 ;;
+        rust)
+            [[ ",${OP_FRAME_ENGINE_EXECUTOR_FAMILIES:-}," == *=tensorrt,* || ",${OP_FRAME_ENGINE_EXECUTOR_FAMILIES:-}," == *=auto,* ]] && return 0
+            return 1
+            ;;
+        *)
+            echo "OP_FRAME_ENGINE_EXECUTOR=${v}: not one of auto, rust, tensorrt" >&2; return 2
+            ;;
+    esac
+}
+
 # model_setup_groups_for_tiers "core curation ..." -> ordered group names
 # (the faces group is left out when OP_FACES_ENABLED is false). The library's image encoder is the
 # core encoder (OP_CORE_ENCODER, the one that serves): the pe group runs when the curation tier is
@@ -52,8 +70,11 @@ model_setup_core_encoder() {
 # (the installer's --encoder both, recorded in .install/state.json) builds both sets whichever serves.
 model_setup_groups_for_tiers() {
     local tiers=" $1 " g faces_rc=0 encoder pe=0 mobileclip=0 core=0 curation=0 video=0
+    local engines_rc=0
     model_setup_faces_enabled || faces_rc=$?
     ((faces_rc == 2)) && return 2
+    model_setup_engines_enabled || engines_rc=$?
+    ((engines_rc == 2)) && return 2
     encoder="$(model_setup_core_encoder)" || return 2
     [[ "$tiers" == *" core "* ]] && core=1
     [[ "$tiers" == *" curation "* ]] && curation=1
@@ -62,6 +83,7 @@ model_setup_groups_for_tiers() {
     [[ "$encoder" == mobileclip || "${MODEL_SETUP_BOTH_ENCODERS:-0}" == 1 ]] && mobileclip=1
     for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
         [[ "$g" == faces && $faces_rc -eq 1 ]] && continue
+        [[ "$g" == engines && $engines_rc -eq 1 ]] && continue
         case "$g" in
             pe) ((curation || (core && pe))) && echo "$g" ;;
             mobileclip) ((core && mobileclip)) && echo "$g" ;;
@@ -75,6 +97,9 @@ model_setup_groups_for_tiers() {
 # The video group exports the video engine's detectors as ONNX files and a manifest; the engine builds
 # its own TensorRT engines from them in its container, so the group installs no repository model. Its proof
 # is the manifest under the weights folder (OP_MODEL_CACHE_DIR/pytorch_models).
+
+# The engines group installs no repository model: it builds the TensorRT engines of the models the other
+# groups installed (plan 09 section 4.3), from the frame engine's own list of what its settings need.
 
 # model_setup_group_models NAME -> the repository models the group installs (and so the models OP_REQUIRED_MODELS
 # names: each one is in docker-compose.yml's OP_MODEL_PRELOAD default, or a restart of the engine would leave it

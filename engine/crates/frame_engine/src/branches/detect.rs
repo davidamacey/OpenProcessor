@@ -12,7 +12,7 @@
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 
-use super::{InputSpec, first_batch_rows, fp32_output, raw_suppress};
+use super::{InputSpec, fp32_output};
 use crate::geometry::{
     GeometryError, Letterbox, blur_rect, crop_rect, letterbox_rect, undo_letterbox,
 };
@@ -148,30 +148,6 @@ pub fn settle(
             .filter(|r| r[4] > 0.0)
             // numpy's astype(np.int32) truncates toward zero
             .map(|r| ([r[0], r[1], r[2], r[3]], r[4], r[5] as i32)),
-    ))
-}
-
-/// The settle of a `raw` detector: the first batch's `[N, 5 + nc]` rows, suppressed by
-/// [`raw_suppress::suppress`] with the detector's confidence floor, then mapped to the frame as
-/// the fused rows are.
-///
-/// # Errors
-///
-/// The output tensor is missing, is not FP32, or is not `[batch, N, 5 + nc]` with a class.
-pub fn settle_raw(
-    outputs: &[OutputTensor],
-    lb: &Letterbox,
-    w: u32,
-    h: u32,
-    floor: f64,
-) -> Result<Detections, String> {
-    let (cols, values) = first_batch_rows(outputs, OUTPUT, "[batch, rows, 5 + classes]")?;
-    let kept = raw_suppress::suppress(&values, cols, floor)?;
-    Ok(detections_of(
-        lb,
-        w,
-        h,
-        kept.iter().map(|k| (k.rect, k.score, k.class)),
     ))
 }
 

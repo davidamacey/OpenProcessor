@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IngestDetectorList from './IngestDetectorList.svelte';
-import type { IngestDetectorSpec, IngestProfileFieldSchema } from '$lib/types_detector';
+import type { IngestDetectorSpec } from '$lib/types_detector';
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | undefined;
@@ -12,7 +12,7 @@ afterEach(() => {
   target?.remove();
 });
 
-function spec(model: string, output: 'fused' | 'raw' = 'fused'): IngestDetectorSpec {
+function spec(model: string): IngestDetectorSpec {
   return {
     model,
     version: '1',
@@ -20,21 +20,6 @@ function spec(model: string, output: 'fused' | 'raw' = 'fused'): IngestDetectorS
     labels_path: '',
     confidence_floor: null,
     batch_limit: null,
-    output,
-  };
-}
-
-function outputRow(scope: 'main' | 'later', help: string): IngestProfileFieldSchema {
-  return {
-    scope,
-    field: 'output',
-    label: 'Output',
-    type: 'string',
-    default: 'fused',
-    min: null,
-    max: null,
-    help,
-    choices: ['fused', 'raw'],
   };
 }
 
@@ -43,7 +28,6 @@ function render(over: Record<string, unknown> = {}) {
     onadd: vi.fn(),
     onremove: vi.fn(),
     onmove: vi.fn(),
-    onoutput: vi.fn(),
     onretry: vi.fn(),
   };
   target = document.createElement('div');
@@ -52,9 +36,7 @@ function render(over: Record<string, unknown> = {}) {
     target,
     props: {
       view: 'ready',
-      detectors: [spec('yolo_main'), spec('face_det', 'raw')],
-      mainOutputRow: outputRow('main', 'The main detector serves fused boxes only.'),
-      laterOutputRow: outputRow('later', 'Fused: ready to use. Raw: needs suppression.'),
+      detectors: [spec('yolo_main'), spec('face_det')],
       maxDetectors: 3,
       modelChoices: [
         { id: 'yolo_main', label: 'yolo_main' },
@@ -82,35 +64,21 @@ const qa = (sel: string) => [...target.querySelectorAll<HTMLElement>(sel)];
 const rows = () => qa('[data-testid="detector-row"]');
 
 describe('IngestDetectorList', () => {
-  it('shows the first entry as the main detector with a fixed output, and no switch anywhere', () => {
+  it('shows the first entry as the main detector, and no output choice or switch anywhere', () => {
     render();
     expect(rows()).toHaveLength(2);
     expect(rows()[0]!.textContent).toContain('Main detector');
     expect(rows()[1]!.textContent).not.toContain('Main detector');
     expect(rows()[0]!.querySelector('select')).toBeNull();
-    expect(
-      rows()[0]!.querySelector('[data-testid="detector-output-fixed"]')!.textContent,
-    ).toBe('Fused');
+    expect(rows()[1]!.querySelector('select')).toBeNull();
+    expect(target.querySelector('[data-testid^="detector-output"]')).toBeNull();
     expect(target.querySelector('input[type="checkbox"], [role="switch"]')).toBeNull();
   });
 
-  it('a later entry chooses fused or raw from the served choices', () => {
-    const c = render();
-    const sel = rows()[1]!.querySelector('select')!;
-    expect([...sel.options].map((o) => o.value)).toEqual(['fused', 'raw']);
-    expect(sel.value).toBe('raw');
-    sel.value = 'fused';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(c.onoutput).toHaveBeenCalledWith(1, 'fused');
-  });
-
-  it('shows the served cost sentence and the served output help', () => {
+  it('shows the served cost sentence', () => {
     render();
     expect(q('[data-testid="cost-sentence"]')!.textContent).toBe(
       'Two detectors, two model calls per photo.',
-    );
-    expect(q('[data-testid="detector-output-help"]')!.textContent).toContain(
-      'Fused: ready',
     );
     expect(q('[data-testid="main-change-sentence"]')).toBeNull();
   });
@@ -182,7 +150,6 @@ describe('IngestDetectorList', () => {
     for (const b of qa('[data-testid="detector-remove"], [data-move]')) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
-    expect(rows()[1]!.querySelector('select')!.disabled).toBe(true);
   });
 
   it('puts a served issue under its own entry and others under the list', () => {

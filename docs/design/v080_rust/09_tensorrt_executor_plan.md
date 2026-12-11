@@ -130,10 +130,13 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   card's primary context, which TensorRT's statically linked CUDA runtime also uses; the runner thread binds it before
   any TensorRT call.
 - **One arena, leased once.** `Wiring::load` leases the arena from the governor before anything is allocated, as for
-  every family. Its layout: the session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape), the trunk outputs
-  (each at a 256-byte aligned offset, `gpu_runtime::planner::ALIGNMENT` is 256), the tail program's activations (planned by
-  `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the largest over the
-  profiles). The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked
+  every family. Its layout: the trunk outputs (each at a 256-byte aligned offset,
+  `gpu_runtime::planner::ALIGNMENT` is 256, and each bound by the map it declares, not by position), the tail program's
+  activations (planned by `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the
+  largest over the profiles). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
+  allocation beside the arena, as for the rust executor, so the hand-off by event (`run/device_input.rs`) is unchanged;
+  the lease covers `TrunkLayout::device_bytes(guard)`: the arena, the input, one byte for the tail's empty input and, with
+  the guard, one `u32` flag per image. The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked
   against the deserialized engine afterwards (a mismatch refuses the load).
 - **Weights.** TensorRT allocates the engine's weights itself. `IRuntime::setGpuAllocator` is given an allocator that
   calls back into Rust: each allocation is a `governor.lease_weights(model, bytes)` plus `DeviceBackend::alloc`, held for
@@ -149,10 +152,12 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   exactly as today (`run/device_input.rs`, with the `ready` and `consumed` events); binding TensorRT straight to the
   slice addresses is not possible with captured graphs, because a graph bakes its addresses.
 - **Graphs.** For each (shape, batch): set the profile and the input shape, `enqueueV3` once eagerly (TensorRT's rule),
-  then capture `[enqueueV3] + [tail launches] + [read-back into pinned staging]` as one graph with cudakit's
+  then capture `[enqueueV3] + [non-finite guard] + [tail launches]` as one graph with cudakit's
   `Gpu::capture_nonempty`, the same capture `CapturedSession` does. The batch sizes are `1..=max_batch`, as for the rust
   executor; bucketed sizes (plan 05 D2) only if the start bar B5 fails.
-- **Read-back** reuses `run/readback.rs` and `run/rows_read.rs` unchanged.
+- **Read-back** reuses `run/readback.rs` unchanged and follows the replay (it is not inside the graph); the guard's flags
+  come down in the same pinned download as the rows, one wait. The compact rows-above read (`run/rows_read.rs`) is added to
+  `TrunkSession` by card T6, which SCRFD needs.
 
 `TrunkSession` holds no TensorRT type: it takes a `Trunk` trait object (`fn enqueue(&mut self, batch, shape, stream:
 u64) -> Result<(), TrunkError>`, `fn scratch_bytes()`, `fn outputs()`) that `frame_engine` implements over `gpu_trt`.
@@ -234,11 +239,19 @@ opened at run time.**
 2. **The cut.** `onnx.utils.extract_model` (the ONNX library's documented extractor) keeps the graph from the input to
    the cut tensors of section 3.2. The cut map (ONNX tensor name to tail buffer, shape, dtype) is written by a function of
    the family's converter spec module, read-only use of `export/weights/*_spec.py`, never a second copy of the spec.
+   For a detector the cut ends in the layout the lowered tail reads (`yolors` `heads/branches.rs`): per level a
+   `Transpose` (0, 2, 3, 1) and a `Reshape` to `[batch][H * W][C]`, then one `Concat` over the levels (axis 1, level 0
+   first) per role, and a `Sigmoid` on the class buffer (the class branch's last convolution carries it in the lowered
+   program). The engine's outputs are two flat anchor buffers, `box_rows` (`[batch][anchors][4 * reg_max]`, raw) and
+   `cls_rows` (`[batch][anchors][nc]`, probabilities); each says what it fills in `engine.json` (below), so a reader
+   binds by identity and not by size.
 3. **The `uint8` prefix**, restored from `v0.7.0:export/uint8_input.py`: the engine takes the same planar `uint8` input
    the frame kernels write today and applies the model's own scale and mean in the graph.
 4. **Identity proof.** ONNX Runtime CPU on the cut ONNX against the family's NumPy reference forward from our
    `model.safetensors` (`export/weights/*_numpy.py`) at the cut tensors, on the converters' two built-in public images,
-   at the converters' bar (1e-4 relative). Fail: no engine. This proves the engine and the `rust` executor carry the same
+   at the converters' bar (1e-4 relative), **in the layout of step 2**: the NumPy forward's `[C][anchors]` maps are
+   transposed and (classes) passed through the sigmoid the same way, so a wrong level order, a missing transpose or a
+   missing sigmoid fails here whatever the sizes of the outputs. Fail: no engine. This proves the engine and the `rust` executor carry the same
    weights; `engine.json` records the checkpoint's sha256 (equal to `model.json`'s source sha256) and the cut ONNX's.
 5. **Build** in the export image with the TensorRT Python API (as v0.7.0): AutoCast FP16 (or FP32), a strongly typed
    network, the profiles of section 3.3, `kTF32` kept (cleared only by `--strict-fp32` for the parity tier),
@@ -256,23 +269,29 @@ models/<name>/<version>/trt/<key>/engine.plan, engine.json   (new; <key> = first
 ${OP_MODEL_CACHE_DIR}/tensorrt_timing/<cc>_<trt>.cache       (timing caches of the builder)
 ```
 
-`engine.json` (schema 1; the Python writer and the Rust reader share one golden file,
-`frame_engine/tests/golden/trt_engine_cases.json`, generated by `scripts/codegen/frame_engine_trt_goldens.py` as
-`settings_cases.json` is):
+`engine.json` (schema 1; the Python writer and the Rust reader share two golden files,
+`frame_engine/tests/golden/trt_engine_cases.json` and `engines_needed_cases.json`, generated by
+`scripts/codegen/frame_engine_trt_goldens.py` as `settings_cases.json` is; the `found` text of every refusal in them is
+normative):
 
 | Field | Holds |
 |---|---|
+| `schema_version`, `built_at` | `1`; UTC `YYYY-MM-DDTHH:MM:SSZ` of the build (informational: never keyed, never checked; it decides only which of two current engines runs) |
 | `model`, `version`, `family` | repository name and version, family name of `Family` |
 | `source_sha256`, `onnx_sha256`, `model_json_sha256`, `safetensors_sha256` | the identity of step 4 |
-| `trt.version` | `"11.5.0.63"` (the builder's library version, build number included) |
-| `card.compute_capability`, `card.name` | `"8.6"`, `"NVIDIA RTX A6000"` (from NVML on the build card) |
-| `build.precision`, `build.tf32`, `build.autocast`, `build.optimization_level`, `build.calibration_sha256`, `build.tool` | `fp16` or `fp32`; bool; `data_max`, `init_max`, excluded nodes and the reason; level; sha256 of the calibration list; the git sha of `export/trt/` |
-| `io.inputs`, `io.outputs`, `cut` | names, dtypes, shapes with `-1`; the cut map |
-| `profiles` | per input shape `[h, w]`: min, opt, max batch; `device_memory_bytes` per profile |
+| `trt.version`, `trt.lib_version`, `trt.cuda` | `"11.5.0.63"` (`tensorrt.__version__`), `110500` (`getInferLibVersion()`: major x 10000 + minor x 100 + patch; the build refuses a library whose number disagrees with the version), `"cu13"` (the wheel's CUDA flavour) |
+| `card.compute_capability`, `card.name` | `"8.6"`, `"NVIDIA RTX A6000"`: read from the CUDA device TensorRT builds on (`CUDA_DEVICE_ORDER=PCI_BUS_ID`, `CUDA_VISIBLE_DEVICES` set before TensorRT starts) and cross-checked against NVML by PCI bus id; a disagreement refuses the build |
+| `build.precision`, `build.tf32`, `build.autocast`, `build.optimization_level`, `build.recipe`, `build.calibration_sha256`, `build.tool` | `fp16` or `fp32`; bool; `data_max`, `init_max`, excluded nodes and the reason (`null` for fp32); level; the recipe number (`RECIPE_VERSION` in `export/trt/engine_key.py`, bumped by any change of what a plan is; the Rust engine holds the same number); sha256 of the calibration list (`null` for fp32); a digest of the text of `export/trt/` (provenance only: not keyed, not checked) |
+| `io.inputs`, `io.outputs`, `cut` | names, dtypes and shapes exactly as the deserialised engine reports them (`-1` where dynamic). An input has `layout` `nchw`. An output has `layout` `nrc` (`[batch][rows][C]`) and the identity of the buffer it fills: `role` (`box` or `cls`), `levels` (the stride of each level, in the order their rows follow each other) and `sources` (the ONNX tensor each level was made from, same order); a reader binds an output to its buffer by role and refuses a mismatch, because two outputs can be the same size (golden case `current_with_two_equal_size_outputs`). `cut` is the map from output to tail buffer |
+| `profiles` | per input shape `[h, w]`: min, opt, max batch, `device_memory_bytes`, and `outputs` (each output's shape with the input at the profile's shape and largest batch, as an execution context resolves it, `[max batch, sum over levels of (H / stride) * (W / stride), C]` for a detector, so the arena is sized before the engine is deserialised; the build refuses an engine that resolves otherwise) |
 | `plan_sha256`, `plan_bytes`, `weights_bytes` | the plan file; `getEngineStat(kTOTAL_WEIGHTS_SIZE)` |
 
-The key digest is sha256 over the canonical JSON of `source_sha256`, `onnx_sha256`, `safetensors_sha256`, `trt`, `card`,
-`build` and `profiles`. Two cards of different models on one host have different keys and live side by side.
+The key digest is sha256 over the canonical JSON (sorted keys, no white space, ASCII only, integers only) of the
+**inputs of the build**: `source_sha256`, `onnx_sha256`, `safetensors_sha256`, `trt`, `card`, `build` without `tool`, and
+`profiles` as shape, min, opt, max only. What the build measured or recorded (`device_memory_bytes`, the resolved output
+shapes, `built_at`, `tool`, `weights_bytes`, the plan hash) is in the file and outside the key. Two cards of different
+models on one host have different keys and live side by side. The folder and both files are written 0755 and 0644, by a
+single rename of a scratch folder.
 
 ### 4.3 Build at install and upgrade
 
@@ -281,7 +300,19 @@ The key digest is sha256 over the canonical JSON of `source_sha256`, `onnx_sha25
   the preload list (and, with `--all`, of the repository) whose family resolves to `tensorrt`, or to `auto` with a
   `tensorrt` verdict (every family by default, section 8); `op-frame-engine engines check` prints each engine's status (current, missing, stale with the field)
   and exits 0 only when every needed engine is current. One source of truth: the build never re-derives the verdicts,
-  shapes or batch sizes.
+  shapes or batch sizes. **The request line** (one JSON object per line, held by `engines_needed_cases.json`):
+  `{"model", "version", "family", "precision", "shapes", "max_batch", "opt_batch"}`; every field required, none
+  unknown; numbers are JSON integers (`1.0`, `"1"` and `true` are refused); `model` follows the repository's model-name
+  rule (`valid_name`: ASCII letters, digits, `_`, `-`, `.`, starting with a letter or digit, at most 128 bytes, so never a
+  path); `shapes` are distinct `[h, w]` pairs, `1 <= opt_batch <= max_batch`. The refusal text of a bad line is built by
+  the reader and is normative (`not JSON`, `duplicate key <k>`, `non-finite number at <path>`, `missing field <path>`,
+  `unknown field <path>`, `wrong type at <path>`, `invalid value at <path>`). The build prints one JSON line per engine
+  (`current`, `built`, `stale`, `missing`, `failed` with the exception type and message) and one engine failing, from our
+  own refusal or a library's `RuntimeError`, never stops the others.
+- **Calibration.** The FP16 bake observes 64 public COCO val2017 photos under CC BY 2.0 (COCO licence id 4), pinned by
+  name and SHA-256 in `export/trt/calibration_photos.tsv` and fetched into the export image at its build; a missing or
+  changed photo refuses the build. The two photos bundled for the converters' checks are for tests only. The digest of
+  the list is in `engine.json` and a changed set makes the engine stale.
 - **Where.** A new compose service `engine-build` (profile `setup`, the export image, which carries the TensorRT builder again as
   in v0.7.0; the GPU `${FRAME_ENGINE_GPU_ID}`, so the engine is built on the frame engine's card; mounts `./models`
   read-write and `${OP_MODEL_CACHE_DIR}/tensorrt_timing`), run by a new model-setup step after the weights steps, by
@@ -298,18 +329,36 @@ The key digest is sha256 over the canonical JSON of `source_sha256`, `onnx_sha25
 
 ### 4.4 Refusing a stale engine (fail closed), and `auto`
 
-`frame_engine/src/models/trt/engine_dir.rs` checks, in this order, and names both values in every refusal:
+`frame_engine/src/models/trt/engine_dir.rs` checks, in this order, and names both values in every refusal (status
+`missing`, `corrupt` or `stale`; the field names are `CHECK_ORDER` of `export/trt/engine_key.py` and the golden file):
 
-1. `engine.json` exists and parses at schema 1; `engine.plan` matches `plan_sha256`.
-2. `model_json_sha256`, `safetensors_sha256` and `source_sha256` equal the loaded model's `model.json`.
-3. The opened library's version equals `trt.version` exactly (build number included). TensorRT's version forward
-   compatibility is never relied on.
+0. **No symbolic links.** The key folder, `engine.json` and `engine.plan` must be what the build wrote, regular folders
+   and files: a link is `corrupt` (`symlink`). `--prune` removes a link without following it.
+1. Both files exist; `engine.json` parses **as strictly as serde with `deny_unknown_fields`**: a duplicate key, `NaN` or an
+   infinity, a missing or unknown field, a value of another JSON type (`"yes"` or `1` for a boolean, `true` or `1.0` for
+   an integer) and a value the schema forbids are `corrupt`, with the words listed in 4.3. Another `schema_version` is
+   `stale`. `engine.plan` matches `plan_sha256` and `plan_bytes`; the folder name is the key of the file's inputs (a
+   tampered field under the old name is `corrupt`, `key`).
+2. `model`, `version`, `model_json_sha256`, `safetensors_sha256` and `source_sha256` equal the loaded model's.
+3. The opened library's `version`, `getInferLibVersion()` and CUDA flavour equal `trt` exactly (build number included).
+   TensorRT's version forward compatibility is never relied on.
 4. The card's compute capability and NVML name equal `card`. A card type with no measured row still gets TensorRT when its
    engine builds and passes these checks (owner, 10 Dec); its rows are measured when such a card is available.
-5. `build.precision` is the precision the settings ask for.
-6. The profiles cover every shape and every batch size `1..=max_batch` the session will serve.
-7. After deserialization: the IO tensors equal `io` and `cut`, every IO tensor has a linear format, and
-   `getDeviceMemorySizeForProfileV2` equals `profiles[].device_memory_bytes`.
+5. `build.precision` is the precision the settings ask for; `build.tf32` is the product's (`true`: an engine built with TF32
+   cleared by the parity tier is never taken for a product engine); `build.recipe` is the engine's own `RECIPE_VERSION`.
+6. The installer (not the frame engine, which does not know them) also checks `onnx_sha256`, `build.autocast` and
+   `build.calibration_sha256` against what it would build now: a changed calibration set or AutoCast setting rebuilds.
+7. The profiles cover every shape and every batch size `1..=max_batch` the session will serve.
+8. After deserialization: the IO tensors equal `io` and `cut`, every IO tensor has a linear format,
+   `getDeviceMemorySizeForProfileV2` equals `profiles[].device_memory_bytes`, and the outputs at each profile resolve to
+   `profiles[].outputs`.
+
+**Which engine runs.** Of the current engines of a model the one with the highest `built_at`, then the greatest folder
+name. A folder starting with `.` is scratch (`.tmp-<pid>-<start>-...`, `.old-<pid>-<start>-<key>`: the owning process and
+its start time are in the name) and is skipped by the reader; `--prune` removes one only when its process is gone and it
+has not been touched for 30 minutes. With none current, the refusal reported is that of the folder that got furthest in
+the check order (the greatest folder name on a tie). Both rules are cases of the golden file (`verdict_cases`). No file
+lock guards any of this: the name is the claim.
 
 What a failed check does depends on the choice:
 
@@ -611,7 +660,9 @@ Model and effort per card; "after" lists merges that must land first. No two car
   builds, footprint and Trivy rows are the coordinator's.
 
 ### T6 `v8-trt-faces` (Sonnet, high). After: T3b.
-- **Files:** new `export/trt/sources/faces.py`; new `faces_rs/src/scrfd/tail.rs` and its line in
+- **Files:** new `export/trt/sources/faces.py`; `gpu_nn/src/net/cuda/trunk/session.rs` (the compact rows-above read of
+  `CapturedSession`, `with_rows_read` and `run_compact`, added to `TrunkSession`: SCRFD's rows-above read has no other
+  home); new `faces_rs/src/scrfd/tail.rs` and its line in
   `faces_rs/src/scrfd/mod.rs` only if SCRFD's tail is more than the rows-above read (asked first); `frame_engine/src/models/trt/faces.rs` (new), new `tests/export/test_trt_faces_sources.py`.
 - **Done when:** offline cut and identity tests green; WIDER FACE, LFW, CALFW, CPLFW and the video face rows pending.
 
@@ -638,9 +689,53 @@ Model and effort per card; "after" lists merges that must land first. No two car
   rows each verdict rests on.
 - **Done when:** `.venv/bin/python scripts/docs/check_docs_vs_code.py` green.
 
+### T11 `v8-nms-params`: suppression settings per model and per request, one GPU suppression (Sonnet, high; Opus review before merge). After: v8-yolo-perclass, T3b.
+- **Why (owner, 10 Dec):** the score floor, the overlap threshold and per-class versus class-agnostic suppression are a
+  user's choice, not constants. Today yolors reads them from `model.json`, but the frame engine's raw-output detectors
+  suppress on the host in `frame_engine/src/branches/raw_suppress.rs` with `IOU_THRESHOLD = 0.45` fixed, and `/detect`'s
+  `confidence` only filters after suppression (it can raise the floor, never lower it).
+- **Scope:**
+  1. One suppression. Raw-output detectors use the GPU suppression of `gpu_nn` (`net/cuda/nms.rs`), the same kernel that
+     runs after a TensorRT trunk and after a rust trunk. Delete the host copy in `raw_suppress.rs`. Its pinned cases
+     (`tests/golden/raw_suppression_cases.json`) become a GPU parity test and must still pass.
+  2. Per model: the score floor, the overlap threshold, per-class or agnostic, and the maximum detections are stored on
+     the model record next to today's confidence floor. Defaults come from the model file. They are served and edited
+     through the existing model routes, with bounds `0..=1` and a maximum detections no larger than the arena.
+  3. Per request: `/detect` and its `/v1` twin take `iou` and `agnostic` beside `confidence`, and every value may go
+     either side of the model's default. Thresholds reach the kernel without recapturing graphs: either a small device
+     buffer written on the stream before the replay, or `cudaGraphExecKernelNodeSetParams`. The lane cites the CUDA
+     Programming Guide's graph-update section and picks one.
+  4. Ingest (library and projects) uses the per-model settings; per-request values exist on the inference API only.
+  5. `make contracts` in the same commit as the wire change.
+- **Tests (red first):**
+  - a per-request `iou` changes the kept count on an overlapping fixture;
+  - per-class keeps two overlapping boxes of different classes and agnostic keeps one;
+  - two replays in a row with different thresholds give the two host-reference answers;
+  - the per-model setting persists;
+  - out-of-bounds values answer 422.
+- **Done when:** offline and native tests are green, the GPU leg passes on the lane's assigned card, and the contracts are
+  regenerated.
+- **As built (lane `v8-nms-params`).** The `raw` output mode is deleted rather than ported (a stored profile naming it is
+  refused at load, by field; migration 0069), so `raw_suppress.rs` has no GPU twin to be tested against. The kernel reads
+  four floats per image (floor, overlap, class rule, row limit) from a device buffer that `Runner::set_suppression`
+  writes on the stream before each replay (CUDA C++ Programming Guide, "CUDA Graphs": a replay reuses the arguments of
+  its capture, a buffer's contents are free to change), so no graph is recaptured. A model's own values come from its
+  program; the plan's per-detector `suppression` object overrides them per call (`InferJob.suppression`), and an FP32
+  rerun of a flagged image writes the row of just that image. A TensorRT engine ends at the head's box and class maps; the
+  tail lowered from the same program (`lower_tail`) runs decode, top-k and suppression on our kernels inside the same
+  `TrunkSession`, so a YOLO11 engine takes all four values per call exactly as the `rust` executor does
+  (`TrunkRun::set_suppression`, `TrtDetect`). Only a head with no suppression of its own (YOLO26's top-k) filters `conf`
+  (strictly above) and `max_det` on the answer and refuses `iou` and `agnostic`, in the PUT route too.
+- **Open items.**
+  - Oriented-box (OBB) NMS is out of this card: it keeps its own recipe and takes no per-call values until a later card
+    gives it the same buffer.
+  - Pending the wave (no GPU, database or Docker in a lane): the device legs of `gpu_nn/tests/net_nms.rs`,
+    `yolors/tests/device_gpu.rs`, the query-plan test `tests/db/test_model_suppression_plans.py` and a live `/detect`
+    run with two thresholds against the same photo.
+
 **Order.** T1, T2 now (disjoint from every running lane). T3a when v8-yolo-p6 merges. T3b when T1, T2, T3a and L-p have
 merged. T5 when T1 has merged (it runs beside T2 and T3a, so the wave's images carry TensorRT by the time T3b merges).
-Then T4 (after T5), T6, T7, T8 in parallel (disjoint), T9 after D1. Wave WT1 after T3b (YOLO), again after T6
+Then T4 (after T5), T6, T7, T8 in parallel (disjoint), T9 after D1, T11 after T3b and v8-yolo-perclass. Wave WT1 after T3b (YOLO), again after T6
 and T7. WT2 after T8. T10 last. L-g continues on its own start conditions (plan 05 §6.2).
 
 ## 12. Coordinator jobs, in order

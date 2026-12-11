@@ -27,6 +27,7 @@ use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{DeviceArena, Model, PrecisionError, PrecisionSessions};
 use gpu_nn::net::fp16::Precision;
+use gpu_nn::shape::SuppressParams;
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use super::Outcome;
@@ -203,6 +204,25 @@ impl DeviceSession {
             shape: AnswerShape::of(model.spec, input_hw),
             precision,
         })
+    }
+
+    /// The suppression settings of the next run, one row per image of its batch (the run after it is
+    /// back on the model's own): the floor, overlap threshold, class rule and row limit a call asks
+    /// for. They reach the kernel through a buffer written before the replay, so the captured graphs
+    /// serve every setting.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Session`] for a model with no axis-aligned suppression (an end-to-end head keeps
+    /// its top rows with none), no rows, or a row with a value out of bounds.
+    pub fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), DeviceError> {
+        Ok(self.sessions.set_suppression(rows)?)
+    }
+
+    /// The model's own suppression settings; `None` for a model with no axis-aligned suppression.
+    #[must_use]
+    pub fn suppression_defaults(&self) -> Option<SuppressParams> {
+        self.sessions.suppression_defaults()
     }
 
     /// The program.

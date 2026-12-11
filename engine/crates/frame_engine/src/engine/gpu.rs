@@ -17,9 +17,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpu_frame::{
-    AllocError, ByteCount, CallError, CallTurn, CancelToken, Context, DecodeError, DeviceBuf,
-    DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane, Lanes,
-    ModelCalls, OutputTensor, Refused, SliceError, Stream, WaitOnDrop, WorkerPool,
+    AllocError, ByteCount, CallError, CallSuppression, CallTurn, CancelToken, Context, DecodeError,
+    DeviceBuf, DeviceRange, Encoder, Encoders, FramePool, InferCall, InputArena, InputTensor, Lane,
+    Lanes, ModelCalls, OutputTensor, Refused, SliceError, Stream, WaitOnDrop, WorkerPool,
 };
 use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
@@ -723,6 +723,7 @@ impl Gpu {
                 outputs: &wanted,
                 deadline,
                 turn: CallTurn::default(),
+                suppression: CallSuppression::NONE,
             })
             .await
             .map_err(|e| {
@@ -834,6 +835,7 @@ impl Device for Gpu {
             slice,
             outputs,
             deadline,
+            suppression,
         } = call;
         let answer = {
             let inputs = [InputTensor {
@@ -851,6 +853,7 @@ impl Device for Gpu {
                         outputs: &outputs,
                         deadline,
                         turn: CallTurn::default(),
+                        suppression,
                     },
                     slice.ready.clone(),
                 )
@@ -870,18 +873,13 @@ impl Gpu {
     /// What the video service builds its card side from: the context, the frame pool, the input
     /// arena and nvJPEG encoders. The service shares
     /// them with the photos, so a video frame meets the same models and the same cap a photo does.
-    pub fn video_parts(&self) -> crate::video::card::CardParts {
+    pub fn video_parts(&self) -> crate::video::card::CardParts<InProcess<CudaDevice>> {
         crate::video::card::CardParts {
             ctx: Arc::clone(&self.ctx),
             frames: self.shared.frames.clone(),
             region: self.arena.clone(),
             encoders: self.lanes.encoders(),
+            calls: Arc::clone(&self.calls),
         }
-    }
-}
-
-impl ModelCalls for Gpu {
-    async fn infer<'a>(&'a self, call: InferCall<'a>) -> Result<Vec<OutputTensor>, CallError> {
-        self.calls.infer(call).await
     }
 }

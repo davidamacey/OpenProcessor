@@ -55,8 +55,44 @@ pub enum RenditionFormat {
     Jpeg,
 }
 
+/// What a call asks a detector's suppression to use in place of the model's own
+/// (`SuppressionSettings`); a field left out is the model's own value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuppressionSpec {
+    /// Rows score strictly above this, 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conf: Option<f64>,
+    /// A box is dropped when a better one overlaps it above this, 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iou: Option<f64>,
+    /// `true`: classes share one set of boxes; `false`: each class suppresses alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agnostic: Option<bool>,
+    /// Rows kept at most, 1 to 300.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_det: Option<u32>,
+}
+
+impl SuppressionSpec {
+    /// Whether the call asks for nothing (every field the model's own).
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Whether a `suppression` is left out of the written plan: none given, or an object that asks
+/// for nothing (the Python writer omits both).
+#[expect(
+    clippy::ref_option,
+    reason = "serde's `skip_serializing_if` hands the field by reference"
+)]
+pub(super) fn suppression_absent(spec: &Option<SuppressionSpec>) -> bool {
+    spec.as_ref().is_none_or(SuppressionSpec::is_empty)
+}
+
 /// A fused end-to-end detector.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetectorSpec {
     /// The model server's name of the detector.
@@ -65,6 +101,9 @@ pub struct DetectorSpec {
     pub input_size: u32,
     /// The grey of the letterbox's pad.
     pub letterbox_fill: u8,
+    /// What the call asks the detector's suppression to use; `None` is the model's own.
+    #[serde(default, skip_serializing_if = "suppression_absent")]
+    pub suppression: Option<SuppressionSpec>,
 }
 
 /// The whole-frame encoder.

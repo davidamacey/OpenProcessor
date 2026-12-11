@@ -1,6 +1,7 @@
 //! The runner: kernels loaded once, the arena and input buffers, and [`Bound`], a program lowered
 //! for one batch size with its slices made, which launches one forward pass per call.
 
+mod best_read;
 mod device_input;
 mod handoff;
 mod readback;
@@ -11,9 +12,9 @@ pub use handoff::{Completion, Consumed, ReadyEvent};
 pub use readback::{Read, Readback};
 pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DriverError};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, CudaView, DevicePtr, DriverError};
 use cudakit::{Error, KernelArea};
 
 use super::clip::{self, ClipKernels};
@@ -32,13 +33,14 @@ use crate::kernels::NnKernels;
 use crate::kernels::NnRuntime;
 use crate::kernels::anchor::Anchor;
 use crate::kernels::conv::{Conv, ConvArgs, Operand as ConvOperand};
-use crate::kernels::linear::Linear;
+use crate::kernels::linear::{Linear, Math};
 use crate::kernels::norm::Norm;
 use crate::kernels::obb::Obb;
 use crate::kernels::yolo::{Target, Yolo, YoloNms, YoloTask};
 use crate::net::Program;
 use crate::net::fp16::Format;
 use crate::net::host::Arena;
+use crate::shape::SuppressParams;
 
 /// Why the device runner refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -133,6 +135,10 @@ pub struct Runner {
     anchor: Option<Anchor>,
     clip: Option<ClipKernels>,
     convmma: Option<Fp16Kernels>,
+    /// The words the axis-aligned suppression reads per image ([`SuppressParams::words`]), at a
+    /// fixed address every captured graph points at; written before a replay by
+    /// [`Self::set_suppression`].
+    pub(super) suppression: Mutex<CudaSlice<f32>>,
 }
 
 impl Runner {
@@ -180,6 +186,11 @@ impl Runner {
             anchor: None,
             clip: None,
             convmma: None,
+            suppression: Mutex::new(
+                runtime
+                    .stream()
+                    .alloc_zeros::<f32>(SuppressParams::MAX_IMAGES * SuppressParams::WORDS)?,
+            ),
         })
     }
 
@@ -259,9 +270,20 @@ impl Runner {
     /// # Errors
     ///
     /// cudakit's error when cuBLASLt cannot be prepared.
-    pub fn with_linear(mut self) -> Result<Self, CudaRunError> {
-        if self.linear.is_none() {
-            self.linear = Some(Linear::load(self.runtime.gpu())?);
+    pub fn with_linear(self) -> Result<Self, CudaRunError> {
+        self.with_linear_at(Math::Fp32)
+    }
+
+    /// [`Self::with_linear`] with the products multiplied at `math`: `Math::Fp32` is the exact
+    /// reference, `Math::Tf32` runs them on the TF32 tensor cores of compute capability 8.0 and
+    /// newer. A runner already holding products at another precision is given new ones.
+    ///
+    /// # Errors
+    ///
+    /// cudakit's error when cuBLASLt cannot be prepared.
+    pub fn with_linear_at(mut self, math: Math) -> Result<Self, CudaRunError> {
+        if self.linear.as_ref().is_none_or(|l| l.math() != math) {
+            self.linear = Some(Linear::load(self.runtime.gpu(), math)?);
         }
         Ok(self)
     }
@@ -274,9 +296,19 @@ impl Runner {
     ///
     /// [`CudaRunError::AreaNotBuilt`] naming the first of the two areas the binary does not embed;
     /// cudakit's error when cuBLASLt cannot be prepared or an area is not built for this device.
-    pub fn with_transformer(mut self) -> Result<Self, CudaRunError> {
+    pub fn with_transformer(self) -> Result<Self, CudaRunError> {
+        self.with_transformer_at(Math::Fp32)
+    }
+
+    /// [`Self::with_transformer`] with the linear layers multiplied at `math`
+    /// ([`Self::with_linear_at`]); the other transformer steps are FP32 whatever `math` is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_transformer`].
+    pub fn with_transformer_at(mut self, math: Math) -> Result<Self, CudaRunError> {
         self.transformer = Some(Transformer::load(&self.runtime)?);
-        self.with_linear()
+        self.with_linear_at(math)
     }
 
     /// [`Self::check_built`] for the area [`Self::with_clip`] adds (`clip`).
@@ -407,6 +439,33 @@ impl DeviceArena {
     pub fn bytes(&self) -> usize {
         self.buffer.len()
     }
+
+    /// The device address of the arena's first byte, for an engine that writes into it
+    /// (the trunk session's `TensorRT` outputs). It is valid for as long as any clone of the arena
+    /// lives: the allocation is never resized or moved. The address is for reading and writing
+    /// from the arena's own stream; no Rust reference to the bytes is made from it.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
+
+    /// `len` `f32` values from byte `at` of the arena, or `None` when they do not fit inside it.
+    #[expect(
+        unsafe_code,
+        reason = "a typed view of arena bytes the caller's plan places on an f32 boundary"
+    )]
+    pub(super) fn f32_view(&self, at: u64, len: usize) -> Option<CudaView<'_, f32>> {
+        let first = usize::try_from(at).ok()?;
+        let end = first.checked_add(len.checked_mul(4)?)?;
+        if first % 4 != 0 {
+            return None;
+        }
+        let bytes = self.buffer.try_slice(first..end)?;
+        // SAFETY: `bytes` is `len * 4` bytes inside the arena at a multiple of four from an
+        // allocation aligned to at least 256; every bit pattern is a valid `f32`
+        // (`transmute` returns `None` if the view is shorter than `len` floats).
+        unsafe { bytes.transmute::<f32>(len) }
+    }
 }
 
 /// A device buffer holding one batch of `uint8` input.
@@ -414,6 +473,15 @@ impl DeviceArena {
 pub struct DeviceInput {
     buffer: CudaSlice<u8>,
     len: usize,
+}
+
+impl DeviceInput {
+    /// The device address of the buffer's first byte (the input of a `TensorRT` context), valid for
+    /// as long as the input lives.
+    pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {
+        let (address, _guard) = self.buffer.device_ptr(stream);
+        address
+    }
 }
 
 /// A program lowered for one batch size on one arena, with a device slice per span, ready to run.
@@ -485,6 +553,15 @@ impl Bound {
         }
         if plan.ops.iter().any(Op::needs_convmma) {
             runner.convmma()?;
+        }
+        if plan.batch > SuppressParams::MAX_IMAGES
+            && plan.ops.iter().any(|op| matches!(op, Op::Nms(_)))
+        {
+            return Err(CudaRunError::Operands(format!(
+                "a suppression over {} images, the runner's buffer holds {}",
+                plan.batch,
+                SuppressParams::MAX_IMAGES
+            )));
         }
         if plan.arena_bytes > arena.buffer.num_bytes() as u64 {
             return Err(CudaRunError::Operands(format!(
@@ -679,6 +756,30 @@ impl Bound {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect())
+    }
+
+    /// [`Self::read`] with the overflow words of a buffer the caller owns (the trunk session's
+    /// non-finite flags, zeroed and set on this stream) in the same pinned download: one wait, the
+    /// rows and the flagged images together.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a plan that has casts and so flags of its own, or a
+    /// `readback` smaller than the flags and the output together; [`CudaRunError::Driver`] when the
+    /// copy or the pass failed.
+    pub(super) fn read_flagged(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+        flags: &CudaSlice<u32>,
+    ) -> Result<Read, CudaRunError> {
+        if self.flag.is_some() {
+            return Err(CudaRunError::Operands(
+                "a plan with casts has flags of its own".to_owned(),
+            ));
+        }
+        let region = self.output_region()?;
+        readback.download(&runner.stream, Some(flags), &region)
     }
 
     fn output_region(&self) -> Result<CudaView<'_, u8>, CudaRunError> {

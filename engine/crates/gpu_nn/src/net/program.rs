@@ -4,7 +4,7 @@ use super::anchor::AnchorDecode;
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::nms::{BoxDecode, Nms};
 use super::segpose::{ConvT2, Keypoints, Masks, RowsExtra};
-use crate::shape::{Activation, Levels, WindowMode, WindowShape};
+use crate::shape::{Activation, Levels, SuppressParams, WindowMode, WindowShape};
 
 /// A buffer of a program: an index into [`Program::buffers`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -379,16 +379,72 @@ pub enum ProgramInput {
         /// The vocabulary: ids are below it.
         vocab: usize,
     },
+    /// The output maps of a network trunk run elsewhere, already in the arena before step 0: the
+    /// program is the tail that reads them (see [`Maps`]). It has no [`FirstConv`] and no token
+    /// step.
+    Maps(Maps),
 }
 
 impl ProgramInput {
-    /// The bytes of one batch's input: `batch * 3 * h * w` planes or `batch * len` four-byte ids.
+    /// The bytes of one batch's input: `batch * 3 * h * w` planes or `batch * len` four-byte ids;
+    /// none for maps, which the trunk writes into the arena itself.
     #[must_use]
     pub fn bytes(&self, batch: usize) -> usize {
         match *self {
             Self::Planes { hw } => batch * 3 * hw.0 * hw.1,
             Self::Tokens { len, .. } => batch * len * 4,
+            Self::Maps(_) => 0,
         }
+    }
+}
+
+/// The most buffers a program fed by a trunk can name ([`Maps`]): the detection heads read two
+/// (class and box maps), the segmentation head four, the oriented-box head three.
+pub const MAX_MAPS: usize = 8;
+
+/// The buffers of a program that something other than a step fills before step 0: the output
+/// maps of a network trunk that runs in another engine (`TensorRT`), laid out as the program's own
+/// buffers (NHWC `f32`, `[batch][rows][c]` per [`BufferDesc`]). The ids are those of the program
+/// the tail was cut from, so a family lowers its tail without renumbering anything.
+///
+/// A fixed array keeps [`ProgramInput`] `Copy`. Build one with [`Maps::new`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Maps {
+    ids: [u32; MAX_MAPS],
+    len: usize,
+}
+
+/// More maps than [`MAX_MAPS`] were named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{given} maps named, a program is fed at most {MAX_MAPS}")]
+pub struct TooManyMaps {
+    /// How many were named.
+    pub given: usize,
+}
+
+impl Maps {
+    /// The maps `ids`, in the order the trunk's outputs are listed.
+    ///
+    /// # Errors
+    ///
+    /// [`TooManyMaps`] past [`MAX_MAPS`].
+    pub fn new(ids: &[BufferId]) -> Result<Self, TooManyMaps> {
+        if ids.len() > MAX_MAPS {
+            return Err(TooManyMaps { given: ids.len() });
+        }
+        let mut raw = [0u32; MAX_MAPS];
+        for (slot, id) in raw.iter_mut().zip(ids) {
+            *slot = id.0;
+        }
+        Ok(Self {
+            ids: raw,
+            len: ids.len(),
+        })
+    }
+
+    /// The buffers, in order.
+    pub fn ids(&self) -> impl ExactSizeIterator<Item = BufferId> + '_ {
+        self.ids[..self.len].iter().map(|id| BufferId(*id))
     }
 }
 
@@ -414,8 +470,27 @@ impl Program {
     ///
     /// The first [`ProgramError`] found.
     pub fn validate(&self) -> Result<(), ProgramError> {
+        if let ProgramInput::Maps(maps) = self.input {
+            self.check_maps(maps)?;
+        }
         for (index, step) in self.steps.iter().enumerate() {
             self.check_step(index, step)?;
+        }
+        Ok(())
+    }
+
+    /// Every map is a buffer of the program, named once.
+    fn check_maps(&self, maps: Maps) -> Result<(), ProgramError> {
+        let mut seen = Vec::with_capacity(maps.ids().len());
+        for id in maps.ids() {
+            self.buffer(0, id)?;
+            if seen.contains(&id) {
+                return Err(ProgramError::Geometry {
+                    step: 0,
+                    reason: "a map is named twice",
+                });
+            }
+            seen.push(id);
         }
         Ok(())
     }
@@ -519,10 +594,10 @@ impl Program {
     }
 
     fn check_first(&self, step: usize, f: &FirstConv) -> Result<(), ProgramError> {
-        if matches!(self.input, ProgramInput::Tokens { .. }) {
+        if !matches!(self.input, ProgramInput::Planes { .. }) {
             return Err(ProgramError::Geometry {
                 step,
-                reason: "the first layer reads planar input, the program is fed token ids",
+                reason: "the first layer reads planar input, the program is fed token ids or maps",
             });
         }
         let (oh, ow) = conv_out(f.in_hw, f.k, f.stride, f.pad, step)?;
@@ -729,6 +804,20 @@ impl Program {
             .map_or(0, |b| (batch * b.rows * b.c * 4) as u64)
     }
 
+    /// The suppression settings the program was built with (the model's own floor, overlap threshold,
+    /// class rule and all the rows it keeps), from its axis-aligned NMS step; `None` when it has
+    /// none (an end-to-end head keeps its top rows with no suppression, a classifier none at all).
+    #[must_use]
+    pub fn suppression(&self) -> Option<SuppressParams> {
+        self.steps.iter().find_map(|step| match step {
+            Step::Nms(n) => Some(SuppressParams {
+                rule: n.rule,
+                max_det: u32::try_from(n.k).unwrap_or(u32::MAX),
+            }),
+            _ => None,
+        })
+    }
+
     /// For each buffer its size in bytes for `batch` images and the first and last step that
     /// touch it ([`Self::lifetimes`]): what a memory plan packs. A buffer no step touches is
     /// `(0, 0, 0)`.
@@ -757,6 +846,13 @@ impl Program {
                 *slot = Some(slot.map_or((at, at), |(first, last)| (first.min(at), last.max(at))));
             }
         };
+        // The trunk wrote the maps before step 0: nothing may be planned over them until their
+        // last read, however late the first step that reads them runs.
+        if let ProgramInput::Maps(maps) = self.input {
+            for id in maps.ids() {
+                touch(id, 0);
+            }
+        }
         for (index, step) in self.steps.iter().enumerate() {
             for id in step.buffers() {
                 touch(id, index);

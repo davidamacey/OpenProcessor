@@ -13,7 +13,7 @@ from src.services import engine_inference
 
 def _region_plan(model: str = 'identity_text_detector') -> wire.EnginePlan:
     spec = wire.RegionDetectorSpec(
-        model=model, input_size=640, letterbox_fill=114, confidence_floor=0.5, output='fused'
+        model=model, input_size=640, letterbox_fill=114, confidence_floor=0.5
     )
     return wire.EnginePlan(branches=('region',), region_detector=spec)
 

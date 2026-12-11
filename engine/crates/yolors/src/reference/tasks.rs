@@ -5,7 +5,7 @@
 
 use gpu_nn::reference::nms::{rows as nms_rows_of, select};
 use gpu_nn::reference::segpose::{mask_logits, masks as assemble, unpack};
-use gpu_nn::shape::{AnchorLevels, KeypointForm, Layout, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, KeypointForm, Layout, Scaling, Suppress, SuppressParams};
 
 use super::decode::{Level, selection};
 use super::model::{conv, join, plain};
@@ -250,10 +250,17 @@ fn suppress(
 ) -> Tensor {
     let k = 300.min(anchors);
     let wide = |v: &[f32]| v.iter().map(|x| f64::from(*x)).collect::<Vec<f64>>();
+    let params = vec![
+        SuppressParams {
+            rule: *rule,
+            max_det: u32::try_from(k).unwrap_or(u32::MAX),
+        };
+        n
+    ];
     let sel = select(
         (&wide(boxes), &wide(best), class),
         (n, anchors, k),
-        rule,
+        &params,
         Scaling::of(nc, (size, size)),
     );
     Tensor::new(

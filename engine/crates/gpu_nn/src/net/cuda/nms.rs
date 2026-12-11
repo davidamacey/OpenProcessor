@@ -5,7 +5,7 @@
 use super::lower::{Places, Pools, Rw};
 use crate::kernels::yolo::NmsDims;
 use crate::net::nms::{BoxDecode, Nms};
-use crate::shape::{AnchorLevels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling};
 
 /// The box decode of every anchor: `yolo_boxes_f32`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,9 +27,10 @@ pub struct NmsOp {
     pub dims: NmsDims,
     /// Classes (the arg-max's row width).
     pub nc: usize,
-    /// The score floor, overlap threshold and class rule.
-    pub rule: Suppress,
-    /// How a box is scaled for the overlap.
+    /// How a box is scaled for the overlap. The score floor, overlap threshold, class rule and row
+    /// limit are not part of the op: the kernel reads them per image from the runner's suppression
+    /// buffer ([`super::Runner::set_suppression`]), whose defaults are the program's own
+    /// ([`crate::net::Program::suppression`]).
     pub scaling: Scaling,
     /// The class probabilities (`f32` read pool).
     pub cls: usize,
@@ -77,7 +78,6 @@ pub(super) fn nms(at: &Places<'_>, pools: &mut Pools, n: &Nms) -> NmsOp {
             stride: at.desc(n.out.buf).c,
         },
         nc: n.nc,
-        rule: n.rule,
         scaling: n.scaling,
         cls: pools.f32_read.slot(at.whole(n.cls)),
         boxes: pools.f32_read.slot(at.whole(n.boxes)),

@@ -1,0 +1,20 @@
+[package]
+name = "libraw_sys"
+description = "LibRaw 0.22.3 built from its unmodified source as a static library, and the raw bindings of the calls the frame engine makes (camera RAW photos, plan 08 section 4.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The crate's own code is AGPL like the rest of the workspace; the bundled LibRaw is
+# LGPL-2.1-only OR CDDL-1.0 (ATTRIBUTION.md).
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+# Metadata key of the native library, so two crates cannot both link a LibRaw
+# (https://doc.rust-lang.org/cargo/reference/build-scripts.html#the-links-manifest-key).
+links = "raw"
+
+[build-dependencies]
+cc = { workspace = true }
+
+[lints]
+workspace = true

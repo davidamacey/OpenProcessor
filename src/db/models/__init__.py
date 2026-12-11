@@ -187,7 +187,7 @@ from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
 from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
 from src.db.models.region_text import RegionTextRun
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
-from src.db.models.serving import ServingReport
+from src.db.models.serving import ModelSuppressionSetting, ServingReport
 from src.db.models.sharing import (
     AlbumShare,
     NotificationOutbox,
@@ -343,6 +343,7 @@ __all__ = [
     'Model',
     'ModelEngine',
     'ModelShare',
+    'ModelSuppressionSetting',
     'MotionClip',
     'MusicTrack',
     'NearDupEdge',

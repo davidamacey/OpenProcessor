@@ -284,7 +284,7 @@ resolve_certificate() {
 
 # print_owner_setup_link HEALTH_HOST: ask the running API whether the owner is still waiting to set up
 # (the public /curation/auth/status) and, only then, print their one-time link. Setting up makes
-# a password, so a link is never printed for an owner who already has one.
+# a password, so a link is never printed for an owner who already has one. Non-zero when the link could not be made.
 print_owner_setup_link() {
     local host="$1" port status
     port="$(read_env_var "$ENV_FILE" API_PORT || true)"
@@ -298,6 +298,8 @@ print_owner_setup_link() {
     fi
     echo ""
     log_step "Set up the install owner"
-    "${OP_DIR}/openprocessor" user setup-link \
-        || log_warn "no setup link was made; run ./openprocessor user setup-link"
+    "${OP_DIR}/openprocessor" user setup-link || {
+        log_error "no setup link was made: the owner cannot sign in; run ./openprocessor user setup-link"
+        return 1
+    }
 }

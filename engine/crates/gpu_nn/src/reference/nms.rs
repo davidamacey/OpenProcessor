@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 
 use super::real::Real;
 use super::yolo::Ranked;
-use crate::shape::{AnchorLevels, Scaling, Suppress};
+use crate::shape::{AnchorLevels, Scaling, SuppressParams};
 
 /// `[x1, y1, x2, y2]` of every anchor from its four side distances (`yolo_boxes_f32`): `dist` is
 /// `[batch][anchors][4]` (left, top, right, bottom), anchors level by level in `y * width + x` order,
@@ -66,23 +66,28 @@ pub fn overlap<R: Real>(a: &[R; 4], b: &[R; 4]) -> R {
 /// The kept anchors of every image, best first, as `(anchor, score)` ranks padded with `(0, 0.0)` to `k`
 /// (`yolo_nms_f32`): `boxes` is `[batch][anchors][4]`, `best` and `class` `[batch][anchors]`.
 ///
-/// A candidate is an anchor whose best score is above `rule.conf`; the best remaining candidate is kept
-/// and every other candidate overlapping it above `rule.iou` is dropped, equal scores going to the lower
-/// anchor, until `k` are kept.
+/// Image `n` is suppressed by `params[n]`: a candidate is an anchor whose best score is above
+/// `rule.conf`; the best remaining candidate is kept and every other candidate overlapping it above
+/// `rule.iou` is dropped, equal scores going to the lower anchor, until `min(max_det, k)` are kept;
+/// the ranks past that are padding.
 ///
 /// # Panics
 ///
-/// When the slices are not `batch * anchors` long (`boxes` four times that).
+/// When the slices are not `batch * anchors` long (`boxes` four times that) or `params` is not
+/// `batch` long.
 pub fn select<R: Real>(
     (boxes, best, class): (&[R], &[R], &[u32]),
     (batch, anchors, k): (usize, usize, usize),
-    rule: &Suppress,
+    params: &[SuppressParams],
     scaling: Scaling,
 ) -> Vec<Ranked> {
-    let (conf, iou) = (R::from_f32(rule.conf), R::from_f32(rule.iou));
+    assert_eq!(params.len(), batch, "one suppression per image");
     let (multiplier, size) = (R::from_f32(scaling.multiplier), R::from_f32(scaling.size));
     (0..batch)
         .map(|n| {
+            let SuppressParams { rule, max_det } = params[n];
+            let (conf, iou) = (R::from_f32(rule.conf), R::from_f32(rule.iou));
+            let limit = k.min(max_det as usize);
             let base = n * anchors;
             let scaled = |a: usize| -> [R; 4] {
                 let shift = R::from_f32(class[base + a] as f32) * multiplier;
@@ -100,7 +105,7 @@ pub fn select<R: Real>(
                     .then(x.cmp(y))
             });
             let mut kept: Ranked = Vec::new();
-            while kept.len() < k && !live.is_empty() {
+            while kept.len() < limit && !live.is_empty() {
                 let chosen = live.remove(0);
                 let reference = scaled(chosen);
                 // `ovr > thresh` suppresses; NaN compares as neither side, so it keeps the box.

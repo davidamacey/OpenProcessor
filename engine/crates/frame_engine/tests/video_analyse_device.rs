@@ -21,70 +21,49 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::{AnalyserConfig, VideoAnalyser};
-use frame_engine::video::card::{Card, GpuPixels};
+use frame_engine::video::analyser::AnalyserConfig;
+use frame_engine::video::card::Card;
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, StatusRequest, analyse_event};
-use frame_engine::video::sampling::{FrameSize, frame_geometry};
-use frame_engine::video::service::{Analyser, Decoders, Sources};
+use frame_engine::video::sampling::{FrameObs, FrameSize, StillOutcome};
+use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::wiring::{Resources, analyser_config, start};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_runtime::CudaDevice;
 use gpu_track::config::VisualTrackerType;
 use gpu_track::dcf::device::DcfKernels;
-use gpu_video::VideoError;
-use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
+use gpu_video::session::NvdecFactory;
 use tokio::net::TcpListener;
 
 mod video_rig;
 
+use video_rig::drive::{drive, pair};
 use video_rig::{clips, load_models, models_dir, rig, settings};
 
-/// Records one line per frame: what the analyser made of it.
+/// Records one line per frame: what the analysis made of it.
 struct Recorder<'a> {
-    analyser: Box<dyn Analyser + 'a>,
-    container: FrameSize,
-    rotation: i32,
     labels: &'a [String],
     lines: Vec<String>,
     stills: Option<PathBuf>,
     clip_no: usize,
     frames: u64,
     inferred: u64,
+    stills_taken: u64,
     still_bytes: usize,
 }
 
-impl FrameSink for Recorder<'_> {
-    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
-        if frame.pts_us < 0 {
-            return Ok(());
-        }
-        let d = frame.display;
-        let geometry = frame_geometry(
-            (d.left, d.top, d.right, d.bottom),
-            self.container,
-            self.rotation,
-        );
-        let t = frame.pts_us as f64 / 1e6;
-        let seen = self
-            .analyser
-            .observe(frame, &geometry, t)
-            .map_err(|e| VideoError::Sink(e.to_string()))?;
+impl Recorder<'_> {
+    fn record(&mut self, seen: &FrameObs, still: StillOutcome, jpeg: &[u8]) {
         self.frames += 1;
-        if seen.inferred {
-            self.inferred += 1;
-            if self.inferred == 1 || self.inferred.is_multiple_of(25) {
-                let jpeg = self
-                    .analyser
-                    .encode_still()
-                    .map_err(|e| VideoError::Sink(e.to_string()))?;
-                assert!(jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
-                self.still_bytes += jpeg.len();
-                if let (Some(dir), 1) = (&self.stills, self.inferred) {
-                    std::fs::write(dir.join(format!("clip{}.jpg", self.clip_no)), &jpeg)
-                        .map_err(|e| VideoError::Sink(e.to_string()))?;
-                }
+        self.inferred += u64::from(seen.inferred);
+        if still == StillOutcome::Encoded {
+            assert!(jpeg.starts_with(&[0xFF, 0xD8]), "a JPEG");
+            self.still_bytes += jpeg.len();
+            self.stills_taken += 1;
+            if let (Some(dir), 1) = (&self.stills, self.stills_taken) {
+                std::fs::write(dir.join(format!("clip{}.jpg", self.clip_no)), jpeg)
+                    .expect("write the still");
             }
         }
         let objects: Vec<_> = seen
@@ -103,16 +82,15 @@ impl FrameSink for Recorder<'_> {
             .collect();
         self.lines.push(
             serde_json::json!({
-                "t": t,
-                "w": geometry.shown.width,
-                "h": geometry.shown.height,
+                "t": seen.t_s,
+                "w": seen.size.width,
+                "h": seen.size.height,
                 "inferred": seen.inferred,
                 "objects": objects,
                 "terminated": seen.terminated,
             })
             .to_string(),
         );
-        Ok(())
     }
 }
 
@@ -128,21 +106,25 @@ fn run_clip(
     let info = source.info().clone();
     let factory = NvdecFactory::open(0).expect("NVDEC");
     let mut decoder = NvdecDecoders(factory).create(&info).expect("decoder");
-    let pixels = GpuPixels::open(card, rotation).expect("card side");
-    let analyser = VideoAnalyser::new(pixels, Arc::new(config.clone()), true).expect("an analyser");
+    // a still a second, as the service's requests ask
+    let request = AnalyseRequest {
+        want_faces: true,
+        sample_every_s: 1.0,
+        rotation_deg: rotation,
+        ..AnalyseRequest::default()
+    };
+    let container = FrameSize {
+        width: info.width,
+        height: info.height,
+    };
     let mut rec = Recorder {
-        analyser: Box::new(analyser),
-        container: FrameSize {
-            width: info.width,
-            height: info.height,
-        },
-        rotation,
         labels: &config.labels,
         lines: Vec::new(),
         stills: std::env::var_os("OP_VIDEO_TEST_STILLS").map(PathBuf::from),
         clip_no,
         frames: 0,
         inferred: 0,
+        stills_taken: 0,
         still_bytes: 0,
     };
     let started = Instant::now();
@@ -150,15 +132,20 @@ fn run_clip(
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
-    let mut packets = 0;
-    while let Some(packet) = source.next_packet().expect("packet") {
-        decoder.decode(&packet, &mut rec).expect("decode");
-        packets += 1;
-        if packets >= cap {
-            break;
-        }
-    }
-    decoder.flush(&mut rec).expect("flush");
+    drive(
+        pair(
+            card,
+            config,
+            &request,
+            container,
+            video_rig::active_videos(),
+        ),
+        source.as_mut(),
+        decoder.as_mut(),
+        cap,
+        |obs, still, jpeg| rec.record(&obs, still, &jpeg),
+    )
+    .expect("the clip is analysed");
     let secs = started.elapsed().as_secs_f64();
     println!(
         "clip {} ({}x{}): {} frames, {} inferred, {:.1} frames/s, {} bytes of stills",
@@ -201,15 +188,7 @@ fn clips_are_analysed_frame_by_frame_on_the_card() {
         let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
         Arc::new(DcfKernels::load(runtime).expect("the track kernels"))
     });
-    let card = Arc::new(
-        Card::new(
-            rig.parts,
-            Arc::clone(&rig.native.process),
-            rt.handle().clone(),
-            visual,
-        )
-        .expect("card"),
-    );
+    let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), visual).expect("card"));
     let mut lines = Vec::new();
     for (i, (path, rotation)) in clips().iter().enumerate() {
         run_clip(&card, &config, path, *rotation, &mut lines, i);
@@ -235,10 +214,10 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
         listener,
         Resources {
             parts: rig.parts,
-            calls: Arc::clone(&rig.native.process),
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
             precision: "fp32",
+            on_run_end: video_rig::metrics_sink(),
         },
     )
     .expect("start");

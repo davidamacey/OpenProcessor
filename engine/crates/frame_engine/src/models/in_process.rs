@@ -12,11 +12,14 @@
 //!   shorten its wait for company: a video's frame has nothing to gain from the model's delay,
 //!   a photo takes the model's configuration.
 //! * **Input slots.** A job carries the device range of the region slice the writer filled, and
-//!   the model reads it in place. That range is the caller's: the call's future therefore never
-//!   ends while the job could still read it. A future dropped with its job queued removes the job;
-//!   with its job running it waits, for at most [`DRAIN_BOUND`], for the unit to finish. This is
-//!   the one blocking wait in the path; it lasts a unit's run, milliseconds, and it replaces
-//!   handing a freed slice to a writer under a running kernel.
+//!   the model reads it in place. That range is the caller's: it is never given back while the job
+//!   could still read it. A future dropped with its job queued removes the job. A call over a
+//!   writer's [`Handoff`] (the photo and video paths) then returns at once even with its job
+//!   running: the slot goes back to the arena only behind the hand-off's gate, which stays shut
+//!   while the job lives and while its queued read runs, so nothing waits on the host. A call with
+//!   no hand-off has no such gate, and its dropped future waits, for at most [`DRAIN_BOUND`], for
+//!   the unit to finish: the one blocking wait left in the path, which replaces handing a freed
+//!   slice to a writer under a running kernel.
 //! * **Event hand-off.** [`InProcess::infer_with`] takes the writer's [`Handoff`]: the model's stream
 //!   waits for the kernels that filled its input on the device (`cuStreamWaitEvent`) instead of
 //!   the host waiting for them before it asks, and the model leaves the event of its read for the
@@ -32,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpu_frame::model_calls::call_timeout;
-use gpu_frame::{CallError, CallTurn, InferCall, ModelCalls, OutputTensor};
+use gpu_frame::{CallError, CallSuppression, CallTurn, InferCall, ModelCalls, OutputTensor};
 use gpu_runtime::{
     EvictingGovernor, JobError, ModelHandle, ModelId, ModelRegistry, RegistryError, SubmitError,
     WeightStore,
@@ -46,6 +49,35 @@ use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
 pub const DRAIN_BOUND: Duration = Duration::from_secs(5);
+
+/// What a call carries besides its model, its deadline and its place in the queue.
+pub(crate) struct CallBody {
+    /// The input tensors as device ranges.
+    pub inputs: Vec<InputSpan>,
+    /// The outputs to give, in this order.
+    pub outputs: Vec<String>,
+    /// The writer's hand-off, when the writer's kernels may still be running.
+    pub ready: Option<Arc<Handoff>>,
+    /// What the call asks a detector's suppression to use.
+    pub suppression: CallSuppression,
+}
+
+impl CallBody {
+    /// A call that asks the model for nothing of its own.
+    #[cfg(test)]
+    pub(crate) fn of(
+        inputs: Vec<InputSpan>,
+        outputs: Vec<String>,
+        ready: Option<Arc<Handoff>>,
+    ) -> Self {
+        Self {
+            inputs,
+            outputs,
+            ready,
+            suppression: CallSuppression::NONE,
+        }
+    }
+}
 
 /// Where a call's queue entry stands in the scheduler: who is waiting and whose turn it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,27 +205,29 @@ where
             .iter()
             .map(|t| InputSpan::of(t.name, t.datatype, t.shape, t.slice).with_host(t.body.cloned()))
             .collect();
-        self.call(
-            call.model,
+        let body = CallBody {
             inputs,
-            call.outputs.iter().map(|o| (*o).to_owned()).collect(),
-            call.deadline,
-            queueing,
+            outputs: call.outputs.iter().map(|o| (*o).to_owned()).collect(),
             ready,
-        )
-        .await
+            suppression: call.suppression,
+        };
+        self.call(call.model, body, call.deadline, queueing).await
     }
 
     /// The call with its inputs already as device ranges.
     pub(crate) async fn call(
         &self,
         model: &str,
-        inputs: Vec<InputSpan>,
-        outputs: Vec<String>,
+        body: CallBody,
         deadline: Instant,
         queueing: Queueing,
-        ready: Option<Arc<Handoff>>,
     ) -> Result<Vec<OutputTensor>, CallError> {
+        let CallBody {
+            inputs,
+            outputs,
+            ready,
+            suppression,
+        } = body;
         let bound =
             call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
         let handle = self
@@ -210,11 +244,14 @@ where
                 code: "InvalidArgument".into(),
                 message: format!("{model}: a call of {batch_rows} rows"),
             })?;
-        let (job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
+        let gated = ready.is_some();
+        let (mut job, answer, flight) = InferJob::new(id, inputs, outputs, ready);
+        job.suppression = suppression;
         let pending = Pending {
             handle: &handle,
             id,
             flight,
+            gated,
         };
         handle
             .submit(Submission {
@@ -299,12 +336,15 @@ where
 }
 
 /// A call's job in the queue or running: while it lives, the input it reads is not the caller's
-/// to free. Dropping it (the future ended or was dropped) cancels a queued job and waits for a
-/// running one.
+/// to free. Dropping it (the future ended or was dropped) cancels a queued job; a running one is
+/// left to the hand-off's gate when the call has one, and waited for when it has none.
 struct Pending<'h> {
     handle: &'h ModelHandle<InferJob, ShapeKey>,
     id: u64,
     flight: Arc<Flight>,
+    /// The job carries the writer's [`Handoff`]: its slot is given back behind
+    /// [`Handoff::slot_gate`], which counts the job until it is dropped.
+    gated: bool,
 }
 
 impl Drop for Pending<'_> {
@@ -314,6 +354,9 @@ impl Drop for Pending<'_> {
         }
         let id = self.id;
         drop(self.handle.cancel_where(|job| job.id == id));
+        if self.gated {
+            return;
+        }
         if !self.flight.wait_over(DRAIN_BOUND) {
             tracing::error!(
                 job = id,

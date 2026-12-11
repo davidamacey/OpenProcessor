@@ -87,7 +87,7 @@ pub enum CropVectors {
 }
 
 /// What decides the plan every photo of an ingest carries.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IngestPlan {
     /// The project's detector.
     pub detector: DetectorSpec,

@@ -40,6 +40,8 @@
 #                                    licence for the video tier: the engine image is built on this machine
 #                                    from NVIDIA's image; unattended runs leave the tier off without it
 #   OP_GPU_PLAN / --gpu-plan         engine=1,segmenter=0,vlm=2,trainer=0,video=0 (engine=0+2: PE encoder on both)
+#   --executor                       auto|rust|tensorrt: the executor of the models' networks (OP_FRAME_ENGINE_EXECUTOR);
+#                                    rust skips the TensorRT engine build
 #   GPU_PROFILE / --profile          minimal|small|standard|full
 #   OP_FOOTPRINT / --footprint       auto|tiny|small|standard: how much of the host the install may use
 #                                    (default auto on a fresh install: the largest the RAM and the free VRAM
@@ -154,6 +156,11 @@ __op_define() {
             -e 's/hf_[A-Za-z0-9]{10,}/hf_***REDACTED***/g' \
             -e 's/(Bearer)[[:space:]]+[^[:space:]"]+/\1 ***REDACTED***/g' \
             -e 's/(^|[^A-Za-z0-9_])([A-Z0-9_]*(_API_KEY|_TOKEN|_SECRET|_PASSWORD))=[^[:space:]]*/\1\2=***REDACTED***/g'
+    }
+
+    # The console shows the owner's one-time setup link once; the persistent install log never holds its token.
+    _op_redact_setup_link() {
+        sed -u -E 's#(/setup/)[A-Za-z0-9._~-]+#\1***REDACTED***#g'
     }
 
     # --- 5.1 Compose invocation rule: every compose call goes through dc(). ---
@@ -1234,6 +1241,9 @@ __op_define() {
                 case "$key" in
                     engine)
                         tri=${pos[$val]}
+                        # The profile follows the card the engine now runs on, not the one the automatic
+                        # placement chose (the single-card rule above keeps its own cap).
+                        ((k == 1)) || profile=$(_profile_for_free_gb "${free[tri]}")
                         pe_extra=()
                         for v in "${listed[@]}"; do
                             ((v == lowest)) || pe_extra+=("${pos[$v]}")
@@ -1251,12 +1261,13 @@ __op_define() {
             single=0
             if ((tri == vlm && vlm == seg)); then single=1; fi
         fi
-        if ((home)); then
-            # The footprint caps the profile: a bigger card does not raise it (plan section 4).
+        if [[ -n "$foot" ]]; then
+            # The footprint caps the profile: a bigger card does not raise it, a smaller card lowers it (plan
+            # section 4). A footprint with no cap (standard) prints nothing and leaves the card's pick.
             local fp_gb=$((free_mib[tri] / 1024)) fp_profile
             ((fp_gb < 8 && free_mib[tri] >= floor_mib)) && [[ "$foot" == small ]] && fp_gb=8
             if fp_profile="$(footprint_gpu_profile "$foot" "$fp_gb")"; then
-                profile="$fp_profile"
+                [[ -z "$fp_profile" ]] || profile="$fp_profile"
             elif [[ "$force" == 1 ]]; then
                 profile=minimal
                 warns+=("the ${foot} footprint has no profile for a card with ${fp_gb} GB free; --force uses GPU_PROFILE=minimal")
@@ -1269,6 +1280,9 @@ __op_define() {
             fi
         fi
         [[ -n "$profile_ovr" ]] && profile="$profile_ovr"
+        if [[ -z "$profile" ]]; then
+            _plan_refuse "$n" "no GPU profile was chosen for this card (internal error)"; return 1
+        fi
 
         # Frame encoder 1536 MiB plus the crop encoder (768 MiB at 224, 1024 at 336): this gate works
         # in whole GB, and `gpu plan` checks the exact figure in MiB.
@@ -3345,6 +3359,12 @@ Usage: setup-openprocessor.sh [options]
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
+  --executor auto|rust|tensorrt
+                          which executor runs the models' networks (OP_FRAME_ENGINE_EXECUTOR): auto, the
+                          default, builds TensorRT engines at install and runs them where they are current,
+                          the rust executor elsewhere; rust skips the engine build and never uses TensorRT;
+                          tensorrt refuses a model with no current engine. The engines are built on this
+                          machine's GPU with NVIDIA's TensorRT (NVIDIA's license terms, INSTALLATION.md)
   --skip-models           do not install model weights (the model groups and the segmenter's SAM 3 files)
   --no-start              configure and pull only; start nothing
   --unattended            never prompt (automatic when there is no terminal)
@@ -3400,6 +3420,7 @@ EOF
         LAYOUT_FLAG_EXPLICIT=0
         ENCODER_FLAG=""
         SERVE_FLAG=""
+        EXECUTOR_FLAG=""
         STORAGE_FLAG=""
         STORAGE_URL_FLAG=""
         STORAGE_ENDPOINT_FLAG=""
@@ -3589,6 +3610,10 @@ EOF
                 --no-faces)
                     OP_FACES_ENABLED=false; shift
                     ;;
+                --executor)
+                    need_arg "$@"
+                    EXECUTOR_FLAG="$2"; shift 2
+                    ;;
                 --upload-direct)
                     UPLOAD_DIRECT_FLAG=on; shift
                     ;;
@@ -3710,6 +3735,9 @@ EOF
         fi
         if [[ -n "$ENCODER_FLAG" && ! "$ENCODER_FLAG" =~ ^(pe|mobileclip|both)$ ]]; then
             die "--encoder must be pe, mobileclip or both" "$EXIT_USAGE"
+        fi
+        if [[ -n "$EXECUTOR_FLAG" && ! "$EXECUTOR_FLAG" =~ ^(auto|rust|tensorrt)$ ]]; then
+            die "--executor must be auto, rust or tensorrt" "$EXIT_USAGE"
         fi
         if [[ -n "$SERVE_FLAG" ]]; then
             [[ "$SERVE_FLAG" =~ ^(pe|mobileclip)$ ]] || die "--serve must be pe or mobileclip" "$EXIT_USAGE"
@@ -4606,6 +4634,12 @@ EOF
         [[ -n "${OP_FACES_ENABLED:-}" ]] && env_set OP_FACES_ENABLED "$OP_FACES_ENABLED"
         OP_FACES_ENABLED="$(read_env_var "$ENV_FILE" OP_FACES_ENABLED || true)"
         export OP_FACES_ENABLED
+        # The executor of the frame engine's networks (plan 09 section 8): written when asked for, else the installed
+        # value stands. The engines group of the model setup reads both settings back from .env.
+        [[ -n "$EXECUTOR_FLAG" ]] && env_set OP_FRAME_ENGINE_EXECUTOR "$EXECUTOR_FLAG"
+        OP_FRAME_ENGINE_EXECUTOR="$(read_env_var "$ENV_FILE" OP_FRAME_ENGINE_EXECUTOR || true)"
+        OP_FRAME_ENGINE_EXECUTOR_FAMILIES="$(read_env_var "$ENV_FILE" OP_FRAME_ENGINE_EXECUTOR_FAMILIES || true)"
+        export OP_FRAME_ENGINE_EXECUTOR OP_FRAME_ENGINE_EXECUTOR_FAMILIES
         # The library encoder: written (a re-run keeps it), and the engine sets this install builds are the earlier
         # ones plus the asked-for ones (an encoder built once stays exported and loads on demand).
         local prev_sets prev_encoder
@@ -4850,6 +4884,7 @@ EOF
         # shellcheck disable=SC2034
         MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
         local group_rc=0
+        local -a failed_steps=()
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
             log_info "--skip-models: the model weights are not installed; run ./openprocessor models install later"
         else
@@ -4882,7 +4917,10 @@ EOF
         fi
         log_step "Service keys"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            make_service_keys || log_warn "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+            make_service_keys || {
+                log_error "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+                failed_steps+=("service keys")
+            }
         else
             log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
         fi
@@ -4902,14 +4940,17 @@ EOF
         state_write
         print_summary "$(_health_host)"
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            print_owner_setup_link "$(_health_host)"
+            print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi
         if [[ "$OP_DRY_RUN" == 1 ]]; then
             dry_run_report
             log_info "dry-run finished: nothing was written, pulled, started or removed"
             return 0
         fi
-        if ((health_rc != 0 || group_rc != 0)); then
+        if ((${#failed_steps[@]})); then
+            log_error "install failed at: ${failed_steps[*]}"
+        fi
+        if ((health_rc != 0 || group_rc != 0 || ${#failed_steps[@]})); then
             log_error "install finished with failures (see above); fix and run ./setup-openprocessor.sh --repair"
             exit "$EXIT_HEALTH"
         fi
@@ -5024,8 +5065,8 @@ EOF
                 : >> "${OP_DIR}/.install/install.log"
                 chmod 600 "${OP_DIR}/.install/install.log"
                 exec {_OP_TTY_FD}>&2
-                exec > >(_op_redact | tee -a "${OP_DIR}/.install/install.log") \
-                    2> >(_op_redact | tee -a "${OP_DIR}/.install/install.log" >&2)
+                exec > >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log")) \
+                    2> >(_op_redact | tee >(_op_redact_setup_link >> "${OP_DIR}/.install/install.log") >&2)
             fi
         fi
         if [[ "$OP_DRY_RUN" != 1 ]] && command -v flock > /dev/null 2>&1; then

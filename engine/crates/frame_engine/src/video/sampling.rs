@@ -455,7 +455,6 @@ pub struct WindowBuilder {
     /// Class names asked for; empty means every class.
     classes: Vec<String>,
     want_faces: bool,
-    schedule: StillSchedule,
     tracks: TrackBook,
     decoder: String,
     window: Option<Window>,
@@ -504,7 +503,6 @@ impl WindowBuilder {
             labels,
             classes: request.classes.clone(),
             want_faces: request.want_faces,
-            schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
             tracks: TrackBook::new(expiry_frames, max_shadow_tracking_age)?,
             decoder: String::new(),
             window: None,
@@ -519,12 +517,6 @@ impl WindowBuilder {
     /// The decoder's name, reported in every window's counters.
     pub fn set_decoder(&mut self, decoder: &str) {
         decoder.clone_into(&mut self.decoder);
-    }
-
-    /// True when this frame should carry a still (the caller encodes it, then calls [`WindowBuilder::add_frame`]).
-    #[must_use]
-    pub fn wants_still(&self, frame: &FrameObs) -> bool {
-        !self.closed && self.schedule.due(frame.t_s, frame.inferred)
     }
 
     /// Frames seen so far.
@@ -643,13 +635,11 @@ impl WindowBuilder {
         match still {
             StillOutcome::None => {}
             StillOutcome::Skipped => {
-                self.schedule.skipped(frame.t_s);
                 if let Some(w) = self.window.as_mut() {
                     w.counters.stills_skipped += 1;
                 }
             }
             StillOutcome::Encoded => {
-                self.schedule.taken(frame.t_s);
                 let mut s = Still {
                     t_s: frame.t_s,
                     jpeg,

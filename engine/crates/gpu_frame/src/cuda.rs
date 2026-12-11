@@ -296,6 +296,34 @@ impl Stream {
         })
     }
 
+    /// Make this stream wait, on the device, for an event another library recorded and hands over
+    /// as its raw `CUevent` (the video decoder's post-processing event); the host does not wait.
+    /// `cuStreamWaitEvent` with flags 0 (CUDA Driver API, "Stream Management": the wait uses the
+    /// event's most recent record at the time of the call; later records of the event do not
+    /// change it).
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a live `CUevent` created in this stream's context, and it must stay live
+    /// until this call returns (the wait is then enqueued and the event may be destroyed or
+    /// recorded again).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError::Driver`] when the context cannot be bound or the driver refuses the wait.
+    pub unsafe fn wait_raw_event(&self, event: usize) -> Result<(), CudaError> {
+        self.ctx.bind()?;
+        // SAFETY: the stream is live (owned by this value); the caller guarantees `event` is a
+        // live event of this context until the call returns.
+        self.ctx.check("cuStreamWaitEvent", unsafe {
+            result::stream::wait_event(
+                self.raw,
+                event as sys::CUevent,
+                sys::CUevent_wait_flags::CU_EVENT_WAIT_DEFAULT,
+            )
+        })
+    }
+
     /// Block until every command queued on the stream has completed.
     ///
     /// # Errors
@@ -327,6 +355,39 @@ impl Stream {
         // SAFETY: `checked_addr` proved [addr, addr + len) lies inside a live device allocation.
         self.ctx.check("cuMemsetD8Async", unsafe {
             result::memset_d8_async(addr, value, len, self.raw)
+        })
+    }
+
+    /// Fill a rectangle of `height` rows of `width` bytes, `pitch` bytes apart, from `offset` of
+    /// `dst` with `value`, in stream order (`cuMemsetD2D8Async`, CUDA Driver API "Memory
+    /// Management"): one launch for a band that is not contiguous, such as the left or right pad
+    /// of a planar image.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError::Invalid`] when a row is wider than `pitch` or the rectangle leaves `dst`;
+    /// [`CudaError::Driver`] when the driver refuses the memset.
+    pub fn memset_2d(
+        &self,
+        dst: &dyn DeviceRange,
+        offset: usize,
+        pitch: usize,
+        width: usize,
+        height: usize,
+        value: u8,
+    ) -> Result<(), CudaError> {
+        if width > pitch {
+            return Err(CudaError::invalid(format!(
+                "a row of {width} bytes is wider than its pitch of {pitch}"
+            )));
+        }
+        let addr = dst.checked_addr(offset, rect_span(pitch, width, height)?)?;
+        self.ctx.bind()?;
+        // SAFETY: `checked_addr` proved the rectangle's last byte, `height - 1` pitches and one
+        // row past `addr`, lies inside a live device allocation, and every row is at most the
+        // pitch wide, so every byte written is inside it; the stream is live.
+        self.ctx.check("cuMemsetD2D8Async", unsafe {
+            sys::cuMemsetD2D8Async(addr, pitch, value, width, height, self.raw).result()
         })
     }
 
@@ -918,47 +979,4 @@ impl Drop for LoadedModule {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Fake(u64, usize);
-    impl DeviceRange for Fake {
-        fn device_addr(&self) -> u64 {
-            self.0
-        }
-        fn byte_len(&self) -> usize {
-            self.1
-        }
-    }
-
-    #[test]
-    fn device_ranges_refuse_bytes_outside_them() {
-        let r = Fake(4096, 100);
-        assert_eq!(r.checked_addr(0, 100), Ok(4096));
-        assert_eq!(r.checked_addr(60, 40), Ok(4156));
-        assert!(r.checked_addr(60, 41).is_err());
-        assert!(r.checked_addr(usize::MAX, 2).is_err());
-    }
-
-    #[test]
-    fn a_rectangle_reaches_its_last_row_only_and_packs_its_rows() {
-        // three rows of 6 bytes in a frame of 30-byte rows: 2 pitches and one row from the start
-        assert_eq!(rect_span(30, 6, 3), Ok(66));
-        assert_eq!(rect_bytes(30, 6, 3), Ok(18));
-        assert_eq!(rect_span(30, 6, 0), Ok(0));
-        assert!(rect_bytes(5, 6, 1).is_err(), "a row wider than its pitch");
-        assert!(rect_span(usize::MAX, 6, 3).is_err());
-        assert!(rect_bytes(usize::MAX, usize::MAX, 2).is_err());
-        // a crop at offset 60 of a 126-byte range fits exactly; one row more does not
-        let frame = Fake(4096, 126);
-        assert_eq!(
-            frame.checked_addr(60, rect_span(30, 6, 3).expect("span")),
-            Ok(4156)
-        );
-        assert!(
-            frame
-                .checked_addr(60, rect_span(30, 6, 4).expect("span"))
-                .is_err()
-        );
-    }
-}
+mod tests;

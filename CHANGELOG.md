@@ -16,6 +16,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 ### Changed
 
 - Every default model is the publisher's own file, converted on your machine at install: nothing is republished by this project. `./openprocessor models install` downloads each checkpoint from its publisher (Ultralytics, InsightFace mirrors, PaddlePaddle, Meta, Apple, the plate reader's GitHub release), checks it against a pinned SHA-256, converts it into verified weights and keeps the source so a second run downloads nothing. The release bundle carries no weights and the release asset set (`scripts/release/publish_onnx_assets.py`) is gone.
+- Every detector answers fused boxes, with the suppression inside the model's own program, so the ingest profile's detector `output` field (`fused` or `raw`) is gone. A profile that still names it is refused, naming the field (a stored `"output": "fused"` is removed by the upgrade; a stored `"raw"` is not mapped, because no model serves raw rows any more), and `OP_INGEST_PRIMARY_DETECTOR_OUTPUT` and `OP_INGEST_SECONDARY_DETECTOR_OUTPUT` are retired settings the process refuses to start with. The engine's plan loses the `output` field of a later and of the region detector, and the `confidence_floor` of a later detector.
 - `OP_ONNX_ASSET_SOURCE` is retired; the process refuses to start while it is set (the upgrade removes it from an existing `.env`).
 - The plate detector is the project's own and is not published. A public install has no plate detector: plate finding stays off and says why, and the engine starts without it. Supply a one-class detector at `pytorch_models/identity_text_detector/identity_text_detector.pt` (or an ONNX export) and run `./openprocessor models install --only identity_text_detector` to turn it on.
 - The yolo model group also installs `yolo26_small_trt` (loaded on demand). The export image carries Apple's `mobileclip` package (MIT) to read the MobileCLIP2-S2 checkpoint.
@@ -23,6 +24,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - `./openprocessor download [all|essential|ocr|<model>]` and `make download-models` fetch the publishers' pinned files through the same downloader the install uses, without converting them; `download status`, `make download-face-models` and `make download-paddleocr` are gone.
 
 ### Added
+
+- A detector's score floor, overlap threshold, class rule (per class or agnostic) and maximum detections are settings, not constants. `GET` and `PUT /models/{model_name}/suppression` (and the `/v1` twins) read and store them per model (the table `model_suppression_settings`); ingest, the library and the region cascade use the stored values, and `/detect` and `/detect/batch` take `confidence`, `iou`, `agnostic` and `max_det` per request, each either side of the model's own value. The suppression runs on the GPU for every detector from one kernel whose per-image parameters are written to a device buffer before each replay, so one captured graph serves every setting; the Python post-filter on `confidence` is gone (the engine's comparison is strictly above the floor). A head with no suppression (YOLO26) takes only `confidence` and `max_det` and refuses the other two with 422 naming the model and the field.
 
 - Two deployment layouts, chosen with `--layout auto|home|scale` (`OP_LAYOUT`). **home**, the default on a fresh
   install, runs the front, the Python API, two Celery workers and the beat (and, with the curation tier, the two
@@ -50,6 +53,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - FP16 tensor-core paths on cards of compute capability 8.0 and newer, FP32 on older ones. `OP_FRAME_ENGINE_FACES_PRECISION`
   (`auto`, the default, `fp32`, `fp16`) and `OP_FRAME_ENGINE_YOLO_PRECISION` (`auto` by default, `fp32`, `fp16`) choose. An FP16 batch that
   overflows is run again in FP32 and counted in `op_frame_engine_model_fp16_fallbacks_total`.
+- The PE image encoder's linear layers run on TF32 tensor cores on cards of compute capability 8.0 and newer, FP32 on older
+  ones. `OP_FRAME_ENGINE_PE_PRECISION` (`auto`, the default, `fp32`, `tf32`) chooses; the other steps of the encoder stay FP32.
 - Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
   zero-wait call for video frames.
 - Two histograms on the frame engine's metrics port: `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds`.
@@ -91,6 +96,20 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 - An uploaded `.pt` is read with PyTorch's restricted loader (`weights_only`, plus a short allow-list of classes for original YOLOv5);
   nothing else in the file runs, and the upload is refused when it needs more.
+
+### Upgrade notes
+
+- **An ingest profile that still says `"output": "raw"` on a detector must be saved again.** Who: an install of 0.7.0 whose profile
+  has a later detector set to the Raw output in the editor, or one that migration `0010b` made from an older main-plus-second profile
+  (it wrote `"output": "raw"` on the second detector). The 0.8.0 upgrade (migration `0069`) removes `"output": "fused"` and leaves
+  `"raw"` alone on purpose: no model serves raw rows any more, so it cannot say what the detector should do now. What you see: ingest
+  with that profile is refused with a message that names `detectors.<n>.output` ("Extra inputs are not permitted"), and the profile
+  cannot be read back, so the profile list and the editor page fail to load it, until a new revision without the field is saved. What
+  to do: read the revision (`GET /curation/projects/{project}/ingest_profiles/{name}/revisions`), then
+  `PUT /curation/projects/{project}/ingest_profiles/{name}` with that `expected_revision` and the same `detectors` without `output`
+  (or create a new profile the same way, activate it and delete the old one). Activation checks that each model serves the fused
+  `[300, 6]` rows and refuses a model that does not, naming it. A profile that never had a second detector, or whose second detector
+  kept the default, is not affected.
 
 ## [0.7.0] - 2026-12-08
 

@@ -18,6 +18,7 @@ use gpu_runtime::{
 use ppocr_rs::buckets::Shape;
 
 use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
+use super::executor::{FixedLease, Placement};
 use super::faces::{self, FacesBuilder};
 use super::floors::DetectorFloors;
 use super::identity_text::IdentityTextBuilder;
@@ -28,7 +29,9 @@ use super::pe::{self, PeBuilder};
 use super::rows::{
     EmbedForward, OcrDetForward, OcrRecForward, PlateForward, RowsRun, ScrfdForward,
 };
-use super::wired::{Forward, Open, Wiring};
+use super::trt::embed::{self, Rows, RowsPlacement, TrtRowsPlacement};
+use super::trt::ocr as trt_ocr;
+use super::wired::{Forward, Open, WiredBuilder, Wiring};
 use super::yolo::{DetectRun, YoloBuilder, YoloForward};
 use crate::geometry::DetShape;
 use crate::repository::{Families, FamilyError, LoadRequest, ServingConfig};
@@ -51,6 +54,36 @@ pub enum Family {
 }
 
 impl Family {
+    /// Every family, in the order of [`Self::name`]'s settings list.
+    pub const ALL: [Self; 6] = [
+        Self::Yolo,
+        Self::Faces,
+        Self::Pe,
+        Self::Clip,
+        Self::Ocr,
+        Self::Plate,
+    ];
+
+    /// The family's name in the settings and in `engine.json`: `yolo`, `faces`, `pe`, `clip`,
+    /// `ocr`, `plate`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Yolo => "yolo",
+            Self::Faces => "faces",
+            Self::Pe => "pe",
+            Self::Clip => "clip",
+            Self::Ocr => "ocr",
+            Self::Plate => "plate",
+        }
+    }
+
+    /// The family a settings name names.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
     /// The family of a `model.json` architecture, if a family serves it.
     #[must_use]
     pub fn of_architecture(architecture: &str) -> Option<Self> {
@@ -96,6 +129,121 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         manifest: &yolors::manifest::Manifest,
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError>;
+
+    /// The executor box detector `name` (the folder `at`, the network `spec`, served at `shapes`)
+    /// loads on, decided once per load and before its arena is leased from `governor` (plan 09
+    /// section 4.4).
+    /// Sessions with one executor place every detector on it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a detector set to an executor that cannot run it.
+    fn place_yolo(
+        &self,
+        name: &str,
+        at: &Folder,
+        spec: &yolors::arch::Spec,
+        shapes: &[(usize, usize)],
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<Placement, LoadError> {
+        let _ = (name, at, spec, shapes, governor);
+        Ok(Placement::rust())
+    }
+
+    /// [`Self::yolo`] on the executor `placement` chose.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::yolo`].
+    fn yolo_on(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        manifest: &yolors::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        placement: &Placement,
+    ) -> Result<Box<dyn DetectRun>, LoadError> {
+        let _ = placement;
+        self.yolo(ctx, at, manifest, shapes)
+    }
+
+    /// The executor face network `name` (the folder `at`, the manifest `manifest`, served at
+    /// `shapes`) loads on, decided once per load and before its arena is leased from `governor`
+    /// (plan 09 section 4.4). Sessions with one executor place every network on it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a network set to an executor that cannot run it.
+    fn place_faces(
+        &self,
+        name: &str,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<Placement, LoadError> {
+        let _ = (name, at, manifest, shapes, governor);
+        Ok(Placement::rust())
+    }
+
+    /// [`Self::faces`] on the executor `placement` chose.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::yolo`].
+    fn faces_on(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        manifest: &faces_rs::manifest::Manifest,
+        shapes: &[(usize, usize)],
+        placement: &Placement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let _ = placement;
+        self.faces(ctx, at, manifest, shapes)
+    }
+
+    /// The executor a one-output network (an encoder, a PP-OCR network, the line reader: `kind`
+    /// says which rows, `shapes` the inputs it serves) loads on, decided once per load and before
+    /// its arena is leased from `governor` (plan 09 section 4.4). Sessions with one executor place
+    /// every network on it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a network set to an executor that cannot run it.
+    fn place_rows(
+        &self,
+        family: Family,
+        name: &str,
+        at: &Folder,
+        (kind, shapes): (Rows, &[(usize, usize)]),
+        governor: &Arc<EvictingGovernor>,
+    ) -> Result<RowsPlacement, LoadError> {
+        let _ = (family, name, at, kind, shapes, governor);
+        Ok(RowsPlacement::rust())
+    }
+
+    /// A one-output network on the TensorRT engine `placement` names.
+    ///
+    /// # Errors
+    ///
+    /// The load refusal; or that these sessions have no TensorRT executor.
+    fn trt_rows(
+        &self,
+        ctx: &LoadContext<'_, D>,
+        at: &Folder,
+        placement: &TrtRowsPlacement,
+    ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let _ = (ctx, at, placement);
+        Err(LoadError::Failed(
+            "these sessions have no TensorRT executor".to_owned(),
+        ))
+    }
+
+    /// Records the executor a one-output network loaded on (the log and the gauge of its model).
+    fn record_rows(&self, id: &ModelId, placement: &RowsPlacement) {
+        let _ = (id, placement);
+    }
 
     /// The PE encoder (every bucket of its spec).
     ///
@@ -223,7 +371,7 @@ impl<D: DeviceBackend> NativeFamilies<D> {
 
 /// The shapes a detector converted at `own` (`(height, width)`) is served at: with `rect` and a
 /// square `own`, the three of [`DetShape::ALL`], the square first; else just `own`.
-fn detector_shapes(own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
+pub(crate) fn detector_shapes(own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
     if rect && own.0 == own.1 {
         DetShape::ALL.iter().map(|s| s.hw(own.0)).collect()
     } else {
@@ -284,6 +432,34 @@ impl<D: DeviceBackend> Job<'_, D> {
             .map_err(FamilyError::Registry)
     }
 
+    /// The executor of a one-output network of `family` and the shapes it serves.
+    fn rows_placement(
+        &self,
+        family: Family,
+        ocr_buckets: &[Shape],
+    ) -> Result<RowsPlacement, FamilyError> {
+        let (kind, shapes) = embed::serving(family, &self.architecture, self.config, ocr_buckets)
+            .map_err(|e| refused(self.name, e))?
+            .ok_or_else(|| refused(self.name, "the TensorRT executor serves no engine of it"))?;
+        self.sessions
+            .place_rows(family, self.name, &self.at, (kind, &shapes), &self.governor)
+            .map_err(|e| refused(self.name, e))
+    }
+
+    /// Refuses a TensorRT engine whose rows are not as wide as the model says its answers are.
+    fn expect_channels(&self, placement: &RowsPlacement, want: usize) -> Result<(), FamilyError> {
+        match &placement.trt {
+            Some(p) if p.tails.channels() != want => Err(refused(
+                self.name,
+                format!(
+                    "the engine's rows have {} channels, the model's answer has {want}",
+                    p.tails.channels()
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn vit(&self) -> Result<vit_rs::manifest::Manifest, FamilyError> {
         vit_rs::manifest::Manifest::parse(&self.text).map_err(|e| refused(self.name, e))
     }
@@ -295,6 +471,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         let shapes = detector_shapes(own, self.rect_shapes);
         let spec =
             yolors::arch::Spec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
+        let placement = self
+            .sessions
+            .place_yolo(self.name, &self.at, &spec, &shapes, &self.governor)
+            .map_err(|e| refused(self.name, e))?;
+        let lease = placement.lease();
         let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
@@ -303,15 +484,19 @@ impl<D: DeviceBackend> Job<'_, D> {
         );
         let open = open(move |ctx| {
             Ok(Box::new(YoloForward::new(
-                sessions.yolo(ctx, &at, &m, &set)?,
+                sessions.yolo_on(ctx, &at, &m, &set, &placement)?,
             )))
         });
-        let builder = YoloBuilder::with_shapes(
-            &spec,
-            self.wiring(open),
-            self.sessions.yolo_precision(),
-            &shapes,
-        );
+        let wiring = self.wiring(open);
+        if let Some(bytes) = lease {
+            // the TensorRT session's lease, planned from its engine's record
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder =
+            YoloBuilder::with_shapes(&spec, wiring, self.sessions.yolo_precision(), &shapes);
         self.finish(builder)
     }
 
@@ -325,18 +510,32 @@ impl<D: DeviceBackend> Job<'_, D> {
             .and_then(|i| i.dims.get(1).copied())
             .and_then(|d| usize::try_from(d).ok())
             .ok_or_else(|| refused(self.name, "config.pbtxt names no input size"))?;
-        let (sessions, at, m) = (
+        let placement = self.rows_placement(Family::Pe, &[])?;
+        let spec =
+            vit_rs::arch::PeSpec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
+        self.expect_channels(&placement, spec.output_dim)?;
+        let (sessions, at, m, placed) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
             manifest.clone(),
+            placement.clone(),
         );
         let open = open(move |ctx| {
-            Ok(Box::new(EmbedForward::new(
-                sessions.pe(ctx, &at, &m)?,
-                pe::OUTPUT,
-            )))
+            let run = match &placed.trt {
+                Some(p) => sessions.trt_rows(ctx, &at, p)?,
+                None => sessions.pe(ctx, &at, &m)?,
+            };
+            sessions.record_rows(ctx.id, &placed);
+            Ok(Box::new(EmbedForward::new(run, pe::OUTPUT)))
         });
-        let builder = PeBuilder::new(&manifest, size, self.wiring(open));
+        let wiring = self.wiring(open);
+        if let Some(bytes) = placement.lease() {
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder = PeBuilder::new(&manifest, size, wiring);
         self.finish(builder)
     }
 
@@ -347,24 +546,39 @@ impl<D: DeviceBackend> Job<'_, D> {
             self.at.clone(),
             manifest.clone(),
         );
-        let make: Open<D> = if self.architecture == "mobileclip" {
-            open(move |ctx| {
-                Ok(Box::new(EmbedForward::new(
-                    sessions.clip_image(ctx, &at, &m)?,
-                    IMAGE_OUTPUT,
-                )))
-            })
-        } else {
+        if self.architecture != "mobileclip" {
             let spec = vit_rs::text::TextSpec::from_manifest(&manifest)
                 .map_err(|e| refused(self.name, e))?;
-            open(move |ctx| {
+            let make: Open<D> = open(move |ctx| {
                 Ok(Box::new(TextForward::new(
                     sessions.clip_text(ctx, &at, &m)?,
                     spec.context_length,
                 )))
-            })
-        };
-        let builder = ClipBuilder::new(&manifest, self.wiring(make));
+            });
+            let builder = ClipBuilder::new(&manifest, self.wiring(make));
+            return self.finish(builder);
+        }
+        let placement = self.rows_placement(Family::Clip, &[])?;
+        let spec = vit_rs::mobileclip::MciSpec::from_manifest(&manifest)
+            .map_err(|e| refused(self.name, e))?;
+        self.expect_channels(&placement, spec.output_dim)?;
+        let placed = placement.clone();
+        let make: Open<D> = open(move |ctx| {
+            let run = match &placed.trt {
+                Some(p) => sessions.trt_rows(ctx, &at, p)?,
+                None => sessions.clip_image(ctx, &at, &m)?,
+            };
+            sessions.record_rows(ctx.id, &placed);
+            Ok(Box::new(EmbedForward::new(run, IMAGE_OUTPUT)))
+        });
+        let wiring = self.wiring(make);
+        if let Some(bytes) = placement.lease() {
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder = ClipBuilder::new(&manifest, wiring);
         self.finish(builder)
     }
 
@@ -372,18 +586,30 @@ impl<D: DeviceBackend> Job<'_, D> {
         let manifest = self.vit()?;
         let spec =
             vit_rs::cct::CctSpec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
-        let (sessions, at, m) = (
+        let placement = self.rows_placement(Family::Plate, &[])?;
+        self.expect_channels(&placement, spec.classes)?;
+        let (sessions, at, m, placed) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
             manifest.clone(),
+            placement.clone(),
         );
         let open = open(move |ctx| {
-            Ok(Box::new(PlateForward::new(
-                sessions.plate(ctx, &at, &m)?,
-                spec.classes,
-            )))
+            let run = match &placed.trt {
+                Some(p) => sessions.trt_rows(ctx, &at, p)?,
+                None => sessions.plate(ctx, &at, &m)?,
+            };
+            sessions.record_rows(ctx.id, &placed);
+            Ok(Box::new(PlateForward::new(run, spec.classes)))
         });
-        let builder = IdentityTextBuilder::new(&manifest, self.wiring(open));
+        let wiring = self.wiring(open);
+        if let Some(bytes) = placement.lease() {
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder = IdentityTextBuilder::new(&manifest, wiring);
         self.finish(builder)
     }
 
@@ -393,6 +619,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         let own = faces::manifest_hw(&manifest).map_err(|e| refused(self.name, e))?;
         let detector = self.architecture == "scrfd";
         let shapes = detector_shapes(own, self.rect_shapes && detector);
+        let placement = self
+            .sessions
+            .place_faces(self.name, &self.at, &manifest, &shapes, &self.governor)
+            .map_err(|e| refused(self.name, e))?;
+        let lease = placement.lease();
         let (sessions, at, m, set) = (
             Arc::clone(&self.sessions),
             self.at.clone(),
@@ -406,24 +637,31 @@ impl<D: DeviceBackend> Job<'_, D> {
             open(move |ctx| {
                 let offer = floors.offer(ctx.id.as_str(), m.decode_score_floor);
                 Ok(Box::new(
-                    ScrfdForward::new(sessions.faces(ctx, &at, &m, &set)?, spec.clone())
-                        .offering(offer),
+                    ScrfdForward::new(
+                        sessions.faces_on(ctx, &at, &m, &set, &placement)?,
+                        spec.clone(),
+                    )
+                    .offering(offer),
                 ))
             })
         } else {
             open(move |ctx| {
                 Ok(Box::new(EmbedForward::new(
-                    sessions.faces(ctx, &at, &m, &set)?,
+                    sessions.faces_on(ctx, &at, &m, &set, &placement)?,
                     "output",
                 )))
             })
         };
-        let builder = FacesBuilder::with_shapes(
-            &manifest,
-            self.wiring(make),
-            self.sessions.faces_precision(),
-            &shapes,
-        );
+        let wiring = self.wiring(make);
+        if let Some(bytes) = lease {
+            // the TensorRT session's lease, planned from its engine's record
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder =
+            FacesBuilder::with_shapes(&manifest, wiring, self.sessions.faces_precision(), &shapes);
         self.finish(builder)
     }
 
@@ -442,24 +680,45 @@ impl<D: DeviceBackend> Job<'_, D> {
             manifest.clone(),
         );
         let kept = shapes.clone();
+        let placement = self.rows_placement(Family::Ocr, ocr_shapes)?;
+        let placed = placement.clone();
         let make: Open<D> = if detector {
             open(move |ctx| {
-                Ok(Box::new(OcrDetForward::new(
-                    sessions.ocr(ctx, &at, &m, &kept)?,
-                )))
+                let forward: Box<dyn Forward> = match &placed.trt {
+                    Some(p) => Box::new(trt_ocr::det_forward(sessions.trt_rows(ctx, &at, p)?)),
+                    None => Box::new(OcrDetForward::new(sessions.ocr(ctx, &at, &m, &kept)?)),
+                };
+                sessions.record_rows(ctx.id, &placed);
+                Ok(forward)
             })
         } else {
             let spec =
                 ppocr_rs::RecSpec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
-            let classes = (spec.classes, spec.padded_classes());
+            self.expect_channels(&placement, spec.classes)?;
+            let classes = spec.classes;
             open(move |ctx| {
-                Ok(Box::new(OcrRecForward::new(
-                    sessions.ocr(ctx, &at, &m, &kept)?,
-                    classes,
-                )))
+                let forward: Box<dyn Forward> = match &placed.trt {
+                    Some(p) => Box::new(trt_ocr::rec_forward(
+                        sessions.trt_rows(ctx, &at, p)?,
+                        classes,
+                    )),
+                    None => Box::new(OcrRecForward::new(
+                        sessions.ocr(ctx, &at, &m, &kept)?,
+                        classes,
+                    )),
+                };
+                sessions.record_rows(ctx.id, &placed);
+                Ok(forward)
             })
         };
-        let builder = OcrBuilder::new(&manifest, &shapes, self.wiring(make));
+        let wiring = self.wiring(make);
+        if let Some(bytes) = placement.lease() {
+            return self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+                FixedLease(bytes),
+                wiring,
+            )));
+        }
+        let builder = OcrBuilder::new(&manifest, &shapes, wiring);
         self.finish(builder)
     }
 }

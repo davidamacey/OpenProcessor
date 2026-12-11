@@ -14,7 +14,7 @@ fastrand = { workspace = true }
 op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 prost = { workspace = true }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
 tonic = { workspace = true, features = ["channel", "codegen"] }

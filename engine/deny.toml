@@ -29,6 +29,9 @@ confidence-threshold = 0.93
 # libheif itself (LGPL-3.0) is a system library linked dynamically (docker/frame-engine/Dockerfile,
 # ATTRIBUTION.md), so it is not a crate and not checked here; its Rust binding crates (libheif-rs,
 # libheif-sys) are MIT and need no entry above.
+# LibRaw (LGPL-2.1-only OR CDDL-1.0) is C++ source bundled in the private `libraw_sys` crate and built
+# static (ATTRIBUTION.md); it is not a crate, so cargo-deny does not see it and no entry above is needed.
+# `libraw_sys` itself is AGPL and `publish = false`, like the other workspace crates.
 
 # The workspace's own crates are AGPL and `publish = false`.
 [licenses.private]

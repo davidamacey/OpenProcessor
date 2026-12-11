@@ -1,0 +1,1 @@
+tests/installer/test_service_keys_install.py::test_a_failed_key_step_warns_and_does_not_fail_the_install	gone: renamed to test_a_failed_key_step_fails_the_install_and_names_the_step; the install now fails closed when the service keys cannot be made (lane v8-cli-webconc)

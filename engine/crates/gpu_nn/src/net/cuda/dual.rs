@@ -27,14 +27,15 @@ use gpu_runtime::{CudaDevice, ModelId, PlanError, ResidentTensor, WeightError, W
 pub use self::compact::CompactOutcome;
 use self::rerun::Rerun;
 use super::{
-    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Readback, Runner, TileChoice,
-    launches_fp16,
+    Bound, CapturedSession, CudaRunError, DeviceSource, LoadCounts, Readback, Runner,
+    SuppressionSlot, TileChoice, launches_fp16,
 };
 use crate::kernels::NnRuntime;
 use crate::net::fp16::{Fp16Error, Fp16Program, Precision};
 use crate::net::half::{HalfError, Stored, for_program};
 use crate::net::host::Arena;
 use crate::net::{Program, RowForm, Step};
+use crate::shape::SuppressParams;
 
 /// Why a session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -131,6 +132,7 @@ pub struct PrecisionSessions {
     captured: CapturedSession,
     shape: SessionShape,
     arena_bytes: usize,
+    suppression: SuppressionSlot,
 }
 
 impl Drop for PrecisionSessions {
@@ -233,7 +235,9 @@ impl PrecisionSessions {
             )));
         }
         let shape = SessionShape::in_arena(&totals32, totals16.as_deref(), bytes);
-        let runner = runner_for(runtime, program, fp.is_some())?;
+        let runner = runner_for(runtime, &[program], fp.is_some())?;
+        let suppression = SuppressionSlot::of(program);
+        suppression.prime(&runner)?;
         let arena = match shared {
             Some(arena) => arena.clone(),
             None => runner.alloc_arena(shape.arena_bytes)?,
@@ -291,7 +295,39 @@ impl PrecisionSessions {
             captured,
             shape,
             arena_bytes,
+            suppression,
         })
+    }
+
+    /// The suppression settings of the next run, one row per image of its batch; the run after it is
+    /// back on the model's own ([`Self::suppression_defaults`]). The kernel reads them from a buffer
+    /// the run writes first, so the captured graphs are not touched.
+    ///
+    /// # Errors
+    ///
+    /// [`PrecisionError::Cuda`] for a model with no axis-aligned suppression (a face or
+    /// classification network, an end-to-end head), no rows, or a row with a value out of bounds.
+    pub fn set_suppression(&mut self, rows: Vec<SuppressParams>) -> Result<(), PrecisionError> {
+        Ok(self.suppression.set(rows)?)
+    }
+
+    /// The model's own suppression settings: `None` for a model with no axis-aligned suppression.
+    #[must_use]
+    pub fn suppression_defaults(&self) -> Option<SuppressParams> {
+        self.suppression.defaults()
+    }
+
+    /// Writes the settings of a run of `batch` images (given, else the defaults) and returns them,
+    /// `None` for a model with no suppression.
+    fn write_suppression(
+        &mut self,
+        batch: usize,
+    ) -> Result<Option<Vec<SuppressParams>>, PrecisionError> {
+        let rows = self.suppression.take(batch)?;
+        if let Some(rows) = &rows {
+            self.captured.runner().set_suppression(rows)?;
+        }
+        Ok(rows)
     }
 
     /// The largest batch the session was built for.
@@ -378,6 +414,7 @@ impl PrecisionSessions {
         input: &[u8],
     ) -> Result<Outcome, PrecisionError> {
         self.check(precision, batch)?;
+        let rows = self.write_suppression(batch)?;
         if self.runs_fp32_eagerly(precision) {
             let expected = self.captured.input_bytes(batch)?;
             if input.len() != expected {
@@ -387,10 +424,10 @@ impl PrecisionSessions {
                 )));
             }
             self.captured.stage(input)?;
-            return self.all_in_fp32(batch);
+            return self.all_in_fp32(batch, rows.as_deref());
         }
         let read = self.captured.run(batch, input)?;
-        self.settle(batch, read)
+        self.settle(batch, read, rows.as_deref())
     }
 
     /// [`Self::run_at`] with the `batch` images read from `parts` (planar `uint8`) on the card
@@ -422,12 +459,13 @@ impl PrecisionSessions {
         parts: &[DeviceSource],
     ) -> Result<Outcome, PrecisionError> {
         self.check(precision, batch)?;
+        let rows = self.write_suppression(batch)?;
         if self.runs_fp32_eagerly(precision) {
             self.captured.stage_from_device(batch, parts)?;
-            return self.all_in_fp32(batch);
+            return self.all_in_fp32(batch, rows.as_deref());
         }
         let read = self.captured.run_from_device(batch, parts)?;
-        self.settle(batch, read)
+        self.settle(batch, read, rows.as_deref())
     }
 
     /// An FP32 request on a session whose graphs are FP16.
@@ -436,7 +474,12 @@ impl PrecisionSessions {
     }
 
     /// Reruns the flagged images of a replay in FP32 and splices their rows in.
-    fn settle(&mut self, batch: usize, read: super::Read) -> Result<Outcome, PrecisionError> {
+    fn settle(
+        &mut self,
+        batch: usize,
+        read: super::Read,
+        suppression: Option<&[SuppressParams]>,
+    ) -> Result<Outcome, PrecisionError> {
         let super::Read { mut rows, flagged } = read;
         if flagged.is_empty() {
             return Ok(Outcome {
@@ -450,7 +493,11 @@ impl PrecisionSessions {
             PrecisionError::Batch("an FP32 session reported an FP16 overflow".into())
         })?;
         let (runner, source, readback) = self.captured.rerun_parts();
-        rerun.fill((runner, source, readback), &flagged, &mut rows)?;
+        rerun.fill(
+            (runner, source, readback),
+            (&flagged, suppression),
+            &mut rows,
+        )?;
         Ok(Outcome {
             rows,
             precision: if flagged.len() == batch {
@@ -464,7 +511,11 @@ impl PrecisionSessions {
     }
 
     /// Every image of the staged batch, in FP32.
-    fn all_in_fp32(&mut self, batch: usize) -> Result<Outcome, PrecisionError> {
+    fn all_in_fp32(
+        &mut self,
+        batch: usize,
+        suppression: Option<&[SuppressParams]>,
+    ) -> Result<Outcome, PrecisionError> {
         let rerun = self
             .rerun
             .as_mut()
@@ -473,7 +524,11 @@ impl PrecisionSessions {
         let mut rows = vec![0.0; per_image * batch];
         let images: Vec<usize> = (0..batch).collect();
         let (runner, source, readback) = self.captured.rerun_parts();
-        rerun.fill((runner, source, readback), &images, &mut rows)?;
+        rerun.fill(
+            (runner, source, readback),
+            (&images, suppression),
+            &mut rows,
+        )?;
         Ok(Outcome {
             rows,
             precision: Precision::Fp32,
@@ -545,26 +600,24 @@ fn capture(
     )?)
 }
 
-/// A runner with the launchers the program's steps need: cuBLASLt for a linear layer, the `obb` area
+/// A runner with the launchers the steps of `programs` need (a trunk session loads one runner for the
+/// tails of every shape it serves): cuBLASLt for a linear layer, the `obb` area
 /// for the oriented-box steps, the `convmma` area for an FP16 session; the others stay unloaded, so a
 /// detector needs neither built.
-fn runner_for(
+pub(super) fn runner_for(
     runtime: &Arc<NnRuntime>,
-    program: &Program,
+    programs: &[&Program],
     fp16: bool,
 ) -> Result<Runner, CudaRunError> {
-    let linear = program
-        .steps
-        .iter()
+    let mut steps = programs.iter().flat_map(|p| p.steps.iter());
+    let linear = steps
+        .clone()
         .any(|s| matches!(s, Step::Linear(_) | Step::MapLinear(_)));
-    let oriented = program.steps.iter().any(|s| {
+    let oriented = steps.clone().any(|s| {
         matches!(s, Step::ObbDecode(_) | Step::ObbNms(_))
             || matches!(s, Step::Decode(d) if d.form == RowForm::Oriented)
     });
-    let anchored = program
-        .steps
-        .iter()
-        .any(|s| matches!(s, Step::AnchorDecode(_)));
+    let anchored = steps.any(|s| matches!(s, Step::AnchorDecode(_)));
     let mut runner = Runner::load(runtime)?;
     if fp16 {
         runner = runner.with_convmma()?;

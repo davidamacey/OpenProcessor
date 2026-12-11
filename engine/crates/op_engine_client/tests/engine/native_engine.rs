@@ -37,6 +37,7 @@ async fn native_engine_answers_equal_the_python_clients() {
         model: header["detector"].as_str().unwrap().to_owned(),
         input_size: u32::try_from(header["input_size"].as_u64().unwrap()).unwrap(),
         letterbox_fill: u8::try_from(header["fill"].as_u64().unwrap()).unwrap(),
+        suppression: None,
     };
     let plan = EnginePlan::ingest(
         &IngestPlan {

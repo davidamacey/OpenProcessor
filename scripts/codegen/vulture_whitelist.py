@@ -20,6 +20,7 @@ _.atexit  # weakref.finalize attribute, read by the weakref module
 _.postprocess  # ultralytics Predictor method replaced on the instance; the framework calls it
 _.intra_op_num_threads  # onnxruntime SessionOptions attribute, read by the runtime
 _.catIds  # pycocotools COCOeval.params attribute, read by the evaluator
+_.imgIds  # pycocotools COCOeval.params attribute, read by the evaluator (scripts/research/video/video_prep_coco.py scores the listed images only)
 _.connect_unix_socket  # httpcore AsyncNetworkBackend protocol method, called by the connection pool
 _.downgrade  # Alembic calls a revision module's downgrade() by name
 _.down_revision  # Alembic reads the revision module attributes by name

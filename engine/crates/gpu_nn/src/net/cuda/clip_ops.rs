@@ -61,7 +61,8 @@ pub(super) fn scale(at: &Places<'_>, pools: &mut Pools, c: &ChannelScale) -> Sca
 pub(super) fn gather(at: &Places<'_>, pools: &mut Pools, g: &Gather) -> GatherOp {
     let vocab = match at.program.input {
         ProgramInput::Tokens { vocab, .. } => vocab,
-        ProgramInput::Planes { .. } => 0,
+        // `Program::validate` refused a `Gather` in any program not fed token ids before lowering.
+        ProgramInput::Planes { .. } | ProgramInput::Maps(_) => 0,
     };
     GatherOp {
         shape: GatherShape {

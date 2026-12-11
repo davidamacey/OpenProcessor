@@ -1,9 +1,9 @@
 <!--
   The detectors of an ingest profile: add, remove and reorder (the up and down buttons;
-  the one just pressed keeps the focus on the moved row, so Enter again moves it on), the first entry marked as the main detector, an output choice
-  on every later entry, and the cost of the list as the backend words it. Nothing here decides
-  a value: the output choices, the main output, the cap, the cost sentences and every issue are
-  served; the list only shows them and reports each edit through its callbacks.
+  the one just pressed keeps the focus on the moved row, so Enter again moves it on), the first
+  entry marked as the main detector, and the cost of the list as the backend words it. Nothing here
+  decides a value: the cap, the cost sentences and every issue are served; the list only shows them
+  and reports each edit through its callbacks.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -15,12 +15,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { ValidationIssue } from '$lib/types_config';
-  import type {
-    IngestDetectorOutput,
-    IngestDetectorSpec,
-    IngestProfileCost,
-    IngestProfileFieldSchema,
-  } from '$lib/types_detector';
+  import type { IngestDetectorSpec, IngestProfileCost } from '$lib/types_detector';
   import type { Choice } from '$lib/types_profiles';
 
   interface Props {
@@ -28,9 +23,6 @@
     error?: string | null;
     onretry?: () => void;
     detectors?: IngestDetectorSpec[];
-    /** The served `output` rows of the main and the later scope. */
-    mainOutputRow?: IngestProfileFieldSchema | null;
-    laterOutputRow?: IngestProfileFieldSchema | null;
     /** The served cap on the list. */
     maxDetectors?: number | null;
     modelChoices?: Choice[];
@@ -43,7 +35,6 @@
     onadd?: (model: string) => void;
     onremove?: (index: number) => void;
     onmove?: (index: number, to: number) => void;
-    onoutput?: (index: number, output: IngestDetectorOutput) => void;
   }
 
   let {
@@ -51,8 +42,6 @@
     error = null,
     onretry,
     detectors = [],
-    mainOutputRow = null,
-    laterOutputRow = null,
     maxDetectors = null,
     modelChoices = [],
     modelError = null,
@@ -63,7 +52,6 @@
     onadd,
     onremove,
     onmove,
-    onoutput,
   }: Props = $props();
 
   let chosen = $state('');
@@ -77,9 +65,6 @@
       ? `This deployment allows at most ${maxDetectors} detectors in a profile. Remove one to add another.`
       : null,
   );
-  const mainOutput = $derived(
-    typeof mainOutputRow?.default === 'string' ? mainOutputRow.default : null,
-  );
 
   function issuesOf(index: number): ValidationIssue[] {
     return issues.filter((i) => i.field?.startsWith(`detectors[${index}]`));
@@ -89,10 +74,6 @@
       (i) => !detectors.some((_, n) => i.field?.startsWith(`detectors[${n}]`)),
     ),
   );
-
-  function words(id: string): string {
-    return id.charAt(0).toUpperCase() + id.slice(1);
-  }
 
   function add(): void {
     if (chosen === '') return;
@@ -130,12 +111,6 @@
   {:else if view === 'error'}
     <ErrorState title="Could not load the profile" message={error ?? ''} {onretry} />
   {:else}
-    {#if laterOutputRow?.help}
-      <p class="text-meta text-fg-3" data-testid="detector-output-help">
-        {laterOutputRow.help}
-      </p>
-    {/if}
-
     {#if cost && detectors.length > 0}
       <div class="flex flex-col gap-2" data-testid="detector-cost">
         <p class="text-body text-fg-2" data-testid="cost-sentence">
@@ -184,31 +159,6 @@
                 {/if}
               </div>
               <div class="flex items-center gap-2">
-                <label class="flex items-center gap-2 text-meta text-fg-2">
-                  Output
-                  {#if i === 0}
-                    <span class="text-fg-1" data-testid="detector-output-fixed">
-                      {words(mainOutput ?? d.output)}
-                    </span>
-                  {:else}
-                    <select
-                      class="select-sm max-sm:min-h-11"
-                      disabled={!editable}
-                      value={d.output}
-                      data-testid="detector-output"
-                      onchange={(e) =>
-                        onoutput?.(
-                          i,
-                          (e.currentTarget as HTMLSelectElement)
-                            .value as IngestDetectorOutput,
-                        )}
-                    >
-                      {#each laterOutputRow?.choices ?? [d.output] as c (c)}
-                        <option value={c}>{words(c)}</option>
-                      {/each}
-                    </select>
-                  {/if}
-                </label>
                 <span class="flex items-center gap-1">
                   <Button
                     size="sm"

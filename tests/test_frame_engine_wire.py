@@ -582,14 +582,8 @@ def test_the_derived_failure_status_and_faults_are_the_contracts() -> None:
     assert wire.DERIVED_FAULTS[-1] == 'derived_write_failed'
 
 
-EXTRA = {
-    'model': 'det_b',
-    'input_size': 640,
-    'letterbox_fill': 114,
-    'confidence_floor': 0.25,
-    'output': 'raw',
-}
-REGION = {**EXTRA, 'model': 'det_region', 'output': 'fused'}
+EXTRA = {'model': 'det_b', 'input_size': 640, 'letterbox_fill': 114}
+REGION = {**EXTRA, 'model': 'det_region', 'confidence_floor': 0.25}
 
 
 def test_a_plan_with_later_detectors_round_trips_and_a_one_detector_plan_is_unchanged() -> None:
@@ -597,7 +591,7 @@ def test_a_plan_with_later_detectors_round_trips_and_a_one_detector_plan_is_unch
         _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'embed_classes': [5, 1]}]),
         has_boxes=False,
     )
-    assert plan.more_detectors[0] == wire.ExtraDetectorSpec('det_b', 640, 114, 0.25, 'raw', None)
+    assert plan.more_detectors[0] == wire.ExtraDetectorSpec('det_b', 640, 114, None)
     assert plan.more_detectors[1].embed_classes == frozenset({1, 5})
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
     one = wire.parse_plan(_plan(), has_boxes=False)
@@ -619,8 +613,11 @@ def test_a_plan_holds_at_most_eight_detectors_in_all() -> None:
     ('over', 'has_boxes', 'fault', 'detail'),
     [
         ({'more_detectors': []}, False, 'bad_field', 'more_detectors'),
-        ({'more_detectors': [{**EXTRA, 'output': 'nms'}]}, False, 'bad_field', 'more_detectors[0].output'),
-        ({'more_detectors': [{**EXTRA, 'confidence_floor': 1.5}]}, False, 'bad_field', 'more_detectors[0].confidence_floor'),
+        ({'more_detectors': [{**EXTRA, 'output': 'raw'}]}, False, 'unknown_field', 'more_detectors[0].output'),
+        ({'more_detectors': [{**EXTRA, 'output': 'fused'}]}, False, 'unknown_field', 'more_detectors[0].output'),
+        ({'more_detectors': [{**EXTRA, 'confidence_floor': 0.25}]}, False, 'unknown_field', 'more_detectors[0].confidence_floor'),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': {**REGION, 'output': 'raw'}}, True, 'unknown_field', 'region_detector.output'),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': {**REGION, 'confidence_floor': 1.5}}, True, 'bad_field', 'region_detector.confidence_floor'),
         ({'more_detectors': [{**EXTRA, 'model': DETECTOR['model']}]}, False, 'bad_field', 'more_detectors[0].model'),
         ({'more_detectors': [EXTRA, EXTRA]}, False, 'bad_field', 'more_detectors[1].model'),
         (
@@ -649,7 +646,7 @@ def test_the_branch_region_alone_is_a_plan_with_boxes_and_uses_them() -> None:
     text = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
     plan = wire.parse_plan(text, has_boxes=True)
     assert plan.branches == ('region',)
-    assert plan.region_detector == wire.RegionDetectorSpec('det_region', 640, 114, 0.25, 'fused')
+    assert plan.region_detector == wire.RegionDetectorSpec('det_region', 640, 114, 0.25)
     assert wire.parse_plan(plan.to_json(), has_boxes=True) == plan
     assert set(plan.branches) <= wire.BUILT_BRANCHES
     assert wire.expected_outputs(plan) == (

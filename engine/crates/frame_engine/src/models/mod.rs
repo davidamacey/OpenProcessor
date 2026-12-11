@@ -8,6 +8,7 @@
 pub mod clip;
 pub mod config;
 pub mod device;
+pub mod executor;
 pub mod faces;
 pub mod families;
 pub mod floors;
@@ -20,6 +21,7 @@ pub mod ocr;
 pub mod pe;
 pub mod rows;
 pub mod stub;
+pub mod trt;
 pub mod wired;
 pub mod yolo;
 

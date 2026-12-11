@@ -131,6 +131,7 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
             confidence_floor=0.25,
         ),
         later_profiles=(),
+        suppression={},
         policy=IngestPolicy(),
         recipe=curation_recipe(ce.install_encoder()),
     )

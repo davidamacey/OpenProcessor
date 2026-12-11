@@ -1,0 +1,319 @@
+"""TensorRT and ModelOpt behind one small interface, and the real implementation of it.
+
+``build_engines.py`` builds engines through a ``Backend`` so the recipe, the key and the placement run (and are
+tested) with neither library installed; ``TensorRtBackend`` is the one that imports them, when used:
+
+- ``trt()``: ``tensorrt.__version__``, ``getInferLibVersion()`` (the build refuses a library whose number disagrees
+  with the version) and the CUDA flavour of the installed ``tensorrt-cu<N>`` wheel;
+- ``card()``: the compute capability and name of CUDA device 0, the one TensorRT builds on, read from CUDA and
+  checked against NVML at the same PCI bus id (``select_gpu`` sets ``CUDA_DEVICE_ORDER=PCI_BUS_ID`` and the visible
+  device before anything starts CUDA);
+- ``bake_fp16()``: ModelOpt AutoCast; ``build()``: the TensorRT build and what the plan reports.
+
+Docs read: TensorRT 11.5 Python API (``Builder``, ``OnnxParser``, ``IBuilderConfig``: ``set_memory_pool_limit``,
+``builder_optimization_level``, ``clear_flag(BuilderFlag.TF32)``, ``add_optimization_profile``,
+``create_timing_cache``, ``set_timing_cache``; ``Builder.build_serialized_network``; ``ICudaEngine``:
+``get_device_memory_size_for_profile_v2``, ``get_engine_stat(EngineStat.TOTAL_WEIGHTS_SIZE)``;
+``IExecutionContext``: ``set_optimization_profile_async``, ``set_input_shape``, ``get_tensor_shape``; TensorRT 11
+networks are always strongly typed, so reduced precision is baked into the ONNX); ModelOpt 0.48.0
+``modelopt.onnx.autocast.convert_to_mixed_precision`` (guide "AutoCast (ONNX)": ``data_max`` default 512,
+``init_max`` default 65504, ``keep_io_types``, ``calibration_data`` an NPZ file); NVML through ``nvidia-ml-py``
+(``nvmlDeviceGetHandleByPciBusId``, ``nvmlDeviceGetName``, ``nvmlDeviceGetCudaComputeCapability``).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+import numpy as np
+import onnx
+
+from src.utils.atomic_write import atomic_write_bytes
+from trt import engine_key as ek
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+logger = logging.getLogger(__name__)
+
+WORKSPACE_BYTES = 4 << 30  # the v0.7.0 default target (``trt_build_settings``)
+
+
+class BuildError(Exception):
+    """An engine could not be built: a bad request, a missing source, a failed bake or build."""
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One optimisation profile: a fixed input shape and a batch range."""
+
+    shape: tuple[int, int]
+    min_batch: int
+    opt_batch: int
+    max_batch: int
+
+
+@dataclass(frozen=True)
+class Built:
+    """What a TensorRT build reports about the plan it made (``build_engines`` adds the layout and
+    the identity of each tensor)."""
+
+    plan: bytes
+    inputs: list[ek.IoTensor]
+    outputs: list[ek.IoTensor]
+    device_memory_bytes: list[int]
+    weights_bytes: int
+    #: per profile, each output's shape with the input at its largest batch and shape, as a context resolves it
+    resolved: list[dict[str, list[int]]]
+
+
+class Backend(Protocol):
+    """TensorRT and ModelOpt (the real one imports them here, a test's does not)."""
+
+    def trt(self) -> ek.Trt:
+        """The TensorRT build: ``__version__``, ``getInferLibVersion()`` and the CUDA flavour of the wheel."""
+        ...
+
+    def card(self) -> tuple[str, str]:
+        """``(compute capability, name)`` of the card the engine is built on."""
+        ...
+
+    def bake_fp16(
+        self,
+        onnx_in: Path,
+        onnx_out: Path,
+        calibration: dict[str, np.ndarray],
+        autocast: ek.Autocast,
+    ) -> None: ...
+
+    def build(
+        self,
+        onnx_path: Path,
+        profiles: Sequence[Profile],
+        *,
+        tf32: bool,
+        optimization_level: int,
+        timing_cache: Path,
+    ) -> Built: ...
+
+
+def select_gpu(index: int | None) -> None:
+    """Choose the card before TensorRT, CUDA or torch start: devices in PCI bus order (the order NVML and
+    ``nvidia-smi`` use) and, when ``index`` is given, only that one visible. CUDA reads both variables once, when
+    the first CUDA call is made."""
+    os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
+    if index is not None:
+        os.environ['CUDA_VISIBLE_DEVICES'] = str(index)
+
+
+def pci_bus_id(domain: int, bus: int, device: int) -> str:
+    """The text form NVML takes: ``domain:bus:device.function`` in hexadecimal, function 0."""
+    return f'{domain:08X}:{bus:02X}:{device:02X}.0'
+
+
+def cross_check(cuda: tuple[str, str], nvml: tuple[str, str]) -> tuple[str, str]:
+    """The card as the CUDA device TensorRT uses reports it, after NVML (looked up by PCI bus id) agrees.
+
+    Raises:
+        BuildError: The two disagree on the compute capability or the name: the engine would be keyed to a card
+            it was not built on.
+    """
+    if cuda != nvml:
+        raise BuildError(f'the CUDA device is {cuda} but NVML reports {nvml} at its PCI bus id')
+    return cuda
+
+
+def lib_version_of(version: str) -> int:
+    """``getInferLibVersion()`` of a ``tensorrt.__version__``: ``major * 10000 + minor * 100 + patch``."""
+    major, minor, patch = (int(part) for part in version.split('.')[:3])
+    return major * 10000 + minor * 100 + patch
+
+
+def cuda_flavour(distributions: Iterable[str]) -> str:
+    """``cu13`` from the name of the installed ``tensorrt-cu13`` wheel.
+
+    Raises:
+        BuildError: No ``tensorrt-cu<N>`` distribution is installed, or two are.
+    """
+    found = sorted(
+        {
+            f'cu{m[1]}'
+            for name in distributions
+            if (m := re.fullmatch(r'tensorrt[-_]cu(\d+)', name.lower()))
+        }
+    )
+    if len(found) != 1:
+        raise BuildError(f'expected one tensorrt-cu<N> wheel, found {found}')
+    return found[0]
+
+
+class TensorRtBackend:
+    """TensorRT 11.5 and ModelOpt 0.48, imported when used."""
+
+    def __init__(self) -> None:
+        self._card: tuple[str, str] | None = None
+
+    def trt(self) -> ek.Trt:
+        import ctypes
+        import importlib.metadata
+        import importlib.util
+
+        import tensorrt as trt
+
+        version = str(trt.__version__)
+        libs = importlib.util.find_spec('tensorrt_libs')
+        if libs is None or not libs.submodule_search_locations:
+            raise BuildError('the tensorrt_libs package (libnvinfer) is not installed')
+        found = sorted(Path(libs.submodule_search_locations[0]).glob('libnvinfer.so.[0-9]*'))
+        if not found:
+            raise BuildError('libnvinfer.so is not in tensorrt_libs')
+        loaded = ctypes.CDLL(str(found[0]))
+        loaded.getInferLibVersion.restype = ctypes.c_int32
+        lib = int(loaded.getInferLibVersion())
+        if lib != lib_version_of(version):
+            raise BuildError(f'tensorrt {version} but libnvinfer reports {lib}')
+        names = [d.metadata['Name'] for d in importlib.metadata.distributions()]
+        return ek.Trt(version=version, lib_version=lib, cuda=cuda_flavour(names))
+
+    def card(self) -> tuple[str, str]:
+        """The compute capability and name of CUDA device 0 (the one TensorRT builds on), read from CUDA and
+        checked against NVML at the same PCI bus id."""
+        if self._card is None:
+            import pynvml
+            import torch
+
+            prop: Any = torch.cuda.get_device_properties(0)
+            cuda = (f'{prop.major}.{prop.minor}', str(prop.name))
+            bus = pci_bus_id(prop.pci_domain_id, prop.pci_bus_id, prop.pci_device_id)
+            pynvml.nvmlInit()
+            try:
+                handle = pynvml.nvmlDeviceGetHandleByPciBusId(bus)
+                name = pynvml.nvmlDeviceGetName(handle)
+                major, minor = pynvml.nvmlDeviceGetCudaComputeCapability(handle)
+            finally:
+                pynvml.nvmlShutdown()
+            nvml = (f'{major}.{minor}', name.decode() if isinstance(name, bytes) else str(name))
+            self._card = cross_check(cuda, nvml)
+        return self._card
+
+    def bake_fp16(
+        self,
+        onnx_in: Path,
+        onnx_out: Path,
+        calibration: dict[str, np.ndarray],
+        autocast: ek.Autocast,
+    ) -> None:
+        from modelopt.onnx import autocast as modelopt_autocast
+
+        with tempfile.TemporaryDirectory(prefix='autocast-') as scratch:
+            data = Path(scratch) / 'calibration.npz'
+            arrays: dict[str, Any] = dict(calibration)
+            np.savez(data, **arrays)
+            mixed = modelopt_autocast.convert_to_mixed_precision(
+                str(onnx_in),
+                low_precision_type='fp16',
+                nodes_to_exclude=list(autocast.nodes_to_exclude),
+                data_max=float(autocast.data_max),
+                init_max=float(autocast.init_max),
+                keep_io_types=True,
+                calibration_data=str(data),
+                providers=['cpu'],
+            )
+        onnx.save(mixed, str(onnx_out))
+
+    def build(
+        self,
+        onnx_path: Path,
+        profiles: Sequence[Profile],
+        *,
+        tf32: bool,
+        optimization_level: int,
+        timing_cache: Path,
+    ) -> Built:
+        import tensorrt as trt
+
+        trt_logger = trt.Logger(trt.Logger.INFO)
+        builder = trt.Builder(trt_logger)
+        network = builder.create_network(0)  # TensorRT 11: every network is strongly typed
+        parser = trt.OnnxParser(network, trt_logger)
+        if not parser.parse_from_file(str(onnx_path)):
+            errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
+            raise BuildError(f'{onnx_path}: TensorRT cannot parse the graph: {errors}')
+        config = builder.create_builder_config()
+        config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_BYTES)
+        config.builder_optimization_level = optimization_level
+        logger.info('TensorRT optimization level %d', config.builder_optimization_level)
+        if not tf32:
+            config.clear_flag(trt.BuilderFlag.TF32)
+        name = network.get_input(0).name
+        for p in profiles:
+            profile = builder.create_optimization_profile()
+            side = (3, *p.shape)
+            profile.set_shape(
+                name, (p.min_batch, *side), (p.opt_batch, *side), (p.max_batch, *side)
+            )
+            config.add_optimization_profile(profile)
+        cache = config.create_timing_cache(
+            timing_cache.read_bytes() if timing_cache.is_file() else b''
+        )
+        config.set_timing_cache(cache, False)
+        logger.info('building a TensorRT engine from %s (this takes minutes)', onnx_path.name)
+        serialized = builder.build_serialized_network(network, config)
+        if serialized is None:
+            raise BuildError(f'{onnx_path}: the TensorRT build returned no plan')
+        atomic_write_bytes(timing_cache, bytes(cache.serialize()))
+        plan = bytes(serialized)
+        return self._facts(trt, trt_logger, plan, profiles)
+
+    @staticmethod
+    def _facts(trt: Any, trt_logger: Any, plan: bytes, profiles: Sequence[Profile]) -> Built:
+        engine = trt.Runtime(trt_logger).deserialize_cuda_engine(plan)
+        if engine is None:
+            raise BuildError('TensorRT cannot deserialize the plan it just built')
+        io: dict[bool, list[ek.IoTensor]] = {True: [], False: []}
+        for i in range(engine.num_io_tensors):
+            name = engine.get_tensor_name(i)
+            dtype = np.dtype(trt.nptype(engine.get_tensor_dtype(name))).name
+            shape = [int(d) for d in engine.get_tensor_shape(name)]
+            is_input = engine.get_tensor_mode(name) == trt.TensorIOMode.INPUT
+            io[is_input].append(ek.IoTensor(name=name, dtype=dtype, shape=shape))
+        return Built(
+            plan=plan,
+            inputs=io[True],
+            outputs=io[False],
+            device_memory_bytes=[
+                int(engine.get_device_memory_size_for_profile_v2(i)) for i in range(len(profiles))
+            ],
+            weights_bytes=int(engine.get_engine_stat(trt.EngineStat.TOTAL_WEIGHTS_SIZE)),
+            resolved=_resolve_profiles(trt, engine, profiles, [o.name for o in io[False]]),
+        )
+
+
+def _resolve_profiles(
+    trt: Any, engine: Any, profiles: Sequence[Profile], outputs: Sequence[str]
+) -> list[dict[str, list[int]]]:
+    context = engine.create_execution_context()
+    if context is None:
+        raise BuildError('TensorRT cannot create an execution context for the plan it just built')
+    name = next(
+        engine.get_tensor_name(i)
+        for i in range(engine.num_io_tensors)
+        if engine.get_tensor_mode(engine.get_tensor_name(i)) == trt.TensorIOMode.INPUT
+    )
+    found = []
+    for index, p in enumerate(profiles):
+        if not context.set_optimization_profile_async(index, 0):
+            raise BuildError(f'TensorRT refuses profile {index}')
+        if not context.set_input_shape(name, (p.max_batch, 3, *p.shape)):
+            raise BuildError(
+                f'TensorRT refuses {p.shape} at batch {p.max_batch} in profile {index}'
+            )
+        found.append({o: [int(d) for d in context.get_tensor_shape(o)] for o in outputs})
+    return found

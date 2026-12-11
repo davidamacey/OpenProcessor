@@ -3,12 +3,12 @@
 //! shows), the validation refuses what does not fit, and the device lowering names the launchers.
 
 use gpu_nn::net::cuda::{Op, launches};
-use gpu_nn::net::host::{Arena, Feed, run_with};
+use gpu_nn::net::host::{Arena, Feed, HostError, run_suppressed, run_with};
 use gpu_nn::net::nms::{BoxDecode, Nms, NmsBuffers};
 use gpu_nn::net::{BufferDesc, BufferId, Program, ProgramError, ProgramInput, Step, View};
 use gpu_nn::reference::nms::{boxes, rows, select};
 use gpu_nn::reference::select::topk;
-use gpu_nn::shape::{AnchorLevels, Scaling, Suppress};
+use gpu_nn::shape::{AnchorLevels, Scaling, Suppress, SuppressParams};
 
 const BATCH: usize = 2;
 const ANCHORS: usize = 84;
@@ -209,7 +209,10 @@ fn the_nms_steps_equal_the_composition_of_their_references() {
         let sel = select(
             (&decoded, &best, &class),
             (BATCH, ANCHORS, ANCHORS),
-            &rule(),
+            &[SuppressParams {
+                rule: rule(),
+                max_det: ANCHORS as u32,
+            }; BATCH],
             Scaling::of(NC, INPUT),
         );
         let extras = if with_extra { extra.clone() } else { vec![] };
@@ -388,4 +391,170 @@ fn the_device_lowering_names_the_three_launches_and_the_box_decode() {
         // Neither step needs the oriented-box area: the axis-aligned NMS is in the `yolo` area.
         assert!(!plan.ops[0].needs_obb() && !plan.ops[1].needs_obb());
     }
+}
+
+/// One image's data twice, so a difference between the two images' answers is the settings alone.
+fn twice(seed: u32) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let (dist, cls, extra) = inputs(seed);
+    (
+        [&dist[..ANCHORS * 4], &dist[..ANCHORS * 4]].concat(),
+        [&cls[..ANCHORS * NC], &cls[..ANCHORS * NC]].concat(),
+        [&extra[..ANCHORS * E], &extra[..ANCHORS * E]].concat(),
+    )
+}
+
+fn params(iou: f32, agnostic: bool, max_det: u32) -> SuppressParams {
+    SuppressParams {
+        rule: Suppress {
+            iou,
+            agnostic,
+            ..rule()
+        },
+        max_det,
+    }
+}
+
+/// The suppression step alone over the references' boxes, with the settings of each image given.
+fn suppressed(settings: &[SuppressParams]) -> Vec<f32> {
+    let program = program(true);
+    let (dist, cls, extra) = twice(731);
+    let decoded = boxes(&dist, (BATCH, ANCHORS), &levels());
+    let p = only(&program, 1);
+    run_suppressed(
+        &p,
+        &[],
+        &arena_of(&p, BATCH),
+        BATCH,
+        &[],
+        (
+            &[
+                Feed {
+                    buffer: BufferId(1),
+                    data: &decoded,
+                },
+                Feed {
+                    buffer: BufferId(2),
+                    data: &cls,
+                },
+                Feed {
+                    buffer: BufferId(7),
+                    data: &extra,
+                },
+            ],
+            settings,
+        ),
+    )
+    .expect("a run")
+}
+
+fn kept_per_image(out: &[f32]) -> Vec<usize> {
+    let width = 6 + E + 3;
+    out.chunks(ANCHORS * width)
+        .map(|image| image.chunks(width).filter(|r| r[4] > 0.0).count())
+        .collect()
+}
+
+#[test]
+fn an_overlap_threshold_given_for_one_image_changes_what_that_image_keeps() {
+    let loose = kept_per_image(&suppressed(&[
+        params(0.95, false, 300),
+        params(0.95, false, 300),
+    ]));
+    let mixed = kept_per_image(&suppressed(&[
+        params(0.95, false, 300),
+        params(0.2, false, 300),
+    ]));
+    assert_eq!(
+        loose[0], loose[1],
+        "the same data and settings, the same kept"
+    );
+    assert_eq!(
+        mixed[0], loose[0],
+        "the image that kept its threshold is unchanged"
+    );
+    assert!(
+        mixed[1] < loose[1],
+        "a tighter overlap keeps fewer: {mixed:?} against {loose:?}"
+    );
+}
+
+#[test]
+fn the_class_rule_and_the_row_limit_are_per_image_too() {
+    let wise = kept_per_image(&suppressed(&[
+        params(0.5, false, 300),
+        params(0.5, true, 300),
+    ]));
+    assert!(
+        wise[1] < wise[0],
+        "class-agnostic keeps fewer than class-wise on the same data: {wise:?}"
+    );
+    let limited = kept_per_image(&suppressed(&[
+        params(0.5, false, 300),
+        params(0.5, false, 3),
+    ]));
+    assert_eq!(limited[0], wise[0]);
+    assert_eq!(limited[1], 3);
+}
+
+#[test]
+fn settings_equal_to_the_programs_own_change_nothing() {
+    let own = SuppressParams {
+        rule: rule(),
+        max_det: ANCHORS as u32,
+    };
+    assert_eq!(suppressed(&[own, own]), suppressed(&[]));
+}
+
+#[test]
+fn settings_that_do_not_fit_are_refused_before_anything_runs() {
+    let program = program(true);
+    let p = only(&program, 1);
+    let try_run = |settings: &[SuppressParams]| {
+        run_suppressed(&p, &[], &arena_of(&p, BATCH), BATCH, &[], (&[], settings))
+    };
+    let Err(HostError::Operands(why)) = try_run(&[params(0.5, false, 10)]) else {
+        panic!("one row for two images");
+    };
+    assert!(why.contains("1 images on a batch of 2"), "{why}");
+    for (bad, what) in [
+        (params(1.5, false, 10), "iou"),
+        (params(f32::NAN, false, 10), "iou"),
+        (params(0.5, false, 0), "max_det"),
+    ] {
+        let Err(HostError::Operands(why)) = try_run(&[params(0.5, false, 10), bad]) else {
+            panic!("{what} out of bounds");
+        };
+        assert!(why.contains("image 1") && why.contains(what), "{why}");
+    }
+    // A program with no suppression has nothing to set.
+    let plain = Program {
+        steps: vec![program.steps[0]],
+        output: BufferId(1),
+        ..program
+    };
+    assert!(matches!(
+        run_suppressed(
+            &plain,
+            &[],
+            &arena_of(&plain, BATCH),
+            BATCH,
+            &[],
+            (&[], &[params(0.5, false, 10); BATCH])
+        ),
+        Err(HostError::Operands(_))
+    ));
+}
+
+#[test]
+fn a_program_reports_the_settings_it_was_built_with() {
+    let own = program(true).suppression().expect("a suppression");
+    assert_eq!(own.rule, rule());
+    assert_eq!(own.max_det as usize, ANCHORS);
+    assert_eq!(own.words(), [0.25, 0.7, 0.0, ANCHORS as f32]);
+    let plain = Program {
+        steps: vec![program(true).steps[0]],
+        output: BufferId(1),
+        ..program(true)
+    };
+    assert_eq!(plain.suppression(), None);
 }

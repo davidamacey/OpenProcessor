@@ -72,6 +72,11 @@ To bump a base (a Dependabot docker PR does the same edit):
   and a local docs container (`docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d
   --build docs`) for source checkouts. The workflow deploys only from `main`, so the release must reach
   `main` (step 9) before the site shows it.
+- **TensorRT security bulletins.** Trivy cannot see the TensorRT libraries of the frame-engine image (they come from a
+  wheel, listed in `docker/frame-engine/vendored-c-libraries.cdx.json`), and NVIDIA's advisories may not reach the
+  purl databases. Read NVIDIA's product security bulletins for TensorRT 11.5 (https://www.nvidia.com/en-us/security/)
+  and record the result next to the `trivy sbom` scan of that file. Also confirm the open licensing items of
+  `docs/design/v080_rust/09_tensorrt_executor_plan.md` section 7.1 are settled before anything is published.
 - **Trivy remainder.** Kernel-header CVEs in `linux-libc-dev` and any other finding the owner accepted are
   allowlisted per CVE with a reason in `scripts/release/trivy-allowlist.txt`; re-check each release and
   drop entries when a fixed package ships. Findings with no upstream fix do not gate.

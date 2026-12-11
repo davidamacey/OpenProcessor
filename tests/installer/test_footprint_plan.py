@@ -322,3 +322,46 @@ def test_gpu_plan_knows_the_micro_profile_the_way_the_installer_does() -> None:
         timeout=60,
     )
     assert int(row.group(1)) == int(done.stdout) * 1024
+
+
+@pytest.mark.parametrize(
+    ('footprint', 'total_mib', 'used_mib', 'profile'),
+    [
+        ('standard', 49152, 3072, 'standard'),
+        ('standard', 24576, 0, 'standard'),
+        ('standard', 12288, 0, 'small'),
+        ('standard', 8192, 0, 'minimal'),
+        ('small', 49152, 3072, 'small'),
+        ('tiny', 49152, 3072, 'micro'),
+    ],
+)
+def test_a_footprint_without_a_cap_keeps_the_card_profile(
+    footprint: str, total_mib: int, used_mib: int, profile: str
+) -> None:
+    rc, kv = plan(total_mib, used_mib, f'footprint={footprint}')
+    assert rc == 0, kv
+    assert kv['GPU_PROFILE'] == profile
+
+
+def test_an_engine_gpu_plan_sizes_the_profile_from_the_engine_card(shimmed: Shimmed) -> None:
+    """--layout home --gpu-plan engine=0 on a host whose smallest usable card is a 12 GB one: the profile
+    follows GPU 0 (46 GB free, full), not the card the automatic placement had chosen for the engine."""
+    shimmed.gpus(
+        '0, NVIDIA RTX A6000, 49140, 3000, 8.6\n'
+        '1, NVIDIA GeForce RTX 3080 Ti, 12288, 100, 8.6\n'
+        '2, NVIDIA RTX A6000, 49140, 100, 8.6\n'
+    )
+    done = configure(
+        shimmed,
+        '--layout',
+        'home',
+        '--gpu-plan',
+        'engine=0',
+        tiers='core,cropwright',
+        OP_HOST_MEM_MB=RAM_64G,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    env = env_file(shimmed)
+    assert env['OP_FOOTPRINT'] == 'standard'
+    assert env['GPU_PROFILE'] == 'full'
+    assert env['OP_FRAME_ENGINE_LANES'] != '1'

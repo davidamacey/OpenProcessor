@@ -7,11 +7,14 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them)
+      # the corpus of engine/crates/frame_engine/tests/golden/formats holds exact bytes (tests hash them);
+      # engine/crates/libraw_sys/LibRaw is LibRaw 0.22.3's release source, byte-identical to the tarball
+      # (its SHA-256 is pinned in engine/crates/libraw_sys/VERSION), with CRLF files and no final newline
+      # in some: a fixer would change third-party bytes the pin vouches for
       - id: trailing-whitespace
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: end-of-file-fixer
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
         # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
@@ -25,6 +28,8 @@ repos:
       - id: check-case-conflict
       - id: mixed-line-ending
         args: [--fix=lf]
+        # LibRaw's source has CRLF files (see the fixers above)
+        exclude: ^engine/crates/libraw_sys/LibRaw/
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
       - id: detect-private-key

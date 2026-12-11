@@ -150,8 +150,6 @@
         <IngestDetectorList
           {view}
           detectors={ed.detectors}
-          mainOutputRow={ed.row('main', 'output')}
-          laterOutputRow={ed.row('later', 'output')}
           maxDetectors={ed.schema?.max_detectors ?? null}
           modelChoices={ed.modelChoices}
           modelError={ed.vocabularyError}
@@ -162,7 +160,6 @@
           onadd={(m) => ed.addDetector(m)}
           onremove={(i) => ed.removeDetector(i)}
           onmove={(i, to) => ed.moveDetector(i, to)}
-          onoutput={(i, o) => ed.setOutput(i, o)}
         />
       </section>
 

@@ -5,11 +5,12 @@
 //! and uploaded through the card's [`WeightStore`], which keys a tensor by the digest and shape of
 //! the bytes it holds: a weight two shapes' programs share (every block's, the same bytes at every
 //! size) is resident once. The activations of every (shape, batch) pair share one arena allocation
-//! made when the session loads, sized for the largest plan, and each pair has its own launches
-//! ([`Bound`]). The runner needs the `conv`, `yolo`, `clip`, `gelu`, `norm` and `attn` kernel areas
+//! made when the session loads, sized for the largest shape the network takes (a detector input of
+//! 1920 x 1920, a recogniser line 2048 wide), and each pair has its own launches ([`Bound`]). The runner needs the `conv`, `yolo`, `clip`, `gelu`, `norm` and `attn` kernel areas
 //! and cuBLASLt; a binary without them refuses before anything is read or allocated, and there is
-//! no fallback to the host path. The shapes are chosen when the session loads (the registry's
-//! shape list, `crate::buckets`); a call at another shape is refused, never run at a near one.
+//! no fallback to the host path. The registry's shape list ([`crate::buckets`]) is what the
+//! session lowers when it loads; a call at another shape of the network lowers that shape on
+//! its first use ([`ShapeSlots`]) and is never run at a near one.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
@@ -21,15 +22,14 @@ use std::sync::Arc;
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
-use gpu_nn::net::host::Arena;
 use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
 
 use crate::SpecError;
-use crate::buckets::Shape;
-use crate::graph::{Lowered, lower_det, lower_rec};
+use crate::buckets::{Shape, ShapeSlots};
+use crate::graph::{Lowered, MAX_SIDE, MAX_WIDTH, lower_det, lower_rec};
 use crate::plan;
 use crate::spec::{DetSpec, RecSpec};
-use crate::weights::{self, Checkpoint, LoadError, Recipe};
+use crate::weights::{self, Checkpoint, LoadError, Recipe, WeightPlan};
 
 /// Why a device session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -55,19 +55,54 @@ pub enum DeviceError {
     Spec(#[from] SpecError),
 }
 
-/// One program on the card: its weights resident and one bound launch list per batch size.
+/// Which network a session runs, and the specification any shape of it is lowered from.
+#[derive(Debug, Clone)]
+pub enum Network {
+    /// The text detector.
+    Det(DetSpec),
+    /// The text recogniser.
+    Rec(RecSpec),
+}
+
+impl Network {
+    /// The largest shape the network takes.
+    fn ceiling(&self) -> Result<Shape, SpecError> {
+        match self {
+            Self::Det(_) => Shape::det(MAX_SIDE, MAX_SIDE),
+            Self::Rec(_) => Shape::rec(MAX_WIDTH),
+        }
+    }
+
+    fn lower(&self, shape: Shape) -> Result<Lowered, SpecError> {
+        match (self, shape) {
+            (Self::Det(spec), Shape::Det { h, w }) => lower_det(spec, (h, w)),
+            (Self::Rec(spec), Shape::Rec { w }) => lower_rec(spec, w),
+            _ => Err(SpecError::Shape(format!(
+                "{shape:?} is a shape of the other network"
+            ))),
+        }
+    }
+}
+
+/// One program on the card: its launches, one bound launch list per batch size.
 struct Resident {
-    shape: Shape,
     program: Program,
-    weights: Vec<Arc<ResidentTensor<CudaDevice>>>,
     // One per batch size, `bound[b - 1]`; they alias the session's arena, which they keep alive.
     bound: Vec<Bound>,
+}
+
+/// The weights every shape's program reads: the same bytes at every size, resident once.
+struct Weights {
+    plan: Vec<WeightPlan>,
+    tensors: Vec<Arc<ResidentTensor<CudaDevice>>>,
 }
 
 /// A network on a card.
 pub struct DeviceSession {
     runner: Runner,
-    residents: Vec<Resident>,
+    network: Network,
+    weights: Weights,
+    residents: ShapeSlots<Resident>,
     input: DeviceInput,
     arena: DeviceArena,
     max_batch: usize,
@@ -91,74 +126,82 @@ fn weight_name(source: &Recipe) -> String {
     }
 }
 
+impl Resident {
+    fn new(
+        runner: &Runner,
+        arena: &DeviceArena,
+        program: Program,
+        max_batch: usize,
+    ) -> Result<Self, DeviceError> {
+        let bound = (1..=max_batch)
+            .map(|b| {
+                let plan = plan::arena(&program, b)?;
+                if plan.total_bytes > arena.bytes() as u64 {
+                    return Err(DeviceError::Batch(format!(
+                        "a batch of {b} needs {} bytes, the session's arena holds {}",
+                        plan.total_bytes,
+                        arena.bytes()
+                    )));
+                }
+                Ok(Bound::new(runner, &program, &plan, b, arena)?)
+            })
+            .collect::<Result<Vec<_>, DeviceError>>()?;
+        Ok(Self { program, bound })
+    }
+}
+
 impl DeviceSession {
-    /// Loads `lowered` (one program per shape) with weights made from `ckpt` on `runtime`'s card
-    /// for batches of up to `max_batch`.
+    /// Loads `network` for batches of up to `max_batch`, with the programs of `shapes` ready and
+    /// weights made from `ckpt` on `runtime`'s card; any other shape is lowered when first asked.
     ///
     /// # Errors
     ///
     /// [`DeviceError::Cuda`] naming an area that is not built, or when cuBLASLt cannot be prepared,
     /// before anything is read or allocated; [`DeviceError::Load`] and [`DeviceError::Store`] for
-    /// weights that are refused; [`DeviceError::Batch`] for `max_batch == 0` or no shape.
+    /// weights that are refused; [`DeviceError::Batch`] for `max_batch == 0`;
+    /// [`DeviceError::Spec`] for a shape that is not one of the network's or whose weights differ
+    /// from the others'.
     pub fn new(
         runtime: &Arc<NnRuntime>,
         (store, owner): (&WeightStore<CudaDevice>, &ModelId),
-        (lowered, ckpt): (Vec<(Shape, Lowered)>, &Checkpoint),
+        (network, ckpt, shapes): (Network, &Checkpoint, &[Shape]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        if max_batch == 0 || lowered.is_empty() {
+        if max_batch == 0 {
             return Err(DeviceError::Batch(
-                "a session serves at least one image at one shape".into(),
+                "a session serves at least one image".into(),
             ));
         }
         let runner = Runner::load(runtime)?.with_transformer()?.with_clip()?;
-        let mut loaded = Vec::with_capacity(lowered.len());
-        for (shape, one) in lowered {
-            let host = weights::build(&one.weights, ckpt)?;
-            let mut resident = Vec::with_capacity(host.len());
-            for (plan, values) in one.weights.iter().zip(&host) {
-                resident.push(store.load_f32(owner, &weight_name(&plan.source), values)?);
-            }
-            loaded.push((shape, one.program, resident));
+        let ceiling = network.ceiling()?;
+        let largest = network.lower(ceiling)?;
+        let mut arena_bytes = 0;
+        for b in 1..=max_batch {
+            arena_bytes = arena_bytes.max(plan::arena(&largest.program, b)?.total_bytes);
         }
-        let mut plans: Vec<Vec<Arena>> = Vec::with_capacity(loaded.len());
-        for (_, program, _) in &loaded {
-            plans.push(
-                (1..=max_batch)
-                    .map(|b| plan::arena(program, b))
-                    .collect::<Result<_, _>>()?,
-            );
+        let host = weights::build(&largest.weights, ckpt)?;
+        let mut tensors = Vec::with_capacity(host.len());
+        for (plan, values) in largest.weights.iter().zip(&host) {
+            tensors.push(store.load_f32(owner, &weight_name(&plan.source), values)?);
         }
-        let arena_bytes = plans
-            .iter()
-            .flatten()
-            .map(|p| p.total_bytes)
-            .max()
-            .unwrap_or(0);
+        let weights = Weights {
+            plan: largest.weights,
+            tensors,
+        };
         let arena = runner.alloc_arena(arena_bytes)?;
-        let widest = loaded
+        let input = runner.alloc_input(max_batch * ceiling.input_bytes())?;
+        let warm = shapes
             .iter()
-            .map(|(s, ..)| s.input_bytes())
-            .max()
-            .unwrap_or(0);
-        let input = runner.alloc_input(max_batch * widest)?;
-        let mut residents = Vec::with_capacity(loaded.len());
-        for ((shape, program, weights), plans) in loaded.into_iter().zip(&plans) {
-            let bound = plans
-                .iter()
-                .enumerate()
-                .map(|(i, p)| Bound::new(&runner, &program, p, i + 1, &arena))
-                .collect::<Result<Vec<_>, _>>()?;
-            residents.push(Resident {
-                shape,
-                program,
-                weights,
-                bound,
-            });
-        }
+            .map(|&shape| {
+                let one = make_resident(&runner, &arena, (&network, &weights), shape, max_batch)?;
+                Ok((shape, one))
+            })
+            .collect::<Result<Vec<_>, DeviceError>>()?;
         Ok(Self {
             runner,
-            residents,
+            network,
+            weights,
+            residents: ShapeSlots::new(warm),
             input,
             arena,
             max_batch,
@@ -176,11 +219,16 @@ impl DeviceSession {
         (spec, ckpt, shapes): (&DetSpec, &Checkpoint, &[(usize, usize)]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        let lowered = shapes
+        let shapes = shapes
             .iter()
-            .map(|&(h, w)| Ok((Shape::det(h, w)?, lower_det(spec, (h, w))?)))
+            .map(|&(h, w)| Shape::det(h, w))
             .collect::<Result<Vec<_>, SpecError>>()?;
-        Self::new(runtime, owner, (lowered, ckpt), max_batch)
+        Self::new(
+            runtime,
+            owner,
+            (Network::Det(spec.clone()), ckpt, &shapes),
+            max_batch,
+        )
     }
 
     /// The recogniser at each of `widths`, from the verified `ckpt`.
@@ -194,26 +242,28 @@ impl DeviceSession {
         (spec, ckpt, widths): (&RecSpec, &Checkpoint, &[usize]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        let lowered = widths
+        let shapes = widths
             .iter()
-            .map(|&w| Ok((Shape::rec(w)?, lower_rec(spec, w)?)))
+            .map(|&w| Shape::rec(w))
             .collect::<Result<Vec<_>, SpecError>>()?;
-        Self::new(runtime, owner, (lowered, ckpt), max_batch)
+        Self::new(
+            runtime,
+            owner,
+            (Network::Rec(spec.clone()), ckpt, &shapes),
+            max_batch,
+        )
     }
 
-    /// The shapes this session serves.
+    /// The shapes this session holds: the ones it was loaded with, then those lowered since.
     #[must_use]
     pub fn shapes(&self) -> Vec<Shape> {
-        self.residents.iter().map(|r| r.shape).collect()
+        self.residents.shapes()
     }
 
-    /// The program of `shape`.
+    /// The program of `shape`, if the session holds it.
     #[must_use]
     pub fn program(&self, shape: Shape) -> Option<&Program> {
-        self.residents
-            .iter()
-            .find(|r| r.shape == shape)
-            .map(|r| &r.program)
+        self.residents.get(shape).map(|r| &r.program)
     }
 
     /// The bytes of the session's one arena allocation.
@@ -227,8 +277,8 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Spec`] for a shape the session was not built for; [`DeviceError::Batch`] for
-    /// an empty or too large batch or an input of the wrong size; [`DeviceError::Cuda`] when a
+    /// [`DeviceError::Spec`] for a shape the network does not take; [`DeviceError::Batch`] for an
+    /// empty or too large batch or an input of the wrong size; [`DeviceError::Cuda`] when a
     /// launch or the copy fails.
     pub fn run(
         &mut self,
@@ -236,23 +286,6 @@ impl DeviceSession {
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        let Self {
-            runner,
-            residents,
-            input: staged,
-            max_batch,
-            ..
-        } = self;
-        if batch == 0 || batch > *max_batch {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {max_batch}"
-            )));
-        }
-        let shapes: Vec<Shape> = residents.iter().map(|r| r.shape).collect();
-        let resident = residents
-            .iter_mut()
-            .find(|r| r.shape == shape)
-            .ok_or_else(|| SpecError::Shape(format!("{shape:?} is not one of {shapes:?}")))?;
         let want = batch * shape.input_bytes();
         if input.len() != want {
             return Err(DeviceError::Batch(format!(
@@ -261,10 +294,78 @@ impl DeviceSession {
                 shape.input_bytes()
             )));
         }
-        runner.upload_input(input, staged)?;
-        let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut resident.bound[batch - 1];
-        bound.run(runner, staged, &weights)?;
-        Ok(bound.read_output(runner)?)
+        self.run_with(
+            shape,
+            batch,
+            |runner, staged| Ok(runner.upload_input(input, staged)?),
+            Bound::read_output,
+        )
     }
+
+    /// Runs the program of `shape`, lowered and bound on its first call, on the input `stage`
+    /// writes, and returns what `read` copies back.
+    fn run_with<T>(
+        &mut self,
+        shape: Shape,
+        batch: usize,
+        stage: impl FnOnce(&Runner, &mut DeviceInput) -> Result<(), DeviceError>,
+        read: impl FnOnce(&Bound, &Runner) -> Result<T, CudaRunError>,
+    ) -> Result<T, DeviceError> {
+        if !(1..=self.max_batch).contains(&batch) {
+            return Err(DeviceError::Batch(format!(
+                "a batch of {batch} on a session built for 1 to {}",
+                self.max_batch
+            )));
+        }
+        let Self {
+            runner,
+            network,
+            weights,
+            residents,
+            input,
+            arena,
+            max_batch,
+        } = self;
+        let resident = residents.get_or_make(shape, || {
+            make_resident(runner, arena, (network, weights), shape, *max_batch)
+        })?;
+        stage(runner, input)?;
+        let tensors: Vec<_> = weights.tensors.iter().map(|t| t.buffer()).collect();
+        let bound = &mut resident.bound[batch - 1];
+        bound.run(runner, input, &tensors)?;
+        Ok(read(bound, runner)?)
+    }
+
+    /// The width of the recogniser's output rows: its classes padded to a multiple of four.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Spec`] for a detector session, whose output is a map, not rows of classes.
+    fn class_columns(&self) -> Result<usize, DeviceError> {
+        match &self.network {
+            Network::Rec(spec) => Ok(spec.padded_classes()),
+            Network::Det(_) => Err(SpecError::Shape(
+                "the best class of a row is a recogniser's read".to_owned(),
+            )
+            .into()),
+        }
+    }
+}
+
+/// The program of `shape` lowered and bound in `arena`; it must read the weights the session holds.
+fn make_resident(
+    runner: &Runner,
+    arena: &DeviceArena,
+    (network, weights): (&Network, &Weights),
+    shape: Shape,
+    max_batch: usize,
+) -> Result<Resident, DeviceError> {
+    let lowered = network.lower(shape)?;
+    if lowered.weights != weights.plan {
+        return Err(SpecError::Shape(format!(
+            "{shape:?} reads other weights than the session holds"
+        ))
+        .into());
+    }
+    Resident::new(runner, arena, lowered.program, max_batch)
 }

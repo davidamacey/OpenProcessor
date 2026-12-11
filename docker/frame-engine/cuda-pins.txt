@@ -1,7 +1,12 @@
 # The CUDA user-space libraries the engine image copies from NVIDIA's pip wheels (the Dockerfile's
-# first stage reads this file). cuBLAS is what the in-process model runtime loads at run time (cudakit opens
+# first stage reads this file). cuBLASLt is what the in-process model runtime loads at run time (cudakit opens
 # libcublasLt.so.13 for the linear layers); 13.11.0.59 is the build the segmenter image pins (docker/segmenter/cuda-pins.txt).
-nvidia-cuda-nvrtc==13.2.86
-nvidia-cuda-runtime==13.2.86
 nvidia-nvjpeg==13.2.3.58
 nvidia-cublas==13.11.0.59
+# TensorRT 11.5.0.63 runtime: the libs wheel holds libnvinfer.so.11 and libnvinfer_plugin.so.11, the two libraries
+# Supplement 12.1 of the TensorRT SLA allows to be redistributed (docs/design/v080_rust/09_tensorrt_executor_plan.md,
+# section 7.1). The one version of the export image's builder (requirements-export.txt) and of the shim's headers
+# (engine/crates/gpu_trt/include/NvInferVersion.h); tests/test_tensorrt_pins.py holds the three together. The wheel
+# is on NVIDIA's index only (https://pypi.nvidia.com/tensorrt-cu13-libs/, manylinux_2_28 x86_64 wheel, SHA-256 from
+# the link fragment, read 10 Dec 2026); the Dockerfile downloads it with --require-hashes.
+tensorrt-cu13-libs==11.5.0.63 --hash=sha256:56f4b6764cf86ed22202234b7a89d22a6b817493ab76f0c9d1a8d55d8497efdc

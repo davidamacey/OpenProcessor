@@ -116,6 +116,10 @@ fn sdpa_cases<T: Host>(rt: &Rt, k: &Attn) -> Result<(), Error> {
         // The plate reader (card P3.2): heads of 56 and 28 wide, and its 10 queries over 512 keys.
         (2, 64, 64, 2, 56, 84),
         (2, 10, 512, 4, 28, 85),
+        // Staged tiles of 64 keys (heads of 64) and 32 keys (heads of 128): one key past a tile and
+        // one query row past a block of 32, so a last partial tile and a partial block both run.
+        (2, 33, 65, 2, 64, 86),
+        (1, 70, 129, 2, 128, 87),
     ] {
         let c = heads * head_dim;
         let shape = SdpaShape {

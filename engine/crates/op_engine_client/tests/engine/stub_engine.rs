@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use op_engine_client::{
-    Branch, CropVectors, CropsMode, DecodeRoute, DetectorOutput, DetectorSpec, EncoderModels,
-    EngineClient, EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan, MODEL, OcrSpec,
-    PhotoStatus, ProbeOutcome, QualitySums, RegionDetectorSpec, RenditionSpec,
+    Branch, CropVectors, CropsMode, DecodeRoute, DetectorSpec, EncoderModels, EngineClient,
+    EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan, MODEL, OcrSpec, PhotoStatus,
+    ProbeOutcome, QualitySums, RegionDetectorSpec, RenditionSpec,
 };
 use tonic::Code;
 
@@ -21,6 +21,7 @@ fn detector() -> DetectorSpec {
         model: "det".into(),
         input_size: 640,
         letterbox_fill: 114,
+        suppression: None,
     }
 }
 
@@ -370,8 +371,7 @@ async fn a_plan_with_later_detectors_gets_every_detectors_boxes_and_one_letterbo
         model: "det_b".into(),
         input_size: 320,
         letterbox_fill: 114,
-        confidence_floor: 0.25,
-        output: DetectorOutput::Raw,
+        suppression: None,
         embed_classes: None,
     }];
     let answer = client.process(PHOTO, &plan, None).await.unwrap();
@@ -401,8 +401,8 @@ async fn the_branch_region_answers_one_detection_inside_each_given_box() {
             model: "det_region".into(),
             input_size: 320,
             letterbox_fill: 114,
+            suppression: None,
             confidence_floor: 0.3,
-            output: DetectorOutput::Fused,
         }),
         ..EnginePlan::default()
     };

@@ -17,6 +17,7 @@ fn detector() -> DetectorSpec {
         model: "det".into(),
         input_size: 640,
         letterbox_fill: 114,
+        suppression: None,
     }
 }
 

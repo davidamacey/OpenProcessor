@@ -1,0 +1,289 @@
+//! Which engines the engine's settings need, and whether each is current (plan 09 section 4.3):
+//! `op-frame-engine engines needed` prints one request line per engine for the build
+//! (`export/trt/build_engines.py --needed`), and `op-frame-engine engines check` the status of each.
+//! One source of truth: the build never re-derives the families, shapes or batch sizes.
+//!
+//! A request line is the JSON object `{"model", "version", "family", "precision", "shapes",
+//! "max_batch", "opt_batch"}`, written as Python's `json.dumps` writes it (the accepted lines of
+//! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). An FP16
+//! detector needs its FP32 engine too (the rerun of a flagged image); `auto` precision asks for
+//! both, so the engine of either resolution is built whatever card the build runs on.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use gpu_nn::net::fp16::Precision;
+
+use super::device::host_of;
+use super::embed;
+use super::engine_dir::{CurrentEngine, verdict};
+use super::{SERVED, TrtHost, expected_of, precision_name};
+use crate::engine::native::default_ocr_shapes;
+use crate::models::config::{NativeSettings, PrecisionChoice};
+use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
+use crate::models::faces::manifest_hw;
+use crate::models::families::{Family, Folder, detector_shapes};
+use crate::repository::{ServingConfig, read_config, versions};
+
+/// One engine the settings need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Needed {
+    /// The repository name.
+    pub model: String,
+    /// The version served (the highest).
+    pub version: u64,
+    /// The family.
+    pub family: Family,
+    /// The engine's precision.
+    pub precision: Precision,
+    /// Every input shape served, `(height, width)`.
+    pub shapes: Vec<(usize, usize)>,
+    /// The largest batch.
+    pub max_batch: usize,
+    /// The batch the tactics are tuned for: the largest preferred size, else the largest.
+    pub opt_batch: usize,
+    /// `<repository>/<model>/<version>`.
+    pub dir: PathBuf,
+}
+
+impl Needed {
+    /// The request line.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let shapes: Vec<String> = self
+            .shapes
+            .iter()
+            .map(|(h, w)| format!("[{h}, {w}]"))
+            .collect();
+        format!(
+            "{{\"model\": \"{}\", \"version\": {}, \"family\": \"{}\", \"precision\": \"{}\", \"shapes\": [{}], \"max_batch\": {}, \"opt_batch\": {}}}",
+            self.model,
+            self.version,
+            self.family.name(),
+            precision_name(self.precision),
+            shapes.join(", "),
+            self.max_batch,
+            self.opt_batch
+        )
+    }
+}
+
+/// The precisions a family's engines are built at for `choice`.
+fn precisions(choice: PrecisionChoice) -> &'static [Precision] {
+    match choice {
+        PrecisionChoice::Fp32 => &[Precision::Fp32],
+        PrecisionChoice::Auto | PrecisionChoice::Fp16 => &[Precision::Fp16, Precision::Fp32],
+    }
+}
+
+fn architecture(dir: &Path) -> Result<String, String> {
+    let path = dir.join("model.json");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("architecture")?.as_str().map(str::to_owned))
+        .ok_or_else(|| format!("{} names no architecture", path.display()))
+}
+
+/// What the TensorRT executor serves of a model: its input shapes and the setting that chooses the
+/// precisions of its engines.
+type Served = (Vec<(usize, usize)>, PrecisionChoice);
+
+/// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
+/// `architecture`, `config` its serving config) is served at, one profile each, and the precision
+/// setting that chooses its engines: photos and video share the detectors' shape set, the
+/// recogniser serves its one. The encoders and OCR networks are built FP32 (TF32 allowed). `None`
+/// for a model the executor builds no engine of (a text tower).
+fn served_shapes(
+    family: Family,
+    (architecture, manifest): (&str, &str),
+    config: &ServingConfig,
+    settings: &NativeSettings,
+) -> Result<Option<Served>, String> {
+    match family {
+        Family::Yolo => {
+            let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = m.input_hw().map_err(|e| e.to_string())?;
+            Ok(Some((detector_shapes(own, true), settings.yolo_precision)))
+        }
+        Family::Faces => {
+            let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
+            let own = manifest_hw(&m).map_err(|e| e.to_string())?;
+            let detector = m.architecture == "scrfd";
+            Ok(Some((
+                detector_shapes(own, detector),
+                settings.faces_precision,
+            )))
+        }
+        Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
+            Ok(
+                embed::serving(family, architecture, config, &default_ocr_shapes())?
+                    .map(|(_, shapes)| (shapes, PrecisionChoice::Fp32)),
+            )
+        }
+    }
+}
+
+/// The engines model `name` of the repository at `root` needs under `settings`; none for a family
+/// the TensorRT executor does not serve or the settings keep on `rust`.
+///
+/// # Errors
+///
+/// The model's folder, config or manifest cannot be read.
+pub fn needed_for(
+    root: &Path,
+    name: &str,
+    settings: &NativeSettings,
+) -> Result<Vec<Needed>, String> {
+    let dir = root.join(name);
+    let config = read_config(&dir, name).map_err(|e| e.to_string())?;
+    let batcher = config.batcher().map_err(|e| format!("{name}: {e}"))?;
+    let version = versions(&dir)
+        .last()
+        .copied()
+        .ok_or_else(|| format!("{name}: no version directory beside config.pbtxt"))?;
+    let version_dir = dir.join(version.to_string());
+    let architecture = architecture(&version_dir)?;
+    let Some(family) = Family::of_architecture(&architecture) else {
+        return Ok(Vec::new());
+    };
+    let choice = settings.executor.of(family);
+    let skipped = choice == ExecutorChoice::Rust
+        || (choice == ExecutorChoice::Auto && family_verdict(family) == Executor::Rust);
+    if skipped || !SERVED.contains(&family) {
+        return Ok(Vec::new());
+    }
+    let text =
+        fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
+    let Some((shapes, setting)) = served_shapes(family, (&architecture, &text), &config, settings)
+        .map_err(|e| format!("{name}: {e}"))?
+    else {
+        return Ok(Vec::new());
+    };
+    let max_batch = batcher.max_batch as usize;
+    let opt_batch = batcher
+        .preferred_batch_sizes
+        .iter()
+        .map(|b| *b as usize)
+        .filter(|b| *b <= max_batch)
+        .max()
+        .unwrap_or(max_batch);
+    Ok(precisions(setting)
+        .iter()
+        .map(|&precision| Needed {
+            model: name.to_owned(),
+            version,
+            family,
+            precision,
+            shapes: shapes.clone(),
+            max_batch,
+            opt_batch,
+            dir: version_dir.clone(),
+        })
+        .collect())
+}
+
+/// The models of the repository at `root`: every folder with a `config.pbtxt`, by name.
+#[must_use]
+pub fn every_model(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join("config.pbtxt").is_file())
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Every engine the models of `root` need under `settings`: the models of the start list
+/// (`OP_FRAME_ENGINE_PRELOAD`), or with `all` every model of the repository; none, and nothing
+/// read, when every family runs on `rust`.
+///
+/// # Errors
+///
+/// A model's folder, config or manifest cannot be read.
+pub fn needed(root: &Path, settings: &NativeSettings, all: bool) -> Result<Vec<Needed>, String> {
+    if !settings.executor.may_use_tensorrt() {
+        return Ok(Vec::new());
+    }
+    let names = if all {
+        every_model(root)
+    } else {
+        settings.preload.clone()
+    };
+    let mut out = Vec::new();
+    for name in &names {
+        out.extend(needed_for(root, name, settings)?);
+    }
+    Ok(out)
+}
+
+/// The library of `settings` and card 0 of this process (as `CUDA_VISIBLE_DEVICES` numbers it),
+/// read through NVML: what `engines check` holds the engines to.
+///
+/// # Errors
+///
+/// The library does not open, or the card cannot be identified.
+pub fn host(settings: &NativeSettings) -> Result<TrtHost, String> {
+    let library = gpu_trt::Library::open(&settings.trt_lib_dir).map_err(|e| e.to_string())?;
+    let selected = gpu_runtime::DeviceSelection::new(0)
+        .resolve_system()
+        .map_err(|e| format!("card 0: {e}"))?;
+    let nvml = gpu_runtime::NvmlLib::load()
+        .map_err(|e| format!("NVML: {e}"))?
+        .ok_or("NVML is not available: the card cannot be named")?;
+    let card = selected.card();
+    let identity = gpu_runtime::GpuIdentity::query(Some(&nvml), &card.uuid)
+        .map_err(|e| format!("NVML: {e}"))?
+        .ok_or("NVML is not available: the card cannot be named")?;
+    Ok(host_of(
+        gpu_trt::TrtApi::version(&library),
+        identity.compute_capability,
+        identity.name,
+    ))
+}
+
+/// The status line of one needed engine and whether it is current.
+#[must_use]
+pub fn check_line(needed: &Needed, host: Result<&TrtHost, String>) -> (String, bool) {
+    let head = format!(
+        "\"model\": \"{}\", \"precision\": \"{}\"",
+        needed.model,
+        precision_name(needed.precision)
+    );
+    let at = Folder {
+        dir: needed.dir.clone(),
+        max_batch: needed.max_batch,
+    };
+    let found: Result<CurrentEngine, (String, String)> = host
+        .map_err(|why| ("missing".to_owned(), why))
+        .and_then(|host| {
+            expected_of(host, &needed.model, &at, needed.precision, &needed.shapes)
+                .map_err(|why| ("missing".to_owned(), why))
+        })
+        .and_then(|expected| {
+            verdict(&at.dir.join(super::engine_dir::TRT_DIR), &expected)
+                .map_err(|r| (r.status.name().to_owned(), r.to_string()))
+        });
+    match found {
+        Ok(current) => {
+            let key = current.record.key;
+            (
+                format!("{{{head}, \"status\": \"current\", \"key\": \"{key}\"}}"),
+                true,
+            )
+        }
+        Err((status, reason)) => {
+            let reason = serde_json::to_string(&reason).unwrap_or_default();
+            (
+                format!("{{{head}, \"status\": \"{status}\", \"reason\": {reason}}}"),
+                false,
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -50,6 +50,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.ingest_detector_items import decode_detector_answer
@@ -305,7 +306,12 @@ def detector_spec(service: CurationIngestService) -> wire.DetectorSpec | None:
     p = service.profile
     if len(set(p.letterbox_fill)) != 1:
         return None
-    return wire.DetectorSpec(p.detector_model, p.input_size, p.letterbox_fill[0])
+    return wire.DetectorSpec(
+        p.detector_model,
+        p.input_size,
+        p.letterbox_fill[0],
+        service.suppression.get(p.detector_model, SuppressionSettings()),
+    )
 
 
 def later_detector_specs(
@@ -329,8 +335,7 @@ def later_detector_specs(
                 model=profile.detector_model,
                 input_size=profile.input_size,
                 letterbox_fill=profile.letterbox_fill[0],
-                confidence_floor=profile.confidence_floor,
-                output=profile.detector_output,
+                suppression=service.suppression.get(profile.detector_model, SuppressionSettings()),
                 embed_classes=_embed_class_ids(service, profile) if embed_crops else None,
             )
         )

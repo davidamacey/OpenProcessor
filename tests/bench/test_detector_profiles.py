@@ -26,7 +26,7 @@ def _fake_api() -> tuple[httpx.Client, list[tuple[str, str, Any]]]:
 @pytest.mark.parametrize('count', [1, 2, 3])
 def test_creates_and_activates_one_profile_per_count(count: int) -> None:
     client, calls = _fake_api()
-    models = ['yolo-a', 'yolo-b:raw', 'car-c:fused'][:count]
+    models = ['yolo-a', 'yolo-b', 'car-c'][:count]
     name = dp.setup_profile(client, 'http://x', 'proj', models)
     assert name == f'bench-{count}det'
     base = '/curation/projects/proj/ingest_profiles'
@@ -35,12 +35,7 @@ def test_creates_and_activates_one_profile_per_count(count: int) -> None:
     assert sent['name'] == name
     detectors = sent['body']['detectors']
     assert [d['model'] for d in detectors] == ['yolo-a', 'yolo-b', 'car-c'][:count]
-    assert [d['output'] for d in detectors] == ['fused', 'raw', 'fused'][:count]
-
-
-def test_first_detector_is_always_fused() -> None:
-    with pytest.raises(ValueError, match='first detector'):
-        dp.parse_models(['yolo-a:raw'])
+    assert all('output' not in d for d in detectors), 'a detector has no output mode any more'
 
 
 def test_refuses_more_than_three_or_none() -> None:

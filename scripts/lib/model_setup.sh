@@ -8,8 +8,9 @@
 # The frame engine serves every model itself from <name>/<version>/model.safetensors plus model.json,
 # so a group downloads each model's publisher checkpoint (pinned by SHA-256) and converts it on this machine
 # into that pair (export/install_weights.py, run in the export image); nothing is republished and nothing
-# is built for a GPU, so there is no GPU step and no engine to wait for. The engine loads its preload list when it starts, so the groups
-# run before it does and a restart picks up new weights.
+# is built for a GPU by the weights groups. The last group, `engines`, builds the TensorRT engines of those models
+# on the engine's card (plan 09 section 4.3; skipped with --executor rust). The engine loads its preload list when
+# it starts, so the groups run before it does and a restart picks up new weights and engines.
 #
 # Every compose invocation here goes through the caller's dc() wrapper;
 # this file never calls `docker compose` directly
@@ -21,6 +22,8 @@
 #   OP_DRY_RUN            "1": print the plan, run nothing, record "planned"
 #   MODEL_SETUP_LOGDIR    step logs (default $OP_DIR/.install/logs, mode 700)
 #   MODEL_SETUP_GROUPS_FILE  per-group results, TSV name<TAB>status<TAB>seconds
+#   OP_FRAME_ENGINE_EXECUTOR, OP_FRAME_ENGINE_EXECUTOR_FAMILIES  the executor settings: with rust the engines group is left out
+#   MODEL_SETUP_ENGINES_REBUILD  "1": the engines group builds even a current engine
 #   GPU_PROFILE           minimal|small|standard|full: the profile pass writes each config.pbtxt for it
 
 [[ -n "${_MODEL_SETUP_SH_LOADED:-}" ]] && return 0
@@ -39,6 +42,7 @@ fi
 model_setup_redact() {
     sed -u -E \
         -e 's/hf_[A-Za-z0-9]{10,}/hf_***REDACTED***/g' \
+        -e 's#(/setup/)[A-Za-z0-9._~-]+#\1***REDACTED***#g' \
         -e 's/(Bearer)[[:space:]]+[^[:space:]"]+/\1 ***REDACTED***/g' \
         -e 's/(^|[^A-Za-z0-9_])([A-Z0-9_]*(_API_KEY|_TOKEN|_SECRET|_PASSWORD))=[^[:space:]]*/\1\2=***REDACTED***/g'
 }
@@ -187,6 +191,30 @@ _ms_export() { dc run --rm --no-deps -T -w /app model-export "$@"; }
 # weights pair at models/<name>/1/ (the sources are kept in the model cache's pytorch_models/).
 _ms_install_weights() { _ms_export python /app/export/install_weights.py --models-dir /app/models "$@"; }
 
+# _ms_engines_build: the engines the frame engine's settings need (`op-frame-engine engines needed`, the one source
+# of truth for models, shapes and batch sizes) go to the builder on the engine's card, which writes each engine next
+# to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even a current engine; --prune removes
+# what the new engines replace. A failing stage fails the step.
+_ms_engines_build() {
+    local -a rebuild=()
+    local needed rc=0
+    [[ "${MODEL_SETUP_ENGINES_REBUILD:-0}" == 1 ]] && rebuild=(--rebuild)
+    needed="$(mktemp)" || return 1
+    dc run --rm --no-deps -T frame-engine engines needed --model-dir /models > "$needed" || rc=$?
+    # A dry run prints the compose line instead of running it: show it, it is not an engine list.
+    [[ "${OP_DRY_RUN:-0}" == "1" ]] && cat -- "$needed"
+    if ((rc == 0)); then
+        dc run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py \
+            --needed - --models-dir /app/models --prune "${rebuild[@]}" < "$needed" || rc=$?
+    fi
+    rm -f -- "$needed"
+    return "$rc"
+}
+
+# model_setup_engines_check: every needed engine is current for this card and library (`engines check`
+# exits 0 only then); prints each engine's status.
+model_setup_engines_check() { dc run --rm --no-deps -T frame-engine engines check --model-dir /models; }
+
 # _ms_run_group_steps GROUP RUNNER
 # Calls RUNNER STEP_NAME CMD... once per step. The installer passes a
 # retrying runner; dry-run passes one that only prints, so both paths walk
@@ -215,6 +243,9 @@ _ms_run_group_steps() {
             # calibration photos are needed; INT8 is `make export-video-models` in a checkout.
             "$runner" video_models _ms_export python /app/export/video_models.py \
                 --models yolo26_small,scrfd_10g --precision fp16 || return 1
+            ;;
+        engines)
+            "$runner" engines_build _ms_engines_build || return 1
             ;;
         *)
             log_error "unknown model group: ${group}"

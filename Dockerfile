@@ -304,6 +304,16 @@ ENV LD_LIBRARY_PATH=/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu1
 
 USER appuser
 
+# The 64 public photos the FP16 engine build calibrates on (export/trt/calibration.py): COCO val2017, CC BY 2.0
+# (licence id 4), named and pinned by SHA-256 in export/trt/calibration_photos.tsv, fetched with the same
+# verified download the dataset fetchers use (a wrong or missing byte fails the image build). Credit: ATTRIBUTION.md.
+RUN python -c "import sys; sys.path.insert(0, '/app/export'); \
+from trt.calibration import DEFAULT_DIR, pinned_photos; \
+from scripts.datasets._common import download; \
+from scripts.datasets.bench_set import IMAGE_URL_TMPL; \
+DEFAULT_DIR.mkdir(parents=True, exist_ok=True); \
+[download(IMAGE_URL_TMPL['val2017'].format(file_name=n), DEFAULT_DIR / n, expected_sha256=d) for n, d in pinned_photos()]"
+
 CMD ["python", "-m", "export.preflight"]
 
 LABEL org.opencontainers.image.title="OpenProcessor Model Export" \

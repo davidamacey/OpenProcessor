@@ -50,9 +50,20 @@ pub const ABI: &[(&str, &str)] = &[
     ),
 ];
 
-/// Warps per block of the attention kernel: `attn::SDPA_WARPS` of the device crate, and the host
-/// emulation's lane layout (`tests/kernel_abi.rs` keeps them equal).
-pub const SDPA_WARPS: u32 = 4;
+/// Warps per block of the attention kernel: `attn::SDPA_WARPS` of the device crate
+/// (`tests/kernel_abi.rs` keeps the device and host constants equal).
+pub const SDPA_WARPS: u32 = 8;
+/// Query rows per warp of the attention kernel: `attn::SDPA_QUERIES` of the device crate.
+pub const SDPA_QUERIES: u32 = 4;
+/// Floats of each staged key and value tile of the attention kernel: `attn::SDPA_TILE_FLOATS` of
+/// the device crate.
+pub const SDPA_TILE_FLOATS: usize = 4096;
+/// Dynamic shared memory of one attention block: the key tile then the value tile, in FP32.
+pub const SDPA_SHARED_BYTES: usize = 2 * SDPA_TILE_FLOATS * size_of::<f32>();
+// A staged tile holds at least one row of the widest head, and both tiles fit in the 48 KiB of
+// dynamic shared memory a launch gets without opting in (CUDA C++ Programming Guide, "Shared
+// Memory": more needs `cudaFuncAttributeMaxDynamicSharedMemorySize`).
+const _: () = assert!(SDPA_TILE_FLOATS >= MAX_HEAD_DIM && SDPA_SHARED_BYTES <= 48 * 1024);
 /// The widest attention head: `attn::MAX_HEAD_DIM` of the device crate.
 pub const MAX_HEAD_DIM: usize = 128;
 
@@ -258,12 +269,12 @@ impl Attn {
         )?;
         let grid = LaunchConfig {
             grid_dim: (
-                u32_of(context, lq.div_ceil(SDPA_WARPS as usize))?,
+                u32_of(context, lq.div_ceil((SDPA_WARPS * SDPA_QUERIES) as usize))?,
                 u32_of(context, heads)?,
                 u32_of(context, batch)?,
             ),
             block_dim: (32 * SDPA_WARPS, 1, 1),
-            shared_mem_bytes: 0,
+            shared_mem_bytes: u32_of(context, SDPA_SHARED_BYTES)?,
         };
         let lens = [
             ops.q.data.len() as u64,
@@ -291,9 +302,10 @@ impl Attn {
         }
         // SAFETY: the kernels are `attn_sdpa_*` of `ABI`: four slices (pointer, `u64` length),
         // three `u32` dimensions, the `f32` scale, the `u32` causal flag, then six `u32` strides, in the order pushed;
-        // every view was checked against the shape; the grid is `(ceil(lq / warps), heads, batch)`
-        // blocks of `warps` warps, one warp per query row, each lane writing only its own
-        // channels of that row.
+        // every view was checked against the shape; the grid is `(ceil(lq / (warps * queries)),
+        // heads, batch)` blocks of `warps` warps with `SDPA_SHARED_BYTES` of dynamic shared memory
+        // for the two staged tiles, each warp owning `queries` query rows and each lane writing
+        // only its own channels of those rows.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

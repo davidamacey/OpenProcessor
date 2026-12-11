@@ -1,0 +1,3 @@
+# False positive: the word "api" next to "key"-like prose in LibRaw's changelog (third-party text, no secret).
+# Format: https://github.com/gitleaks/gitleaks#gitleaksignore
+engine/crates/libraw_sys/LibRaw/Changelog.txt:generic-api-key:1024

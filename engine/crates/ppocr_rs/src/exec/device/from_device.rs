@@ -1,10 +1,9 @@
 //! [`DeviceSession::run`] on crops that are already on the card (card P2.4): the region slices a
 //! kernel of the frame engine wrote, copied device to device into the session's input.
 
-use gpu_nn::net::cuda::{DeviceSource, expect_total};
+use gpu_nn::net::cuda::{Bound, DeviceSource, expect_total};
 
 use super::{DeviceError, DeviceSession};
-use crate::SpecError;
 use crate::buckets::Shape;
 
 impl DeviceSession {
@@ -20,23 +19,42 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
-        let largest = self.max_batch;
-        if !(1..=largest).contains(&batch) {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {largest}"
-            )));
-        }
-        let Some(at) = self.residents.iter().position(|r| r.shape == shape) else {
-            return Err(
-                SpecError::Shape(format!("{shape:?} is not one of {:?}", self.shapes())).into(),
-            );
-        };
-        expect_total(parts, batch * shape.input_bytes())?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
-        let resident = &mut self.residents[at];
-        let weights: Vec<_> = resident.weights.iter().map(|t| t.buffer()).collect();
-        let bound = &mut resident.bound[batch - 1];
-        bound.run(&self.runner, &self.input, &weights)?;
-        Ok(bound.read_output(&self.runner)?)
+        self.run_with(
+            shape,
+            batch,
+            |runner, staged| {
+                expect_total(parts, batch * shape.input_bytes())?;
+                Ok(runner.copy_input_from_device(parts, staged)?)
+            },
+            Bound::read_output,
+        )
+    }
+
+    /// The recogniser on `batch` images read from `parts`, answering each time step's best class
+    /// and its probability (`[batch][steps]` each) instead of the probabilities: the arg-max runs on
+    /// the card ([`Bound::read_best`]), so a batch copies back two words per step where the rows are
+    /// thousands of classes (16 lines of width 2048 at 18,712 columns: about 0.1 MB against
+    /// 306 MB). The probabilities stay readable through [`Self::run`] and
+    /// [`Self::run_from_device`], the parity tools' read.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_from_device`]; [`DeviceError::Spec`] for a detector session.
+    pub fn best_classes_from_device(
+        &mut self,
+        shape: Shape,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<(Vec<u32>, Vec<f32>), DeviceError> {
+        let columns = self.class_columns()?;
+        self.run_with(
+            shape,
+            batch,
+            |runner, staged| {
+                expect_total(parts, batch * shape.input_bytes())?;
+                Ok(runner.copy_input_from_device(parts, staged)?)
+            },
+            |bound, runner| bound.read_best(runner, columns),
+        )
     }
 }

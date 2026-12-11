@@ -26,6 +26,8 @@ bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
 crc32fast = { workspace = true }
+# The ticket channel between a video's two stages (`video/analyser.rs`): bounded, with timed send and receive.
+crossbeam-channel = { workspace = true }
 # The face detector and recogniser families (`models/faces.rs`).
 faces_rs = { path = "../faces_rs" }
 # The frame kernels' cubins, compiled offline by NVRTC (`cargo xtask kernels frame-cubins`).
@@ -35,6 +37,9 @@ gpu_frame = { path = "../gpu_frame" }
 gpu_nn = { path = "../gpu_nn" }
 gpu_runtime = { path = "../gpu_runtime" }
 gpu_sched = { path = "../gpu_sched" }
+# The TensorRT executor (`models/trt/`): engines run as the trunk of a session, the library opened at
+# run time (plan 09 section 3.6).
+gpu_trt = { path = "../gpu_trt" }
 # The tracker of the video service (`video/analyser.rs`), its safety-net expiry (`video/sampling.rs`) and the
 # correlation filter's device backend (`video/card.rs`).
 gpu_track = { path = "../gpu_track", features = ["device"] }
@@ -89,7 +94,7 @@ prost-reflect = { workspace = true }
 resvg = { version = "=0.50.0", default-features = false, features = ["raster-images"] }
 # `OFlags::NONBLOCK` for opening a photo by key without blocking on a named pipe (`photo/read`).
 rustix = { workspace = true, features = ["fs"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
@@ -118,6 +123,8 @@ http = "=1.5.0"
 hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).
 object_store = { workspace = true, features = ["fs"] }
+# The ring's model test (`video/ring/tests.rs`).
+proptest = { workspace = true }
 tempfile = { workspace = true }
 
 [build-dependencies]

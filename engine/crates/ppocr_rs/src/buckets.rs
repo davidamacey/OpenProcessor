@@ -74,6 +74,108 @@ impl Shape {
     }
 }
 
+/// Most shapes a session keeps lowered beyond the ones it was loaded with; the one used least
+/// recently is dropped first when another is needed.
+pub const MAX_LAZY: usize = 32;
+
+struct Slot<T> {
+    shape: Shape,
+    pinned: bool,
+    used: u64,
+    value: T,
+}
+
+/// What a session holds per shape: the shapes it was loaded with stay, and any other valid shape
+/// of the network is made on its first call and kept up to [`MAX_LAZY`] of them.
+///
+/// The networks accept every size of their range (the `TensorRT` engines took any multiple of 32
+/// up to 1920 and any width up to 2048), and what PaddleOCR's own preprocess asks for follows the
+/// photo, so no table fixed beforehand covers it. A call is never run at a near shape: the shape
+/// asked for is the one made.
+pub struct ShapeSlots<T> {
+    slots: Vec<Slot<T>>,
+    tick: u64,
+}
+
+impl<T> ShapeSlots<T> {
+    /// The slots of the shapes a session is loaded with, which are never dropped.
+    #[must_use]
+    pub fn new(warm: impl IntoIterator<Item = (Shape, T)>) -> Self {
+        let slots = warm
+            .into_iter()
+            .map(|(shape, value)| Slot {
+                shape,
+                pinned: true,
+                used: 0,
+                value,
+            })
+            .collect();
+        Self { slots, tick: 0 }
+    }
+
+    /// The shapes held, loaded ones first.
+    #[must_use]
+    pub fn shapes(&self) -> Vec<Shape> {
+        self.slots.iter().map(|s| s.shape).collect()
+    }
+
+    /// The value held for `shape`, if any.
+    #[must_use]
+    pub fn get(&self, shape: Shape) -> Option<&T> {
+        self.slots
+            .iter()
+            .find(|s| s.shape == shape)
+            .map(|s| &s.value)
+    }
+
+    /// The value of `shape`, made by `make` when it is not held.
+    ///
+    /// # Errors
+    ///
+    /// What `make` answers; nothing is held for a shape that failed.
+    pub fn get_or_make<E>(
+        &mut self,
+        shape: Shape,
+        make: impl FnOnce() -> Result<T, E>,
+    ) -> Result<&mut T, E> {
+        self.tick += 1;
+        let held = self.slots.iter().position(|s| s.shape == shape);
+        let at = if let Some(at) = held {
+            at
+        } else {
+            let value = make()?;
+            self.drop_least_recent();
+            self.slots.push(Slot {
+                shape,
+                pinned: false,
+                used: 0,
+                value,
+            });
+            self.slots.len() - 1
+        };
+        let slot = &mut self.slots[at];
+        slot.used = self.tick;
+        Ok(&mut slot.value)
+    }
+
+    fn drop_least_recent(&mut self) {
+        let lazy = self.slots.iter().filter(|s| !s.pinned).count();
+        if lazy < MAX_LAZY {
+            return;
+        }
+        if let Some(oldest) = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.pinned)
+            .min_by_key(|(_, s)| s.used)
+            .map(|(i, _)| i)
+        {
+            self.slots.remove(oldest);
+        }
+    }
+}
+
 /// Calls that run as one batch: they share a shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Batch {

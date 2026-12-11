@@ -28,6 +28,21 @@
     },
     {
       "type": "library",
+      "name": "LibRaw",
+      "version": "0.22.3",
+      "purl": "pkg:github/LibRaw/LibRaw@0.22.3",
+      "cpe": "cpe:2.3:a:libraw:libraw:0.22.3:*:*:*:*:*:*:*",
+      "licenses": [{ "expression": "LGPL-2.1-only OR CDDL-1.0" }],
+      "externalReferences": [
+        { "type": "distribution", "url": "https://www.libraw.org/data/LibRaw-0.22.3.tar.gz" }
+      ],
+      "hashes": [
+        { "alg": "SHA-256", "content": "789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4" }
+      ],
+      "description": "camera RAW decoder, the unmodified release source bundled by the libraw_sys crate (engine/crates/libraw_sys/LibRaw), linked static; the SHA-256 is the release tarball's"
+    },
+    {
+      "type": "library",
       "name": "nvjpeg",
       "version": "13.2.3.58",
       "purl": "pkg:pypi/nvidia-nvjpeg@13.2.3.58",
@@ -35,24 +50,24 @@
     },
     {
       "type": "library",
-      "name": "nvrtc",
-      "version": "13.2.86",
-      "purl": "pkg:pypi/nvidia-cuda-nvrtc@13.2.86",
-      "description": "libnvrtc and its builtins from NVIDIA's wheel, copied to /opt/nvidia/lib"
-    },
-    {
-      "type": "library",
-      "name": "cuda-runtime",
-      "version": "13.2.86",
-      "purl": "pkg:pypi/nvidia-cuda-runtime@13.2.86",
-      "description": "libcudart from NVIDIA's wheel, copied to /opt/nvidia/lib"
-    },
-    {
-      "type": "library",
       "name": "cublas",
       "version": "13.11.0.59",
       "purl": "pkg:pypi/nvidia-cublas@13.11.0.59",
-      "description": "libcublas and libcublasLt from NVIDIA's wheel, copied to /opt/nvidia/lib (the model runtime's linear layers; pin in docker/frame-engine/cuda-pins.txt)"
+      "description": "libcublasLt from NVIDIA's wheel, copied to /opt/nvidia/lib (the model runtime's linear layers; pin in docker/frame-engine/cuda-pins.txt)"
+    },
+    {
+      "type": "library",
+      "name": "tensorrt",
+      "version": "11.5.0.63",
+      "purl": "pkg:pypi/tensorrt-cu13-libs@11.5.0.63",
+      "description": "libnvinfer.so.11 and libnvinfer_plugin.so.11 from NVIDIA's libs wheel (SHA-256 pinned in docker/frame-engine/cuda-pins.txt), copied to /opt/nvidia/lib; the engine opens them by name at run time"
+    },
+    {
+      "type": "library",
+      "name": "tensorrt-headers",
+      "version": "11.5.0.63",
+      "purl": "pkg:generic/nvidia-tensorrt-headers@11.5.0.63",
+      "description": "the NvInfer headers in engine/crates/gpu_trt/include that the C shim of the gpu_trt crate is compiled against (declarations only; no TensorRT code is linked)"
     }
   ]
 }

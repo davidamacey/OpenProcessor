@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpu_frame::ModelCalls;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_track::config::{TrackerConfig, VisualTrackerType};
 use gpu_track::dcf::DcfParams;
@@ -28,8 +27,10 @@ use super::models::{self, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
-    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, TrackerKind, VideoSettings,
+    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, TrackerKind, TrackingRules,
+    VideoSettings,
 };
+use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
 use crate::pipeline::Pipeline;
 use crate::repository::ModelRepository;
@@ -112,7 +113,8 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
 /// v8-video-interval): a frame the detector skipped counts toward a target's age (FR5), and the
 /// recovery stage runs by overlap and where last seen, within its age bound (`gpu_track::sort`).
 /// On the 91 judged clips they bring coverage, purity and tracks per appearance to at least the
-/// other arm's, at no detector cost.
+/// other arm's, at no detector cost. `OP_VIDEO_FACE_TRACKING=previous` keeps the file's keys alone
+/// (arm B0).
 ///
 /// # Errors
 ///
@@ -120,9 +122,11 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
 pub fn tracker_config(s: &VideoSettings) -> Result<(TrackerConfig, Option<DcfParams>), String> {
     let mut tracker = TrackerConfig::parse(TRACKER_CONFIG).map_err(|e| e.to_string())?;
     let targets = &mut tracker.targets;
-    targets.age_skipped_frames = true;
-    targets.recovery.by_overlap = true;
-    targets.recovery.where_last_seen = true;
+    if s.tracking_rules == TrackingRules::Adopted {
+        targets.age_skipped_frames = true;
+        targets.recovery.by_overlap = true;
+        targets.recovery.where_last_seen = true;
+    }
     match s.tracker {
         TrackerKind::Sort => tracker.visual.tracker = VisualTrackerType::None,
         TrackerKind::Nvdcf => {
@@ -199,18 +203,18 @@ async fn load_models(repository: &dyn ModelRepository, s: &VideoSettings) -> Opt
     None
 }
 
-/// What the engine lends the service besides the card: the models and who calls them.
-pub struct Resources<M: ModelCalls> {
-    /// The photo engine's card resources.
-    pub parts: CardParts,
-    /// The model calls (the photo engine's own, so the resident models are shared).
-    pub calls: Arc<M>,
+/// What the engine lends the service: the card and its models.
+pub struct Resources<C: VideoCalls> {
+    /// The photo engine's card resources and model calls.
+    pub parts: CardParts<C>,
     /// The repository the models load from and report readiness through.
     pub repository: Arc<dyn ModelRepository>,
     /// The folder of the repository on disk, for the detectors' manifests.
     pub model_dir: PathBuf,
     /// The detectors' precision as `Status` names it.
     pub precision: &'static str,
+    /// Where each run's stage totals go ([`crate::video::metrics::log_sink`] in the engine).
+    pub on_run_end: crate::video::metrics::RunSink,
 }
 
 /// Starts the service on `listener` with `video`'s settings: it serves until the engine stops it
@@ -219,20 +223,15 @@ pub struct Resources<M: ModelCalls> {
 /// # Errors
 ///
 /// The text naming what could not start: the models' manifests, the card's kernels or NVDEC.
-pub fn start<M: ModelCalls + 'static>(
+pub fn start<C: VideoCalls>(
     video: VideoSettings,
     listener: TcpListener,
-    res: Resources<M>,
+    res: Resources<C>,
 ) -> Result<VideoTask, String> {
     let config = analyser_config(&video, &res.model_dir).map_err(|e| e.to_string())?;
     let visual = config.dcf.is_some().then(visual_kernels).transpose()?;
-    let card = Card::new(
-        res.parts,
-        res.calls,
-        tokio::runtime::Handle::current(),
-        visual,
-    )
-    .map_err(|e| format!("the video kernels: {e}"))?;
+    let card = Card::new(res.parts, tokio::runtime::Handle::current(), visual)
+        .map_err(|e| format!("the video kernels: {e}"))?;
     let identity = gpu_frame::device_identity(CARD).map_err(|e| format!("no CUDA device: {e}"))?;
     let load_error = Arc::new(Mutex::new(None));
     let facts = {
@@ -261,6 +260,7 @@ pub fn start<M: ModelCalls + 'static>(
             media_roots: video.media_roots.clone(),
             idle: IDLE,
             queue: EVENT_QUEUE,
+            on_run_end: res.on_run_end,
         },
         deps,
         facts,
@@ -318,15 +318,14 @@ pub async fn spawn(
     let listener = TcpListener::bind(("0.0.0.0", port))
         .await
         .map_err(|e| format!("the video service cannot listen on port {port}: {e}"))?;
-    let gpu = Arc::clone(pipeline.gpu());
-    let (major, minor) = gpu
+    let (major, minor) = pipeline
+        .gpu()
         .context()
         .compute_capability()
         .map_err(|e| format!("the card's compute capability: {e}"))?;
     let capability = (major.unsigned_abs(), minor.unsigned_abs());
     let res = Resources {
-        parts: gpu.video_parts(),
-        calls: gpu,
+        parts: pipeline.gpu().video_parts(),
         repository,
         model_dir: model_dir.clone(),
         precision: settings
@@ -334,6 +333,7 @@ pub async fn spawn(
             .yolo_precision
             .resolve(capability, "the video detectors")
             .name(),
+        on_run_end: crate::video::metrics::log_sink(),
     };
     let slots = video.slots;
     let task = start(video, listener, res)?;
@@ -376,6 +376,24 @@ mod tests {
             assert!(t.recovery.by_overlap && t.recovery.where_last_seen);
             assert_eq!(t.recovery.max_age, RECOVERY_MAX_AGE);
         }
+    }
+
+    #[test]
+    fn the_previous_rules_leave_the_files_keys_alone_and_differ_only_in_the_adopted_ones() {
+        // Plan 05 section 3.5, arm B0 against Y3: the three keys the gate turned on.
+        let (adopted, _) = tracker_config(&settings(&[])).expect("adopted");
+        let (previous, _) =
+            tracker_config(&settings(&[("OP_VIDEO_FACE_TRACKING", "previous")])).expect("previous");
+        assert!(!previous.targets.age_skipped_frames);
+        assert!(
+            !previous.targets.recovery.by_overlap && !previous.targets.recovery.where_last_seen
+        );
+        let mut restored = adopted.clone();
+        restored.targets.age_skipped_frames = false;
+        restored.targets.recovery.by_overlap = false;
+        restored.targets.recovery.where_last_seen = false;
+        assert_eq!(restored, previous);
+        assert_ne!(adopted, previous);
     }
 
     #[test]

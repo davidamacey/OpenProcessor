@@ -8,6 +8,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::cuda::{ImageRows, PrecisionError};
 use gpu_nn::net::fp16::Precision;
@@ -15,7 +16,7 @@ use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
 use prometheus_client::metrics::counter::Counter;
 
-use super::config::PrecisionChoice;
+use super::config::{MatmulChoice, PrecisionChoice};
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
@@ -28,7 +29,7 @@ use super::yolo::DetectRun;
 /// The most cells of one score column a compact face read gathers per image: a few faces' worth
 /// of cells (a face covers a handful of anchors over its pyramid levels), 3 % of the 8,400 cells
 /// of a 640 x 640 input. An image with more is read whole.
-const COMPACT_CELL_CAP: usize = 256;
+pub(crate) const COMPACT_CELL_CAP: usize = 256;
 
 /// The device sessions of the engine's card.
 ///
@@ -43,6 +44,7 @@ pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
     faces: PrecisionChoice,
+    pe: MatmulChoice,
     tiles: TuneTable,
     metrics: ModelMetrics,
     /// Every runtime handed to a session; one whose session has gone is the next session's.
@@ -57,6 +59,7 @@ impl CudaSessions {
             runtime,
             precision,
             faces: PrecisionChoice::default(),
+            pe: MatmulChoice::default(),
             tiles: TuneTable::new(),
             metrics,
             session_runtimes: Mutex::new(Vec::new()),
@@ -93,6 +96,30 @@ impl CudaSessions {
     pub fn with_faces_precision(mut self, faces: PrecisionChoice) -> Self {
         self.faces = faces;
         self
+    }
+
+    /// The PE image encoder's linear layers multiply at `pe` (`auto` until named).
+    #[must_use]
+    pub fn with_pe_precision(mut self, pe: MatmulChoice) -> Self {
+        self.pe = pe;
+        self
+    }
+
+    /// The math of the PE image encoder's linear layers on this card: TF32 on compute capability
+    /// 8.0 and newer unless FP32 was named. An older card keeps FP32 under `auto` and says so;
+    /// naming TF32 there is refused, as FP16 is for the convolution families.
+    fn pe_math(&self) -> Result<Math, LoadError> {
+        let capability = self.runtime.gpu().compute_capability();
+        let cc = (capability.major, capability.minor);
+        let math = self.pe.resolve(cc, "the PE image encoder's linear layers");
+        if math == Math::Tf32 && cc.0 < 8 {
+            return Err(LoadError::Failed(format!(
+                "OP_FRAME_ENGINE_PE_PRECISION=tf32 on compute capability {}.{}: TF32 tensor cores \
+                 need 8.0 or newer (use auto or fp32)",
+                cc.0, cc.1
+            )));
+        }
+        Ok(math)
     }
 }
 
@@ -158,21 +185,33 @@ struct YoloDevice {
 }
 
 impl DetectRun for YoloDevice {
+    fn suppression_defaults(
+        &mut self,
+        hw: (usize, usize),
+    ) -> Result<Option<gpu_nn::shape::SuppressParams>, Fault> {
+        Ok(self.set.at(hw)?.suppression_defaults())
+    }
+
     fn detect(
         &mut self,
         hw: (usize, usize),
         batch: usize,
         parts: &[gpu_nn::net::cuda::DeviceSource],
+        suppression: Option<&[gpu_nn::shape::SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         let precision = self.precision;
+        let session = self.set.at(hw)?;
+        if let Some(rows) = suppression {
+            session
+                .set_suppression(rows.to_vec())
+                .map_err(|e| fault(&e))?;
+        }
         let Outcome {
             answers,
             fell_back,
             reran,
             ..
-        } = self
-            .set
-            .at(hw)?
+        } = session
             .run_from_device_at(precision, batch, parts)
             .map_err(|e| fault(&e))?;
         self.reruns.record(fell_back, reran);
@@ -189,7 +228,7 @@ struct FacesDevice {
 }
 
 /// The `(height, width)` of a face call's trailing input shape `[c, h, w]`.
-fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
+pub(crate) fn face_hw(trailing: &[i64]) -> Result<(usize, usize), Fault> {
     match trailing {
         [_, h, w] => usize::try_from(*h).ok().zip(usize::try_from(*w).ok()),
         _ => None,
@@ -307,6 +346,7 @@ impl Sessions<CudaDevice> for CudaSessions {
                 spec: &spec,
             },
             at.max_batch,
+            self.pe_math()?,
         )
         .map_err(vit_failed)?;
         Ok(Box::new(session))

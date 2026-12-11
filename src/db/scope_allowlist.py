@@ -21,6 +21,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.projects',  # the project registry, create, patch, delete and its job
     'src.services.core_library',  # creates the built-in core library and checks its spaces at start
     'src.services.embedding_spaces',  # the model catalog sync and the project lookup of the space resolver
+    'src.services.models.suppression',  # the per-model suppression settings are deployment data
     'src.services.classes',  # slug to project id before a project-scoped class registry read
     'src.services.training.model_registry',  # who owns, shares and serves a Triton model name crosses projects
     'src.services.training.trainer_reachability',  # reads worker_capabilities and gpu_devices, which belong to no project

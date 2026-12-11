@@ -9,17 +9,21 @@
 //!
 //! Files written: `<out>.f32` (every input in batches of 8; a detector's map as `[n][h][w]`, a
 //! recogniser's rows cut to the real classes, `[n][steps][classes]`) and `<out>.b1.f32` (every input alone, for batch invariance).
+//! A recogniser also checks its served read (`best_classes_from_device`, the arg-max on the card)
+//! against the first maximum of its full rows.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use cudakit::cudarc::driver::DevicePtr;
 use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
 };
 use ppocr_rs::buckets::Shape;
-use ppocr_rs::decode::unshuffle_map;
+use ppocr_rs::decode::{best_classes, unshuffle_map};
 use ppocr_rs::exec::{DeviceSession, HostSession};
 use ppocr_rs::graph::lower_det;
 use ppocr_rs::manifest::Manifest;
@@ -63,6 +67,38 @@ fn card() -> (Arc<NnRuntime>, WeightStore<CudaDevice>) {
         Duration::from_secs(120),
     );
     (runtime, store)
+}
+
+/// The served read of a recogniser: each step's best class taken on the card from input already on
+/// the card, against the first maximum of the full rows of the same batch.
+fn check_served_read(
+    runtime: &NnRuntime,
+    session: &mut DeviceSession,
+    (shape, pixels, (real, padded)): (Shape, usize, (usize, usize)),
+    bytes: &[u8],
+) {
+    let stream = runtime.gpu().context().default_stream();
+    let mut same = true;
+    for chunk in bytes.chunks(BATCH * pixels) {
+        let n = chunk.len() / pixels;
+        let rows = session.run(shape, n, chunk).expect("a batch");
+        let want = best_classes(&rows, (real, padded));
+        let on_card = stream.clone_htod(chunk).expect("the input on the card");
+        stream.synchronize().expect("the copy");
+        let (addr, _guard) = on_card.device_ptr(&stream);
+        let part = DeviceSource {
+            addr,
+            bytes: chunk.len(),
+            ready: None,
+            consumed: None,
+        };
+        let got = session
+            .best_classes_from_device(shape, n, &[part])
+            .expect("the on-card best classes");
+        same &= got == want;
+    }
+    eprintln!("on-card best classes identical to the host's: {same}");
+    assert!(same, "the on-card arg-max differs from the host's");
 }
 
 #[test]
@@ -148,6 +184,9 @@ fn a_real_ocr_model_on_the_card_writes_its_outputs() {
         together.extend(cut(session
             .run(shape, chunk.len() / pixels, chunk)
             .expect("a batch")));
+    }
+    if let Some(columns) = classes {
+        check_served_read(&runtime, &mut session, (shape, pixels, columns), &bytes);
     }
     let mut alone = Vec::new();
     for image in bytes.chunks(pixels) {

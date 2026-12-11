@@ -3,9 +3,9 @@ Triton models it names).
 
 Shape is checked on every save; servability only when activating (a saved
 profile may name a model that is not loaded yet, as a region profile can). The
-first entry must serve the fused ``[300, 6]`` detection tensor ingest reads (an engine
-exported before that contract is refused with the export command); every entry serves what its
-``output`` names: ``fused`` that tensor, ``raw`` the single raw tensor the ensemble path reads.
+entries must serve the fused ``[300, 6]`` detection tensor ingest reads (an engine
+exported before that contract is refused with the export command): every detector answers fused rows, with
+the suppression inside the model's own program.
 The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a Triton
 outage (``triton_unreachable``, which may be stale); a model that is loaded but
 not ready or lacks the outputs is never bypassable.
@@ -102,16 +102,6 @@ def _list_issues(body: IngestProfileBody) -> list[ValidationIssue]:
                 field='detectors',
             )
         )
-    if body.detectors[0].output != 'fused':
-        issues.append(
-            _issue(
-                'ingest_profile_field_invalid',
-                'error',
-                'the first detector is the main one and must serve fused boxes '
-                '(output "fused"); list a raw-output model after it',
-                field='detectors[0].output',
-            )
-        )
     seen: set[str] = set()
     for i, spec in enumerate(body.detectors):
         if spec.model in seen:
@@ -139,7 +129,7 @@ def _list_issues(body: IngestProfileBody) -> list[ValidationIssue]:
 
 
 async def _servable_issues(
-    pool: Any, model: str, required: Sequence[str], field: str, *, fused: bool = False
+    pool: Any, model: str, required: Sequence[str], field: str
 ) -> list[ValidationIssue]:
     # ``pool.is_model_ready`` reads a call that never arrived as "not ready"; the probe tells them apart.
     readiness = await probe_ready(pool, model)
@@ -157,7 +147,7 @@ async def _servable_issues(
         outputs = set(await pool.get_model_output_names(model)) if ready else set()
         shape = (
             await pool.get_model_output_shape(model, FUSED_OUTPUT)
-            if fused and FUSED_OUTPUT in outputs
+            if FUSED_OUTPUT in outputs
             else None
         )
     except (InferenceServerException, OSError, TimeoutError, RuntimeError) as exc:
@@ -197,8 +187,6 @@ async def _servable_issues(
 
 
 async def _activation_issues(spec: IngestProfileBody, pool_provider: Any) -> list[ValidationIssue]:
-    from src.services.curation.ingest_detect import RAW_OUTPUT
-
     try:
         pool = pool_provider()
     except RuntimeError as exc:
@@ -212,15 +200,8 @@ async def _activation_issues(spec: IngestProfileBody, pool_provider: Any) -> lis
         ]
     issues: list[ValidationIssue] = []
     for i, detector in enumerate(spec.detectors):
-        fused = detector.output == 'fused'
         issues.extend(
-            await _servable_issues(
-                pool,
-                detector.model,
-                (FUSED_OUTPUT if fused else RAW_OUTPUT,),
-                f'detectors[{i}].model',
-                fused=fused,
-            )
+            await _servable_issues(pool, detector.model, (FUSED_OUTPUT,), f'detectors[{i}].model')
         )
     return issues
 

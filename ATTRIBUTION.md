@@ -517,6 +517,24 @@ and played through `<hlsjs-video>`, which runs hls.js.
 - **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
   ICC profile (`engine/crates/frame_engine/src/host/heic.rs`)
 
+### LibRaw (camera RAW photos of `engine/crates/frame_engine`)
+
+- **Source:** https://github.com/LibRaw/LibRaw, version 0.22.3, built from the release tarball
+  (https://www.libraw.org/data/LibRaw-0.22.3.tar.gz, SHA-256
+  `789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4`), unmodified, in
+  `engine/crates/libraw_sys/LibRaw` (`engine/crates/libraw_sys/VERSION` records the pin). The crate's
+  `build.rs` follows the one of `rsraw-sys` 0.1.1 (MIT, https://crates.io/crates/rsraw-sys)
+- **License:** GNU Lesser General Public License v2.1 or Common Development and Distribution License
+  v1.0, at the user's choice (`LICENSE.LGPL`, `LICENSE.CDDL` and `COPYRIGHT` in the source folder). We
+  use it under the LGPL-2.1.
+- **How it is linked:** statically, into the engine binary, with no change to its source. The whole
+  work's source is published under AGPL-3.0-or-later, which meets LGPL-2.1 section 6: anyone may
+  change `engine/crates/libraw_sys/LibRaw` and rebuild the engine from this repository. The engine's
+  own code stays under this repository's licence.
+- **Usage:** decodes the sensor data of a camera RAW photo to 8-bit sRGB when the embedded preview is
+  too small, missing, or a full-resolution picture is asked for (plan
+  `docs/design/v080_rust/08_raw_and_formats_plan.md`)
+
 ### AVIF decoding (AVIF photos of `engine/crates/frame_engine`)
 
 - **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
@@ -591,6 +609,22 @@ Pinned exactly in `engine/Cargo.toml` (`[workspace.dependencies]`); `cargo deny`
 - **Changed:** `ClipperOffset` (`AddPath`, `FixOrientations`, `DoOffset`, `OffsetPoint`,
   `DoRound`) ported to Rust for one closed polygon with round joins; the union that ends
   `Execute` is reproduced for the simple outlines this input gives, not ported
+
+---
+
+## TensorRT runtime headers (`engine/crates/gpu_trt/include`)
+
+- **Files:** `NvInferRuntime.h`, `NvInferRuntimeBase.h`, `NvInferRuntimeCommon.h`, `NvInferImpl.h`,
+  `NvInferLegacyDims.h`, `NvInferRuntimePlugin.h`, `NvInferPluginBase.h`, `NvInferVersion.h`: the
+  runtime headers' include chain
+- **Source:** https://github.com/NVIDIA/TensorRT, tag `v11.5` (commit
+  `7fe18f085276e1e1dd1f872c5b6568143b31b57d`), `include/` (Copyright (c) 1993-2026 NVIDIA
+  CORPORATION & AFFILIATES)
+- **License:** Apache License 2.0, as each file's SPDX header states
+- **Changed:** nothing below one added header line naming the tag; `NvInferVersion.h` also gets a
+  final newline. The shim of `engine/crates/gpu_trt` compiles against them. The TensorRT library
+  itself (`libnvinfer.so.11`) is NVIDIA's, under the TensorRT Software License Agreement. It is
+  opened at run time and is not part of this repository.
 
 ---
 
@@ -703,6 +737,17 @@ beside them).
   They are bundled so a promote or a conversion needs no network.
 - **Images:** Flickr uploads, both CC BY 2.0 (COCO license id 4; uploader not recorded by COCO); kept unchanged. The per-image licence, Flickr
   URL and author are in the notice that travels with them, `export/weights/public_photos/README.md`.
+- **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
+
+### COCO 2017 engine calibration photos
+
+- **What:** 64 val2017 photos (a seeded sample of the licence-4 pool, 857 photos), the input the FP16 TensorRT engine
+  build observes for its mixed-precision bake (`export/trt/calibration.py`). The list, with file name, SHA-256, COCO id,
+  licence id and Flickr URL of each photo, is `export/trt/calibration_photos.tsv`; the export image build fetches the
+  photos from `images.cocodataset.org` and refuses a changed byte. They are not committed and are never shown to a user.
+- **Images:** Flickr uploads, all CC BY 2.0 (COCO license id 4, http://creativecommons.org/licenses/by/2.0/); kept unchanged.
+  COCO records no uploader: each photo's Flickr URL is in the list, and the uploader is named from Flickr when a photo is
+  shown outside the image build.
 - **Annotations:** CC BY 4.0 (COCO Consortium); none are used here.
 
 ### COCO 2017 car subset (wheel example)

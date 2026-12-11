@@ -32,7 +32,8 @@ pub trait Forward: Send + 'static {
     /// # Errors
     ///
     /// [`Fault::OutOfMemory`] to have the runtime shrink the unit and retry once;
-    /// [`Fault::Failed`] otherwise.
+    /// [`Fault::Refused`] naming one job (by its place in `jobs`) to have the runtime answer that
+    /// job alone and run the others again; [`Fault::Failed`] otherwise.
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault>;
 }
 
@@ -207,15 +208,34 @@ fn forward_in_groups(
     for (at, job) in jobs.iter().enumerate() {
         let rows = usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1);
         if at > start && held + rows > max_rows {
-            answers.extend(forward.forward(&jobs[start..at])?);
+            answers.extend(
+                forward
+                    .forward(&jobs[start..at])
+                    .map_err(|f| in_unit(f, start))?,
+            );
             (start, held) = (at, 0);
         }
         held += rows;
     }
     if start < jobs.len() {
-        answers.extend(forward.forward(&jobs[start..])?);
+        answers.extend(
+            forward
+                .forward(&jobs[start..])
+                .map_err(|f| in_unit(f, start))?,
+        );
     }
     Ok(answers)
+}
+
+/// A refusal of a job by its place in the group `first` jobs into the unit, as its place in the unit.
+fn in_unit(fault: Fault, first: usize) -> Fault {
+    match fault {
+        Fault::Refused { job, message } => Fault::Refused {
+            job: first + job,
+            message,
+        },
+        other => other,
+    }
 }
 
 /// Refuse an input whose bytes are not what its shape and datatype call for.
@@ -400,7 +420,7 @@ pub(crate) mod test_support {
     use gpu_runtime::{EvictingGovernor, Fault, LoadContext, VramBudget};
 
     use super::super::job::{InferJob, InputSpan};
-    use super::super::rows::{EmbedForward, RowsRun};
+    use super::super::rows::{BestRows, EmbedForward, RowsRun};
     use super::{Forward, Wiring};
 
     /// A call of `shape` (batch first, `UINT8`) whose bytes sit at device address `addr`.
@@ -423,10 +443,12 @@ pub(crate) mod test_support {
     /// A width of an output row from the call's trailing shape.
     type Width = Box<dyn Fn(&[i64]) -> usize + Send>;
 
-    /// A session whose output for image `i` of a run is `width(trailing)` values, all `i`.
+    /// A session whose output for image `i` of a run is `width(trailing)` values, all `i`; with
+    /// `best` rows of that many values, its best read answers index 0 and value `i` per row.
     pub(crate) struct FakeRows {
         width: Width,
         seen: Seen,
+        best: Option<usize>,
     }
 
     impl RowsRun for FakeRows {
@@ -444,6 +466,20 @@ pub(crate) mod test_support {
             Ok((0..batch)
                 .flat_map(|i| std::iter::repeat_n(i as f32, width))
                 .collect())
+        }
+
+        fn best_rows(
+            &mut self,
+            trailing: &[i64],
+            batch: usize,
+            parts: &[DeviceSource],
+        ) -> Result<Option<BestRows>, Fault> {
+            let Some(d) = self.best else {
+                return Ok(None);
+            };
+            let rows = self.rows(trailing, batch, parts)?;
+            let values: Vec<f32> = rows.chunks(d).map(|row| row[0]).collect();
+            Ok(Some((vec![0; values.len()], values)))
         }
     }
 
@@ -492,6 +528,13 @@ pub(crate) mod test_support {
         rows_by(move |_| width)
     }
 
+    /// A [`rows_of_run`] whose best read takes rows of `d` values.
+    pub(crate) fn best_of_run(width: usize, d: usize) -> (FakeRows, Seen) {
+        let (mut run, seen) = rows_of_run(width);
+        run.best = Some(d);
+        (run, seen)
+    }
+
     /// A [`FakeRows`] whose width follows the call's trailing shape.
     pub(crate) fn rows_by(width: impl Fn(&[i64]) -> usize + Send + 'static) -> (FakeRows, Seen) {
         let seen = Seen::default();
@@ -499,6 +542,7 @@ pub(crate) mod test_support {
             FakeRows {
                 width: Box::new(width),
                 seen: Arc::clone(&seen),
+                best: None,
             },
             seen,
         )
@@ -560,6 +604,36 @@ mod tests {
         assert!(
             forward_in_groups(&mut alone, 2, &refs[..1]).is_err(),
             "a call above the limit by itself is the session's to refuse"
+        );
+    }
+
+    #[test]
+    fn a_job_refused_in_a_later_group_is_named_by_its_place_in_the_whole_unit() {
+        /// Refuses a call of one row, by its place in the group it was given.
+        struct Picky;
+        impl Forward for Picky {
+            fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+                match jobs.iter().position(|j| call_rows(&j.inputs) == 1) {
+                    Some(job) => Err(Fault::Refused {
+                        job,
+                        message: "one row".to_owned(),
+                    }),
+                    None => Ok(jobs.iter().map(|_| Vec::new()).collect()),
+                }
+            }
+        }
+        let shapes: [&[i64]; 4] = [&[3, 1], &[3, 1], &[2, 1], &[1, 1]];
+        let jobs: Vec<InferJob> = shapes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| job_of(i as u64, s, 0x1000 * (i as u64 + 1)))
+            .collect();
+        let refs: Vec<&InferJob> = jobs.iter().collect();
+        // groups of at most four rows: [0], [1], [2, 3]; the refused call is the second of its group
+        let refused = forward_in_groups(&mut Picky, 4, &refs);
+        assert!(
+            matches!(&refused, Err(Fault::Refused { job: 3, .. })),
+            "{refused:?}"
         );
     }
 

@@ -228,6 +228,16 @@ services:
       - ./scripts:/app/scripts
       - ./VERSION:/app/VERSION:ro
 
+  # The engine builder runs the export image `model-export` builds (same tag); only the sources are live.
+  engine-build:
+    volumes:
+      - ./models:/app/models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ./src:/app/src
+      - ./export:/app/export
+      - ./scripts:/app/scripts
+
   model-export-worker:
     build:
       context: .

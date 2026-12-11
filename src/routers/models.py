@@ -15,6 +15,7 @@ Endpoints:
 - POST /models/{name}/unload - Unload model from the frame engine
 - DELETE /models/{name} - Delete model files
 - GET /models - List all available models
+- GET, PUT /models/{name}/suppression - What a detector suppresses with
 - POST /models/{name}/test - Test inference on uploaded model
 - GET /models/export/{task_id} - Get export task status
 - GET /models/exports - List all export tasks
@@ -25,7 +26,7 @@ import logging
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from src.config.model_repo import model_repo_dir
-from src.routers import models_export, models_lifecycle
+from src.routers import models_export, models_lifecycle, models_suppression
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
 from src.services.engine_inference import ImageRejectedError
@@ -41,6 +42,7 @@ router = APIRouter(
 )
 router.include_router(models_export.router)
 router.include_router(models_lifecycle.router)
+router.include_router(models_suppression.router)
 
 
 # =============================================================================

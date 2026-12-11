@@ -9,9 +9,15 @@
 # Three stages, each on a base pinned by digest (read from Docker Hub on 2026-11-15; a deliberate
 # bump re-reads them):
 #
-#   wheels   the CUDA user-space libraries from NVIDIA's pip wheels, the exact builds the model
-#            server's image carries (docker/frame-engine/cuda-pins.txt): NVRTC, the CUDA runtime
-#            nvJPEG and cuBLAS (the model runtime's linear layers).
+#   wheels   the CUDA user-space libraries and TensorRT from NVIDIA's pip wheels, the CUDA builds the model
+#            server's image carries (docker/frame-engine/cuda-pins.txt): nvJPEG and cuBLASLt (the model
+#            runtime's linear layers), two files only. The engine opens no NVRTC (kernels are prebuilt
+#            cubins; NVRTC is only the offline xtask's), no CUDA runtime (it uses the driver API),
+#            and not libcublas (cudakit prepares only cuBLASLt). It also carries the TensorRT 11.5
+#            runtime, `libnvinfer.so.11` and `libnvinfer_plugin.so.11` from NVIDIA's tensorrt-cu13-libs
+#            wheel (pinned by SHA-256, about 870 MB), the two libraries the TensorRT licence lets us
+#            redistribute, with the licence text. The engine opens libnvinfer by name from
+#            OP_FRAME_ENGINE_TRT_LIB_DIR (default /opt/nvidia/lib, what `gpu_trt` expects).
 #   build    libjpeg-turbo 3.1.2 from its release tarball (SHA-256 pinned, SIMD required: nasm),
 #            built static, then `cargo build --release --locked` of the engine. 3.1.2 is the version
 #            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
@@ -38,13 +44,29 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 
 COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    grep -E '^nvidia-(cuda-nvrtc|cuda-runtime|nvjpeg|cublas)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
-    && test "$(wc -l < /tmp/cuda.txt)" -eq 4 \
+    grep -E '^nvidia-(nvjpeg|cublas)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
+    && test "$(wc -l < /tmp/cuda.txt)" -eq 2 \
     && pip download --no-deps --only-binary=:all: -r /tmp/cuda.txt -d /wheels \
     && mkdir /unpacked \
     && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
     && mkdir /cuda-libs \
-    && cp -a /unpacked/nvidia/cu13/lib/. /cuda-libs/
+    && cp -a /unpacked/nvidia/cu13/lib/libnvjpeg.so.13 /unpacked/nvidia/cu13/lib/libcublasLt.so.13 /cuda-libs/
+
+# TensorRT: the libs wheel is on NVIDIA's index (https://pypi.nvidia.com/tensorrt-cu13-libs/), 3.8 GB with the
+# builder resources the engine never loads, so only the two libraries and the licence are extracted.
+# --require-hashes: the pin in cuda-pins.txt carries the wheel's SHA-256.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    grep -E '^tensorrt-cu13-libs==' /tmp/cuda-pins.txt > /tmp/trt.txt \
+    && test "$(wc -l < /tmp/trt.txt)" -eq 1 \
+    && pip download --no-deps --only-binary=:all: --require-hashes --extra-index-url https://pypi.nvidia.com \
+        -r /tmp/trt.txt -d /trt-wheel \
+    && python -c "import glob, zipfile; z = zipfile.ZipFile(glob.glob('/trt-wheel/*.whl')[0]); \
+[z.extract(n, '/trt-unpacked') for n in z.namelist() if n.startswith('tensorrt_libs/libnvinfer.so.11') \
+or n.startswith('tensorrt_libs/libnvinfer_plugin.so.11') or n.endswith('licenses/LICENSE.txt')]" \
+    && mkdir /trt-libs /trt-doc \
+    && cp -a /trt-unpacked/tensorrt_libs/libnvinfer.so.11 /trt-unpacked/tensorrt_libs/libnvinfer_plugin.so.11 /trt-libs/ \
+    && cp /trt-unpacked/*.dist-info/licenses/LICENSE.txt /trt-doc/LICENSE.txt \
+    && rm -rf /trt-wheel /trt-unpacked
 
 # -- Stage 2: libjpeg-turbo and the engine ------------------------------------------------------
 FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS build
@@ -124,12 +146,15 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     && useradd -r -g engine -G video -u 1000 -m -s /usr/sbin/nologin engine
 
 COPY --from=wheels /cuda-libs /opt/nvidia/lib
+COPY --from=wheels /trt-libs /opt/nvidia/lib
+COPY --from=wheels /trt-doc/LICENSE.txt /usr/share/doc/tensorrt/LICENSE.txt
+COPY docker/frame-engine/LICENSING.txt /usr/share/doc/openprocessor/LICENSING.txt
 COPY --from=build /out/op-frame-engine /usr/local/bin/op-frame-engine
 # The recogniser's dictionary belongs to the model build; the engine reads it at start
 # (`ocr::ctc::DICTIONARY_PATH`) and refuses to start without it.
 COPY models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt /app/ocr/ppocrv6_dict.txt
 
-# The engine opens NVRTC, the CUDA runtime and nvJPEG by name at run time.
+# The engine opens nvJPEG, cuBLASLt and TensorRT (libnvinfer) by name at run time.
 ENV LD_LIBRARY_PATH=/opt/nvidia/lib \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
@@ -153,6 +178,6 @@ ARG OP_BUILD_SHA=unknown
 LABEL org.opencontainers.image.title="OpenProcessor Frame Engine (native)" \
       org.opencontainers.image.description="Decode once on the GPU, cut every model input, call the model server; Rust" \
       org.opencontainers.image.vendor="OpenProcessor" \
-      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later AND LicenseRef-NVIDIA-TensorRT-SLA" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}

@@ -60,7 +60,6 @@ def lay_spec(base: DetectionProfile, spec: IngestDetectorSpec) -> DetectionProfi
         'detector_version': spec.version,
         'labels_path': spec.labels_path,
         'assigns_class': False,
-        'detector_output': spec.output,
     }
     for field in ('input_size', 'confidence_floor', 'batch_limit'):
         if getattr(spec, field) is not None:

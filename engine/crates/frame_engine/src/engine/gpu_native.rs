@@ -11,6 +11,9 @@ use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use crate::metrics::Metrics;
 use crate::models::device::CudaSessions;
+use crate::models::executor::ExecutorSessions;
+use crate::models::trt::TrtSide;
+use crate::models::trt::device::TrtSessions;
 use crate::settings::Settings;
 
 const MIB: u64 = 1 << 20;
@@ -25,13 +28,14 @@ impl MemoryProbe for Declared {
     }
 }
 
-/// Start the in-process runtime on device 0: every family, the frame pool of `s.pool_mib` leased
-/// from the card's ledger.
+/// Start the in-process runtime on device 0: every family on the executor its settings choose
+/// (plan 09 section 3.1), the frame pool of `s.pool_mib` leased from the card's ledger.
+/// `libnvinfer.so.11` is opened only when some family may run on TensorRT.
 ///
 /// # Errors
 ///
-/// The text naming what could not start: the card, the kernel runtime, a pool that does not fit
-/// the ledger, the repository.
+/// The text naming what could not start: the card, the kernel runtime, a family set to `tensorrt`
+/// with no TensorRT library, a pool that does not fit the ledger, the repository.
 pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, String> {
     let model_dir = s
         .native
@@ -56,10 +60,31 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         .native
         .yolo_precision
         .resolve((capability.major, capability.minor), "the YOLO detectors");
-    let sessions = Arc::new(
+    let card_name = selected.card().name.clone();
+    let rust = Arc::new(
         CudaSessions::new(runtime, precision, metrics.models.clone())
-            .with_faces_precision(s.native.faces_precision),
+            .with_faces_precision(s.native.faces_precision)
+            .with_pe_precision(s.native.pe_precision),
     );
+    let choices = s.native.executor.clone();
+    let trt = Arc::new(TrtSessions::open(
+        (&s.native.trt_lib_dir, choices.may_use_tensorrt()),
+        ((capability.major, capability.minor), &card_name),
+        Arc::clone(&rust),
+        metrics.models.clone(),
+    ));
+    if let (Some(family), Err(why)) = (choices.requires_tensorrt(), trt.host()) {
+        return Err(format!(
+            "the {} family is set to tensorrt, but TensorRT cannot run: {why}",
+            family.name()
+        ));
+    }
+    let sessions = Arc::new(ExecutorSessions::new(
+        rust,
+        Arc::new(trt),
+        choices,
+        metrics.models.clone(),
+    ));
     let cfg = NativeConfig {
         pool_bytes: u64::from(s.pool_mib) * MIB,
         reserve_bytes: u64::from(s.native.vram_reserve_mib) * MIB,

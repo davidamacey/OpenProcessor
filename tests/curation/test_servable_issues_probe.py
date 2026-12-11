@@ -48,7 +48,7 @@ def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _issues(pool: Any) -> list[str]:
-    found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model', fused=True)
+    found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
     return [i.code for i in found]
 
 
@@ -62,7 +62,7 @@ async def test_an_undelivered_probe_is_asked_again_on_another_channel() -> None:
 @pytest.mark.asyncio
 async def test_a_probe_never_delivered_is_triton_unreachable_not_not_ready() -> None:
     pool = _Flaky(failures=99)
-    found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model', fused=True)
+    found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
     assert [i.code for i in found] == ['triton_unreachable']
     assert 'Too many pings' in found[0].message
     assert len(pool.channels) == frame_engine.PROBE_ATTEMPTS

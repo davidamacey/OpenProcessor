@@ -18,6 +18,7 @@ import os
 import sys
 from pathlib import Path
 
+from src.db.engine import run_with_engine
 from src.services.accounts import service_keys
 from src.services.projects.script_binding import bind_script_actor
 
@@ -83,7 +84,13 @@ def main(argv: list[str] | None = None) -> int:
     names = args.service or sorted(service_keys.SERVICE_KEY_SCOPES)
     bind_script_actor('admin service keys')
     try:
-        outcome = asyncio.run(ensure(args.out_dir, names, rotate=args.rotate))
+        outcome = asyncio.run(
+            run_with_engine(
+                ensure(args.out_dir, names, rotate=args.rotate),
+                'op-admin-service-keys',
+                one_shot=True,
+            )
+        )
     except OSError as exc:
         print(f'service keys: cannot write under {args.out_dir}: {exc}', file=sys.stderr)
         return 1

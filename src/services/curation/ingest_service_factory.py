@@ -17,6 +17,7 @@ from src.services.curation.ingest_library_settings import with_library_settings
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_recipe import CoreFlags, core_recipe
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.models import suppression as model_suppression
 
 
 if TYPE_CHECKING:
@@ -68,4 +69,7 @@ async def get_ingest_service(
         class_ensurer=ensure_detector_classes,
         frame_engine=get_frame_engine_pool(),
         recipe=recipe,
+        suppression=await model_suppression.stored_for(
+            [p.detector_model for p in profiles.detectors]
+        ),
     )

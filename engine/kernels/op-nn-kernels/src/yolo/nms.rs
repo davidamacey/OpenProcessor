@@ -9,8 +9,11 @@
 //!   (`score > args.conf`); their boxes are scaled by `multiplier * (box / size)` with
 //!   `multiplier = 1 / max(classes, 1)` and `size` the longer side of the input, and with class-wise
 //!   NMS shifted by `class * multiplier`; then GREEDY suppression: the best remaining candidate is
-//!   kept and every remaining candidate whose overlap with it is above `iou` is dropped, until `k`
-//!   are kept (`nms(...)[: max_det]`). Equal scores go to the lower anchor (ONNX Runtime's order);
+//!   kept and every remaining candidate whose overlap with it is above `iou` is dropped, until
+//!   `max_det` are kept (`nms(...)[: max_det]`, at most `k`, the rows the answer has room for).
+//!   Equal scores go to the lower anchor (ONNX Runtime's order). `conf`, `iou`, class-wise or
+//!   agnostic and `max_det` are read per image from the `params` buffer, four `f32` an image, so one
+//!   captured graph serves a batch whose images ask for different values;
 //! - [`yolo_rows_nms_f32`]: the kept rows `[x1, y1, x2, y2, score, class, extras..]`, the box in
 //!   input pixels as the head produced it (`box[keep]`, not the scaled one), a missing rank a zero
 //!   row (`out` is zero padded to `max_det`).
@@ -117,19 +120,19 @@ fn nms_box(
     boxes: &[f32],
     class: &[u32],
     at: usize,
-    (multiplier, size, agnostic): (f32, f32, u32),
+    (multiplier, size, agnostic): (f32, f32, bool),
 ) -> [f32; 4] {
     let b = at * 4;
-    let shift = if agnostic == 0 {
-        class[at] as f32 * multiplier
-    } else {
+    let shift = if agnostic {
         0.0
+    } else {
+        class[at] as f32 * multiplier
     };
     let mut out = [0.0f32; 4];
     let mut i = 0;
     while i < 4 {
         let v = multiplier * (boxes[b + i] / size);
-        out[i] = if agnostic == 0 { v + shift } else { v };
+        out[i] = if agnostic { v } else { v + shift };
         i += 1;
     }
     out
@@ -148,9 +151,11 @@ fn overlap(a: &[f32; 4], b: &[f32; 4]) -> f32 {
 /// Greedy NMS of one image per block of [`super::NMS_THREADS`] threads (`gridDim.x = batch`).
 ///
 /// `boxes` is `[image][anchor][4]` (`yolo_boxes_f32`), `best` and `class` `[image][anchor]` (the
-/// `norm_argmax_f32` outputs). `work` is `[image][anchor]` scratch: the score of every live candidate
+/// `norm_argmax_f32` outputs). `params` is `[image][4]`: `conf`, `iou`, `agnostic` (zero or one) and
+/// `max_det` of the image, which the launcher checked (`conf` and `iou` within 0 to 1, `max_det` a
+/// whole number from 1). `work` is `[image][anchor]` scratch: the score of every live candidate
 /// and `-inf` for the others. `sel` is `[image][k]` pairs of `(anchor, score bits)`, best first; a
-/// rank without a survivor is `(0, 0.0)`.
+/// rank without a survivor is `(0, 0.0)`, and so is every rank past `max_det`.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -160,16 +165,14 @@ pub fn yolo_nms_f32(
     boxes: &[f32],
     best: &[f32],
     class: &[u32],
+    params: &[f32],
     mut work: DisjointSlice<f32>,
     mut sel: DisjointSlice<u32>,
     batch: u32,
     anchors: u32,
     k: u32,
-    conf: f32,
-    iou: f32,
     multiplier: f32,
     size: f32,
-    agnostic: u32,
 ) {
     static mut SCRATCH: SharedArray<f32, MAX_WARPS> = SharedArray::UNINIT;
     // SAFETY: a raw pointer to the block's shared array; only the block reductions touch it.
@@ -188,7 +191,13 @@ pub fn yolo_nms_f32(
     // SAFETY: `work` holds `batch * anchors` scores (the launcher checks) and this block owns the
     // `anchors` of its image; `sel` likewise `batch * k` pairs.
     let (live, picked) = unsafe { (work.as_mut_ptr().add(base), sel.as_mut_ptr().add(image * k * 2)) };
-    let scaling = (multiplier, size, agnostic);
+    // Four words an image; the launcher checked `params` holds them for all `batch` images.
+    let at = image * 4;
+    let (conf, iou) = (params[at], params[at + 1]);
+    let scaling = (multiplier, size, params[at + 2] != 0.0);
+    // The rows this image keeps at most: its `max_det`, never past the `k` the answer has room for.
+    let wanted = params[at + 3];
+    let limit = if wanted >= k as f32 { k } else { wanted as usize };
 
     let mut i = tid;
     while i < anchors {
@@ -200,7 +209,7 @@ pub fn yolo_nms_f32(
     thread::sync_threads();
 
     let mut rank = 0;
-    while rank < k {
+    while rank < limit {
         let mut top = f32::NEG_INFINITY;
         let mut i = tid;
         while i < anchors {

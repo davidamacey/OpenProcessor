@@ -1,5 +1,5 @@
 //! The anchor-based detection head of the original `YOLOv5` (yolov5 v7.0 `models/yolo.py` `Detect`), served with
-//! the same class-agnostic NMS as the other one-to-many heads (kernel K10).
+//! the same NMS as the other one-to-many heads, class-wise or class-agnostic as the manifest says (kernel K10).
 //!
 //! Per level a plain 1x1 convolution (`model.<i>.m.<l>`) to `na * (5 + nc)` channels with the sigmoid fused,
 //! written into the level's rows of one flat buffer; then the anchor decode (`anchor_decode_f32`: the box

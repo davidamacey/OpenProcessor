@@ -48,8 +48,14 @@ ALLOWLIST_PATH = REPO_ROOT / 'scripts' / 'codegen' / 'naming_leak_allowlist.txt'
 
 # Paths excluded from `git grep` entirely rather than allowlisted, for files
 # where matching almost the whole file line-by-line would be noise (vendored
-# minified API-docs bundles).
-_ALWAYS_EXCLUDE_PATHS: tuple[str, ...] = ('src/static/docs/*.js', 'src/static/docs/*.css')
+# minified API-docs bundles; LibRaw's release source, whose own identifiers
+# such as `smal_v6_load_raw` match the domain scan and which is byte-identical
+# to the tarball pinned in engine/crates/libraw_sys/VERSION).
+_ALWAYS_EXCLUDE_PATHS: tuple[str, ...] = (
+    'src/static/docs/*.js',
+    'src/static/docs/*.css',
+    'engine/crates/libraw_sys/LibRaw/*',
+)
 
 SCAN_A = codecs.decode(
     r'xvyyobl|Xvyyobl|XVYYOBL|(?<![N-Mn-m0-9])(?:xo|XO)_|\oXo[N-M]|/xo\o|\oxo-[n-m]|'

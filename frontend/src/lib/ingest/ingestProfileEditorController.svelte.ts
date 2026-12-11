@@ -27,7 +27,6 @@ import { ConfigEditor } from '$lib/config/configEditor.svelte';
 import { isConfigAxisEvent } from '$lib/config/validationIssues';
 import { subscribeConfigEvents, type CurationEvent } from '$lib/sse';
 import type {
-  IngestDetectorOutput,
   IngestDetectorSpec,
   IngestProfileActivateResponse,
   IngestProfileBody,
@@ -166,17 +165,8 @@ export class IngestProfileEditor extends ConfigEditor<
     return { ...entry, model } as IngestDetectorSpec;
   }
 
-  /** The first entry serves what the `main` output row's default says. */
-  #withMainOutput(list: IngestDetectorSpec[]): IngestDetectorSpec[] {
-    const main = this.row('main', 'output')?.default;
-    if (list.length === 0 || typeof main !== 'string') return list;
-    const first = list[0]!;
-    if (first.output === main) return list;
-    return [{ ...first, output: main as IngestDetectorOutput }, ...list.slice(1)];
-  }
-
   #setList(list: IngestDetectorSpec[]): void {
-    this.setField('detectors', this.#withMainOutput(list));
+    this.setField('detectors', list);
   }
 
   /** Whether another entry fits under the served cap. */
@@ -201,11 +191,6 @@ export class IngestProfileEditor extends ConfigEditor<
     const [moved] = list.splice(index, 1);
     list.splice(to, 0, moved!);
     this.#setList(list);
-  }
-
-  setOutput(index: number, output: IngestDetectorOutput): void {
-    if (!this.editable || index === 0) return;
-    this.#setList(this.detectors.map((d, i) => (i === index ? { ...d, output } : d)));
   }
 }
 

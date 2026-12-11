@@ -15,7 +15,7 @@ use crate::reference::select::topk;
 use crate::reference::yolo::{
     Ranked, attn_emulate, avgpool, decode_rows, dfl, gather_scores, maxpool5, upsample2,
 };
-use crate::shape::{AttnShape, ConvShape, Layout, MapShape};
+use crate::shape::{AttnShape, ConvShape, Layout, MapShape, SuppressParams};
 
 mod anchor;
 mod clip;
@@ -83,6 +83,9 @@ struct Memory<'a> {
     batch: usize,
     /// The token ids of a token program, `[batch][len]`; empty for planar input.
     ids: &'a [i32],
+    /// The suppression of each image when a call gave its own ([`run_suppressed`]); empty for the
+    /// program's own settings on every image.
+    suppression: &'a [SuppressParams],
     /// Whether an FP16 step produced a value that is not finite (FP16 runs only).
     overflow: bool,
 }
@@ -199,7 +202,7 @@ pub fn run_fp16(
         arena,
         batch,
         (Input::Planes(input), Mode::Fp16),
-        &[],
+        (&[], &[]),
     )
 }
 
@@ -223,7 +226,33 @@ pub fn run_with(
         arena,
         batch,
         (Input::Planes(input), Mode::Fp32),
-        feeds,
+        (feeds, &[]),
+    )
+}
+
+/// [`run_with`] with the suppression settings of each image given, `suppression[i]` for image `i`, in
+/// place of the program's own: what the device does by writing the same words to its parameter buffer
+/// before a replay ([`super::cuda::Runner::set_suppression`]).
+///
+/// # Errors
+///
+/// As [`run_with`]; also [`HostError::Operands`] for a program with no axis-aligned suppression, a
+/// number of rows other than `batch`, or a row [`SuppressParams::check`] refuses.
+pub fn run_suppressed(
+    program: &Program,
+    weights: &[Vec<f32>],
+    arena: &Arena,
+    batch: usize,
+    input: &[u8],
+    (feeds, suppression): (&[Feed<'_>], &[SuppressParams]),
+) -> Result<Vec<f32>, HostError> {
+    execute(
+        program,
+        weights,
+        arena,
+        batch,
+        (Input::Planes(input), Mode::Fp32),
+        (feeds, suppression),
     )
 }
 
@@ -246,7 +275,7 @@ pub fn run_tokens(
         arena,
         batch,
         (Input::Tokens(ids), Mode::Fp32),
-        &[],
+        (&[], &[]),
     )
 }
 
@@ -263,11 +292,12 @@ fn execute(
     arena: &Arena,
     batch: usize,
     (input, mode): (Input<'_>, Mode),
-    feeds: &[Feed<'_>],
+    (feeds, suppression): (&[Feed<'_>], &[SuppressParams]),
 ) -> Result<Vec<f32>, HostError> {
     program.validate()?;
     check_operands(program, weights, arena, batch, input)?;
     check_feeds(program, batch, feeds)?;
+    check_suppression(program, batch, suppression)?;
     let words = usize::try_from(arena.total_bytes / 4).unwrap_or(usize::MAX);
     let (planes, ids): (&[u8], &[i32]) = match input {
         Input::Planes(bytes) => (bytes, &[]),
@@ -279,6 +309,7 @@ fn execute(
         program,
         batch,
         ids,
+        suppression,
         overflow: false,
     };
     for feed in feeds {
@@ -346,6 +377,32 @@ fn execute(
         .collect())
 }
 
+fn check_suppression(
+    program: &Program,
+    batch: usize,
+    rows: &[SuppressParams],
+) -> Result<(), HostError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    if program.suppression().is_none() {
+        return Err(HostError::Operands(
+            "suppression settings given to a program that has no suppression".to_owned(),
+        ));
+    }
+    if rows.len() != batch {
+        return Err(HostError::Operands(format!(
+            "suppression settings for {} images on a batch of {batch}",
+            rows.len()
+        )));
+    }
+    for (image, row) in rows.iter().enumerate() {
+        row.check()
+            .map_err(|why| HostError::Operands(format!("suppression of image {image}: {why}")))?;
+    }
+    Ok(())
+}
+
 fn check_feeds(program: &Program, batch: usize, feeds: &[Feed<'_>]) -> Result<(), HostError> {
     let lives = program.lifetimes();
     for feed in feeds {
@@ -356,6 +413,19 @@ fn check_feeds(program: &Program, batch: usize, feeds: &[Feed<'_>]) -> Result<()
                 "feed of buffer {} has {} values ({want} wanted) or is not live from step 0",
                 feed.buffer.0,
                 feed.data.len()
+            )));
+        }
+    }
+    if let ProgramInput::Maps(maps) = program.input {
+        // A map nobody fed would run as zeros and look like an answer.
+        if let Some(missing) = maps
+            .ids()
+            .find(|id| !feeds.iter().any(|feed| feed.buffer == *id))
+        {
+            return Err(HostError::Operands(format!(
+                "map {} of a program fed maps has no feed ({} feeds given)",
+                missing.0,
+                feeds.len()
             )));
         }
     }
@@ -410,8 +480,16 @@ fn check_operands(
                 ));
             }
         }
-        (ProgramInput::Planes { .. }, Input::Tokens(_)) => {
-            return bad("token ids given to a program fed planar pixels".to_owned());
+        (ProgramInput::Maps(_), Input::Planes(bytes)) => {
+            if !bytes.is_empty() {
+                return bad(format!(
+                    "{} input bytes given to a program fed maps, which has none",
+                    bytes.len()
+                ));
+            }
+        }
+        (ProgramInput::Planes { .. } | ProgramInput::Maps(_), Input::Tokens(_)) => {
+            return bad("token ids given to a program fed planar pixels or maps".to_owned());
         }
         (ProgramInput::Tokens { .. }, Input::Planes(_)) => {
             return bad("planar pixels given to a program fed token ids".to_owned());
