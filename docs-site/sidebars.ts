@@ -50,6 +50,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Bring in data',
           items: [
+            'guides/processing',
             'guides/ingest-large-folder',
             'guides/ingest-sources',
             'guides/ingest-policy',

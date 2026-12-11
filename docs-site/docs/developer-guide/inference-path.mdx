@@ -104,3 +104,17 @@ path through `src/services/training/model_promote.py`.
 `tests/clients/` and `tests/models/` cover the pool, router and residency offline; `tests/ocr/` the OCR
 mapping; `tests/gpu` (`-m gpu`) drives a running engine on real GPUs; the live harness answers
 model-server calls with the harness's model-server stand-in (`docker/test/`). See [Testing and gates](./testing.mdx).
+
+## Selectable stages on the wire
+
+The processing choice (`GET`/`PUT .../processing`, `POST .../processing/preview`) is served as a
+`ProcessingView`: stage rows, presets, feature effects, linked switches and, on a write only,
+`backfill` steps (`src/services/curation/processing_view.py`, `processing_backfill.py`; words in
+`src/domain/processing_words.py`). The frontend computes no dependency and writes no sentence: it
+renders the view (`frontend/src/lib/processing/`, `components/processing/`). A run narrows the choice with
+`stages` (`StageOverride`, skipped stages only, each `false`) on the ingest, bulk, direct-upload finish,
+source and dataset-import requests; the multipart upload sends it as a JSON string field. A
+`BackfillStep` carries a `suggested_reprocess` that `POST .../reprocess` takes verbatim, or an
+`action` (`near_duplicates_run`, `cluster_run`) the client starts through the existing run routes.
+The frontend test fixtures are real served views (`frontend/src/lib/test/fixtures/processingServed.json`);
+regenerate them when a word, preset or rule changes.

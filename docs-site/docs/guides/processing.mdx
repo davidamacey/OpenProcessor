@@ -1,0 +1,45 @@
+---
+sidebar_position: 11
+title: Choose the processing stages
+---
+
+# Choose the processing stages
+
+Each library and each project has a **processing choice**: which stages new photos go through
+when they are added. Open **Settings, Processing**. Turning a stage off saves time and space.
+Photos stored earlier keep what they have.
+
+## Pick a preset or your own stages
+
+| Preset | What new photos get |
+|---|---|
+| Everything | Every stage the project can run, except large previews |
+| Detect and label | Objects and region boxes, nothing else |
+| Detect, cluster and label | Objects, vectors for objects, and clusters |
+| Like Immich | Whole-photo vectors, faces, text, duplicates and large previews, no object detection (libraries only) |
+
+Under **Custom**, **Stages** has one switch per stage. The page says what each stage needs and
+what needs it, and warns what stops working when a stage is off (for example, text search
+without text reading). A choice the server refuses shows the reason and Save stays off. If the
+server has face recognition off, a preset means every stage the server can run and faces are
+never shown as on.
+
+Save asks you to confirm and lists the effects.
+
+## Fill in photos stored while a stage was off
+
+After a save that turns a stage on, **Photos stored earlier** lists one step per stage with a
+**Run now** button. Each button starts the job the server suggests (a reprocess, a
+duplicate-stack run or a cluster run) and shows that job's status. Nothing runs until you press
+it.
+
+## Skip stages for one run
+
+The upload, server folder, source and dataset import dialogs have **Skip for this run**. It
+lists the stages the project has on. A ticked stage is left out of that run (of every scan, for a
+source), and the stages that need it go with it. The project's choice does not change. A run can
+only leave stages out; it cannot turn on a stage the project has off. The Ingest page's
+**Stages** card shows the choice less your ticks.
+
+Screens whose feature depends on a stage that is off, such as search, duplicates and clusters,
+show a banner with the server's sentence and a link to Processing.
