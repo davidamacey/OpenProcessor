@@ -183,6 +183,23 @@ The per-image FP32 rerun is replaced by what TensorRT offers, plus one runtime g
 3. **Settings keep their meaning.** `OP_FRAME_ENGINE_YOLO_PRECISION` and `OP_FRAME_ENGINE_FACES_PRECISION` (after lane
    L-p: `auto`, `fp32`, `fp16`) choose the engine: `fp16` the AutoCast engine, `fp32` the FP32 engine with TF32. The
    strict FP32 engine (TF32 cleared) is built only by the parity tier for rung 3 (section 9.2), never installed.
+   **The one-network families take the same choice** (lane `v8-enc-fp16`): `OP_FRAME_ENGINE_ENCODER_PRECISION` for PE and
+   the MobileCLIP image tower and `OP_FRAME_ENGINE_OCR_PRECISION` for the PP-OCR detector and recogniser and the plate
+   reader (`auto`, `fp32`, `fp16`; `auto` is FP16 from compute capability 8.0). `OP_FRAME_ENGINE_PE_PRECISION` keeps its
+   own meaning, the matmul math of the `rust` executor (`auto`, `fp32`, `tf32`), so it is not reused. `needed` asks for the
+   FP16 and the FP32 engine of these families under `auto` and `fp16`, exactly as for the trunk; the build is the same
+   AutoCast bake on the family's own calibration input (PE and MobileCLIP at their square side, the detector at the
+   first served side, the recogniser at 48 rows by the first width bucket), at the default `data_max` of 512: a family
+   gets its own value only when its accuracy rows (below) show the need, recorded in `engine.json` with the reason.
+   The load follows the trunk's rules: the FP16 engine runs with the guard and the FP32 engine is the rerun; a missing
+   or stale FP16 engine under `auto` serves the FP32 engine (or `rust` when there is none) with the reason in the log
+   and the gauge; a named `fp16` is refused instead, and so is `fp16` on the `rust` executor, which has no FP16 form of
+   these networks (under `auto` it stays FP32 and says so). The guard and the rerun are the trunk's own: one flag per
+   image from the `norm` area, `Reruns` over the FP32 engine, the same two counters. The recogniser's best-class read
+   (`run_best_from_device`) reads the flags with the arg-max, and a flagged image's steps are replaced by the FP32
+   engine's best classes. The accuracy bars the wave holds these engines to, against the FP32 engine: encoders cosine
+   at least 0.999 per image and search recall unchanged; OCR recognised text identical on at least 99 % of the lines of
+   the check photos and detector box IoU at least 0.95; plate text identical.
 4. **Batch independence.** TensorRT picks tactics per profile, so an image's output may differ between batch sizes. BI-1
    of 00_plan §7 (bit-identical between batch 1 and 8) therefore applies to the `rust` executor only; the TensorRT executor
    is held to rung 4 agreement at batch 1, 8 and the largest preferred size, and to run-to-run bit identity at a fixed batch
