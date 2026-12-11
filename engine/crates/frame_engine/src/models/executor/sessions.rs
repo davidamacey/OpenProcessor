@@ -80,7 +80,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             .executor_chosen(model, resolution.executor.name(), resolution.reason.name());
     }
 
-    /// A text tower has no TensorRT form (plan 09 section 3.3: the build requests no engine of it,
+    /// A text tower has no TensorRT form (plan 09 section 3.4: the build requests no engine of it,
     /// and it stays FP32 under every setting), so it runs on the `rust` executor whatever the
     /// setting of its family, `tensorrt` included. That is not a fallback and not a refusal: the
     /// log says so once per load and the gauge carries the reason `text_tower`.
