@@ -4,7 +4,7 @@
     $PY -m scripts.bench.immich_compare.summarize --report-dir <report folder> [--out <file>]
 
 Speed: one line per run row (app, set, label, run tag, status, N, T1, T2, photos/s, missing, bulk options,
-CPU cores mean, RSS peak, GPU use mean, node-0 busy before), then per cell (app, set, label) the median and min to
+CPU cores mean, RSS peak, GPU use mean, node-0 busy before), then per cell (app, set, label, build) the median and min to
 max of the complete runs, with the spread against the median and a flag above 10 %. Warm-ups, refused, invalid and
 shakedown rows are listed and never folded into a cell. Quality: the summary row of every q_*.jsonl.
 """
@@ -54,6 +54,12 @@ def setup_label(r: dict[str, Any]) -> str:
     return f'{preset} / {r.get("encoder") or "-"}'
 
 
+def build_label(r: dict[str, Any]) -> str:
+    """The build a row measured: the ``version`` the tool recorded (the Immich tag; for us the image tag and the
+    executor). Rows of two builds are two cells, never one median."""
+    return str(r.get('version') or '-')
+
+
 def speed_rows(rows: list[dict[str, Any]]) -> list[str]:
     out = [
         '| app | set | label | setup | run | status | N | T1 s | T2 s | photos/s (T2) | missing | bulk | CPU cores | RSS GiB | GPU % | cpus busy % |',
@@ -78,7 +84,7 @@ def speed_rows(rows: list[dict[str, Any]]) -> list[str]:
 
 
 def cells(rows: list[dict[str, Any]]) -> list[str]:
-    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    groups: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
     for r in rows:
         if (
             r.get('status') in COUNTED
@@ -87,18 +93,18 @@ def cells(rows: list[dict[str, Any]]) -> list[str]:
         ):
             if 'precheck' in str(r.get('label')):
                 continue
-            groups.setdefault((r['app'], r['set'], r['label']), []).append(r)
+            groups.setdefault((r['app'], r['set'], r['label'], build_label(r)), []).append(r)
     out = [
-        '| app | set | label | runs | T1 median (min-max) s | T2 median (min-max) s | T2 spread | flag |',
-        '|---|---|---|---|---|---|---|---|',
+        '| app | set | label | build | runs | T1 median (min-max) s | T2 median (min-max) s | T2 spread | flag |',
+        '|---|---|---|---|---|---|---|---|---|',
     ]
-    for (app, set_name, label), members in sorted(groups.items()):
+    for (app, set_name, label, build), members in sorted(groups.items()):
         t1 = [m['t1_searchable_s'] for m in members if m.get('t1_searchable_s') is not None]
         t2 = [m['t2_full_s'] for m in members if m.get('t2_full_s') is not None]
         med2 = statistics.median(t2) if t2 else None
         spread = (max(t2) - min(t2)) / med2 if t2 and med2 else None
         out.append(
-            f'| {app} | {set_name} | {label} | {len(members)} ({", ".join(m["run_tag"] for m in members)}) | '
+            f'| {app} | {set_name} | {label} | {build} | {len(members)} ({", ".join(m["run_tag"] for m in members)}) | '
             f'{fmt(statistics.median(t1)) if t1 else "-"} ({fmt(min(t1)) if t1 else "-"}-{fmt(max(t1)) if t1 else "-"}) | '
             f'{fmt(med2)} ({fmt(min(t2)) if t2 else "-"}-{fmt(max(t2)) if t2 else "-"}) | '
             f'{fmt(None if spread is None else 100 * spread)} % | {"over 10 %" if spread and spread > SPREAD_FLAG else ""} |'

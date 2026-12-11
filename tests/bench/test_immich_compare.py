@@ -375,3 +375,30 @@ def test_the_summary_names_the_setup_of_each_row() -> None:
         {'app': 'openprocessor', 'processing_preset': 'like_immich', 'encoder': 'pe'}
     ) == ('like_immich / pe')
     assert summarize.setup_label({'app': 'openprocessor'}) == 'default / -'
+
+
+def _complete(version: str, tag: str, t2: float) -> dict[str, Any]:
+    return {
+        'app': 'openprocessor', 'set': 's1', 'label': 'default', 'status': 'complete',
+        'version': version, 'run_tag': tag, 't1_searchable_s': t2 - 50, 't2_full_s': t2,
+    }  # fmt: skip
+
+
+def test_a_cell_never_folds_two_builds_into_one_median() -> None:
+    """Round 1 (image 0.7.0w10, 1,121 s) and round 2 (0.7.0w16 rust, 278 s) share app, set and label; one
+    median over both is no measurement of either."""
+    rows = [
+        _complete('v0.8 int/v080 (0.7.0w10)', 'w10-r1', 1121.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r1', 277.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r2', 279.0),
+        _complete('v0.8.0-cmp 0.7.0w16 rust', 'w16-r3', 280.0),
+    ]
+    table = summarize.cells(rows)
+    body = [line for line in table[2:] if line.startswith('|')]
+    assert len(body) == 2
+    old = next(line for line in body if 'w10-r1' in line)
+    new = next(line for line in body if 'w16-r1' in line)
+    assert '1121.0 (1121.0-1121.0)' in old
+    assert '279.0 (277.0-280.0)' in new
+    assert 'v0.8.0-cmp 0.7.0w16 rust' in new
+    assert 'w10' not in new
