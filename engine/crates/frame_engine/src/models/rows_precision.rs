@@ -50,6 +50,16 @@ impl RowsNet {
     }
 }
 
+impl RowsNet {
+    /// Whether `auto` keeps this network FP32 on every executor (`rust` and `tensorrt` alike): the
+    /// recogniser, whose FP16 form reads fewer lines the same than the 99 % bar (97.98 % on the `rust`
+    /// executor, 96.88 % as a TensorRT engine); `fp16` runs it FP16 anyway. The one place the rule lives.
+    #[must_use]
+    pub fn auto_stays_fp32(self) -> bool {
+        self == Self::OcrRec
+    }
+}
+
 /// What a network runs at and why, for the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustRows {
@@ -90,7 +100,7 @@ impl RowsPrecisions {
                     card.0, card.1
                 ),
             ),
-            PrecisionChoice::Auto if net == RowsNet::OcrRec => (
+            PrecisionChoice::Auto if net.auto_stays_fp32() => (
                 Precision::Fp32,
                 format!(
                     "its FP16 form reads 97.98% of lines the same, below the 99% bar; \
@@ -146,6 +156,13 @@ mod tests {
                     "{net:?} {card:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn only_the_recogniser_stays_fp32_under_auto_whatever_executor_runs_it() {
+        for net in ALL {
+            assert_eq!(net.auto_stays_fp32(), net == RowsNet::OcrRec, "{net:?}");
         }
     }
 

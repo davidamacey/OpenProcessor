@@ -937,6 +937,47 @@ fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
 }
 
 #[test]
+fn the_recogniser_stays_fp32_under_auto_as_on_the_rust_executor_and_the_detector_does_not() {
+    let f = fixture_card();
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let place = |s: &ExecutorSessions<FakeDevice>, role: &str, kind: Rows| {
+        let (_both, at) = model(None);
+        for precision in ["fp16", "fp32"] {
+            write_rows_engine_at(&at, "NVIDIA RTX A6000", (role, 1, 8), precision);
+        }
+        let placement = s
+            .place_rows(Family::Ocr, "det", &at, (kind, &[HW]), &f.governor)
+            .expect("places");
+        let p = placement.trt.as_ref().expect("an engine");
+        (precision_of(p).to_owned(), p.rerun.is_some())
+    };
+    assert_eq!(
+        place(&auto, "probabilities", Rows::Probabilities),
+        ("fp32".to_owned(), false),
+        "its FP16 form misses the 99 % bar: auto serves the FP32 engine, with no rerun"
+    );
+    assert_eq!(
+        place(&auto, "map", Rows::Map),
+        ("fp16".to_owned(), true),
+        "the detector's FP16 engine with the FP32 one to rerun on"
+    );
+    let (named, _) = sessions_at(
+        &f,
+        Ok(host()),
+        every(ExecutorChoice::Auto),
+        RowsPrecisions {
+            ocr: PrecisionChoice::Fp16,
+            ..RowsPrecisions::default()
+        },
+    );
+    assert_eq!(
+        place(&named, "probabilities", Rows::Probabilities),
+        ("fp16".to_owned(), true),
+        "a named fp16 runs the recogniser FP16 anyway"
+    );
+}
+
+#[test]
 fn a_hosts_compute_capability_is_read_from_its_text() {
     let on = |text: &str| {
         capability_of(&TrtHost {

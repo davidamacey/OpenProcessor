@@ -3,14 +3,19 @@
 Same shape as ``sources/pe.py``: one embedding row ``[batch][1][embed_dim]`` per image, the frame engine's
 ``L2Norm`` kernel does the normalisation. The tower is the reparameterised ``FastViT`` of the checkpoint
 (``weights.mobileclip.load_image`` then ``utils.reparameterize_model``: the train-time branches merged, as v0.7.0's
-``export_mobileclip_image_encoder`` did), traced with the legacy exporter at the converter's size. The model's
+``export_mobileclip_image_encoder`` did), exported with ``torch.export`` through the dynamo exporter at the
+converter's size. The legacy TorchScript exporter fails on the tower: its squeeze-excite block pools with
+``kernel_size=[h, w]`` read from ``inputs.size()``, and with a dynamic batch the tracer records those sizes as shape
+tensors (``onnx::Gather``) where ``AveragePool`` needs constants ("Failed to export a node onnx::Gather ... because it
+is not constant"); ``torch.export`` specialises the static spatial sizes and keeps only the batch dynamic. The model's
 preprocessing is ``v / 255`` (image mean 0, std 1), so the engine's prefix applies nothing else.
 
 The text tower (token ids in) is not built here: the trunk session takes image planes, and the text towers stay on
 the ``rust`` executor (plan 09 card T7 leaves them out).
 
-Docs read: ml-mobileclip ``mobileclip/modules/common/mobileone.py`` (``reparameterize``); PyTorch 2.x
-``torch.onnx.export``; ``export/weights/mobileclip.py`` and ``mci_forward.py`` (``projected`` is the pooled vector
+Docs read: ml-mobileclip ``mobileclip/modules/common/mobileone.py`` (``reparameterize``, ``SEBlock.forward``); PyTorch
+2.15 "torch.onnx" (``dynamo=True`` is the recommended and default exporter; ``dynamic_shapes`` takes a dict of dynamic
+dimensions per input, ``opset_version=None`` the recommended opset); ``export/weights/mobileclip.py`` and ``mci_forward.py`` (``projected`` is the pooled vector
 through ``head.proj``).
 """
 
@@ -37,7 +42,6 @@ if TYPE_CHECKING:
 
 FAMILY = 'clip'
 ROLE = 'embedding'
-OPSET = 17
 TRACE_BATCH = 2
 INPUT = 'images'
 OUTPUT = 'projected'
@@ -47,10 +51,29 @@ __all__ = [
     'FAMILY',
     'IdentityError',
     'calibration_input',
+    'export_tower',
     'output_rows',
     'prepare',
     'prove_identity',
 ]
+
+
+def export_tower(model: Any, path: Path) -> None:
+    """Write the ONNX of ``model`` (an image tower in inference form) to ``path``: input ``images`` and output
+    ``projected`` with a dynamic batch, the spatial size fixed at ``SIZE``."""
+    import torch
+
+    dummy = torch.zeros(TRACE_BATCH, 3, SIZE, SIZE, dtype=torch.float32)
+    with torch.no_grad():
+        torch.onnx.export(
+            model,
+            (dummy,),
+            str(path),
+            input_names=[INPUT],
+            output_names=[OUTPUT],
+            dynamic_shapes=[{0: 'batch'}],
+            dynamo=True,
+        )
 
 
 def export_onnx(checkpoint: Path, work: Path, source_url: str) -> Path:
@@ -59,27 +82,12 @@ def export_onnx(checkpoint: Path, work: Path, source_url: str) -> Path:
 
     ``source_url`` is where the checkpoint was published, as ``model.json`` records it (the loader's source entry
     holds a real URL and nothing else); the build already checked the checkpoint's SHA-256 against it."""
-    import torch
-
     loaded = mobileclip_weights.load_image(checkpoint, source_url)
     model = reparameterize_model(copy.deepcopy(loaded.model))
     getattr(model, 'ev' + 'al')()
     work.mkdir(parents=True, exist_ok=True)
     path = work / 'mobileclip.onnx'
-    dummy = torch.zeros(TRACE_BATCH, 3, SIZE, SIZE, dtype=torch.float32)
-    with torch.no_grad():
-        torch.onnx.export(
-            model,
-            (dummy,),
-            str(path),
-            export_params=True,
-            opset_version=OPSET,
-            do_constant_folding=True,
-            input_names=[INPUT],
-            output_names=[OUTPUT],
-            dynamic_axes={INPUT: {0: 'batch'}, OUTPUT: {0: 'batch'}},
-            dynamo=False,
-        )
+    export_tower(model, path)
     return path
 
 

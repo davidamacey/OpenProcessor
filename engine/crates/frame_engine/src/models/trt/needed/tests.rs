@@ -312,13 +312,15 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
         )
     };
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
-    assert_eq!(counts(&auto), ([2, 2], [2, 2, 2]));
+    // the recogniser stays FP32 under `auto` (its FP16 form misses the 99 % same-reading bar, as on the `rust`
+    // executor): one engine
+    assert_eq!(counts(&auto), ([2, 2], [2, 1, 2]));
     // fp32 asks for the one FP32 engine, of its families only
     let encoder_fp32 = NativeSettings {
         encoder_precision: PrecisionChoice::Fp32,
         ..auto.clone()
     };
-    assert_eq!(counts(&encoder_fp32), ([1, 1], [2, 2, 2]));
+    assert_eq!(counts(&encoder_fp32), ([1, 1], [2, 1, 2]));
     let ocr_fp32 = NativeSettings {
         ocr_precision: PrecisionChoice::Fp32,
         ..auto.clone()
@@ -340,7 +342,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
         faces_precision: PrecisionChoice::Fp32,
         ..auto
     };
-    assert_eq!(counts(&others), ([2, 2], [2, 2, 2]));
+    assert_eq!(counts(&others), ([2, 2], [2, 1, 2]));
 }
 
 #[test]
@@ -351,8 +353,17 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
     assert_eq!(
         (det.len(), rec.len()),
-        (2, 2),
-        "the FP16 engine and the FP32 one"
+        (2, 1),
+        "the detector's FP16 engine and FP32 one; the recogniser's FP32 one (an FP16 engine only when named)"
+    );
+    let named = NativeSettings {
+        ocr_precision: PrecisionChoice::Fp16,
+        ..auto
+    };
+    let rec16 = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &named).expect("reads");
+    assert_eq!(
+        rec16.iter().map(|n| n.precision).collect::<Vec<_>>(),
+        [Precision::Fp16, Precision::Fp32]
     );
     let (det, rec) = (&det[..1], &rec[..1]);
     assert_eq!(det[0].family, Family::Ocr);
