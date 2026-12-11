@@ -38,6 +38,7 @@ import onnx
 
 from src.utils.atomic_write import atomic_write_bytes
 from trt import engine_key as ek
+from trt.streaming_reference import streaming_reference
 
 
 if TYPE_CHECKING:
@@ -260,18 +261,18 @@ class TensorRtBackend:
             data = Path(scratch) / 'calibration.npz'
             arrays: dict[str, Any] = dict(calibration)
             np.savez(data, **arrays)
-            mixed = modelopt_autocast.convert_to_mixed_precision(
-                str(onnx_in),
-                low_precision_type='fp16',
-                nodes_to_exclude=list(autocast.nodes_to_exclude),
-                data_max=float(autocast.data_max),
-                init_max=float(autocast.init_max),
-                keep_io_types=True,
-                calibration_data=str(data),
-                providers=reference_providers(
-                    0
-                ),  # device 0: the card ``card()`` reads and TensorRT builds on
-            )
+            device = 0  # the card ``card()`` reads and TensorRT builds on
+            with streaming_reference():
+                mixed = modelopt_autocast.convert_to_mixed_precision(
+                    str(onnx_in),
+                    low_precision_type='fp16',
+                    nodes_to_exclude=list(autocast.nodes_to_exclude),
+                    data_max=float(autocast.data_max),
+                    init_max=float(autocast.init_max),
+                    keep_io_types=True,
+                    calibration_data=str(data),
+                    providers=reference_providers(device),
+                )
         onnx.save(mixed, str(onnx_out))
 
     def build(
