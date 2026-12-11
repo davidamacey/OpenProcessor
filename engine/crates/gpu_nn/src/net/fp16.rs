@@ -427,7 +427,8 @@ fn has_fp16_form(step: &Step) -> bool {
 
 /// For each step whether it is an island step because of what reads its result: a linear layer or a
 /// global pool is computed in FP16 only when every step that reads its output is an FP16 step, and
-/// a program's output is FP32. A class head (a linear layer into a softmax, or into the program's
+/// a program's output is FP32 (an FP16 step between a producer and an island reader, such as the GELU
+/// between a block's two products, makes the producer's result its own input and keeps it FP16). A class head (a linear layer into a softmax, or into the program's
 /// output) therefore keeps its FP32 weights, its FP32 bias (a pad logit of minus `1e30` is no FP16
 /// value) and its FP32 product, and so does the pool and the linear layer ahead of it in a
 /// classification tail; the layers of the trunk before them are FP16.
@@ -441,7 +442,17 @@ pub fn island_steps(program: &Program) -> Vec<bool> {
             Step::Linear(l) => (Some(l.src.buf), l.dst.buf),
             Step::GlobalPool(p) => (Some(p.src.buf), p.dst.buf),
             other => {
-                if !has_fp16_form(other) {
+                if has_fp16_form(other) {
+                    // The step makes its result in FP16 (a cast takes it to FP32 for a reader that
+                    // wants FP32), so what wrote the buffer before it is read by an FP16 step.
+                    let mut fp16 = *other;
+                    for op in operands(&mut fp16)
+                        .into_iter()
+                        .filter(|op| op.written.is_some())
+                    {
+                        wants_f32[op.view.buf.0 as usize] = false;
+                    }
+                } else {
                     for id in other.buffers() {
                         wants_f32[id.0 as usize] = true;
                     }
