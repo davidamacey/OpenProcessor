@@ -7,60 +7,19 @@
 //! once. `CUDAKIT_REQUIRE_GPU=1 cargo test -p yolors --features kernels --test device_gpu`
 
 mod common;
-
-use std::sync::Arc;
-use std::time::Duration;
+mod device_support;
 
 use common::{
     assert_same_fp16_rows, assert_same_rows, bytes, golden, task_dir, task_model, tiny, tiny_dir,
 };
-use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
+use device_support::{Card, card, rows};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
-use gpu_nn::shape::{Suppress, SuppressParams};
-use gpu_runtime::{
-    CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
-    WeightStore,
-};
+use gpu_runtime::{CudaDevice, ModelId};
 use yolors::Answer;
 use yolors::arch::lower;
 use yolors::exec::{DeviceSession, HostSession, ModelFiles};
 use yolors::weights;
-
-struct Card {
-    runtime: Arc<NnRuntime>,
-    store: WeightStore<CudaDevice>,
-}
-
-/// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
-fn card() -> Option<Card> {
-    if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
-        eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
-        return None;
-    }
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    // The weight store shares the runtime's context: a graph capture pauses cudarc's event
-    // tracking on that context only.
-    let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
-    let dev = Arc::new(
-        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the device"),
-    );
-    let (_, total) = gpu_runtime::VramProbe::mem_info(dev.as_ref()).expect("memory");
-    let gov = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: total / 2,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            dev.clone(),
-        )
-        .expect("a governor"),
-    );
-    let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
-    Some(Card { runtime, store })
-}
 
 fn session(card: &Card, max_batch: usize) -> DeviceSession {
     let (manifest, spec) = tiny();
@@ -75,30 +34,6 @@ fn session(card: &Card, max_batch: usize) -> DeviceSession {
         ((64, 64), max_batch),
     )
     .expect("a device session")
-}
-
-/// Each image's rows as `[x1, y1, x2, y2, score, class]` floats.
-fn rows(answers: &[Answer]) -> Vec<Vec<f32>> {
-    answers
-        .iter()
-        .map(|a| {
-            a.detections()
-                .expect("a detector's answer")
-                .rows
-                .iter()
-                .flat_map(|r| {
-                    [
-                        r.bbox[0],
-                        r.bbox[1],
-                        r.bbox[2],
-                        r.bbox[3],
-                        r.score,
-                        r.class as f32,
-                    ]
-                })
-                .collect()
-        })
-        .collect()
 }
 
 #[test]
@@ -491,67 +426,4 @@ fn a_shape_set_in_one_arena_gives_each_shape_the_host_rows_and_batch_invariant_b
             );
         }
     }
-}
-
-/// The YOLO11 detector (the axis-aligned NMS) with a different floor, overlap threshold, class rule and
-/// row limit on each of two replays of one captured graph: each replay answers what the host session
-/// answers for those settings, a replay given none is back on the model's own, and nothing is captured
-/// again (the settings are a buffer the replay reads, not a launch argument).
-#[test]
-fn two_replays_with_different_suppression_settings_give_the_two_host_answers() {
-    let Some(card) = card() else { return };
-    let name = "tiny_detect11";
-    let (manifest, spec) = task_model(name);
-    let image = bytes(common::task_golden(name).get("small/input"));
-    let lowered = lower(&spec, (64, 64)).expect("lowers");
-    let plan = weights::load(&task_dir(name), &manifest, &lowered.weights).expect("weights");
-    let (host, _) = HostSession::new(&spec, (64, 64), plan).expect("a host session");
-    let mut device = DeviceSession::new(
-        &card.runtime,
-        (&card.store, &ModelId::new(name)),
-        ModelFiles {
-            folder: &task_dir(name),
-            manifest: &manifest,
-            spec: &spec,
-        },
-        ((64, 64), 2),
-    )
-    .expect("a device session");
-    let own = device.suppression_defaults().expect("the model's recipe");
-    let captured = gpu_nn::net::cuda::graphs_captured();
-    let loose = SuppressParams {
-        rule: Suppress {
-            iou: 0.95,
-            agnostic: false,
-            ..own.rule
-        },
-        ..own
-    };
-    let tight = SuppressParams {
-        rule: Suppress {
-            iou: 0.2,
-            conf: 0.3,
-            ..own.rule
-        },
-        max_det: 2,
-    };
-    for settings in [[loose, tight], [tight, loose], [own, own]] {
-        device.set_suppression(settings.to_vec()).expect("settings");
-        let got = rows(&device.run(2, &image).expect("device run"));
-        let want = rows(&host.run_suppressed(2, &image, &settings).expect("host run"));
-        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-            assert_same_rows(&format!("{settings:?} image {i}"), g, w);
-        }
-    }
-    // Nothing given: the model's own, not what the replay before left in the buffer.
-    let got = rows(&device.run(2, &image).expect("device run"));
-    let want = rows(&host.run(2, &image).expect("host run"));
-    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-        assert_same_rows(&format!("defaults image {i}"), g, w);
-    }
-    assert_eq!(
-        gpu_nn::net::cuda::graphs_captured(),
-        captured,
-        "changing the settings captured no graph"
-    );
 }
