@@ -36,6 +36,17 @@ import { librarySettings } from '$lib/test/fixtures/libraryWire';
 afterEach(() => vi.mocked(patchLibrarySettings).mockReset());
 
 describe('the settings page and its sections', () => {
+  it('links to the Processing page', async () => {
+    vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings({ revision: 7 }));
+    const host = mountUi(LibrarySettings);
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid=settings-processing-link]')).not.toBeNull(),
+    );
+    expect(
+      host.querySelector('[data-testid=settings-processing-link]')!.getAttribute('href'),
+    ).toMatch(/\/settings\/processing$/);
+  });
+
   it('hands each section the page settings and its one writer, so there is one revision', async () => {
     vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings({ revision: 7 }));
     vi.mocked(patchLibrarySettings).mockResolvedValue(librarySettings({ revision: 8 }));
