@@ -20,9 +20,16 @@ deployment comparisons quickly. No shortcuts: every check still runs, once, on t
   files). It is named in the wave's lane table. Its kernel build runs once, in that lane, after its last source
   change; the generated files it commits are the ones every later lane uses.
 - Other lanes consume kernels read-only. A lane that needs a kernel change asks the kernel lane (one queue).
-- Check: `scripts/codegen/check_kernel_writer.py` (new) fails a merge into the integration branch when the lane
+- Check: `scripts/codegen/check_kernel_writer.py` fails a merge into the integration branch when the lane
   changed kernel paths and is not the wave's kernel lane, or when kernel paths changed on the integration branch
   since the lane's base (then the lane rebases on the new kernels instead of text-merging generated files).
+  The repo has no merge script, so the coordinator runs it before each `git merge --no-ff`:
+  `scripts/codegen/check_kernel_writer.py --lane lane/NAME --integration int/v080 --kernel-lane KERNELLANE`
+  (or `OP_KERNEL_LANE=KERNELLANE` in the environment; the wave's lane table is the one place the name is
+  written). Exit 0 passes, 1 refuses with the next step in the message, 2 is a git error. Kernel paths:
+  `engine/kernels/` (the `op-nn-kernels` crate, manifests, tolerances), `engine/crates/gpu_kernels_ptx_*`,
+  `engine/crates/frame_engine_cubins`, `engine/crates/frame_engine/kernels` and
+  `engine/crates/gpu_nn/src/kernels/embedded.rs`.
 
 ### 2.2 Hooks prove what the commit changed; the wave proves the whole
 - The Rust test hook runs `cargo test` for the crates the commit changes and the crates that depend on them
@@ -31,6 +38,14 @@ deployment comparisons quickly. No shortcuts: every check still runs, once, on t
 - Python lanes run their targeted tests; the wave runs the offline suite once. Evaluate `pytest-testmon`
   (selects the tests whose covered code changed) for lane runs only; the wave keeps the full run.
 - This narrows what a hook runs; no hook is skipped or bypassed (`--no-verify` stays forbidden).
+- Built: `scripts/dev/native_cargo_scoped.sh test|clippy|doc FILES` (the hooks `cargo-test`, `cargo-clippy`,
+  `cargo-doc`, now `pass_filenames: true`) asks `scripts/codegen/cargo_affected.py`, which reads
+  `cargo metadata --no-deps` and prints `-p a -p b ...` or `--workspace`. The whole workspace runs for
+  `engine/Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `engine/.cargo/`, `clippy.toml`, an engine
+  file no crate owns, a merge in progress whose diff cannot be read, and when `OP_CARGO_SCOPE=workspace` is set
+  (the wave runner sets it). pre-commit hands a merge commit only its conflicted files, so the script adds the
+  merge diff itself. CI keeps its full `native` job; `cargo-fmt`, `cargo-deny`, `cargo-shear`,
+  `cargo-check-device-tests` and `engine-kernels` are unchanged.
 
 ### 2.3 A green result is not re-run on unchanged inputs
 - A ledger (`.claude/work/test_ledger.json`, private) records each suite's last green run with the inputs that
@@ -39,12 +54,19 @@ deployment comparisons quickly. No shortcuts: every check still runs, once, on t
 - The wave runner skips a suite whose inputs match a green entry and says so in its report; a red always re-runs
   after a fix. Device rows are keyed on the kernel manifest and the crate tree, so a Python-only change never
   re-runs a GPU leg.
+- Built: `scripts/codegen/test_ledger.py run SUITE [--input PATH]... [--crate NAME]... [--value KEY=VAL]... -- CMD...`
+  (also `check`, `record`, `list`; its docstring has the three typical rows). `--crate` takes the crate directory,
+  its dependencies and `engine/Cargo.lock`. The wave runner is not wired to it yet: owed to the wave runner's owner.
 
 ### 2.4 The install path is tested in steps before a full install
 - `scripts/release/install_steps_check.sh` (new) runs the installer's model steps in the product images, without
   compose and without touching any stack: weights install, `engines needed`, the engine build per model, and an
   engine preload. It uses a scratch models folder, a named spare GPU and a container memory cap (default 96 GB),
   and records wall time and peak memory per model.
+- Built: `scripts/release/install_steps_check.sh --models-dir DIR --image-tag TAG --gpu N [--memory 96g]
+  [--group yolo]... [--report FILE]`; the report is JSON, one row per step with `seconds` and `peak_mib`. It calls
+  `_ms_install_weights`, `_ms_engines_needed` and `_ms_engines_build_from` of `scripts/lib/model_setup.sh` through a
+  `dc` that turns their compose `run` into `docker run`.
 - It runs once per image build, minutes per model, before any full install. A full install then proves the
   installer flow itself (consent, backup, resume, health), not model building.
 
