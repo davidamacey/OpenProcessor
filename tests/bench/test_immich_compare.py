@@ -402,3 +402,32 @@ def test_a_cell_never_folds_two_builds_into_one_median() -> None:
     assert '279.0 (277.0-280.0)' in new
     assert 'v0.8.0-cmp 0.7.0w16 rust' in new
     assert 'w10' not in new
+
+
+def test_a_comparison_project_slug_fits_the_api_limit_for_every_stage_cost_tag() -> None:
+    """The API refuses a slug over ``PROJECT_SLUG_MAX_LEN`` with 422; the stage-cost tags are long."""
+    from scripts.bench import stage_cost
+    from src.config.projects import PROJECT_SLUG_MAX_LEN, is_valid_slug
+
+    slugs = {}
+    for name in stage_cost.cells():
+        for pass_name in ('attribution', 'throughput'):
+            for repeat in (1, 2, 3):
+                tag = f'sc-{name}-{pass_name[:4]}-r{repeat}'
+                slug = op_cmp.project_slug(None, 's1', tag)
+                assert is_valid_slug(slug), (tag, slug)
+                assert len(slug) <= PROJECT_SLUG_MAX_LEN
+                slugs[tag] = slug
+    assert len(set(slugs.values())) == len(slugs)  # two tags never share a project
+
+
+def test_a_short_tag_keeps_its_readable_slug_and_a_slug_is_stable() -> None:
+    assert op_cmp.project_slug(None, 's1', 'W16_R1') == 'cmp-s1-w16-r1'
+    long_tag = 'sc-detect_cluster_label-attr-r1'
+    assert op_cmp.project_slug(None, 's1', long_tag) == op_cmp.project_slug(None, 's1', long_tag)
+
+
+def test_a_project_named_on_the_command_line_that_is_too_long_is_refused_before_the_call() -> None:
+    assert op_cmp.project_slug('my-own-project', 's1', 't') == 'my-own-project'
+    with pytest.raises(SystemExit, match='32'):
+        op_cmp.project_slug('x' * 33, 's1', 't')
