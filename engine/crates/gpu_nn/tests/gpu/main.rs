@@ -1,4 +1,4 @@
-//! The kernels of `elementwise`, `gelu`, `norm`, `attn`, `clip`, `conv`, `convmma` and `yolo` on a real device, through `cudakit::Runtime`:
+//! The kernels of `elementwise`, `gelu`, `norm`, `attn`, `clip`, `conv`, `convmma`, `ocr16`, `vit16` and `yolo` on a real device, through `cudakit::Runtime`:
 //! each result against the f64 oracle under the kernel's row of `engine/kernels/tolerances.toml`
 //! (the device's figure, which with the host emulation's and the oracle's against the framework
 //! sets the limit, plan section 7 rung 2), and against the host emulation (printed).
@@ -45,6 +45,7 @@ mod net_programs;
 mod norm;
 mod norm_rows;
 mod obb;
+mod ocr16;
 #[path = "../common/scaled.rs"]
 mod scaled;
 mod segpose;
@@ -52,6 +53,7 @@ mod track;
 mod track_fft;
 mod track_speed;
 mod trunk;
+mod vit16;
 mod vprep;
 #[path = "../common/vprep_cases.rs"]
 mod vprep_cases;

@@ -1,35 +1,39 @@
-//! [`DeviceSession`]: a network on a card, one program per input shape, run by `gpu_nn`'s device
-//! runner.
+//! [`DeviceSession`]: a network on a card, one program per input shape, run by `gpu_nn` at FP32
+//! (the reference) or FP16 (the tensor-core form with a per-image FP32 rerun).
 //!
-//! The weights are the verified checkpoint's tensors re-laid for the programs ([`crate::weights::build`])
-//! and uploaded through the card's [`WeightStore`], which keys a tensor by the digest and shape of
-//! the bytes it holds: a weight two shapes' programs share (every block's, the same bytes at every
-//! size) is resident once. The activations of every (shape, batch) pair share one arena allocation
-//! made when the session loads, sized for the largest shape the network takes (a detector input of
-//! 1920 x 1920, a recogniser line 2048 wide), and each pair has its own launches ([`Bound`]). The runner needs the `conv`, `yolo`, `clip`, `gelu`, `norm` and `attn` kernel areas
-//! and cuBLASLt; a binary without them refuses before anything is read or allocated, and there is
-//! no fallback to the host path. The registry's shape list ([`crate::buckets`]) is what the
-//! session lowers when it loads; a call at another shape of the network lowers that shape on
-//! its first use ([`ShapeSlots`]) and is never run at a near one.
+//! The FP32 path ([`fp32`]) runs the programs on `gpu_nn`'s device runner on one arena. The FP16
+//! path ([`fp16`], chosen by the `precision` of [`DeviceSession::with_precision`], as `yolors` and
+//! `faces_rs` do) lowers each shape to its FP16 form, captures one CUDA graph per batch size in
+//! that precision only, and reruns in FP32 the images whose casts flagged a value FP16 cannot hold
+//! ([`gpu_nn::net::cuda::PrecisionSessions`]). Both take the registry's shape list when they load,
+//! and a call at another shape of the network lowers that shape on its first use
+//! ([`crate::buckets::ShapeSlots`]); a call is never run at a near shape. A binary without the
+//! kernel areas the path needs refuses before anything is read or allocated; there is no fallback
+//! to the host path or to the other precision.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
 
+mod fp16;
+mod fp32;
 mod from_device;
+
+pub use from_device::BestOutcome;
 
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
-use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
+use gpu_nn::net::cuda::{CudaRunError, Outcome, PrecisionError};
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
+use gpu_runtime::{CudaDevice, ModelId, WeightError, WeightStore};
 
 use crate::SpecError;
-use crate::buckets::{Shape, ShapeSlots};
-use crate::graph::{Lowered, MAX_SIDE, MAX_WIDTH, lower_det, lower_rec};
-use crate::plan;
+use crate::buckets::Shape;
+use crate::graph::{Lowered, MAX_SIDE, MAX_WIDTH, lower_det_at, lower_rec_at};
 use crate::spec::{DetSpec, RecSpec};
-use crate::weights::{self, Checkpoint, LoadError, Recipe, WeightPlan};
+use crate::weights::{Checkpoint, LoadError};
 
 /// Why a device session could not be built or a run failed.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +45,11 @@ pub enum DeviceError {
     /// The device runner refused (an area or cuBLASLt is missing) or failed.
     #[error(transparent)]
     Cuda(#[from] CudaRunError),
+    /// The FP16 session refused or failed: a refused tensor, a plan that overflows, a program with
+    /// no FP16 form, a weight FP16 cannot hold, a kernel area that is not built, a batch or an input
+    /// of the wrong size.
+    #[error(transparent)]
+    Session(#[from] PrecisionError),
     /// The weight store refused a tensor (budget, hash, card).
     #[error(transparent)]
     Store(#[from] WeightError),
@@ -73,10 +82,11 @@ impl Network {
         }
     }
 
-    fn lower(&self, shape: Shape) -> Result<Lowered, SpecError> {
+    /// The program of `shape` for `precision`.
+    fn lower(&self, shape: Shape, precision: Precision) -> Result<Lowered, SpecError> {
         match (self, shape) {
-            (Self::Det(spec), Shape::Det { h, w }) => lower_det(spec, (h, w)),
-            (Self::Rec(spec), Shape::Rec { w }) => lower_rec(spec, w),
+            (Self::Det(spec), Shape::Det { h, w }) => lower_det_at(spec, (h, w), precision),
+            (Self::Rec(spec), Shape::Rec { w }) => lower_rec_at(spec, w, precision),
             _ => Err(SpecError::Shape(format!(
                 "{shape:?} is a shape of the other network"
             ))),
@@ -84,75 +94,29 @@ impl Network {
     }
 }
 
-/// One program on the card: its launches, one bound launch list per batch size.
-struct Resident {
-    program: Program,
-    // One per batch size, `bound[b - 1]`; they alias the session's arena, which they keep alive.
-    bound: Vec<Bound>,
-}
-
-/// The weights every shape's program reads: the same bytes at every size, resident once.
-struct Weights {
-    plan: Vec<WeightPlan>,
-    tensors: Vec<Arc<ResidentTensor<CudaDevice>>>,
+enum Path {
+    Fp32(Box<fp32::Fp32Session>),
+    Fp16(Box<fp16::Fp16Session>),
 }
 
 /// A network on a card.
 pub struct DeviceSession {
-    runner: Runner,
-    network: Network,
-    weights: Weights,
-    residents: ShapeSlots<Resident>,
-    input: DeviceInput,
-    arena: DeviceArena,
-    max_batch: usize,
+    path: Path,
 }
 
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DeviceSession")
-            .field("shapes", &self.shapes())
-            .field("max_batch", &self.max_batch)
-            .field("arena_bytes", &self.arena.bytes())
-            .finish_non_exhaustive()
-    }
-}
-
-/// A label for a program weight in errors and metrics.
-fn weight_name(source: &Recipe) -> String {
-    match source {
-        Recipe::Plain(name) => name.clone(),
-        other => format!("{other:?}"),
-    }
-}
-
-impl Resident {
-    fn new(
-        runner: &Runner,
-        arena: &DeviceArena,
-        program: Program,
-        max_batch: usize,
-    ) -> Result<Self, DeviceError> {
-        let bound = (1..=max_batch)
-            .map(|b| {
-                let plan = plan::arena(&program, b)?;
-                if plan.total_bytes > arena.bytes() as u64 {
-                    return Err(DeviceError::Batch(format!(
-                        "a batch of {b} needs {} bytes, the session's arena holds {}",
-                        plan.total_bytes,
-                        arena.bytes()
-                    )));
-                }
-                Ok(Bound::new(runner, &program, &plan, b, arena)?)
-            })
-            .collect::<Result<Vec<_>, DeviceError>>()?;
-        Ok(Self { program, bound })
+        match &self.path {
+            Path::Fp32(s) => s.fmt(f),
+            Path::Fp16(s) => s.fmt(f),
+        }
     }
 }
 
 impl DeviceSession {
     /// Loads `network` for batches of up to `max_batch`, with the programs of `shapes` ready and
-    /// weights made from `ckpt` on `runtime`'s card; any other shape is lowered when first asked.
+    /// weights made from `ckpt` on `runtime`'s card, in FP32; any other shape is lowered when first
+    /// asked.
     ///
     /// # Errors
     ///
@@ -163,49 +127,52 @@ impl DeviceSession {
     /// from the others'.
     pub fn new(
         runtime: &Arc<NnRuntime>,
-        (store, owner): (&WeightStore<CudaDevice>, &ModelId),
-        (network, ckpt, shapes): (Network, &Checkpoint, &[Shape]),
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        model: (Network, &Checkpoint, &[Shape]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        if max_batch == 0 {
-            return Err(DeviceError::Batch(
-                "a session serves at least one image".into(),
-            ));
-        }
-        let runner = Runner::load(runtime)?.with_transformer()?.with_clip()?;
-        let ceiling = network.ceiling()?;
-        let largest = network.lower(ceiling)?;
-        let mut arena_bytes = 0;
-        for b in 1..=max_batch {
-            arena_bytes = arena_bytes.max(plan::arena(&largest.program, b)?.total_bytes);
-        }
-        let host = weights::build(&largest.weights, ckpt)?;
-        let mut tensors = Vec::with_capacity(host.len());
-        for (plan, values) in largest.weights.iter().zip(&host) {
-            tensors.push(store.load_f32(owner, &weight_name(&plan.source), values)?);
-        }
-        let weights = Weights {
-            plan: largest.weights,
-            tensors,
-        };
-        let arena = runner.alloc_arena(arena_bytes)?;
-        let input = runner.alloc_input(max_batch * ceiling.input_bytes())?;
-        let warm = shapes
-            .iter()
-            .map(|&shape| {
-                let one = make_resident(&runner, &arena, (&network, &weights), shape, max_batch)?;
-                Ok((shape, one))
-            })
-            .collect::<Result<Vec<_>, DeviceError>>()?;
         Ok(Self {
-            runner,
-            network,
-            weights,
-            residents: ShapeSlots::new(warm),
-            input,
-            arena,
-            max_batch,
+            path: Path::Fp32(Box::new(fp32::Fp32Session::new(
+                runtime, owner, model, max_batch,
+            )?)),
         })
+    }
+
+    /// [`Self::new`] at `precision`. FP16 lowers every shape to its FP16 form (the normalised input
+    /// is padded to eight channels so the first convolution can run on the tensor cores), uploads
+    /// the dense weights as FP16 and captures the FP16 graphs only; an image that overflows is rerun
+    /// in FP32 eagerly ([`Self::run_at`]). `tiles` holds the measured tensor-core tiles (the
+    /// heuristic where it has none). The session keeps the store, because a shape lowered after the
+    /// load takes its weights through it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`]; also [`DeviceError::Session`] for a program with no FP16 form, naming a
+    /// weight FP16 cannot hold, and when the `convmma` or `ocr16` area is not built or the card is
+    /// below compute capability 8.0 (there is no fallback to another path).
+    pub fn with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
+        model: (Network, &Checkpoint, &[Shape]),
+        max_batch: usize,
+        (precision, tiles): (Precision, &TuneTable),
+    ) -> Result<Self, DeviceError> {
+        let path = match precision {
+            Precision::Fp32 => Path::Fp32(Box::new(fp32::Fp32Session::new(
+                runtime,
+                (&**owner.0, owner.1),
+                model,
+                max_batch,
+            )?)),
+            Precision::Fp16 => Path::Fp16(Box::new(fp16::Fp16Session::new(
+                runtime,
+                owner,
+                model,
+                max_batch,
+                tiles.clone(),
+            )?)),
+        };
+        Ok(Self { path })
     }
 
     /// The detector at each of `shapes` (`(height, width)`), from the verified `ckpt`.
@@ -219,15 +186,34 @@ impl DeviceSession {
         (spec, ckpt, shapes): (&DetSpec, &Checkpoint, &[(usize, usize)]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        let shapes = shapes
-            .iter()
-            .map(|&(h, w)| Shape::det(h, w))
-            .collect::<Result<Vec<_>, SpecError>>()?;
+        let shapes = det_shapes(shapes)?;
         Self::new(
             runtime,
             owner,
             (Network::Det(spec.clone()), ckpt, &shapes),
             max_batch,
+        )
+    }
+
+    /// [`Self::det`] at `precision` ([`Self::with_precision`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_precision`]; also [`DeviceError::Spec`] for a size that is not a bucket.
+    pub fn det_with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
+        (spec, ckpt, shapes): (&DetSpec, &Checkpoint, &[(usize, usize)]),
+        max_batch: usize,
+        precision: (Precision, &TuneTable),
+    ) -> Result<Self, DeviceError> {
+        let shapes = det_shapes(shapes)?;
+        Self::with_precision(
+            runtime,
+            owner,
+            (Network::Det(spec.clone()), ckpt, &shapes),
+            max_batch,
+            precision,
         )
     }
 
@@ -242,10 +228,7 @@ impl DeviceSession {
         (spec, ckpt, widths): (&RecSpec, &Checkpoint, &[usize]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        let shapes = widths
-            .iter()
-            .map(|&w| Shape::rec(w))
-            .collect::<Result<Vec<_>, SpecError>>()?;
+        let shapes = rec_shapes(widths)?;
         Self::new(
             runtime,
             owner,
@@ -254,118 +237,123 @@ impl DeviceSession {
         )
     }
 
+    /// [`Self::rec`] at `precision` ([`Self::with_precision`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_precision`]; also [`DeviceError::Spec`] for a width that is not a bucket.
+    pub fn rec_with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
+        (spec, ckpt, widths): (&RecSpec, &Checkpoint, &[usize]),
+        max_batch: usize,
+        precision: (Precision, &TuneTable),
+    ) -> Result<Self, DeviceError> {
+        let shapes = rec_shapes(widths)?;
+        Self::with_precision(
+            runtime,
+            owner,
+            (Network::Rec(spec.clone()), ckpt, &shapes),
+            max_batch,
+            precision,
+        )
+    }
+
+    /// The precision [`Self::run`] serves.
+    #[must_use]
+    pub fn precision(&self) -> Precision {
+        match &self.path {
+            Path::Fp32(_) => Precision::Fp32,
+            Path::Fp16(_) => Precision::Fp16,
+        }
+    }
+
     /// The shapes this session holds: the ones it was loaded with, then those lowered since.
     #[must_use]
     pub fn shapes(&self) -> Vec<Shape> {
-        self.residents.shapes()
+        match &self.path {
+            Path::Fp32(s) => s.shapes(),
+            Path::Fp16(s) => s.shapes(),
+        }
     }
 
-    /// The program of `shape`, if the session holds it.
+    /// The program of `shape`, if the session holds it (at FP16 the program with the padded input
+    /// map).
     #[must_use]
     pub fn program(&self, shape: Shape) -> Option<&Program> {
-        self.residents.get(shape).map(|r| &r.program)
+        match &self.path {
+            Path::Fp32(s) => s.program(shape),
+            Path::Fp16(s) => s.program(shape),
+        }
     }
 
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        self.arena.bytes()
+        match &self.path {
+            Path::Fp32(s) => s.arena_bytes(),
+            Path::Fp16(s) => s.arena_bytes(),
+        }
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][h][w]`) at `shape` and returns the
-    /// output buffer, `[batch][rows][c]`.
+    /// output buffer, `[batch][rows][c]`, in the session's precision.
     ///
     /// # Errors
     ///
     /// [`DeviceError::Spec`] for a shape the network does not take; [`DeviceError::Batch`] for an
-    /// empty or too large batch or an input of the wrong size; [`DeviceError::Cuda`] when a
-    /// launch or the copy fails.
+    /// empty or too large batch or an input of the wrong size; [`DeviceError::Cuda`] and
+    /// [`DeviceError::Session`] when a launch or the copy fails.
     pub fn run(
         &mut self,
         shape: Shape,
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        let want = batch * shape.input_bytes();
-        if input.len() != want {
-            return Err(DeviceError::Batch(format!(
-                "{} input bytes for {batch} images of {} bytes",
-                input.len(),
-                shape.input_bytes()
-            )));
+        match &mut self.path {
+            Path::Fp32(s) => s.run(shape, batch, input),
+            Path::Fp16(s) => Ok(s.run_at(shape, Precision::Fp16, batch, input)?.rows),
         }
-        self.run_with(
-            shape,
-            batch,
-            |runner, staged| Ok(runner.upload_input(input, staged)?),
-            Bound::read_output,
-        )
     }
 
-    /// Runs the program of `shape`, lowered and bound on its first call, on the input `stage`
-    /// writes, and returns what `read` copies back.
-    fn run_with<T>(
-        &mut self,
-        shape: Shape,
-        batch: usize,
-        stage: impl FnOnce(&Runner, &mut DeviceInput) -> Result<(), DeviceError>,
-        read: impl FnOnce(&Bound, &Runner) -> Result<T, CudaRunError>,
-    ) -> Result<T, DeviceError> {
-        if !(1..=self.max_batch).contains(&batch) {
-            return Err(DeviceError::Batch(format!(
-                "a batch of {batch} on a session built for 1 to {}",
-                self.max_batch
-            )));
-        }
-        let Self {
-            runner,
-            network,
-            weights,
-            residents,
-            input,
-            arena,
-            max_batch,
-        } = self;
-        let resident = residents.get_or_make(shape, || {
-            make_resident(runner, arena, (network, weights), shape, *max_batch)
-        })?;
-        stage(runner, input)?;
-        let tensors: Vec<_> = weights.tensors.iter().map(|t| t.buffer()).collect();
-        let bound = &mut resident.bound[batch - 1];
-        bound.run(runner, input, &tensors)?;
-        Ok(read(bound, runner)?)
-    }
-
-    /// The width of the recogniser's output rows: its classes padded to a multiple of four.
+    /// [`Self::run`] with what the pass came to: the precision the rows were computed in, whether an
+    /// FP16 pass overflowed and how many images were rerun in FP32, as a typed result and never an
+    /// FP16 answer computed from infinities. An FP32 request on an FP16 session runs every image in
+    /// FP32; FP16 asked of an FP32 session is refused.
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Spec`] for a detector session, whose output is a map, not rows of classes.
-    fn class_columns(&self) -> Result<usize, DeviceError> {
-        match &self.network {
-            Network::Rec(spec) => Ok(spec.padded_classes()),
-            Network::Det(_) => Err(SpecError::Shape(
-                "the best class of a row is a recogniser's read".to_owned(),
-            )
-            .into()),
+    /// As [`Self::run`]; also [`DeviceError::Batch`] for FP16 asked of an FP32 session.
+    pub fn run_at(
+        &mut self,
+        shape: Shape,
+        precision: Precision,
+        batch: usize,
+        input: &[u8],
+    ) -> Result<Outcome, DeviceError> {
+        match &mut self.path {
+            Path::Fp32(s) => {
+                if precision == Precision::Fp16 {
+                    return Err(DeviceError::Batch(
+                        "the session was not built for FP16".into(),
+                    ));
+                }
+                Ok(Outcome {
+                    rows: s.run(shape, batch, input)?,
+                    precision: Precision::Fp32,
+                    fell_back: false,
+                    reran: 0,
+                })
+            }
+            Path::Fp16(s) => s.run_at(shape, precision, batch, input),
         }
     }
 }
 
-/// The program of `shape` lowered and bound in `arena`; it must read the weights the session holds.
-fn make_resident(
-    runner: &Runner,
-    arena: &DeviceArena,
-    (network, weights): (&Network, &Weights),
-    shape: Shape,
-    max_batch: usize,
-) -> Result<Resident, DeviceError> {
-    let lowered = network.lower(shape)?;
-    if lowered.weights != weights.plan {
-        return Err(SpecError::Shape(format!(
-            "{shape:?} reads other weights than the session holds"
-        ))
-        .into());
-    }
-    Resident::new(runner, arena, lowered.program, max_batch)
+fn det_shapes(shapes: &[(usize, usize)]) -> Result<Vec<Shape>, SpecError> {
+    shapes.iter().map(|&(h, w)| Shape::det(h, w)).collect()
+}
+
+fn rec_shapes(widths: &[usize]) -> Result<Vec<Shape>, SpecError> {
+    widths.iter().map(|&w| Shape::rec(w)).collect()
 }

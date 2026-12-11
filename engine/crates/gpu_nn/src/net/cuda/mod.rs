@@ -50,10 +50,13 @@ pub mod lower;
 mod lower16;
 mod lower_vit;
 mod nms;
+mod op_info;
 mod run;
 mod run16;
 mod run_heads;
+mod run_ops;
 mod segpose;
+mod seq16;
 mod suppression;
 mod transformer;
 mod trunk;
@@ -89,5 +92,5 @@ pub use suppression::SuppressionSlot;
 pub use trunk::{
     Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
     TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
-    bind_contexts,
+    bind_contexts, check_scratch_alignment,
 };

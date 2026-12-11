@@ -104,6 +104,49 @@ at even and odd sizes), `cct_lowering.rs` the lowered program on the host runner
 classes and text identical to the source graph's, batch invariance, the steps and the memory plan), `cct_refusals.rs`
 every typed refusal.
 
+## Precision
+
+Every session type has a `Precision` parameter, chosen the way the detector and face crates choose theirs:
+`exec::DeviceSession::with_precision(runtime, owner, model, max_batch, (Precision, Math))` (PE, both buckets),
+`clip::DeviceSession::image_with_precision(runtime, owner, model, (max_batch, Precision))` (the MobileCLIP image tower),
+`cct::exec::DeviceSession::with_precision(runtime, owner, model, (max_batch, Precision))` (the plate reader). `new` and
+`image` are the FP32 forms and do not change: `Precision::Fp32` is the eager forward whose bits the parity rows judge
+(`Math::Tf32` still picks TF32 products for PE). The text towers have no FP16 session (a token program is refused).
+
+`Precision::Fp16` builds, per program, a `gpu_nn::net::cuda::PrecisionSessions` in one arena shared by the buckets
+(`exec/device/half.rs`), so the guard is the one the detectors have and this crate adds none:
+
+- activations are FP16 and the weights FP16 where a tensor-core kernel reads them; every product is cuBLASLt with FP16
+  operands and FP32 accumulation (cudakit `Operands::F16`, split-K kept in the compute type); layer norm and the
+  attention softmax take FP32 statistics, the rotary tables stay FP32, and the final projection and L2 normalisation
+  run in FP32 behind a cast of the residual stream (`gpu_nn::net::fp16::island_steps`);
+- attention of heads of 64 and 32 channels runs on tensor cores (`vit16` area, FlashAttention-2's forward pass on
+  `mma.m16n8k16`: FP32 scores and accumulators, an online softmax, probabilities rounded to FP16 for `P V`); the other
+  heads (the pooling head's 128, the plate reader's 56 and 28) use the scalar `attn_sdpa_f16`, which is FP32 arithmetic on FP16 storage;
+- the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; an image
+  that flagged is rerun alone in FP32, eagerly, and `Outcome::fell_back` and `Outcome::reran` say so
+  (`run_at`, `run_image_at`, `run_from_device_at`; the engine reads them for `op_frame_engine_model_fp16_fallbacks` and
+  `_reruns`). `run` returns the rows only.
+
+A card below compute capability 8.0 refuses an FP16 session with a typed error, as the detectors do. Wiring the setting into
+`frame_engine` (a precision beside `OP_FRAME_ENGINE_PE_PRECISION`) is the engine's, after its own precision settings land.
+The tiny plate reader's convolutions read 4 channels and have no tensor-core form (`Fp16Error::ConvInput`); the real reader's
+read 48 to 112.
+
+Measured by `tests/fp16_gpu.rs` on real PE-Core-L14-336 weights (an RTX 3080 Ti, release build; `OP_FP16_TIMING=1` prints the
+table, GPU events around the whole `run`: upload, launches, read back; median of 31 runs, milliseconds per image):
+
+| Bucket, batch | FP32 | TF32 products | FP16, scalar attention | FP16, tensor-core attention |
+|---|---|---|---|---|
+| 336, 1 / 8 / 32 | 43.8 / 42.4 / 43.2 | 36.1 / 34.5 / 34.4 | 29.7 / 27.3 / 28.7 | 11.3 / 9.85 / 9.85 |
+| 224, 1 / 8 / 32 | 18.3 / 17.8 / 17.7 | 15.4 / 14.8 / 14.7 | 10.9 / 10.4 / 10.1 | 6.19 / 5.85 / 5.84 |
+
+(The scalar-attention row was timed in an earlier run of the same binary before the `vit16` kernels existed; its FP32 rows of
+that run, 43.6 / 42.4 / 43.5 and 39.0 / 18.3 / 18.2, agree with this table's.) Accuracy against the FP32 session, 16 public
+photos per bucket: cosine of every image at least 0.99998 (bucket 336) and 0.99992 (bucket 224); an image alone has the bits it has in a
+batch; no image overflowed. The plate reader on 600 real plate crops reads the same ten slots as FP32 on 598 of them (99.67%; each of the
+two that differ differs in one slot). MobileCLIP is checked on the tiny synthetic tower only until a converted real tower is on the card.
+
 ## Not built yet
 
 The plate reader's `cct::exec::DeviceSession` (shared `exec::ProgramSet` with the PE session) is written but has not run on a
@@ -114,8 +157,7 @@ the engine wiring is `frame_engine::models::identity_text` (refuses until the re
 cuBLASLt one per image, multiplied in FP32 (the exact forward rung 3 judges) or on TF32 tensor cores
 (`OP_FRAME_ENGINE_PE_PRECISION`, `auto` by default: TF32 on compute capability 8.0 and newer); its device
 tests are `tests/device_gpu.rs` (needs the `attn`, `gelu`, `norm` and `conv` areas built). Not built yet:
-the FP16 path, the tensor-core attention kernel, the comparison of
-the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
+the comparison of the sibling sam3rs PE blocks with PE-Core (L0-11, owed to wave 1). See
 `docs/design/v080_rust/01_lane_cards.md`, phase 3.
 
 ## The CLIP family (card P4.4, CPU tiers)

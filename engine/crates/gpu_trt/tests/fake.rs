@@ -210,6 +210,23 @@ fn bad_arguments_never_reach_tensorrt() {
     );
 }
 
+/// `setDeviceMemoryV2` asks for the card's CUDA memory alignment (512), twice what a tensor address
+/// asks (256): a range at a multiple of 256 that is not one of 512 is refused before TensorRT is
+/// reached, naming the alignment, and 512 is taken.
+#[test]
+fn a_scratch_range_off_the_cuda_memory_alignment_is_refused_naming_it() {
+    let fake = fake();
+    let memory = common::Memory::new(Mode::Aligned);
+    let (rt, _) = runtime(&fake, &memory, 64 * MIB);
+    let engine = Engine::deserialize(&rt, PLAN).unwrap();
+    let mut ctx = Context::new_user_managed(&engine).unwrap();
+    assert_eq!(gpu_trt::ADDRESS_ALIGNMENT, 256);
+    let err = ctx.set_device_memory(0x3000_0100, 3 * MIB).unwrap_err();
+    assert!(err.to_string().contains("512-byte aligned"), "{err}");
+    ctx.set_device_memory(0x3000_0200, 3 * MIB).unwrap();
+    assert!(violations(&fake.events()).is_empty());
+}
+
 #[test]
 fn a_shape_outside_the_profile_fails_with_tensorrts_code() {
     let fake = fake();

@@ -27,8 +27,9 @@ mod rec;
 
 use std::collections::BTreeMap;
 
-pub use det::{MAX_SIDE, MIN_SIDE, lower_det};
-pub use rec::{MAX_WIDTH, MIN_WIDTH, PAD_LOGIT, lower_rec};
+pub use body::FP16_INPUT_CHANNELS;
+pub use det::{MAX_SIDE, MIN_SIDE, lower_det, lower_det_at};
+pub use rec::{MAX_WIDTH, MIN_WIDTH, PAD_LOGIT, lower_rec, lower_rec_at};
 
 use gpu_nn::net::{Program, View};
 

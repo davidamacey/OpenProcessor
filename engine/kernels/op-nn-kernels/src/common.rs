@@ -665,3 +665,192 @@ macro_rules! upsample2_entry {
 }
 #[cfg(any(feature = "yolo", feature = "convmma"))]
 pub(crate) use upsample2_entry;
+
+/// Threads per block of the global average pool (eight warps); the launchers mirror this value
+/// (`tests/kernel_abi.rs`).
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub const AVGPOOL_THREADS: usize = 256;
+/// Channels one block of the global average pool covers, one per lane.
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub const AVGPOOL_CHANNELS: usize = 32;
+/// Groups the global average pool sums at once: one per row of [`AVGPOOL_CHANNELS`] threads.
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub const AVGPOOL_ROWS: usize = AVGPOOL_THREADS / AVGPOOL_CHANNELS;
+/// Pixels summed in sequence into a block sum.
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub const AVGPOOL_ACC_BLOCK: usize = 16;
+/// Block sums added in sequence into a group sum.
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub const AVGPOOL_ACC_GROUP: usize = 16;
+
+/// Defines the global average pool (`yolo_avgpool_f32`, `ocr16_gpool_f16`) over elements of storage
+/// `$e`: sums in FP32, one rounding on the store. See `yolo::avgpool` for the order of the sums.
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+macro_rules! avgpool_entry {
+    ($name:ident, $e:ty) => {
+        /// `dst[n][0][c] = mean over the pixels of src[n][pixel][c]`.
+        ///
+        /// Launch: blocks of `AVGPOOL_THREADS` over a grid of `ceil(c / AVGPOOL_CHANNELS)` by `batch`.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            src: &[$e],
+            mut dst: DisjointSlice<$e>,
+            batch: u32,
+            pixels: u32,
+            c: u32,
+            src_pix: u32,
+            src_img: u32,
+            dst_img: u32,
+        ) {
+            static mut GROUPS: cuda_device::SharedArray<f32, { $crate::common::AVGPOOL_THREADS }> =
+                cuda_device::SharedArray::UNINIT;
+            // SAFETY: a raw pointer to this block's shared group sums, written and read behind
+            // barriers.
+            let groups = unsafe { cuda_device::SharedArray::as_raw_mut_ptr(&raw mut GROUPS) };
+            let tid = thread::threadIdx_x() as usize;
+            let (lane, row) = (
+                tid % $crate::common::AVGPOOL_CHANNELS,
+                tid / $crate::common::AVGPOOL_CHANNELS,
+            );
+            let ch = thread::blockIdx_x() as usize * $crate::common::AVGPOOL_CHANNELS + lane;
+            let n = thread::blockIdx_y() as usize;
+            let (pixels, c) = (pixels as usize, c as usize);
+            let live = ch < c && n < batch as usize;
+            let span = $crate::common::AVGPOOL_ACC_BLOCK * $crate::common::AVGPOOL_ACC_GROUP;
+            let count = pixels.div_ceil(span);
+            // `gpu_nn::reference::yolo::avgpool` is the host copy of this order.
+            let mut sum = 0.0f32;
+            let mut first = 0;
+            while first < count {
+                let g = first + row;
+                let mut group = 0.0f32;
+                if live && g < count {
+                    let mut p = g * span;
+                    let end = if p + span < pixels { p + span } else { pixels };
+                    while p < end {
+                        let stop = if p + $crate::common::AVGPOOL_ACC_BLOCK < end {
+                            p + $crate::common::AVGPOOL_ACC_BLOCK
+                        } else {
+                            end
+                        };
+                        let mut block = 0.0f32;
+                        while p < stop {
+                            block += <$e as $crate::common::Act>::load(
+                                src[n * src_img as usize + p * src_pix as usize + ch],
+                            );
+                            p += 1;
+                        }
+                        group += block;
+                    }
+                }
+                // SAFETY: `tid < AVGPOOL_THREADS`, the array's length; one writer per slot.
+                unsafe { *groups.add(tid) = group };
+                thread::sync_threads();
+                if row == 0 {
+                    let mut j = 0;
+                    while j < $crate::common::AVGPOOL_ROWS && first + j < count {
+                        // SAFETY: `j * AVGPOOL_CHANNELS + lane < AVGPOOL_THREADS`, written before
+                        // the barrier.
+                        sum += unsafe { *groups.add(j * $crate::common::AVGPOOL_CHANNELS + lane) };
+                        j += 1;
+                    }
+                }
+                // The next round overwrites the group sums.
+                thread::sync_threads();
+                first += $crate::common::AVGPOOL_ROWS;
+            }
+            if row == 0 && live {
+                // SAFETY: `ch < c` and `n < batch`: an output the launcher sized `dst` for, owned by
+                // this thread alone (the first row of the one block of its channel and image).
+                unsafe {
+                    *dst.as_mut_ptr().add(n * dst_img as usize + ch) =
+                        <$e as $crate::common::Act>::store(sum / pixels as f32)
+                };
+            }
+        }
+    };
+}
+#[cfg(any(feature = "yolo", feature = "ocr16"))]
+pub(crate) use avgpool_entry;
+
+/// Defines the per-channel gate product in place (`clip_scale_f32`, `ocr16_scale_f16`) over
+/// elements of storage `$e`: the product is FP32 and rounds once to `$e`.
+#[cfg(any(feature = "clip", feature = "ocr16"))]
+macro_rules! scale_entry {
+    ($name:ident, $e:ty) => {
+        /// `x[image][pixel][channel] *= gate[image][channel]`, in place. One thread per element over
+        /// a 1-D grid covering `batch * pixels * c` threads.
+        #[kernel]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+        )]
+        pub fn $name(
+            mut x: DisjointSlice<$e>,
+            gate: &[$e],
+            batch: u32,
+            pixels: u32,
+            c: u32,
+            pix: u32,
+            img: u32,
+            gate_img: u32,
+        ) {
+            let i = thread::index_1d().get();
+            let (c, pixels) = (c as usize, pixels as usize);
+            if i >= batch as usize * pixels * c {
+                return;
+            }
+            let (channel, rest) = (i % c, i / c);
+            let (pixel, image) = (rest % pixels, rest / pixels);
+            let wanted = <$e as $crate::common::Act>::load(gate[image * gate_img as usize + channel]);
+            // SAFETY: the launcher checks `x` covers `batch` images of `pixels` pixels of `c`
+            // channels at these strides; this thread owns element `at`.
+            unsafe {
+                let slot = x
+                    .as_mut_ptr()
+                    .add(image * img as usize + pixel * pix as usize + channel);
+                *slot = <$e as $crate::common::Act>::store(
+                    <$e as $crate::common::Act>::load(*slot) * wanted,
+                );
+            }
+        }
+    };
+}
+#[cfg(any(feature = "clip", feature = "ocr16"))]
+pub(crate) use scale_entry;
+
+/// Queues 16-byte `cp.async` copies of `rows` rows of `$width` halves into a staged tile of
+/// row stride `$width + 8`: tile row `r` takes `src[(first + r) * pix ..]` when
+/// `first + r < limit`, zeros otherwise. A macro because cuda-oxide types the shared pointer in
+/// the shared address space, which a function parameter does not accept.
+#[cfg(all(any(feature = "convmma", feature = "vit16"), feature = "tier-sm80"))]
+macro_rules! stage_tile {
+    ($width:expr, $dst:expr, $src:expr, $pix:expr, $first:expr, $rows:expr, $limit:expr) => {{
+        let (width, dst, src, pix): (usize, *mut u16, *const u16, usize) =
+            ($width, $dst, $src, $pix);
+        let (first, rows, limit): (usize, usize, usize) = ($first, $rows, $limit);
+        let threads = thread::blockDim_x() as usize;
+        let mut chunk = thread::threadIdx_x() as usize;
+        while chunk < rows * (width / 8) {
+            let (r, part) = (chunk / (width / 8), chunk % (width / 8));
+            let valid = first + r < limit;
+            let source = if valid {
+                src.add((first + r) * pix + part * 8)
+            } else {
+                src
+            };
+            cp_async_cg_zfill_16(
+                dst.add(r * (width + 8) + part * 8).cast::<u32>(),
+                source.cast::<u8>(),
+                if valid { 16 } else { 0 },
+            );
+            chunk += threads;
+        }
+    }};
+}
+#[cfg(all(any(feature = "convmma", feature = "vit16"), feature = "tier-sm80"))]
+pub(crate) use stage_tile;

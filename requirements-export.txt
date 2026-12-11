@@ -9,6 +9,7 @@
 tensorrt-cu13==11.5.0.63  # the TensorRT builder of the FP16 engine build; the version of the frame-engine image's runtime (docker/frame-engine/cuda-pins.txt, held by tests/test_tensorrt_pins.py); installed from NVIDIA's index (--extra-index-url in the Dockerfile export stage)
 nvidia-modelopt[onnx]==0.48.0  # serves only the DeepStream video tier (export/video_quantize.py, INT8 Q/DQ); leaves with that tier (plan P7.5)
 nvidia-cudnn-cu13==9.26.0.51  # the cuDNN 9 wheel of NVIDIA; the version torch==2.15.0 requires (requirements-ml.txt), so the constraint holds. ModelOpt's INT8 calibration (video tier) runs ONNX Runtime's CUDA provider, which needs libcudnn.so.9 on LD_LIBRARY_PATH (Dockerfile, export stage)
+nvidia-curand==10.4.5.76  # libcurand.so.10 (nvidia/cu13/lib): onnxruntime-gpu 1.30's CUDA provider will not load without it, so AutoCast's FP32 reference run (export/trt/backend.py reference_providers) and the INT8 calibration ran or would run on the CPU
 polygraphy==0.53.6  # a dependency of nvidia-modelopt[onnx], pinned exact like the rest of the image
 onnx-graphsurgeon==0.6.1  # required by nvidia-modelopt[onnx] (>=0.6.1); pinned exact like the rest of the image
 onnxsim==0.8.1

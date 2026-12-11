@@ -98,6 +98,44 @@ pub struct SdpaOperands<'a, 'b, T: Element> {
     pub out: Target<'a, 'b, T>,
 }
 
+/// Checks the four views of an attention launch against its shape: each holds `batch` images of its
+/// tokens at its strides, and the keys and values share one layout (they come from one fused product).
+///
+/// # Errors
+///
+/// [`Error::BufferLength`] when a view does not cover the shape; [`Error::Unsupported`] for keys and
+/// values of different layouts.
+pub(super) fn check_sdpa_views<T: Element>(
+    context: &'static str,
+    shape: &SdpaShape,
+    ops: &SdpaOperands<'_, '_, T>,
+) -> Result<(), Error> {
+    let SdpaShape {
+        batch,
+        lq,
+        lk,
+        heads,
+        head_dim,
+        ..
+    } = *shape;
+    let c = heads * head_dim;
+    for (layout, tokens, len) in [
+        (ops.q.layout, lq, ops.q.data.len()),
+        (ops.k.layout, lk, ops.k.data.len()),
+        (ops.v.layout, lk, ops.v.data.len()),
+        (ops.out.layout, lq, ops.out.data.len()),
+    ] {
+        check_holds(context, view_len(layout, batch, tokens, c), len)?;
+    }
+    if ops.k.layout != ops.v.layout {
+        return Err(unsupported(
+            context,
+            "the keys and the values must share one layout",
+        ));
+    }
+    Ok(())
+}
+
 /// The `attn` kernels, loaded for one device.
 #[derive(Debug)]
 pub struct Attn {
@@ -228,33 +266,7 @@ impl Attn {
                 format!("head width {head_dim} is not 1 to {MAX_HEAD_DIM}"),
             ));
         }
-        let c = heads * head_dim;
-        check_holds(
-            context,
-            view_len(ops.q.layout, batch, lq, c),
-            ops.q.data.len(),
-        )?;
-        check_holds(
-            context,
-            view_len(ops.k.layout, batch, lk, c),
-            ops.k.data.len(),
-        )?;
-        check_holds(
-            context,
-            view_len(ops.v.layout, batch, lk, c),
-            ops.v.data.len(),
-        )?;
-        check_holds(
-            context,
-            view_len(ops.out.layout, batch, lq, c),
-            ops.out.data.len(),
-        )?;
-        if ops.k.layout != ops.v.layout {
-            return Err(unsupported(
-                context,
-                "the keys and the values must share one layout",
-            ));
-        }
+        check_sdpa_views(context, shape, &ops)?;
         let dims = scalars_of(context, &[lq, lk, head_dim])?;
         let strides = scalars_of(
             context,

@@ -100,6 +100,16 @@ impl Trunk for Copier {
     }
 
     fn bind(&mut self, key: ContextKey, at: &Bindings, _stream: u64) -> Result<(), TrunkError> {
+        // What TensorRT 11.5 checks of a context's scratch (`setDeviceMemoryV2`: "memory must be
+        // aligned on 512 byte boundary"), here on the addresses the session's real arena gives:
+        // a fresh allocation is always aligned, an offset cut from the arena only if the layout
+        // places it so.
+        if !at.scratch.is_multiple_of(512) {
+            return Err(TrunkError::Bind {
+                key,
+                reason: format!("scratch at {:#x} is not 512-byte aligned", at.scratch),
+            });
+        }
         self.bound.insert((key.shape, key.batch), at.clone());
         Ok(())
     }

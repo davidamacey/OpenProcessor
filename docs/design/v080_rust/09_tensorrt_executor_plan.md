@@ -133,7 +133,12 @@ Per loaded model, `TrtSessions` builds one `TrunkSession` (new `gpu_nn/src/net/c
   every family. Its layout: the trunk outputs (each at a 256-byte aligned offset,
   `gpu_runtime::planner::ALIGNMENT` is 256, and each bound by the map it declares, not by position), the tail program's
   activations (planned by `gpu_runtime::planner` as today), and TensorRT's scratch (`getDeviceMemorySizeForProfileV2`, the
-  largest over the profiles). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
+  largest over the profiles) at a **512-byte** aligned offset: `setDeviceMemoryV2` asks for the card's CUDA memory alignment
+  property (`cudaGetDeviceProperties()`, `textureAlignment`; TensorRT 11.5 answers "memory must be aligned on 512 byte
+  boundary"), twice what `setTensorAddress` asks of a tensor. `gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT` is 512; the
+  arena itself starts at a `cuMemAlloc` address (a multiple of 512, checked when the contexts are bound) and a card that
+  reports another alignment refuses the load. A context given an allocation of its own is always aligned, so only a layout
+  that places scratch at an offset of a shared arena shows the rule (`frame_engine/tests/trt_preload_device.rs`). The session input (`DeviceInput`, `uint8 [max_batch][3][h][w]` per shape) is its own
   allocation beside the arena, as for the rust executor, so the hand-off by event (`run/device_input.rs`) is unchanged;
   the lease covers `TrunkLayout::device_bytes(guard)`: the arena, the input, one byte for the tail's empty input and, with
   the guard, one `u32` flag per image. The arena size is computed from `engine.json` before the engine is deserialized (section 4.2) and checked
@@ -193,8 +198,13 @@ The per-image FP32 rerun is replaced by what TensorRT offers, plus one runtime g
    gets its own value only when its accuracy rows (below) show the need, recorded in `engine.json` with the reason.
    The load follows the trunk's rules: the FP16 engine runs with the guard and the FP32 engine is the rerun; a missing
    or stale FP16 engine under `auto` serves the FP32 engine (or `rust` when there is none) with the reason in the log
-   and the gauge; a named `fp16` is refused instead, and so is `fp16` on the `rust` executor, which has no FP16 form of
-   these networks (under `auto` it stays FP32 and says so). The guard and the rerun are the trunk's own: one flag per
+   and the gauge; a named `fp16` is refused instead under `tensorrt`, and under `auto` it is served by the `rust` executor,
+   which has the FP16 forms (lane `v8-fp16-wire`). **On the `rust` executor** the card's sessions apply one rule
+   (`RowsPrecisions::on_rust`): `auto` at compute capability 8.0 or newer runs PE, the MobileCLIP image tower, the plate
+   reader and the OCR detector FP16 and the OCR recogniser FP32 (its FP16 form reads 97.98 % of lines the same, bar 99 %,
+   not met); `auto` below 8.0 runs everything FP32; a named `fp16` runs every network that has an FP16 form FP16, the
+   recogniser included, and a card below 8.0 refuses with a sentence naming the setting and the card; `fp32` is the
+   unchanged exact forward. The text towers stay FP32 under every setting. The reruns reach the same two counters. The guard and the rerun are the trunk's own: one flag per
    image from the `norm` area, `Reruns` over the FP32 engine, the same two counters. The recogniser's best-class read
    (`run_best_from_device`) reads the flags with the arg-max, and a flagged image's steps are replaced by the FP32
    engine's best classes. The accuracy bars the wave holds these engines to, against the FP32 engine: encoders cosine

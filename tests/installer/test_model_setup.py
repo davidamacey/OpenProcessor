@@ -58,6 +58,78 @@ def test_permanent_hint_matches_class(bash) -> None:
     assert 'repair --images' in result.stdout
 
 
+# What build_engines.py printed when the first install with --executor tensorrt failed the PE encoders
+# (one JSON line per engine; a reason is a JSON string, its line breaks written as \\n).
+ENGINE_BUILD_LINES = [
+    {'model': 'yolov11_small_trt_end2end', 'precision': 'fp32', 'status': 'current', 'key': 'b8'},
+    {
+        'model': 'pe_image_encoder',
+        'precision': 'fp32',
+        'status': 'failed',
+        'reason': 'ValidationError: 1 validation error for SourceEntry\nurl\n  String should have at '
+        "least 1 character [type=string_too_short, input_value='', input_type=str]",
+    },
+    {
+        'model': 'pe_crop_encoder',
+        'precision': 'fp32',
+        'status': 'failed',
+        'reason': 'BuildError: the identity proof failed: "projected" differs by 0.2',
+    },
+]
+
+
+def _engine_build_log(tmp_path: Path) -> Path:
+    log = tmp_path / 'engines_build.log'
+    log.write_text(
+        '2026-12-11 06:15:17 | ERROR    | pe_image_encoder fp32: ValidationError\n'
+        + ''.join(json.dumps(line) + '\n' for line in ENGINE_BUILD_LINES)
+    )
+    return log
+
+
+def test_classify_failure_a_failed_engine_build_is_permanent(tmp_path: Path, bash) -> None:
+    log = _engine_build_log(tmp_path)
+    assert bash(_source(f'classify_failure "{log}"')).stdout.strip() == 'permanent:engine_build'
+
+
+def test_a_current_engine_line_is_not_a_failed_build(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'engines_build.log'
+    log.write_text(json.dumps(ENGINE_BUILD_LINES[0]) + '\nsomething unrelated\n')
+    assert bash(_source(f'classify_failure "{log}"')).stdout.strip() == 'unknown'
+
+
+def test_the_engine_build_hint_names_each_failed_model_and_its_reason(tmp_path: Path, bash) -> None:
+    log = _engine_build_log(tmp_path)
+    result = bash(_source(f'permanent_hint permanent:engine_build "{log}"'))
+    hint = result.stdout
+    assert 'pe_image_encoder fp32: ValidationError: 1 validation error for SourceEntry' in hint, (
+        hint
+    )
+    assert 'pe_crop_encoder fp32: BuildError: the identity proof failed' in hint, hint
+    assert 'yolov11_small_trt_end2end' not in hint
+    assert str(log) in hint
+
+
+def test_a_failed_engine_build_step_says_why_and_is_not_retried(tmp_path: Path, bash) -> None:
+    marker = tmp_path / 'attempt_count'
+    fake_step = tmp_path / 'fake_step.sh'
+    lines = ''.join(f'{json.dumps(line)}\n' for line in ENGINE_BUILD_LINES)
+    fake_step.write_text(
+        f'#!/bin/bash\necho x >> "{marker}"\ncat <<\'LINES\'\n{lines}LINES\nexit 1\n'
+    )
+    fake_step.chmod(0o755)
+    script = _source(
+        f'MODEL_SETUP_LOGDIR="{tmp_path}/logs" retry_step engines_build 3 -- bash "{fake_step}"'
+    )
+    result = bash(f'sleep() {{ :; }}; {script}')
+    out = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert marker.read_text().count('x') == 1
+    assert 'unknown failure' not in out, out
+    assert 'step engines_build: permanent failure (engine_build)' in out, out
+    assert 'pe_image_encoder fp32: ValidationError: 1 validation error for SourceEntry' in out, out
+
+
 def test_retry_step_retries_on_transient_then_succeeds(tmp_path: Path, bash) -> None:
     # A fake step that fails once with a transient signature, then succeeds.
     marker = tmp_path / 'attempt_count'
@@ -401,3 +473,44 @@ def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(ba
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
     assert 'identity_text_reader' not in required
     assert 'identity_text_reader' in default_model_preload()
+
+
+def test_classify_failure_a_step_killed_with_137_is_out_of_memory(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'engines_build.log'
+    log.write_text('building pe_image_encoder\n')
+    assert (
+        bash(_source(f'classify_failure "{log}" 137')).stdout.strip() == 'permanent:out_of_memory'
+    )
+
+
+def test_classify_failure_137_with_no_log_is_still_out_of_memory(tmp_path: Path, bash) -> None:
+    missing = tmp_path / 'absent.log'
+    assert (
+        bash(_source(f'classify_failure "{missing}" 137')).stdout.strip()
+        == 'permanent:out_of_memory'
+    )
+
+
+def test_classify_failure_an_ordinary_exit_code_is_not_out_of_memory(tmp_path: Path, bash) -> None:
+    log = tmp_path / 'step.log'
+    log.write_text('something odd\n')
+    assert bash(_source(f'classify_failure "{log}" 1')).stdout.strip() == 'unknown'
+
+
+def test_the_out_of_memory_hint_says_what_happened(bash) -> None:
+    hint = bash(_source('permanent_hint permanent:out_of_memory')).stdout
+    assert 'killed' in hint
+    assert 'memory' in hint
+
+
+def test_retry_step_does_not_retry_a_step_killed_for_memory(tmp_path: Path, bash) -> None:
+    script = _source(
+        f'export MODEL_SETUP_LOGDIR={tmp_path}; '
+        'log_error() { echo "ERR $*"; }; log_warn() { echo "WARN $*"; }; log_success() { :; }; '
+        'step() { echo run >> "$MODEL_SETUP_LOGDIR/runs"; return 137; }; '
+        'retry_step demo 3 -- step || echo "rc=$?"'
+    )
+    result = bash(script)
+    assert 'rc=137' in result.stdout
+    assert 'out_of_memory' in result.stdout
+    assert (tmp_path / 'runs').read_text().count('run') == 1

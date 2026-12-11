@@ -41,6 +41,8 @@ pub mod first;
 pub mod gelu;
 #[cfg(feature = "ncopy")]
 pub mod ncopy;
+#[cfg(feature = "ocr16")]
+pub mod ocr16;
 #[cfg(feature = "norm")]
 pub mod norm;
 #[cfg(feature = "obb")]
@@ -49,5 +51,7 @@ pub mod obb;
 pub mod track;
 #[cfg(feature = "vprep")]
 pub mod vprep;
+#[cfg(feature = "vit16")]
+pub mod vit16;
 #[cfg(feature = "yolo")]
 pub mod yolo;

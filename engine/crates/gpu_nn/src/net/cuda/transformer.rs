@@ -29,8 +29,8 @@ pub(super) const AREAS: [NnKernels; 2] = [NnKernels::Gelu, NnKernels::Attn];
 /// The loaded launchers of the transformer steps.
 #[derive(Debug)]
 pub(super) struct Transformer {
-    gelu: Gelu,
-    attn: Attn,
+    pub(super) gelu: Gelu,
+    pub(super) attn: Attn,
 }
 
 impl Transformer {

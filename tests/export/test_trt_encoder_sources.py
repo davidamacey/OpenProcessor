@@ -317,10 +317,18 @@ def _projection_graph(path: Path, size: int, width: int, *, seed: int = 0) -> Pa
     return path
 
 
+CHECKPOINT_URL = 'https://example.test/tower.pt'
+
+
 @dataclasses.dataclass
 class FakeManifest:
     architecture: str
     spec: dict[str, Any]
+    source: common.SourceEntry = dataclasses.field(
+        default_factory=lambda: common.SourceEntry(
+            name='tower.pt', url=CHECKPOINT_URL, sha256='0' * 64
+        )
+    )
 
 
 @pytest.fixture
@@ -329,11 +337,11 @@ def stub_towers(monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (pe_source, mobileclip_source):
         monkeypatch.setattr(module, 'prove_identity', lambda *a, **k: {})
 
-    def pe_export(checkpoint: Path, work: Path, size: int) -> Path:
+    def pe_export(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
         work.mkdir(parents=True, exist_ok=True)
         return _projection_graph(work / 'pe.onnx', size, 8)
 
-    def clip_export(checkpoint: Path, work: Path) -> Path:
+    def clip_export(checkpoint: Path, work: Path, source_url: str) -> Path:
         work.mkdir(parents=True, exist_ok=True)
         return _projection_graph(work / 'mobileclip.onnx', 256, 8)
 
@@ -413,6 +421,59 @@ def test_mobileclip_is_cut_to_one_embedding_row_at_its_own_size(
     )
     with pytest.raises(onnx_cut.CutError, match='built for 256x256'):
         mobileclip_source.prepare(tmp_path, tmp_path / 'x.pt', tmp_path / 'w2', [(224, 224)])
+
+
+class _LoaderReachedError(Exception):
+    """Raised by the stand-in loaders once the source entry they were given has been built."""
+
+
+@pytest.mark.parametrize(
+    ('module', 'weights', 'loader', 'manifest', 'shapes'),
+    [
+        (
+            pe_source,
+            pe_source.pe_weights,
+            'load_checkpoint',
+            FakeManifest('pe', {'buckets': [336, 224], 'output_dim': 8}),
+            [(336, 336)],
+        ),
+        (
+            mobileclip_source,
+            mobileclip_source.mobileclip_weights,
+            'load_image',
+            FakeManifest('mobileclip', {'output_dim': 8}),
+            [(256, 256)],
+        ),
+    ],
+    ids=['pe', 'mobileclip'],
+)
+def test_the_real_export_hands_its_loader_the_source_url_model_json_records(
+    module: Any,
+    weights: Any,
+    loader: str,
+    manifest: FakeManifest,
+    shapes: list[tuple[int, int]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The weights are converted at install from a pinned checkpoint and the build gets the file, not a download:
+    the loader's source entry still validates (a URL of at least one character), so the export passes the URL of
+    the folder's own ``model.json`` and builds no entry of its own with an empty one."""
+    _fake_folder(monkeypatch, module, manifest)
+    checkpoint = tmp_path / 'tower.pt'
+    checkpoint.write_bytes(b'a checkpoint')
+    seen: list[str] = []
+
+    def loader_of_the_real_entry(path: Path, *args: str, **_: Any) -> None:
+        url = args[-1]
+        common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+        seen.append(url)
+        raise _LoaderReachedError
+
+    monkeypatch.setattr(weights, loader, loader_of_the_real_entry)
+    with pytest.raises(_LoaderReachedError):
+        module.prepare(tmp_path, checkpoint, tmp_path / 'work', shapes)
+    assert seen == [CHECKPOINT_URL]
 
 
 def test_embedding_calibration_photos_are_rgb_over_255_at_the_profiles_side() -> None:

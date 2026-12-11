@@ -20,7 +20,9 @@ mod session;
 use crate::net::BufferId;
 
 pub use layout::{ContextLayout, LayoutError, ShapeSpec, TrunkLayout, bind_contexts};
-pub use session::{TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights};
+pub use session::{
+    TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights, check_scratch_alignment,
+};
 
 /// One execution context of the engine: an input shape (an index into [`Trunk::shapes`]) at a
 /// batch size.
@@ -34,7 +36,7 @@ pub struct ContextKey {
 
 impl std::fmt::Display for ContextKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}x{}", self.shape, self.batch)
+        write!(f, "shape {} at batch {}", self.shape, self.batch)
     }
 }
 

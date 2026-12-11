@@ -225,7 +225,7 @@ fn write_engine(at: &Folder, card: &str) {
 
 struct Fixture {
     governor: Arc<EvictingGovernor>,
-    weights: WeightStore<FakeDevice>,
+    weights: Arc<WeightStore<FakeDevice>>,
     dev: Arc<FakeDevice>,
     metrics: ModelMetrics,
 }
@@ -246,13 +246,13 @@ fn fixture_card() -> Fixture {
         .expect("a budget"),
     );
     let staging = Arc::new(PinnedPool::new(Arc::clone(&dev), 64, 2).expect("staging"));
-    let weights = WeightStore::new(
+    let weights = Arc::new(WeightStore::new(
         Arc::clone(&dev),
         Arc::clone(&governor),
         staging,
         Arc::new(NoSink),
         Duration::from_secs(1),
-    );
+    ));
     Fixture {
         governor,
         weights,
@@ -841,20 +841,19 @@ fn under_auto_a_missing_or_stale_fp16_engine_serves_the_fp32_engine_and_under_fp
     );
     ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
 
-    // a named fp16 never moves to another precision: the load is refused naming the setting
+    // a named fp16 never moves to the FP32 engine: under auto the rust executor, which has the
+    // FP16 forms, serves it (its sessions apply the card rule); the placement refuses nothing
     let (named, _) = sessions_at(
         &f,
         Ok(host()),
         every(ExecutorChoice::Auto),
         encoder_at(PrecisionChoice::Fp16),
     );
-    let why = load_embedding(&f, &named, &only_fp32)
-        .expect_err("no FP16 engine")
-        .to_string();
-    assert!(
-        why.contains("OP_FRAME_ENGINE_ENCODER_PRECISION=fp16") && why.contains("no FP16 form"),
-        "{why}"
-    );
+    let placement = load_embedding(&f, &named, &only_fp32).expect("the rust executor serves");
+    assert!(placement.trt.is_none(), "not the FP32 engine");
+    assert_eq!(placement.resolution.executor, Executor::Rust);
+    assert_eq!(placement.resolution.reason, Reason::EngineStale);
+    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
     let (strict, _) = sessions_at(
         &f,
         Ok(host()),
@@ -869,34 +868,34 @@ fn under_auto_a_missing_or_stale_fp16_engine_serves_the_fp32_engine_and_under_fp
 }
 
 #[test]
-fn with_no_engine_at_all_auto_runs_fp32_on_rust_and_a_named_fp16_is_refused() {
+fn with_no_engine_at_all_every_precision_setting_places_on_rust() {
     let f = fixture_card();
     let (_none, at) = model(None);
     let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let placement = load_embedding(&f, &auto, &at).expect("rust serves");
     assert_eq!(placement.resolution.reason, Reason::EngineMissing);
     ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
-    // the rust executor has no FP16 form of the encoders, whatever the cause of landing on it
+    // the rust executor has the FP16 forms of the encoders: a named fp16 is not refused here,
+    // whatever the cause of landing on it (the card rule is the rust sessions' own)
     for choices in [every(ExecutorChoice::Rust), every(ExecutorChoice::Auto)] {
-        let (named, _) = sessions_at(&f, Ok(host()), choices, encoder_at(PrecisionChoice::Fp16));
-        let why = load_embedding(&f, &named, &at)
-            .expect_err("refused")
-            .to_string();
-        assert!(
-            why.contains("OP_FRAME_ENGINE_ENCODER_PRECISION=fp16") && why.contains("rust executor"),
-            "{why}"
-        );
+        for choice in [
+            PrecisionChoice::Fp16,
+            PrecisionChoice::Fp32,
+            PrecisionChoice::Auto,
+        ] {
+            let (named, _) = sessions_at(&f, Ok(host()), choices.clone(), encoder_at(choice));
+            let placement = load_embedding(&f, &named, &at)
+                .unwrap_or_else(|e| panic!("{choice:?} on rust: {e}"));
+            assert!(placement.trt.is_none(), "{choice:?}");
+            ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
+        }
     }
-    // fp32 and auto run on rust without a word of refusal
-    let (rust, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Rust));
-    assert!(load_embedding(&f, &rust, &at).is_ok());
-    // no TensorRT library: auto falls back, a named fp16 is refused
+    // no TensorRT library: auto falls back
     let (no_library, _) = sessions(
         &f,
         Err("cannot load TensorRT".to_owned()),
         every(ExecutorChoice::Auto),
     );
-    ModelEvents(f.metrics.clone()).model_loaded(&ModelId::new("det"), false);
     assert!(load_embedding(&f, &no_library, &at).is_ok());
 }
 

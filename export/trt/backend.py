@@ -18,7 +18,9 @@ Docs read: TensorRT 11.5 Python API (``Builder``, ``OnnxParser``, ``IBuilderConf
 networks are always strongly typed, so reduced precision is baked into the ONNX); ModelOpt 0.48.0
 ``modelopt.onnx.autocast.convert_to_mixed_precision`` (guide "AutoCast (ONNX)": ``data_max`` default 512,
 ``init_max`` default 65504, ``keep_io_types``, ``calibration_data`` an NPZ file); NVML through ``nvidia-ml-py``
-(``nvmlDeviceGetHandleByPciBusId``, ``nvmlDeviceGetName``, ``nvmlDeviceGetCudaComputeCapability``).
+(``nvmlDeviceGetHandleByPciBusId``, ``nvmlDeviceGetName``, ``nvmlDeviceGetCudaComputeCapability``); ModelOpt ``providers`` strings ("cuda:N", "trt", "cpu"; read from
+``modelopt.onnx.quantization.ort_utils._prepare_ep_list`` and the function docstring in the 0.48 export image);
+ONNX Runtime CUDA EP options ``device_id`` and ``use_tf32`` (default on).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ import onnx
 
 from src.utils.atomic_write import atomic_write_bytes
 from trt import engine_key as ek
+from trt.streaming_reference import streaming_reference
 
 
 if TYPE_CHECKING:
@@ -130,6 +133,48 @@ def cross_check(cuda: tuple[str, str], nvml: tuple[str, str]) -> tuple[str, str]
     return cuda
 
 
+def reference_providers(device: int = 0) -> list[str]:
+    """The ONNX Runtime providers for AutoCast's FP32 reference run: the build card's CUDA provider.
+
+    The run only measures each node's value range, to decide which nodes stay FP32. It ran on the CPU provider,
+    30+ minutes for the PE image tower at about 3 cores while the card sat idle; the card is always present
+    (TensorRT cannot build without one), so it runs there. TF32 is switched off (``NVIDIA_TF32_OVERRIDE=0``, and
+    ``use_tf32=0`` in the probe) so the reference stays a true FP32 run, as the CPU one was. ModelOpt's own provider
+    parser drops a CUDA provider that fails to load with only a warning, and ONNX Runtime then falls back to CPU, so
+    a probe session proves the provider is really in use.
+
+    Raises:
+        BuildError: The CUDA provider is not available or not used: no silent CPU run.
+    """
+    import onnxruntime as ort
+
+    if 'CUDAExecutionProvider' not in ort.get_available_providers():
+        raise BuildError(
+            'AutoCast needs onnxruntime-gpu with the CUDA provider on the build card; '
+            f'available: {ort.get_available_providers()}'
+        )
+    os.environ['NVIDIA_TF32_OVERRIDE'] = '0'
+    probe = onnx.helper.make_model(
+        onnx.helper.make_graph(
+            [onnx.helper.make_node('Identity', ['x'], ['y'])],
+            'probe',
+            [onnx.helper.make_tensor_value_info('x', onnx.TensorProto.FLOAT, [1])],
+            [onnx.helper.make_tensor_value_info('y', onnx.TensorProto.FLOAT, [1])],
+        ),
+        opset_imports=[onnx.helper.make_opsetid('', 13)],
+        ir_version=8,
+    )
+    session = ort.InferenceSession(
+        probe.SerializeToString(),
+        providers=[('CUDAExecutionProvider', {'device_id': device, 'use_tf32': 0})],
+    )
+    if session.get_providers()[0] != 'CUDAExecutionProvider':
+        raise BuildError(
+            f'the CUDA provider did not load for device {device}: {session.get_providers()}'
+        )
+    return [f'cuda:{device}']
+
+
 def lib_version_of(version: str) -> int:
     """``getInferLibVersion()`` of a ``tensorrt.__version__``: ``major * 10000 + minor * 100 + patch``."""
     major, minor, patch = (int(part) for part in version.split('.')[:3])
@@ -216,16 +261,18 @@ class TensorRtBackend:
             data = Path(scratch) / 'calibration.npz'
             arrays: dict[str, Any] = dict(calibration)
             np.savez(data, **arrays)
-            mixed = modelopt_autocast.convert_to_mixed_precision(
-                str(onnx_in),
-                low_precision_type='fp16',
-                nodes_to_exclude=list(autocast.nodes_to_exclude),
-                data_max=float(autocast.data_max),
-                init_max=float(autocast.init_max),
-                keep_io_types=True,
-                calibration_data=str(data),
-                providers=['cpu'],
-            )
+            device = 0  # the card ``card()`` reads and TensorRT builds on
+            with streaming_reference():
+                mixed = modelopt_autocast.convert_to_mixed_precision(
+                    str(onnx_in),
+                    low_precision_type='fp16',
+                    nodes_to_exclude=list(autocast.nodes_to_exclude),
+                    data_max=float(autocast.data_max),
+                    init_max=float(autocast.init_max),
+                    keep_io_types=True,
+                    calibration_data=str(data),
+                    providers=reference_providers(device),
+                )
         onnx.save(mixed, str(onnx_out))
 
     def build(
