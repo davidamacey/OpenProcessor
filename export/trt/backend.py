@@ -37,7 +37,7 @@ import numpy as np
 import onnx
 
 from src.utils.atomic_write import atomic_write_bytes
-from trt import engine_key as ek
+from trt import engine_key as ek, onnx_cut
 from trt.streaming_reference import streaming_reference
 
 
@@ -255,6 +255,12 @@ class TensorRtBackend:
         calibration: dict[str, np.ndarray],
         autocast: ek.Autocast,
     ) -> None:
+        held = onnx_cut.control_flow_nodes(onnx.load(str(onnx_in), load_external_data=False))
+        if held:
+            raise BuildError(
+                f'{onnx_in}: AutoCast (ModelOpt 0.48) cannot convert a graph with subgraphs; '
+                f'export the node without one: {held}'
+            )
         from modelopt.onnx import autocast as modelopt_autocast
 
         with tempfile.TemporaryDirectory(prefix='autocast-') as scratch:

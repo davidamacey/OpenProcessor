@@ -83,6 +83,16 @@ def _producers_and_consumers(
     return producers, consumers
 
 
+def control_flow_nodes(model: onnx.ModelProto) -> list[str]:
+    """``<op> <name>`` of every node of the graph that holds a subgraph (``If``, ``Loop``, ``Scan``), in graph order."""
+    graph_kinds = (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS)
+    return [
+        f'{node.op_type} {node.name}'
+        for node in model.graph.node
+        if any(attr.type in graph_kinds for attr in node.attribute)
+    ]
+
+
 def tensors_leaving(model: onnx.ModelProto, prefix: str) -> list[str]:
     """The tensors produced by a node whose name starts with ``prefix`` and consumed outside it (or that are
     graph outputs), sorted by name."""
