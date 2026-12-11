@@ -1,6 +1,7 @@
 //! The recogniser at one input width: body, the tail that makes one token per column of the pooled
 //! map, the transformer layers and the class head.
 
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::vit::{LayerNorm, Sdpa};
 use gpu_nn::net::{Step, View};
@@ -32,9 +33,22 @@ pub const PAD_LOGIT: f32 = -1.0e30;
 ///
 /// [`SpecError::Shape`] for a width that is not a bucket of the recogniser.
 pub fn lower_rec(spec: &RecSpec, width: usize) -> Result<Lowered, SpecError> {
+    lower_rec_at(spec, width, Precision::Fp32)
+}
+
+/// [`lower_rec`] for `precision` (see [`super::lower_det_at`]).
+///
+/// # Errors
+///
+/// As [`lower_rec`].
+pub fn lower_rec_at(
+    spec: &RecSpec,
+    width: usize,
+    precision: Precision,
+) -> Result<Lowered, SpecError> {
     Shape::rec(width)?;
     let hw = (REC_HEIGHT, width);
-    let mut low = Low::default();
+    let mut low = Low::at(precision);
     let outs = lower_body(
         &mut low,
         BodySpec {
