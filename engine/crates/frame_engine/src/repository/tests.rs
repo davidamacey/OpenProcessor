@@ -200,6 +200,54 @@ async fn unloading_everything_ends_every_model_thread_and_returns_the_card_memor
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_preload_that_fails_ends_the_threads_of_the_models_it_loaded() {
+    // The start that refuses ends the process; a model thread still dropping its TensorRT engine
+    // then races the library's exit teardown. A failed preload leaves nothing loaded.
+    let c = card(8 * MIB, &["stub_a"]);
+    let repo = c.repo.clone();
+    let refused = tokio::task::spawn_blocking(move || {
+        repo.preload(&["stub_a".to_owned(), "missing".to_owned()])
+    })
+    .await
+    .expect("the preload ran")
+    .expect_err("the second model is unknown");
+    assert_eq!(refused.model, "missing");
+    assert_eq!(
+        c.registry.state(&ModelId::new("stub_a")),
+        Some(ResidencyState::Unloaded),
+        "the first model's thread ended before the refusal returned"
+    );
+    assert_eq!(
+        c.governor.snapshot().leased_bytes(),
+        0,
+        "its memory is back"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_start_step_that_fails_ends_every_model_thread_and_a_good_start_keeps_them() {
+    let c = card(8 * MIB, &["stub_a"]);
+    let repo = c.repo.clone();
+    tokio::task::spawn_blocking(move || {
+        repo.preload(&["stub_a".to_owned()]).expect("loads");
+        let kept: Result<u8, String> = repo.unload_on_error(Ok(7));
+        assert_eq!(kept, Ok(7));
+        assert!(
+            repo.is_ready("stub_a"),
+            "a good step leaves the models loaded"
+        );
+        let failed: Result<u8, String> = repo.unload_on_error(Err("frame pool".to_owned()));
+        assert_eq!(failed, Err("frame pool".to_owned()));
+    })
+    .await
+    .expect("ran");
+    assert_eq!(
+        c.registry.state(&ModelId::new("stub_a")),
+        Some(ResidencyState::Unloaded)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_model_no_family_serves_is_refused_and_an_unknown_one_is_not_found() {
     let c = card(8 * MIB, &["other"]);
     assert!(matches!(
