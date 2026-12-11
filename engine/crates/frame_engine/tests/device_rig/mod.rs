@@ -1,0 +1,240 @@
+//! What the device tests that put one model on both executors share: the card, the two executors'
+//! sessions, the photo inputs and the placement of a one-network model on a TensorRT engine
+//! (`trt_rows_fp16_device`, `permodel_timing_device`). Each test crate that includes this uses part of it.
+#![expect(
+    dead_code,
+    reason = "each test crate that includes this module uses part of it"
+)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use frame_engine::metrics::Metrics;
+use frame_engine::models::config::{NativeSettings, PrecisionChoice, RowsPrecisions};
+use frame_engine::models::device::CudaSessions;
+use frame_engine::models::executor::{ExecutorChoices, ExecutorSessions};
+use frame_engine::models::families::{Family, Folder, Sessions};
+use frame_engine::models::rows::RowsRun;
+use frame_engine::models::trt::device::TrtSessions;
+use frame_engine::models::trt::embed::Rows;
+use frame_engine::models::trt::needed::needed_for;
+use gpu_frame::{Context, DeviceBuf, DeviceCap, FramePool, Stream};
+use gpu_nn::kernels::{NnRuntime, Options};
+use gpu_nn::net::fp16::Precision;
+use gpu_runtime::{
+    CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, LoadContext, ModelId, NoSink,
+    PinnedPool, VramBudget, WeightStore,
+};
+
+pub const MAX_PHOTOS: usize = 64;
+
+/// `count` planar `uint8` images in device memory, one after another.
+pub struct Batch {
+    pub buf: DeviceBuf,
+    pub count: usize,
+}
+
+pub fn env_path(name: &str) -> PathBuf {
+    PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set")))
+}
+
+pub fn model_name(variable: &str, default: &str) -> String {
+    std::env::var(variable).unwrap_or_else(|_| default.to_owned())
+}
+
+/// A planar `uint8` image of `h` x `w` cut from `photo` (RGB, `width` x `height`): the whole photo
+/// resized by nearest neighbour, or with `band` a horizontal band of it (`index` of `of`).
+pub fn planes(
+    photo: &turbojpeg::Image<Vec<u8>>,
+    (h, w): (usize, usize),
+    band: (usize, usize),
+) -> Vec<u8> {
+    let (index, of) = band;
+    let band_h = (photo.height / of).max(1);
+    let top = (index * band_h).min(photo.height - band_h);
+    let mut out = vec![0u8; 3 * h * w];
+    for y in 0..h {
+        let sy = top + y * band_h / h;
+        for x in 0..w {
+            let sx = x * photo.width / w;
+            let at = sy * photo.pitch + sx * 3;
+            for c in 0..3 {
+                out[c * h * w + y * w + x] = photo.pixels[at + c];
+            }
+        }
+    }
+    out
+}
+
+pub fn photos() -> Vec<turbojpeg::Image<Vec<u8>>> {
+    let dir = env_path("OP_TRT_TEST_PHOTOS");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"))
+        })
+        .collect();
+    files.sort();
+    files.truncate(MAX_PHOTOS);
+    assert!(!files.is_empty(), "{}: no .jpg photos", dir.display());
+    files
+        .iter()
+        .map(|p| {
+            let bytes = std::fs::read(p).expect("a photo");
+            turbojpeg::decompress(&bytes, turbojpeg::PixelFormat::RGB).expect("a JPEG")
+        })
+        .collect()
+}
+
+/// The card, the two executors' sessions and what a placed model needs to load.
+pub struct Rig {
+    pub runtime: Arc<NnRuntime>,
+    pub dev: Arc<CudaDevice>,
+    pub governor: Arc<EvictingGovernor>,
+    pub weights: Arc<WeightStore<CudaDevice>>,
+    pub rust: Arc<CudaSessions>,
+    pub trt: Arc<TrtSessions>,
+    pub metrics: Arc<Metrics>,
+    pub stream: Arc<Stream>,
+    pub pool: FramePool,
+    pub root: PathBuf,
+}
+
+pub fn rig() -> Rig {
+    let metrics = Metrics::new();
+    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).expect("kernel runtime"));
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the card"),
+    );
+    let (_, total) = dev.mem_info().expect("the card's memory");
+    let governor = Arc::new(
+        EvictingGovernor::new(
+            VramBudget {
+                budget_bytes: total,
+                headroom_bytes: 1 << 30,
+                reserved_external_bytes: 0,
+            },
+            dev.clone(),
+        )
+        .expect("a budget"),
+    );
+    let staging = Arc::new(PinnedPool::new(Arc::clone(&dev), 1 << 20, 2).expect("staging"));
+    let weights = Arc::new(WeightStore::new(
+        Arc::clone(&dev),
+        Arc::clone(&governor),
+        staging,
+        Arc::new(NoSink),
+        Duration::from_secs(5),
+    ));
+    let capability = runtime.gpu().compute_capability();
+    let rust = Arc::new(CudaSessions::new(
+        Arc::clone(&runtime),
+        Precision::Fp32,
+        metrics.models.clone(),
+    ));
+    let lib_dir = std::env::var("OP_TRT_LIB_DIR").unwrap_or_else(|_| "/opt/nvidia/lib".to_owned());
+    let trt = Arc::new(TrtSessions::open(
+        (Path::new(&lib_dir), true),
+        (
+            (capability.major, capability.minor),
+            &selected.card().name.clone(),
+        ),
+        Arc::clone(&rust),
+        metrics.models.clone(),
+    ));
+    let ctx = Context::new(0).expect("a context");
+    let stream = Stream::new(&ctx).expect("a stream");
+    let pool = FramePool::new(&ctx, DeviceCap::new(1 << 30)).expect("a pool");
+    Rig {
+        runtime,
+        dev,
+        governor,
+        weights,
+        rust,
+        trt,
+        metrics,
+        stream,
+        pool,
+        root: env_path("OP_TRT_TEST_MODELS"),
+    }
+}
+
+/// One model placed on TensorRT at the choice `choice`, loaded under the id `id`.
+pub struct Placed {
+    pub run: Box<dyn RowsRun>,
+    pub shapes: Vec<(usize, usize)>,
+    pub precision: String,
+    pub guarded: bool,
+    /// The values of one row of the answer: the class count of a classifier.
+    pub channels: usize,
+}
+
+pub fn place(rig: &Rig, family: Family, name: &str, kind: Rows, choice: PrecisionChoice) -> Placed {
+    place_at(rig, family, name, kind, choice, None)
+}
+
+/// [`place`] at `shapes` instead of the shapes the current settings serve, for an engine built for
+/// the shapes of an earlier setting (the engine is still found by what it was built for).
+pub fn place_at(
+    rig: &Rig,
+    family: Family,
+    name: &str,
+    kind: Rows,
+    choice: PrecisionChoice,
+    shapes: Option<&[(usize, usize)]>,
+) -> Placed {
+    let settings = NativeSettings::default();
+    let wanted = needed_for(&rig.root, name, &settings).expect("the models' engines are listed");
+    let first = wanted.first().expect("the model needs engines");
+    let at = Folder {
+        dir: first.dir.clone(),
+        max_batch: first.max_batch,
+    };
+    let rows = RowsPrecisions {
+        encoder: choice,
+        ocr: choice,
+    };
+    let sessions = ExecutorSessions::new(
+        Arc::clone(&rig.rust) as Arc<dyn Sessions<CudaDevice>>,
+        Arc::new(Arc::clone(&rig.trt)),
+        ExecutorChoices::default(),
+        rig.metrics.models.clone(),
+    )
+    .with_rows_precisions(rows);
+    let placement = sessions
+        .place_rows(
+            family,
+            name,
+            &at,
+            (kind, shapes.unwrap_or(&first.shapes)),
+            &rig.governor,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let on = placement
+        .trt
+        .as_ref()
+        .unwrap_or_else(|| panic!("{name} did not land on TensorRT: {}", placement.resolution));
+    let id_text = format!("{name}@{choice:?}");
+    let id = ModelId::new(&id_text);
+    let ctx = LoadContext {
+        id: &id,
+        weights: &rig.weights,
+        device: &rig.dev,
+    };
+    let run = sessions
+        .trt_rows(&ctx, &at, on)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    Placed {
+        run,
+        shapes: shapes.unwrap_or(&first.shapes).to_vec(),
+        precision: on.engine.record.build.precision.clone(),
+        guarded: on.rerun.is_some(),
+        channels: on.tails.channels(),
+    }
+}
