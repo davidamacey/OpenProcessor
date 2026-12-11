@@ -408,6 +408,28 @@ def test_a_missing_checkpoint_and_an_unknown_recipe_are_refused(
         be.source_checkpoint('no_such_model', ctx.source_dir, 'a' * 64)
 
 
+def test_a_supplied_models_missing_source_says_where_to_put_it(tmp_path: Path) -> None:
+    # the plate detector is the project's own: no publisher, so "run the weights step" cannot fetch it
+    with pytest.raises(be.BuildError) as refused:
+        be.source_checkpoint('identity_text_detector', tmp_path, 'a' * 64)
+    text = str(refused.value)
+    assert str(tmp_path / 'identity_text_detector' / 'identity_text_detector.pt') in text
+    assert 'identity_text_detector.onnx' in text
+    assert 'not published' in text
+    assert 'models install --only identity_text_detector' in text
+
+
+@pytest.mark.parametrize('name', ['identity_text_detector.pt', 'identity_text_detector.onnx'])
+def test_a_supplied_models_file_is_its_source_checkpoint(tmp_path: Path, name: str) -> None:
+    folder = tmp_path / 'identity_text_detector'
+    folder.mkdir()
+    (folder / name).write_bytes(b'the users detector')
+    digest = ek.sha256_file(folder / name)
+    assert be.source_checkpoint('identity_text_detector', tmp_path, digest) == folder / name
+    with pytest.raises(be.BuildError, match='is not the'):
+        be.source_checkpoint('identity_text_detector', tmp_path, 'b' * 64)
+
+
 def test_a_cut_graph_that_does_not_carry_the_weights_builds_no_engine(
     ctx: be.Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -49,6 +49,9 @@ def test_the_load_check_runs_in_a_process_without_the_tf32_variable(
     assert seen['env']['CUDA_VISIBLE_DEVICES'] == '3'
     assert seen['cmd'][-1] == str(tmp_path / 'engine.plan')
     assert seen['timeout'] > 0
+    # not `-I`: isolated mode drops the user site, where the builder's tensorrt wheel is installed
+    assert '-I' not in seen['cmd']
+    assert seen['cwd'] == tmp_path
 
 
 def test_a_plan_that_does_not_load_in_a_clean_process_fails_the_build(

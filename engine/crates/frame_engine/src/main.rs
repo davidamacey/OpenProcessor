@@ -107,7 +107,11 @@ fn engines(action: &EnginesAction, settings: &Settings) -> Result<(Vec<String>, 
         .clone()
         .or_else(|| settings.native.model_dir.clone())
         .ok_or("no repository: pass --model-dir or set OP_FRAME_ENGINE_MODEL_DIR")?;
-    let wanted = needed::needed(&root, &settings.native, all)?;
+    let needs = needed::needed(&root, &settings.native, all)?;
+    for why in &needs.unsupplied {
+        tracing::warn!("engines: {why}");
+    }
+    let wanted = needs.engines;
     if !check {
         return Ok((wanted.iter().map(needed::Needed::line).collect(), true));
     }

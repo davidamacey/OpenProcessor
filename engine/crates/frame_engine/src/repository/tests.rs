@@ -9,7 +9,7 @@ use gpu_runtime::{
     EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget,
     WeightStore,
 };
-use gpu_sched::SystemClock;
+use gpu_sched::{ResidencyState, SystemClock};
 use tonic::{Code, Request};
 
 use super::{
@@ -169,6 +169,34 @@ async fn a_model_is_on_the_card_only_after_an_explicit_load() {
         .unload("other")
         .await
         .expect("so is one never loaded");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unloading_everything_ends_every_model_thread_and_returns_the_card_memory() {
+    // A model's executor (a TensorRT engine and its contexts) is dropped on the model's own thread; a
+    // repository dropped without an unload leaves that thread running while the process exits.
+    let c = card(8 * MIB, &["stub_a", "stub_b"]);
+    c.repo.load("stub_a").await.expect("loads");
+    c.repo.load("stub_b").await.expect("loads");
+    let held = c.governor.snapshot().leased_bytes();
+    assert!(held > 0, "the models hold card memory");
+    let repo = c.repo.clone();
+    let failed = tokio::task::spawn_blocking(move || repo.unload_all())
+        .await
+        .expect("the unload ran");
+    assert!(failed.is_empty(), "{failed:?}");
+    for name in ["stub_a", "stub_b"] {
+        assert!(!c.repo.is_ready(name), "{name}");
+        assert_eq!(
+            c.registry.state(&ModelId::new(name)),
+            Some(ResidencyState::Unloaded),
+            "{name}: its thread ended (the runner is joined before the state moves)"
+        );
+    }
+    assert!(
+        c.governor.snapshot().leased_bytes() < held,
+        "the leases are back"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

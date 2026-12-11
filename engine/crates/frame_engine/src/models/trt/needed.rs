@@ -205,25 +205,66 @@ pub fn every_model(root: &Path) -> Vec<String> {
     names
 }
 
+/// The default models the project does not publish: the user supplies the source file
+/// (`<model cache>/pytorch_models/<model>/<model>.pt` or `.onnx`, `export/model_sources.py`), and an
+/// install without one has the model's config and no weights. Plate finding then stays off
+/// (`system_capabilities.identity_text_status_of`); no other model may be missing its weights
+/// without stopping the list.
+pub const USER_SUPPLIED: [&str; 1] = ["identity_text_detector"];
+
+/// What the engines of a repository need, and the supplied models left out.
+#[derive(Debug, Default)]
+pub struct Needs {
+    /// Every engine the settings need.
+    pub engines: Vec<Needed>,
+    /// One sentence for each user-supplied model that has no weights, so no engine is requested.
+    pub unsupplied: Vec<String>,
+}
+
+/// Why `name` is left out of the list: a user-supplied model whose newest version holds no weights
+/// file. `None` for every other model, or a supplied one that is installed.
+fn unsupplied(root: &Path, name: &str) -> Option<String> {
+    if !USER_SUPPLIED.contains(&name) {
+        return None;
+    }
+    let dir = root.join(name);
+    let weights = versions(&dir)
+        .last()
+        .map(|v| dir.join(v.to_string()).join("model.safetensors"));
+    if weights.is_some_and(|w| fs::metadata(w).is_ok_and(|m| m.len() > 0)) {
+        return None;
+    }
+    Some(format!(
+        "{name}: no engine is requested: the model is the project's own and is not published, and no weights are installed; \
+         put a one-class detector at <model cache>/pytorch_models/{name}/{name}.pt (or {name}.onnx), then run \
+         `./openprocessor models install --only {name}`; plate finding stays off until then"
+    ))
+}
+
 /// Every engine the models of `root` need under `settings`: the models of the start list
 /// (`OP_FRAME_ENGINE_PRELOAD`), or with `all` every model of the repository; none, and nothing
-/// read, when every family runs on `rust`.
+/// read, when every family runs on `rust`. A user-supplied model without weights is named in
+/// [`Needs::unsupplied`] and asks for no engine.
 ///
 /// # Errors
 ///
 /// A model's folder, config or manifest cannot be read.
-pub fn needed(root: &Path, settings: &NativeSettings, all: bool) -> Result<Vec<Needed>, String> {
+pub fn needed(root: &Path, settings: &NativeSettings, all: bool) -> Result<Needs, String> {
+    let mut out = Needs::default();
     if !settings.executor.may_use_tensorrt() {
-        return Ok(Vec::new());
+        return Ok(out);
     }
     let names = if all {
         every_model(root)
     } else {
         settings.preload.clone()
     };
-    let mut out = Vec::new();
     for name in &names {
-        out.extend(needed_for(root, name, settings)?);
+        if let Some(why) = unsupplied(root, name) {
+            out.unsupplied.push(why);
+            continue;
+        }
+        out.engines.extend(needed_for(root, name, settings)?);
     }
     Ok(out)
 }

@@ -365,8 +365,21 @@ impl Pipeline for GpuPipeline {
     }
 
     async fn close(self) {
-        let Self { flow, gpu, .. } = self;
+        let Self {
+            flow, gpu, native, ..
+        } = self;
         drop(flow);
+        // Every model thread ends before the process does: each drops its TensorRT engine and
+        // contexts, which must not race the library's exit teardown.
+        let repository = native.repository.clone();
+        match tokio::task::spawn_blocking(move || repository.unload_all()).await {
+            Ok(failed) => {
+                for (model, why) in failed {
+                    tracing::warn!(%model, "the model did not unload at close: {why}");
+                }
+            }
+            Err(e) => tracing::warn!("the unload of the models at close failed: {e}"),
+        }
         if Arc::try_unwrap(gpu).is_err() {
             tracing::warn!(
                 "photos still hold the pipeline: its card memory is left to process exit"

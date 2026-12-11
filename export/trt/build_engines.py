@@ -309,7 +309,14 @@ def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
     if recipe is None:
         raise BuildError(f'{model}: no recipe names its source')
     if recipe.supplied:
-        found = [p for n in recipe.supplied if (p := source_dir / recipe.models[0] / n).is_file()]
+        wanted = [source_dir / recipe.models[0] / n for n in recipe.supplied]
+        found = [p for p in wanted if p.is_file()]
+        if not found:
+            raise BuildError(
+                f'{model}: its weights are installed but its source file is gone, and the model is the '
+                f"project's own and not published: put the one-class detector at {wanted[0]} (or "
+                f'{wanted[1].name} beside it), then run `./openprocessor models install --only {model}`'
+            )
     else:
         found = [p for p in (source_dir / recipe.sources[0].name,) if p.is_file()]
     if not found:
