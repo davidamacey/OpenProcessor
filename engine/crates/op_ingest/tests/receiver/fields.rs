@@ -110,3 +110,62 @@ async fn a_request_without_a_resolved_project_is_refused_before_its_body_is_read
     );
     assert!(landing_files(&rig.landing_root).is_empty());
 }
+
+#[tokio::test]
+async fn the_stages_field_reaches_the_sink_as_the_json_object_that_was_sent() {
+    let rig = rig(&[]);
+    let a = pattern(6, 700);
+    let (content_type, body) = form(&[
+        ("images", Some("a.jpg"), &a),
+        ("stages", None, br#"{"faces": false, "ocr": false}"#),
+    ]);
+    let got = answer(
+        &rig.app,
+        multipart_request(&content_type, None, Body::from(body)),
+    )
+    .await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let end = rig.sink.ends.lock().unwrap()[0].clone();
+    assert_eq!(
+        end.stages,
+        Some(serde_json::json!({"faces": false, "ocr": false}))
+    );
+}
+
+#[tokio::test]
+async fn a_form_without_stages_sends_none_and_a_blank_one_counts_as_none() {
+    for fields in [vec![], vec![("stages", None, b"  ".as_slice())]] {
+        let rig = rig(&[]);
+        let a = pattern(7, 700);
+        let mut parts = vec![("images", Some("a.jpg"), a.as_slice())];
+        parts.extend(fields);
+        let (content_type, body) = form(&parts);
+        let got = answer(
+            &rig.app,
+            multipart_request(&content_type, None, Body::from(body)),
+        )
+        .await;
+        assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+        assert_eq!(rig.sink.ends.lock().unwrap()[0].stages, None);
+    }
+}
+
+#[tokio::test]
+async fn stages_that_are_not_a_json_object_are_a_422_and_nothing_is_handed_on() {
+    for bad in [&b"[\"faces\"]"[..], b"{faces: false}", b"true"] {
+        let rig = rig(&[]);
+        let a = pattern(8, 700);
+        let (content_type, body) = form(&[("images", Some("a.jpg"), &a), ("stages", None, bad)]);
+        let got = answer(
+            &rig.app,
+            multipart_request(&content_type, None, Body::from(body)),
+        )
+        .await;
+        assert_eq!(got.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", got.body);
+        assert_eq!(
+            got.body["detail"][0]["loc"],
+            serde_json::json!(["body", "stages"])
+        );
+        assert!(rig.sink.ends.lock().unwrap().is_empty());
+    }
+}

@@ -3,7 +3,7 @@
 //! and from `src/services/curation/upload_ingest.py`: which identifier a photo gets, which
 //! extension it is judged by, and the per-photo refusals with their messages.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use super::refusal::Refusal;
@@ -43,6 +43,29 @@ pub fn parse_image_paths(raw: &str) -> Result<Vec<String>, Refusal> {
             _ => Err(Refusal::PathsNotList),
         })
         .collect()
+}
+
+/// The `stages` field of a curation upload (the stages this run skips), as the JSON object it
+/// is. The receiver checks only that it is an object; the Python API owns the stage names and
+/// answers 422 `processing_invalid` for one it does not know or may not turn on.
+///
+/// # Errors
+///
+/// [`Refusal::Validation`] (422, FastAPI's list shape) for text that is not a JSON object.
+pub fn parse_stages(raw: &str) -> Result<Value, Refusal> {
+    let invalid = |kind: &str, msg: String| {
+        Refusal::Validation(vec![json!({
+            "type": kind,
+            "loc": ["body", "stages"],
+            "msg": msg,
+            "input": raw,
+        })])
+    };
+    match serde_json::from_str::<Value>(raw) {
+        Ok(value @ Value::Object(_)) => Ok(value),
+        Ok(_) => Err(invalid("dict_type", "Input should be a JSON object".into())),
+        Err(e) => Err(invalid("json_invalid", format!("Invalid JSON: {e}"))),
+    }
 }
 
 /// The identifier of photo `index` when `image_paths` was not sent: its file name, or
@@ -187,6 +210,21 @@ mod tests {
         assert_eq!(python_repr(".\u{e9}\u{4e2d}"), "'.\u{e9}\u{4e2d}'");
         assert_eq!(python_repr(".\u{1f600}"), "'.\u{1f600}'");
         assert_eq!(python_repr("\\"), "'\\\\'");
+    }
+
+    #[test]
+    fn stages_must_be_a_json_object() {
+        assert_eq!(
+            parse_stages(r#"{"faces": false}"#).unwrap(),
+            json!({"faces": false})
+        );
+        assert_eq!(parse_stages("{}").unwrap(), json!({}));
+        for bad in ["[]", "true", "\"faces\"", "null", "{faces}", ""] {
+            assert!(
+                matches!(parse_stages(bad), Err(Refusal::Validation(_))),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

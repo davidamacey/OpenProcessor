@@ -51,6 +51,10 @@ pub struct UploadedRequest {
     pub run_id: Option<String>,
     /// The photos, in index order.
     pub photos: Vec<UploadedPhoto>,
+    /// The stages this run skips (a curation upload's form field `stages`); left out when the
+    /// form had none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stages: Option<serde_json::Value>,
     /// The core routes' form fields; left out of a curation upload.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<CoreOptions>,

@@ -70,6 +70,10 @@ pub struct UploadEnd {
     pub source: String,
     /// The tag of the call, recorded as the ingest run id.
     pub run_id: Option<String>,
+    /// The curation form's `stages`: the stages this run skips, a JSON object forwarded to the
+    /// Python API as it was sent; `None` when the form had none (and always `None` for a core
+    /// upload, whose switches are in `options`).
+    pub stages: Option<serde_json::Value>,
     /// The core routes' form fields; `None` for a curation upload.
     pub options: Option<CoreOptions>,
     /// What the caller was granted before the body was read (the fields to forward on the commit).
