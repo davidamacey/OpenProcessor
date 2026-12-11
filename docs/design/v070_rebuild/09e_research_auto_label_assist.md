@@ -38,7 +38,7 @@ high-resolution photos; nothing in this file names its location, folders or file
 | [auto_label_loop_plan.md](../auto_label_loop_plan.md) | **partly superseded, kept** | for the rebuild this plan replaces its job-directory storage (3.1), event file (3.2), write-ahead budget file (5.8), worker and trigger protocol (D4, 8), control routes (10) and the Run panel controls (11). Its algorithm (5.2-5.7), statistics (6) and quality safeguards (7) stay the as-built reference and are cited, not restated. It is cited by `docs/WHITEPAPER.md` and the docs-site guide, so it is not deleted |
 | [selectable_assist_plan.md](../selectable_assist_plan.md) | not superseded | the `assist_run` family is a separate, short, human-driven job; the loop reuses its core (sampling, `ask_sample`, proposal) |
 | [cq3_label_operations.md](../cq3_label_operations.md) | not superseded; **reused** | the loop's propagation and rollback become label operations (section 5.6) instead of a second undo mechanism |
-| [processing_plans_plan.md](../processing_plans_plan.md) | not superseded; boundary only | its rule "VLM is not a branch" stands: VLM labeling stays a worker and loop feature, never an ingest plan stage |
+| `processing_plans_plan.md` (deleted; its curation part is plan 10) | not superseded; boundary only | its rule "VLM is not a branch" stands: VLM labeling stays a worker and loop feature, never an ingest plan stage |
 
 ---
 

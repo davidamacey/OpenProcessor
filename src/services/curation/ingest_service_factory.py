@@ -18,14 +18,17 @@ from src.services.models import suppression as model_suppression
 
 
 if TYPE_CHECKING:
+    from src.schemas.curation.processing import StageOverride
     from src.services.curation.ingest_recipe import IngestRecipe
 
 
 async def get_ingest_service(
-    registry: Any, recipe: IngestRecipe | None = None
+    registry: Any, recipe: IngestRecipe | None = None, *, stages: StageOverride | None = None
 ) -> CurationIngestService:
     """The ingest service for ``recipe``; with none, the bound project's own (its stored processing
-    choice, :func:`~src.services.curation.ingest_library_settings.project_recipe`). Refuses with 503
+    choice narrowed by ``stages``, the stages one run skips,
+    :func:`~src.services.curation.ingest_library_settings.project_recipe`). Refuses with 422
+    ``processing_invalid`` for a ``stages`` that turns on what the choice has off, and with 503
     until the app has started, and with 503 when a detector is needed (the choice runs ``detect``) and
     none is configured."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
@@ -44,7 +47,7 @@ async def get_ingest_service(
     profile = profiles.detectors[0]
     policy = await get_ingest_policy()
     if recipe is None:
-        recipe = await project_recipe()
+        recipe = await project_recipe(stages)
     if recipe.runs('detect') and not profile.detector_model:
         raise RequestRejectedError(
             status_code=503,

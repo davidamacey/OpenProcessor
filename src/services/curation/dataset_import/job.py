@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from src.clients.model_pool import AsyncModelPool
     from src.clients.pe_encoder import PEEncoder
+    from src.schemas.curation.processing import StageOverride
     from src.services.curation.dataset_import.scan import ScanEntry
     from src.tasks.runtime.context import JobContext
 
@@ -80,7 +81,9 @@ async def open_ingest_runtime() -> IngestRuntime:
     return IngestRuntime(pool, engine, PEEncoder(triton_pool=pool))
 
 
-async def _import_service(runtime: IngestRuntime, *, need_detector: bool) -> Any:
+async def _import_service(
+    runtime: IngestRuntime, *, need_detector: bool, stages: StageOverride | None = None
+) -> Any:
     from src.services.curation.detector_class_map import ensure_detector_classes
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_detector import refreshed_ingest_profiles
@@ -102,7 +105,7 @@ async def _import_service(runtime: IngestRuntime, *, need_detector: bool) -> Any
         policy=await get_ingest_policy(),
         location_policy=get_location_policy,
         class_ensurer=ensure_detector_classes,
-        recipe=await project_recipe(),
+        recipe=await project_recipe(stages),
         suppression=await model_suppression.stored_for(
             [profile.detector_model, *(p.detector_model for p in later)]
         ),
@@ -163,6 +166,7 @@ async def _import_entries(
         runtime,
         need_detector=request.options.processing == 'propose'
         or (has_region and parents == 'detect'),
+        stages=request.options.stages,
     )
     import_ctx = ImportContext(
         import_id=str(record.id),

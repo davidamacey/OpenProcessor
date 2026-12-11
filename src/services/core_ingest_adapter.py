@@ -50,18 +50,17 @@ def _refusal(code: str, detail: str) -> RequestRejectedError:
 
 
 def override_of(options: CoreOptions) -> StageOverride:
-    """What the request's switches skip for this run: a switch that is off turns its stage off (the
-    stages that need it go too, :func:`~src.domain.processing_choice.narrow`); one that is on says
-    nothing, so the library's own choice decides. ``detect_near_duplicates`` is also off with
-    ``defer_heavy_ops``."""
+    """What the request's switches say about this run: a switch that is off turns its stage off (the
+    stages that need it go too, :func:`~src.domain.processing_choice.narrow`); one that is on asks for
+    the stage, which the library's choice must have on (else 422 ``stage_not_in_choice``); one the
+    form did not carry says nothing, so the library's own choice decides. ``detect_near_duplicates``
+    is also off with ``defer_heavy_ops``."""
     return StageOverride(
-        detect=None if options.enable_detection else False,
-        embed_frame=None if options.enable_clip else False,
-        faces=None if options.enable_faces else False,
-        ocr=None if options.enable_ocr else False,
-        near_duplicates=(
-            None if options.detect_near_duplicates and not options.defer_heavy_ops else False
-        ),
+        detect=options.enable_detection,
+        embed_frame=options.enable_clip,
+        faces=options.enable_faces,
+        ocr=options.enable_ocr,
+        near_duplicates=False if options.defer_heavy_ops else options.detect_near_duplicates,
     )
 
 

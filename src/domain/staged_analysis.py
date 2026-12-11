@@ -1,4 +1,4 @@
-"""The two analyses a staged ingest leaves for later, and the ledger rows that say so.
+"""The analyses a staged ingest or a processing choice leaves for later, and the ledger rows that say so.
 
 A library on the ``tiny`` footprint ingests staged (``OP_STAGED_INGEST``): the engine plan of an ingest holds the
 detector and the library encoder, and the faces and the whole-photo text are not read. The photo's ``face_detector``
@@ -12,10 +12,14 @@ from __future__ import annotations
 from typing import Final, Literal, TypeGuard, get_args
 
 
-AnalysisScope = Literal['faces', 'ocr']
+AnalysisScope = Literal['faces', 'ocr', 'signals']
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
 
-LEDGER_KIND: Final[dict[AnalysisScope, str]] = {'faces': 'face_detector', 'ocr': 'text_reader'}
+LEDGER_KIND: Final[dict[AnalysisScope, str]] = {
+    'faces': 'face_detector',
+    'ocr': 'text_reader',
+    'signals': 'signals',
+}
 """The analysis-ledger kind of each scope."""
 
 STAGED_REASON: Final = 'staged'

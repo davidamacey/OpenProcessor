@@ -72,7 +72,9 @@ async def start_bulk_ingest(
     resume the interrupted, canceled or partly failed run of the same source
     (``resumed: true``). One run per project at a time (409 ``bulk_ingest_busy``)."""
     if body.s3 is not None or body.source_id is not None:
-        return await start_run_now(session, await resolve_bulk_source(body), registry)
+        return await start_run_now(
+            session, await resolve_bulk_source(body), registry, stages=body.stages
+        )
     kind: Literal['folder', 'manifest'] = 'folder' if body.folder is not None else 'manifest'
     location = body.folder or body.manifest or ''
     extensions = normalise_extensions(body.extensions)
@@ -89,9 +91,10 @@ async def start_bulk_ingest(
             source_tag=body.source,
             batch_size=body.batch_size,
             concurrency=body.concurrency,
+            stages=body.stages.skipped() if body.stages else {},
         )
     )
-    return await start_run_now(session, source, registry, checked=True)
+    return await start_run_now(session, source, registry, checked=True, stages=body.stages)
 
 
 @router.get('/ingest/bulk', response_model=BulkIngestList)

@@ -138,11 +138,13 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
                 scanned = await asyncio.to_thread(
                     scan_source, source, should_stop=ctx.cancelled, full=source.one_shot
                 )
+        options = BulkOptions(**ctx.params['options'])
         sender = url_sender(
             loopback_url(),
             api_prefix=get_curation_config().api_prefix,
             project=str(ctx.project_slug),
             objects=source.backend == 's3',
+            stages=options.stages,
         )
         assert ctx.project_id is not None  # a project-scoped kind
         try:
@@ -156,7 +158,7 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
                     fencing_token=ctx.fencing_token,
                 ),
                 reporter=ctx,
-                options=BulkOptions(**ctx.params['options']),
+                options=options,
                 run_id=str(ctx.job_id),
                 prior=ctx.resume_from,
                 unreadable=scanned.unreadable,

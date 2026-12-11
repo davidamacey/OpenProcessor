@@ -24,6 +24,7 @@ from src.routers.curation._common import router
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.processing import ProcessingProposal, ProcessingUpdate, ProcessingView
 from src.services.curation import processing_store
+from src.services.curation.processing_backfill import backfill_steps
 from src.services.curation.processing_store import StoredChoiceInvalidError
 from src.services.curation.processing_view import view_of
 
@@ -70,19 +71,22 @@ async def put_processing(body: ProcessingUpdate, session: DbSessionDep) -> Proce
     and the sentence. 409 `revision_conflict` when `expected_revision` is not the settings
     revision, 409 `in_use` while a faces purge runs and faces would turn on. Affects new photos
     only; stored data is never changed. A library's `faces` stage is its `faces_enabled` setting
-    and the two are written together."""
+    and the two are written together. The answer's `backfill` lists, for each stage the write turned on, the
+    request that fills it for the photos stored while it was off."""
     project_id = current_project_id()
+    kind = current_project().record.kind
+    try:
+        before = (await processing_store.read(session, project_id, kind)).choice.stages
+    except StoredChoiceInvalidError:
+        before = None  # a write that repairs a broken choice has no "before" to compare with
     try:
         stored = await processing_store.write(
-            session,
-            project_id,
-            current_project().record.kind,
-            body,
-            expected_revision=body.expected_revision,
+            session, project_id, kind, body, expected_revision=body.expected_revision
         )
     except ChoiceError as err:
         raise _refusal(422, err) from err
-    return await view_of(session, project_id, stored.choice, stored.row)
+    steps = [] if before is None else backfill_steps(stored.choice.stages - before)
+    return await view_of(session, project_id, stored.choice, stored.row, steps)
 
 
 @router.post(

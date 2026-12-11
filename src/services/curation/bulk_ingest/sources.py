@@ -73,6 +73,8 @@ class IngestSource:
     source_tag: str = 'source'
     batch_size: int = DEFAULT_BATCH_SIZE
     concurrency: int = DEFAULT_CONCURRENCY
+    stages: dict[str, bool] = field(default_factory=dict)
+    """The stages a run of this source skips (``false`` each), narrowing the project's processing choice."""
     watch: WatchTrigger = field(default_factory=WatchTrigger)
     schedule: ScheduleTrigger = field(default_factory=ScheduleTrigger)
     webhook_enabled: bool = False
@@ -97,6 +99,7 @@ class IngestSource:
             'source_tag': self.source_tag,
             'batch_size': self.batch_size,
             'concurrency': self.concurrency,
+            'stages': dict(self.stages),
             'webhook_enabled': self.webhook_enabled,
             'one_shot': self.one_shot,
         }
@@ -123,6 +126,7 @@ def from_row(row: repo.SourceRow) -> IngestSource:
         source_tag=config.get('source_tag') or 'source',
         batch_size=int(config.get('batch_size') or DEFAULT_BATCH_SIZE),
         concurrency=int(config.get('concurrency') or DEFAULT_CONCURRENCY),
+        stages=dict(config.get('stages') or {}),
         watch=WatchTrigger(
             bool(watch.get('enabled')), int(watch.get('interval_s') or DEFAULT_WATCH_INTERVAL_S)
         ),

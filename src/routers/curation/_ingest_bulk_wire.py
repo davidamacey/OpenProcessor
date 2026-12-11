@@ -13,6 +13,7 @@ from src.routers.curation._ingest_bulk_models import (
     BulkOptionsWire,
     BulkSourceWire,
 )
+from src.schemas.curation.processing import StageOverride
 from src.services.curation.bulk_ingest import limits
 from src.services.curation.bulk_ingest.runs import get_run
 from src.services.curation.bulk_ingest.source_runs import (
@@ -83,6 +84,7 @@ def run_wire(run: JobView, *, resumed: bool = False) -> BulkIngestRun:
             source_tag=options.get('source_tag', ''),
             batch_size=options.get('batch_size', limits.DEFAULT_BATCH_SIZE),
             concurrency=options.get('concurrency', limits.DEFAULT_CONCURRENCY),
+            stages=StageOverride(**(options.get('stages') or {})),
         ),
         progress=BulkIngestProgress(
             **progress,

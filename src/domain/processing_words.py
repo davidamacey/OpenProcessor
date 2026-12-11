@@ -104,6 +104,19 @@ ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
     'metadata': 'Metadata',
 }
 
+# What a stage turned on offers for the photos stored while it was off (one button each; previews have none).
+BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
+    'detect': 'Find objects in the photos stored before.',
+    'region': 'Propose region boxes for the objects stored before.',
+    'embed_crops': 'Make vectors for the objects stored without one.',
+    'embed_frame': 'Make whole-photo vectors for the photos stored without one.',
+    'faces': 'Find faces in the photos stored while faces were off.',
+    'ocr': 'Read the text of the photos stored while text reading was off.',
+    'near_duplicates': 'Group the photos stored before into duplicate stacks.',
+    'signals': 'Measure colors and sharpness of the photos stored without them.',
+    'clustering': 'Place the objects stored before into clusters.',
+}
+
 LINKED_IDENTITY_TEXT: Final = 'Plate and sign text on objects is set in its own section.'
 LINKED_VLM: Final = 'AI labeling is set in its own section.'
 LINKED_VIDEO: Final = 'This page covers photos. Videos are analyzed with their own settings.'

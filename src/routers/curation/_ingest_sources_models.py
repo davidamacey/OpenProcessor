@@ -6,6 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.curation.processing import StageOverride
 from src.services.curation.bulk_ingest.limits import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_CONCURRENCY,
@@ -70,6 +71,10 @@ class IngestSourceRequest(BaseModel):
     source: str = Field(default='source', min_length=1, max_length=120)
     batch_size: int = Field(default=DEFAULT_BATCH_SIZE, ge=1, le=MAX_BATCH_SIZE)
     concurrency: int = Field(default=DEFAULT_CONCURRENCY, ge=1, le=MAX_CONCURRENCY)
+    stages: StageOverride = Field(
+        default_factory=StageOverride,
+        description='The stages every run of the source skips (`false` each); see `stages` of `POST .../ingest/bulk`.',
+    )
     triggers: TriggersWire = Field(default_factory=TriggersWire)
 
     @model_validator(mode='after')
@@ -91,6 +96,10 @@ class IngestSourcePatch(BaseModel):
     source: str | None = Field(default=None, min_length=1, max_length=120)
     batch_size: int | None = Field(default=None, ge=1, le=MAX_BATCH_SIZE)
     concurrency: int | None = Field(default=None, ge=1, le=MAX_CONCURRENCY)
+    stages: StageOverride | None = Field(
+        default=None,
+        description='Replaces the stages the source skips; `{}` clears them, absent leaves them.',
+    )
     triggers: TriggersWire | None = None
 
 
@@ -180,6 +189,10 @@ class IngestSourceStatus(BaseModel):
     source: str
     batch_size: int
     concurrency: int
+    stages: StageOverride = Field(
+        default_factory=StageOverride,
+        description='The stages every run of the source skips (`false` each).',
+    )
     triggers: TriggersWire
     created_at: str
     counts: SourceCounts

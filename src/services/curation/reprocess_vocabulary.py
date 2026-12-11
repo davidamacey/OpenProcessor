@@ -35,6 +35,10 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
     'embed': ('Embeddings', 'Recompute the stored image, crop and region vectors.'),
     'faces': ('Faces', 'Find the faces of the photos whose face analysis is still waiting.'),
     'ocr': ('Text', 'Read the text of the photos whose text analysis is still waiting.'),
+    'signals': (
+        'Colors and sharpness',
+        'Measure colors, sharpness and exposure of the photos that were stored without them.',
+    ),
 }
 
 #: Selectors only a reprocess has (the shared item filter's own fields are
@@ -51,6 +55,7 @@ FILTER_FIELD_LABELS: dict[str, str] = {
     'all_images': 'All images',
     'open_vocab_status': 'Open vocabulary status',
     'analysis_pending': 'Analysis waiting',
+    'analysis_skipped': 'Analysis skipped by the processing choice',
 }
 
 JOB_STATUS_LABELS: dict[str, str] = {

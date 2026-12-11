@@ -6,8 +6,7 @@ this file alone. Paths are relative to the repository root. Find code by symbol,
 **[E]** read in the code or measured, **[P]** this plan's design, **[U]** unknown until a lane checks it.
 
 This plan supersedes the curation part (section 3.5) and the metrics part (section 8) of
-[`../processing_plans_plan.md`](../processing_plans_plan.md). That file still describes the Triton BLS route,
-which is gone. Lane P5 deletes it. Its pure module, `src/domain/processing_plan.py`, stays and is extended here.
+`processing_plans_plan.md`, which described the Triton BLS route (gone) and is deleted. Its pure module, `src/domain/processing_plan.py`, stays and is extended here.
 
 ## 0. The app's job, and what this plan adds
 

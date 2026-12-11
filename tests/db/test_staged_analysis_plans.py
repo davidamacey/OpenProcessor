@@ -19,7 +19,8 @@ from _plan_seed import analyse, ledger, library, neighbour
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import pending_analysis
+from src.db.repos import pending_analysis, rerun_reads
+from src.domain.staged_analysis import STAGE_OFF_REASON
 
 
 pytestmark = pytest.mark.db
@@ -72,11 +73,16 @@ def photo_keys(p: Planned) -> list[int]:
     ]
 
 
-def test_the_pending_rows_of_a_chunk_are_read_by_the_ledger_key(planned: Planned) -> None:
+def test_the_waiting_rows_of_a_chunk_are_read_by_the_ledger_key(planned: Planned) -> None:
     plan = explain(
         planned.conn,
-        pending_analysis.PENDING_AMONG,
-        {'project': planned.project, 'kind': 'face_detector', 'keys': photo_keys(planned)},
+        pending_analysis.WAITING_AMONG,
+        {
+            'project': planned.project,
+            'kind': 'face_detector',
+            'keys': photo_keys(planned),
+            'stage_off': STAGE_OFF_REASON,
+        },
     )
     assert 'analysis_ledger_pkey' in plan or 'ix_analysis_ledger_open' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
@@ -106,6 +112,25 @@ def test_the_next_page_of_pending_photos_reads_the_open_index(planned: Planned, 
             'project': planned.project,
             'kind': kind,
             'states': ['pending'],
+            'after': 0,
+            'n': 5_000,
+        },
+    )
+    assert 'ix_analysis_ledger_open' in plan, plan
+    assert 'Seq Scan on analysis_ledger' not in plan, plan
+
+
+@pytest.mark.parametrize('kind', ['face_detector', 'text_reader', 'signals'])
+def test_the_next_page_of_stage_off_photos_reads_the_open_index(
+    planned: Planned, kind: str
+) -> None:
+    plan = explain(
+        planned.conn,
+        rerun_reads.STAGE_OFF_PAGE,
+        {
+            'project': planned.project,
+            'kind': kind,
+            'stage_off': STAGE_OFF_REASON,
             'after': 0,
             'n': 5_000,
         },
