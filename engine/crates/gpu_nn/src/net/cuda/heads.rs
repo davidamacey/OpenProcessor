@@ -2,7 +2,7 @@
 //! [`GlobalPool`], [`Softmax`], [`Dfl`], [`ObbDecode`] and [`ObbNms`] steps as the launches the
 //! device runner makes (see [`super::lower`] for the spans and operands they share with the other ops).
 
-use super::lower::{LowerError, Operand, Places, Pools, Rw, Span, operand, whole_buffer};
+use super::lower::{LowerError, Operand, Places, Pools, Roles, Rw, Span, operand, whole_buffer};
 use crate::kernels::norm::TopkSizes;
 use crate::kernels::obb::Dims as ObbDims;
 use crate::net::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
@@ -85,7 +85,7 @@ pub struct ObbNmsOp {
     pub rows: usize,
 }
 
-pub(super) fn avg_pool(at: &Places<'_>, pools: &mut Pools, p: &GlobalPool) -> AvgPoolOp {
+pub(super) fn avg_pool(at: &Places<'_>, roles: Roles<'_>, p: &GlobalPool) -> AvgPoolOp {
     AvgPoolOp {
         shape: MapShape {
             batch: at.batch,
@@ -93,8 +93,8 @@ pub(super) fn avg_pool(at: &Places<'_>, pools: &mut Pools, p: &GlobalPool) -> Av
             w: p.in_hw.1,
             c: p.src.c,
         },
-        src: operand(at, &mut pools.f32_read, p.src),
-        dst: operand(at, &mut pools.f32_write, p.dst),
+        src: operand(at, roles.read, p.src),
+        dst: operand(at, roles.write, p.dst),
     }
 }
 

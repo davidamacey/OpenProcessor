@@ -6,8 +6,14 @@
 //! a [`Format`], and a kernel reads and writes one format only. [`Fp16Program::new`] decides them:
 //!
 //! - **FP16 steps** are the first layer, the convolutions (dense on the tensor cores, depthwise), the
-//!   max pool, the max-blur pool, the `PReLU`, the upsample and the attention. Everything else is the FP32 island of the heads
-//!   (decode, DFL, softmax, NMS, masks, ...): the same launchers as the FP32 path.
+//!   max pool, the max-blur pool, the `PReLU`, the upsample and the attention, and the steps of the
+//!   sequence and squeeze-excite families: the pooling window, the gate product, GELU, layer norm,
+//!   rotary embedding, scaled dot-product attention and the row tables, always, and the linear layer
+//!   (cuBLASLt with FP16 operands and FP32 accumulation) and the global average pool when
+//!   everything that reads their result is an FP16 step ([`island_steps`]). Everything else is the
+//!   FP32 island of the heads (decode, DFL, softmax, NMS, masks, ...), and so is a linear layer or
+//!   pool a head reads (the class head, whose bias holds minus `1e30`, and the softmax after it):
+//!   the same launchers as the FP32 path.
 //! - A buffer that only FP16 steps touch is FP16; one that only island steps touch (and the
 //!   program's output) is FP32. A buffer both touch is split: the island keeps the buffer, the FP16
 //!   steps get a **twin** of the same shape in FP16, and a [`Cast`] copies the region the FP16 steps
@@ -129,14 +135,6 @@ pub enum Fp16Error {
     /// The program is not valid.
     #[error(transparent)]
     Program(#[from] ProgramError),
-    /// A step has no FP16 kernel and no FP32 island form that fits.
-    #[error("step {step}: {what} has no FP16 form")]
-    NoFp16Form {
-        /// The step.
-        step: usize,
-        /// What it is.
-        what: &'static str,
-    },
     /// A dense convolution reads a channel count or weight stride that is not a multiple of 8: the
     /// tensor-core kernel copies 16-byte rows.
     #[error(
@@ -156,6 +154,19 @@ pub enum Fp16Error {
     Interleaved {
         /// The buffer.
         buffer: u32,
+    },
+    /// A linear layer on the tensor cores reads and writes whole 16-byte rows: a multiple of 8
+    /// channels.
+    #[error(
+        "step {step}: an FP16 product reads {k} channels and writes {n}, both must be multiples of 8"
+    )]
+    ProductWidth {
+        /// The step.
+        step: usize,
+        /// Channels read.
+        k: usize,
+        /// Channels written.
+        n: usize,
     },
     /// A weight is read by a dense convolution and by a step that wants FP32.
     #[error("weight {weight} is read in two formats")]
@@ -181,6 +192,9 @@ pub struct Fp16Program {
     pub scratch: Vec<AttnScratch>,
     /// The zero-bias length the two-product attention needs (0 when there is none).
     pub zeros: usize,
+    /// For each step of [`Self::program`], whether it is an FP16 step (its operands are FP16
+    /// buffers) rather than an island step with FP32 buffers.
+    pub fp16_steps: Vec<bool>,
 }
 
 /// One use of a buffer by an FP16 operand: its view and, for a write, the pixels written.
@@ -242,6 +256,99 @@ fn operands(step: &mut Step) -> Vec<Operand<'_>> {
             written: Some(p.hw.0 * p.hw.1),
         }],
         Step::Attn(a) => attn_operands(a),
+        other => sequence_operands(other),
+    }
+}
+
+/// The FP16 operands of the steps of the sequence and squeeze-excite families (empty for any other).
+fn sequence_operands(step: &mut Step) -> Vec<Operand<'_>> {
+    match step {
+        Step::Window(w) => {
+            let px = w.shape(1).out_size().map_or(0, |(h, w)| h * w);
+            vec![
+                Operand {
+                    view: &mut w.src,
+                    written: None,
+                },
+                Operand {
+                    view: &mut w.dst,
+                    written: Some(px),
+                },
+            ]
+        }
+        Step::GlobalPool(p) => vec![
+            Operand {
+                view: &mut p.src,
+                written: None,
+            },
+            Operand {
+                view: &mut p.dst,
+                written: Some(1),
+            },
+        ],
+        Step::ChannelScale(c) => {
+            let px = c.hw.0 * c.hw.1;
+            vec![
+                Operand {
+                    view: &mut c.x,
+                    written: Some(px),
+                },
+                Operand {
+                    view: &mut c.gate,
+                    written: None,
+                },
+            ]
+        }
+        Step::Gelu(g) => vec![Operand {
+            view: &mut g.x,
+            written: Some(g.rows),
+        }],
+        Step::LayerNorm(n) => vec![
+            Operand {
+                view: &mut n.src,
+                written: None,
+            },
+            Operand {
+                view: &mut n.dst,
+                written: Some(n.rows),
+            },
+        ],
+        Step::Rope(r) => vec![Operand {
+            view: &mut r.x,
+            written: Some(r.rows),
+        }],
+        Step::Sdpa(a) => vec![
+            Operand {
+                view: &mut a.q,
+                written: None,
+            },
+            Operand {
+                view: &mut a.k,
+                written: None,
+            },
+            Operand {
+                view: &mut a.v,
+                written: None,
+            },
+            Operand {
+                view: &mut a.out,
+                written: Some(a.lq),
+            },
+        ],
+        Step::AddRows(r) | Step::SetRows(r) => vec![Operand {
+            view: &mut r.x,
+            written: Some(r.rows),
+        }],
+        Step::Linear(l) => vec![
+            Operand {
+                view: &mut l.src,
+                written: None,
+            },
+            Operand {
+                view: &mut l.dst,
+                written: Some(l.rows),
+            },
+        ],
         _ => Vec::new(),
     }
 }
@@ -289,18 +396,78 @@ fn attn_shape(a: &Attn) -> AttnShape {
     }
 }
 
-/// Whether a step is an FP16 step (an attention in the island form is not, once rewritten).
-fn is_fp16(step: &Step, island_attn: bool) -> bool {
+/// Whether a step is an FP16 step: `island` says that an attention in the island form, or a linear
+/// layer or pool a head reads, is not (once rewritten).
+fn is_fp16(step: &Step, island: bool) -> bool {
     match step {
         Step::First(_)
         | Step::Conv(_)
         | Step::MaxPool5(_)
         | Step::Upsample2(_)
         | Step::MaxBlur(_)
-        | Step::Prelu(_) => true,
-        Step::Attn(_) => !island_attn,
+        | Step::Prelu(_)
+        | Step::Window(_)
+        | Step::ChannelScale(_)
+        | Step::Gelu(_)
+        | Step::LayerNorm(_)
+        | Step::Rope(_)
+        | Step::Sdpa(_)
+        | Step::AddRows(_)
+        | Step::SetRows(_) => true,
+        Step::Attn(_) | Step::Linear(_) | Step::GlobalPool(_) => !island,
         _ => false,
     }
+}
+
+/// The steps with no FP16 form at all: every other step either is one or follows the readers of its
+/// result.
+fn has_fp16_form(step: &Step) -> bool {
+    is_fp16(step, false)
+}
+
+/// For each step whether it is an island step because of what reads its result: a linear layer or a
+/// global pool is computed in FP16 only when every step that reads its output is an FP16 step, and
+/// a program's output is FP32 (an FP16 step between a producer and an island reader, such as the GELU
+/// between a block's two products, makes the producer's result its own input and keeps it FP16). A class head (a linear layer into a softmax, or into the program's
+/// output) therefore keeps its FP32 weights, its FP32 bias (a pad logit of minus `1e30` is no FP16
+/// value) and its FP32 product, and so does the pool and the linear layer ahead of it in a
+/// classification tail; the layers of the trunk before them are FP16.
+#[must_use]
+pub fn island_steps(program: &Program) -> Vec<bool> {
+    let mut wants_f32 = vec![false; program.buffers.len()];
+    wants_f32[program.output.0 as usize] = true;
+    let mut island = vec![false; program.steps.len()];
+    for (index, step) in program.steps.iter().enumerate().rev() {
+        let (src, dst) = match step {
+            Step::Linear(l) => (Some(l.src.buf), l.dst.buf),
+            Step::GlobalPool(p) => (Some(p.src.buf), p.dst.buf),
+            other => {
+                if has_fp16_form(other) {
+                    // The step makes its result in FP16 (a cast takes it to FP32 for a reader that
+                    // wants FP32), so what wrote the buffer before it is read by an FP16 step.
+                    let mut fp16 = *other;
+                    for op in operands(&mut fp16)
+                        .into_iter()
+                        .filter(|op| op.written.is_some())
+                    {
+                        wants_f32[op.view.buf.0 as usize] = false;
+                    }
+                } else {
+                    for id in other.buffers() {
+                        wants_f32[id.0 as usize] = true;
+                    }
+                }
+                continue;
+            }
+        };
+        if wants_f32[dst.0 as usize] {
+            island[index] = true;
+            if let Some(src) = src {
+                wants_f32[src.0 as usize] = true;
+            }
+        }
+    }
+    island
 }
 
 /// The region of a buffer the FP16 steps wrote: channels `c0..c1`, rows `r0..r1`.
@@ -377,34 +544,42 @@ impl Fp16Program {
             casts: Vec::new(),
             scratch: Vec::new(),
             zeros: 0,
+            fp16_steps: Vec::new(),
         };
-        let island_attn = out.prepare(program)?;
-        out.assign_weights()?;
-        out.split_buffers(&island_attn)?;
+        let island = out.prepare(program)?;
+        out.assign_weights(&island)?;
+        out.split_buffers(&island)?;
+        out.fp16_steps = program
+            .steps
+            .iter()
+            .zip(&island)
+            .map(|(step, island)| is_fp16(step, *island))
+            .collect();
         out.casts.sort_by_key(|c| c.at);
         Ok(out)
     }
 
-    /// Checks every step, adds the attention's scratch and returns the steps whose attention runs
-    /// in the FP32 island.
+    /// Checks every step, adds the attention's scratch and returns the island steps: the
+    /// attentions that run in FP32 and the linear layers and pools a head reads
+    /// ([`island_steps`]).
     fn prepare(&mut self, program: &Program) -> Result<Vec<bool>, Fp16Error> {
-        let mut island_attn = vec![false; program.steps.len()];
+        let mut island = island_steps(program);
         for (index, step) in program.steps.iter().enumerate() {
             match step {
-                Step::Window(_) => return Err(no_form(index, "the pooling window")),
                 Step::Conv(c) if c.kind == ConvKind::Dense => check_dense(index, c)?,
+                Step::Linear(l) if !island[index] => check_product(index, l)?,
                 Step::Attn(a) => match attention_form(&attn_shape(a)) {
                     AttnForm::Flash => {}
                     AttnForm::Gemm => self.add_gemm_scratch(index, a),
                     AttnForm::Island => {
-                        island_attn[index] = true;
+                        island[index] = true;
                         self.add_island_attn(index, a);
                     }
                 },
                 _ => {}
             }
         }
-        Ok(island_attn)
+        Ok(island)
     }
 
     fn add_buffer(&mut self, desc: BufferDesc, format: Format) -> BufferId {
@@ -470,13 +645,24 @@ impl Fp16Program {
         self.casts.push(cast(step + 1, Format::F16, v_out, a.v_out));
     }
 
-    /// The weights the tensor cores read (dense and first-layer convolutions) are FP16.
-    fn assign_weights(&mut self) -> Result<(), Fp16Error> {
+    /// The weights the tensor cores read (dense and first-layer convolutions, the FP16 linear
+    /// layers' weight and bias) and the FP16 layer norms' gain and bias and row tables (their
+    /// kernels read FP16) are FP16; the rotary tables and every other bias stay FP32.
+    fn assign_weights(&mut self, island: &[bool]) -> Result<(), Fp16Error> {
         let mut want_f16 = |weight: WeightId| self.weight_formats[weight.0 as usize] = Format::F16;
-        for step in &self.program.steps {
+        for (index, step) in self.program.steps.iter().enumerate() {
             match step {
                 Step::First(f) => want_f16(f.weight),
                 Step::Conv(c) if c.kind == ConvKind::Dense => want_f16(c.weight),
+                Step::Linear(l) if !island[index] => {
+                    want_f16(l.weight);
+                    want_f16(l.bias);
+                }
+                Step::LayerNorm(n) => {
+                    want_f16(n.weight);
+                    want_f16(n.bias);
+                }
+                Step::AddRows(r) | Step::SetRows(r) => want_f16(r.table),
                 _ => {}
             }
         }
@@ -500,8 +686,8 @@ impl Fp16Program {
     }
 
     /// Gives every buffer its format, twins the ones both kinds of step touch and adds the casts.
-    fn split_buffers(&mut self, island_attn: &[bool]) -> Result<(), Fp16Error> {
-        let touches = self.touches(island_attn);
+    fn split_buffers(&mut self, island: &[bool]) -> Result<(), Fp16Error> {
+        let touches = self.touches(island);
         let mut twins: Vec<Option<BufferId>> = vec![None; touches.len()];
         for (index, t) in touches.iter().enumerate() {
             let id = BufferId(u32::try_from(index).unwrap_or(u32::MAX));
@@ -524,16 +710,16 @@ impl Fp16Program {
                 _ => {}
             }
         }
-        self.redirect(island_attn, &twins);
+        self.redirect(island, &twins);
         Ok(())
     }
 
     /// Where FP16 steps, casts and island steps touch every buffer.
-    fn touches(&mut self, island_attn: &[bool]) -> Vec<Touches> {
+    fn touches(&mut self, island: &[bool]) -> Vec<Touches> {
         let n_steps = self.program.steps.len();
         let mut touches = vec![Touches::default(); self.program.buffers.len()];
         for (index, step) in self.program.steps.iter_mut().enumerate() {
-            if is_fp16(step, island_attn[index]) {
+            if is_fp16(step, island[index]) {
                 for op in operands(step) {
                     let t = &mut touches[op.view.buf.0 as usize];
                     t.fp16_at(index);
@@ -564,10 +750,10 @@ impl Fp16Program {
     }
 
     /// Points every FP16 operand at its buffer's twin, where it has one.
-    fn redirect(&mut self, island_attn: &[bool], twins: &[Option<BufferId>]) {
+    fn redirect(&mut self, island: &[bool], twins: &[Option<BufferId>]) {
         let twin_of = |buf: BufferId| twins.get(buf.0 as usize).copied().flatten();
         for (index, step) in self.program.steps.iter_mut().enumerate() {
-            if is_fp16(step, island_attn[index]) {
+            if is_fp16(step, island[index]) {
                 for op in operands(step) {
                     if let Some(twin) = twin_of(op.view.buf) {
                         op.view.buf = twin;
@@ -639,6 +825,23 @@ impl Fp16Program {
             .collect()
     }
 
+    /// Whether the program has an FP16 pooling window, global pool or gate product, which run on
+    /// the `ocr16` area.
+    #[must_use]
+    pub fn needs_ocr16(&self) -> bool {
+        self.program
+            .steps
+            .iter()
+            .zip(&self.fp16_steps)
+            .any(|(step, fp16)| {
+                *fp16
+                    && matches!(
+                        step,
+                        Step::Window(_) | Step::GlobalPool(_) | Step::ChannelScale(_)
+                    )
+            })
+    }
+
     /// The casts that run just before step `at` (`at` equal to the step count: after the last step).
     pub fn casts_at(&self, at: usize) -> impl Iterator<Item = &Cast> {
         self.casts.iter().filter(move |c| c.at == at)
@@ -651,8 +854,17 @@ impl Fp16Program {
     }
 }
 
-fn no_form(step: usize, what: &'static str) -> Fp16Error {
-    Fp16Error::NoFp16Form { step, what }
+/// A linear layer on the tensor cores reads and writes whole 16-byte rows.
+fn check_product(step: usize, l: &super::vit::Linear) -> Result<(), Fp16Error> {
+    if l.src.c.is_multiple_of(8) && l.dst.c.is_multiple_of(8) {
+        Ok(())
+    } else {
+        Err(Fp16Error::ProductWidth {
+            step,
+            k: l.src.c,
+            n: l.dst.c,
+        })
+    }
 }
 
 /// A dense convolution's input channels and weight stride are whole 16-byte rows.

@@ -189,3 +189,13 @@ entry_points = [
     "vprep_p016_rgb_u8",
     "vprep_letterbox_u8",
 ]
+
+[[area]]
+project = "op-nn"
+name = "ocr16"
+state = "built"
+entry_points = [
+    "ocr16_window_f16",
+    "ocr16_gpool_f16",
+    "ocr16_scale_f16",
+]

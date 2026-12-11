@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use gpu_nn::net::clip::ChannelScale;
+use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::heads::GlobalPool;
 use gpu_nn::net::vit::{InPlace, Linear};
 use gpu_nn::net::{FirstConv, ProgramInput, Step, Window};
@@ -14,16 +15,33 @@ use super::builder::{Builder, ConvSpec, ConvWeights, Map};
 use crate::spec::{BlockSpec, InputSpec};
 use crate::weights::Recipe;
 
+/// The channels of the normalised input map in an FP16 program: the three planes padded with zero
+/// channels to a whole 16-byte row, which the tensor-core convolution after it reads.
+pub const FP16_INPUT_CHANNELS: usize = 8;
+
 /// A program under construction with its stages.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Low {
     /// Buffers, weights and steps.
     pub b: Builder,
     /// The stages marked so far.
     pub stages: BTreeMap<String, Stage>,
+    /// The precision the program is lowered for: the FP16 form differs in the width of the input map
+    /// (three channels cannot feed a tensor-core convolution).
+    pub precision: Precision,
 }
 
 impl Low {
+    /// An empty program lowered for `precision`.
+    #[must_use]
+    pub fn at(precision: Precision) -> Self {
+        Self {
+            b: Builder::default(),
+            stages: BTreeMap::new(),
+            precision,
+        }
+    }
+
     /// Records `map` as the stage `name`, complete after the steps queued so far.
     pub fn mark(&mut self, name: &str, map: Map) {
         self.stages.insert(
@@ -38,14 +56,21 @@ impl Low {
 
     /// `hw` pixels of the program's `uint8` input, normalised into a 3-channel map.
     pub fn normalise(&mut self, hw: (usize, usize), input: &InputSpec) -> Map {
-        let dst = self.b.map(hw, 3);
-        let weight = self.b.weight(Recipe::NormWeight(input.std), 9);
+        let oc = match self.precision {
+            Precision::Fp32 => 3,
+            Precision::Fp16 => FP16_INPUT_CHANNELS,
+        };
+        let dst = self.b.map(hw, oc);
+        let weight = self
+            .b
+            .weight(Recipe::NormWeight { std: input.std, oc }, oc * 3);
         let bias = self.b.weight(
             Recipe::NormBias {
                 mean: input.mean,
                 std: input.std,
+                oc,
             },
-            3,
+            oc,
         );
         self.b.push(Step::First(FirstConv {
             dst: dst.view,
@@ -116,7 +141,12 @@ pub fn lower_body(low: &mut Low, spec: BodySpec<'_>, hw: (usize, usize)) -> Vec<
     let [c0, c1, c2, c3] = spec.stem;
     let x = low.normalise(hw, spec.input);
     let relu = |k, s| ConvSpec::dense(k, s, Activation::Relu);
-    let a = low.b.conv_layer("stem.conv0", relu(3, 2), (x, c0), true);
+    let a = if x.view.c == 3 {
+        low.b.conv_layer("stem.conv0", relu(3, 2), (x, c0), true)
+    } else {
+        low.b
+            .conv_layer_padded("stem.conv0", relu(3, 2), (x, c0), 3)
+    };
     // `SAME_UPPER` 2 x 2 convolutions as 3 x 3 with a zero first row and column.
     let b1 = {
         let w = end_padded(&mut low.b, "stem.conv1", (a.view.c, c1));

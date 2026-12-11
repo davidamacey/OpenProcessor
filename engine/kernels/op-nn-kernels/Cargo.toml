@@ -54,6 +54,9 @@ convmma = []
 # Video prep (plan 06 K4): a decoded NV12 or P016 frame to RGB, and the model-input canvases from it. No libdevice
 # call and no tensor core, so every tier runs it.
 vprep = []
+# The FP16 pooling window, global average pool and gate product of the convolutional families
+# (lane v8-ocr-fp16): the layers no other FP16 area covers. No libdevice call, no tensor core.
+ocr16 = []
 # PTX tiers above the sm_75 baseline, cumulative as in speakrs: code behind `tier-sm80` also goes
 # into the sm90 and sm120 variants. No area ships above sm75 yet.
 tier-sm80 = []

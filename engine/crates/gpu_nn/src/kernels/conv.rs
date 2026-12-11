@@ -549,53 +549,62 @@ impl Conv {
         src: Operand<'_>,
         (dst, dst_layout): (&mut CudaViewMut<'_, f32>, Layout),
     ) -> Result<(), Error> {
-        let context = "window";
-        let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
-        let WindowShape { batch, h, w, c, .. } = *shape;
-        check_holds(
-            context,
-            view_len(src.layout, batch, h * w, c),
-            src.data.len(),
-        )?;
-        check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
-        let words = scalars_of(
-            context,
-            &[
-                batch,
-                h,
-                w,
-                c,
-                shape.window.0,
-                shape.window.1,
-                shape.stride.0,
-                shape.stride.1,
-                oh,
-                ow,
-                mode.code() as usize,
-                src.layout.pix,
-                src.layout.img,
-                dst_layout.pix,
-                dst_layout.img,
-            ],
-        )?;
-        let grid = elements(context, batch * oh * ow * c)?;
-        let lens = [src.data.len() as u64, dst.len() as u64];
-        let mut launch = stream.launch_builder(&self.window);
-        launch
-            .arg(src.data)
-            .arg(&lens[0])
-            .arg(&mut *dst)
-            .arg(&lens[1]);
-        for word in &words {
-            launch.arg(word);
-        }
-        // SAFETY: the kernel is `conv_window_f32` of `ABI`: two slices (pointer, `u64` length) then
-        // fifteen `u32` in the order of `words`; the source and the destination were checked against
-        // the shape; one thread per output element, each writing only its own; every window has a
-        // position inside the map (`out_size` keeps the end padding below the window).
-        unsafe { launch.launch(grid) }?;
-        Ok(())
+        launch_window(
+            (&self.window, "window"),
+            stream,
+            (shape, mode),
+            (src.data, src.layout),
+            (dst, dst_layout),
+        )
     }
+}
+
+/// Launches a window-pool kernel (`conv_window_f32` or `ocr16_window_f16`): the checks, then the two
+/// slices and fifteen scalars both share, over activations of element type `E`.
+pub(super) fn launch_window<E: DeviceRepr>(
+    (function, context): (&CudaFunction, &'static str),
+    stream: &CudaStream,
+    (shape, mode): (&WindowShape, WindowMode),
+    (src, src_layout): (&CudaView<'_, E>, Layout),
+    (dst, dst_layout): (&mut CudaViewMut<'_, E>, Layout),
+) -> Result<(), Error> {
+    let (oh, ow) = shape.out_size().map_err(|e| unsupported(context, e))?;
+    let WindowShape { batch, h, w, c, .. } = *shape;
+    check_holds(context, view_len(src_layout, batch, h * w, c), src.len())?;
+    check_holds(context, view_len(dst_layout, batch, oh * ow, c), dst.len())?;
+    let words = scalars_of(
+        context,
+        &[
+            batch,
+            h,
+            w,
+            c,
+            shape.window.0,
+            shape.window.1,
+            shape.stride.0,
+            shape.stride.1,
+            oh,
+            ow,
+            mode.code() as usize,
+            src_layout.pix,
+            src_layout.img,
+            dst_layout.pix,
+            dst_layout.img,
+        ],
+    )?;
+    let grid = elements(context, batch * oh * ow * c)?;
+    let lens = [src.len() as u64, dst.len() as u64];
+    let mut launch = stream.launch_builder(function);
+    launch.arg(src).arg(&lens[0]).arg(&mut *dst).arg(&lens[1]);
+    for word in &words {
+        launch.arg(word);
+    }
+    // SAFETY: the kernel is `conv_window_f32` or `ocr16_window_f16` of `ABI`: two slices (pointer,
+    // `u64` length) then fifteen `u32` in the order of `words`; the source and the destination were
+    // checked against the shape; one thread per output element, each writing only its own; every
+    // window has a position inside the map (`out_size` keeps the end padding below the window).
+    unsafe { launch.launch(grid) }?;
+    Ok(())
 }
 
 /// What the checks of a convolution with an epilogue found.

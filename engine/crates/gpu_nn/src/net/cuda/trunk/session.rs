@@ -214,7 +214,7 @@ impl TrunkSession {
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
         let suppression = suppression_of(&tails)?;
-        let runner = runner_for(runtime, &tails, false)?;
+        let runner = runner_for(runtime, &tails, None)?;
         suppression.prime(&runner)?;
         let stream = Arc::clone(runner.stream());
         let arena = runner.alloc_arena(layout.arena_bytes())?;

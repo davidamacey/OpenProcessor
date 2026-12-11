@@ -44,14 +44,18 @@ pub fn read(
 pub enum Recipe {
     /// A checkpoint tensor as it is.
     Plain(String),
-    /// `[oc][ic][kh][kw]` as `[oc][ky][kx][ic]`, the dense convolution kernel's layout.
+    /// `[oc][ic][kh][kw]` as `[oc][ky][kx][wc]`, the dense convolution kernel's layout: the
+    /// channel stride `wc` is the input's channels, and the channels past `ic` (an FP16 input
+    /// padded to a whole 16-byte row) hold zeros.
     DenseTaps {
         /// The tensor.
         name: String,
         /// Output channels.
         oc: usize,
-        /// Input channels.
+        /// Input channels the tensor has.
         ic: usize,
+        /// Input channels the kernel reads, at least `ic`.
+        wc: usize,
         /// Kernel height and width.
         k: (usize, usize),
     },
@@ -109,14 +113,22 @@ pub enum Recipe {
         fill: f32,
     },
     /// The input normalisation as a 1 x 1 first layer from `uint8` planes: `[o][0][0][c]`
-    /// is `1 / std` on the diagonal and zero elsewhere (the layer divides by 255 itself).
-    NormWeight([f32; 3]),
-    /// The input normalisation's bias, `-mean / std`.
+    /// is `1 / std` on the diagonal and zero elsewhere (the layer divides by 255 itself); the
+    /// outputs past the third (an FP16 map padded to a whole 16-byte row) are zero.
+    NormWeight {
+        /// Per-plane standard deviation.
+        std: [f32; 3],
+        /// Output channels, at least 3.
+        oc: usize,
+    },
+    /// The input normalisation's bias, `-mean / std`, zero past the third output.
     NormBias {
         /// Per-plane mean.
         mean: [f32; 3],
         /// Per-plane standard deviation.
         std: [f32; 3],
+        /// Output channels, at least 3.
+        oc: usize,
     },
     /// Zeros.
     Zeros,
@@ -128,9 +140,15 @@ pub enum Recipe {
 fn make(recipe: &Recipe, len: usize, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
     Ok(match recipe {
         Recipe::Plain(name) => ckpt.get(name)?.to_vec(),
-        Recipe::DenseTaps { name, oc, ic, k } => {
+        Recipe::DenseTaps {
+            name,
+            oc,
+            ic,
+            wc,
+            k,
+        } => {
             let taps = k.0 * k.1;
-            layout::dense_taps(ckpt.exact(name, oc * ic * taps)?, (*oc, *ic, taps), *ic)
+            layout::dense_taps(ckpt.exact(name, oc * ic * taps)?, (*oc, *ic, taps), *wc)
         }
         Recipe::EndPadded2To3 { name, oc, ic } => {
             let w = ckpt.exact(name, oc * ic * 4)?;
@@ -177,10 +195,12 @@ fn make(recipe: &Recipe, len: usize, ckpt: &Checkpoint) -> Result<Vec<f32>, Load
             out.resize(padded * width, *fill);
             out
         }
-        Recipe::NormWeight(std) => (0..3)
+        Recipe::NormWeight { std, oc } => (0..*oc)
             .flat_map(|o| (0..3).map(move |c| if o == c { 1.0 / std[o] } else { 0.0 }))
             .collect(),
-        Recipe::NormBias { mean, std } => (0..3).map(|o| -mean[o] / std[o]).collect(),
+        Recipe::NormBias { mean, std, oc } => (0..*oc)
+            .map(|o| if o < 3 { -mean[o] / std[o] } else { 0.0 })
+            .collect(),
         Recipe::Zeros => vec![0.0; len],
         Recipe::Ones => vec![1.0; len],
     })

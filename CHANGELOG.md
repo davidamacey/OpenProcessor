@@ -62,6 +62,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
   ones. `OP_FRAME_ENGINE_PE_PRECISION` (`auto`, the default, `fp32`, `tf32`) chooses; the other steps of the encoder stay FP32.
 - Scheduling in the engine: priority classes with a turn for the lower ones, one turn per video, batches counted in rows, and a
   zero-wait call for video frames.
+- The OCR networks (PP-OCRv6 detector and recogniser, crate `ppocr_rs`) have an FP16 tensor-core path, chosen by the `Precision` of the session builder like the YOLO and face ones: FP16 convolutions, windows, squeeze-excite, GELU, layer norm and attention with FP32 statistics and softmax, cuBLASLt linear layers with FP32 accumulation, the class head and its softmax kept FP32, and an image whose FP16 pass overflows run again in FP32. The FP32 path is unchanged. The engine does not select it yet.
 - Two histograms on the frame engine's metrics port: `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds`.
 - The video analyser in the engine (NVDEC decode, resident detector and face sessions, a correlation-filter visual tracker, nvJPEG
   stills). The `video` tier still runs the DeepStream engine until the native video path passes its gate.
