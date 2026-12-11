@@ -47,6 +47,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.immich_compare import cmpkit
+from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 
 
 SLUG = re.compile(r'[a-z0-9][a-z0-9-]*')
@@ -74,19 +76,22 @@ def http_client(base_url: str, key_file: Path) -> httpx.Client:
     key = key_file.read_text().strip()
     if not key:
         raise SystemExit(f'the key file {key_file} is empty')
-    return httpx.Client(base_url=base_url, headers={'Authorization': f'Bearer {key}'}, timeout=120)
+    headers = api_auth.auth_headers(api_auth.ApiKey(key), base_url)
+    return httpx.Client(base_url=base_url, headers=headers, timeout=120)
 
 
 def create_project(http: httpx.Client, slug: str) -> dict[str, Any]:
     made = http.post(
-        '/curation/projects',
+        f'{curation_api_prefix()}/projects',
         json={'slug': slug, 'display_name': slug, 'kind': 'library'},
         headers={'Idempotency-Key': f'cmp-{slug}-{uuid.uuid4().hex[:8]}'},
     )
     made.raise_for_status()
     deadline = time.monotonic() + PROJECT_READY_S
     while time.monotonic() < deadline:
-        project = cmpkit.json_object(http.get(f'/curation/projects/{slug}').raise_for_status())
+        project = cmpkit.json_object(
+            http.get(f'{curation_api_prefix()}/projects/{slug}').raise_for_status()
+        )
         status = (project.get('project') or project).get('status')
         if status == 'active':
             return project
@@ -252,7 +257,7 @@ def timed_block(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     samples = cmpkit.Jsonl(run_dir / 'samples.jsonl')
     with http_client(args.base_url, args.key_file) as http:
         create_project(http, slug)
-        base = f'/curation/projects/{slug}'
+        base = f'{curation_api_prefix()}/projects/{slug}'
         processing = choose_processing(http, base, args.preset, args.stages_on)
         encoder = choose_encoder(http, base, args.encoder)
         engine_before = engine_metrics(args.engine_metrics)
@@ -374,7 +379,9 @@ def idle(args: argparse.Namespace) -> int:
 
 def delete(args: argparse.Namespace) -> int:
     with http_client(args.base_url, args.key_file) as http:
-        reply = http.delete(f'/curation/projects/{args.project}', params={'confirm': args.project})
+        reply = http.delete(
+            f'{curation_api_prefix()}/projects/{args.project}', params={'confirm': args.project}
+        )
         print(json.dumps({'project': args.project, 'status_code': reply.status_code}))
         return 0 if reply.status_code in (200, 202) else 1
 
