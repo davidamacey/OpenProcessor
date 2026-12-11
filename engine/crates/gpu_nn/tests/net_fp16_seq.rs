@@ -296,3 +296,78 @@ fn the_attention_program_lowers_to_the_f16_entries_of_the_attn_area() {
     assert!(plan.ops.iter().any(|o| matches!(o, Op::Linear16(_))));
     assert!(!plan.ops.iter().any(Op::needs_ocr16));
 }
+
+/// The head of a vision transformer: a residual stream a layer norm and a residual product update,
+/// then a projection and an L2 normalisation (the program's output).
+fn projected_stream() -> Program {
+    use gpu_nn::net::vit::{L2Norm, Linear, Rows};
+    Program {
+        buffers: vec![desc(1, 16), desc(1, 16), desc(1, 8), desc(1, 8)],
+        weights: vec![
+            weight(16),
+            weight(16),
+            weight(16),
+            weight(16 * 16),
+            weight(16),
+            weight(8 * 16),
+            weight(8),
+        ],
+        steps: vec![
+            Step::SetRows(Rows {
+                x: whole(0, 16),
+                rows: 1,
+                table: WeightId(0),
+            }),
+            Step::LayerNorm(LayerNorm {
+                src: whole(0, 16),
+                dst: whole(1, 16),
+                weight: WeightId(1),
+                bias: WeightId(2),
+                rows: 1,
+                eps: 1e-5,
+            }),
+            Step::Linear(Linear {
+                src: whole(1, 16),
+                dst: whole(0, 16),
+                residual: Some(whole(0, 16)),
+                weight: WeightId(3),
+                bias: WeightId(4),
+                rows: 1,
+            }),
+            linear(whole(0, 16), whole(2, 8), 5, 1),
+            Step::L2Norm(L2Norm {
+                src: whole(2, 8),
+                dst: whole(3, 8),
+                rows: 1,
+                eps: 1e-12,
+            }),
+        ],
+        input: ProgramInput::Planes { hw: (1, 1) },
+        output: BufferId(3),
+    }
+}
+
+#[test]
+fn a_projection_out_of_a_residual_stream_reads_a_cast_of_it_and_the_stream_stays_fp16() {
+    let p = projected_stream();
+    assert_eq!(
+        island_steps(&p),
+        [false, false, false, true, false],
+        "only the projection that the normalisation reads"
+    );
+    let fp = fp16(&p);
+    assert_eq!(fp.formats[1], Format::F16);
+    // The stream is touched by the FP16 steps and the island projection: its twin is cast whole to
+    // FP32 just before the projection.
+    assert_eq!(fp.casts.len(), 1);
+    assert_eq!((fp.casts[0].to, fp.casts[0].at), (Format::F32, 3));
+    assert_eq!(fp.casts[0].dst, whole(0, 16));
+    // The residual product updates the twin: its residual follows its output there.
+    let Step::Linear(update) = &fp.program.steps[2] else {
+        panic!("the residual product");
+    };
+    assert_eq!(update.residual, Some(update.dst));
+    assert_ne!(update.dst.buf, BufferId(0), "the twin");
+    assert_eq!(fp.weight_formats[3], Format::F16, "the residual product");
+    assert_eq!(fp.weight_formats[5], Format::F32, "the island projection");
+}
