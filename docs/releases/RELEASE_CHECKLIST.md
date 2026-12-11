@@ -65,7 +65,7 @@ To bump a base (a Dependabot docker PR does the same edit):
 - **0.6.x is not upgraded in place.** The installer refuses it (`tests/installer/test_pre_070_refusal.py`);
   check this on a 0.6.0 install in the post-release verification.
 - **Control-plane-only mode is retired.** The flag is refused: every service needs its dependencies and
-  the API refuses to start without Triton.
+  the routes that need the frame engine answer 503 without it.
 - **Unverified VLM catalog entries.** Kept, marked `unverified/experimental`; never auto-selected
   (explicit `--vlm-model-id` only).
 - **Docs hosting.** A public GitHub Pages site built from `docs-site/` by `.github/workflows/docs.yml`

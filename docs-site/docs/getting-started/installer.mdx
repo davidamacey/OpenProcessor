@@ -211,4 +211,4 @@ install directory. What each does, the backups and the data backup are in
 | 8 | health check or model setup failed: check `./openprocessor logs`, then `--repair` |
 | 9 | consent not given: re-run with `--yes` or the consent variable |
 
-There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: the API refuses to start without the frame engine, so there is no mode without it.
+There is no CPU inference path for the detection, face and image-embedding models (the small text encoders run on CPU). `--control-plane-only` was removed in 0.7.0: every route that needs the frame engine answers 503 `engine_unavailable` without it, so there is no mode without it.
