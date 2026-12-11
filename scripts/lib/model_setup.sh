@@ -50,6 +50,9 @@ model_setup_redact() {
 # -----------------------------------------------------------------------------
 # Failure classification (section 4.2)
 # -----------------------------------------------------------------------------
+# The JSON line build_engines.py prints for an engine it failed to build.
+ENGINE_FAILED_LINE='^\{"model": "[^"]*", "precision": "[^"]*", "status": "failed", "reason": "'
+
 # classify_failure LOGFILE
 # Prints one of: transient | permanent:<why> | unknown
 classify_failure() {
@@ -78,6 +81,13 @@ classify_failure() {
         echo "permanent:disk"
         return 0
     fi
+    # build_engines.py writes one JSON line per engine; a line with status failed is a build that refused
+    # (a source that does not export, an identity proof that fails, a plan TensorRT cannot build): the
+    # same inputs fail the same way, so no retry, and the hint names each model and its reason.
+    if grep -qE "$ENGINE_FAILED_LINE" "$logfile"; then
+        echo "permanent:engine_build"
+        return 0
+    fi
     # Transient: known GPU-init / network races that clear on retry.
     if grep -qE \
         'Connection reset|Read timed out|HTTP/1\.1" 5[0-9]{2}|Temporary failure in name resolution' \
@@ -89,9 +99,25 @@ classify_failure() {
     echo "unknown"
 }
 
-# permanent_hint CLASS
+# engine_build_failures LOGFILE: "<model> <precision>: <first line of the reason>" for each engine whose
+# build failed, joined with "; " (the reasons are JSON strings, their line breaks written \n).
+engine_build_failures() {
+    local line out=""
+    while IFS= read -r line; do
+        out+="${out:+; }${line}"
+    done < <(
+        sed -nE 's/^\{"model": "([^"]*)", "precision": "([^"]*)", "status": "failed", "reason": "(([^"\\]|\\.)*)".*/\1 \2: \3/p' "$1" \
+            | sed -E 's/\\n.*//'
+    )
+    printf '%s\n' "$out"
+}
+
+# permanent_hint CLASS [LOGFILE]
 permanent_hint() {
     case "$1" in
+        permanent:engine_build)
+            echo "the engine build failed for: $(engine_build_failures "${2:?permanent_hint engine_build needs the log}") (full reasons in ${2})"
+            ;;
         permanent:stale_image)
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
@@ -158,7 +184,7 @@ retry_step() {
         cls="$(classify_failure "$logfile")"
 
         if [[ "$cls" == permanent:* ]]; then
-            log_error "step ${name}: permanent failure (${cls#permanent:}): $(permanent_hint "$cls")"
+            log_error "step ${name}: permanent failure (${cls#permanent:}): $(permanent_hint "$cls" "$logfile")"
             return "$last_rc"
         fi
         if [[ "$cls" == "unknown" ]] && ((attempt >= 2)); then
