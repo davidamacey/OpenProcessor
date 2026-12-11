@@ -789,26 +789,33 @@ __op_define() {
     # backup_install -> dumps the database, copies the current release files, .env and state into
     # backups/<UTC timestamp>/ and prints that directory
     backup_install() {
-        local ts dest rel
+        local ts dest part rel
         # stdout of this function is the backup directory; the dump logs to stderr
         dump_database_before_upgrade >&2 || return 1
         ts="$(date -u +%Y%m%dT%H%M%SZ)"
         dest="${OP_DIR}/backups/${ts}"
-        mkdir -p "$dest"
-        chmod 700 "${OP_DIR}/backups" "$dest"
-        # a backup that is not whole is no way back: it is removed, never left for --rollback to find
+        # The files are copied into a directory outside backups/ and moved there in one step: a backups/<ts> that
+        # exists is whole, so a stop part way (a kill included) leaves nothing for --rollback or a resume to trust.
+        part="${OP_DIR}/.install/backup-partial"
+        [[ ! -e "$dest" ]] || return 1
+        rm -rf "$part"
+        mkdir -p "$part" "${OP_DIR}/backups"
+        chmod 700 "${OP_DIR}/backups" "$part"
         while IFS= read -r rel; do
-            mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || {
-                rm -rf "$dest"; return 1
+            mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
+                rm -rf "$part"; return 1
             }
         done < <(manifest_installed_files "$OP_DIR")
         for rel in .env .install/state.json .install/managed.env .install/groups.tsv; do
             if [[ -f "${OP_DIR}/${rel}" ]]; then
-                mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || {
-                    rm -rf "$dest"; return 1
+                mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
+                    rm -rf "$part"; return 1
                 }
             fi
         done
+        mv -T -- "$part" "$dest" || {
+            rm -rf "$part"; return 1
+        }
         echo "$dest"
     }
 
