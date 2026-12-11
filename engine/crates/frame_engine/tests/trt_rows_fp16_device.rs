@@ -246,15 +246,22 @@ fn place(rig: &Rig, family: Family, name: &str, kind: Rows, choice: PrecisionCho
     }
 }
 
-/// The pair of the same model at `auto` and at `fp32`; the pair is refused if both are one
-/// precision, which would compare an engine with itself.
+/// The pair of the same model at the choice that lands on its FP16 engine and at `fp32`; the pair
+/// is refused if both are one precision, which would compare an engine with itself. `auto` lands on
+/// the FP16 engine of every network but the OCR recogniser, which `auto` keeps FP32 on both
+/// executors (`RowsNet::auto_stays_fp32`): `fp16` names its FP16 engine.
 fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
-    let fp16 = place(rig, family, name, kind, PrecisionChoice::Auto);
+    let choice = if kind.auto_stays_fp32() {
+        PrecisionChoice::Fp16
+    } else {
+        PrecisionChoice::Auto
+    };
+    let fp16 = place(rig, family, name, kind, choice);
     let fp32 = place(rig, family, name, kind, PrecisionChoice::Fp32);
     assert_eq!(
         (fp16.precision.as_str(), fp16.guarded),
         ("fp16", true),
-        "{name}: auto must land on the guarded FP16 engine"
+        "{name}: {choice:?} must land on the guarded FP16 engine"
     );
     assert_eq!(
         (fp32.precision.as_str(), fp32.guarded),
@@ -262,6 +269,25 @@ fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
         "{name}: fp32 must land on the FP32 engine"
     );
     (fp16, fp32)
+}
+
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn the_ocr_recogniser_is_served_from_its_fp32_engine_under_auto() {
+    let rig = rig();
+    let name = model_name("OP_TRT_TEST_OCR_REC", "paddleocr_rec_trt_uint8");
+    let served = place(
+        &rig,
+        Family::Ocr,
+        &name,
+        Rows::Probabilities,
+        PrecisionChoice::Auto,
+    );
+    assert_eq!(
+        (served.precision.as_str(), served.guarded),
+        ("fp32", false),
+        "{name}: auto keeps the recogniser FP32, with no FP16 engine to guard"
+    );
 }
 
 /// Runs one image, `data` planar `uint8` of `(h, w)`, through `placed`.
@@ -348,23 +374,42 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
     let hw = (640, 640);
     assert!(fp16.shapes.contains(&hw), "{name} is not built at {hw:?}");
     let mut worst = 1.0f32;
-    for photo in photos() {
-        let data = planes(&photo, hw, (0, 1));
+    // Where the bar is missed and by how many pixels: a mask of a few dozen pixels moves a quarter
+    // of its IoU with one flipped pixel at the threshold, which two FP32 engines (one with TF32,
+    // one without) do as well.
+    let (mut pooled_both, mut pooled_either) = (0usize, 0usize);
+    for (index, photo) in photos().iter().enumerate() {
+        let data = planes(photo, hw, (0, 1));
         let (a, b) = (
             rows_of(&rig, &mut fp16, hw, &data),
             rows_of(&rig, &mut fp32, hw, &data),
         );
         assert_eq!(a.len(), b.len());
-        let (mut both, mut either) = (0usize, 0usize);
+        let (mut both, mut either, mut only16, mut only32) = (0usize, 0usize, 0usize, 0usize);
         for (x, y) in a.iter().zip(&b) {
             let (p, q) = (*x > DB_THRESHOLD, *y > DB_THRESHOLD);
             both += usize::from(p && q);
             either += usize::from(p || q);
+            only16 += usize::from(p && !q);
+            only32 += usize::from(!p && q);
         }
+        pooled_both += both;
+        pooled_either += either;
         if either > 0 {
-            worst = worst.min(both as f32 / either as f32);
+            let iou = both as f32 / either as f32;
+            if iou < MASK_IOU_MIN {
+                println!(
+                    "{name}: photo {index}: mask IoU {iou}: {both} pixels in both, \
+                     {only16} only in FP16, {only32} only in FP32"
+                );
+            }
+            worst = worst.min(iou);
         }
     }
+    println!(
+        "{name}: pooled mask IoU over every photo: {}",
+        pooled_both as f32 / pooled_either.max(1) as f32
+    );
     println!("{name}: lowest mask IoU FP16 against FP32: {worst}");
     assert!(
         worst >= MASK_IOU_MIN,
