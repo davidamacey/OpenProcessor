@@ -346,17 +346,35 @@ fn the_real_plate_reader_at_fp16_reads_the_same_text_as_fp32() {
     cct_agree(&card, std::path::Path::new(&dir), &bytes);
 }
 
+/// The tiny reader's convolutions read 4 channels: the tensor cores read whole rows of 8, so its FP16
+/// session is refused by name (the real reader's channels are 48 to 112).
 #[test]
-fn the_tiny_plate_reader_at_fp16_reads_the_same_slots_as_fp32() {
+fn the_tiny_plate_reader_has_no_tensor_core_form_and_is_refused_by_name() {
+    use gpu_nn::net::cuda::PrecisionError;
+    use gpu_nn::net::fp16::Fp16Error;
     let Some(card) = card() else { return };
     let dir = fixture("tiny_cct");
     let manifest = Manifest::read(&dir).expect("model.json");
     let spec = CctSpec::from_manifest(&manifest).expect("spec");
-    let pixels = 3 * spec.input_height * spec.input_width;
-    let bytes: Vec<u8> = (0..4 * pixels)
-        .map(|i| (((i * 2_654_435_761usize) >> 11) % 251) as u8)
-        .collect();
-    cct_agree(&card, &dir, &bytes);
+    let model = vit_rs::cct::exec::ModelFiles {
+        folder: &dir,
+        manifest: &manifest,
+        spec: &spec,
+    };
+    let refused = vit_rs::cct::exec::DeviceSession::with_precision(
+        &card.runtime,
+        (&card.store, &ModelId::new("cct_tiny16")),
+        model,
+        (2, Precision::Fp16),
+    )
+    .expect_err("no FP16 form");
+    assert!(
+        matches!(
+            refused,
+            vit_rs::exec::DeviceError::Session(PrecisionError::Fp16(Fp16Error::ConvInput { .. }))
+        ),
+        "{refused:?}"
+    );
 }
 
 fn median(mut v: Vec<f32>) -> f32 {
