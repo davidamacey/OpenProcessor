@@ -96,9 +96,18 @@ fn start(model: &str) -> Result<(), String> {
         vram: dev.clone(),
         pool: Arc::new(Declared),
     };
-    Native::start(dev, probes, &cfg, sessions, &metrics.models)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    let native =
+        Native::start(dev, probes, &cfg, sessions, &metrics.models).map_err(|e| e.to_string())?;
+    // The engine's own close: every model's thread ends, and with it the TensorRT engine and
+    // contexts it owns, before the process does. A repository dropped instead leaves those threads
+    // destroying TensorRT objects while the process exits, which crashed in libnvinfer in about one
+    // run in six (SIGSEGV after the test had passed).
+    let failed = native.repository.unload_all();
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the models did not unload: {failed:?}"))
+    }
 }
 
 #[test]

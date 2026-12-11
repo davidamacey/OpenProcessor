@@ -137,6 +137,23 @@ where
         }
         Ok(())
     }
+
+    /// Unload every model the registry has seen and wait for each model's thread to end. A model's
+    /// executor, and with it a TensorRT engine and its contexts, is dropped on that thread; a
+    /// process that ends while the thread is still destroying them races the library's own exit
+    /// teardown and can crash inside it (the engine's start test did, in some runs). Blocks: call
+    /// it on a blocking thread. Returns each model that did not unload, with why.
+    pub fn unload_all(&self) -> Vec<(String, RepositoryError)> {
+        self.0
+            .registry
+            .statuses()
+            .into_iter()
+            .filter_map(|(id, _)| {
+                let name = id.as_str().to_owned();
+                self.0.unload_blocking(&name).err().map(|e| (name, e))
+            })
+            .collect()
+    }
 }
 
 impl<D: DeviceBackend> Clone for NativeRepository<D> {
