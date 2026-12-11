@@ -38,6 +38,10 @@ MODULE = 'src.db.migrations.versions.0020_library_advanced'
 VERSIONS = Path('src/db/migrations/versions')
 
 
+#: Columns a revision after this chapter appended to these tables (0071 stores the processing choice).
+LATER_COLUMNS = {'project_settings': ('processing',)}
+
+
 def _render(module_name: str, name: str) -> str:
     buffer = io.StringIO()
     context = MigrationContext.configure(
@@ -103,6 +107,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *chapter9.ADDED_COLUMNS.get(table, ()),
                 *chapter14.ADDED_COLUMNS.get(table, ()),
                 *graph.ADDED_COLUMNS.get(table, ()),
+                *LATER_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table
