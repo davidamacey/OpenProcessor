@@ -188,6 +188,15 @@ run had stopped for the GPU plan are started again from the restored files; if t
 and `./openprocessor start` starts them. If the files could not be put
 back, `./setup-openprocessor.sh --rollback` restores them from that backup.
 
+An upgrade that stops after the new version's files were put in place (a model engine build killed for memory,
+a failed start) is resumed by running the installer again, for the same release or a later one. The installer
+records in `.install/state.json` (`upgrade_from_version`, `upgrade_from_image_tag`, `upgrade_backup`) which version
+the database belongs to and which backup was taken before the upgrade began, and keeps that record until the new
+release has migrated the database and passed its health check. A re-run that finds it says "an earlier upgrade from
+X stopped before it finished; resuming it, keeping the backup taken at ..." and takes no second dump: the backup it
+kept stays the way back. If that backup is missing or not whole the run refuses before changing anything; use
+`./setup-openprocessor.sh --rollback` or restore the named backup directory from a copy.
+
 ## What lives where
 
 | Data | Where | In the installer's backup? |
