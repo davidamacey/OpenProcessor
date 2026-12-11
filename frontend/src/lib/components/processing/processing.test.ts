@@ -5,6 +5,7 @@ import {
   ALL_STAGES,
   effect,
   processingView,
+  servedView,
   stageRows,
 } from '$lib/test/fixtures/processing';
 import PresetCard from './PresetCard.svelte';
@@ -25,9 +26,9 @@ const q = (el: HTMLElement, id: string) =>
 describe('PresetCard', () => {
   it('lists the stages of the served set in plain words and picks on press', () => {
     const onpick = vi.fn();
-    const preset = processingView().presets[1]!;
+    const preset = processingView().presets.find((p) => p.name === 'like_immich')!;
     const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
-    expect(q(el, 'preset-stages-like_immich')!.textContent).toContain('Find faces');
+    expect(q(el, 'preset-stages-like_immich')!.textContent).toContain('Faces');
     expect(q(el, 'preset-stages-like_immich')!.textContent).not.toContain('Find objects');
     q(el, 'preset-pick-like_immich')!.click();
     expect(onpick).toHaveBeenCalledOnce();
@@ -35,12 +36,14 @@ describe('PresetCard', () => {
 
   it('shows the served reason and cannot be picked when unavailable', () => {
     const onpick = vi.fn();
-    const preset = processingView().presets[2]!;
+    const preset = servedView('workspace_detect_cluster_label').presets.find(
+      (x) => x.name === 'like_immich',
+    )!;
     const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
-    expect(q(el, 'preset-unavailable-detect_cluster_label')!.textContent).toContain(
-      'Only a workspace',
+    expect(q(el, 'preset-unavailable-like_immich')!.textContent).toContain(
+      'cannot use this preset',
     );
-    q(el, 'preset-pick-detect_cluster_label')!.click();
+    q(el, 'preset-pick-like_immich')!.click();
     expect(onpick).not.toHaveBeenCalled();
   });
 });
@@ -48,10 +51,12 @@ describe('PresetCard', () => {
 describe('StageRow', () => {
   it('shows the served needs and needed-by and reports a toggle', () => {
     const onchange = vi.fn();
-    const row = stageRows().find((r) => r.stage === 'faces')!;
+    const row = stageRows().find((r) => r.stage === 'near_duplicates')!;
     const el = mountUi(StageRow, { row, labels, checked: true, onchange });
-    expect(q(el, 'stage-needs-faces')!.textContent).toContain('Vectors for whole photos');
-    q(el, 'stage-switch-faces')!.click();
+    expect(q(el, 'stage-needs-near_duplicates')!.textContent).toContain(
+      'Whole-photo vectors',
+    );
+    q(el, 'stage-switch-near_duplicates')!.click();
     expect(onchange).toHaveBeenCalledWith(false);
   });
 

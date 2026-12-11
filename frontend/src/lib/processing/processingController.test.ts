@@ -1,36 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ProcessingView } from '$contracts/ts/curationWire';
 import { ApiError } from '$lib/api_errors';
+import { ALL_STAGES, processingView } from '$lib/test/fixtures/processing';
 import { ProcessingEditor, type ProcessingDeps } from './processingController.svelte';
 
-const ALL_ON = {
-  detect: true,
-  region: true,
-  embed_crops: true,
-  embed_frame: true,
-  faces: true,
-  ocr: true,
-  near_duplicates: true,
-  signals: true,
-  clustering: true,
-  previews: true,
-};
+const ALL_ON = ALL_STAGES;
 
-function view(over: Partial<ProcessingView> = {}): ProcessingView {
-  return {
-    kind: 'library',
-    preset: 'full',
-    stages: { ...ALL_ON },
-    revision: 3,
-    stage_rows: [],
-    presets: [],
-    effects: [],
-    linked: [],
-    always: [],
-    staged: false,
-    ...over,
-  };
-}
+const view = processingView;
 
 function refusal(sentence: string): ApiError {
   return new ApiError(

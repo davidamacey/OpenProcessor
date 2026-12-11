@@ -35,7 +35,7 @@ describe('SkipStages', () => {
     q(el, 'skip-stage-embed_frame')!.click();
     flushSync();
     expect(el.textContent).toContain('Skip for this run (1)');
-    expect(q(el, 'skip-also-embed_frame')!.textContent).toContain('Find faces');
+    expect(q(el, 'skip-also-embed_frame')!.textContent).toContain('Duplicate stacks');
   });
 
   it('draws nothing when the choice cannot be read', async () => {
