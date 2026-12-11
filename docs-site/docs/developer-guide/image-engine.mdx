@@ -105,7 +105,9 @@ FP16 tensor-core path on compute capability 8.0 and newer (`convmma`, `OP_FRAME_
 `OP_FRAME_ENGINE_FACES_PRECISION`); a card below 8.0 runs FP32. The FP16 error bounds follow the published analysis and a
 batch that overflows is rerun in FP32. The PE image encoder's linear layers run on TF32 tensor cores on 8.0 and newer
 (`OP_FRAME_ENGINE_PE_PRECISION`, cuBLASLt `CUBLAS_COMPUTE_32F_FAST_TF32`); `fp32` keeps the exact forward the parity
-runs judge. Model weights come from `export/weights/` converters (a `.pt` is read with a
+runs judge. On the TensorRT executor the image encoders and the OCR networks run FP16 engines too
+(`OP_FRAME_ENGINE_ENCODER_PRECISION`, `OP_FRAME_ENGINE_OCR_PRECISION`), each next to an FP32 engine that reruns the images whose outputs
+overflow. Model weights come from `export/weights/` converters (a `.pt` is read with a
 restricted loader; an original YOLOv5 pickle through a short list of safe classes) and are checked against the source
 framework before the pair is placed.
 
