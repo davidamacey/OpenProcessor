@@ -91,6 +91,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - A video decode race on the NVDEC map stream, and a capped, shared set of still encoders for video.
 - The video colour conversion matches its host reference bit for bit.
 - Models with a class tower of another width, and a detector head below the detection floor, convert and compare correctly.
+- The ingest profile list no longer answers 500 when a stored profile still says `"output": "raw"` (retired in 0.8.0): the row is listed as invalid with the reason, the Ingest profiles screen shows it without an Activate button, and opening or activating it answers a served refusal.
 
 ### Security
 

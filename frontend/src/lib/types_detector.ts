@@ -186,6 +186,10 @@ export interface IngestProfileSummary {
   active: boolean;
   active_revision?: number | null;
   updated_at?: string | null;
+  /** False when the stored body cannot be read any more (a retired field); then it is refused for use. */
+  valid?: boolean;
+  /** The plain reason a profile is not valid, as served. */
+  invalid_reason?: string | null;
 }
 
 /** The served cost of a profile body: `IngestProfileDoc` and `POST /ingest_profiles/validate`. */

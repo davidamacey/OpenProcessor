@@ -62,6 +62,8 @@ ErrorCode = Literal[
     'model_name_reserved',
     'internal_isolation_error',
     'revision_conflict',
+    # a stored ingest profile an older release wrote that this one cannot read
+    'ingest_profile_invalid',
     # the library's metadata edits
     'keyword_exists',
     'keyword_has_children',

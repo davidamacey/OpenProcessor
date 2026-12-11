@@ -15720,6 +15720,7 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "ingest_profile_invalid",
               "keyword_exists",
               "keyword_has_children",
               "location_forbidden",
@@ -31657,6 +31658,17 @@
             "title": "Etag",
             "type": "string"
           },
+          "invalid_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invalid Reason"
+          },
           "models": {
             "items": {
               "type": "string"
@@ -31705,6 +31717,11 @@
               }
             ],
             "title": "Updated At"
+          },
+          "valid": {
+            "default": true,
+            "title": "Valid",
+            "type": "boolean"
           }
         },
         "required": [
