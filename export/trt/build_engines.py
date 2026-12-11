@@ -251,6 +251,24 @@ class Context:
         return self.models_dir / needed.model / str(needed.version) / TRT_DIR
 
 
+def autocast_for(needed: Needed, ctx: Context) -> ek.Autocast:
+    """The AutoCast setting an FP16 engine of ``needed`` is baked with: the install's, plus the nodes the family's
+    module keeps in FP32 (``AUTOCAST_EXCLUDE``, regular expressions; ``AUTOCAST_EXCLUDE_WHY`` is recorded as the
+    reason). A family without the attributes gets the install's setting itself."""
+    source = SOURCES[needed.family]
+    patterns = tuple(getattr(source, 'AUTOCAST_EXCLUDE', ()))
+    if not patterns:
+        return ctx.autocast
+    why = str(source.AUTOCAST_EXCLUDE_WHY)
+    base = ctx.autocast
+    return ek.Autocast(
+        data_max=base.data_max,
+        init_max=base.init_max,
+        nodes_to_exclude=[*base.nodes_to_exclude, *patterns],
+        reason=why if base.reason == 'default' else f'{base.reason}; {why}',
+    )
+
+
 # ------------------------------------------------------------------------------------- the request
 
 
@@ -296,7 +314,7 @@ def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -
         shapes=needed.shapes,
         max_batch=needed.max_batch,
         tf32=ctx.tf32,
-        autocast=ctx.autocast if fp16 else None,
+        autocast=autocast_for(needed, ctx) if fp16 else None,
         calibration_sha256=calibration_of(needed, ctx),
     )
 
@@ -429,7 +447,9 @@ def build_one(
                 if prepared.calibrate
                 else calibration_data(source, prepared, photos)
             )
-            backend.bake_fp16(prepared.onnx_path, typed, {prepared.input_name: data}, ctx.autocast)
+            backend.bake_fp16(
+                prepared.onnx_path, typed, {prepared.input_name: data}, autocast_for(needed, ctx)
+            )
         engine_onnx = uint8_input.add_prefix(
             typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std
         )
@@ -548,7 +568,7 @@ def _engine_json(
         build=ek.Build(
             precision='fp16' if fp16 else 'fp32',
             tf32=ctx.tf32,
-            autocast=ctx.autocast if fp16 else None,
+            autocast=autocast_for(needed, ctx) if fp16 else None,
             optimization_level=OPTIMIZATION_LEVEL,
             recipe=ek.RECIPE_VERSION,
             calibration_sha256=calibration,
