@@ -1,13 +1,13 @@
 //! Running a program on input that is already on the card (card P2.4): the region slices a kernel
 //! of the frame engine wrote, copied device to device into the session's input and run as
-//! [`ProgramSet::run`] runs an uploaded one.
+//! [`EagerSet::run`] runs an uploaded one.
 
 use gpu_nn::net::cuda::{DeviceSource, expect_total};
 
-use super::{DeviceError, DeviceSession, ProgramSet, launch, resident};
+use super::{DeviceError, DeviceSession, EagerSet, Outcome, launch, resident};
 use crate::SpecError;
 
-impl ProgramSet {
+impl EagerSet {
     /// Runs `batch` inputs of `per_image` bytes each, read from `parts`, through the program of
     /// `key` and returns its output buffer, `[batch][rows][c]`.
     pub(crate) fn run_from_device(
@@ -43,6 +43,21 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_from_device_at(size, batch, parts)?.rows)
+    }
+
+    /// [`Self::run_at`] with the images read from `parts` on the card.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run_at`]; parts of another total size are [`DeviceError::Cuda`] or
+    /// [`DeviceError::Session`].
+    pub fn run_from_device_at(
+        &mut self,
+        size: usize,
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Outcome, DeviceError> {
         if self.set.program(size).is_none() {
             return Err(SpecError::UnsupportedBucket {
                 size,

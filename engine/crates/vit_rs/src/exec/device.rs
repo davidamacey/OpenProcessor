@@ -15,6 +15,10 @@
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
 
 mod from_device;
+mod half;
+mod set;
+
+pub(crate) use set::ProgramSet;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +26,9 @@ use std::sync::Arc;
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::Program;
+pub use gpu_nn::net::cuda::Outcome;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
+pub use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::Arena;
 use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
 
@@ -36,6 +42,10 @@ use crate::weights::{self, LoadError};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum DeviceError {
+    /// The card's FP16 session refused or failed: a program with no FP16 form, a weight FP16
+    /// cannot hold, a kernel area that is not built, a batch or an input of the wrong size.
+    #[error(transparent)]
+    Session(#[from] gpu_nn::net::cuda::PrecisionError),
     /// The size is not a bucket of the model, the batch is empty or larger than the session was
     /// built for, or the input is the wrong size.
     #[error("{0}")]
@@ -93,10 +103,10 @@ pub(crate) struct Item {
     pub weights: Vec<(String, Vec<f32>)>,
 }
 
-/// Programs on a card, each for batches of up to `max_batch` crops, in one arena allocation made
+/// Programs on a card at FP32, each for batches of up to `max_batch` crops, in one arena allocation made
 /// when the set loads and sized for the largest plan, and one input buffer. The runner needs the
 /// areas of its programs and, for the transformer steps, cuBLASLt ([`Runner::with_transformer`]).
-pub(crate) struct ProgramSet {
+pub(crate) struct EagerSet {
     runner: Runner,
     residents: Vec<Resident>,
     input: DeviceInput,
@@ -104,7 +114,7 @@ pub(crate) struct ProgramSet {
     max_batch: usize,
 }
 
-impl ProgramSet {
+impl EagerSet {
     /// Uploads every item's weights through the store (which keys a tensor by the digest and shape
     /// of the bytes it holds, so a tensor two programs share is resident once), plans every program
     /// at every batch size and binds it.
@@ -267,14 +277,14 @@ impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeviceSession")
             .field("buckets", &self.set.keys())
-            .field("max_batch", &self.set.max_batch)
+            .field("precision", &self.set.precision())
             .field("arena_bytes", &self.set.arena_bytes())
             .finish_non_exhaustive()
     }
 }
 
 /// The model to load: its folder, manifest and architecture (`S`, a family's spec).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct ModelFiles<'a, S> {
     /// The folder holding the weight file the manifest names.
     pub folder: &'a Path,
@@ -283,6 +293,15 @@ pub struct ModelFiles<'a, S> {
     /// Its architecture.
     pub spec: &'a S,
 }
+
+// By hand: the derive would ask `S: Copy`, and the fields are references.
+impl<S> Clone for ModelFiles<'_, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S> Copy for ModelFiles<'_, S> {}
 
 /// A label for a program weight in errors and metrics; a bucket's tables carry the bucket.
 fn weight_name(source: &WeightSource, size: usize) -> String {
@@ -311,8 +330,29 @@ impl DeviceSession {
         max_batch: usize,
         math: Math,
     ) -> Result<Self, DeviceError> {
+        Self::with_precision(runtime, owner, model, max_batch, (Precision::Fp32, math))
+    }
+
+    /// [`Self::new`] at `precision`, chosen as the detector and face crates choose theirs. At
+    /// [`Precision::Fp16`] the activations are FP16 (products on the tensor cores with FP32
+    /// accumulation, layer norm and attention softmax with FP32 statistics, the final
+    /// normalisation in FP32), the weights are uploaded as FP16, every bucket's graphs are captured
+    /// at FP16 only, and an image whose casts flagged a value FP16 cannot hold is rerun alone in
+    /// FP32, eagerly ([`Outcome::fell_back`]); `math` then names nothing (the rerun is the exact
+    /// FP32 forward). At [`Precision::Fp32`] it is [`Self::new`]'s forward at `math`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new`]; at FP16 also [`DeviceError::Session`] for a program with no FP16 form, a
+    /// weight FP16 cannot hold, or a card below compute capability 8.0.
+    pub fn with_precision(
+        runtime: &Arc<NnRuntime>,
+        owner: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_, PeSpec>,
+        max_batch: usize,
+        (precision, math): (Precision, Math),
+    ) -> Result<Self, DeviceError> {
         check_batch(max_batch)?;
-        let runner = Runner::load(runtime)?.with_transformer_at(math)?;
         let ckpt = weights::read(model.folder, model.manifest, &expected_tensors(model.spec))?;
         let mut items = Vec::new();
         for &size in &model.spec.buckets {
@@ -330,8 +370,20 @@ impl DeviceSession {
             });
         }
         let widest = model.spec.buckets.iter().max().copied().unwrap_or(0);
-        let set = ProgramSet::load(runner, owner, items, (max_batch, 3 * widest * widest))?;
+        let set = match precision {
+            Precision::Fp32 => {
+                let runner = Runner::load(runtime)?.with_transformer_at(math)?;
+                ProgramSet::load(runner, owner, items, (max_batch, 3 * widest * widest))?
+            }
+            Precision::Fp16 => ProgramSet::load_half(runtime, owner, items, max_batch)?,
+        };
         Ok(Self { set })
+    }
+
+    /// The precision [`Self::run`] serves.
+    #[must_use]
+    pub fn precision(&self) -> Precision {
+        self.set.precision()
     }
 
     /// The input sides this session serves.
@@ -357,15 +409,31 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Spec`] for a size that is not a bucket; [`DeviceError::Batch`] for an empty
-    /// or too large batch or an input of the wrong size; [`DeviceError::Cuda`] when a launch or
-    /// the copy fails.
+    /// As [`Self::run_at`].
     pub fn run(
         &mut self,
         size: usize,
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
+        Ok(self.run_at(size, batch, input)?.rows)
+    }
+
+    /// [`Self::run`] with what the precision came to: at FP16 an image that overflowed was rerun
+    /// alone in FP32 and the outcome says so ([`Outcome::fell_back`], [`Outcome::reran`]), so the
+    /// engine can count it.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Spec`] for a size that is not a bucket; [`DeviceError::Batch`] for an empty
+    /// or too large batch or an input of the wrong size; [`DeviceError::Cuda`] or
+    /// [`DeviceError::Session`] when a launch or the copy fails.
+    pub fn run_at(
+        &mut self,
+        size: usize,
+        batch: usize,
+        input: &[u8],
+    ) -> Result<Outcome, DeviceError> {
         if self.set.program(size).is_none() {
             return Err(SpecError::UnsupportedBucket {
                 size,
