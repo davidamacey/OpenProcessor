@@ -120,6 +120,7 @@ describe('ReprocessControl', () => {
       'Compute vectors',
       'Faces',
       'Text',
+      'Colors and sharpness',
     ]);
     expect(document.querySelector('[data-testid="reprocess-lock-rule"]')).toBeNull();
     expect(document.querySelector('select')).toBeNull();
@@ -150,6 +151,7 @@ describe('ReprocessControl', () => {
       'embed',
       'faces',
       'ocr',
+      'signals',
     ]);
   });
 

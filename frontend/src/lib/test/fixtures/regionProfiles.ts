@@ -466,6 +466,7 @@ export function reprocessVocabularyFixture(): ReprocessVocabulary {
       e('embed', 'Compute vectors'),
       e('faces', 'Faces'),
       e('ocr', 'Text'),
+      e('signals', 'Colors and sharpness'),
     ],
     filter_fields: [e('all_images', 'Every image')],
     job_statuses: [e('queued', 'Waiting')],
