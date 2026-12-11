@@ -161,10 +161,11 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         name: &str,
         at: &Folder,
         shapes: &[(usize, usize)],
-        want: PrecisionChoice,
+        (want, kind): (PrecisionChoice, Rows),
     ) -> (Precision, Found) {
         let what = format!("the {} networks", family.name());
         let precision = match self.trt.host() {
+            Ok(_) if want == PrecisionChoice::Auto && kind.auto_stays_fp32() => Precision::Fp32,
             Ok(host) => want.resolve(capability_of(host), &what),
             Err(_) if want == PrecisionChoice::Fp16 => Precision::Fp16,
             Err(_) => Precision::Fp32,
@@ -281,7 +282,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         if choice == ExecutorChoice::Rust {
             return Ok(RowsPlacement::rust());
         }
-        let (precision, found) = self.find_rows_engine(family, name, at, shapes, want);
+        let (precision, found) = self.find_rows_engine(family, name, at, shapes, (want, kind));
         let resolution =
             resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
         let Some(engine) = found

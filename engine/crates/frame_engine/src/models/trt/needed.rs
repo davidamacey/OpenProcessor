@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use gpu_nn::net::fp16::Precision;
 
 use super::device::host_of;
-use super::embed;
+use super::embed::{self, Rows};
 use super::engine_dir::{CurrentEngine, verdict};
 use super::{SERVED, TrtHost, expected_of, precision_name};
 use crate::engine::native::default_ocr_shapes;
@@ -71,10 +71,12 @@ impl Needed {
     }
 }
 
-/// The precisions a family's engines are built at for `choice`.
-fn precisions(choice: PrecisionChoice) -> &'static [Precision] {
+/// The precisions a family's engines are built at for `choice`: a network that `auto` keeps FP32
+/// ([`Rows::auto_stays_fp32`]) needs no FP16 engine unless `fp16` names it.
+fn precisions(choice: PrecisionChoice, kind: Option<Rows>) -> &'static [Precision] {
     match choice {
         PrecisionChoice::Fp32 => &[Precision::Fp32],
+        PrecisionChoice::Auto if kind.is_some_and(Rows::auto_stays_fp32) => &[Precision::Fp32],
         PrecisionChoice::Auto | PrecisionChoice::Fp16 => &[Precision::Fp16, Precision::Fp32],
     }
 }
@@ -88,9 +90,9 @@ fn architecture(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} names no architecture", path.display()))
 }
 
-/// What the TensorRT executor serves of a model: its input shapes and the setting that chooses the
-/// precisions of its engines.
-type Served = (Vec<(usize, usize)>, PrecisionChoice);
+/// What the TensorRT executor serves of a model: its input shapes, the setting that chooses the
+/// precisions of its engines and, for the one-network families, what its rows are.
+type Served = (Vec<(usize, usize)>, PrecisionChoice, Option<Rows>);
 
 /// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
 /// `architecture`, `config` its serving config) is served at, one profile each, and the precision
@@ -108,7 +110,11 @@ fn served_shapes(
         Family::Yolo => {
             let m = yolors::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = m.input_hw().map_err(|e| e.to_string())?;
-            Ok(Some((detector_shapes(own, true), settings.yolo_precision)))
+            Ok(Some((
+                detector_shapes(own, true),
+                settings.yolo_precision,
+                None,
+            )))
         }
         Family::Faces => {
             let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
@@ -117,6 +123,7 @@ fn served_shapes(
             Ok(Some((
                 detector_shapes(own, detector),
                 settings.faces_precision,
+                None,
             )))
         }
         Family::Pe | Family::Clip | Family::Ocr | Family::Plate => {
@@ -126,7 +133,7 @@ fn served_shapes(
                 .ok_or_else(|| format!("{} has no rows precision setting", family.name()))?;
             Ok(
                 embed::serving(family, architecture, config, &default_ocr_shapes())?
-                    .map(|(_, shapes)| (shapes, choice)),
+                    .map(|(kind, shapes)| (shapes, choice, Some(kind))),
             )
         }
     }
@@ -163,8 +170,9 @@ pub fn needed_for(
     }
     let text =
         fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
-    let Some((shapes, setting)) = served_shapes(family, (&architecture, &text), &config, settings)
-        .map_err(|e| format!("{name}: {e}"))?
+    let Some((shapes, setting, kind)) =
+        served_shapes(family, (&architecture, &text), &config, settings)
+            .map_err(|e| format!("{name}: {e}"))?
     else {
         return Ok(Vec::new());
     };
@@ -176,7 +184,7 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    Ok(precisions(setting)
+    Ok(precisions(setting, kind)
         .iter()
         .map(|&precision| Needed {
             model: name.to_owned(),

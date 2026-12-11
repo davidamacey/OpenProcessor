@@ -31,6 +31,7 @@ use super::trunk::{CHANNELS, LeasedTails, RoleMaps, TrunkTails};
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
 use crate::models::rows::{BestRows, RowsRun};
+use crate::models::rows_precision::RowsNet;
 use crate::repository::ServingConfig;
 
 /// The floor of the norm, the one the `rust` executor's programs carry (`vit_rs` graphs).
@@ -50,6 +51,13 @@ pub enum Rows {
 }
 
 impl Rows {
+    /// Whether `auto` keeps this network FP32 ([`RowsNet::auto_stays_fp32`]): the recogniser's rows
+    /// are the only probabilities of the one-network families.
+    #[must_use]
+    pub fn auto_stays_fp32(self) -> bool {
+        self == Self::Probabilities && RowsNet::OcrRec.auto_stays_fp32()
+    }
+
     /// The role the engine's output has in `engine.json`.
     #[must_use]
     pub fn role(self) -> &'static str {
