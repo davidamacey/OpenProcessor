@@ -32,7 +32,7 @@
     help={settings.faces_available
       ? 'Faces are found in new photos and grouped into the people you see under People.'
       : 'This server has face recognition turned off, so it cannot be turned on for this library.'}
-    checked={settings.faces_enabled}
+    checked={recognitionOn}
     disabled={busy || !settings.faces_available}
     testid="setting-faces-enabled"
     onchange={toggle('faces_enabled', 'Face recognition')}
