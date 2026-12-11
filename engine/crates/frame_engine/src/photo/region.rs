@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use super::calls::Answer;
-use super::clock::{DETECT, LETTERBOX};
+use super::clock::REGION;
 use super::cut::Cut;
 use super::device::Device;
 use super::late::LateCall;
@@ -52,14 +52,14 @@ impl<D: Device> Work<'_, D> {
             .map(|c| LateCall {
                 call: (
                     BRANCH,
-                    DETECT,
+                    REGION,
                     spec.model.as_str(),
                     c.input.clone(),
                     &[OUTPUT],
                 ),
                 fill: Some(c.fill),
                 resamples: vec![c.resample],
-                stage: LETTERBOX,
+                stage: REGION,
             })
             .collect();
         let sent = self.late_round1(frame, calls).await?;

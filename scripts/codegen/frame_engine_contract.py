@@ -259,11 +259,31 @@ SERVER_MIN_PING_INTERVAL_MS = 10000
 #: label values of ``op_frame_engine_stage_seconds_total``). Pinned by
 #: ``tests/test_frame_engine_contract.py``.
 STAGES: list[str] = [
-    'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops', 'embed_pe',
-    'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
+    'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops',
+    'embed_pe_frame', 'embed_pe_crops', 'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
     'face_blur', 'ocr_prep', 'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode',
-    'derivative_render', 'derivative_jpeg', 'signals',
+    'derivative_render', 'derivative_jpeg', 'signals', 'region',
 ]  # fmt: skip
+
+#: What each stage belongs to in a cost table: the plan branch whose work it is, ``always`` for the
+#: work every photo does, or ``derivatives`` for the renditions. ``crop_copy`` and ``crop_jpeg`` are
+#: also the stages of a request's own crop cuts and count under ``detect`` with the detection
+#: crops; ``blur`` is the detection boxes' sharpness. Mirrored by ``STAGE_BRANCH`` in
+#: ``engine/crates/frame_engine/src/photo/clock.rs`` (a test of each pins it to this one) and read by
+#: ``scripts/bench/stage_cost.py``.
+STAGE_BRANCH: dict[str, str] = {
+    'queue': 'always', 'budget': 'always', 'decode': 'always',
+    'letterbox': 'detect', 'detect': 'detect', 'crop_copy': 'detect', 'crop_jpeg': 'detect',
+    'blur': 'detect',
+    'embed_frame': 'embed_frame', 'embed_pe_frame': 'embed_frame',
+    'embed_crops': 'embed_crops', 'embed_pe_crops': 'embed_crops',
+    'face_letterbox': 'faces', 'face_detect': 'faces', 'face_blur': 'faces',
+    'face_align': 'face_embed', 'face_embed': 'face_embed',
+    'ocr_prep': 'ocr', 'ocr_detect': 'ocr', 'ocr_boxes': 'ocr', 'ocr_crops': 'ocr',
+    'ocr_rec': 'ocr', 'ocr_decode': 'ocr',
+    'derivative_render': 'derivatives', 'derivative_jpeg': 'derivatives',
+    'signals': 'signals', 'region': 'region',
+}  # fmt: skip
 
 #: Every series of the engine's metrics endpoint (``engine/crates/frame_engine/src/metrics.rs``):
 #: the family name (a counter's exposition adds ``_total``), its kind and its labels. The release
@@ -271,6 +291,8 @@ STAGES: list[str] = [
 METRICS: list[dict[str, Any]] = [
     {'name': 'op_frame_engine_stage_seconds', 'type': 'counter', 'labels': ['stage']},
     {'name': 'op_frame_engine_stage_observations', 'type': 'counter', 'labels': ['stage']},
+    {'name': 'op_frame_engine_plan_photos', 'type': 'counter', 'labels': ['plan']},
+    {'name': 'op_frame_engine_plan_seconds', 'type': 'counter', 'labels': ['plan']},
     {'name': 'op_frame_engine_in_flight', 'type': 'gauge', 'labels': []},
     {'name': 'op_frame_engine_slab_in_use_bytes', 'type': 'gauge', 'labels': []},
     {'name': 'op_frame_engine_slab_peak_bytes', 'type': 'gauge', 'labels': []},
@@ -354,6 +376,7 @@ def render_protocol() -> dict[str, Any]:
         'read_by_key': READ_BY_KEY,
         'failure_statuses': FAILURE_STATUSES,
         'stages': STAGES,
+        'stage_branch': STAGE_BRANCH,
         'metrics': METRICS,
         'photo_statuses': [
             wire.STATUS_OK,

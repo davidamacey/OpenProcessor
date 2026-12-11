@@ -6,7 +6,7 @@
 //! A stage's seconds are the time the photo spent in it: on the photo's task for routing, the
 //! waits and the settles; on a pool thread for the kernels, the decode and the encodes, measured
 //! there and added here. A model call stage counts the wait for its answer, not the call's
-//! latency (`detect`, `embed_pe`). With `OP_FRAME_ENGINE_STAGE_SYNC` the pool threads wait for
+//! latency (`detect`, `embed_pe_frame`, `embed_pe_crops`). With `OP_FRAME_ENGINE_STAGE_SYNC` the pool threads wait for
 //! their stream at the end of the kernel stages ([`SYNCED`]), so the card's time lands where it
 //! ran; that removes overlap inside a photo and is for attribution runs only.
 
@@ -31,8 +31,10 @@ pub const DETECT: &str = "detect";
 pub const EMBED_FRAME: &str = "embed_frame";
 /// Resample and calls of the crop embeddings.
 pub const EMBED_CROPS: &str = "embed_crops";
-/// The perception-encoder embedding call.
-pub const EMBED_PE: &str = "embed_pe";
+/// The perception-encoder call of the whole-frame embedding.
+pub const EMBED_PE_FRAME: &str = "embed_pe_frame";
+/// The perception-encoder calls of the crop embeddings.
+pub const EMBED_PE_CROPS: &str = "embed_pe_crops";
 /// Copy of each crop rectangle out of the frame.
 pub const CROP_COPY: &str = "crop_copy";
 /// JPEG encode of each crop.
@@ -67,9 +69,11 @@ pub const DERIVATIVE_RENDER: &str = "derivative_render";
 pub const DERIVATIVE_JPEG: &str = "derivative_jpeg";
 /// The `signals` branch: the picture's resample and its five sums, read back.
 pub const SIGNALS: &str = "signals";
+/// The `region` branch: each given box's cut and resample, and the detector calls over them.
+pub const REGION: &str = "region";
 
 /// Every stage this engine records, in the contract's order.
-pub const ALL: [&str; 25] = [
+pub const ALL: [&str; 27] = [
     QUEUE,
     BUDGET,
     DECODE,
@@ -77,7 +81,8 @@ pub const ALL: [&str; 25] = [
     DETECT,
     EMBED_FRAME,
     EMBED_CROPS,
-    EMBED_PE,
+    EMBED_PE_FRAME,
+    EMBED_PE_CROPS,
     CROP_COPY,
     CROP_JPEG,
     BLUR,
@@ -95,11 +100,48 @@ pub const ALL: [&str; 25] = [
     DERIVATIVE_RENDER,
     DERIVATIVE_JPEG,
     SIGNALS,
+    REGION,
+];
+
+/// What a stage belongs to in a cost table: the plan branch whose work it is, `always` for the
+/// work every photo does, or `derivatives` for the renditions. `stage_cost.py` sums stage seconds
+/// per branch through this table, and `STAGE_BRANCH` of `frame_engine_contract.py` is its twin
+/// (a test pins the two). `crop_copy` and `crop_jpeg` are also the stages of a request's own
+/// crop cuts, counted under `detect` with the detection crops; `blur` is the detection boxes'
+/// sharpness.
+pub const STAGE_BRANCH: [(&str, &str); 27] = [
+    (QUEUE, "always"),
+    (BUDGET, "always"),
+    (DECODE, "always"),
+    (LETTERBOX, "detect"),
+    (DETECT, "detect"),
+    (EMBED_FRAME, "embed_frame"),
+    (EMBED_CROPS, "embed_crops"),
+    (EMBED_PE_FRAME, "embed_frame"),
+    (EMBED_PE_CROPS, "embed_crops"),
+    (CROP_COPY, "detect"),
+    (CROP_JPEG, "detect"),
+    (BLUR, "detect"),
+    (FACE_LETTERBOX, "faces"),
+    (FACE_DETECT, "faces"),
+    (FACE_ALIGN, "face_embed"),
+    (FACE_EMBED, "face_embed"),
+    (FACE_BLUR, "faces"),
+    (OCR_PREP, "ocr"),
+    (OCR_DETECT, "ocr"),
+    (OCR_BOXES, "ocr"),
+    (OCR_CROPS, "ocr"),
+    (OCR_REC, "ocr"),
+    (OCR_DECODE, "ocr"),
+    (DERIVATIVE_RENDER, "derivatives"),
+    (DERIVATIVE_JPEG, "derivatives"),
+    (SIGNALS, "signals"),
+    (REGION, "region"),
 ];
 
 /// The kernel stages whose end waits for the stream under `OP_FRAME_ENGINE_STAGE_SYNC`
 /// (`stage_metrics.ASYNC_STAGES`, the ones of the branches built here).
-pub const SYNCED: [&str; 9] = [
+pub const SYNCED: [&str; 10] = [
     LETTERBOX,
     EMBED_FRAME,
     EMBED_CROPS,
@@ -109,6 +151,7 @@ pub const SYNCED: [&str; 9] = [
     FACE_BLUR,
     OCR_PREP,
     OCR_CROPS,
+    REGION,
 ];
 
 /// One photo's seconds per stage, published to the metrics when dropped.
@@ -225,6 +268,22 @@ mod tests {
             .collect();
         assert!(at.windows(2).all(|w| w[0] < w[1]));
         assert!(SYNCED.iter().all(|s| ALL.contains(s)));
+    }
+
+    #[test]
+    fn every_stage_has_one_branch_in_the_same_order_as_the_contract() {
+        let names: Vec<&str> = STAGE_BRANCH.iter().map(|(stage, _)| *stage).collect();
+        assert_eq!(names, ALL);
+        let c = contract();
+        assert_eq!(c.stage_branch.len(), STAGE_BRANCH.len());
+        for (stage, branch) in STAGE_BRANCH {
+            assert_eq!(c.stage_branch.get(stage).map(String::as_str), Some(branch));
+            assert!(
+                matches!(branch, "always" | "derivatives")
+                    || c.branches.iter().any(|b| b == branch),
+                "{stage} belongs to {branch}, which is not a plan branch"
+            );
+        }
     }
 
     #[test]

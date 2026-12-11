@@ -37,22 +37,50 @@ overloads, region registrations, failed model calls and image outcomes
 | `detect` | Detector call and box decoding |
 | `embed_frame` | Whole-frame square for the embedding model |
 | `embed_crops` | One square per detection (or stored box) |
-| `embed_pe` | The embedding model calls over those squares |
+| `embed_pe_frame` | The embedding model call over the whole-frame square (the wait for its answer) |
+| `embed_pe_crops` | The embedding model calls over the crop squares (the wait for their answers) |
 | `crop_copy` | Device-to-host copy of each detection's pixels |
 | `crop_jpeg` | JPEG encode, summed over the image's crops (host threads) |
 | `blur` | Laplacian sums of the frame and every detection |
+| `region` | The `region` branch: each given box's cut and resample, and the detector calls over them (the plate pass) |
 
 A request runs only the branches its plan names (stored boxes for the embed
-reprocess pass, no detector), and publishes only the stages it ran.
+reprocess pass, no detector), and publishes only the stages it ran. The face,
+text, rendition and `signals` stages follow the same rule; their names are in
+the `stages` list of the engine contract (`contracts/json/frame_engine_v1.json`).
+
+### Seconds per branch and per plan
+
+The contract's `stage_branch` table says which plan branch each stage belongs
+to (`always` for `queue`, `budget` and `decode`, `derivatives` for the rendition
+stages). Summing stage seconds through it gives the cost of one branch, so the
+cost of switching a stage off is read from the engine instead of inferred.
+`crop_copy`, `crop_jpeg` and `blur` count under `detect`, including a request's
+own crop cuts.
+
+Two more counters, labeled `plan`, count the photos answered `ok` and their wall
+seconds from arrival to answer:
+
+| Series | Meaning |
+|---|---|
+| `op_frame_engine_plan_photos_total{plan}` | Photos answered `ok` by the plan they ran |
+| `op_frame_engine_plan_seconds_total{plan}` | Their wall seconds from arrival to answer |
+
+`plan` is the plan's branches in the contract's order joined with `+`
+(`detect+embed_frame+embed_crops`), or `none` for a plan with no branch. A
+deployment runs a handful of plans, and the label comes from the engine's own
+branch list, never from a request string. `scripts/bench/stage_cost.py` turns
+both into the per-stage cost table: milliseconds per photo per stage, branch
+and plan, for the full pipeline and with each stage off.
 
 ### Asynchronous kernels and `OP_FRAME_ENGINE_STAGE_SYNC`
 
 CUDA launches return early, so by default a kernel stage (`letterbox`,
-`embed_frame`, `embed_crops`, `blur`) ends when its launches are queued, and
-its GPU time lands in the next stage that waits (usually `detect` or
-`embed_pe`). The engine setting `OP_FRAME_ENGINE_STAGE_SYNC` (default `0`) set
-to `1` waits for the stream at the end of those four stages so the time is
-attributed where the work ran. That removes the overlap inside one image, so a
+`embed_frame`, `embed_crops`, `blur`, the face and text input stages and `region`)
+ends when its launches are queued, and its GPU time lands in the next stage that
+waits (usually `detect`, `embed_pe_frame` or `embed_pe_crops`). The engine setting
+`OP_FRAME_ENGINE_STAGE_SYNC` (default `0`) set to `1` waits for the stream at the
+end of those stages so the time is attributed where the work ran. That removes the overlap inside one image, so a
 `STAGE_SYNC=1` run is attribution only, never a throughput number. Keep such
 runs in separate rows.
 

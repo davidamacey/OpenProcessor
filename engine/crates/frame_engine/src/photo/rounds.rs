@@ -12,7 +12,8 @@ use gpu_frame::{CancelToken, JobHandle};
 
 use super::calls::{Answer, CallId, PhotoCalls};
 use super::clock::{
-    BLUR, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE, LETTERBOX, StageClock,
+    BLUR, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE_CROPS, EMBED_PE_FRAME,
+    LETTERBOX, StageClock,
 };
 use super::cut::Cut;
 use super::derived_flow::DerivedWork;
@@ -124,7 +125,7 @@ impl<D: Device> Work<'_, D> {
             entries.push(LateCall {
                 call: (
                     "embed_frame",
-                    EMBED_PE,
+                    EMBED_PE_FRAME,
                     spec.model.as_str(),
                     input,
                     &[embed::OUTPUT],
@@ -338,7 +339,7 @@ impl<D: Device> Work<'_, D> {
             for (chunk, slice) in batch.into_iter().zip(launched.inputs) {
                 out.crop_calls.push(self.calls.send(
                     "embed_crops",
-                    EMBED_PE,
+                    EMBED_PE_CROPS,
                     model,
                     chunk.input,
                     slice,

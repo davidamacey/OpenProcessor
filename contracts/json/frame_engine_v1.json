@@ -236,6 +236,20 @@
       "type": "counter"
     },
     {
+      "labels": [
+        "plan"
+      ],
+      "name": "op_frame_engine_plan_photos",
+      "type": "counter"
+    },
+    {
+      "labels": [
+        "plan"
+      ],
+      "name": "op_frame_engine_plan_seconds",
+      "type": "counter"
+    },
+    {
       "labels": [],
       "name": "op_frame_engine_in_flight",
       "type": "gauge"
@@ -853,6 +867,35 @@
     "scripts/codegen/frame_engine_plan_cases.py",
     "scripts/codegen/frame_engine_source_cases.py"
   ],
+  "stage_branch": {
+    "blur": "detect",
+    "budget": "always",
+    "crop_copy": "detect",
+    "crop_jpeg": "detect",
+    "decode": "always",
+    "derivative_jpeg": "derivatives",
+    "derivative_render": "derivatives",
+    "detect": "detect",
+    "embed_crops": "embed_crops",
+    "embed_frame": "embed_frame",
+    "embed_pe_crops": "embed_crops",
+    "embed_pe_frame": "embed_frame",
+    "face_align": "face_embed",
+    "face_blur": "faces",
+    "face_detect": "faces",
+    "face_embed": "face_embed",
+    "face_letterbox": "faces",
+    "letterbox": "detect",
+    "ocr_boxes": "ocr",
+    "ocr_crops": "ocr",
+    "ocr_decode": "ocr",
+    "ocr_detect": "ocr",
+    "ocr_prep": "ocr",
+    "ocr_rec": "ocr",
+    "queue": "always",
+    "region": "region",
+    "signals": "signals"
+  },
   "stages": [
     "queue",
     "budget",
@@ -861,7 +904,8 @@
     "detect",
     "embed_frame",
     "embed_crops",
-    "embed_pe",
+    "embed_pe_frame",
+    "embed_pe_crops",
     "crop_copy",
     "crop_jpeg",
     "blur",
@@ -878,7 +922,8 @@
     "ocr_decode",
     "derivative_render",
     "derivative_jpeg",
-    "signals"
+    "signals",
+    "region"
   ],
   "tensor_check_order": [
     {
