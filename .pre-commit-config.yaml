@@ -366,6 +366,12 @@ repos:
       # https://rust-lang.github.io/rustup/overrides.html) and the build goes outside the checkout.
       # Local hooks: https://pre-commit.com/#repository-local-hooks (`files:` selects when a hook
       # runs, `pass_filenames: false` because cargo takes the workspace, not file names).
+      # Plan 11 section 2.2: clippy, doc and test are the exception. They get the changed files
+      # (`pass_filenames: true`, https://pre-commit.com/#hooks-pass_filenames; `require_serial` so one
+      # cargo run sees one file list) and run on the crates those files belong to plus the crates that depend
+      # on them (scripts/codegen/cargo_affected.py, from `cargo metadata`), or on the whole workspace for
+      # Cargo.lock, the workspace manifest, a toolchain file, .cargo/ and a merge with an unknown diff. Nothing
+      # is skipped: CI (job `native`) and the wave run the whole workspace; `OP_CARGO_SCOPE=workspace` forces it here.
       - id: cargo-fmt
         name: cargo fmt --check (engine/)
         entry: scripts/dev/native_cargo.sh cargo fmt --all -- --check
@@ -375,25 +381,28 @@ repos:
         exclude: ^engine/video_engine/
       - id: cargo-clippy
         name: cargo clippy -D warnings (engine/)
-        entry: scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
+        entry: scripts/dev/native_cargo_scoped.sh clippy
         language: system
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
         files: ^engine/
         exclude: ^engine/video_engine/
       # rustdoc lints (broken links, bare URLs, bad HTML) are warnings; -D warnings makes them errors
       # (https://doc.rust-lang.org/rustdoc/lints.html). The `missing_docs` check is in clippy above.
       - id: cargo-doc
         name: cargo doc, warnings denied (engine/)
-        entry: scripts/dev/native_cargo.sh env 'RUSTDOCFLAGS=-D warnings' cargo doc --workspace --no-deps --locked
+        entry: scripts/dev/native_cargo_scoped.sh doc
         language: system
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
         files: ^engine/
         exclude: ^engine/video_engine/
       - id: cargo-test
         name: cargo test (engine/, no GPU, no network)
-        entry: scripts/dev/native_cargo.sh cargo test --workspace --locked
+        entry: scripts/dev/native_cargo_scoped.sh test
         language: system
-        pass_filenames: false
+        pass_filenames: true
+        require_serial: true
         files: ^engine/
         exclude: ^engine/video_engine/
       # The device tests sit behind features no other gate turns on (`gpu-tests`, `kernels`), so they were never
