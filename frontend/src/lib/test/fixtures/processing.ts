@@ -104,7 +104,7 @@ export function processingView(over: Partial<ProcessingView> = {}): ProcessingVi
       {
         key: 'identity_text',
         on: false,
-        sentence: 'Plate text is set in its own section.',
+        sentence: 'Text on objects is set in its own section.',
         section: 'identity_text',
       },
       {

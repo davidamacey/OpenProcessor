@@ -81,7 +81,9 @@ describe('processing page', () => {
     expect(q('preset-card-full')).not.toBeNull();
     expect(q('preset-card-custom')).toBeNull();
     expect(q('processing-always-decode')!.textContent).toContain('Decode');
-    expect(q('processing-linked-identity_text')!.textContent).toContain('Plate text');
+    expect(q('processing-linked-identity_text')!.textContent).toContain(
+      'Text on objects',
+    );
     expect(q('processing-linked-video')).not.toBeNull();
   });
 
