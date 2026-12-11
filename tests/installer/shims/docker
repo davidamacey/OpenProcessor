@@ -49,6 +49,7 @@
 #   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
 #   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
 #                       (otherwise it lists the default place `local`)
+#   up_fail             present -> `compose up --remove-orphans` (the start of the installed stack) fails
 #   up_env.log          written: the image variables the caller's environment passed to each `compose up`
 #   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
 #                       and the OP_IMAGE_TAG of the --env-file it ran with (envfile_tag=)
@@ -410,6 +411,7 @@ JSON
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then
                 : > "${state}/postgres_container"
             fi
+            if [[ " ${args[*]:-} " == *" --remove-orphans "* && -e "${state}/up_fail" ]]; then exit 1; fi
             if [[ -e "${state}/up_hangs" ]]; then
                 : > "${state}/up_started"
                 sleep 30

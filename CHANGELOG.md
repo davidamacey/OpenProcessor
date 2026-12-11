@@ -96,6 +96,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- An upgrade that stopped part way (a model engine build killed for memory, say) could not be resumed: the re-run took its pre-upgrade dump with the new images against the old schema and refused. The installer now records the upgrade in `.install/state.json` once its backup is whole, a re-run resumes from that backup without a second dump, and the record is dropped when the new release has migrated the database and passed its health check. A backup is also published whole or not at all.
 - A video decode race on the NVDEC map stream, and a capped, shared set of still encoders for video.
 - The video colour conversion matches its host reference bit for bit.
 - Models with a class tower of another width, and a detector head below the detection floor, convert and compare correctly.
