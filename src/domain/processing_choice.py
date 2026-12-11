@@ -30,6 +30,7 @@ holds it (design section 3.5). :func:`stored_choice` takes it from the caller.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
@@ -37,7 +38,7 @@ from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
 
 
 ProcessingStage = Literal[
@@ -312,9 +313,12 @@ def stored_choice(
     return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
 
 
-def _stored_on(stored: Mapping[str, object]) -> set[str]:
-    """The stages a stored document switches on, after checking its shape: exactly ``preset`` and
-    ``stages``, every stage key present, every value a bool."""
+def _stored_on(stored: object) -> set[str]:
+    """The stages a stored document switches on, after checking its shape: an object with exactly
+    ``preset`` and ``stages``, every stage key present, every value a bool."""
+    if not isinstance(stored, Mapping):
+        # a JSON array, string or number in the column (a hand edit)
+        raise ChoiceError('stored_malformed')
     stages = stored.get('stages')
     if (
         set(stored) != {'preset', 'stages'}

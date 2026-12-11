@@ -325,6 +325,12 @@ class TestStoredChoice:
             stored_choice('library', stored, library_faces=True, faces_enabled=True)
         assert err.value.reason == 'stored_malformed'
 
+    @pytest.mark.parametrize('stored', [['detect'], 'full', 3, True])
+    def test_a_document_that_is_not_an_object_is_refused(self, stored: object) -> None:
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', stored, library_faces=True, faces_enabled=True)  # type: ignore[arg-type]
+        assert err.value.reason == 'stored_malformed'
+
     def test_a_non_bool_value_is_refused(self) -> None:
         stored = self._stored('library')
         stored['stages']['detect'] = 1

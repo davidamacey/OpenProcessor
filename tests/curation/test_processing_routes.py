@@ -280,6 +280,14 @@ class TestGet:
         )
         assert detail['message'] == 'Find objects must be on first.'
 
+    def test_a_stored_document_that_is_not_an_object_is_a_409(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.seed(processing=['detect'])
+        response = workspace.get(URL)
+        assert response.status_code == 409
+        assert _detail(response)['reason'] == 'stored_malformed'
+
     def test_a_garbled_stored_document_is_a_409_and_not_read(
         self, workspace: TestClient, fake: FakeSettings
     ) -> None:
