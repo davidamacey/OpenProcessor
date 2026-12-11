@@ -371,6 +371,12 @@ functions above cognitive complexity 15 or 100 lines (split them by concern; the
 and any `#[allow]` or an `#[expect]` without a `reason`; duplicated Rust is caught by the same jscpd
 ratchet as the Python (`check-duplication`, baseline only shrinks); the RustSec advisories check (`cargo-deny-advisories`, needs the network) runs at push.
 CI runs the same gates once in the job `native`, and the `pre-commit` job skips those hooks.
+The hooks `cargo-clippy`, `cargo-doc` and `cargo-test` run on the crates a commit changes plus the crates that depend on
+them (`scripts/dev/native_cargo_scoped.sh`, which asks `scripts/codegen/cargo_affected.py`; reverse dependencies come from
+`cargo metadata`); a change to `Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `.cargo/` or an engine file no crate
+owns, and a merge commit whose diff cannot be read, run the whole workspace. Nothing is skipped: the job `native` and the
+wave run the whole workspace, and `OP_CARGO_SCOPE=workspace` makes a local run do the same (plan
+[11](docs/design/v080_rust/11_build_test_once_plan.md) section 2.2).
 `Cargo.lock` is committed and every command passes `--locked`. A new dependency's licence must be on
 the allow-list in `engine/deny.toml` (each entry is compatible with this repository's
 AGPL-3.0-or-later); a vendored or derived source is listed in `ATTRIBUTION.md`.
