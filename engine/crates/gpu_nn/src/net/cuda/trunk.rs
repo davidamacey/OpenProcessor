@@ -36,7 +36,7 @@ pub struct ContextKey {
 
 impl std::fmt::Display for ContextKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}x{}", self.shape, self.batch)
+        write!(f, "shape {} at batch {}", self.shape, self.batch)
     }
 }
 

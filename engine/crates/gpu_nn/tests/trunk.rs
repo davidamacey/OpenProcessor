@@ -339,7 +339,7 @@ mod layout {
         let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 2).expect("a layout");
         let error =
             bind_contexts(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM).expect_err("refused");
-        assert!(error.to_string().contains("1x2"), "{error}");
+        assert!(error.to_string().contains("shape 1 at batch 2"), "{error}");
         assert_eq!(fake.bound.len(), 3);
     }
 
