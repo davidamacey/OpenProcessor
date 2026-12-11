@@ -4,11 +4,14 @@
 //! One context per `(shape, batch)`: each has its own memory plan of the tail program (the maps
 //! live from step 0, [`Program::lifetimes`]), the trunk's outputs at the offsets of the maps (every
 //! one a multiple of [`ALIGNMENT`], the 256 bytes `setTensorAddress` asks for, `TensorRT` 11.5
-//! `IExecutionContext::setTensorAddress`) and the engine's scratch after the plan. The session's
-//! one arena is the largest of them.
+//! `IExecutionContext::setTensorAddress`) and the engine's scratch after the plan, at a multiple of
+//! [`CONTEXT_MEMORY_ALIGNMENT`]: `setDeviceMemoryV2` asks for the "CUDA memory alignment property
+//! (using `cudaGetDeviceProperties()`)", 512 bytes, which a plan's end rounded to 256 is not. The
+//! session's one arena is the largest of them and starts at a multiple of 512 (`cuMemAlloc`'s, which
+//! [`bind_contexts`] checks), so every offset keeps its alignment as an address.
 
 use gpu_runtime::PlanError;
-use gpu_runtime::planner::ALIGNMENT;
+use gpu_runtime::planner::{ALIGNMENT, CONTEXT_MEMORY_ALIGNMENT};
 
 use super::{Bindings, ContextKey, ShapeProfile, Trunk, TrunkError};
 use crate::net::host::Arena;
@@ -189,14 +192,15 @@ pub struct TrunkLayout {
     input_bytes: usize,
 }
 
+/// `bytes` rounded up to the alignment of the engine's scratch.
 fn round_up(bytes: u64) -> Result<u64, LayoutError> {
     bytes
-        .checked_add(ALIGNMENT - 1)
-        .map(|b| b / ALIGNMENT * ALIGNMENT)
+        .checked_add(CONTEXT_MEMORY_ALIGNMENT - 1)
+        .map(|b| b / CONTEXT_MEMORY_ALIGNMENT * CONTEXT_MEMORY_ALIGNMENT)
         .ok_or(LayoutError::Overflow {
-            what: "a plan rounded to the alignment",
+            what: "a plan rounded to the scratch alignment",
             first: bytes,
-            second: ALIGNMENT - 1,
+            second: CONTEXT_MEMORY_ALIGNMENT - 1,
         })
 }
 
@@ -408,8 +412,10 @@ impl TrunkLayout {
 ///
 /// # Errors
 ///
-/// [`TrunkError::Bind`] for a base address that is not a multiple of 256 or a sum that overflows,
-/// naming the address; the first [`TrunkError`] a bind returns.
+/// [`TrunkError::Bind`] for an arena that is not at a multiple of 512
+/// ([`CONTEXT_MEMORY_ALIGNMENT`]: its scratch offsets are multiples of it), an input that is not at a
+/// multiple of 256, or a sum that overflows, naming the address; the first [`TrunkError`] a bind
+/// returns.
 pub fn bind_contexts(
     layout: &TrunkLayout,
     trunk: &mut dyn Trunk,
@@ -419,11 +425,14 @@ pub fn bind_contexts(
     let Some(first) = layout.contexts().first() else {
         return Ok(());
     };
-    for (what, address) in [("arena", arena_addr), ("input", input_addr)] {
-        if address % ALIGNMENT != 0 {
+    for (what, address, alignment) in [
+        ("arena", arena_addr, CONTEXT_MEMORY_ALIGNMENT),
+        ("input", input_addr, ALIGNMENT),
+    ] {
+        if address % alignment != 0 {
             return Err(TrunkError::Bind {
                 key: first.key,
-                reason: format!("the {what} is at {address:#x}, not a multiple of {ALIGNMENT}"),
+                reason: format!("the {what} is at {address:#x}, not a multiple of {alignment}"),
             });
         }
     }

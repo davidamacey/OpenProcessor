@@ -13,6 +13,16 @@
 /// Every planned tensor starts at a multiple of this many bytes.
 pub const ALIGNMENT: u64 = 256;
 
+/// The scratch range of a `TensorRT` execution context starts at a multiple of this many bytes.
+///
+/// `IExecutionContext::setDeviceMemoryV2` (`TensorRT` 11.5 `NvInferRuntime.h`): "The memory must be
+/// aligned with CUDA memory alignment property (using `cudaGetDeviceProperties()`)". That property is
+/// `cudaDeviceProp::textureAlignment` (`CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT`), 512 on every
+/// card the engine runs on; the session refuses a card that reports another value. It is larger
+/// than [`ALIGNMENT`], the 256 bytes `setTensorAddress` asks of an IO tensor, so a scratch range cut
+/// from an arena at a multiple of 256 is not enough.
+pub const CONTEXT_MEMORY_ALIGNMENT: u64 = 512;
+
 /// One tensor of a forward pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TensorLife {

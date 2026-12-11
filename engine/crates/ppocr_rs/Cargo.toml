@@ -25,6 +25,16 @@ kernels = ["gpu_nn/kernels"]
 name = "device_gpu"
 required-features = ["kernels"]
 
+# The FP16 networks against the FP32 ones on real weights, and their device time (needs a card and
+# the converted models; each returns at once without its environment).
+[[test]]
+name = "fp16_real_gpu"
+required-features = ["kernels"]
+
+[[test]]
+name = "fp16_timing_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The real-model harness puts an input on the card for the served read (`tests/real_model_gpu.rs`).
 cudakit.workspace = true

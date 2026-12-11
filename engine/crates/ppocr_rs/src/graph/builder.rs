@@ -183,6 +183,25 @@ impl Builder {
         dst
     }
 
+    /// [`Self::conv_layer`] of a dense layer whose tensor has `stored` input channels, over a map
+    /// of `src.view.c >= stored` channels whose extra channels are zero.
+    pub fn conv_layer_padded(
+        &mut self,
+        name: &str,
+        spec: ConvSpec,
+        (src, oc): (Map, usize),
+        stored: usize,
+    ) -> Map {
+        let w = self.conv_weights_of(name, spec, (stored, src.view.c, oc), true);
+        let hw = (
+            conv_out(src.hw.0, spec.k, spec.stride, spec.pad),
+            conv_out(src.hw.1, spec.k, spec.stride, spec.pad),
+        );
+        let dst = self.map(hw, oc);
+        self.conv(spec, (src, dst.view), w, None);
+        dst
+    }
+
     /// The two weights of the layer `name`: taps in the kernel's layout and the bias.
     pub fn conv_weights(
         &mut self,
@@ -191,13 +210,26 @@ impl Builder {
         (ic, oc): (usize, usize),
         bias: bool,
     ) -> ConvWeights {
+        self.conv_weights_of(name, spec, (ic, ic, oc), bias)
+    }
+
+    /// [`Self::conv_weights`] of a dense layer whose tensor has `stored` input channels and whose
+    /// kernel reads `ic >= stored` (the input is padded with zero channels).
+    pub fn conv_weights_of(
+        &mut self,
+        name: &str,
+        spec: ConvSpec,
+        (stored, ic, oc): (usize, usize, usize),
+        bias: bool,
+    ) -> ConvWeights {
         let (taps, recipe) = match spec.kind {
             ConvKind::Dense => (
                 oc * spec.k * spec.k * ic,
                 Recipe::DenseTaps {
                     name: format!("{name}.weight"),
                     oc,
-                    ic,
+                    ic: stored,
+                    wc: ic,
                     k: (spec.k, spec.k),
                 },
             ),

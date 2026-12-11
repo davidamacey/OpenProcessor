@@ -92,5 +92,5 @@ pub use suppression::SuppressionSlot;
 pub use trunk::{
     Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
     TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
-    bind_contexts,
+    bind_contexts, check_scratch_alignment,
 };

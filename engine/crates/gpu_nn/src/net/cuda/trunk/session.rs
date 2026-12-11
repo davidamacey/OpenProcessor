@@ -17,8 +17,10 @@ use std::sync::Arc;
 
 use cudakit::Graph;
 use cudakit::cudarc::driver::CudaSlice;
+use cudakit::cudarc::driver::sys::CUdevice_attribute;
 use gpu_runtime::TransferSink;
 use gpu_runtime::gated;
+use gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT;
 
 use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
 use crate::kernels::NnRuntime;
@@ -52,6 +54,31 @@ pub enum TrunkSessionError {
     /// A context the session was not built for, or an input of the wrong size.
     #[error("{0}")]
     Operands(String),
+    /// The card's CUDA memory alignment is not one the layout's scratch offsets satisfy.
+    #[error(
+        "the card's CUDA memory alignment is {card} bytes; an engine's scratch range is placed at a multiple of {CONTEXT_MEMORY_ALIGNMENT}, which only an alignment that divides it satisfies"
+    )]
+    ScratchAlignment {
+        /// `CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT` of the card.
+        card: i64,
+    },
+}
+
+/// Whether a scratch range at a multiple of [`CONTEXT_MEMORY_ALIGNMENT`] meets the card's CUDA
+/// memory alignment property (`cudaDeviceProp::textureAlignment`), which `setDeviceMemoryV2` asks
+/// the range to be aligned to ("using `cudaGetDeviceProperties()`", `TensorRT` 11.5): the card's value
+/// must be positive and divide ours.
+///
+/// # Errors
+///
+/// [`TrunkSessionError::ScratchAlignment`] for any other value.
+pub fn check_scratch_alignment(card: i64) -> Result<(), TrunkSessionError> {
+    let wanted = CONTEXT_MEMORY_ALIGNMENT as i64;
+    if card > 0 && wanted % card == 0 {
+        Ok(())
+    } else {
+        Err(TrunkSessionError::ScratchAlignment { card })
+    }
 }
 
 impl From<BatchOutOfRange> for TrunkSessionError {
@@ -191,7 +218,8 @@ impl TrunkSession {
     ///
     /// # Errors
     ///
-    /// [`TrunkSessionError::Layout`] for tails that do not match the engine's outputs or a profile
+    /// [`TrunkSessionError::ScratchAlignment`] for a card whose CUDA memory alignment the layout does
+    /// not satisfy; [`TrunkSessionError::Layout`] for tails that do not match the engine's outputs or a profile
     /// shorter than `max_batch`; [`TrunkSessionError::Trunk`] for a refused binding or a failed
     /// enqueue; [`TrunkSessionError::Cuda`] for a missing kernel area, a failed allocation or eager
     /// pass; [`TrunkSessionError::Graph`] for a capture that fails or comes back empty.
@@ -211,6 +239,12 @@ impl TrunkSession {
             weights,
             sink,
         } = params;
+        let card = runtime
+            .gpu()
+            .context()
+            .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT)
+            .map_err(CudaRunError::from)?;
+        check_scratch_alignment(i64::from(card))?;
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
         let suppression = suppression_of(&tails)?;
