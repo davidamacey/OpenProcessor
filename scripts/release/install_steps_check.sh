@@ -13,7 +13,11 @@
 # It starts no stack and no compose project: each step is one `docker run` of a product image. The step
 # commands are the functions of scripts/lib/model_setup.sh (_ms_install_weights, _ms_engines_needed,
 # _ms_engines_build_from), called through a `dc` that turns their compose `run` calls into `docker run`, so the
-# commands are not written twice. A full install then proves the installer flow (consent, backup, resume, health),
+# commands are not written twice. The frame-engine containers get the environment compose gives that service:
+# OP_FRAME_ENGINE_MODEL_DIR, OP_FRAME_ENGINE_PRELOAD (docker-compose.yml's default list, read by
+# compose_preload_default of scripts/lib/compose_files.sh, narrowed to the selected groups' models),
+# OP_FRAME_ENGINE_EXECUTOR and the OP_FRAME_ENGINE_*_PRECISION settings that are set in the shell (unset means the
+# engine's default, auto). Without them `engines needed` prints nothing. A full install then proves the installer flow (consent, backup, resume, health),
 # not model building.
 #
 # Options:
@@ -27,6 +31,9 @@
 #   --engine-image REF    the frame-engine image (default REPO/openprocessor-frame-engine:TAG)
 #   --cache-dir DIR       model cache: pytorch_models, huggingface, tensorrt_timing (default DIR/../cache)
 #   --report FILE         the JSON report (default <models-dir>/../install_steps_report.json)
+#   --executor MODE       auto, rust or tensorrt: OP_FRAME_ENGINE_EXECUTOR of the frame-engine containers (default
+#                         $OP_FRAME_ENGINE_EXECUTOR, else auto, the installer's default). Under auto and tensorrt an
+#                         empty `engines needed` list fails the check; under rust it is correct and the report notes it
 #   --preload-model NAME  the model of the preload step (default: the first model `engines needed` lists)
 #   --skip-preload        leave the preload step out
 #   --step-timeout SEC    wall-clock bound of one step's container (default 7200)
@@ -35,7 +42,7 @@
 #   -h, --help            this text
 #
 # Report (JSON): {"schema": 1, "image_tag", "gpu", "memory", "started", "ok",
-#   "steps": [{"step", "model", "exit", "seconds", "peak_mib"}]}; peak_mib is the highest `docker stats` memory
+#   "note"?, "steps": [{"step", "model", "exit", "seconds", "peak_mib"}]}; peak_mib is the highest `docker stats` memory
 #   sample of the step's container (null when the step ended before the first sample). Exit 0 when every step
 #   passed, 1 when one failed, 2 on a usage or setup error.
 #
@@ -62,6 +69,12 @@ SKIP_PRELOAD=0
 STEP_TIMEOUT=7200
 PRELOAD_TIMEOUT=900
 SAMPLE_INTERVAL=2
+EXECUTOR="${OP_FRAME_ENGINE_EXECUTOR:-auto}"
+PRELOAD_LIST=""
+PRECISION_VARS=(OP_FRAME_ENGINE_YOLO_PRECISION OP_FRAME_ENGINE_FACES_PRECISION OP_FRAME_ENGINE_ENCODER_PRECISION
+    OP_FRAME_ENGINE_OCR_PRECISION OP_FRAME_ENGINE_PE_PRECISION)
+ENGINE_ENV=()
+NOTE=""
 
 die() {
     echo "install_steps_check: $*" >&2
@@ -121,6 +134,10 @@ parse_args() {
                 need_value "$@"
                 REPORT="$2"; shift 2
                 ;;
+            --executor)
+                need_value "$@"
+                EXECUTOR="$2"; shift 2
+                ;;
             --preload-model)
                 need_value "$@"
                 PRELOAD_MODEL="$2"; shift 2
@@ -152,6 +169,7 @@ parse_args() {
     for n in "$STEP_TIMEOUT" "$PRELOAD_TIMEOUT" "$SAMPLE_INTERVAL"; do
         [[ $n =~ ^[1-9][0-9]*$ ]] || die "timeouts and the sample interval are whole seconds above zero, got: $n"
     done
+    [[ $EXECUTOR =~ ^(auto|rust|tensorrt)$ ]] || die "--executor must be auto, rust or tensorrt, got: $EXECUTOR"
     ((${#GROUPS_WANTED[@]})) || GROUPS_WANTED=(yolo)
     [[ -n $EXPORT_IMAGE ]] || EXPORT_IMAGE="$IMAGE_REPO/openprocessor-export:$IMAGE_TAG"
     [[ -n $ENGINE_IMAGE ]] || ENGINE_IMAGE="$IMAGE_REPO/openprocessor-frame-engine:$IMAGE_TAG"
@@ -161,6 +179,25 @@ parse_args() {
     mkdir -p "$CACHE_DIR/pytorch_models" "$CACHE_DIR/huggingface" "$CACHE_DIR/tensorrt_timing"
     CACHE_DIR="$(cd "$CACHE_DIR" && pwd)"
     [[ -n $REPORT ]] || REPORT="$MODELS_DIR/../install_steps_report.json"
+}
+
+# engine_env: ENGINE_ENV, the -e flags of a frame-engine container (what compose's frame-engine service sets).
+# The preload is the compose default list narrowed to the models of the selected groups.
+engine_env() {
+    local default group model name var
+    default="$(compose_preload_default "$REPO_ROOT")"
+    [[ -n $default ]] || die "docker-compose.yml names no OP_FRAME_ENGINE_PRELOAD default"
+    for group in "${GROUPS_WANTED[@]}"; do
+        for model in $(model_setup_group_models "$group"); do
+            [[ ",$default," == *",$model,"* ]] && PRELOAD_LIST+="${PRELOAD_LIST:+,}$model"
+        done
+    done
+    ENGINE_ENV=(-e OP_FRAME_ENGINE_MODEL_DIR=/models -e "OP_FRAME_ENGINE_PRELOAD=$PRELOAD_LIST"
+        -e "OP_FRAME_ENGINE_EXECUTOR=$EXECUTOR")
+    for name in "${PRECISION_VARS[@]}"; do
+        var="${!name:-}"
+        [[ -z $var ]] || ENGINE_ENV+=(-e "$name=$var")
+    done
 }
 
 # ---------------------------------------------------------------------------
@@ -206,7 +243,7 @@ dc() {
             ;;
         frame-engine)
             image="$ENGINE_IMAGE"
-            opts+=(-v "$MODELS_DIR:/models:ro")
+            opts+=(-v "$MODELS_DIR:/models:ro" "${ENGINE_ENV[@]}")
             ;;
         *) die "dc: unknown service $service" ;;
     esac
@@ -221,6 +258,8 @@ dc() {
 
 # shellcheck source=../lib/model_setup.sh
 source "$REPO_ROOT/scripts/lib/model_setup.sh"
+# shellcheck source=../lib/compose_files.sh
+source "$REPO_ROOT/scripts/lib/compose_files.sh"
 
 # ---------------------------------------------------------------------------
 # Steps, samples and the report
@@ -283,11 +322,11 @@ run_step() {
 
 # write_report: the TSV into the JSON report.
 write_report() {
-    python3 -I - "$STEPS_TSV" "$REPORT" "$IMAGE_TAG" "$GPU" "$MEMORY" "$STARTED" << 'PY'
+    python3 -I - "$STEPS_TSV" "$REPORT" "$IMAGE_TAG" "$GPU" "$MEMORY" "$STARTED" "$NOTE" << 'PY'
 import json
 import sys
 
-tsv, out, tag, gpu, memory, started = sys.argv[1:7]
+tsv, out, tag, gpu, memory, started, note = sys.argv[1:8]
 steps = []
 for line in open(tsv, encoding="utf-8"):
     name, model, rc, secs, peak = line.rstrip("\n").split("\t")
@@ -307,6 +346,8 @@ report = {
     "ok": all(s["exit"] == 0 for s in steps),
     "steps": steps,
 }
+if note:
+    report["note"] = note
 with open(out, "w", encoding="utf-8") as fh:
     json.dump(report, fh, indent=2)
     fh.write("\n")
@@ -333,7 +374,19 @@ PY
 }
 
 # needed_to_file: `engines needed` into $WORK/needed.jsonl (the step's stdout is the request list).
-needed_to_file() { _ms_engines_needed > "$WORK/needed.jsonl"; }
+# An empty list is correct only on the rust executor; otherwise the container lacked the settings that name the
+# models (or the groups need none), and passing would build and preload nothing.
+needed_to_file() {
+    _ms_engines_needed > "$WORK/needed.jsonl" || return 1
+    [[ -s $WORK/needed.jsonl ]] && return 0
+    if [[ $EXECUTOR == rust ]] && ! model_setup_engines_enabled; then
+        NOTE="no engines: rust executor"
+        return 0
+    fi
+    echo "install_steps_check: engines needed listed no engine under executor $EXECUTOR for preload" \
+        "[$PRELOAD_LIST]: check OP_FRAME_ENGINE_PRELOAD and OP_FRAME_ENGINE_MODEL_DIR reach the container" >&2
+    return 1
+}
 
 # preload_step MODEL: the frame-engine image serves with only MODEL preloaded; ready when `op-frame-engine health`
 # answers inside the container. The container is always removed.
@@ -341,7 +394,7 @@ preload_step() {
     local model="$1" deadline=$((SECONDS + PRELOAD_TIMEOUT)) rc=1
     docker run -d --rm --name "$STEP_CONTAINER" --memory "$MEMORY" --memory-swap "$MEMORY" \
         --gpus "device=$GPU" --ulimit memlock=-1 -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
-        -e OP_FRAME_ENGINE_MODEL_DIR=/models -e "OP_FRAME_ENGINE_PRELOAD=$model" \
+        "${ENGINE_ENV[@]}" -e "OP_FRAME_ENGINE_PRELOAD=$model" \
         -v "$MODELS_DIR:/models:ro" "$ENGINE_IMAGE" > /dev/null || return 1
     while ((SECONDS < deadline)); do
         if timeout 20 docker exec "$STEP_CONTAINER" op-frame-engine health > /dev/null 2>&1; then
@@ -362,6 +415,8 @@ main() {
     for image in "$EXPORT_IMAGE" "$ENGINE_IMAGE"; do
         docker image inspect "$image" > /dev/null 2>&1 || die "image not found locally: $image"
     done
+    engine_env
+    OP_FRAME_ENGINE_EXECUTOR="$EXECUTOR"
     WORK="$(mktemp -d)"
     STEPS_TSV="$WORK/steps.tsv"
     : > "$STEPS_TSV"
