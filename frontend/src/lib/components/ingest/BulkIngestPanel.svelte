@@ -13,6 +13,7 @@
     BulkIngest,
     FAILURES_PAGE_SIZE,
   } from '$lib/ingest/bulkIngestController.svelte';
+  import { findIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { formatDuration } from '$lib/format/duration';
   import {
     decodeRouteRows,
@@ -28,6 +29,14 @@
     controller?: BulkIngest;
   }
   let { controller = new BulkIngest() }: Props = $props();
+
+  const shell = findIngestShell();
+  $effect(() => {
+    if (shell) shell.skipped = controller.form.skipped;
+    return () => {
+      if (shell) shell.skipped = [];
+    };
+  });
 
   onMount(() => void controller.init());
   onDestroy(() => controller.stop());

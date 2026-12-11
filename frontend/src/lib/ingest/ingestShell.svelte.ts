@@ -9,6 +9,7 @@ import { getContext, setContext } from 'svelte';
 import { apiErrorText } from '$lib/api_errors';
 import { getIngestConfig } from '$lib/api_ingest';
 import { resolveIngestConfig, type ResolvedIngestConfig } from '$lib/ingest/ingestConfig';
+import type { StageName } from '$lib/processing/skipStages';
 import type { IngestRunState } from '$lib/ingest/ingestRunController.svelte';
 import type {
   IngestConfigResponse,
@@ -44,6 +45,8 @@ export class IngestShell {
   drain = $state<IngestRegionDrainResponse | null>(null);
   drainError = $state(false);
   drainObservedAt = $state<number | null>(null);
+  /** The stages the run being set up on the open tab skips; the rail shows them left out. */
+  skipped = $state<StageName[]>([]);
 
   readonly config: ResolvedIngestConfig | null = $derived(
     this.servedConfig ? resolveIngestConfig(this.servedConfig) : null,
@@ -76,3 +79,6 @@ export class IngestShell {
 const KEY = Symbol('ingest-shell');
 export const setIngestShell = (shell: IngestShell): IngestShell => setContext(KEY, shell);
 export const getIngestShell = (): IngestShell => getContext<IngestShell>(KEY);
+/** The shell when a layout provides one; a panel mounted alone (a test, a future page) has none. */
+export const findIngestShell = (): IngestShell | undefined =>
+  getContext<IngestShell | undefined>(KEY);

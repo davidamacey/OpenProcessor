@@ -24,6 +24,7 @@
     type IngestRunState,
   } from '$lib/ingest/ingestRunController.svelte';
   import type { IngestResultKind } from '$lib/ingest/ingestResults.svelte';
+  import { findIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { skipsOf, type StageName } from '$lib/processing/skipStages';
 
   interface Props {
@@ -39,6 +40,13 @@
   let identifierPrefixTouched = $state(false);
   let skipLookup = $state(false);
   let skippedStages = $state<StageName[]>([]);
+  const shell = findIngestShell();
+  $effect(() => {
+    if (shell) shell.skipped = skippedStages;
+    return () => {
+      if (shell) shell.skipped = [];
+    };
+  });
   let concurrency = $state(DEFAULT_UPLOAD_CONCURRENCY);
   let activeTab = $state<IngestResultKind>('failed');
   // BA-7: the Failed tab's error_kind filter chip. `null` = no filter

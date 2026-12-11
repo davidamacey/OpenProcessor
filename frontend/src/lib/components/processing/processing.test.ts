@@ -12,6 +12,7 @@ import type { BackfillRunner } from '$lib/processing/backfillRunner.svelte';
 import BackfillSteps from './BackfillSteps.svelte';
 import PresetCard from './PresetCard.svelte';
 import ProcessingEffects from './ProcessingEffects.svelte';
+import StagesCard from './StagesCard.svelte';
 import StageOffBanner from './StageOffBanner.svelte';
 import StageRow from './StageRow.svelte';
 
@@ -168,5 +169,30 @@ describe('BackfillSteps', () => {
         'processing-backfill',
       ),
     ).toBeNull();
+  });
+});
+
+describe('StagesCard', () => {
+  it('lists the stages the choice has on and crosses out the skipped ones and what needs them', async () => {
+    vi.mocked(getProcessing).mockResolvedValue(
+      processingView({ stages: { ...ALL_STAGES, ocr: false } }),
+    );
+    const el = mountUi(StagesCard, { skipped: ['detect'] });
+    await new Promise((r) => setTimeout(r, 10));
+    flushSync();
+    expect(q(el, 'rail-stage-ocr')).toBeNull();
+    expect(q(el, 'rail-stage-faces')!.dataset.skipped).toBe('false');
+    // Served `needed_by` of detect: region and object vectors; of those, clusters.
+    for (const stage of ['detect', 'region', 'embed_crops', 'clustering'])
+      expect(q(el, `rail-stage-${stage}`)!.dataset.skipped).toBe('true');
+    expect(q(el, 'rail-stages-skipped')).not.toBeNull();
+  });
+
+  it('draws nothing when the choice cannot be read', async () => {
+    vi.mocked(getProcessing).mockRejectedValue(new Error('down'));
+    const el = mountUi(StagesCard, {});
+    await new Promise((r) => setTimeout(r, 10));
+    flushSync();
+    expect(q(el, 'ingest-rail-stages')).toBeNull();
   });
 });

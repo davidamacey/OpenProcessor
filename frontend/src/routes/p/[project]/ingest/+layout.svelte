@@ -105,6 +105,7 @@
         refreshToken={shell.statusRefreshToken}
         regionConfigured={regionProfileStore.configured}
         drainPollIntervalS={config.regionDrainPollIntervalS}
+        skipped={shell.skipped}
         onDrainUpdate={shell.onDrainUpdate}
       />
     </div>
