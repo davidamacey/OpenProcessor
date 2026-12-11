@@ -289,7 +289,7 @@ def library_rows(
     """The rows of the new photos of a library group: one face row and vector per face, the
     whole-photo text lines, and three ledger entries per photo: ``face_detector`` (``done``,
     ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
-    ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
+    ``face_grouping`` (``pending``, the work list of the people service; ``skipped`` with faces off, ``stage_off``), and ``text_reader`` (``done``
     when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
     text reading off, ``stage_off``): the state the ``text_read`` trigger of a rule waits for, and what tells "no
     text found" from "text not read" to the meanings' keep-out band.
@@ -339,9 +339,20 @@ def library_rows(
             ledger.append(
                 LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason)
             )
-            ledger.append(
-                LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending')
+            # no face was asked for: the people service has nothing to place, so the row is closed here
+            # and not left ``pending`` for ever (a library with faces off would never be idle)
+            grouping = (
+                LedgerEntry(
+                    photo.photo_key,
+                    'face_grouping',
+                    analysers.grouping,
+                    'skipped',
+                    STAGE_OFF_REASON,
+                )
+                if status == 'skipped'
+                else LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending')
             )
+            ledger.append(grouping)
         if text_part:
             ledger.append(_text_entry(photo, analysers.text))
     return LibraryRows(faces, vectors, text, signals, colours, ledger)
