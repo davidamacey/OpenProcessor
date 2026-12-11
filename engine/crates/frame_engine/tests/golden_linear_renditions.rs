@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use frame_engine::branches::derivatives::{self, host_resample, interleave_host};
+use frame_engine::branches::signals;
 use frame_engine::kernels::{FrameRef, Light, PrepKernels, WEIGHT_CACHE_BYTES, WeightCache};
 use frame_engine::wire::plan::RenditionSpec;
 use gpu_frame::{Context, DeviceBuf, DeviceCap, DeviceRange, FramePool, Kernels, Stream};
@@ -190,7 +191,7 @@ fn the_encoded_kernels_still_make_the_signals_picture() {
     let (size, out) = ((n("w"), n("h")), (n("out_w"), n("out_h")));
     let src = support::make("noise", size.0 as usize, size.1 as usize);
     let mut card = Card::open();
-    let (got_size, got) = card.render(&src, size, 2048, Light::Encoded);
+    let (got_size, got) = card.render(&src, size, signals::LONG_EDGE, Light::Encoded);
     assert_eq!(got_size, out);
     let twin = host_resample(&src, size, out, Light::Encoded).expect("twin");
     assert!(
