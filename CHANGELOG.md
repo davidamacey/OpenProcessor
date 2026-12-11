@@ -25,6 +25,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - The yolo model group also installs `yolo26_small_trt` (loaded on demand). The export image carries Apple's `mobileclip` package (MIT) to read the MobileCLIP2-S2 checkpoint.
 - A model folder that holds only its config (no weights) is no longer counted as installed.
 - `./openprocessor download [all|essential|ocr|<model>]` and `make download-models` fetch the publishers' pinned files through the same downloader the install uses, without converting them; `download status`, `make download-face-models` and `make download-paddleocr` are gone.
+- The OCR detector on the native executor is ready at load for the shapes the library plan asks for most: the 736-side shapes of 4:3, 3:2, 1:1 and 16:9 photos and the 1920-side ones of 12 to 24 MP cameras, 83 to 85 % of COCO photos. It keeps up to 64 other shapes it has lowered (32 before) and loads a new shape in about 0.7 s (1.2 s before), because the weight store hashes a computed weight once. The TensorRT executor's OCR profiles follow the same shapes, so engines built for the old ones are rebuilt. `op_frame_engine_model_shape_loads_total` and `op_frame_engine_model_shape_load_seconds_total` count the shapes an OCR network loads on their first call.
 
 ### Added
 

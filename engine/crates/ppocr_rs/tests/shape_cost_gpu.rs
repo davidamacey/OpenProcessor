@@ -3,7 +3,9 @@
 //! pass/fail test: it prints the numbers. Needs `OP_REAL_DET_DIR` and `OP_REAL_REC_DIR` (converted
 //! PP-OCRv6 `model.json` + `model.safetensors` folders) and `CUDAKIT_REQUIRE_GPU=1`; returns at once
 //! without them. `OP_DET_LOAD` (`736x992;992x736`) and `OP_REC_LOAD` (`320,640`) name shapes lowered
-//! at load, `OP_REC_BATCH` the recogniser's batch (16).
+//! at load, `OP_REC_BATCH` the recogniser's batch (16). `OP_PRECISION` (`fp32`, `fp16`; default
+//! `fp32`) picks the session's path, as the engine's `rows` precision does; `OP_DET_SHAPES`
+//! (`736x992;416x640`) the detector shapes timed and `OP_DET_BATCH` the detector's batch (1).
 //!
 //! `CUDA_VISIBLE_DEVICES` numbers cards fastest first unless `CUDA_DEVICE_ORDER=PCI_BUS_ID` is set:
 //!
@@ -17,6 +19,8 @@ use std::time::{Duration, Instant};
 use cudakit::cudarc::driver::DevicePtr;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::DeviceSource;
+use gpu_nn::net::fp16::Precision;
+use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     VramProbe, WeightStore,
@@ -36,7 +40,7 @@ fn ms(d: Duration) -> f64 {
 struct Card {
     runtime: Arc<NnRuntime>,
     dev: Arc<CudaDevice>,
-    store: WeightStore<CudaDevice>,
+    store: Arc<WeightStore<CudaDevice>>,
     free_at_start: u64,
 }
 
@@ -61,13 +65,13 @@ impl Card {
             .expect("a governor"),
         );
         let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-        let store = WeightStore::new(
+        let store = Arc::new(WeightStore::new(
             dev.clone(),
             gov,
             staging,
             Arc::new(NoSink),
             Duration::from_secs(120),
-        );
+        ));
         Self {
             runtime,
             dev,
@@ -87,6 +91,25 @@ impl Card {
 
 fn var(k: &str) -> Option<String> {
     std::env::var(k).ok()
+}
+
+fn precision() -> Precision {
+    match var("OP_PRECISION").as_deref() {
+        None | Some("fp32") => Precision::Fp32,
+        Some("fp16") => Precision::Fp16,
+        Some(other) => panic!("OP_PRECISION {other:?}: fp32 or fp16"),
+    }
+}
+
+/// `HxW;HxW` as `(h, w)` pairs.
+fn hw_list(text: &str) -> Vec<(usize, usize)> {
+    text.split(';')
+        .filter(|x| !x.is_empty())
+        .map(|x| {
+            let (h, w) = x.split_once('x').expect("hxw");
+            (h.parse().expect("h"), w.parse().expect("w"))
+        })
+        .collect()
 }
 
 #[test]
@@ -109,20 +132,14 @@ fn detector(card: &Card, dir: &Path) {
     let dspec = DetSpec::from_manifest(&dm).expect("det spec");
     let dckpt = weights::read(dir, &dm, &det_tensors(&dspec)).expect("det weights");
     let t = Instant::now();
-    let det_shapes: Vec<(usize, usize)> = var("OP_DET_LOAD").map_or_default(|s| {
-        s.split(';')
-            .filter(|x| !x.is_empty())
-            .map(|x| {
-                let (h, w) = x.split_once('x').expect("hxw");
-                (h.parse().expect("h"), w.parse().expect("w"))
-            })
-            .collect()
-    });
-    let mut det = DeviceSession::det(
+    let det_shapes = var("OP_DET_LOAD").map_or_default(|s| hw_list(&s));
+    let det_batch: usize = var("OP_DET_BATCH").map_or(1, |v| v.parse().expect("batch"));
+    let mut det = DeviceSession::det_with_precision(
         &card.runtime,
         (&card.store, &ModelId::new("det")),
         (&dspec, &dckpt, &det_shapes),
-        1,
+        det_batch,
+        (precision(), &TuneTable::new()),
     )
     .expect("det session");
     eprintln!(
@@ -131,26 +148,30 @@ fn detector(card: &Card, dir: &Path) {
         ms(t.elapsed())
     );
     card.used("after det load");
-    for (h, w) in [(736, 992), (736, 1088), (992, 736), (736, 1312)] {
+    let timed = var("OP_DET_SHAPES").map_or_else(
+        || vec![(736, 992), (736, 1088), (992, 736), (736, 1312)],
+        |s| hw_list(&s),
+    );
+    for (h, w) in timed {
         let t = Instant::now();
         let low = lower_det(&dspec, (h, w)).expect("lower");
         let lower_ms = ms(t.elapsed());
         let t = Instant::now();
         let _ = ppocr_rs::plan::arena(&low.program, 1).expect("plan");
         let plan_ms = ms(t.elapsed());
-        let input = vec![77u8; 3 * h * w];
+        let input = vec![77u8; det_batch * 3 * h * w];
         let shape = Shape::det(h, w).expect("shape");
         let t = Instant::now();
-        det.run(shape, 1, &input).expect("first");
+        det.run(shape, det_batch, &input).expect("first");
         let first = ms(t.elapsed());
         let t = Instant::now();
-        for _ in 0..3 {
-            det.run(shape, 1, &input).expect("steady");
+        for _ in 0..5 {
+            det.run(shape, det_batch, &input).expect("steady");
         }
-        let steady = ms(t.elapsed()) / 3.0;
+        let steady = ms(t.elapsed()) / 5.0;
         eprintln!(
-            "det {h}x{w}: lower {lower_ms:.0} ms, plan {plan_ms:.0} ms, first call {first:.0} ms, \
-             steady {steady:.1} ms"
+            "det {h}x{w} b{det_batch}: lower {lower_ms:.0} ms, plan {plan_ms:.0} ms, first call \
+             {first:.0} ms, steady {steady:.1} ms (host, input copied in, map read back)"
         );
     }
     card.used("after det shapes");
@@ -196,11 +217,12 @@ fn recogniser(card: &Card, dir: &Path) {
             .collect()
     });
     let t = Instant::now();
-    let mut rec = DeviceSession::rec(
+    let mut rec = DeviceSession::rec_with_precision(
         &card.runtime,
         (&card.store, &ModelId::new("rec")),
         (&rspec, &rckpt, &rec_load),
         rec_batch,
+        (precision(), &TuneTable::new()),
     )
     .expect("rec session");
     eprintln!(

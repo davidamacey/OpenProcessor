@@ -103,6 +103,11 @@ pub struct ModelMetrics {
     pub fp16_fallbacks: Family<ByModel, Counter>,
     /// Images rerun in FP32 after their FP16 pass overflowed (`op_frame_engine_model_fp16_reruns`).
     pub fp16_reruns: Family<ByModel, Counter>,
+    /// Input shapes a model lowered and loaded on their first call, the OCR networks' lazy shapes
+    /// (`op_frame_engine_model_shape_loads`).
+    pub shape_loads: Family<ByModel, Counter>,
+    /// Seconds of those first calls, the load and its run (`op_frame_engine_model_shape_load_seconds`).
+    pub shape_load_seconds: Family<ByModel, Seconds>,
     /// Bytes of weights resident, shared tensors once (`op_frame_engine_weight_store_bytes`).
     pub weight_store_bytes: Gauge,
     /// 1 for each loaded model, labelled with its executor and why
@@ -126,6 +131,8 @@ impl Default for ModelMetrics {
             unloads: Family::default(),
             fp16_fallbacks: Family::default(),
             fp16_reruns: Family::default(),
+            shape_loads: Family::default(),
+            shape_load_seconds: Family::default(),
             weight_store_bytes: Gauge::default(),
             executor: Family::default(),
             executors: Arc::default(),
@@ -196,6 +203,11 @@ impl ModelMetrics {
                 "In-process models unloaded, by model",
                 &self.unloads,
             ),
+            (
+                "model_shape_loads",
+                "Input shapes an in-process model lowered and loaded on their first call, by model",
+                &self.shape_loads,
+            ),
         ];
         for (name, help, family) in counters {
             registry.register(format!("op_frame_engine_{name}"), help, family.clone());
@@ -215,6 +227,11 @@ impl ModelMetrics {
                 "model_load_seconds",
                 "Seconds spent building an in-process model, by model",
                 &self.load_seconds,
+            ),
+            (
+                "model_shape_load_seconds",
+                "Seconds of the first calls that lowered and loaded a new input shape, by model",
+                &self.shape_load_seconds,
             ),
         ];
         for (name, help, family) in seconds {

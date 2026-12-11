@@ -2,13 +2,17 @@
 //! [`RowsRun`]: each wraps the family's device session with the counters of its model, so an FP16
 //! batch that overflowed and was rerun in FP32 shows up in `op_frame_engine_model_fp16_fallbacks`
 //! and `op_frame_engine_model_fp16_reruns` exactly as the detectors' and face networks' do. An FP32
-//! session never falls back and counts nothing.
+//! session never falls back and counts nothing. The OCR networks lower an input shape on its first
+//! call: such a call is counted in `op_frame_engine_model_shape_loads` and its seconds in
+//! `op_frame_engine_model_shape_load_seconds`.
+
+use std::time::Instant;
 
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::Fault;
 use ppocr_rs::buckets::Shape;
 
-use super::Reruns;
+use super::{Reruns, ShapeLoads};
 use crate::models::rows::{BestRows, RowsRun};
 use crate::models::wired::fault;
 
@@ -16,6 +20,25 @@ use crate::models::wired::fault;
 pub(super) struct Counted<S> {
     pub(super) session: S,
     pub(super) reruns: Reruns,
+    /// The shape-load counters, for a session that lowers a shape on its first call.
+    pub(super) loads: Option<ShapeLoads>,
+}
+
+impl Counted<ppocr_rs::exec::DeviceSession> {
+    /// Runs `call` at `shape`, counting it as a shape load when the session does not hold `shape`.
+    fn at_shape<T>(
+        &mut self,
+        shape: Shape,
+        call: impl FnOnce(&mut ppocr_rs::exec::DeviceSession) -> T,
+    ) -> T {
+        let new = self.session.program(shape).is_none();
+        let started = Instant::now();
+        let out = call(&mut self.session);
+        if let Some(loads) = self.loads.as_ref().filter(|_| new) {
+            loads.record(started.elapsed());
+        }
+        out
+    }
 }
 
 impl RowsRun for Counted<vit_rs::exec::DeviceSession> {
@@ -79,8 +102,7 @@ impl RowsRun for Counted<ppocr_rs::exec::DeviceSession> {
     ) -> Result<Vec<f32>, Fault> {
         let shape = ocr_shape(trailing)?;
         let out = self
-            .session
-            .run_from_device_at(shape, batch, parts)
+            .at_shape(shape, |s| s.run_from_device_at(shape, batch, parts))
             .map_err(|e| fault(&e))?;
         self.reruns.record(out.fell_back, out.reran);
         Ok(out.rows)
@@ -102,8 +124,9 @@ impl RowsRun for Counted<ppocr_rs::exec::DeviceSession> {
         }
         .map_err(|e| fault(&e))?;
         let out = self
-            .session
-            .best_classes_from_device_at(shape, batch, parts)
+            .at_shape(shape, |s| {
+                s.best_classes_from_device_at(shape, batch, parts)
+            })
             .map_err(|e| fault(&e))?;
         self.reruns.record(out.fell_back, out.reran);
         Ok(Some((out.classes, out.scores)))

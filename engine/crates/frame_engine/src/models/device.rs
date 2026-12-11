@@ -7,7 +7,9 @@
 //! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
 
 use std::collections::HashSet;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
@@ -200,6 +202,30 @@ impl Reruns {
             self.batches.inc();
             self.images.inc_by(reran as u64);
         }
+    }
+}
+
+/// The counters of the input shapes a session lowers on their first call (the OCR networks'
+/// `ppocr_rs::buckets::ShapeSlots`): each such call, and its seconds, the load and its run.
+struct ShapeLoads {
+    count: Counter,
+    seconds: Counter<f64, AtomicU64>,
+}
+
+impl ShapeLoads {
+    fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
+        let by = ByModel {
+            model: model.as_str().to_owned(),
+        };
+        Self {
+            count: metrics.shape_loads.get_or_create(&by).clone(),
+            seconds: metrics.shape_load_seconds.get_or_create(&by).clone(),
+        }
+    }
+
+    fn record(&self, took: Duration) {
+        self.count.inc();
+        self.seconds.inc_by(took.as_secs_f64());
     }
 }
 
@@ -401,6 +427,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         Ok(Box::new(Counted {
             session,
             reruns: Reruns::of(&self.metrics, ctx.id),
+            loads: None,
         }))
     }
 
@@ -426,6 +453,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         Ok(Box::new(Counted {
             session,
             reruns: Reruns::of(&self.metrics, ctx.id),
+            loads: None,
         }))
     }
 
@@ -475,6 +503,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         Ok(Box::new(Counted {
             session,
             reruns: Reruns::of(&self.metrics, ctx.id),
+            loads: None,
         }))
     }
 
@@ -617,6 +646,7 @@ impl Sessions<CudaDevice> for CudaSessions {
         Ok(Box::new(Counted {
             session,
             reruns: Reruns::of(&self.metrics, ctx.id),
+            loads: Some(ShapeLoads::of(&self.metrics, ctx.id)),
         }))
     }
 }
@@ -646,5 +676,31 @@ mod tests {
         };
         assert_eq!(metrics.fp16_fallbacks.get_or_create(&by).get(), 2);
         assert_eq!(metrics.fp16_reruns.get_or_create(&by).get(), 4);
+    }
+
+    #[test]
+    fn a_shape_lowered_on_its_first_call_is_counted_with_its_seconds() {
+        let metrics = ModelMetrics::default();
+        let loads = ShapeLoads::of(&metrics, &ModelId::new("ocr"));
+        loads.record(std::time::Duration::from_millis(700));
+        loads.record(std::time::Duration::from_millis(500));
+        let by = ByModel {
+            model: "ocr".to_owned(),
+        };
+        assert_eq!(metrics.shape_loads.get_or_create(&by).get(), 2);
+        let seconds = metrics.shape_load_seconds.get_or_create(&by).get();
+        assert!((seconds - 1.2).abs() < 1e-9, "{seconds}");
+        let mut registry = prometheus_client::registry::Registry::default();
+        metrics.register(&mut registry);
+        let mut text = String::new();
+        prometheus_client::encoding::text::encode(&mut text, &registry).expect("encodes");
+        assert!(
+            text.contains("op_frame_engine_model_shape_loads_total{model=\"ocr\"} 2"),
+            "{text}"
+        );
+        assert!(
+            text.contains("op_frame_engine_model_shape_load_seconds_total{model=\"ocr\"}"),
+            "{text}"
+        );
     }
 }

@@ -367,8 +367,9 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     );
     let (det, rec) = (&det[..1], &rec[..1]);
     assert_eq!(det[0].family, Family::Ocr);
-    assert!(det[0].shapes.contains(&(640, 640)) && det[0].shapes.len() == 9);
-    assert!(rec[0].shapes.iter().all(|s| s.0 == 48) && rec[0].shapes.len() == 8);
+    // the live plan's shapes of common photos (`default_ocr_shapes`) and the narrowest batch
+    assert!(det[0].shapes.contains(&(736, 992)) && det[0].shapes.len() == 15);
+    assert_eq!(rec[0].shapes, [(48, 320)]);
     // the shapes are distinct: the build refuses a repeated profile
     let mut distinct = det[0].shapes.clone();
     distinct.sort_unstable();

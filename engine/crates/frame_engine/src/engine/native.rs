@@ -315,21 +315,49 @@ pub fn native_models(dir: &Path) -> Result<Vec<String>, StartError> {
     Ok(names)
 }
 
-/// The OCR shapes the engine lowers the networks at when they load: detector canvases of the
-/// common sides (multiples of 32) and the recogniser's line widths. They are the shapes ready at
-/// the first call, not the shapes served: the preprocess sizes the detector input from the photo
-/// as PaddleOCR does and the recogniser's batch from its widest line, and the session lowers any
-/// other size of the network on its first use (`ppocr_rs::buckets::ShapeSlots`), never running a
-/// call at a near one.
+/// The detector plan the library ingest sends (`ocr_spec()` in `src/services/engine_inference.py`,
+/// PaddleX `DetResizeForTest`'s own default: `limit_type` `min`, `limit_side_len` 736), with the
+/// engine's 1920 cap (`OCR_MAX_DET_SIDE`).
+const LIVE_DET: (i64, &str, i64) = (736, "min", 1920);
+
+/// Photo sizes whose detector shapes are lowered at load, each in both orientations: 4:3, the two
+/// 3:2 roundings of COCO (`640 x 427`, `640 x 424`), 1:1 and 16:9 web sizes, then 12 MP 4:3, 24 MP
+/// 3:2 and 1080p cameras (their long side capped at 1920). On the COCO sets they are 83 to 85 % of
+/// the photos (S1 2,000, S6 400, val2017 5,000).
+const WARM_PHOTOS: [(i64, i64); 8] = [
+    (640, 480),
+    (640, 427),
+    (640, 424),
+    (480, 480),
+    (1280, 720),
+    (4032, 3024),
+    (6000, 4000),
+    (1920, 1080),
+];
+
+/// The OCR shapes the engine lowers the networks at when they load: the detector shapes of the
+/// library plan (`ocr_spec()`: the shorter side raised to 736, the longer capped at 1920) for the
+/// common photo sizes (4:3, 3:2, 1:1 and 16:9, web and camera, both orientations), and the recogniser's narrowest batch (every batch is at least
+/// 320 wide, `branches::ocr::lines`, and most of a photo's lines are short). They are the shapes
+/// ready at the first call, not the shapes served: the preprocess sizes the detector input from
+/// the photo as PaddleOCR does and the recogniser's batch from its widest line, and the session
+/// lowers any other size of the network on its first use (`ppocr_rs::buckets::ShapeSlots`, about
+/// 0.7 s each on the A6000 host), never running a call at a near one.
 #[must_use]
 pub fn default_ocr_shapes() -> Vec<Shape> {
-    const DET_SIDES: [usize; 3] = [480, 640, 960];
-    const REC_WIDTHS: [usize; 8] = [96, 160, 224, 320, 480, 640, 960, 1280];
-    let det = DET_SIDES
-        .iter()
-        .flat_map(|&h| DET_SIDES.iter().map(move |&w| Shape::det(h, w)));
-    let rec = REC_WIDTHS.iter().map(|&w| Shape::rec(w));
-    det.chain(rec).filter_map(Result::ok).collect()
+    const REC_WIDTHS: [usize; 1] = [320];
+    let (side, limit, max_side) = LIVE_DET;
+    let mut det: Vec<Shape> = Vec::new();
+    for (w, h) in WARM_PHOTOS.iter().flat_map(|&(w, h)| [(w, h), (h, w)]) {
+        let shape = crate::branches::ocr::lines::det_size(h, w, side, limit, max_side).and_then(
+            |(rh, rw)| Shape::det(usize::try_from(rh).ok()?, usize::try_from(rw).ok()?).ok(),
+        );
+        if let Some(shape) = shape.filter(|s| !det.contains(s)) {
+            det.push(shape);
+        }
+    }
+    let rec = REC_WIDTHS.iter().filter_map(|&w| Shape::rec(w).ok());
+    det.into_iter().chain(rec).collect()
 }
 
 #[cfg(test)]
@@ -552,5 +580,45 @@ mod tests {
             ["yolov11_small_trt_end2end"],
             "version 2 of the encoder's folder is of no family"
         );
+    }
+
+    /// The detector shape the library ingest's plan (`ocr_spec()`: the shorter side raised to 736,
+    /// the longer capped at 1920) asks for a `w x h` photo.
+    fn live_det_shape(w: i64, h: i64) -> Shape {
+        let (rh, rw) =
+            crate::branches::ocr::lines::det_size(h, w, 736, "min", 1920).expect("a known limit");
+        Shape::det(rh as usize, rw as usize).expect("a detector shape")
+    }
+
+    #[test]
+    fn the_warm_detector_shapes_are_the_live_plans_shapes_of_common_photos() {
+        let warm = default_ocr_shapes();
+        // 4:3, the two 3:2 roundings of COCO, 1:1 and 16:9 web sizes; 12 MP 4:3, 24 MP 3:2 and
+        // 1080p cameras; both orientations
+        for (w, h) in [
+            (640, 480),
+            (640, 427),
+            (640, 424),
+            (480, 480),
+            (1280, 720),
+            (4032, 3024),
+            (6000, 4000),
+            (1920, 1080),
+        ] {
+            for (w, h) in [(w, h), (h, w)] {
+                let shape = live_det_shape(w, h);
+                assert!(warm.contains(&shape), "a {w}x{h} photo asks for {shape:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_warm_recogniser_width_is_narrower_than_a_batch() {
+        let narrowest = crate::branches::ocr::lines::plan_batches(&[0.1], 16, 2048)[0].width;
+        for shape in default_ocr_shapes() {
+            if let Shape::Rec { w } = shape {
+                assert!(w as i64 >= narrowest, "width {w} is never asked for");
+            }
+        }
     }
 }
