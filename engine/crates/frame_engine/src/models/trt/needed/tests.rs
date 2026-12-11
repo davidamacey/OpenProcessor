@@ -181,10 +181,14 @@ fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set() {
     assert!(
         needed(repo.path(), &listed(&rust), false)
             .expect("nothing is read")
+            .engines
             .is_empty()
     );
     assert_eq!(
-        needed(repo.path(), &auto, true).expect("every model").len(),
+        needed(repo.path(), &auto, true)
+            .expect("every model")
+            .engines
+            .len(),
         4,
         "two engines of the detector, two of the recogniser"
     );
@@ -372,4 +376,83 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
             .expect("reads")
             .is_empty()
     );
+}
+
+/// The repository with the plate detector (`identity_text_detector`, the project's own model the
+/// user supplies) beside the detector of `repository()`: its config always, its version folder and
+/// manifest only with `installed`, its weights file only with `weights`.
+fn repository_with_the_plate_detector(installed: bool, weights: bool) -> tempfile::TempDir {
+    let repo = repository();
+    let dir = repo.path().join("identity_text_detector");
+    fs::create_dir_all(&dir).expect("the model folder");
+    fs::copy(
+        root().join("models/identity_text_detector/config.pbtxt"),
+        dir.join("config.pbtxt"),
+    )
+    .expect("the tracked config");
+    if installed {
+        fs::create_dir_all(dir.join("1")).expect("a version");
+        fs::copy(
+            root().join("engine/crates/yolors/tests/fixtures/tiny_detect/model.json"),
+            dir.join("1/model.json"),
+        )
+        .expect("the fixture's manifest");
+    }
+    if weights {
+        fs::write(dir.join("1/model.safetensors"), b"weights").expect("weights");
+    }
+    repo
+}
+
+fn listing(names: &[&str]) -> NativeSettings {
+    NativeSettings {
+        preload: names.iter().map(|n| (*n).to_owned()).collect(),
+        ..settings(ExecutorChoices::default(), PrecisionChoice::Auto)
+    }
+}
+
+#[test]
+fn a_supplied_model_with_no_weights_is_never_requested_and_the_reason_is_given() {
+    let names = ["yolo26_small_trt", "identity_text_detector"];
+    // no version folder at all (a fresh install), and a folder without the weights file
+    for (installed, weights) in [(false, false), (true, false)] {
+        let repo = repository_with_the_plate_detector(installed, weights);
+        let got = needed(repo.path(), &listing(&names), false)
+            .unwrap_or_else(|e| panic!("installed {installed}: {e}"));
+        let models: Vec<&str> = got.engines.iter().map(|n| n.model.as_str()).collect();
+        assert_eq!(models, ["yolo26_small_trt", "yolo26_small_trt"]);
+        assert_eq!(got.unsupplied.len(), 1, "{:?}", got.unsupplied);
+        let why = &got.unsupplied[0];
+        for part in [
+            "identity_text_detector",
+            "not published",
+            "pytorch_models/identity_text_detector/identity_text_detector.pt",
+            "plate finding stays off",
+        ] {
+            assert!(why.contains(part), "{part}: {why}");
+        }
+    }
+}
+
+#[test]
+fn a_supplied_model_with_weights_is_requested_like_any_detector() {
+    let repo = repository_with_the_plate_detector(true, true);
+    let got = needed(repo.path(), &listing(&["identity_text_detector"]), false).expect("reads");
+    assert!(got.unsupplied.is_empty(), "{:?}", got.unsupplied);
+    let precisions: Vec<Precision> = got.engines.iter().map(|n| n.precision).collect();
+    assert_eq!(precisions, [Precision::Fp16, Precision::Fp32]);
+    assert!(
+        got.engines
+            .iter()
+            .all(|n| n.model == "identity_text_detector")
+    );
+}
+
+#[test]
+fn a_published_model_with_no_weights_still_stops_the_list() {
+    let repo = repository();
+    fs::remove_dir_all(repo.path().join("arcface_w600k_r50_uint8/1")).expect("no weights");
+    let listed = listing(&["arcface_w600k_r50_uint8"]);
+    let why = needed(repo.path(), &listed, false).expect_err("loud");
+    assert!(why.contains("no version directory"), "{why}");
 }

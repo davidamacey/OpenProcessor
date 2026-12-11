@@ -419,6 +419,17 @@ def test_a_supplied_models_missing_source_says_where_to_put_it(tmp_path: Path) -
     assert 'models install --only identity_text_detector' in text
 
 
+@pytest.mark.parametrize('name', ['identity_text_detector.pt', 'identity_text_detector.onnx'])
+def test_a_supplied_models_file_is_its_source_checkpoint(tmp_path: Path, name: str) -> None:
+    folder = tmp_path / 'identity_text_detector'
+    folder.mkdir()
+    (folder / name).write_bytes(b'the users detector')
+    digest = ek.sha256_file(folder / name)
+    assert be.source_checkpoint('identity_text_detector', tmp_path, digest) == folder / name
+    with pytest.raises(be.BuildError, match='is not the'):
+        be.source_checkpoint('identity_text_detector', tmp_path, 'b' * 64)
+
+
 def test_a_cut_graph_that_does_not_carry_the_weights_builds_no_engine(
     ctx: be.Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
