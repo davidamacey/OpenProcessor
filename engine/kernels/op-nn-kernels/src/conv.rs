@@ -28,7 +28,9 @@
 
 use cuda_device::{DisjointSlice, SharedArray, device, kernel, thread};
 
-use crate::common::{dw_entry, epilogue, first_u8_entry, maxblur_entry, prelu_entry, split};
+use crate::common::{
+    coordinate, dw_entry, epilogue, first_u8_entry, maxblur_entry, prelu_entry, split,
+};
 
 /// No activation.
 pub const ACT_NONE: u32 = 0;
@@ -98,8 +100,8 @@ const ROW: usize = ACC_BLOCK + 1;
 const WEIGHT_TILE: usize = DENSE_CHANNELS * ROW;
 /// Floats of the shared input tile: [`DENSE_PIXELS`] rows of one block of channels.
 const SOURCE_TILE: usize = DENSE_PIXELS * ROW;
-/// A tile row's input coordinate when its pixel is past the batch: every tap of it is outside.
-const NO_PIXEL: i32 = -(1 << 30);
+/// A tile row's image index when its pixel is past the batch: every tap of it is outside.
+const NO_IMAGE: u32 = u32::MAX;
 
 /// Dense FP32 convolution of an NHWC view with the epilogue `act(sum + bias) + residual`.
 ///
@@ -184,24 +186,21 @@ pub fn conv_nhwc_f32(
     let pixels = oh * ow;
     let total = batch as usize * pixels;
 
-    // The tile's pixels: image, and the input coordinate of tap (0, 0), 32-bit as `first::coordinate`.
+    // The tile's pixels: image, and the output coordinates; a tap's input coordinate is
+    // `coordinate`, the one 32-bit form.
     if tid < DENSE_PIXELS {
         let p = p0 + tid;
-        let (n, y0, x0) = if p < total {
+        let (n, y, x) = if p < total {
             let (n, rest) = (p / pixels, p % pixels);
-            (
-                n as u32,
-                ((rest / ow) as u32 * stride) as i32 - pad as i32,
-                ((rest % ow) as u32 * stride) as i32 - pad as i32,
-            )
+            (n as u32, (rest / ow) as u32, (rest % ow) as u32)
         } else {
-            (0, NO_PIXEL, NO_PIXEL)
+            (NO_IMAGE, 0, 0)
         };
         // SAFETY: `tid < DENSE_PIXELS`, the tables' length; one writer per slot.
         unsafe {
             *pix_image.add(tid) = n;
-            *pix_y.add(tid) = y0 as u32;
-            *pix_x.add(tid) = x0 as u32;
+            *pix_y.add(tid) = y;
+            *pix_x.add(tid) = x;
         }
     }
     thread::sync_threads();
@@ -223,13 +222,18 @@ pub fn conv_nhwc_f32(
             while q < THREAD_PIXELS {
                 // SAFETY: `tp + PIXEL_LANES * q < DENSE_PIXELS`; the tables were filled before the
                 // first barrier and are not written again.
-                let (iy, ix) = unsafe {
+                let (n, y, x) = unsafe {
                     (
-                        *pix_y.add(tp + PIXEL_LANES * q) as i32 + ky as i32,
-                        *pix_x.add(tp + PIXEL_LANES * q) as i32 + kx as i32,
+                        *pix_image.add(tp + PIXEL_LANES * q),
+                        *pix_y.add(tp + PIXEL_LANES * q) as usize,
+                        *pix_x.add(tp + PIXEL_LANES * q) as usize,
                     )
                 };
-                hit[q] = iy >= 0 && (iy as u32) < h && ix >= 0 && (ix as u32) < width;
+                let at = (
+                    coordinate(y, ky, stride as usize, (pad as usize, h as usize)),
+                    coordinate(x, kx, stride as usize, (pad as usize, width as usize)),
+                );
+                hit[q] = n != NO_IMAGE && at.0.is_some() && at.1.is_some();
                 q += 1;
             }
             let mut c0 = 0;
@@ -255,21 +259,25 @@ pub fn conv_nhwc_f32(
                 let mut row = load_row;
                 while row < DENSE_PIXELS {
                     // SAFETY: `row < DENSE_PIXELS`, filled before the first barrier.
-                    let (n, iy, ix) = unsafe {
+                    let (n, y, x) = unsafe {
                         (
-                            *pix_image.add(row) as usize,
-                            *pix_y.add(row) as i32 + ky as i32,
-                            *pix_x.add(row) as i32 + kx as i32,
+                            *pix_image.add(row),
+                            *pix_y.add(row) as usize,
+                            *pix_x.add(row) as usize,
                         )
                     };
-                    let inside = iy >= 0 && (iy as u32) < h && ix >= 0 && (ix as u32) < width;
-                    let value = if live && inside {
-                        src[n * src_img as usize
-                            + (iy as usize * width as usize + ix as usize) * src_pix as usize
-                            + c0
-                            + load_col]
-                    } else {
-                        0.0
+                    let at = (
+                        coordinate(y, ky, stride as usize, (pad as usize, h as usize)),
+                        coordinate(x, kx, stride as usize, (pad as usize, width as usize)),
+                    );
+                    let value = match at {
+                        (Some(iy), Some(ix)) if live && n != NO_IMAGE => {
+                            src[n as usize * src_img as usize
+                                + (iy * width as usize + ix) * src_pix as usize
+                                + c0
+                                + load_col]
+                        }
+                        _ => 0.0,
                     };
                     // SAFETY: `row < DENSE_PIXELS` and `load_col < ROW`; one writer.
                     unsafe { *s_tile.add(row * ROW + load_col) = value };

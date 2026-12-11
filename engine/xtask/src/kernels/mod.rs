@@ -31,6 +31,7 @@ mod frame;
 pub(crate) mod gate;
 pub(crate) mod manifest;
 pub(crate) mod projects;
+mod ptx_lint;
 mod scope;
 mod tolerances;
 

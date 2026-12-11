@@ -177,21 +177,6 @@ fn first_u8_grid(
     })
 }
 
-/// Refuses a padded input past the `i32` coordinates of the first-layer and dense kernels
-/// (`first::coordinate` says why they are 32-bit).
-fn check_reach(context: &'static str, shape: &ConvShape) -> Result<(), Error> {
-    let reach = i32::MAX as usize;
-    if shape.h.saturating_add(2 * shape.pad) > reach
-        || shape.w.saturating_add(2 * shape.pad) > reach
-    {
-        return Err(unsupported(
-            context,
-            "the padded input is wider than the kernel's 32-bit coordinates",
-        ));
-    }
-    Ok(())
-}
-
 /// Checks a first-layer launch (`conv_first_u8_f32`, `convmma_first_u8_f16`): 3 planes, and the
 /// source, weights, bias and destination lengths (in that order) against the shape; the output size.
 pub(super) fn check_first_u8(
@@ -207,7 +192,6 @@ pub(super) fn check_first_u8(
             "the first layer reads 3 planes with wc >= 3",
         ));
     }
-    check_reach(context, shape)?;
     check_len(context, shape.batch * 3 * shape.h * shape.w, src)?;
     check_holds(context, shape.c_out * shape.k * shape.k * wc, weight)?;
     check_holds(context, shape.c_out, bias)?;
@@ -333,7 +317,6 @@ impl Conv {
                 "the weight channel stride is below c_in",
             ));
         }
-        check_reach(context, s)?;
         let views = checked_views(
             context,
             args,

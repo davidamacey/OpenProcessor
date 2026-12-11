@@ -89,6 +89,13 @@ fn cases() -> Vec<Case> {
             src_pix: 24,
         },
         Case {
+            name: "3x3 s1 pad 0, every tap read",
+            shape: shape(1, (11, 12), (24, 40), (3, 1, 0)),
+            act: Activation::Silu,
+            residual: false,
+            src_pix: 24,
+        },
+        Case {
             name: "3x3 s2",
             shape: shape(2, (13, 11), (16, 33), (3, 2, 1)),
             act: Activation::Silu,
@@ -480,21 +487,25 @@ fn the_fp16_depthwise_conv_matches_the_oracle_on_the_device() -> Result<(), Erro
     };
     let stream = runtime.stream();
     let layers = Layers::load(&runtime)?;
-    for (name, c_in, c_out, residual) in [("plain", 24, 24, true), ("multiplier 2", 12, 24, false)]
-    {
-        let s = shape(2, (9, 10), (c_in, c_out), (3, 1, 1));
-        let (src_layout, res_layout) = (Layout::dense(9, 10, c_in), Layout::dense(9, 10, c_out));
+    for (name, c_in, c_out, residual, pad) in [
+        ("plain", 24, 24, true, 1),
+        ("multiplier 2", 12, 24, false, 1),
+        ("pad 0, every tap read", 24, 24, false, 0),
+    ] {
+        let s = shape(2, (9, 10), (c_in, c_out), (3, 1, pad));
+        let (oh, ow) = s.out_size().expect("a valid case");
+        let (src_layout, res_layout) = (Layout::dense(9, 10, c_in), Layout::dense(oh, ow, c_out));
         let src = halves(&values(2 * 9 * 10 * c_in, 7, -2.0, 2.0));
         let weight = values(9 * c_out, 8, -0.5, 0.5);
         let bias = values(c_out, 9, -1.0, 1.0);
-        let res = halves(&values(2 * 9 * 10 * c_out, 10, -1.0, 1.0));
+        let res = halves(&values(2 * oh * ow * c_out, 10, -1.0, 1.0));
         let (d_src, d_w, d_b, d_res) = (
             stream.clone_htod(&bits(&src))?,
             stream.clone_htod(&weight)?,
             stream.clone_htod(&bias)?,
             stream.clone_htod(&bits(&res))?,
         );
-        let mut out = stream.alloc_zeros::<u16>(2 * 9 * 10 * c_out)?;
+        let mut out = stream.alloc_zeros::<u16>(2 * oh * ow * c_out)?;
         layers.depthwise(
             stream,
             &DwArgs {
