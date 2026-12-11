@@ -58,6 +58,12 @@ compose_unsupplied_models() {
     return 0
 }
 
+# compose_preload_default DIR: the frame-engine preload list docker-compose.yml names as its default (the
+# OP_MODEL_PRELOAD fallback), comma separated; empty when the file has none.
+compose_preload_default() {
+    sed -n -E 's/^ *- OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$1/docker-compose.yml" 2> /dev/null
+}
+
 # compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
 # shell sets one: docker-compose.yml's default list without the models the install never calls. Those are the
 # face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
@@ -77,7 +83,7 @@ compose_model_preload() {
     esac
     left_out+=" $(compose_inactive_encoder_models "$dir")"
     left_out+=" $(compose_unsupplied_models "$dir")"
-    list="$(sed -n -E 's/^ *- OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$dir/docker-compose.yml" 2> /dev/null)"
+    list="$(compose_preload_default "$dir")"
     [[ -n "$list" ]] || return 0
     left_out+=" "
     IFS=',' read -ra names <<< "$list"
