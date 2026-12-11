@@ -75,8 +75,7 @@ from weights import common
 from src.utils.atomic_write import atomic_write_bytes
 from trt import engine_key as ek, uint8_input
 from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
-from trt.calibration import CalibrationError, calibration_files, calibration_sha256, load_bgr
-from trt.onnx_cut import CutError
+from trt.calibration import calibration_files, calibration_sha256, load_bgr
 from trt.sources import (
     faces as faces_source,
     mobileclip as mobileclip_source,
@@ -659,21 +658,6 @@ def _other_card_only(folder: Path, wanted: Sequence[ek.Expected]) -> bool:
 # ----------------------------------------------------------------------------------------- the CLI
 
 
-#: What a single engine's build may raise without ending the install: a refusal of ours, a conversion, a
-#: library (Ultralytics, ONNX Runtime, TensorRT raise ``RuntimeError``), an output that is not four-dimensional.
-FAILURES = (
-    BuildError,
-    CutError,
-    CalibrationError,
-    common.ConversionError,
-    common.VerificationError,
-    OSError,
-    ValueError,
-    RuntimeError,
-    IndexError,
-)
-
-
 def run(
     needed: Sequence[Needed],
     ctx: Context,
@@ -708,8 +692,10 @@ def run(
                 continue
             done = build_one(item, ctx, backend, cache)
             lines.append({**line, 'status': 'built', 'key': done.name})
-        except FAILURES as exc:
-            # one engine failing never stops the others; the line says what failed
+        except Exception as exc:  # per-engine boundary
+            # One engine failing never stops the others, whatever the library raised (ModelOpt's AutoCast
+            # raised a bare KeyError, which an exception list missed and which ended the whole run): the
+            # line names the model, the precision and the exception type, and the run exits 1.
             reason = f'{type(exc).__name__}: {exc}'
             logger.error('%s %s: %s', item.model, item.precision, reason)
             lines.append({**line, 'status': 'failed', 'reason': reason})

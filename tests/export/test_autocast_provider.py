@@ -56,7 +56,32 @@ def test_the_reference_provider_is_the_build_cards_cuda_provider(
     )
     assert bk.reference_providers(0) == ['cuda:0']
     assert sessions == [[('CUDAExecutionProvider', {'device_id': 0, 'use_tf32': 0})]]
-    assert bk.os.environ['NVIDIA_TF32_OVERRIDE'] == '0'
+
+
+def test_the_reference_run_leaves_no_tf32_variable_for_the_tensorrt_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # TensorRT records NVIDIA_TF32_OVERRIDE in the engine and refuses to load it where the value differs.
+    monkeypatch.delenv('NVIDIA_TF32_OVERRIDE', raising=False)
+    _fake_ort(
+        monkeypatch,
+        available=['CUDAExecutionProvider'],
+        used=['CUDAExecutionProvider'],
+    )
+    bk.reference_providers(0)
+    assert 'NVIDIA_TF32_OVERRIDE' not in bk.os.environ
+
+
+def test_the_reference_sessions_run_without_tf32_through_the_provider_option() -> None:
+    assert sr.without_tf32(['CUDAExecutionProvider']) == [
+        ('CUDAExecutionProvider', {'use_tf32': 0})
+    ]
+    assert sr.without_tf32(
+        [('CUDAExecutionProvider', {'device_id': 1}), 'CPUExecutionProvider']
+    ) == [
+        ('CUDAExecutionProvider', {'device_id': 1, 'use_tf32': 0}),
+        'CPUExecutionProvider',
+    ]
 
 
 def test_no_cuda_provider_is_refused_not_run_on_the_cpu(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -26,9 +26,23 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     import numpy as np
+
+
+def without_tf32(providers: Sequence[Any]) -> list[Any]:
+    """``providers`` with ``use_tf32=0`` on every CUDA provider: a true FP32 reference run.
+
+    ONNX Runtime CUDA EP option ``use_tf32`` (docs "CUDA Execution Provider", ORT 1.18+) turns TF32 off for float32
+    matrix multiplications and convolutions of one session. ModelOpt's provider strings (``cuda:0``) carry no option
+    and the process variable ``NVIDIA_TF32_OVERRIDE`` would be recorded in the TensorRT engine built afterwards.
+    """
+    out: list[Any] = []
+    for entry in providers:
+        name, options = (entry, {}) if isinstance(entry, str) else (entry[0], dict(entry[1]))
+        out.append((name, {**options, 'use_tf32': 0}) if name == 'CUDAExecutionProvider' else entry)
+    return out
 
 
 class RunningStats:
@@ -70,6 +84,13 @@ def streaming_runner_class() -> type:
     from polygraphy.backend.onnx import ModifyOutputs
 
     class StreamingReferenceRunner(ReferenceRunner):
+        def _prepare_ep_list_with_trt_plugin_path(
+            self, providers: Any, trt_plugins: Any
+        ) -> list[Any]:
+            return without_tf32(
+                super()._prepare_ep_list_with_trt_plugin_path(providers, trt_plugins)
+            )
+
         def run(self, inputs: Any = None) -> OrderedDict[str, Any]:
             model = copy.deepcopy(self.model)
             onnx_utils.clear_stale_value_info(model)

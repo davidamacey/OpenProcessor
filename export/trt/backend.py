@@ -20,7 +20,12 @@ networks are always strongly typed, so reduced precision is baked into the ONNX)
 ``init_max`` default 65504, ``keep_io_types``, ``calibration_data`` an NPZ file); NVML through ``nvidia-ml-py``
 (``nvmlDeviceGetHandleByPciBusId``, ``nvmlDeviceGetName``, ``nvmlDeviceGetCudaComputeCapability``); ModelOpt ``providers`` strings ("cuda:N", "trt", "cpu"; read from
 ``modelopt.onnx.quantization.ort_utils._prepare_ep_list`` and the function docstring in the 0.48 export image);
-ONNX Runtime CUDA EP options ``device_id`` and ``use_tf32`` (default on).
+ONNX Runtime CUDA EP options ``device_id`` and ``use_tf32`` (default on; docs "CUDA Execution Provider", ORT 1.18+).
+
+TF32 never goes through ``NVIDIA_TF32_OVERRIDE`` here: TensorRT records the variable in each plan and its Myelin
+runtime refuses to load a plan where the value differs ("Inconsistent setting of NVIDIA_TF32_OVERRIDE env var at
+build 0 and at execution -1"), and the frame engine sets none. The FP32 reference turns TF32 off with the ONNX
+Runtime provider option (``streaming_reference.without_tf32``) and TensorRT's own choice is the builder flag.
 """
 
 from __future__ import annotations
@@ -28,6 +33,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +54,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 WORKSPACE_BYTES = 4 << 30  # the v0.7.0 default target (``trt_build_settings``)
+TF32_VARIABLE = 'NVIDIA_TF32_OVERRIDE'
+LOAD_CHECK_SECONDS = 600
+
+_LOAD_CHECK = """
+import sys
+import tensorrt as trt
+runtime = trt.Runtime(trt.Logger(trt.Logger.WARNING))
+engine = runtime.deserialize_cuda_engine(open(sys.argv[1], 'rb').read())
+if engine is None:
+    sys.exit('TensorRT cannot deserialize the plan')
+if engine.create_execution_context() is None:
+    sys.exit('TensorRT cannot create an execution context for the plan')
+"""
 
 
 class BuildError(Exception):
@@ -138,9 +158,10 @@ def reference_providers(device: int = 0) -> list[str]:
 
     The run only measures each node's value range, to decide which nodes stay FP32. It ran on the CPU provider,
     30+ minutes for the PE image tower at about 3 cores while the card sat idle; the card is always present
-    (TensorRT cannot build without one), so it runs there. TF32 is switched off (``NVIDIA_TF32_OVERRIDE=0``, and
-    ``use_tf32=0`` in the probe) so the reference stays a true FP32 run, as the CPU one was. ModelOpt's own provider
-    parser drops a CUDA provider that fails to load with only a warning, and ONNX Runtime then falls back to CPU, so
+    (TensorRT cannot build without one), so it runs there. TF32 is switched off by the provider option ``use_tf32=0``
+    (in the probe here, and in the reference runner's sessions: ``streaming_reference.without_tf32``) so the reference
+    stays a true FP32 run, as the CPU one was; no process-wide variable, which TensorRT would record in the engine.
+    ModelOpt's own provider parser drops a CUDA provider that fails to load with only a warning, and ONNX Runtime then falls back to CPU, so
     a probe session proves the provider is really in use.
 
     Raises:
@@ -153,7 +174,6 @@ def reference_providers(device: int = 0) -> list[str]:
             'AutoCast needs onnxruntime-gpu with the CUDA provider on the build card; '
             f'available: {ort.get_available_providers()}'
         )
-    os.environ['NVIDIA_TF32_OVERRIDE'] = '0'
     probe = onnx.helper.make_model(
         onnx.helper.make_graph(
             [onnx.helper.make_node('Identity', ['x'], ['y'])],
@@ -173,6 +193,46 @@ def reference_providers(device: int = 0) -> list[str]:
             f'the CUDA provider did not load for device {device}: {session.get_providers()}'
         )
     return [f'cuda:{device}']
+
+
+def refuse_build_environment() -> None:
+    """Refuse a build in a process that carries ``NVIDIA_TF32_OVERRIDE``.
+
+    Raises:
+        BuildError: TensorRT would record the value in the plan and the frame engine, which sets none, could not
+            load it.
+    """
+    if TF32_VARIABLE in os.environ:
+        raise BuildError(
+            f'{TF32_VARIABLE} is set in the builder: the plan would record it and fail to load in a process '
+            'without it; unset it (TF32 is a builder flag and a provider option, not a process variable)'
+        )
+
+
+def verify_loads_in_clean_process(plan: Path) -> None:
+    """Deserialize ``plan`` and create an execution context in a fresh process without ``NVIDIA_TF32_OVERRIDE``,
+    the way the frame engine loads it.
+
+    Raises:
+        BuildError: The plan does not load there (or the check does not finish).
+    """
+    env = {k: v for k, v in os.environ.items() if k != TF32_VARIABLE}
+    try:
+        done = subprocess.run(  # nosec B603  # fixed argument list: this interpreter, the check above, one path of ours
+            [sys.executable, '-I', '-c', _LOAD_CHECK, str(plan)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=LOAD_CHECK_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise BuildError(f'{plan.name}: the clean-process load check timed out') from exc
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-5:]
+        raise BuildError(
+            f'{plan.name}: the plan does not load in a clean process: {" | ".join(tail)}'
+        )
 
 
 def lib_version_of(version: str) -> int:
@@ -292,6 +352,7 @@ class TensorRtBackend:
     ) -> Built:
         import tensorrt as trt
 
+        refuse_build_environment()
         trt_logger = trt.Logger(trt.Logger.INFO)
         builder = trt.Builder(trt_logger)
         network = builder.create_network(0)  # TensorRT 11: every network is strongly typed
@@ -323,6 +384,10 @@ class TensorRtBackend:
             raise BuildError(f'{onnx_path}: the TensorRT build returned no plan')
         atomic_write_bytes(timing_cache, bytes(cache.serialize()))
         plan = bytes(serialized)
+        with tempfile.TemporaryDirectory(prefix='plan-check-') as scratch:
+            checked = Path(scratch) / 'engine.plan'
+            checked.write_bytes(plan)
+            verify_loads_in_clean_process(checked)
         return self._facts(trt, trt_logger, plan, profiles)
 
     @staticmethod

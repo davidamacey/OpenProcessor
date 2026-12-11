@@ -5,6 +5,7 @@ docker/trainer/mlflow_callbacks.py	7	training-loop boundary: Ultralytics callbac
 docker/trainer/trainer_callbacks.py	3	training-loop boundary: epoch metric capture, the optional mlflow import and the artifact-root probe never kill a run; each failure is logged and an unwritable root switches the Ultralytics MLflow integration off
 docker/trainer/trainer_eval.py	1	optional comparison boundary: a failed incumbent comparison (for example Triton unreachable) is logged and the run result stands
 docker/trainer/trainer_kwargs.py	1	probe boundary: any auto-batch probe failure (CUDA OOM, import) falls back to a fixed batch per GPU, printed
+export/trt/build_engines.py	1	per-engine boundary: one engine failing (any exception a library raises, e.g. ModelOpt AutoCast raising a bare KeyError) becomes a failed line naming the model and the exception type, the other engines still build, and the run exits 1
 scripts/bench/gpu_decode_bench.py	2	bench boundary: a failed decoder is recorded as an error string in its row and the sweep continues
 scripts/bench/vectordb/orchestrate.py	1	readiness poll: any connect or HTTP error means not ready yet and is retried until the deadline, which then raises
 scripts/curation/_vlm_activity.py	1	per-project boundary: an unreadable VLM state skips that project, printed
