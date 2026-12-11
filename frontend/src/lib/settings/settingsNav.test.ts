@@ -25,6 +25,7 @@ describe('settingsNav', () => {
     const by = (g: string) =>
       SETTINGS_SECTIONS.filter((s) => s.group === g).map((s) => s.label);
     expect(by('project')).toEqual([
+      'Processing',
       'Ingest policy',
       'Open vocabulary',
       'Embedding spaces',
@@ -65,6 +66,12 @@ describe('settingsNav', () => {
     expect(sectionOfPath('/p/x/settings/ingest-profiles/yolo-large')?.id).toBe(
       'ingest-policy',
     );
+  });
+
+  it('Processing is a project section a library has too', () => {
+    expect(sectionsFor('library').map((s) => s.id)).toContain('processing');
+    expect(sectionsFor('workspace').map((s) => s.id)).toContain('processing');
+    expect(sectionOfPath('/p/x/settings/processing')?.id).toBe('processing');
   });
 
   it('search matches every term over the label, keywords and scope', () => {

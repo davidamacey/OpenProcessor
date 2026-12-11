@@ -333,6 +333,7 @@ describe('backTo', () => {
     expect(backTo('/ingest?tab=import').label).toBe('Import dataset');
     expect(backTo('/settings').label).toBe('Settings');
     expect(backTo('/settings/models').label).toBe('Models and VLM');
+    expect(backTo('/settings/processing').label).toBe('Processing');
     expect(backTo('/settings/region-profiles').label).toBe('Region profiles');
     expect(backTo('/identity_text').label).toBe('Text on objects');
   });

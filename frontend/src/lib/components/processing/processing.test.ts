@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountUi } from '$lib/test/mountUi';
+import {
+  ALL_STAGES,
+  effect,
+  processingView,
+  stageRows,
+} from '$lib/test/fixtures/processing';
+import PresetCard from './PresetCard.svelte';
+import ProcessingEffects from './ProcessingEffects.svelte';
+import StageOffBanner from './StageOffBanner.svelte';
+import StageRow from './StageRow.svelte';
+
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+vi.mock('$lib/api_processing', () => ({ getProcessing: vi.fn() }));
+vi.mock('$lib/projectPaths', () => ({ projectHref: (p: string) => `/p/demo${p}` }));
+
+import { getProcessing } from '$lib/api_processing';
+
+const labels = Object.fromEntries(stageRows().map((r) => [r.stage, r.label]));
+const q = (el: HTMLElement, id: string) =>
+  el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+
+describe('PresetCard', () => {
+  it('lists the stages of the served set in plain words and picks on press', () => {
+    const onpick = vi.fn();
+    const preset = processingView().presets[1]!;
+    const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
+    expect(q(el, 'preset-stages-like_immich')!.textContent).toContain('Find faces');
+    expect(q(el, 'preset-stages-like_immich')!.textContent).not.toContain('Find objects');
+    q(el, 'preset-pick-like_immich')!.click();
+    expect(onpick).toHaveBeenCalledOnce();
+  });
+
+  it('shows the served reason and cannot be picked when unavailable', () => {
+    const onpick = vi.fn();
+    const preset = processingView().presets[2]!;
+    const el = mountUi(PresetCard, { preset, labels, selected: false, onpick });
+    expect(q(el, 'preset-unavailable-detect_cluster_label')!.textContent).toContain(
+      'Only a workspace',
+    );
+    q(el, 'preset-pick-detect_cluster_label')!.click();
+    expect(onpick).not.toHaveBeenCalled();
+  });
+});
+
+describe('StageRow', () => {
+  it('shows the served needs and needed-by and reports a toggle', () => {
+    const onchange = vi.fn();
+    const row = stageRows().find((r) => r.stage === 'faces')!;
+    const el = mountUi(StageRow, { row, labels, checked: true, onchange });
+    expect(q(el, 'stage-needs-faces')!.textContent).toContain('Vectors for whole photos');
+    q(el, 'stage-switch-faces')!.click();
+    expect(onchange).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps an unavailable stage off and says why', () => {
+    const row = {
+      ...stageRows()[0]!,
+      available: false,
+      unavailable_reason: 'This server has no detector.',
+    };
+    const el = mountUi(StageRow, { row, labels, checked: false, onchange: vi.fn() });
+    expect((q(el, 'stage-switch-detect') as HTMLInputElement).disabled).toBe(true);
+    expect(q(el, 'stage-unavailable-detect')!.textContent).toContain('no detector');
+  });
+});
+
+describe('ProcessingEffects', () => {
+  it('draws one warning per lost feature, from the served sentence', () => {
+    const el = mountUi(ProcessingEffects, {
+      effects: [
+        effect({ available: false, sentence: 'Text is not read.' }),
+        effect({ feature: 'people', label: 'People' }),
+      ],
+    });
+    expect(q(el, 'processing-effect-text_search')!.textContent).toContain(
+      'Text is not read.',
+    );
+    expect(q(el, 'processing-effect-people')).toBeNull();
+  });
+
+  it('draws nothing when every feature works', () => {
+    expect(
+      q(mountUi(ProcessingEffects, { effects: [effect()] }), 'processing-effects'),
+    ).toBeNull();
+  });
+});
+
+describe('StageOffBanner', () => {
+  it('shows the served sentence of a lost feature it is about, and a link', async () => {
+    vi.mocked(getProcessing).mockResolvedValue(
+      processingView({
+        stages: ALL_STAGES,
+        effects: [
+          effect({ available: false, sentence: 'Served: text is not read.' }),
+          effect({ feature: 'people', available: false, sentence: 'Other screen.' }),
+        ],
+      }),
+    );
+    const el = mountUi(StageOffBanner, {
+      features: ['search_by_meaning', 'text_search'],
+    });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q(el, 'stage-off-banner')).not.toBeNull();
+    });
+    expect(q(el, 'stage-off-banner')!.textContent).toContain('Served: text is not read.');
+    expect(q(el, 'stage-off-banner')!.textContent).not.toContain('Other screen.');
+    expect(q(el, 'stage-off-banner-link')!.getAttribute('href')).toBe(
+      '/p/demo/settings/processing',
+    );
+  });
+
+  it('draws nothing when the feature works or the choice cannot be read', async () => {
+    vi.mocked(getProcessing).mockRejectedValue(new Error('down'));
+    const el = mountUi(StageOffBanner, { features: ['text_search'] });
+    await new Promise((r) => setTimeout(r, 10));
+    flushSync();
+    expect(q(el, 'stage-off-banner')).toBeNull();
+  });
+});
