@@ -41,6 +41,8 @@ pub mod first;
 pub mod gelu;
 #[cfg(feature = "ncopy")]
 pub mod ncopy;
+#[cfg(feature = "ocr16")]
+pub mod ocr16;
 #[cfg(feature = "norm")]
 pub mod norm;
 #[cfg(feature = "obb")]

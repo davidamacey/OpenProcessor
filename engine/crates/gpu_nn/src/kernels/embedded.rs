@@ -225,3 +225,16 @@ pub(crate) const fn vprep() -> AreaPtx {
             ),
         )
 }
+
+/// The embedded variants of the `ocr16` area (built).
+pub(crate) const fn ocr16() -> AreaPtx {
+    AreaPtx::EMPTY
+        .with(
+            PtxTier::Sm75,
+            tier_ptx!(
+                ["kernels-sm75", "kernels-sm80", "kernels-sm120"],
+                "ptx/ocr16.sm75",
+                [75, 80, 86, 89, 90, 120]
+            ),
+        )
+}
