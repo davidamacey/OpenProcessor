@@ -195,12 +195,36 @@ impl GpuPipeline {
         let ctx = step("context", || Context::new(0))?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
         let native = step("in-process runtime", || gpu_native::open(s, &metrics))?;
+        // A step that fails after the models loaded ends their threads before the start returns
+        // the refusal: the process exits with it, and a thread still dropping a TensorRT engine
+        // races the library's exit teardown.
+        let card_side = Self::card_side(s, (&ctx, &bus), dictionary, &native, metrics, derived);
+        let (flow, gpu) = native.repository.unload_on_error(card_side)?;
+        Ok(Self {
+            flow,
+            gpu,
+            ready: AtomicBool::new(false),
+            lost_counted: AtomicBool::new(false),
+            nvjpeg_logged: AtomicU64::new(0),
+            native,
+        })
+    }
+
+    /// The lanes, kernels and pools over the models `native` loaded, and the photo flow on them.
+    fn card_side(
+        s: &Settings,
+        (ctx, bus): (&Arc<Context>, &str),
+        dictionary: CtcDecoder,
+        native: &Native<CudaDevice>,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+    ) -> Result<(PhotoFlow<Gpu, GpuBudget>, Arc<Gpu>), String> {
         let frames = step("frame pool", || {
-            FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap))
+            FramePool::new(ctx, Arc::clone(&native.frame_pool.cap))
         })?;
         let input_bytes = usize::try_from(u64::from(s.input_mib) * MIB).unwrap_or(usize::MAX);
-        let arena = step("input arena", || InputArena::new(&ctx, input_bytes))?;
-        let lanes = lane_count(s, &ctx);
+        let arena = step("input arena", || InputArena::new(ctx, input_bytes))?;
+        let lanes = lane_count(s, ctx);
         let cfg = GpuConfig {
             lanes,
             launch_threads: launch_threads(crate::cores::physical_cores()),
@@ -210,7 +234,7 @@ impl GpuPipeline {
             stage_sync: s.stage_sync,
         };
         let gpu = Arc::new(step("lanes, kernels and pools", || {
-            Gpu::start(&ctx, frames, arena, &cfg, Arc::clone(&native.process))
+            Gpu::start(ctx, frames, arena, &cfg, Arc::clone(&native.process))
         })?);
         let (major, minor, patch) = gpu.nvjpeg_version();
         tracing::info!(
@@ -253,14 +277,7 @@ impl GpuPipeline {
             dictionary: Arc::new(dictionary),
             derived,
         };
-        Ok(Self {
-            flow,
-            gpu,
-            ready: AtomicBool::new(false),
-            lost_counted: AtomicBool::new(false),
-            nvjpeg_logged: AtomicU64::new(0),
-            native,
-        })
+        Ok((flow, gpu))
     }
 
     fn metrics(&self) -> &Metrics {

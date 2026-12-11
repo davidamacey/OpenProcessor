@@ -122,20 +122,37 @@ where
     /// Triton marks a model that fails `UNAVAILABLE` and goes on
     /// (<https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md>),
     /// where an engine that was told to hold these models and cannot refuses the start. The models
-    /// already loaded stay loaded; the caller drops the repository with the failed start.
+    /// already loaded are unloaded before the refusal returns ([`Self::unload_on_error`]): the
+    /// process ends with the failed start, and a model thread still dropping its TensorRT engine
+    /// then races the library's exit teardown.
     ///
     /// # Errors
     ///
     /// [`PreloadError`] for the first model that is unknown, no native family's, invalid or over the
     /// ledger.
     pub fn preload(&self, names: &[String]) -> Result<(), PreloadError> {
-        for name in names {
+        self.unload_on_error(names.iter().try_for_each(|name| {
             self.0.load_blocking(name).map_err(|reason| PreloadError {
                 model: name.clone(),
                 reason,
-            })?;
+            })
+        }))
+    }
+
+    /// `step` as it is when it succeeded. When it failed, every model the registry has seen is
+    /// unloaded and its thread ended first, so the start that refuses leaves no model thread to
+    /// outlive it. Blocks on a failure: call it on a blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// The error of `step`, unchanged.
+    pub fn unload_on_error<T, E>(&self, step: Result<T, E>) -> Result<T, E> {
+        if step.is_err() {
+            for (model, why) in self.unload_all() {
+                tracing::warn!(%model, "the model did not unload after the failed start: {why}");
+            }
         }
-        Ok(())
+        step
     }
 
     /// Unload every model the registry has seen and wait for each model's thread to end. A model's

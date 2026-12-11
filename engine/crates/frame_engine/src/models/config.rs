@@ -185,7 +185,11 @@ pub struct NativeSettings {
     pub preload: Vec<String>,
     /// `OP_FRAME_ENGINE_EXECUTOR` (`auto`, `rust` or `tensorrt`; default `auto`) and
     /// `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`family=value`, comma separated, each family at most
-    /// once): which executor runs each family's networks (plan 09 section 8).
+    /// once): which executor runs each family's networks (plan 09 section 8). The text towers
+    /// (`clip_text` architecture: `pe_text_encoder`, `mobileclip2_s2_text_encoder`) have no
+    /// TensorRT form (the build requests no engine of them and they stay FP32), so they run on
+    /// the `rust` executor under every value, `tensorrt` included, and the log says so once per
+    /// load; a model that has neither form is still refused by name.
     pub executor: ExecutorChoices,
     /// `OP_FRAME_ENGINE_TRT_LIB_DIR`: where `libnvinfer.so.11` is opened. Absolute.
     pub trt_lib_dir: PathBuf,

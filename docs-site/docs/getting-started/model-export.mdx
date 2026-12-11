@@ -73,6 +73,10 @@ every engine before it runs it and never runs a stale one:
 | `auto` (default) | TensorRT | `rust`, with the cause in the log and in `op_frame_engine_model_executor` |
 | `rust` | `rust` | `rust` |
 
+The two text towers (`pe_text_encoder` and `mobileclip2_s2_text_encoder`, which embed search queries) have
+no TensorRT engine and the install builds none: they stay FP32 and run on the `rust` executor under every
+setting, `tensorrt` included. The log says so once at each load, and the gauge reason is `text_tower`.
+
 A new card model or a TensorRT update makes the engines stale until they are built again. Two
 commands of the engine binary say what is needed and what is current:
 

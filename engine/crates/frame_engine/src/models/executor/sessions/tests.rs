@@ -436,30 +436,35 @@ fn a_current_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
 }
 
 #[test]
-fn a_text_tower_has_no_engine_so_it_runs_on_rust_or_is_refused_by_name() {
-    // every family has an engine in this build; the MobileCLIP text tower (`clip_text`) has none
-    let f = fixture_card();
+fn a_text_tower_runs_on_rust_whatever_the_executor_setting() {
+    // a text tower has no TensorRT form (plan 09 section 4.4): no setting sends it there or refuses it
     let id = ModelId::new("clip_text");
-    let refused = ExecutorChoices {
+    let named = ExecutorChoices {
         default: ExecutorChoice::Auto,
         families: vec![(Family::Clip, ExecutorChoice::TensorRt)],
     };
-    let (s, _) = sessions(&f, Ok(host()), refused);
-    let why = s
-        .rust_only(&id, Family::Clip)
-        .expect_err("refused")
-        .to_string();
-    assert!(
-        why.contains("clip") && why.contains("no clip engine"),
-        "{why}"
-    );
-    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
-    auto.rust_only(&id, Family::Clip).expect("auto falls back");
-    ModelEvents(f.metrics.clone()).model_loaded(&id, true);
-    assert_eq!(
-        gauge(&f.metrics),
-        "op_frame_engine_model_executor{model=\"clip_text\",executor=\"rust\",reason=\"engine_missing\"} 1"
-    );
+    let rust_named = ExecutorChoices {
+        default: ExecutorChoice::TensorRt,
+        families: vec![(Family::Clip, ExecutorChoice::Rust)],
+    };
+    for (choices, reason) in [
+        (every(ExecutorChoice::TensorRt), "text_tower"),
+        (every(ExecutorChoice::Auto), "text_tower"),
+        (named, "text_tower"),
+        (every(ExecutorChoice::Rust), "chosen"),
+        (rust_named, "chosen"),
+    ] {
+        let f = fixture_card();
+        let (s, _) = sessions(&f, Ok(host()), choices);
+        s.text_tower(&id);
+        ModelEvents(f.metrics.clone()).model_loaded(&id, true);
+        assert_eq!(
+            gauge(&f.metrics),
+            format!(
+                "op_frame_engine_model_executor{{model=\"clip_text\",executor=\"rust\",reason=\"{reason}\"}} 1"
+            )
+        );
+    }
 }
 
 /// The one `nrc` output of a test engine and the model it is named for.
