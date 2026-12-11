@@ -59,6 +59,11 @@ required-features = ["kernels"]
 name = "session_streams"
 required-features = ["kernels"]
 
+# The FP16 forms of the sequence and squeeze-excite steps against FP32 on a card (tests/session_seq16.rs).
+[[test]]
+name = "session_seq16"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The tolerance file and the agreement metrics the numerics tests judge the emulations with.
 gpu_parity = { path = "../gpu_parity" }
