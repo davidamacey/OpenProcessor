@@ -51,10 +51,12 @@ async def _photo_stages(
         return None
 
 
-async def engine_statuses() -> Sequence[ReplicaStatus]:
+async def engine_statuses() -> Sequence[ReplicaStatus] | None:
     """Every video engine's ``Status`` (sequential, each bounded by the client's timeout): what the page reads to say
-    whether an engine runs the choice."""
-    return await get_video_engine().statuses()
+    whether an engine runs the choice. ``None`` while there is no client (analysis off or a wrong engine setting):
+    there is no engine to wait for, so the page says nothing about one."""
+    engine = get_video_engine()
+    return None if engine is None else await engine.statuses()
 
 
 async def _waiting(session: AsyncSession, project_id: uuid.UUID) -> dict[str, int]:

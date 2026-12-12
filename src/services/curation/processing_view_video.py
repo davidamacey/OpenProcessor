@@ -92,11 +92,11 @@ def build_video_view(
     photo_stages: frozenset[ProcessingStage] | None,
     backfill: Sequence[VideoBackfillStep] = (),
     waiting: Mapping[str, int] | None = None,
-    replicas: Sequence[ReplicaStatus] = (),
+    replicas: Sequence[ReplicaStatus] | None = None,
 ) -> VideoChoiceView:
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, the detectors and
     intervals a person may pick, the videos waiting on a refusal (``waiting``) and, per stage, a note when no engine in
-    ``replicas`` runs the set. ``backfill`` is the steps a write offers. ``faces_off_sentence`` says why faces are
+    ``replicas`` runs the set (``None``: there is no client of the engines, so no note). ``backfill`` is the steps a write offers. ``faces_off_sentence`` says why faces are
     off (the library's setting or the server's) while ``faces_allowed`` is false."""
     reasons: dict[VideoStage, str] = {
         stage: (
@@ -108,7 +108,7 @@ def build_video_view(
             facts, detector=choice.detector, faces_allowed=faces_allowed
         ).items()
     }
-    notes = engine_notes(choice, facts, replicas)
+    notes = {} if replicas is None else engine_notes(choice, facts, replicas)
     return VideoChoiceView(
         preset=choice.preset,
         stages=video_stage_set(choice.stages),

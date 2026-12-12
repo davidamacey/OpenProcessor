@@ -113,10 +113,23 @@ async def _start_pools() -> None:
 
     AppResources.frame_engine_pool = await open_pool(pool_size=channels, max_concurrent=inflight)
 
+    _open_video_engine()
+
+
+def _open_video_engine() -> None:
+    """Open the client of the video engines when analysis is on. A wrong setting is logged by its variable and
+    leaves the client out: the photo library keeps working and the video side says nothing about engines."""
     from src.clients.video_engine import VideoEngineClient
+    from src.config.env import EnvError
     from src.config.video_engine import VideoEngineSettings
 
-    AppResources.video_engine = VideoEngineClient(VideoEngineSettings.from_env().urls)
+    try:
+        settings = VideoEngineSettings.from_env()
+    except EnvError as exc:
+        logger.error('video_engine_settings_invalid', detail=str(exc))
+        return
+    if settings.analyse == 'on':
+        AppResources.video_engine = VideoEngineClient(settings.urls)
 
 
 async def _report_stored_face_data() -> None:

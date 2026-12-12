@@ -71,10 +71,9 @@ def get_frame_engine_pool() -> AsyncModelPool:
     return AppResources.frame_engine_pool
 
 
-def get_video_engine() -> VideoEngineClient:
-    """The client of the video engines (``Status`` only: the Processing page asks whether they run a choice)."""
-    if AppResources.video_engine is None:
-        raise RuntimeError('video engine client not initialized. Call during lifespan.')
+def get_video_engine() -> VideoEngineClient | None:
+    """The client of the video engines (``Status`` only: the Processing page asks whether they run a choice), or
+    ``None`` while there is none: analysis is off or the engine settings are not valid."""
     return AppResources.video_engine
 
 

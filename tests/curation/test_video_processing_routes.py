@@ -411,6 +411,18 @@ class TestPut:
         )
         assert rows['pose']['engine_note'] is None, 'a stage that is off carries no note'
 
+    def test_with_no_engine_client_the_page_says_nothing_about_engines(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Analysis off (or a wrong engine setting): there is no engine to wait for, so no stage carries a note."""
+        from src.services.curation import processing_video
+
+        async def no_client() -> None:
+            return None
+
+        monkeypatch.setattr(processing_video, 'engine_statuses', no_client)
+        assert all(r['engine_note'] is None for r in library.get(URL).json()['stage_rows'])
+
     def test_the_videos_refused_are_counted_by_reason(
         self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
