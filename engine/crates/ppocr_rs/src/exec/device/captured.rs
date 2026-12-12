@@ -235,8 +235,6 @@ impl Loading {
             Some(&self.arena),
             SessionOptions {
                 read,
-                // The detector's pw1 and GELU run as one product at FP16 (plan 12, card F6).
-                gelu_epilogue: fp16 && matches!(self.network, Network::Det(_)),
                 ..SessionOptions::default()
             },
         )?;
