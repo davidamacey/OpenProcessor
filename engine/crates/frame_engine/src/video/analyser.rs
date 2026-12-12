@@ -46,6 +46,7 @@ use super::sampling::{
     FrameObs, FrameSize, Geometry, ObjectObs, Source, StillOutcome, StillSchedule, frame_geometry,
 };
 use super::service::{AnalyseError, Observation};
+use super::settings::DetectorInputs;
 use super::stage::{
     Answer, Answered, Answers, BASE_SLOTS, Bounds, DecodeStage, EndOfStream, Flow, Halt, Next,
     POLL, Ran, Shown, StageError, StagePair, Ticket, TrackStage, cause_of, decoder_estimate,
@@ -53,15 +54,8 @@ use super::stage::{
 };
 use super::stills;
 use crate::branches::{InputSpec, detect, faces};
-use crate::kernels::{Filter, Resample};
+use crate::kernels::Resample;
 use crate::wire::plan::FaceSpec;
-
-/// The object detector's resample of a video frame: OpenCV's `INTER_LINEAR` (the plain triangle),
-/// what Ultralytics' `LetterBox` and its training loader resize with (ultralytics 8.4.220,
-/// `data/augment.py` `LetterBox`, `data/base.py` `load_image`). The photo path's canvas uses the
-/// antialiased triangle; on the video gate's measurements (lane v8-video-perf) the two score the
-/// same on COCO val and on the judged faces, and the plain one agrees more with the other engine.
-const OBJECT_FILTER: Filter = Filter::Bilinear;
 
 /// One model call on the resident frame: the input is written from the frame (a fill, then the
 /// resamples) and the named outputs come back.
@@ -210,6 +204,8 @@ pub struct AnalyserConfig {
     /// tracker then looks at every frame, so every frame is converted, not only those a detector
     /// runs on.
     pub dcf: Option<DcfParams>,
+    /// The input shapes of the two detectors (plan 06a F1).
+    pub inputs: DetectorInputs,
 }
 
 impl AnalyserConfig {
@@ -526,13 +522,13 @@ impl<F: FrontCard> DecodeHalf<F> {
     ) -> Result<Answers, StageError> {
         let objects = ran
             .objects
-            .then(|| object_canvas(&self.config.objects, shown))
+            .then(|| object_canvas(&self.config.objects, self.config.inputs.objects, shown))
             .transpose()
             .map_err(|e| StageError::Fault(e.0))?;
         let spec = &self.config.faces.spec;
         let face_calls = ran
             .faces
-            .then(|| faces::detector_calls(spec, shown.width, shown.height))
+            .then(|| face_calls(spec, self.config.inputs.faces, shown))
             .transpose()
             .map_err(StageError::Fault)?;
         // cells only when the detector offers a floor the threshold is at or above (the photo
@@ -924,22 +920,6 @@ impl<T: TrackCard> TrackHalf<T> {
     }
 }
 
-/// The object detector's input for a shown frame: the photo path's letterbox, resampled with
-/// `OBJECT_FILTER`.
-///
-/// # Errors
-///
-/// [`AnalyseError`] for a frame size the letterbox cannot place.
-pub fn object_canvas(
-    model: &ObjectModel,
-    shown: FrameSize,
-) -> Result<detect::Canvas, AnalyseError> {
-    let mut canvas =
-        detect::canvas(model.input_size, model.fill, shown.width, shown.height).map_err(fault)?;
-    canvas.resample.filter = OBJECT_FILTER;
-    Ok(canvas)
-}
-
 fn obs(
     target_id: Option<u64>,
     class_id: i32,
@@ -986,6 +966,10 @@ fn clamp_box(b: BBox, shown: FrameSize) -> BBox {
     let bottom = (b.top + b.height).clamp(0.0, h);
     BBox::new(left, top, right - left, bottom - top)
 }
+
+mod inputs;
+
+pub use inputs::{face_calls, object_canvas};
 
 #[cfg(test)]
 mod tests;

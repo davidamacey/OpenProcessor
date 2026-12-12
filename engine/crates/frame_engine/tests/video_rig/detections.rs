@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use frame_engine::branches::{detect, faces};
 use frame_engine::kernels::Filter;
-use frame_engine::video::analyser::{AnalyserConfig, DeviceCall, FrontCard, object_canvas};
+use frame_engine::video::analyser::{
+    AnalyserConfig, DeviceCall, FrontCard, face_calls, object_canvas,
+};
 use frame_engine::video::card::{GpuPixels, GpuSlots};
 use frame_engine::video::ring::Lease;
 use frame_engine::video::sampling::FrameSize;
@@ -61,7 +63,7 @@ pub fn native_detections(
     shown: FrameSize,
 ) -> Vec<(i32, f32, [f64; 4])> {
     let model = &config.objects;
-    let mut canvas = object_canvas(model, shown).expect("canvas");
+    let mut canvas = object_canvas(model, config.inputs.objects, shown).expect("canvas");
     if let Some(f) = filter_override("OP_GATE_OBJECT_FILTER") {
         canvas.resample.filter = f;
     }
@@ -91,7 +93,7 @@ pub fn native_detections(
         .map(|((b, &s), &c)| (c, s, b))
         .collect();
     let spec = &config.faces.spec;
-    let mut calls = faces::detector_calls(spec, shown.width, shown.height).expect("face calls");
+    let mut calls = face_calls(spec, config.inputs.faces, shown).expect("face calls");
     if let Some(f) = filter_override("OP_GATE_FACE_FILTER") {
         for r in calls.iter_mut().flat_map(|c| c.resamples.iter_mut()) {
             r.filter = f;

@@ -268,6 +268,7 @@ fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
         faces_interval,
         tracker,
         dcf: None,
+        inputs: crate::video::settings::DetectorInputs::default(),
     })
 }
 
@@ -845,6 +846,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
 }
 
 mod golden;
+mod inputs;
 mod lookahead;
 
 /// A card whose convert fails from the second frame on; it counts every convert.
