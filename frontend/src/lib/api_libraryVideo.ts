@@ -2,7 +2,7 @@
  * The library's video routes (`{prefix}/library/videos/...`): one video, its route on the map, the
  * moments a search matched and the people seen in it, the videos recorded along a track, the
  * playback plan with the request that starts a prepared version, and the tracks' trash (a video
- * goes to the trash as a photo does). Wire models are the generated
+ * goes to the trash as a photo does), and the analysis of videos again with the tasks asked for. Wire models are the generated
  * `contracts/ts/libraryWire.ts`. The bytes themselves (`file`, `remux`, `hls/...`) are never
  * fetched here: the player requests the served `url`.
  */
@@ -14,6 +14,10 @@ import type {
   PlaybackQuery,
   PlaybackRequest,
   TrackVideos,
+  VideoAnalysePreview,
+  VideoAnalyseRequest,
+  VideoAnalyseSkipped,
+  VideoAnalyseStarted,
   VideoDetail,
   VideoMoments,
   VideoPeople,
@@ -149,4 +153,33 @@ function postMove(url: string, ids: string[]): Promise<MediaTrashResponse> {
     method: 'POST',
     body: JSON.stringify({ ids, dry_run: false }),
   });
+}
+
+/**
+ * `POST {L}/videos/analyse`: analyze the chosen videos again. 202 is the first video's job
+ * (`VideoAnalyseStarted`); 200 (`VideoAnalyseSkipped`) is a backfill that started nothing because
+ * every video it found would lose stored results. 409 `reanalysis_drops_outputs` carries the
+ * losses in `detail.losses` until `confirm_losses` is true.
+ */
+export function analyseVideos(
+  body: VideoAnalyseRequest,
+  signal?: AbortSignal,
+): Promise<VideoAnalyseStarted | VideoAnalyseSkipped> {
+  return apiFetch<VideoAnalyseStarted | VideoAnalyseSkipped>(
+    `${scoped()}/library/videos/analyse`,
+    { method: 'POST', body: JSON.stringify(body) },
+    signal,
+  );
+}
+
+/** `POST {L}/videos/analyse/preview`: how many videos that would open and what it would replace; writes nothing. */
+export function previewAnalyseVideos(
+  body: VideoAnalyseRequest,
+  signal?: AbortSignal,
+): Promise<VideoAnalysePreview> {
+  return apiFetch<VideoAnalysePreview>(
+    `${scoped()}/library/videos/analyse/preview`,
+    { method: 'POST', body: JSON.stringify(body) },
+    signal,
+  );
 }

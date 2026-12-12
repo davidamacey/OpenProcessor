@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
+  analyseVideos,
   getPlayback,
   getTrackVideos,
   getVideo,
@@ -9,6 +10,7 @@ import {
   getVideoTrack,
   moveTracks,
   postPlayback,
+  previewAnalyseVideos,
 } from '$lib/api_libraryVideo';
 
 const fetchMock = vi.fn();
@@ -94,5 +96,28 @@ describe('trash routes', () => {
       ids: ['t1', 't2'],
       dry_run: false,
     });
+  });
+});
+
+describe('analyse routes', () => {
+  const body = {
+    selection: { image_ids: ['v1'], filter: null, buckets: null },
+    missing_stage: null,
+    choice: { library_default: true as const },
+    confirm_losses: false,
+  };
+
+  it('posts the request as it is to the analyse route and to its read-only preview', async () => {
+    await analyseVideos(body);
+    await previewAnalyseVideos(body);
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/analyse',
+    );
+    expect(call(0).init.method).toBe('POST');
+    expect(JSON.parse(call(0).init.body as string)).toEqual(body);
+    expect(call(1).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/analyse/preview',
+    );
+    expect(JSON.parse(call(1).init.body as string)).toEqual(body);
   });
 });
