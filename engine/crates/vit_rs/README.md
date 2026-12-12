@@ -73,6 +73,15 @@ A block is `DyT`, a fused qkv `Linear`, `Sdpa` (heads of 56, or 28 in the reduce
 two 1x1 `Conv` with SiLU, the second with the stream as its residual (the convolution epilogue is `act(sum + bias) + residual`,
 and cuBLASLt has no SiLU epilogue).
 
+The heads are padded with zero channels to the widths the tensor-core attention takes (`cct::spec::attention_head_dim`: 56 to
+64, 28 to 32): the fused projections have `heads x 64` (blocks) or `heads x 32` (reducer) channels per part, their
+weights carry zero rows (`CctWeight::HeadRows`, the bias and the reducer's `ReducerQueries` likewise), the output
+projection reads the padded context through zero columns (`CctWeight::HeadCols`), and the softmax scale stays the real
+head's (`56^-0.5`). A zero channel adds an exact `0.0` to every query-key dot product and carries a zero value, so on the host runner
+the padded program has the bits of the unpadded one (`cct::graph` unit test), and at FP16 every attention lowers to
+`vit16_attn_h64_f16` or `vit16_attn_h32_f16` (`tests/cct_fp16_lowering.rs`). On a card the products' K is 112 to 128 for the
+output projection, so cuBLASLt may pick another algorithm: device bits are held to the rung-4 bars, not to the old bytes.
+
 Dynamic tanh, `gamma * tanh(alpha * x) + beta`, is two depthwise 1x1 `Conv` steps through the same epilogue
 (`tanh(z) = 2 sigmoid(2z) - 1`: `sigmoid(2 alpha x)` then `2 gamma s + (beta - gamma)`), the weights made at load
 (`cct::graph::CctWeight`); the reference computes the true `tanh`, so a lowering test against it proves the identity.
@@ -101,8 +110,8 @@ tiny synthetic graph with the Keras export's node names: 16 x 32 input, tokens o
 4 heads of 6, random weights) hold ONNX Runtime's output at every stage on six synthetic crops and single-layer cases.
 `cct_goldens.rs` judges the reference against them (and the max-blur pool, dynamic tanh and a SiLU convolution
 at even and odd sizes), `cct_lowering.rs` the lowered program on the host runner (every stage, the decoded
-classes and text identical to the source graph's, batch invariance, the steps and the memory plan), `cct_refusals.rs`
-every typed refusal.
+classes and text identical to the source graph's, batch invariance, the steps and the memory plan), `cct_fp16_lowering.rs` the FP16 lowering of a
+reader of the product's shape (every attention on a `vit16` kernel), `cct_refusals.rs` every typed refusal.
 
 ## Precision
 
@@ -126,7 +135,8 @@ setting names TF32 for it).
   run in FP32 behind a cast of the residual stream (`gpu_nn::net::fp16::island_steps`);
 - attention of heads of 64 and 32 channels runs on tensor cores (`vit16` area, FlashAttention-2's forward pass on
   `mma.m16n8k16`: FP32 scores and accumulators, an online softmax, probabilities rounded to FP16 for `P V`); the other
-  heads (the pooling head's 128, the plate reader's 56 and 28) use the scalar `attn_sdpa_f16`, which is FP32 arithmetic on FP16 storage;
+  heads (the pooling head's 128) use the scalar `attn_sdpa_f16`, which is FP32 arithmetic on FP16 storage; the plate reader's heads of 56 and
+  28 are zero-padded to 64 and 32 and run on the tensor-core kernels (section "The plate reader");
 - the casts to FP32 flag a value that is not finite and the casts to FP16 one that does not fit, per image; an image
   that flagged is rerun alone in FP32, eagerly, and `Outcome::fell_back` and `Outcome::reran` say so
   (`run_at`, `run_image_at`, `run_from_device_at`; the engine reads them for `op_frame_engine_model_fp16_fallbacks` and
@@ -154,7 +164,7 @@ two that differ differs in one slot). MobileCLIP is checked on the tiny syntheti
 ## Not built yet
 
 The plate reader's `cct::exec::DeviceSession` (shared `exec::CapturedSet` with the PE session) is written but has not run on a
-card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at heads of 56 and 28) are pending wave run;
+card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at the padded heads of 64 and 32, `vit16_attn_h*_f16` at FP16) are pending wave run;
 the engine wiring is `frame_engine::models::plate_reader` (refuses until the registry wiring, card P2.4).
 
 `exec::DeviceSession` runs both buckets in one arena, weights through the `WeightStore`, the products on
