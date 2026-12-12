@@ -119,6 +119,10 @@ impl Fence for Done {
     fn is_complete(&self) -> bool {
         true
     }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        Ok(())
+    }
 }
 
 impl SlotMemory for HostSlots {

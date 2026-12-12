@@ -151,6 +151,11 @@ impl Fence for Event {
     fn is_complete(&self) -> bool {
         Self::is_complete(self)
     }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        self.synchronize()
+            .map_err(|e| RingError::Device(e.to_string()))
+    }
 }
 
 /// At most `limit` values, lent out one caller at a time and kept for the next: made only when
@@ -573,9 +578,16 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         Event::record_on(&self.card.parts.ctx, backend.stream())
             .map(Release::After)
             .map_err(|e| {
-                // no fence: wait for the stream, so no queued read of the slot outlives its release
-                backend.stream().synchronize().ok();
-                fault(e)
+                // no fence: wait for the stream, so no queued read of the slot outlives its
+                // release. When that wait fails too the context is lost (the driver answers every
+                // later call, a free included, with the sticky error), so nothing runs ahead of
+                // a read.
+                match backend.stream().synchronize() {
+                    Ok(()) => fault(e),
+                    Err(waited) => fault(format!(
+                        "{e}; the stream could not be waited for either: {waited}"
+                    )),
+                }
             })
     }
 }
