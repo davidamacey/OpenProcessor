@@ -329,6 +329,9 @@ services:
       # Internal listener for Python's photo-path calls; never published.
       - OP_API_INTERNAL_LISTEN=0.0.0.0:8001
       - OP_LANDING_ROOT=/data/store/landing
+      # The ExifTool processes that read a Live clip's streams: a phone finishes several clips at once, and
+      # the pool admits about five calls per process before it answers busy (pre-finish waits for a slot).
+      - OP_EXIFTOOL_TRACKS_POOL_SIZE=${OP_EXIFTOOL_TRACKS_POOL_SIZE:-4}
       # Where a finished phone upload sits before adopt_upload moves it into landing: the same volume
       # as landing (a rename), the folder phone-upload's -upload-dir names. The front refuses an empty value,
       # so the default is spelled out here.
