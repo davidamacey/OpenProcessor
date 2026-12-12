@@ -37,6 +37,7 @@ from src.core.logging import get_logger
 from src.db.repos.library_files import NewPhotoFile
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_words
+from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.gps_track import TRACKS_READER_VERSION
 from src.domain.video_codec import facts_of_streams
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
@@ -108,6 +109,7 @@ def _refusal_of_failed(error_kind: str | None, *, is_video: bool) -> UploadRefus
 
 
 async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOutcome:
+    name = admitted.facts.name
     request = UploadedRequest(
         project_key=admitted.project_key,
         source=SOURCE,
@@ -124,7 +126,11 @@ async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOu
         ],
     )
     try:
-        batch = await ingest_uploaded(request, registry=get_class_registry())
+        batch = await ingest_uploaded(
+            request,
+            registry=get_class_registry(),
+            client_metadata_of=[None if name is None else {CLIENT_NAME_KEY: name}],
+        )
     except EngineUnavailableError:
         raise UploadRefusedError('storage_unavailable') from None
     result = batch.results[0]

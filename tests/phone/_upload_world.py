@@ -109,6 +109,7 @@ class World:
         self.adopted: list[tuple[int, str, str]] = []
         self.kept: list[tuple[int, list[str]]] = []
         self.ingested: list[Any] = []
+        self.client_metadata: list[Any] = []
         self.recorded: list[Any] = []
         self.clips: list[Any] = []
         self.tracked: list[tuple[str, int]] = []
@@ -155,9 +156,12 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
             w.tracked.append((key, size))
             return w.tracks_answer
 
-    async def ingest_uploaded(request: Any, *, registry: Any) -> BatchIngestResult:
+    async def ingest_uploaded(
+        request: Any, *, registry: Any, client_metadata_of: Any = None
+    ) -> BatchIngestResult:
         w.sessions_open_during_calls.append(w.open_sessions)
         w.ingested.append(request)
+        w.client_metadata.append(client_metadata_of)
         if isinstance(w.ingest, Exception):
             raise w.ingest
         return BatchIngestResult(status='success', summary=IngestSummary(), results=[w.ingest])
