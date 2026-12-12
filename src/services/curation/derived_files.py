@@ -22,7 +22,12 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.core.exceptions import EngineUnavailableError
-from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
+from src.domain import (
+    derived_keys,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+    preview_geometry,
+)
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
 from src.domain.stored_file import StoredFile
@@ -271,7 +276,7 @@ async def _render(
         if answer.reason in _BUSY_REASONS:
             raise DerivedBusyError(message, engine_down=answer.reason == CALL_FAILED)
         raise DerivedRenderError(message)
-    written = {bytes(n).decode() for n in answer.outputs.get(wire.DERIVED_NAMES, [])}
+    written = {bytes(n).decode() for n in answer.outputs.get(engine_out.DERIVED_NAMES, [])}
     wanted = {c.name for c in cuts} | {derived_keys.rendition_file_name(r) for r in renditions}
     if not wanted <= written:
         raise DerivedRenderError(

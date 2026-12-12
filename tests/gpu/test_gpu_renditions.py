@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageOps
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 pytestmark = pytest.mark.gpu
@@ -77,7 +77,7 @@ def _ask(engine: Any, data: bytes) -> tuple[str, dict[str, Any], list[bytes]]:
     r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
     status = bytes(r.as_numpy('status')[0]).decode()
     branches = json.loads(r.as_numpy('branch_status')[0])
-    jpegs = r.as_numpy(wire.DERIVATIVE_JPEGS)
+    jpegs = r.as_numpy(engine_out.DERIVATIVE_JPEGS)
     return status, branches, [bytes(j) for j in jpegs] if jpegs is not None else []
 
 

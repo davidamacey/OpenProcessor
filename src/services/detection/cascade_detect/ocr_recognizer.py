@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_inference
 from src.services.detection.region_text import OcrLine
 from src.utils.upstream_errors import UpstreamError
@@ -130,7 +130,7 @@ def _lines_of(eng: engine_inference.Engine) -> list[OcrLine]:
     result = engine_inference.ocr_result(
         eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0
     )
-    char_min = np.asarray(eng.outputs[wire.OCR_CHAR_MIN], np.float32).reshape(-1)
+    char_min = np.asarray(eng.outputs[engine_out.OCR_CHAR_MIN], np.float32).reshape(-1)
     lines: list[OcrLine] = []
     degenerate = 0
     for i, text in enumerate(result['texts']):

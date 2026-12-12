@@ -20,7 +20,7 @@ from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, bound_recipe
 from curation.test_class_resolution_by_name import _Registry
 from src.config import DetectionProfile
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.suppression import SuppressionSettings
 from src.routers.curation._common_models import batch_response
 from src.services.curation import ingest_gpu_decode
@@ -252,13 +252,13 @@ async def test_detect_file_sends_the_detector_list_and_reports_a_failed_one(
 def _answer(source: list[int], **extra: Any) -> dict[str, Any]:
     n = len(source)
     return {
-        wire.DET_BOXES: np.tile(np.array([10.0, 10.0, 50.0, 50.0]), (n, 1)),
-        wire.DET_SCORES: np.full(n, 0.8, np.float32),
-        wire.DET_CLASSES: np.full(n, 2, np.int32),
-        wire.DET_SOURCE: np.array(source, np.int32),
-        wire.LETTERBOX: np.array([1.0, 0.0, 0.0]),
-        wire.DET_LETTERBOX: np.array([[1.0, 0.0, 0.0], [0.5, 0.0, 0.0]]),
-        wire.DETECTOR_ERRORS: [b'[]'],
+        engine_out.DET_BOXES: np.tile(np.array([10.0, 10.0, 50.0, 50.0]), (n, 1)),
+        engine_out.DET_SCORES: np.full(n, 0.8, np.float32),
+        engine_out.DET_CLASSES: np.full(n, 2, np.int32),
+        engine_out.DET_SOURCE: np.array(source, np.int32),
+        engine_out.LETTERBOX: np.array([1.0, 0.0, 0.0]),
+        engine_out.DET_LETTERBOX: np.array([[1.0, 0.0, 0.0], [0.5, 0.0, 0.0]]),
+        engine_out.DETECTOR_ERRORS: [b'[]'],
         **extra,
     }
 
@@ -335,12 +335,12 @@ def test_the_errors_name_each_failed_detector_by_index_and_model(
     labels = write_model_labels(tmp_path, monkeypatch)
     detectors = _detectors(_Registry(*GAPPED), labels, later={})
     failed = [{'detector': 1, 'error': 'a'}, {'detector': 1, 'error': 'b'}]
-    out = {wire.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
+    out = {engine_out.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
     assert detector_errors(out, detectors) == [
         DetectorError(detector=1, model='sec', error='a'),
         DetectorError(detector=1, model='sec', error='b'),
     ]
-    assert detector_errors({wire.DETECTOR_ERRORS: [b'[]']}, detectors) == []
+    assert detector_errors({engine_out.DETECTOR_ERRORS: [b'[]']}, detectors) == []
 
 
 def test_one_call_reads_the_items_and_the_errors_of_an_answer(
@@ -349,7 +349,7 @@ def test_one_call_reads_the_items_and_the_errors_of_an_answer(
     labels = write_model_labels(tmp_path, monkeypatch)
     detectors = _detectors(_Registry(*GAPPED), labels, later={})
     failed = [{'detector': 1, 'error': 'a'}]
-    out = {**_answer([0, 1]), wire.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
+    out = {**_answer([0, 1]), engine_out.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
     items, errors = decode_detector_answer(out, detectors)
     assert [i.det_source for i in items] == [0, 1]
     assert errors == [DetectorError(detector=1, model='sec', error='a')]

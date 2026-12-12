@@ -472,6 +472,7 @@
   "generated_by": "scripts/codegen/export_api_contracts.py",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_outputs.py",
     "src/domain/frame_engine_derived.py",
     "src/domain/frame_engine_detectors.py",
     "src/domain/frame_engine_suppression.py",

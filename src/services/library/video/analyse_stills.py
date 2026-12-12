@@ -21,7 +21,7 @@ from src.clients.photo_path import get_photo_path_client
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
-from src.domain import colours, frame_engine_wire as wire
+from src.domain import colours, frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.derived_keys import POSTER_JPEG, RENDITIONS, rendition_file_name
 from src.domain.video_choice import still_branches
 from src.domain.wire_ids import to_wire
@@ -283,11 +283,11 @@ async def poster(
     if isinstance(answer, EngineFailure):
         logger.warning('video_poster_failed', reason=answer.reason)
         return None
-    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    width, height = (int(v) for v in answer.outputs[engine_out.SIZE])
     eng = engine_inference.Engine(answer, width, height)
-    names = {bytes(n).decode() for n in answer.outputs.get(wire.DERIVED_NAMES, [])}
+    names = {bytes(n).decode() for n in answer.outputs.get(engine_out.DERIVED_NAMES, [])}
     grid = rendition_file_name(GRID_RENDITION)
-    hashes = answer.outputs.get(wire.THUMBHASH)
+    hashes = answer.outputs.get(engine_out.THUMBHASH)
     return PosterResult(
         vector=engine_inference.frame_vector(eng, encoder).tolist() if embed else None,
         signals=library_answer(answer, width, height, faces_on=False, text_on=False).signals,

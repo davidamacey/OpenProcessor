@@ -807,8 +807,10 @@ impl PrepKernels {
 
     /// The `quality_sums` of an interleaved RGB picture: the Laplacian sums of the whole picture
     /// (`lap_sums`, row 0 of its rectangles) and the dark and bright counts of `exposure_counts`
-    /// (`signals::row`), and the pixels of each colour (`colour_counts`, reading `table`, the
-    /// colour class table on the card, for the whole picture and its centre box), read back after one wait for the stream.
+    /// (`signals::row`), the pixels of each colour (`colour_counts`, reading `table`, the
+    /// colour class table on the card, for the whole picture and its centre box), and the sharpness
+    /// grid (the same `lap_sums` launch, one rectangle per cell after the whole picture,
+    /// `signals::grid_rects`), read back after one wait for the stream.
     ///
     /// # Errors
     ///
@@ -851,19 +853,17 @@ impl PrepKernels {
         let launch = colour_launch(usize::try_from(pixels).unwrap_or(0))?;
         self.exposure_counts.launch(&launch, stream, &args)?;
         self.colour_counts.launch(&launch, stream, &colour_args)?;
-        let whole = [[
-            0,
-            0,
-            i64::from(picture.width()),
-            i64::from(picture.height()),
-        ]];
-        let laplacian = self.lap_sums(pool, stream, staging, picture, &whole)?;
+        let (w, h) = (picture.width(), picture.height());
+        let mut rects = vec![[0, 0, i64::from(w), i64::from(h)]];
+        rects.extend(signals::grid_rects(w, h));
+        let laplacian = self.lap_sums(pool, stream, staging, picture, &rects)?;
         let counts = lap_values(&stream.read_to_host(&counts)?);
         let colours = colour_values(&stream.read_to_host(&by_colour)?)?;
-        match (laplacian.first(), counts.first()) {
-            (Some(lap), Some(count)) => Ok(signals::Signals {
+        match (laplacian.split_first(), counts.first()) {
+            (Some((lap, cells)), Some(count)) => Ok(signals::Signals {
                 sums: signals::row(pixels, *lap, *count),
                 colours,
+                grid: signals::grid_of(w, h, cells).map_err(GpuFault::Failed)?,
             }),
             _ => Err(GpuFault::Failed("the quality sums came back empty".into())),
         }

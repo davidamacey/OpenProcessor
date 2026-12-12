@@ -17,7 +17,11 @@ from src.clients import frame_engine
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
 from src.db.repos import analysers
-from src.domain import colours as colour_domain, frame_engine_wire as wire
+from src.domain import (
+    colours as colour_domain,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+)
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
@@ -112,17 +116,17 @@ def _answer(
     base = engine_answer(plan, W, H, failed_branch=failed)
     out: dict[str, Any] = dict(base.outputs)
     if placeholder is not None:
-        out[wire.THUMBHASH] = [placeholder]
+        out[engine_out.THUMBHASH] = [placeholder]
     if plan.runs('faces') and failed != 'faces':
         out.update(
             {
-                wire.FACE_BOXES: BOXES[:faces],
-                wire.FACE_SCORES: np.array([0.9, 0.8], np.float32)[:faces],
-                wire.FACE_LANDMARKS: LANDMARKS[:faces],
-                wire.FACE_BLUR_SUMS: np.zeros((faces, 3), np.int64),
-                wire.FACE_OVERFLOW: np.array([0], np.int32),
-                wire.FACE_EMBEDDINGS: _vectors(faces),
-                wire.FACE_EMBEDDED: np.ones(faces, np.bool_),
+                engine_out.FACE_BOXES: BOXES[:faces],
+                engine_out.FACE_SCORES: np.array([0.9, 0.8], np.float32)[:faces],
+                engine_out.FACE_LANDMARKS: LANDMARKS[:faces],
+                engine_out.FACE_BLUR_SUMS: np.zeros((faces, 3), np.int64),
+                engine_out.FACE_OVERFLOW: np.array([0], np.int32),
+                engine_out.FACE_EMBEDDINGS: _vectors(faces),
+                engine_out.FACE_EMBEDDED: np.ones(faces, np.bool_),
             }
         )
     if plan.runs('ocr') and failed != 'ocr':
@@ -132,17 +136,17 @@ def _answer(
         )
         out.update(
             {
-                wire.OCR_QUADS: quads[:lines],
-                wire.OCR_TEXTS: np.array([b'MAIN ST', b'open'], np.object_)[:lines],
-                wire.OCR_SCORES: np.array([0.95, 0.9], np.float32)[:lines],
-                wire.OCR_CHAR_MIN: np.array([0.9, 0.8], np.float32)[:lines],
-                wire.OCR_DET_SCORES: np.array([0.7, 0.6], np.float32)[:lines],
-                wire.OCR_OVERFLOW: np.array([0], np.int32),
+                engine_out.OCR_QUADS: quads[:lines],
+                engine_out.OCR_TEXTS: np.array([b'MAIN ST', b'open'], np.object_)[:lines],
+                engine_out.OCR_SCORES: np.array([0.95, 0.9], np.float32)[:lines],
+                engine_out.OCR_CHAR_MIN: np.array([0.9, 0.8], np.float32)[:lines],
+                engine_out.OCR_DET_SCORES: np.array([0.7, 0.6], np.float32)[:lines],
+                engine_out.OCR_OVERFLOW: np.array([0], np.int32),
             }
         )
     if plan.runs('signals') and failed != 'signals':
-        out[wire.QUALITY_SUMS] = QUALITY_SUMS
-        out[wire.COLOUR_COUNTS] = COLOUR_COUNTS
+        out[engine_out.QUALITY_SUMS] = QUALITY_SUMS
+        out[engine_out.COLOUR_COUNTS] = COLOUR_COUNTS
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 

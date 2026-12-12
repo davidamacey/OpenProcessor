@@ -47,6 +47,12 @@ Branches live in `engine/crates/frame_engine/src/branches/` (`detect`, `embed`, 
 `ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
 slices of the card's memory, so no pixels cross the host.
 
+**The quality picture.** The `signals` branch measures the photo at a long edge of at most 1,024 px
+(`branches/signals.rs`): `quality_sums` (pixels, Laplacian sum and sum of squares, dark and bright counts),
+`colour_counts`, and `sharpness_grid`, the same picture cut into 32 cells on its long side (the short side in
+proportion), each cell `[pixels, Laplacian sum, sum of squares]` with the Laplacian mirrored at the cell's own edge.
+The grid rides in the same `lap_sums` launch as the whole picture, and `signals::host_grid` is its CPU reference.
+
 **The pose model.** The `pose` branch runs Ultralytics' YOLO26 small pose model (`OP_POSE_MODEL`, default
 `yolo26_small_pose`; 17 COCO key points, rows of 6 + 3 x 17 values) beside the detector. The install's `pose` group
 converts the published checkpoint like every other model; the engine does not preload it and loads it on first use,

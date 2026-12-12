@@ -20,7 +20,7 @@ from src.config import DetectionProfile
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.analysers import config_sha256
 from src.db.repos.photos import NewPhoto
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_state import EMBEDDED, FAILED
 from src.services.curation import ingest_index, ingest_objects
@@ -442,7 +442,7 @@ async def test_an_unframed_photo_whose_id_is_taken_is_reported_taken_not_unframe
      (np.array([1, 2], np.int32), None), (None, None)],
 )  # fmt: skip
 def test_only_one_frame_from_1_to_8_is_an_answered_frame(value: Any, frame: int | None) -> None:
-    out = {} if value is None else {wire.FRAME: value}
+    out = {} if value is None else {engine_out.FRAME: value}
     assert answered_frame(out) == frame
 
 

@@ -42,7 +42,7 @@ def ingest_pe(
     import tritonclient.grpc as grpcclient
 
     from src.config.settings import TritonModelConfig
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
     client = grpcclient.InferenceServerClient(grpc_url)
     plan = wire.EnginePlan(
@@ -68,10 +68,10 @@ def ingest_pe(
             except grpcclient.InferenceServerException:
                 statuses['error'] = statuses.get('error', 0) + 1
                 continue
-            st = res.as_numpy(wire.STATUS)[0].decode()
+            st = res.as_numpy(engine_out.STATUS)[0].decode()
             statuses[st] = statuses.get(st, 0) + 1
             if st == 'ok':
-                v = res.as_numpy(wire.WHOLE_EMBEDDING).astype(np.float32)
+                v = res.as_numpy(engine_out.WHOLE_EMBEDDING).astype(np.float32)
                 vec[i] = v / np.linalg.norm(v)
                 have[i] = True
     return vec, have, statuses

@@ -18,7 +18,7 @@ from PIL import Image
 from curation.engine_answer import DEFAULT_CANVAS, Pose, engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
 from src.clients import photo_path_keys
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.storage_keys import python_key
 
 
@@ -124,12 +124,13 @@ def engine_result(
     )
     return _Result(
         {
-            wire.STATUS: _text(answer.status),
-            wire.DECODE_ROUTE: _text(answer.decode_route),
-            wire.BRANCH_STATUS: _text(wire.encode_branch_status(answer.branches)),
+            engine_out.STATUS: _text(answer.status),
+            engine_out.DECODE_ROUTE: _text(answer.decode_route),
+            engine_out.BRANCH_STATUS: _text(wire.encode_branch_status(answer.branches)),
             **{
                 name: np.array(value, dtype=np.object_)
-                if name in (wire.CROP_JPEGS, wire.DERIVED_NAMES, wire.DETECTOR_ERRORS)
+                if name
+                in (engine_out.CROP_JPEGS, engine_out.DERIVED_NAMES, engine_out.DETECTOR_ERRORS)
                 else np.asarray(value)
                 for name, value in answer.outputs.items()
             },

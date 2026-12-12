@@ -26,7 +26,7 @@ from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos.vectors import vector_literal
 from src.db.session import project_tx
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import Target, require_encoder
 from src.schemas.curation.search_target import SearchTarget
@@ -155,7 +155,7 @@ async def _query_vector(photo: Photo, box: Box | None, encoder: CoreEncoder | No
     except UpstreamError as exc:
         logger.warning('search_image_encode_failed', error=str(exc))
         raise rejection(503, 'image_encoder_unavailable', 'the image engine failed') from exc
-    vectors = np.asarray(engine.outputs[wire.CROP_EMBEDDINGS], np.float32)
+    vectors = np.asarray(engine.outputs[engine_out.CROP_EMBEDDINGS], np.float32)
     if vectors.ndim != 2 or len(vectors) != 1:
         raise rejection(400, 'bad_box', 'box is smaller than one pixel of this picture')
     normalized: np.ndarray = _l2_normalize(vectors)[0]

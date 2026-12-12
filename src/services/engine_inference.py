@@ -9,7 +9,7 @@ a picture. The plan of every call is built by :func:`engine_plan` from the branc
 own encoder (``encoder=``, :mod:`src.services.library.encoder_choice`).
 
 Mapping, engine output to the answer field (the engine's tensors are in
-:mod:`src.domain.frame_engine_wire`, ``BRANCH_OUTPUTS``):
+:mod:`src.domain.frame_engine_outputs`, ``BRANCH_OUTPUTS``):
 
 * detections ``x1 y1 x2 y2``: ``det_boxes`` (letterbox pixels) through ``letterbox`` (scale, pad)
   and ``size`` to normalized corners; ``confidence``: ``det_scores``; ``class``: ``det_classes``;
@@ -43,7 +43,7 @@ from src.clients import frame_engine
 from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.settings import TritonModelConfig
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, Branch, PlanRequest, RouteKey, resolve, unmet_need
@@ -515,7 +515,7 @@ async def run(
         raise EngineUnavailableError(f'the image engine is out of device memory ({answer.status})')
     if answer.status != wire.STATUS_OK:
         raise ImageRejectedError(answer.status)
-    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    width, height = (int(v) for v in answer.outputs[engine_out.SIZE])
     return Engine(answer, width, height)
 
 
@@ -542,14 +542,14 @@ def frame_vector(eng: Engine, encoder: CoreEncoder | None = None) -> np.ndarray:
     """The whole-frame vector, L2-normalized, as wide as ``encoder``'s (the core routes' when
     ``None``)."""
     eng.require('embed_frame')
-    vector: np.ndarray = _vectors(eng.outputs, wire.WHOLE_EMBEDDING, 'frame', encoder)[0]
+    vector: np.ndarray = _vectors(eng.outputs, engine_out.WHOLE_EMBEDDING, 'frame', encoder)[0]
     return vector
 
 
 def crop_vectors(eng: Engine) -> np.ndarray:
     """One L2-normalized crop vector per row the engine embedded (a row per box)."""
     eng.require('embed_crops')
-    return _vectors(eng.outputs, wire.CROP_EMBEDDINGS, 'crop')
+    return _vectors(eng.outputs, engine_out.CROP_EMBEDDINGS, 'crop')
 
 
 def encoder_space(target: Target) -> str:
@@ -563,14 +563,14 @@ def detection_result(eng: Engine, *, with_crops: bool = False) -> dict[str, Any]
     and the ``normalized_boxes`` (plus ``box_embeddings`` with ``with_crops``)."""
     eng.require('detect')
     out = eng.outputs
-    boxes = np.asarray(out[wire.DET_BOXES], np.float64).reshape(-1, 4)
-    scale, pad_w, pad_h = (float(v) for v in out[wire.LETTERBOX])
+    boxes = np.asarray(out[engine_out.DET_BOXES], np.float64).reshape(-1, 4)
+    scale, pad_w, pad_h = (float(v) for v in out[engine_out.LETTERBOX])
     shape = (eng.height, eng.width)
     result: dict[str, Any] = {
         'num_dets': int(boxes.shape[0]),
         'boxes': boxes,
-        'scores': np.asarray(out[wire.DET_SCORES], np.float32).reshape(-1),
-        'classes': np.asarray(out[wire.DET_CLASSES], np.int32).reshape(-1),
+        'scores': np.asarray(out[engine_out.DET_SCORES], np.float32).reshape(-1),
+        'classes': np.asarray(out[engine_out.DET_CLASSES], np.int32).reshape(-1),
         'box_frame': 'pixels',
         'orig_shape': shape,
         'scale': scale,
@@ -623,18 +623,20 @@ def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, A
     ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces."""
     eng.require('faces', *(('face_embed',) if embedded else ()))
     out = eng.outputs
-    boxes = np.asarray(out[wire.FACE_BOXES], np.float32).reshape(-1, 4)
-    landmarks = np.asarray(out[wire.FACE_LANDMARKS], np.float32).reshape(-1, 10)
-    scores = np.asarray(out[wire.FACE_SCORES], np.float32).reshape(-1)
+    boxes = np.asarray(out[engine_out.FACE_BOXES], np.float32).reshape(-1, 4)
+    landmarks = np.asarray(out[engine_out.FACE_LANDMARKS], np.float32).reshape(-1, 10)
+    scores = np.asarray(out[engine_out.FACE_SCORES], np.float32).reshape(-1)
     region_of = np.full(len(boxes), -1, np.int64)
     if regions:
         region_of[len(boxes) - regions :] = np.arange(regions)
     keep = np.ones(len(boxes), np.bool_)
     vectors = np.empty((0, 512), np.float32)
     if embedded:
-        keep = np.asarray(out[wire.FACE_EMBEDDED], np.bool_).reshape(-1)
-        vectors = unit_rows(np.asarray(out[wire.FACE_EMBEDDINGS], np.float32).reshape(-1, 512))
-    blur = np.asarray(out[wire.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
+        keep = np.asarray(out[engine_out.FACE_EMBEDDED], np.bool_).reshape(-1)
+        vectors = unit_rows(
+            np.asarray(out[engine_out.FACE_EMBEDDINGS], np.float32).reshape(-1, 512)
+        )
+    blur = np.asarray(out[engine_out.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
     boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
     region_of = region_of[keep]
     w, h = eng.width, eng.height
@@ -674,10 +676,10 @@ def ocr_result(
     recogniser raises: see the module docstring), filtered by the two scores when asked."""
     eng.require('ocr')
     out = eng.outputs
-    quads = np.asarray(out[wire.OCR_QUADS], np.float32).reshape(-1, 8)
-    texts = [_text(t) for t in np.asarray(out[wire.OCR_TEXTS]).reshape(-1)]
-    det = np.asarray(out[wire.OCR_DET_SCORES], np.float32).reshape(-1)
-    rec = np.asarray(out[wire.OCR_SCORES], np.float32).reshape(-1)
+    quads = np.asarray(out[engine_out.OCR_QUADS], np.float32).reshape(-1, 8)
+    texts = [_text(t) for t in np.asarray(out[engine_out.OCR_TEXTS]).reshape(-1)]
+    det = np.asarray(out[engine_out.OCR_DET_SCORES], np.float32).reshape(-1)
+    rec = np.asarray(out[engine_out.OCR_SCORES], np.float32).reshape(-1)
     keep = [
         i
         for i in range(len(texts))

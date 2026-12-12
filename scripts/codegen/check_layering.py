@@ -22,7 +22,8 @@ function bodies). Contracts:
    FastAPI or torch.
 8. Nothing in ``src``, ``scripts``, ``docker`` or ``export`` imports ``frame_engine``: the engine is
    the Rust build in ``engine/crates/frame_engine/`` and the API reaches it over gRPC, through the shared
-   wire module ``src/domain/frame_engine_wire.py``. There is no exception.
+   wire modules ``src/domain/frame_engine_wire.py`` (the plan) and ``src/domain/frame_engine_outputs.py``
+   (the answer's tensors). There is no exception.
 
 9. ``--crates``: the Rust workspace ``engine/`` (read from ``cargo metadata --no-deps``) may only
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a

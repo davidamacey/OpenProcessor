@@ -30,7 +30,7 @@ from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.text_search import put_photo_text
 from src.db.repos.vectors import VectorRow, insert_vectors, replace_vectors
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
 from src.domain.quality_signals import QualityValues, photo_quality
@@ -144,11 +144,11 @@ def library_answer(
 def _signals(eng: Engine) -> QualityValues | None:
     """The values of the ``signals`` branch's ``quality_sums`` and ``colour_counts``, ``None`` when
     it did not run."""
-    if eng.branch_error('signals') or wire.QUALITY_SUMS not in eng.outputs:
+    if eng.branch_error('signals') or engine_out.QUALITY_SUMS not in eng.outputs:
         return None
-    counts = eng.outputs.get(wire.COLOUR_COUNTS)
+    counts = eng.outputs.get(engine_out.COLOUR_COUNTS)
     return photo_quality(
-        eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(),
+        eng.outputs[engine_out.QUALITY_SUMS].reshape(-1).tolist(),
         eng.width,
         eng.height,
         None if counts is None else counts.tolist(),

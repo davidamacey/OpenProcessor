@@ -25,7 +25,7 @@ use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
 use crate::branches::faces::cells::{self, CellImage};
 use crate::branches::faces::scrfd::{CELL_FLOATS, FPN_STRIDES, OUTPUT_NAMES};
-use crate::branches::signals::Signals;
+use crate::branches::signals::{self, Signals};
 use crate::fault::GpuFault;
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
 
@@ -466,9 +466,12 @@ impl Device for Fake {
                         row[3] = n;
                         row
                     };
+                    let n = signals::grid_rects(p.size.0, p.size.1).len();
                     Signals {
                         sums: [pixels, 7, 49, 1, 2],
                         colours: [red(pixels), red(centre)],
+                        grid: signals::grid_of(p.size.0, p.size.1, &vec![[7, 49]; n])
+                            .expect("one pair per cell"),
                     }
                 }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),

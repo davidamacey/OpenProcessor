@@ -13,7 +13,7 @@ import pytest
 
 from src.clients import frame_engine
 from src.core.exceptions import EngineUnavailableError
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services import engine_inference
 from src.services.curation import ingest_gpu_decode, raw_preview
@@ -35,7 +35,7 @@ PICTURE = b'\xff\xd8\xff\xe0 the picture inside the RAW'
 class _Answer:
     status = wire.STATUS_OK
     branches: dict[str, Any] = {}
-    outputs = {wire.SIZE: [4, 3]}
+    outputs = {engine_out.SIZE: [4, 3]}
     decode_route = 'cpu'
 
 

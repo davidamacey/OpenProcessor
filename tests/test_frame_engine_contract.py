@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 CONTRACTS = Path(__file__).resolve().parents[1] / 'contracts' / 'json'
@@ -91,8 +91,8 @@ def test_the_model_version_is_the_protocol_version() -> None:
 def test_the_frame_is_one_int32_the_engine_answers_beside_the_size_of_a_decoded_photo() -> None:
     outputs = {t['name']: t for t in PROTOCOL['outputs']}
     assert (outputs['frame']['datatype'], outputs['frame']['shape']) == ('INT32', [1])
-    assert wire.FRAME == 'frame'
-    assert wire.OUTPUT_DATATYPES[wire.FRAME] == 'INT32'
+    assert engine_out.FRAME == 'frame'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.FRAME] == 'INT32'
     # like ``size``: not one of the three every answer carries, and no branch's output
     assert 'frame' not in PROTOCOL['always_present_outputs']
     assert all('frame' not in names for names in PROTOCOL['branch_outputs'].values())

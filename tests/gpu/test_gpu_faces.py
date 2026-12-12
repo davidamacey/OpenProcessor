@@ -34,7 +34,7 @@ import cv2
 import numpy as np
 import pytest
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from tests.gpu import alignment, scrfd
 
 
@@ -87,10 +87,10 @@ def _engine(client: Any, data: bytes, plan: str | None = None) -> dict[str, Any]
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
     res = client.infer(wire.MODEL_NAME, inputs, client_timeout=120)
-    assert res.as_numpy(wire.STATUS)[0].decode() == 'ok'
-    states = wire.decode_branch_status(res.as_numpy(wire.BRANCH_STATUS)[0])
+    assert res.as_numpy(engine_out.STATUS)[0].decode() == 'ok'
+    states = wire.decode_branch_status(res.as_numpy(engine_out.BRANCH_STATUS)[0])
     assert states == {'faces': ('ok', ''), 'face_embed': ('ok', '')}
-    names = (*wire.BRANCH_OUTPUTS['faces'], *wire.BRANCH_OUTPUTS['face_embed'])
+    names = (*engine_out.BRANCH_OUTPUTS['faces'], *engine_out.BRANCH_OUTPUTS['face_embed'])
     return {n: res.as_numpy(n) for n in names}
 
 
@@ -139,9 +139,9 @@ def _reference(client: Any, data: bytes) -> tuple[np.ndarray, np.ndarray, np.nda
 
 def test_a_photo_without_a_face_answers_no_face(clients: tuple[Any, Any]) -> None:
     out = _engine(clients[1], SAMPLE.read_bytes())
-    assert out[wire.FACE_BOXES].shape == (0, 4)
-    assert out[wire.FACE_EMBEDDINGS].shape[0] == 0
-    assert out[wire.FACE_OVERFLOW].tolist() == [0]
+    assert out[engine_out.FACE_BOXES].shape == (0, 4)
+    assert out[engine_out.FACE_EMBEDDINGS].shape[0] == 0
+    assert out[engine_out.FACE_OVERFLOW].tolist() == [0]
 
 
 def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
@@ -156,10 +156,10 @@ def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) ->
         data = f.read_bytes()
         rb, _, _, rv = _reference(clients[0], data)
         out = _engine(clients[1], data)
-        eb = out[wire.FACE_BOXES]
+        eb = out[engine_out.FACE_BOXES]
         ev = np.zeros((len(eb), 512), np.float32)
-        if out[wire.FACE_EMBEDDED].any():
-            ev[out[wire.FACE_EMBEDDED]] = out[wire.FACE_EMBEDDINGS]
+        if out[engine_out.FACE_EMBEDDED].any():
+            ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
         for b, v in zip(rb, rv, strict=True):
             faces += 1
             assert len(eb), f'{f.name}: no engine face for {b}'
@@ -191,13 +191,17 @@ def test_the_engine_answers_as_the_python_engine_with_tiles() -> None:
     for f in files:
         data = f.read_bytes()
         got, want = _engine(engine, data, plan), _engine(python, data, plan)
-        assert got[wire.FACE_BOXES].shape == want[wire.FACE_BOXES].shape, f.name
-        for name in (wire.FACE_BOXES, wire.FACE_LANDMARKS):
+        assert got[engine_out.FACE_BOXES].shape == want[engine_out.FACE_BOXES].shape, f.name
+        for name in (engine_out.FACE_BOXES, engine_out.FACE_LANDMARKS):
             diff = np.abs(got[name] - want[name]).max(initial=0.0)
             assert diff <= BOX_ATOL_PX, f'{f.name}: {name} {diff}'
-        assert got[wire.FACE_OVERFLOW].tolist() == want[wire.FACE_OVERFLOW].tolist(), f.name
-        assert got[wire.FACE_EMBEDDED].tolist() == want[wire.FACE_EMBEDDED].tolist(), f.name
-        rows = (got[wire.FACE_EMBEDDINGS] * want[wire.FACE_EMBEDDINGS]).sum(axis=1)
+        assert got[engine_out.FACE_OVERFLOW].tolist() == want[engine_out.FACE_OVERFLOW].tolist(), (
+            f.name
+        )
+        assert got[engine_out.FACE_EMBEDDED].tolist() == want[engine_out.FACE_EMBEDDED].tolist(), (
+            f.name
+        )
+        rows = (got[engine_out.FACE_EMBEDDINGS] * want[engine_out.FACE_EMBEDDINGS]).sum(axis=1)
         cosines.extend(float(c) for c in rows)
     assert len(cosines) >= 10, f'only {len(cosines)} faces in {len(files)} photos'
     assert np.percentile(cosines, 1) >= COSINE_P01_MIN, sorted(cosines)[:5]
