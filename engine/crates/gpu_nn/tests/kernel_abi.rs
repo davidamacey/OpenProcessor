@@ -402,6 +402,12 @@ fn the_convmma_layer_entries_are_the_area_entries_of_their_file() {
 #[test]
 fn the_convmma_launch_shapes_share_the_device_constants() {
     assert_eq!(constant(CONVMMA_MOD, "BK"), convmma::BK);
+    let device_code = CONVMMA_MOD
+        .split("pub const ACT_PRELU: u32 = ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .and_then(|code| code.trim().parse::<u32>().ok());
+    assert_eq!(device_code, Some(convmma::ACT_PRELU));
     assert_eq!(constant(CONVMMA_ATTN, "ATTN_WARPS"), convmma::ATTN_WARPS);
     assert_eq!(
         constant(CONVMMA_ATTN, "ATTN_KEY_DIM"),

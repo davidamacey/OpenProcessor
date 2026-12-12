@@ -94,6 +94,7 @@ impl Pass<'_> {
                 data,
                 layout: *layout,
             }),
+            slope: c.slope.map(|slope| &self.wide[slope.0 as usize]),
         };
         let mut dst = table.u16_write[c.dst.slot].view_mut();
         self.kernels()?.conv.conv(

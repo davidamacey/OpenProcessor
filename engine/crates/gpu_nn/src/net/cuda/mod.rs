@@ -44,6 +44,7 @@ mod clip;
 mod clip_ops;
 mod dual;
 mod face_ops;
+mod fuse16;
 mod graph;
 mod heads;
 pub mod lower;

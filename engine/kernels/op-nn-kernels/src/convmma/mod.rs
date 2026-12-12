@@ -39,6 +39,10 @@ pub mod conv_mma;
 pub mod layers;
 pub mod vtrans;
 
+/// The `act` code of the convolution's per-channel `PReLU` epilogue (the codes 0 to 5 are
+/// `common::activate`'s and `epilogue`'s); the slope operand is read only with this code.
+pub const ACT_PRELU: u32 = 6;
+
 /// `K` elements per pipeline stage: two `k16` slices.
 pub const BK: usize = 32;
 

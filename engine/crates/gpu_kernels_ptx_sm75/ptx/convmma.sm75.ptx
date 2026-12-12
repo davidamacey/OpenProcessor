@@ -724,12 +724,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t128x128_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t128x128_param_4,
 	.param .u64 convmma_f16_t128x128_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t128x128_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t128x128_param_6,
 	.param .u64 convmma_f16_t128x128_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t128x128_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t128x128_param_8,
 	.param .u64 convmma_f16_t128x128_param_9,
-	.param .u32 convmma_f16_t128x128_param_10,
-	.param .u32 convmma_f16_t128x128_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t128x128_param_10,
+	.param .u64 convmma_f16_t128x128_param_11,
 	.param .u32 convmma_f16_t128x128_param_12,
 	.param .u32 convmma_f16_t128x128_param_13,
 	.param .u32 convmma_f16_t128x128_param_14,
@@ -751,7 +751,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t128x128_param_30,
 	.param .u32 convmma_f16_t128x128_param_31,
 	.param .u32 convmma_f16_t128x128_param_32,
-	.param .f32 convmma_f16_t128x128_param_33
+	.param .u32 convmma_f16_t128x128_param_33,
+	.param .u32 convmma_f16_t128x128_param_34,
+	.param .f32 convmma_f16_t128x128_param_35
 )                                       // @convmma_f16_t128x128
 {
 
@@ -773,12 +775,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t128x256_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t128x256_param_4,
 	.param .u64 convmma_f16_t128x256_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t128x256_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t128x256_param_6,
 	.param .u64 convmma_f16_t128x256_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t128x256_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t128x256_param_8,
 	.param .u64 convmma_f16_t128x256_param_9,
-	.param .u32 convmma_f16_t128x256_param_10,
-	.param .u32 convmma_f16_t128x256_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t128x256_param_10,
+	.param .u64 convmma_f16_t128x256_param_11,
 	.param .u32 convmma_f16_t128x256_param_12,
 	.param .u32 convmma_f16_t128x256_param_13,
 	.param .u32 convmma_f16_t128x256_param_14,
@@ -800,7 +802,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t128x256_param_30,
 	.param .u32 convmma_f16_t128x256_param_31,
 	.param .u32 convmma_f16_t128x256_param_32,
-	.param .f32 convmma_f16_t128x256_param_33
+	.param .u32 convmma_f16_t128x256_param_33,
+	.param .u32 convmma_f16_t128x256_param_34,
+	.param .f32 convmma_f16_t128x256_param_35
 )                                       // @convmma_f16_t128x256
 {
 
@@ -822,12 +826,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t128x64_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t128x64_param_4,
 	.param .u64 convmma_f16_t128x64_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t128x64_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t128x64_param_6,
 	.param .u64 convmma_f16_t128x64_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t128x64_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t128x64_param_8,
 	.param .u64 convmma_f16_t128x64_param_9,
-	.param .u32 convmma_f16_t128x64_param_10,
-	.param .u32 convmma_f16_t128x64_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t128x64_param_10,
+	.param .u64 convmma_f16_t128x64_param_11,
 	.param .u32 convmma_f16_t128x64_param_12,
 	.param .u32 convmma_f16_t128x64_param_13,
 	.param .u32 convmma_f16_t128x64_param_14,
@@ -849,7 +853,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t128x64_param_30,
 	.param .u32 convmma_f16_t128x64_param_31,
 	.param .u32 convmma_f16_t128x64_param_32,
-	.param .f32 convmma_f16_t128x64_param_33
+	.param .u32 convmma_f16_t128x64_param_33,
+	.param .u32 convmma_f16_t128x64_param_34,
+	.param .f32 convmma_f16_t128x64_param_35
 )                                       // @convmma_f16_t128x64
 {
 
@@ -871,12 +877,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t32x32_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t32x32_param_4,
 	.param .u64 convmma_f16_t32x32_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t32x32_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t32x32_param_6,
 	.param .u64 convmma_f16_t32x32_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t32x32_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t32x32_param_8,
 	.param .u64 convmma_f16_t32x32_param_9,
-	.param .u32 convmma_f16_t32x32_param_10,
-	.param .u32 convmma_f16_t32x32_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t32x32_param_10,
+	.param .u64 convmma_f16_t32x32_param_11,
 	.param .u32 convmma_f16_t32x32_param_12,
 	.param .u32 convmma_f16_t32x32_param_13,
 	.param .u32 convmma_f16_t32x32_param_14,
@@ -898,7 +904,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t32x32_param_30,
 	.param .u32 convmma_f16_t32x32_param_31,
 	.param .u32 convmma_f16_t32x32_param_32,
-	.param .f32 convmma_f16_t32x32_param_33
+	.param .u32 convmma_f16_t32x32_param_33,
+	.param .u32 convmma_f16_t32x32_param_34,
+	.param .f32 convmma_f16_t32x32_param_35
 )                                       // @convmma_f16_t32x32
 {
 
@@ -920,12 +928,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t64x128_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t64x128_param_4,
 	.param .u64 convmma_f16_t64x128_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t64x128_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t64x128_param_6,
 	.param .u64 convmma_f16_t64x128_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t64x128_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t64x128_param_8,
 	.param .u64 convmma_f16_t64x128_param_9,
-	.param .u32 convmma_f16_t64x128_param_10,
-	.param .u32 convmma_f16_t64x128_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t64x128_param_10,
+	.param .u64 convmma_f16_t64x128_param_11,
 	.param .u32 convmma_f16_t64x128_param_12,
 	.param .u32 convmma_f16_t64x128_param_13,
 	.param .u32 convmma_f16_t64x128_param_14,
@@ -947,7 +955,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t64x128_param_30,
 	.param .u32 convmma_f16_t64x128_param_31,
 	.param .u32 convmma_f16_t64x128_param_32,
-	.param .f32 convmma_f16_t64x128_param_33
+	.param .u32 convmma_f16_t64x128_param_33,
+	.param .u32 convmma_f16_t64x128_param_34,
+	.param .f32 convmma_f16_t64x128_param_35
 )                                       // @convmma_f16_t64x128
 {
 
@@ -969,12 +979,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t64x32_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t64x32_param_4,
 	.param .u64 convmma_f16_t64x32_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t64x32_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t64x32_param_6,
 	.param .u64 convmma_f16_t64x32_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t64x32_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t64x32_param_8,
 	.param .u64 convmma_f16_t64x32_param_9,
-	.param .u32 convmma_f16_t64x32_param_10,
-	.param .u32 convmma_f16_t64x32_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t64x32_param_10,
+	.param .u64 convmma_f16_t64x32_param_11,
 	.param .u32 convmma_f16_t64x32_param_12,
 	.param .u32 convmma_f16_t64x32_param_13,
 	.param .u32 convmma_f16_t64x32_param_14,
@@ -996,7 +1006,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t64x32_param_30,
 	.param .u32 convmma_f16_t64x32_param_31,
 	.param .u32 convmma_f16_t64x32_param_32,
-	.param .f32 convmma_f16_t64x32_param_33
+	.param .u32 convmma_f16_t64x32_param_33,
+	.param .u32 convmma_f16_t64x32_param_34,
+	.param .f32 convmma_f16_t64x32_param_35
 )                                       // @convmma_f16_t64x32
 {
 
@@ -1018,12 +1030,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t64x64w4_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t64x64w4_param_4,
 	.param .u64 convmma_f16_t64x64w4_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t64x64w4_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t64x64w4_param_6,
 	.param .u64 convmma_f16_t64x64w4_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t64x64w4_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t64x64w4_param_8,
 	.param .u64 convmma_f16_t64x64w4_param_9,
-	.param .u32 convmma_f16_t64x64w4_param_10,
-	.param .u32 convmma_f16_t64x64w4_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t64x64w4_param_10,
+	.param .u64 convmma_f16_t64x64w4_param_11,
 	.param .u32 convmma_f16_t64x64w4_param_12,
 	.param .u32 convmma_f16_t64x64w4_param_13,
 	.param .u32 convmma_f16_t64x64w4_param_14,
@@ -1045,7 +1057,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t64x64w4_param_30,
 	.param .u32 convmma_f16_t64x64w4_param_31,
 	.param .u32 convmma_f16_t64x64w4_param_32,
-	.param .f32 convmma_f16_t64x64w4_param_33
+	.param .u32 convmma_f16_t64x64w4_param_33,
+	.param .u32 convmma_f16_t64x64w4_param_34,
+	.param .f32 convmma_f16_t64x64w4_param_35
 )                                       // @convmma_f16_t64x64w4
 {
 
@@ -1067,12 +1081,12 @@ $L__BB3_45:                             // %bb25
 	.param .u64 convmma_f16_t64x64w8_param_3,
 	.param .u64 .ptr .align 4 convmma_f16_t64x64w8_param_4,
 	.param .u64 convmma_f16_t64x64w8_param_5,
-	.param .u64 .ptr .align 2 convmma_f16_t64x64w8_param_6,
+	.param .u64 .ptr .align 4 convmma_f16_t64x64w8_param_6,
 	.param .u64 convmma_f16_t64x64w8_param_7,
-	.param .u64 .ptr .align 1 convmma_f16_t64x64w8_param_8,
+	.param .u64 .ptr .align 2 convmma_f16_t64x64w8_param_8,
 	.param .u64 convmma_f16_t64x64w8_param_9,
-	.param .u32 convmma_f16_t64x64w8_param_10,
-	.param .u32 convmma_f16_t64x64w8_param_11,
+	.param .u64 .ptr .align 1 convmma_f16_t64x64w8_param_10,
+	.param .u64 convmma_f16_t64x64w8_param_11,
 	.param .u32 convmma_f16_t64x64w8_param_12,
 	.param .u32 convmma_f16_t64x64w8_param_13,
 	.param .u32 convmma_f16_t64x64w8_param_14,
@@ -1094,7 +1108,9 @@ $L__BB3_45:                             // %bb25
 	.param .u32 convmma_f16_t64x64w8_param_30,
 	.param .u32 convmma_f16_t64x64w8_param_31,
 	.param .u32 convmma_f16_t64x64w8_param_32,
-	.param .f32 convmma_f16_t64x64w8_param_33
+	.param .u32 convmma_f16_t64x64w8_param_33,
+	.param .u32 convmma_f16_t64x64w8_param_34,
+	.param .f32 convmma_f16_t64x64w8_param_35
 )                                       // @convmma_f16_t64x64w8
 {
 

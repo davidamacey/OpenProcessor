@@ -51,7 +51,7 @@ const MOST_ELEMENTS: usize = 80_000_000;
 
 /// `len` FP16 values in `[-bound, bound]` from a run of 65,521 (a prime, so the run does not line up with any
 /// pixel or channel stride) random values repeated: drawing 100 million of them one by one is slow in a test build.
-fn tiled16(len: usize, seed: u32, bound: f32) -> Vec<f16> {
+pub(crate) fn tiled16(len: usize, seed: u32, bound: f32) -> Vec<f16> {
     let run = halves(&values(65_521, seed, -bound, bound));
     run.iter().copied().cycle().take(len).collect()
 }
@@ -93,6 +93,7 @@ fn run_tile(
                 data,
                 layout: out_layout,
             }),
+            slope: None,
         },
         (&mut out.as_view_mut(), out_layout),
     )?;
@@ -312,6 +313,7 @@ fn every_tile_writes_a_strided_or_misaligned_view_what_it_writes_dense_and_nothi
                         act: Activation::Silu,
                         alpha: 1.0,
                         residual: None,
+                        slope: None,
                     },
                     (&mut dst, layout),
                 )?;

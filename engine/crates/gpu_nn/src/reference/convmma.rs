@@ -65,6 +65,9 @@ pub struct MmaOperands<'a> {
     pub alpha: f32,
     /// An optional residual (one group only).
     pub residual: Option<Residual<'a, f16>>,
+    /// A per-channel `PReLU` slope applied to the result rounded to FP16 (the fused epilogue of
+    /// `ACT_PRELU`); needs `act` [`Activation::None`] and no residual.
+    pub slope: Option<&'a [f32]>,
 }
 
 /// One `mma.m16n8k16`'s contribution folded into `acc`: the 16 exact products summed, rounded
@@ -104,6 +107,16 @@ fn accumulate(
     })
 }
 
+/// The `PReLU` of one FP16 value: a negative value times the FP32 slope rounded once, any other
+/// value as it is (what `convmma_prelu_f16` does to the stored convolution result).
+fn prelu_of(x: f16, slope: f32) -> f16 {
+    if x.to_f32() < 0.0 {
+        f16::store(x.to_f32() * slope)
+    } else {
+        x
+    }
+}
+
 /// The convolution as the kernel computes it, written through `dst`'s layout: element `(n, pixel,
 /// o)` of group `z` is at `z * dst_z + dst.at(n, pixel, o)`.
 ///
@@ -123,6 +136,15 @@ pub fn conv_into(dst: &mut [f16], g: &Geometry, op: &MmaOperands<'_>) {
                         let acc = accumulate(g, op, z, (n, y, x, o));
                         let pixel = y * ow + x;
                         let sum = acc * op.alpha + op.bias[o];
+                        if let Some(slope) = op.slope {
+                            assert!(
+                                op.act == Activation::None && op.residual.is_none(),
+                                "a PReLU epilogue has no activation or residual"
+                            );
+                            dst[z * g.dst_z + g.dst.at(n, y * ow + x, o)] =
+                                prelu_of(f16::store(sum), slope[o]);
+                            continue;
+                        }
                         let residual = op
                             .residual
                             .as_ref()
@@ -184,6 +206,7 @@ pub fn conv(
             act,
             alpha: 1.0,
             residual,
+            slope: None,
         },
     );
     out
@@ -276,6 +299,7 @@ pub fn attn_gemm(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16>
                 act: Activation::None,
                 alpha: scale,
                 residual: None,
+                slope: None,
             },
         );
         let p = emulate::softmax(&p, n);
@@ -316,6 +340,7 @@ pub fn attn_gemm(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16>
                 act: Activation::None,
                 alpha: 1.0,
                 residual: None,
+                slope: None,
             },
         );
     }

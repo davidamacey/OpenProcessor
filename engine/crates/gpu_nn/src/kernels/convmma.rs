@@ -126,6 +126,9 @@ impl Tile {
 
 /// `K` elements per stage (`convmma::BK`).
 pub const BK: usize = 32;
+/// The `act` code of the per-channel `PReLU` epilogue (`convmma::ACT_PRELU`; the codes 0 to 5 are
+/// [`Activation::code`]'s).
+pub const ACT_PRELU: u32 = 6;
 /// Warps of the fused attention block (`ATTN_WARPS`).
 pub const ATTN_WARPS: usize = 4;
 /// Query and key channels per head of the fused kernel (`ATTN_KEY_DIM`).
@@ -170,7 +173,8 @@ pub const ENTRIES: &[&str] = &[
 
 /// The parameter list every tile entry shares (`tests/kernel_abi.rs` compares it with the device
 /// source).
-pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], res: &[u16], y: DisjointSlice<u16>, \
+pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], slope: &[f32], res: &[u16], \
+     y: DisjointSlice<u16>, \
      batch: u32, h: u32, w: u32, c_in: u32, wc: u32, oh: u32, ow: u32, c_out: u32, k: u32, \
      stride: u32, pad: u32, src_pix: u32, src_img: u32, src_z: u32, w_stride: u32, w_z: u32, \
      dst_pix: u32, dst_img: u32, dst_z: u32, res_pix: u32, res_img: u32, act: u32, has_res: u32, \
@@ -237,6 +241,10 @@ pub struct ConvArgs<'a> {
     pub alpha: f32,
     /// A residual added after the activation (one group only).
     pub residual: Option<Operand<'a>>,
+    /// One FP32 `PReLU` slope per output channel, applied to the result rounded to FP16: the
+    /// convolution and the separate `PReLU` layer in one launch, with the same bytes. Needs
+    /// [`Activation::None`], no residual and one group.
+    pub slope: Option<&'a CudaView<'a, f32>>,
 }
 
 /// The `convmma` kernels, loaded for one device.
@@ -301,6 +309,15 @@ fn check_conv<'a>(
     }
     if args.residual.is_some() && g.groups != 1 {
         return Err(unsupported(context, "a residual needs a single group"));
+    }
+    if let Some(slope) = args.slope {
+        if args.act != Activation::None || args.residual.is_some() || g.groups != 1 {
+            return Err(unsupported(
+                context,
+                "a PReLU slope needs no activation, no residual and a single group",
+            ));
+        }
+        check_holds(context, s.c_out, slope.len())?;
     }
     for (what, value) in [
         ("c_in", s.c_in),
@@ -467,7 +484,11 @@ impl ConvMma {
             g.dst_z,
             res.layout.pix,
             res.layout.img,
-            args.act.code() as usize,
+            if args.slope.is_some() {
+                ACT_PRELU as usize
+            } else {
+                args.act.code() as usize
+            },
             has_res,
         ];
         let words = scalars
@@ -483,10 +504,13 @@ impl ConvMma {
             block_dim: (u32_of(context, tile.threads())?, 1, 1),
             shared_mem_bytes: u32_of(context, tile.shared_bytes())?,
         };
+        // Never read without a slope; the bias stands in.
+        let slope = args.slope.unwrap_or(args.bias);
         let lens = [
             args.src.data.len() as u64,
             args.weight.len() as u64,
             args.bias.len() as u64,
+            slope.len() as u64,
             res.data.len() as u64,
             dst.len() as u64,
         ];
@@ -498,18 +522,20 @@ impl ConvMma {
             .arg(&lens[1])
             .arg(args.bias)
             .arg(&lens[2])
-            .arg(res.data)
+            .arg(slope)
             .arg(&lens[3])
+            .arg(res.data)
+            .arg(&lens[4])
             .arg(&mut *dst)
-            .arg(&lens[4]);
+            .arg(&lens[5]);
         for word in &words {
             launch.arg(word);
         }
         launch.arg(&args.alpha);
-        // SAFETY: the kernel is one of the five tile entries of `TILE_ABI`: five slices (pointer,
+        // SAFETY: the kernel is one of the tile entries of `TILE_ABI`: six slices (pointer,
         // `u64` length) then 23 `u32` in the order of `scalars`, then the `f32` `alpha`. The checks
-        // above put every input, weight, bias, residual and output element a block reads or writes
-        // inside its slice; the shared memory is `Tile::shared_bytes`; each output element belongs
+        // above put every input, weight, bias, slope, residual and output element a block reads or
+        // writes inside its slice; the shared memory is `Tile::shared_bytes`; each output element belongs
         // to one thread.
         unsafe { launch.launch(grid) }?;
         Ok(())
@@ -754,6 +780,7 @@ impl ConvMma {
                 act: Activation::None,
                 alpha: scale,
                 residual: None,
+                slope: None,
             };
             self.conv(
                 stream,
@@ -777,6 +804,7 @@ impl ConvMma {
                 act: Activation::None,
                 alpha: 1.0,
                 residual: None,
+                slope: None,
             };
             self.conv(
                 stream,
