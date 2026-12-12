@@ -460,6 +460,15 @@ max_scaled_excess = 1.0
 [kernels.convmma_prelu_f16]
 class = "exact"
 
+# The squeeze-excite gate in one launch (plan 12 K2): the three launches' own arithmetic in the same
+# order (the pool's group sums, the tensor-core `K` slices, the same epilogues and roundings), so the gate is
+# bit-equal to theirs (the device test compares the bytes on every tile). Its host emulation is the
+# composition of their emulations, whose `mma` model sums the 16 products exactly, so against the
+# emulation it keeps the conv tiles' class and bound.
+[kernels.convmma_se_gate_f16]
+class = "fused"
+max_scaled_excess = 1.0
+
 # Data movement and comparisons of FP16 values, and exact casts: bit-equal.
 [kernels.convmma_maxpool5_f16]
 class = "exact"

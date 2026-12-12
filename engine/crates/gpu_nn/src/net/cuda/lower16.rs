@@ -13,6 +13,7 @@
 use super::clip_ops::scale;
 use super::face_ops::prelu;
 use super::fuse16::{self, Fused};
+use super::fused_ops::gate_op;
 use super::heads::avg_pool;
 use super::lower::{
     AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
@@ -141,6 +142,10 @@ pub fn launches_fp16(
             (Some(Fused::ConvPrelu(slope)), Step::Conv(c)) => {
                 conv16(&at, &mut pools, (index, c, Some(slope)), tiles)?
             }
+            (Some(Fused::SeGate), _) => Op::SeGate16(
+                gate_op(&at, &mut pools, &program.steps[index..index + 3])
+                    .ok_or_else(|| refuse(index, "a squeeze-excite group without its steps"))?,
+            ),
             _ => lower_step16(&at, &mut pools, (fp, index, step), tiles)?,
         });
         index += fused.map_or(1, Fused::steps);

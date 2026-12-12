@@ -5,12 +5,13 @@
 use cudakit::cudarc::driver::{CudaSlice, CudaView};
 
 use super::face_ops::PreluOp;
+use super::fused_ops::SeGateOp;
 use super::lower::{AttnOp, ConvOp, FirstOp, MaxBlurOp, PoolOp};
 use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
 use crate::kernels::NnRuntime;
-use crate::kernels::convmma::{ConvArgs, ConvMma, Geometry, Operand};
+use crate::kernels::convmma::{ConvArgs, ConvMma, GateConv, Geometry, Operand, SeGateArgs};
 use crate::kernels::convmma_layers::{DwArgs, Layers};
 use crate::net::fp16::Format;
 use crate::shape::MapShape;
@@ -173,6 +174,31 @@ impl Pass<'_> {
             &p.shape,
             (&mut x, p.x.layout),
             &self.wide[p.slope.0 as usize],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn se_gate(&self, table: &mut Table, g: &SeGateOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[g.src.slot].view();
+        let mut gate = table.u16_write[g.gate.slot].view_mut();
+        let conv = |c: &super::fused_ops::GateConvOp| GateConv {
+            weight: &self.halves[c.weight.0 as usize],
+            wc: c.wc,
+            bias: &self.wide[c.bias.0 as usize],
+        };
+        self.kernels()?.conv.se_gate(
+            self.runner.stream(),
+            &SeGateArgs {
+                shape: g.shape,
+                src: Operand {
+                    data: &src,
+                    layout: g.src.layout,
+                },
+                squeeze: conv(&g.squeeze),
+                se: g.se,
+                excite: conv(&g.excite),
+            },
+            (&mut gate, g.gate.layout),
         )?;
         Ok(())
     }

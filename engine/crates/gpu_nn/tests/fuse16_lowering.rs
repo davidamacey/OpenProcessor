@@ -5,9 +5,11 @@
 //! card is owed to the wave.
 
 use gpu_nn::kernels::convmma::Tile;
+use gpu_nn::net::clip::ChannelScale;
 use gpu_nn::net::cuda::{Op, TileChoice, launches_fp16};
 use gpu_nn::net::faces::Prelu;
 use gpu_nn::net::fp16::Fp16Program;
+use gpu_nn::net::heads::GlobalPool;
 use gpu_nn::net::host::Arena;
 use gpu_nn::net::{
     BufferDesc, BufferId, Conv, ConvKind, FirstConv, Program, ProgramInput, Step, View, WeightDesc,
@@ -184,4 +186,114 @@ fn a_prelu_of_other_channels_keeps_the_two_launches() {
     let ops = ops_of(&p, 2);
     assert_eq!(slopes(&ops), [None, None]);
     assert_eq!(prelu_launches(&ops), 1);
+}
+
+/// A first layer to a 16-channel map (buffer 0), the squeeze-excite block of PP-OCRv6 over it (the pool
+/// to buffer 1, the convolutions to buffers 2 and 3) and the gate's product with the map, in place.
+/// The weights: 0 and 1 the first layer, 2 and 3 the squeeze, 4 and 5 the excite.
+fn gate_program(acts: (Activation, Activation), extra_reader: bool) -> Program {
+    let one = |src: View, dst: View, act, w: u32| {
+        Step::Conv(Conv {
+            kind: ConvKind::Dense,
+            src,
+            dst,
+            residual: None,
+            weight: WeightId(w),
+            bias: WeightId(w + 1),
+            wc: src.c,
+            k: 1,
+            stride: 1,
+            pad: 0,
+            act,
+            in_hw: (1, 1),
+        })
+    };
+    let mut buffers = vec![
+        BufferDesc { rows: 64, c: 16 },
+        BufferDesc { rows: 1, c: 16 },
+        BufferDesc { rows: 1, c: 8 },
+        BufferDesc { rows: 1, c: 16 },
+    ];
+    let mut steps = vec![
+        Step::First(FirstConv {
+            dst: view(0, 0, 16),
+            weight: WeightId(0),
+            bias: WeightId(1),
+            wc: 8,
+            k: 1,
+            stride: 1,
+            pad: 0,
+            act: Activation::Silu,
+            centred: false,
+            in_hw: (8, 8),
+        }),
+        Step::GlobalPool(GlobalPool {
+            src: view(0, 0, 16),
+            dst: view(1, 0, 16),
+            in_hw: (8, 8),
+        }),
+        one(view(1, 0, 16), view(2, 0, 8), acts.0, 2),
+        one(view(2, 0, 8), view(3, 0, 16), acts.1, 4),
+        Step::ChannelScale(ChannelScale {
+            x: view(0, 0, 16),
+            gate: view(3, 0, 16),
+            hw: (8, 8),
+        }),
+    ];
+    if extra_reader {
+        buffers.push(BufferDesc { rows: 1, c: 8 });
+        steps.push(one(view(1, 0, 16), view(4, 0, 8), Activation::None, 6));
+    }
+    Program {
+        buffers,
+        weights: weights(&[128, 16, 128, 8, 128, 16, 128, 8]),
+        steps,
+        input: ProgramInput::Planes { hw: (8, 8) },
+        output: BufferId(0),
+    }
+}
+
+fn gates(ops: &[Op]) -> usize {
+    ops.iter().filter(|o| matches!(o, Op::SeGate16(_))).count()
+}
+
+#[test]
+fn the_pool_and_the_two_convolutions_of_a_squeeze_excite_block_are_one_launch() {
+    let relu_then_hard = (Activation::Relu, Activation::HardSigmoid);
+    for batch in [1, 8] {
+        let ops = ops_of(&gate_program(relu_then_hard, false), batch);
+        assert_eq!(ops.len(), 3, "the first layer, the gate, the product");
+        assert_eq!(gates(&ops), 1);
+        assert!(matches!(ops[2], Op::Scale16(_)));
+        let Op::SeGate16(g) = ops[1] else {
+            panic!("the gate")
+        };
+        assert_eq!((g.shape.c, g.se), (16, 8));
+    }
+}
+
+#[test]
+fn another_activation_or_another_reader_of_the_pooled_vector_keeps_the_launches() {
+    let cases = [
+        (
+            "a squeeze with another activation",
+            gate_program((Activation::Silu, Activation::HardSigmoid), false),
+        ),
+        (
+            "an excite with another activation",
+            gate_program((Activation::Relu, Activation::Sigmoid), false),
+        ),
+        (
+            "a reader of the pooled vector",
+            gate_program((Activation::Relu, Activation::HardSigmoid), true),
+        ),
+    ];
+    for (what, p) in cases {
+        let ops = ops_of(&p, 2);
+        assert_eq!(gates(&ops), 0, "{what}");
+        assert!(
+            ops.iter().any(|o| matches!(o, Op::GlobalPool16(_))),
+            "{what}"
+        );
+    }
 }

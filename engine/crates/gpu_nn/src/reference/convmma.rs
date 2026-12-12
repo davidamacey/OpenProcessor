@@ -494,6 +494,67 @@ pub fn dw(
         .collect()
 }
 
+/// The weights of one 1 x 1 convolution of a squeeze-excite gate (see [`se_gate`]).
+#[derive(Debug, Clone, Copy)]
+pub struct GateWeights<'a> {
+    /// FP16 weights `[rows][wc]`.
+    pub weight: &'a [f16],
+    /// The input-channel stride.
+    pub wc: usize,
+    /// One FP32 bias per output channel.
+    pub bias: &'a [f32],
+}
+
+/// The squeeze-excite gate of a map (`convmma_se_gate_f16`): the global average pool of
+/// `ocr16_gpool_f16` (FP32 blocked sums, one FP16 rounding), then the two 1 x 1 convolutions of the
+/// tensor-core kernel, `ReLU` after the first and the hard sigmoid after the second, each rounded to FP16.
+/// The fused kernel stores exactly these values; dense output `[batch][c]`.
+///
+/// # Panics
+///
+/// On a degenerate shape or weights shorter than the convolutions read.
+#[must_use]
+pub fn se_gate(
+    shape: &MapShape,
+    src: (&[f16], Layout),
+    (squeeze, se): (GateWeights<'_>, usize),
+    excite: GateWeights<'_>,
+) -> Vec<f16> {
+    let wide: Vec<f32> = src.0.iter().map(|v| v.to_f32()).collect();
+    let pooled: Vec<f16> = super::yolo::avgpool::<f32>(shape, &wide, src.1)
+        .into_iter()
+        .map(f16::store)
+        .collect();
+    let one_by_one = |batch, c_in, c_out| ConvShape {
+        batch,
+        h: 1,
+        w: 1,
+        c_in,
+        c_out,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let hidden = conv(
+        &one_by_one(shape.batch, shape.c, se),
+        squeeze.wc,
+        (&pooled, Layout::dense(1, 1, shape.c)),
+        squeeze.weight,
+        squeeze.bias,
+        Activation::Relu,
+        None,
+    );
+    conv(
+        &one_by_one(shape.batch, se, shape.c),
+        excite.wc,
+        (&hidden, Layout::dense(1, 1, se)),
+        excite.weight,
+        excite.bias,
+        Activation::HardSigmoid,
+        None,
+    )
+}
+
 /// The 5x5 max pool of an FP16 view (`convmma_maxpool5_f16`): exact, the winning bits copied.
 #[must_use]
 pub fn maxpool5(shape: &MapShape, src: &[f16], layout: Layout) -> Vec<f16> {

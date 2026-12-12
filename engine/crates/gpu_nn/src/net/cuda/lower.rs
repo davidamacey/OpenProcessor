@@ -17,6 +17,7 @@
 use super::anchor::{AnchorOp, anchor_decode};
 use super::clip_ops::{EotOp, GatherOp, ScaleOp, eot, gather, scale};
 use super::face_ops::{PreluOp, map_linear, prelu};
+use super::fused_ops::SeGateOp;
 use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
@@ -437,6 +438,8 @@ pub enum Op {
     Window16(WindowOp),
     /// `ocr16_gpool_f16`.
     GlobalPool16(AvgPoolOp),
+    /// `convmma_se_gate_f16`: a squeeze-excite gate, the pool and the two convolutions after it.
+    SeGate16(SeGateOp),
     /// `ocr16_scale_f16`.
     Scale16(ScaleOp),
     /// `gelu_erf_f16`.
