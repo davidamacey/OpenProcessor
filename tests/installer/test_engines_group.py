@@ -162,6 +162,84 @@ def test_a_failed_build_fails_the_group(bash, tmp_path: Path) -> None:
     assert 'rc=1' in done.stdout
 
 
+# ---- a single group builds its own engines -----------------------------------------------------
+
+_LISTED = (
+    '{"model": "mobileclip2_s2_image_encoder", "version": 1, "precision": "fp16"}\\n'
+    '{"model": "pe_image_encoder", "version": 1, "precision": "fp16"}\\n'
+    '{"model": "mobileclip2_s2_image_encoder", "version": 1, "precision": "fp32"}\\n'
+)
+
+
+def _group_script(tmp_path: Path, group: str, env: str = '', build_rc: int = 0) -> str:
+    return (
+        f'source "{MODEL_SETUP}"; OP_DIR="{tmp_path}"; mkdir -p "{tmp_path}/.install"; sleep() {{ :; }}; '
+        f'{"export " + env + ";" if env else ""} '
+        f'dc() {{ echo "dc $*" >> "{tmp_path}/calls"; '
+        f'case "$*" in *engines\\ needed*) printf \'{_LISTED}\';; '
+        f'*build_engines*) cat > "{tmp_path}/stdin"; return {build_rc};; esac; }}; '
+        f'model_setup_run_groups core {group}; echo "rc=$?"'
+    )
+
+
+def test_a_single_group_install_builds_that_groups_engines_only(bash, tmp_path: Path) -> None:
+    done = bash(_group_script(tmp_path, 'mobileclip'))
+    assert 'rc=0' in done.stdout, done.stdout + done.stderr
+    calls = (tmp_path / 'calls').read_text()
+    assert 'install_weights.py' in calls
+    assert calls.index('install_weights.py') < calls.index('build_engines.py')
+    lines = (tmp_path / 'stdin').read_text().splitlines()
+    assert len(lines) == 2
+    assert all('"model": "mobileclip2_s2_image_encoder"' in ln for ln in lines)
+
+
+@pytest.mark.parametrize(
+    'env', ['OP_FRAME_ENGINE_EXECUTOR=tensorrt', 'OP_FRAME_ENGINE_EXECUTOR=auto']
+)
+def test_a_single_group_install_builds_engines_when_the_executor_is_tensorrt_or_auto(
+    bash, tmp_path: Path, env: str
+) -> None:
+    bash(_group_script(tmp_path, 'pe', env))
+    assert 'build_engines.py' in (tmp_path / 'calls').read_text()
+
+
+def test_a_single_group_install_builds_no_engine_under_the_rust_executor(
+    bash, tmp_path: Path
+) -> None:
+    done = bash(_group_script(tmp_path, 'mobileclip', 'OP_FRAME_ENGINE_EXECUTOR=rust'))
+    assert 'rc=0' in done.stdout
+    assert 'engines needed' not in (tmp_path / 'calls').read_text()
+
+
+def test_the_engines_group_run_alone_builds_everything_once(bash, tmp_path: Path) -> None:
+    bash(_group_script(tmp_path, 'engines'))
+    assert (tmp_path / 'calls').read_text().count('build_engines.py') == 1
+    assert len((tmp_path / 'stdin').read_text().splitlines()) == 3
+
+
+def test_a_failed_engine_build_of_a_single_group_fails_the_install(bash, tmp_path: Path) -> None:
+    done = bash(_group_script(tmp_path, 'mobileclip', build_rc=1))
+    assert 'failed_groups=mobileclip_engines' in done.stdout
+    assert 'rc=1' in done.stdout
+
+
+def test_a_group_with_nothing_for_the_listed_models_builds_nothing(bash, tmp_path: Path) -> None:
+    done = bash(_group_script(tmp_path, 'ocr'))
+    assert 'rc=0' in done.stdout
+    assert 'build_engines.py' not in (tmp_path / 'calls').read_text()
+
+
+def test_the_dry_run_of_a_single_group_plans_its_engine_step(bash, tmp_path: Path) -> None:
+    script = (
+        f'source "{MODEL_SETUP}"; OP_DIR="{tmp_path}"; mkdir -p "{tmp_path}/.install"; OP_DRY_RUN=1; '
+        'dc() { echo "dc $*"; }; model_setup_run_groups core mobileclip'
+    )
+    out = bash(script).stdout
+    assert 'DRY: step mobileclip_weights:' in out
+    assert 'DRY: step mobileclip_engines:' in out
+    assert out.index('mobileclip_weights') < out.index('mobileclip_engines')
+
+
 # ---- the CLI -----------------------------------------------------------------------------------
 
 

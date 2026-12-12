@@ -255,18 +255,60 @@ _ms_engines_build_from() {
         --needed - --models-dir /app/models --prune "${rebuild[@]}" < "$1"
 }
 
-# _ms_engines_build: every needed engine, built (see the two helpers above).
+# _ms_engines_keep FILE MODEL...: FILE's request lines that are MODEL's (a line begins `{"model": "NAME", `), in
+# place. Returns 1 when none is left (every family of the models runs on the rust executor, or a text tower).
+_ms_engines_keep() {
+    local file="$1" patterns kept rc=0 m
+    shift
+    patterns="$(mktemp)" || return 2
+    kept="$(mktemp)" || return 2
+    for m in "$@"; do printf '{"model": "%s", \n' "$m"; done > "$patterns"
+    grep -F -f "$patterns" -- "$file" > "$kept" || rc=$?
+    cat -- "$kept" > "$file"
+    rm -f -- "$patterns" "$kept"
+    return "$rc"
+}
+
+# _ms_engines_build [MODEL...]: the needed engines (see the helpers above), built: every installed model's, or only
+# the named MODELs'. Nothing to build for the named models is not a failure.
 _ms_engines_build() {
     local needed rc=0
     needed="$(mktemp)" || return 1
     _ms_engines_needed > "$needed" || rc=$?
     # A dry run prints the compose line instead of running it: show it, it is not an engine list.
-    [[ "${OP_DRY_RUN:-0}" == "1" ]] && cat -- "$needed"
+    if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+        cat -- "$needed"
+    elif ((rc == 0 && $# > 0)) && ! _ms_engines_keep "$needed" "$@"; then
+        log_info "no TensorRT engine to build for: $*"
+        rm -f -- "$needed"
+        return 0
+    fi
     if ((rc == 0)); then
         _ms_engines_build_from "$needed" || rc=$?
     fi
     rm -f -- "$needed"
     return "$rc"
+}
+
+# model_setup_run_group_engines GROUP: after a single group's install (`models install --only GROUP`), the engines of
+# that group's models, when the install's executor builds engines (model_setup_engines_enabled). A full install
+# builds them in its last group, `engines`, so only a single-group run needs this: without it the weights are
+# installed and the executor refuses the model for want of an engine. Returns 0 when nothing is to be built.
+model_setup_run_group_engines() {
+    local group="$1" models rc=0
+    models="$(model_setup_group_models "$group")"
+    [[ -n "$models" ]] || return 0
+    model_setup_engines_enabled || rc=$?
+    ((rc == 1)) && return 0
+    ((rc == 0)) || return 2
+    if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+        # shellcheck disable=SC2086  # a list of model names
+        _ms_dry_step "${group}_engines" _ms_engines_build $models
+        return 0
+    fi
+    log_step "engines of model group: ${group}"
+    # shellcheck disable=SC2086  # a list of model names
+    _ms_retry3 "${group}_engines" _ms_engines_build $models
 }
 
 # model_setup_engines_check: every needed engine (the list of _ms_engines_needed) is current for this card and
@@ -412,6 +454,9 @@ model_setup_run_groups() {
     fi
     for g in "${groups[@]}"; do
         if model_setup_run_group "$g"; then
+            if [[ -n "$only" ]] && ! model_setup_run_group_engines "$g"; then
+                failed+=("${g}_engines")
+            fi
             continue
         else
             rc=$?
