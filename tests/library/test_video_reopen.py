@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -16,6 +17,8 @@ from jobs_fakes import FakeJobContext
 from src.clients import video_engine as engine_client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.db.repos import video_reanalysis_reads as reads
+from src.db.repos.config import RevisionConflictError
+from src.db.repos.settings import StateRow
 from src.db.repos.video_reanalysis_reads import VideoChoiceRow
 from src.domain.video_choice import VideoFacts, resolve_video_choice, stored_video_choice
 from src.services.library.video import analyse_choice, reopen
@@ -103,10 +106,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(reopen, 'analysis_enabled', lambda: True)
     seen['cursor'] = {}
 
-    async def load_cursor(_p: Any, kind: str) -> int:
+    async def load_cursor(_c: Any, _p: Any, kind: str) -> int:
         return seen['cursor'].get(kind, 0)
 
-    async def save_cursor(_p: Any, kind: str, after: int) -> None:
+    async def save_cursor(_c: Any, _p: Any, kind: str, after: int) -> None:
         seen['cursor'][kind] = after
 
     monkeypatch.setattr(reopen, '_load_cursor', load_cursor)
@@ -323,3 +326,65 @@ async def test_the_cursor_is_zero_when_a_night_reaches_the_end(world: dict[str, 
     world['cursor'][reads.ANALYSIS_KIND] = 1
     await _run(world)
     assert world['cursor'][reads.ANALYSIS_KIND] == 0
+
+
+class _StateRepo:
+    """``project_state`` in memory: the revisioned writes of ``src/db/repos/settings.py``."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[uuid.UUID, str], StateRow] = {}
+        self.conflict = False
+
+    async def get_state(self, _session: Any, project: uuid.UUID, key: str) -> StateRow | None:
+        return self.rows.get((project, key))
+
+    async def put_state(
+        self,
+        _session: Any,
+        project: uuid.UUID,
+        key: str,
+        value: dict[str, Any],
+        *,
+        expected_revision: int,
+    ) -> StateRow:
+        current = self.rows.get((project, key))
+        if self.conflict or (current.revision if current else 0) != expected_revision:
+            raise RevisionConflictError(current.revision if current else 0)
+        row = StateRow(key, value, expected_revision + 1, datetime.now(tz=UTC))
+        self.rows[project, key] = row
+        return row
+
+
+@pytest.mark.asyncio
+async def test_the_cursor_is_a_row_of_the_projects_state_one_value_for_each_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Valkey is the task broker only: where a night stopped is a ``project_state`` row (key ``video_reopen_cursor``)."""
+    repo = _StateRepo()
+    monkeypatch.setattr(reopen.settings_repo, 'get_state', repo.get_state)
+    monkeypatch.setattr(reopen.settings_repo, 'put_state', repo.put_state)
+    ctx = FakeJobContext()
+    project = ctx.project_id
+    assert await reopen._load_cursor(ctx, project, reads.ANALYSIS_KIND) == 0
+    await reopen._save_cursor(ctx, project, reads.ANALYSIS_KIND, 7)
+    await reopen._save_cursor(ctx, project, reads.SKIPPED_KIND, 3)
+    assert await reopen._load_cursor(ctx, project, reads.ANALYSIS_KIND) == 7
+    assert await reopen._load_cursor(ctx, project, reads.SKIPPED_KIND) == 3
+    assert repo.rows[project, 'video_reopen_cursor'].value == {
+        reads.ANALYSIS_KIND: 7,
+        reads.SKIPPED_KIND: 3,
+    }
+    assert await reopen._load_cursor(ctx, uuid.uuid4(), reads.ANALYSIS_KIND) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_that_could_not_be_written_costs_only_the_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _StateRepo()
+    repo.conflict = True
+    monkeypatch.setattr(reopen.settings_repo, 'get_state', repo.get_state)
+    monkeypatch.setattr(reopen.settings_repo, 'put_state', repo.put_state)
+    ctx = FakeJobContext()
+    await reopen._save_cursor(ctx, ctx.project_id, reads.ANALYSIS_KIND, 7)
+    assert await reopen._load_cursor(ctx, ctx.project_id, reads.ANALYSIS_KIND) == 0

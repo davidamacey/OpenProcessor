@@ -12,7 +12,7 @@ choice of a page once against the model facts and the engines' ``Status``, and
   backfill finds the video again).
 
 At most :data:`REOPEN_PER_NIGHT` rows are looked at in a night. A night starts where the last one stopped (a cursor
-in Valkey, per library and kind) and wraps round to the start, so rows that stay refused cannot hold back the rows
+in the library's ``project_state`` row, per kind) and wraps round to the start, so rows that stay refused cannot hold back the rows
 after them. A refusal the engine made of a video's tasks (``video_tasks_rejected``) is opened again only when what it
 was made under changed: the choice, the detectors the server offers or the engines' task versions
 (``library_videos.refusal_basis``).
@@ -23,15 +23,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Final
 
-import redis
-
 from src.clients import video_engine as engine_client
 from src.config.env import EnvError
 from src.config.video_engine import VideoEngineSettings, analysis_enabled
 from src.core.logging import get_logger
-from src.db.repos import video_reanalysis_reads as reads
+from src.db.repos import settings as settings_repo, video_reanalysis_reads as reads
 from src.db.repos.analysers import LedgerEntry, forget_ledger, record_ledger
-from src.services import resource_links
+from src.db.repos.config import RevisionConflictError
 from src.services.curation import video_processing_facts
 from src.services.curation.ingest_detector import IngestProfileUnresolvedError
 from src.services.curation.processing_store import StoredChoiceInvalidError
@@ -50,9 +48,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 REOPEN_PAGE: Final = 100
-CURSOR_KEY: Final = 'op:video_reopen_cursor:{project}:{kind}'
-CURSOR_TTL_S: Final = 14 * 24 * 3600
-"""Two weeks: a library whose nightly check stops running starts from the first row again."""
+CURSOR_KEY: Final = 'video_reopen_cursor'
+"""The library's ``project_state`` key: one value per kind of refusal, the ``photo_key`` the last night stopped at."""
 TASKS_REJECTED: Final = 'video_tasks_rejected'
 REOPEN_PER_NIGHT: Final = 1_000
 
@@ -126,28 +123,29 @@ async def reopen_choice_refusals(
     return opened
 
 
-async def _load_cursor(project: uuid.UUID, kind: str) -> int:
-    """Where last night's pass of ``kind`` stopped (a ``photo_key``; 0: from the start). A Valkey that does not
-    answer reads as 0, which only costs the rotation."""
-    client = resource_links.valkey_client()
-    try:
-        raw = await client.get(CURSOR_KEY.format(project=project, kind=kind))
-    except (redis.RedisError, OSError) as exc:
-        logger.warning('video_reopen_cursor_unreadable', error=str(exc))
-        return 0
-    finally:
-        await client.aclose()
-    return int(raw) if isinstance(raw, str) and raw.isdigit() else 0
+async def _load_cursor(ctx: JobContext, project: uuid.UUID, kind: str) -> int:
+    """Where last night's pass of ``kind`` stopped (a ``photo_key``; 0: from the start)."""
+    async with ctx.session() as session:
+        row = await settings_repo.get_state(session, project, CURSOR_KEY)
+    kept = None if row is None else row.value.get(kind)
+    return kept if isinstance(kept, int) and kept > 0 else 0
 
 
-async def _save_cursor(project: uuid.UUID, kind: str, after: int) -> None:
-    client = resource_links.valkey_client()
-    try:
-        await client.set(CURSOR_KEY.format(project=project, kind=kind), str(after), ex=CURSOR_TTL_S)
-    except (redis.RedisError, OSError) as exc:
-        logger.warning('video_reopen_cursor_unwritten', error=str(exc))
-    finally:
-        await client.aclose()
+async def _save_cursor(ctx: JobContext, project: uuid.UUID, kind: str, after: int) -> None:
+    """Keep where the night stopped in the library's ``project_state`` row. A write that lost a race to another
+    writer is dropped: it costs only the rotation."""
+    async with ctx.session() as session:
+        row = await settings_repo.get_state(session, project, CURSOR_KEY)
+        try:
+            await settings_repo.put_state(
+                session,
+                project,
+                CURSOR_KEY,
+                {**({} if row is None else row.value), kind: after},
+                expected_revision=0 if row is None else row.revision,
+            )
+        except RevisionConflictError:
+            logger.warning('video_reopen_cursor_unwritten', project=str(project), kind=kind)
 
 
 async def _reopen_kind(
@@ -160,7 +158,7 @@ async def _reopen_kind(
 ) -> int:
     """One kind's night: from where the last night stopped to the end, then from the start up to that place, so a
     refusal that stays refused cannot hold the rows after it back night after night."""
-    start = await _load_cursor(project, kind)
+    start = await _load_cursor(ctx, project, kind)
     segments = [(start, None), *([(0, start)] if start else [])]
     seen = 0
     opened = 0
@@ -191,7 +189,7 @@ async def _reopen_kind(
             after = stopped_at = page[-1].photo_key
         else:
             break  # the night's budget or the run's time is spent: the next night goes on from here
-    await _save_cursor(project, kind, stopped_at)
+    await _save_cursor(ctx, project, kind, stopped_at)
     return opened
 
 

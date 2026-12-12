@@ -134,6 +134,23 @@ def test_the_upgrade_adds_the_columns_and_the_index_and_the_downgrade_removes_th
     assert index is not None
     assert 'WHERE' in index[0]
     assert 'would_drop_outputs' in index[0]
+    assert "'video_reopen_cursor'" in _state_check(pg_own)
+
+
+def _state_check(pg: PgDatabase) -> str:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_project_state_key'"
+        ).fetchone()
+    assert row is not None
+    return row[0]
+
+
+def test_the_downgrade_takes_the_cursor_key_out_of_the_state_check(pg_own: PgDatabase) -> None:
+    _downgrade_to(pg_own, PREVIOUS)
+    assert "'video_reopen_cursor'" not in _state_check(pg_own)
+    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
+    assert "'video_reopen_cursor'" in _state_check(pg_own)
 
 
 def test_an_analysed_video_gets_the_stages_its_version_ran_and_nothing_else_moves(

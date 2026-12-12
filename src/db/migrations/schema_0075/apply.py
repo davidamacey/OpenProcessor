@@ -1,5 +1,5 @@
 """The steps of revision 0075 (the revision file only calls them): the video choice's columns, the re-open
-index, the stored stages of the videos analysed so far and the one reason of a video's skipped faces row.
+index, the key of the nightly pass's cursor, the stored stages of the videos analysed so far and the one reason of a video's skipped faces row.
 
 Every step is idempotent, so the installed-database catch-up may replay it. The ledger is one row per stored photo
 and kind, so its move runs in key ranges of :data:`BATCH` photos, each its own statement, as the owner role (the
@@ -38,6 +38,8 @@ def upgrade_all() -> None:
     for statement in changes.ADD_COLUMNS:
         op.execute(statement)
     op.execute(changes.CREATE_REOPEN_INDEX)
+    for statement in changes.WIDEN_STATE_KEYS:
+        op.execute(statement)
     _in_ranges(changes.STAGES_BOUNDS, changes.STAGES_MOVE, {})
     _faces_reason(changes.FACES_OFF_BEFORE, changes.FACES_OFF_AFTER)
 
@@ -46,6 +48,8 @@ def downgrade_all() -> None:
     """The video rows back to ``faces_disabled``, then the index and the columns go. The stages the first step
     wrote leave with their column."""
     _faces_reason(changes.FACES_OFF_AFTER, changes.FACES_OFF_BEFORE)
+    for statement in changes.NARROW_STATE_KEYS:
+        op.execute(statement)
     op.execute(changes.DROP_REOPEN_INDEX)
     for statement in changes.DROP_COLUMNS:
         op.execute(statement)

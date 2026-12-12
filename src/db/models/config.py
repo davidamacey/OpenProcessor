@@ -63,6 +63,7 @@ PROJECT_STATE_KEYS = (
     'vlm_external_ack',
     'open_vocab_gate',
     'region_text_vote_marker',
+    'video_reopen_cursor',
 )
 
 
