@@ -17,8 +17,7 @@ use yolors::arch::{Spec, Task, Template};
 
 use super::*;
 use crate::models::config::{PrecisionChoice, RowsPrecisions};
-use crate::models::executor::PlacedTails;
-use crate::models::executor::Reason;
+use crate::models::executor::{PlacedTails, Reason};
 use crate::models::metrics::ModelEvents;
 use crate::models::rows::RowsRun;
 use crate::models::tests::family::FakeSessions;
@@ -31,6 +30,7 @@ use crate::models::trt::faces::{FaceTails, face_lease};
 use crate::models::trt::trunk::TrunkTails;
 use crate::models::wired::test_support::rows_of_run;
 
+mod accuracy;
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
 const PLAN: &[u8] = b"plan";

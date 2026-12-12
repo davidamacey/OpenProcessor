@@ -19,6 +19,7 @@ use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::metrics::histogram::{Histogram, exponential_buckets};
 use prometheus_client::registry::Registry;
 
+use super::accuracy_metrics::AccuracyMetrics;
 use super::job::{InferJob, Outputs, ShapeKey};
 
 type Seconds = Counter<f64, AtomicU64>;
@@ -113,6 +114,8 @@ pub struct ModelMetrics {
     /// 1 for each loaded model, labelled with its executor and why
     /// (`op_frame_engine_model_executor`).
     pub executor: Family<ByExecutor, Gauge>,
+    /// The measured accuracy of what each loaded model was placed on.
+    pub accuracy: AccuracyMetrics,
     executors: Arc<Mutex<Executors>>,
 }
 
@@ -135,6 +138,7 @@ impl Default for ModelMetrics {
             shape_load_seconds: Family::default(),
             weight_store_bytes: Gauge::default(),
             executor: Family::default(),
+            accuracy: AccuracyMetrics::default(),
             executors: Arc::default(),
         }
     }
@@ -157,6 +161,7 @@ impl ModelMetrics {
 
     /// `model` was made ready (`loaded`) or unloaded: its executor's series is shown or removed.
     fn executor_loaded(&self, model: &str, loaded: bool) {
+        self.accuracy.loaded(model, loaded);
         let mut executors = self
             .executors
             .lock()
@@ -257,6 +262,7 @@ impl ModelMetrics {
             "1 for each loaded in-process model, by model, the executor that runs it (rust or tensorrt) and why",
             self.executor.clone(),
         );
+        self.accuracy.register(registry);
         registry.register(
             "op_frame_engine_weight_store_bytes",
             "Bytes of weights resident on the card, a tensor shared by models counted once",
