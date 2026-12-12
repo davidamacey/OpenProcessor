@@ -237,9 +237,12 @@ _ms_export() { dc run --rm --no-deps -T -w /app model-export "$@"; }
 # weights pair at models/<name>/1/ (the sources are kept in the model cache's pytorch_models/).
 _ms_install_weights() { _ms_export python /app/export/install_weights.py --models-dir /app/models "$@"; }
 
-# _ms_engines_needed: the engines the frame engine's settings need (`op-frame-engine engines needed`, the one source
-# of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
-_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --model-dir /models; }
+# _ms_engines_needed: the engines of every model the install has put in the repository (`op-frame-engine engines
+# needed --all`, the one source of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
+# `--all` and not the start list: the start list leaves out the encoder family the install does not serve by default
+# (compose_inactive_encoder_models), and that family needs its engines for the switch to it; the engine leaves out a
+# model whose weights are not installed (the repository holds its config only).
+_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models; }
 
 # _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;
 # the builder writes each engine next to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even
@@ -266,9 +269,9 @@ _ms_engines_build() {
     return "$rc"
 }
 
-# model_setup_engines_check: every needed engine is current for this card and library (`engines check`
-# exits 0 only then); prints each engine's status.
-model_setup_engines_check() { dc run --rm --no-deps -T frame-engine engines check --model-dir /models; }
+# model_setup_engines_check: every needed engine (the list of _ms_engines_needed) is current for this card and
+# library (`engines check` exits 0 only then); prints each engine's status.
+model_setup_engines_check() { dc run --rm --no-deps -T frame-engine engines check --all --model-dir /models; }
 
 # _ms_run_group_steps GROUP RUNNER
 # Calls RUNNER STEP_NAME CMD... once per step. The installer passes a

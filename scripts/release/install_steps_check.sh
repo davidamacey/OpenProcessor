@@ -7,7 +7,7 @@
 # Runs, once per image build and before any full install, the steps `openprocessor models install` runs:
 #   0. preflight    the installer's preflight group: preflight_image, preflight_seed, preflight_profile
 #   1. weights      export/install_weights.py per model, in the export image
-#   2. needed       `op-frame-engine engines needed`, in the frame-engine image
+#   2. needed       `op-frame-engine engines needed --all`, in the frame-engine image
 #   3. engine       export/trt/build_engines.py --needed - per model, in the export image
 #   4. preload      the frame-engine image started with OP_FRAME_ENGINE_PRELOAD=<one model>, until
 #                   `op-frame-engine health` answers
@@ -18,7 +18,8 @@
 # OP_FRAME_ENGINE_MODEL_DIR, OP_FRAME_ENGINE_PRELOAD (docker-compose.yml's default list, read by
 # compose_preload_default of scripts/lib/compose_files.sh, narrowed to the selected groups' models),
 # OP_FRAME_ENGINE_EXECUTOR and the OP_FRAME_ENGINE_*_PRECISION settings that are set in the shell (unset means the
-# engine's default, auto). Without them `engines needed` prints nothing. A full install then proves the installer flow (consent, backup, resume, health),
+# engine's default, auto). `engines needed --all` lists every installed model's engines whatever the preload list is;
+# the preload list only names the models a preload step starts. A full install then proves the installer flow (consent, backup, resume, health),
 # not model building.
 #
 # Options:

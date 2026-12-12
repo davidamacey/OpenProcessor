@@ -93,7 +93,9 @@ def test_the_dry_run_plans_the_needed_list_then_the_build_after_the_weights(
     assert steps[-1] == 'DRY: step engines_build:'
     assert steps[-2] != steps[-1]
     tail = lines[lines.index('DRY: step engines_build:') + 1 :]
-    assert tail[0] == 'dc run --rm --no-deps -T frame-engine engines needed --model-dir /models'
+    assert (
+        tail[0] == 'dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models'
+    )
     assert tail[1].startswith(
         'dc run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py'
     )
@@ -113,6 +115,23 @@ def test_the_rust_executor_plans_no_engine_step(bash, tmp_path: Path) -> None:
 def test_a_rebuild_passes_the_flag_to_the_builder(bash, tmp_path: Path) -> None:
     lines = _dry_steps(bash, tmp_path, 'MODEL_SETUP_ENGINES_REBUILD=1')
     assert any('build_engines.py' in ln and '--rebuild' in ln for ln in lines)
+
+
+def test_the_list_and_the_check_cover_every_installed_model_not_the_start_list(
+    bash, tmp_path: Path
+) -> None:
+    # The start list leaves the encoder family the install does not serve by default out; that family needs
+    # its engines too, or the switch to it is refused.
+    script = (
+        f'source "{MODEL_SETUP}"; dc() {{ echo "dc $*" >> "{tmp_path}/calls"; }}; '
+        '_ms_engines_needed; model_setup_engines_check'
+    )
+    assert bash(script).returncode == 0
+    calls = (tmp_path / 'calls').read_text().splitlines()
+    assert calls == [
+        'dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models',
+        'dc run --rm --no-deps -T frame-engine engines check --all --model-dir /models',
+    ]
 
 
 def _build_script(tmp_path: Path, needed_rc: int, build_rc: int) -> str:
@@ -196,7 +215,7 @@ def test_repair_checks_the_engines_before_it_restarts_the_engine(bash, tmp_path:
     assert 'rc=0' in out
     calls = (tmp_path / 'calls').read_text().splitlines()
     assert calls.index(
-        'dc run --rm --no-deps -T frame-engine engines check --model-dir /models'
+        'dc run --rm --no-deps -T frame-engine engines check --all --model-dir /models'
     ) < (calls.index('dc restart frame-engine'))
 
 
@@ -229,7 +248,7 @@ def test_the_dry_run_plans_the_engine_build_by_default(shimmed: Shimmed) -> None
     done = dry(shimmed)
     assert done.returncode == 0, done.stderr
     assert 'step engines_build' in done.stdout
-    assert 'frame-engine engines needed' in done.stdout
+    assert 'frame-engine engines needed --all' in done.stdout
 
 
 def test_executor_rust_plans_no_engine_build(shimmed: Shimmed) -> None:

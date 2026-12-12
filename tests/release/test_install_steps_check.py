@@ -205,7 +205,7 @@ def test_each_container_gets_the_gpu_and_the_memory_cap_and_no_compose(
         for c in runs
     )
     assert any(
-        'example/openprocessor-frame-engine:abc123 engines needed --model-dir /models' in c
+        'example/openprocessor-frame-engine:abc123 engines needed --all --model-dir /models' in c
         for c in runs
     )
 
