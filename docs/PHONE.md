@@ -95,7 +95,10 @@ and the photos deleted on one side only.
 - **HDR.** A photo or video with HDR shows with its HDR rendering; "Show HDR original" opens the stored file.
 - **Live Text.** In the viewer, text in a photo can be selected and copied, read on the phone.
 - **Hints.** The phone reads text, labels and codes in a photo and sends them to the library, which keeps them
-  only when `OP_PHONE_HINTS` is on (the default; `false` stores nothing).
+  only when `OP_PHONE_HINTS` is on (the default; `false` stores nothing). A library's privacy settings apply to
+  them: while faces are off for the library the phone's face quality readings are not kept or shown, and while
+  plate text is off its text readings are not (they may hold a plate). Turning the setting off and running the
+  faces, text or plate-text removal also removes what the phone had already sent.
 - **Memory title drafts.** "Suggest memory titles on this iPhone" uses Apple's on-device model (iOS 26 or
   later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (off by default) and your library
   uses one only when you choose it.
