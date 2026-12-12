@@ -70,6 +70,7 @@ class Detection(Base):
         fk_index('detections', 'photo_key'),
         fk_index('detections', 'import_id', partial=True),
         check('bbox', bbox_check('bbox')),
+        check('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
     )
 
     detection_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -91,6 +92,8 @@ class Detection(Base):
     blur_full_var: Mapped[float | None] = mapped_column(REAL)
     prompt: Mapped[str | None]
     mask_polygon: Mapped[list[float] | None] = mapped_column(RealArray)
+    # A pose item's key points: flat ``x, y, visibility`` triples of the pose model's order (normalized).
+    keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
     import_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
