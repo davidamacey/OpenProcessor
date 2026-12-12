@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::assoc::ScoreRule;
-use crate::kalman::NoiseParams;
+use crate::kalman::{EstimatorKind, HeightNoise, NoiseParams};
 use crate::lifecycle::{LifecycleError, LifecycleParams, expiry_exceeds_shadow_age};
 
 /// A refused configuration.
@@ -218,9 +218,17 @@ pub struct DataAssociation {
     pub min_tentative_iou: f32,
 }
 
-/// The `StateEstimator` group (the simple bbox Kalman filter, `stateEstimatorType: 1`).
+/// The `StateEstimator` group (the bbox Kalman filters, `stateEstimatorType` 1 and 2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StateEstimatorConfig {
+    /// `stateEstimatorType: 2` (`REGULAR`, eight states); `false` is `SIMPLE` (1, six states).
+    pub regular: bool,
+    /// `useAspectRatio`: the aspect ratio in place of the width in the state (`REGULAR` only).
+    pub use_aspect_ratio: bool,
+    /// `noiseWeightVar4Loc`: above zero when set, `None` when the file leaves it negative (unset).
+    pub noise_weight_loc: Option<f64>,
+    /// `noiseWeightVar4Vel`: as above.
+    pub noise_weight_vel: Option<f64>,
     /// `processNoiseVar4Loc`.
     pub process_noise_loc: f64,
     /// `processNoiseVar4Size`.
@@ -231,6 +239,61 @@ pub struct StateEstimatorConfig {
     pub measurement_noise_detector: f64,
     /// `measurementNoiseVar4Tracker`: the variance of a visual tracker's localization.
     pub measurement_noise_tracker: f64,
+}
+
+impl StateEstimatorConfig {
+    /// The filter the group asks for.
+    #[must_use]
+    pub fn kind(&self) -> EstimatorKind {
+        match (self.regular, self.use_aspect_ratio) {
+            (false, _) => EstimatorKind::Simple,
+            (true, false) => EstimatorKind::Regular,
+            (true, true) => EstimatorKind::RegularAspect,
+        }
+    }
+
+    /// The height-proportional noise, when both weights are set.
+    #[must_use]
+    pub fn height_noise(&self) -> Option<HeightNoise> {
+        Some(HeightNoise {
+            loc: self.noise_weight_loc?,
+            vel: self.noise_weight_vel?,
+        })
+    }
+
+    /// Refuses a combination of keys the filters cannot honour (the keys are read one by one, so
+    /// the combination is only known at the end of the file).
+    fn check(&self) -> Result<(), ConfigError> {
+        let refuse = |key: &str, value: &str, reason: &'static str| ConfigError::Unsupported {
+            line: 0,
+            section: "StateEstimator".to_owned(),
+            key: key.to_owned(),
+            value: value.to_owned(),
+            reason,
+        };
+        if self.noise_weight_loc.is_some() != self.noise_weight_vel.is_some() {
+            return Err(refuse(
+                "noiseWeightVar4Loc/noiseWeightVar4Vel",
+                "one of the two set",
+                "the weights apply together: set both above 0 or neither",
+            ));
+        }
+        if self.use_aspect_ratio && !self.regular {
+            return Err(refuse(
+                "useAspectRatio",
+                "1",
+                "the aspect-ratio state needs stateEstimatorType 2 (regular)",
+            ));
+        }
+        if self.use_aspect_ratio && self.height_noise().is_none() {
+            return Err(refuse(
+                "useAspectRatio",
+                "1",
+                "the aspect ratio is a pure number, so its noise is not the fixed pixel variances: set noiseWeightVar4Loc and noiseWeightVar4Vel",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A whole tracker configuration.
@@ -282,6 +345,10 @@ impl Default for TrackerConfig {
                 min_tentative_iou: 0.0,
             },
             estimator: StateEstimatorConfig {
+                regular: false,
+                use_aspect_ratio: false,
+                noise_weight_loc: None,
+                noise_weight_vel: None,
                 process_noise_loc: 2.0,
                 process_noise_size: 1.0,
                 process_noise_vel: 0.1,
@@ -377,6 +444,7 @@ impl TrackerConfig {
                 expected: "at least one feature on",
             });
         }
+        config.estimator.check()?;
         Ok(config)
     }
 
@@ -392,13 +460,16 @@ impl TrackerConfig {
         }
     }
 
-    /// The filter's process noise.
+    /// The filter: its kind and its noise.
     #[must_use]
     pub fn noise_params(&self) -> NoiseParams {
+        let e = &self.estimator;
         NoiseParams {
-            process_loc: self.estimator.process_noise_loc,
-            process_size: self.estimator.process_noise_size,
-            process_vel: self.estimator.process_noise_vel,
+            kind: e.kind(),
+            process_loc: e.process_noise_loc,
+            process_size: e.process_noise_size,
+            process_vel: e.process_noise_vel,
+            height: e.height_noise(),
         }
     }
 
@@ -560,23 +631,19 @@ impl TrackerConfig {
         let s = "StateEstimator";
         let t = &mut self.estimator;
         match e.key.as_str() {
-            "stateEstimatorType" => {
-                if e.count(s)? != 1 {
-                    return Err(e.unsupported(s, "only the simple bbox filter (1) is implemented"));
+            "stateEstimatorType" => match e.count(s)? {
+                1 => t.regular = false,
+                2 => t.regular = true,
+                _ => {
+                    return Err(e.unsupported(
+                        s,
+                        "only the simple (1) and regular (2) bbox filters are implemented",
+                    ));
                 }
-            }
-            "useAspectRatio" => {
-                if e.flag(s)? {
-                    return Err(e.unsupported(s, "the aspect-ratio state is not implemented"));
-                }
-            }
-            // A value of zero or more makes the noise proportional to the box height; the
-            // documented "unset" value is negative.
-            "noiseWeightVar4Loc" | "noiseWeightVar4Vel" => {
-                if e.float(s)? >= 0.0 {
-                    return Err(e.unsupported(s, "height-proportional noise is not implemented"));
-                }
-            }
+            },
+            "useAspectRatio" => t.use_aspect_ratio = e.flag(s)?,
+            "noiseWeightVar4Loc" => t.noise_weight_loc = e.noise_weight(s)?,
+            "noiseWeightVar4Vel" => t.noise_weight_vel = e.noise_weight(s)?,
             "processNoiseVar4Loc" => t.process_noise_loc = e.variance(s)?,
             "processNoiseVar4Size" => t.process_noise_size = e.variance(s)?,
             "processNoiseVar4Vel" => t.process_noise_vel = e.variance(s)?,
@@ -699,6 +766,22 @@ impl Entry {
             Ok(v)
         } else {
             Err(self.bad(section, "a number above 0"))
+        }
+    }
+
+    /// A noise weight: negative leaves it unset (the documented default is -0.1), above zero sets
+    /// it; zero would mean no noise at all and is refused.
+    fn noise_weight(&self, section: &str) -> Result<Option<f64>, ConfigError> {
+        let v = self.float(section)?;
+        if v < 0.0 {
+            Ok(None)
+        } else if v > 0.0 {
+            Ok(Some(v))
+        } else {
+            Err(self.bad(
+                section,
+                "a number above 0 to set the weight or below 0 to leave it unset",
+            ))
         }
     }
 

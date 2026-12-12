@@ -1197,6 +1197,11 @@ documentation and papers; no DeepStream binary or source is read for it.
 - **SORT** (Bewley, Ge, Ott, Ramos and Upcroft, "Simple Online and Realtime Tracking", ICIP 2016, https://arxiv.org/abs/1602.00763)
   and **DeepSORT** (Wojke, Bewley and Paulus, "Simple Online and Realtime Tracking with a Deep Association Metric",
   ICIP 2017, https://arxiv.org/abs/1703.07402): the Kalman recursion and the cascade idea.
+- **DeepSORT reference filter** (https://github.com/nwojke/deep_sort `deep_sort/kalman_filter.py` at commit
+  `f08cf1dc470eeb1cd2add1cbf077d95ac6c48aab`, GPL-3.0, Copyright Nicolai Wojke): the height-proportional noise form and
+  the aspect-ratio state of `crates/gpu_track/src/kalman.rs` follow the paper. The reference file is read, not copied; the
+  oracle `crates/gpu_track/tests/fixtures/kalman_regular.json` holds numbers computed by `kalman_regular_gen.py`, a
+  transcription of its equations, and no GPL code is in this tree.
 - **trackforge 0.5.1** (https://github.com/onuralpszr/trackforge, MIT, Copyright Onuralp Sezer): the starting-point
   candidate of the plan. Its `utils/kalman.rs` and `utils/assignment.rs` were read as references (its state is
   DeepSORT's `{x, y, a, h}` and its matcher takes costs, where the documentation's state is `{x, y, w, h, dx, dy}` and
