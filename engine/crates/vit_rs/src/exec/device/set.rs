@@ -1,13 +1,16 @@
-//! [`ProgramSet`]: the programs of one model on a card, at FP32 ([`EagerSet`]) or at FP16 with the
-//! FP32 rerun of an image that overflowed ([`HalfSet`], `gpu_nn`'s `PrecisionSessions`). The three
-//! session types of the crate (PE, the CLIP towers, the plate reader) hold one and are built the
-//! same way at either precision.
+//! [`ProgramSet`]: the programs of one model on a card, launched eagerly ([`EagerSet`]) or replayed
+//! as captured graphs at FP16 with the FP32 rerun of an image that overflowed ([`CapturedSet`],
+//! `gpu_nn`'s `PrecisionSessions`). The CLIP towers hold one: the image tower is captured at FP16
+//! only (its FP32 forward is eager, like the text towers', which are fed token ids and have no
+//! captured form). The PE and the plate reader hold a [`CapturedSet`] themselves, at either
+//! precision.
 
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{DeviceSource, Outcome, Runner};
 use gpu_nn::net::fp16::Precision;
 
-use super::half::HalfSet;
+use super::captured::CapturedSet;
 use super::{DeviceError, EagerSet, Item};
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
@@ -15,8 +18,9 @@ use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 pub(crate) enum ProgramSet {
     /// FP32 (or TF32 products): the reference forward, launched eagerly.
     Eager(Box<EagerSet>),
-    /// FP16 graphs with the FP32 rerun of an overflowed image.
-    Half(HalfSet),
+    /// A captured graph per batch size, at FP32 or at FP16 with the FP32 rerun of an overflowed
+    /// image.
+    Captured(CapturedSet),
 }
 
 impl ProgramSet {
@@ -32,29 +36,27 @@ impl ProgramSet {
         )?)))
     }
 
-    /// The FP16 set: see [`HalfSet::load`].
+    /// The FP16 captured set: see [`CapturedSet::load`].
     pub(crate) fn load_half(
         runtime: &std::sync::Arc<gpu_nn::kernels::NnRuntime>,
         owner: (&WeightStore<CudaDevice>, &ModelId),
         items: Vec<Item>,
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        Ok(Self::Half(HalfSet::load(runtime, owner, items, max_batch)?))
+        Ok(Self::Captured(CapturedSet::load(
+            runtime,
+            owner,
+            items,
+            max_batch,
+            (Precision::Fp16, Math::Fp32),
+        )?))
     }
 
     /// The precision [`Self::run`] serves.
     pub(crate) fn precision(&self) -> Precision {
         match self {
             Self::Eager(_) => Precision::Fp32,
-            Self::Half(_) => Precision::Fp16,
-        }
-    }
-
-    /// The keys the set serves.
-    pub(crate) fn keys(&self) -> Vec<usize> {
-        match self {
-            Self::Eager(set) => set.keys(),
-            Self::Half(set) => set.keys(),
+            Self::Captured(set) => set.precision(),
         }
     }
 
@@ -62,7 +64,7 @@ impl ProgramSet {
     pub(crate) fn program(&self, key: usize) -> Option<&Program> {
         match self {
             Self::Eager(set) => set.program(key),
-            Self::Half(set) => set.program(key),
+            Self::Captured(set) => set.program(key),
         }
     }
 
@@ -70,7 +72,7 @@ impl ProgramSet {
     pub(crate) fn arena_bytes(&self) -> usize {
         match self {
             Self::Eager(set) => set.arena_bytes(),
-            Self::Half(set) => set.arena_bytes(),
+            Self::Captured(set) => set.arena_bytes(),
         }
     }
 
@@ -84,7 +86,7 @@ impl ProgramSet {
     ) -> Result<Outcome, DeviceError> {
         match self {
             Self::Eager(set) => Ok(fp32(set.run(key, (batch, per_image), input)?)),
-            Self::Half(set) => set.run(key, (batch, per_image), input),
+            Self::Captured(set) => set.run(key, (batch, per_image), input),
         }
     }
 
@@ -97,12 +99,12 @@ impl ProgramSet {
     ) -> Result<Outcome, DeviceError> {
         match self {
             Self::Eager(set) => Ok(fp32(set.run_from_device(key, (batch, per_image), parts)?)),
-            Self::Half(set) => set.run_from_device(key, (batch, per_image), parts),
+            Self::Captured(set) => set.run_from_device(key, (batch, per_image), parts),
         }
     }
 
     /// Runs `batch` rows of token ids through the program of `key`. Token programs (the text
-    /// towers) have no FP16 form: a half set refuses.
+    /// towers) have no captured form: a captured set refuses.
     pub(crate) fn run_ids(
         &mut self,
         key: usize,
@@ -111,8 +113,8 @@ impl ProgramSet {
     ) -> Result<Vec<f32>, DeviceError> {
         match self {
             Self::Eager(set) => set.run_ids(key, batch, ids),
-            Self::Half(_) => Err(DeviceError::Batch(
-                "a token program has no FP16 session".into(),
+            Self::Captured(_) => Err(DeviceError::Batch(
+                "a token program has no captured session".into(),
             )),
         }
     }

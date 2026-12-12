@@ -3,10 +3,10 @@
 //! The weights are the verified checkpoint's tensors re-laid for the program
 //! ([`crate::cct::weights::build`]) and uploaded through the card's weight store; the activations
 //! live in one arena allocation made when the session loads, with the launches of every batch size
-//! bound ([`crate::exec::ProgramSet`], shared with the PE session). The runner needs the `attn`
-//! and `gelu` areas and cuBLASLt ([`Runner::with_transformer`]) besides the convolution areas; a
-//! binary without them refuses before anything is read or allocated, and there is no fallback to
-//! the host path. The model registry's scratch slot and governor lease come with the engine wiring
+//! bound and captured as a CUDA graph at either precision ([`crate::exec::CapturedSet`], shared with
+//! the PE session). The runner needs the `attn` and `gelu` areas and cuBLASLt besides the
+//! convolution areas; a binary without them refuses before anything is read or allocated, and
+//! there is no fallback to the host path. The model registry's scratch slot and governor lease come with the engine wiring
 //! (card P2.4).
 
 mod from_device;
@@ -14,8 +14,9 @@ mod from_device;
 use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::Runner;
+use gpu_nn::net::cuda::LoadCounts;
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use crate::cct::decode::{Read, read};
@@ -23,7 +24,7 @@ use crate::cct::graph::{CctWeight, Stop, lower};
 use crate::cct::spec::CctSpec;
 use crate::cct::tensors::expected_tensors;
 use crate::cct::weights::build;
-use crate::exec::{DeviceError, Item, Outcome, Precision, ProgramSet, check_batch};
+use crate::exec::{CapturedSet, DeviceError, Item, Outcome, Precision, check_batch};
 use crate::weights;
 
 /// The key of the one program of a reader.
@@ -34,7 +35,7 @@ pub type ModelFiles<'a> = crate::exec::ModelFiles<'a, CctSpec>;
 
 /// The reader on a card.
 pub struct DeviceSession {
-    set: ProgramSet,
+    set: CapturedSet,
     classes: usize,
     per_image: usize,
 }
@@ -101,13 +102,13 @@ impl DeviceSession {
                 .map(|(plan, values)| (weight_name(&plan.source), values))
                 .collect(),
         };
-        let set = match precision {
-            Precision::Fp32 => {
-                let runner = Runner::load(runtime)?.with_transformer()?;
-                ProgramSet::load(runner, owner, vec![item], (max_batch, per_image))?
-            }
-            Precision::Fp16 => ProgramSet::load_half(runtime, owner, vec![item], max_batch)?,
-        };
+        let set = CapturedSet::load(
+            runtime,
+            owner,
+            vec![item],
+            max_batch,
+            (precision, Math::Fp32),
+        )?;
         Ok(Self {
             set,
             classes: model.spec.classes,
@@ -131,6 +132,13 @@ impl DeviceSession {
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
         self.set.arena_bytes()
+    }
+
+    /// What loading did: one eager pass and one captured graph per batch size, at either
+    /// precision. Traffic never changes it.
+    #[must_use]
+    pub fn load_counts(&self) -> LoadCounts {
+        self.set.load_counts()
     }
 
     /// Runs `batch` crops of planar `uint8` RGB (`[batch][3][height][width]`) and returns the

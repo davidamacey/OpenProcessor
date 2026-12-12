@@ -110,11 +110,14 @@ Every session type has a `Precision` parameter, chosen the way the detector and 
 `exec::DeviceSession::with_precision(runtime, owner, model, max_batch, (Precision, Math))` (PE, both buckets),
 `clip::DeviceSession::image_with_precision(runtime, owner, model, (max_batch, Precision))` (the MobileCLIP image tower),
 `cct::exec::DeviceSession::with_precision(runtime, owner, model, (max_batch, Precision))` (the plate reader). `new` and
-`image` are the FP32 forms and do not change: `Precision::Fp32` is the eager forward whose bits the parity rows judge
-(`Math::Tf32` still picks TF32 products for PE). The text towers have no FP16 session (a token program is refused).
+`image` are the FP32 forms. The PE and the plate reader replay a captured CUDA graph per bucket and batch size at either
+precision (`exec/device/captured.rs`, `gpu_nn::net::cuda::PrecisionSessions`), and an FP32 replay answers the bytes of the
+eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none, its
+rerun is the exact forward). The MobileCLIP image tower at FP32 and the text towers still launch eagerly (`ProgramSet`;
+a token program has no captured form and no FP16 session).
 
 `Precision::Fp16` builds, per program, a `gpu_nn::net::cuda::PrecisionSessions` in one arena shared by the buckets
-(`exec/device/half.rs`), so the guard is the one the detectors have and this crate adds none:
+(`exec/device/captured.rs`), so the guard is the one the detectors have and this crate adds none:
 
 - activations are FP16 and the weights FP16 where a tensor-core kernel reads them; every product is cuBLASLt with FP16
   operands and FP32 accumulation (cudakit `Operands::F16`, split-K kept in the compute type); layer norm and the

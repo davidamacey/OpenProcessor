@@ -29,6 +29,10 @@ required-features = ["kernels"]
 name = "fp16_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "captured_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # CUDA events around a run (`tests/fp16_gpu.rs`, the timing table).
 cudakit.workspace = true
