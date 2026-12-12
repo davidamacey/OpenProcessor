@@ -12,7 +12,8 @@
 //! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
 //! checked against (`tests/golden_signals.rs` holds it to numpy's integers). The same picture is
 //! counted into the eleven basic colours and unnamed, for the whole picture and its centre box,
-//! [`COLOUR_OUTPUT`] (`branches/colour_names.rs`).
+//! [`COLOUR_OUTPUT`] (`branches/colour_names.rs`), and cut into a coarse grid of cells, each with its
+//! own Laplacian sums, [`GRID_OUTPUT`] (plan 17 section 6: where in the photo the detail is).
 //!
 //! Reduction, done by the reader of the tensor (`[n, sum, squares, dark, bright]`): sharpness is
 //! `(n * squares - sum^2) / n^2` (R5's `laplacian_variance`, 0.0 for a picture under 2 pixels on a
@@ -41,6 +42,13 @@ pub const LONG_EDGE: u32 = 1024;
 /// Integers in the `quality_sums` output: pixels, Laplacian sum, Laplacian sum of squares, dark
 /// count, bright count.
 pub const SUM_COUNT: usize = 5;
+/// The output holding the sharpness grid (`frame_engine_outputs.SHARPNESS_GRID`).
+pub const GRID_OUTPUT: &str = "sharpness_grid";
+/// Cells on the picture's long side (`GRID_COLS` of plan 17 section 6): a cell of about 32 px on the
+/// 1024 px picture.
+pub const GRID_LONG: u32 = 32;
+/// Integers per cell of `sharpness_grid`: pixels, Laplacian sum, Laplacian sum of squares.
+pub const GRID_SUMS: usize = 3;
 /// A grey value at or below this is dark (`EXPOSURE_LOW` of R5).
 pub const EXPOSURE_LOW: i32 = 5;
 /// A grey value at or above this is bright (`EXPOSURE_HIGH` of R5).
@@ -105,6 +113,111 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], Str
     Ok([pixels as i64, sum, squares, dark, bright])
 }
 
+/// `(rows, cols)` of the grid of a `w x h` picture: [`GRID_LONG`] cells on the long side (at most one
+/// per pixel), `round(GRID_LONG * short / long)` on the short side, half up, at least 1 and at most
+/// one per pixel. A square has [`GRID_LONG`] each way; an empty picture has none.
+pub fn grid_shape(w: u32, h: u32) -> (u32, u32) {
+    let (long, short) = (u64::from(w.max(h)), u64::from(w.min(h)));
+    if short == 0 {
+        return (0, 0);
+    }
+    let cells = u64::from(GRID_LONG);
+    let along = cells.min(long);
+    let across = ((2 * cells * short + long) / (2 * long)).clamp(1, short);
+    // both values are at most GRID_LONG
+    let (along, across) = (along as u32, across as u32);
+    if w >= h {
+        (across, along)
+    } else {
+        (along, across)
+    }
+}
+
+/// Edge `k` of an axis of `side` pixels cut into `n` cells: `k * side / n`, rounded down.
+fn grid_edge(k: u32, n: u32, side: u32) -> i64 {
+    i64::from(k) * i64::from(side) / i64::from(n)
+}
+
+/// The cells of the grid of a `w x h` picture as `x1, y1, x2, y2` rectangles (end exclusive), row by
+/// row from the top left ([`grid_shape`]); they tile the picture with no gap or overlap.
+pub fn grid_rects(w: u32, h: u32) -> Vec<[i64; 4]> {
+    let (rows, cols) = grid_shape(w, h);
+    let mut rects = Vec::with_capacity(rows as usize * cols as usize);
+    for r in 0..rows {
+        for c in 0..cols {
+            rects.push([
+                grid_edge(c, cols, w),
+                grid_edge(r, rows, h),
+                grid_edge(c + 1, cols, w),
+                grid_edge(r + 1, rows, h),
+            ]);
+        }
+    }
+    rects
+}
+
+/// The sharpness grid of a picture: `rows x cols` cells, row-major, each `[pixels, Laplacian sum,
+/// Laplacian sum of squares]` with the Laplacian mirrored at the cell's own edge (`lap_sums` of each
+/// rectangle), so the cells do not add up to the whole picture's sums.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grid {
+    /// Cells down.
+    pub rows: u32,
+    /// Cells across.
+    pub cols: u32,
+    /// `rows * cols` cells, row by row.
+    pub cells: Vec<[i64; GRID_SUMS]>,
+}
+
+/// The grid of a `w x h` picture from the Laplacian pair of each of its [`grid_rects`], in order: the
+/// pixel count of each cell is its rectangle's.
+///
+/// # Errors
+///
+/// `lap` does not hold one pair per cell.
+pub fn grid_of(w: u32, h: u32, lap: &[[i64; 2]]) -> Result<Grid, String> {
+    let (rows, cols) = grid_shape(w, h);
+    let rects = grid_rects(w, h);
+    if lap.len() != rects.len() {
+        return Err(format!(
+            "a {w} x {h} picture has {} grid cells, not {}",
+            rects.len(),
+            lap.len()
+        ));
+    }
+    let cells = rects
+        .iter()
+        .zip(lap)
+        .map(|([x1, y1, x2, y2], [sum, squares])| [(x2 - x1) * (y2 - y1), *sum, *squares])
+        .collect();
+    Ok(Grid { rows, cols, cells })
+}
+
+/// The grid of a `w x h` interleaved RGB picture on the CPU: [`host_sums`] of each cell's own
+/// rectangle, the reference the device's `sharpness_grid` is held to.
+///
+/// # Errors
+///
+/// As [`host_sums`].
+pub fn host_grid(rgb: &[u8], w: usize, h: usize) -> Result<Grid, String> {
+    host_sums(rgb, w, h)?;
+    let (wu, hu) = (
+        u32::try_from(w).map_err(|e| e.to_string())?,
+        u32::try_from(h).map_err(|e| e.to_string())?,
+    );
+    let mut lap = Vec::new();
+    for [x1, y1, x2, y2] in grid_rects(wu, hu) {
+        let (x1, y1, x2, y2) = (x1 as usize, y1 as usize, x2 as usize, y2 as usize);
+        let mut cell = Vec::with_capacity((x2 - x1) * (y2 - y1) * 3);
+        for y in y1..y2 {
+            cell.extend_from_slice(&rgb[(y * w + x1) * 3..(y * w + x2) * 3]);
+        }
+        let sums = host_sums(&cell, x2 - x1, y2 - y1)?;
+        lap.push([sums[1], sums[2]]);
+    }
+    grid_of(wu, hu, &lap)
+}
+
 /// The picture the sums are taken from: its size and the resample that makes it, none when the
 /// frame itself fits [`LONG_EDGE`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,19 +260,22 @@ pub fn row(pixels: u64, lap: [i64; 2], exposure: [i64; 2]) -> [i64; SUM_COUNT] {
     ]
 }
 
-/// What the `signals` branch answers for one photo: the five sums and the pixels of each colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the `signals` branch answers for one photo: the five sums, the pixels of each colour and
+/// the sharpness grid.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signals {
     /// `[pixels, Laplacian sum, Laplacian sum of squares, dark, bright]`.
     pub sums: [i64; SUM_COUNT],
     /// Pixels of each class, in the order of [`colour_names::NAMES`] then unnamed: row 0 the whole
     /// picture, row 1 its centre box ([`colour_names::centre_box`]).
     pub colours: [[i64; colour_names::CLASSES]; 2],
+    /// The picture's sharpness grid.
+    pub grid: Grid,
 }
 
-/// The output tensors of one photo: `quality_sums` INT64 `[1, 5]`, then `colour_counts` INT64
-/// `[2, 12]`.
-pub fn outputs(signals: Signals) -> [(&'static str, Tensor); 2] {
+/// The output tensors of one photo: `quality_sums` INT64 `[1, 5]`, `colour_counts` INT64
+/// `[2, 12]`, then `sharpness_grid` INT64 `[rows, cols, 3]`.
+pub fn outputs(signals: Signals) -> [(&'static str, Tensor); 3] {
     let tensor = |name, rows: i64, data: Vec<i64>| {
         (
             name,
@@ -172,6 +288,17 @@ pub fn outputs(signals: Signals) -> [(&'static str, Tensor); 2] {
     [
         tensor(OUTPUT, 1, signals.sums.to_vec()),
         tensor(COLOUR_OUTPUT, 2, signals.colours.concat()),
+        (
+            GRID_OUTPUT,
+            Tensor::Int64 {
+                shape: vec![
+                    i64::from(signals.grid.rows),
+                    i64::from(signals.grid.cols),
+                    GRID_SUMS as i64,
+                ],
+                data: signals.grid.cells.concat(),
+            },
+        ),
     ]
 }
 

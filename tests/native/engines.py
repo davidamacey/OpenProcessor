@@ -33,6 +33,7 @@ from src.domain import (
     frame_engine_wire as wire,
 )
 from src.domain.image_geometry import letterbox_geometry, undo_letterbox
+from tests._sharpness_grid import grid_rects, grid_shape
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +128,14 @@ def _colour_rows() -> list[list[int]]:
     return [row(STUB_SIZE[0] * STUB_SIZE[1]), row((x1 - x0) * (y1 - y0))]
 
 
+def _grid() -> np.ndarray:
+    """The stub's ``sharpness_grid`` (``grid_tensor`` in ``stub.rs``): the blur sums of each cell of
+    its frame's grid."""
+    rows, cols = grid_shape(*STUB_SIZE)
+    cells = [_sums_row((x2 - x1) * (y2 - y1)) for x1, y1, x2, y2 in grid_rects(*STUB_SIZE)]
+    return np.array(cells, np.int64).reshape(rows, cols, 3)
+
+
 def _detect_tensors(input_size: int) -> dict[str, Any]:
     """``detections`` of the stub: the boxes in letterboxed canvas pixels, the letterbox, and the
     blur rows of the frame and of each box's rectangle, as ``geometry.rs`` and ``detect.rs`` do."""
@@ -196,6 +205,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         engine_out.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
         engine_out.QUALITY_SUMS: np.array([_quality_row()], np.int64),
         engine_out.COLOUR_COUNTS: np.array(_colour_rows(), np.int64),
+        engine_out.SHARPNESS_GRID: _grid(),
     }
     every.update(detect)
     every.update(_face_tensors(plan))

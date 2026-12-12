@@ -275,7 +275,7 @@ mod tests {
             ]
         );
         assert_eq!(c.inputs.iter().filter(|t| t.required).count(), 2);
-        assert_eq!(c.outputs.len(), 43);
+        assert_eq!(c.outputs.len(), 44);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),

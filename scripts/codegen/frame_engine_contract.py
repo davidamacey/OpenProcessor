@@ -108,6 +108,7 @@ SHAPES: dict[str, list[int]] = {
     'thumbhash': [-1],
     'quality_sums': [1, 5],
     'colour_counts': [2, 12],
+    'sharpness_grid': [-1, -1, 3],
     'pose_boxes': [-1, 4],
     'pose_keypoints': [-1, -1],
     'pose_scores': [-1],

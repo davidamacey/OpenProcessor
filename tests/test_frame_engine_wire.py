@@ -60,16 +60,22 @@ def test_the_engine_branches_are_the_plan_vocabulary() -> None:
     assert {'signals'} <= set(wire.ENGINE_BRANCHES)
 
 
-def test_a_signals_plan_answers_one_int64_row_of_five_sums() -> None:
+def test_a_signals_plan_answers_the_sums_the_colours_and_the_sharpness_grid() -> None:
     plan = wire.parse_plan(
         _plan(branches=['signals'], detector=None, embed=None, crops='none'), has_boxes=False
     )
     assert plan.branches == ('signals',)
-    assert wire.expected_outputs(plan) == (engine_out.QUALITY_SUMS, engine_out.COLOUR_COUNTS)
+    assert wire.expected_outputs(plan) == (
+        engine_out.QUALITY_SUMS,
+        engine_out.COLOUR_COUNTS,
+        engine_out.SHARPNESS_GRID,
+    )
     assert engine_out.QUALITY_SUMS == 'quality_sums'
     assert engine_out.COLOUR_COUNTS == 'colour_counts'
+    assert engine_out.SHARPNESS_GRID == 'sharpness_grid'
     assert engine_out.OUTPUT_DATATYPES[engine_out.QUALITY_SUMS] == 'INT64'
     assert engine_out.OUTPUT_DATATYPES[engine_out.COLOUR_COUNTS] == 'INT64'
+    assert engine_out.OUTPUT_DATATYPES[engine_out.SHARPNESS_GRID] == 'INT64'
     assert 'signals' in wire.BUILT_BRANCHES
 
 

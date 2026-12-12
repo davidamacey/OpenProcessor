@@ -65,7 +65,8 @@
     ],
     "signals": [
       "quality_sums",
-      "colour_counts"
+      "colour_counts",
+      "sharpness_grid"
     ]
   },
   "branch_states": [
@@ -673,6 +674,15 @@
       "shape": [
         2,
         12
+      ]
+    },
+    {
+      "datatype": "INT64",
+      "name": "sharpness_grid",
+      "shape": [
+        -1,
+        -1,
+        3
       ]
     },
     {

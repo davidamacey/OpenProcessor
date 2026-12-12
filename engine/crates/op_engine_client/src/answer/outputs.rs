@@ -193,7 +193,7 @@ const OCR: [&str; 6] = [
     "ocr_det_scores",
     "ocr_overflow",
 ];
-const SIGNALS: [&str; 2] = ["quality_sums", "colour_counts"];
+const SIGNALS: [&str; 3] = ["quality_sums", "colour_counts", "sharpness_grid"];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
 /// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:

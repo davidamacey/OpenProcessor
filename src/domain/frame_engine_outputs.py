@@ -70,6 +70,13 @@ QUALITY_SUMS = 'quality_sums'
 #: basic colours in :data:`src.domain.colours.PALETTE` order and then unnamed; row 0 is the whole picture,
 #: row 1 its centre box. The reader keeps up to three colours (``pick_colours``).
 COLOUR_COUNTS = 'colour_counts'
+#: INT64 ``[rows, cols, 3]`` of the branch ``signals``: the same picture cut into a grid of cells,
+#: each ``pixels, Laplacian sum, Laplacian sum of squares`` with the Laplacian mirrored at the cell's
+#: own edge (``lap_sums`` of each rectangle, so the cells do not add up to ``quality_sums``). The
+#: long side has 32 cells (fewer when it has fewer pixels), the short side ``round(32 * short /
+#: long)`` (half up, at least 1, at most its pixels); cell ``k`` of an axis of ``n`` cells over
+#: ``side`` pixels spans ``k * side // n`` to ``(k + 1) * side // n``. Rows run top to bottom.
+SHARPNESS_GRID = 'sharpness_grid'
 #: FP32 ``[n, 4]`` of the branch ``pose``: each person box as ``x1, y1, x2, y2``, normalized to the
 #: displayed photo (after orientation), each value clamped to 0 to 1.
 POSE_BOXES = 'pose_boxes'
@@ -122,6 +129,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     THUMBHASH: 'BYTES',
     QUALITY_SUMS: 'INT64',
     COLOUR_COUNTS: 'INT64',
+    SHARPNESS_GRID: 'INT64',
     POSE_BOXES: 'FP32',
     POSE_KEYPOINTS: 'FP32',
     POSE_SCORES: 'FP32',
@@ -162,8 +170,8 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
     # the given box, a score and a class each, and how many rows each given box has
     'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
-    # the quality picture's five sums, then its colour counts, one row each
-    'signals': (QUALITY_SUMS, COLOUR_COUNTS),
+    # the quality picture's five sums, its colour counts, one row each, and its sharpness grid
+    'signals': (QUALITY_SUMS, COLOUR_COUNTS, SHARPNESS_GRID),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
 #: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by

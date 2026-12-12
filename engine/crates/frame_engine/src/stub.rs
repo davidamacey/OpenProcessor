@@ -58,7 +58,7 @@ use crate::admission::Overload;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::branches::faces::region;
-use crate::branches::{colour_names, crops};
+use crate::branches::{colour_names, crops, signals};
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
 use crate::photo::derived_files::{DerivedRequest, DerivedStore, WriteError};
@@ -229,6 +229,26 @@ fn colour_tensor(frame: (u32, u32)) -> Tensor {
     }
 }
 
+/// The `sharpness_grid` of the stub's photo: every cell of the frame's grid with the Laplacian sums
+/// of [`sums_of`] for its pixels (`signals::grid_of`).
+fn grid_tensor(frame: (u32, u32)) -> Tensor {
+    let lap: Vec<[i64; 2]> = signals::grid_rects(frame.0, frame.1)
+        .iter()
+        .map(|[x1, y1, x2, y2]| sums_of((x2 - x1) * (y2 - y1)))
+        .collect();
+    match signals::grid_of(frame.0, frame.1, &lap) {
+        Ok(grid) => Tensor::Int64 {
+            shape: vec![
+                i64::from(grid.rows),
+                i64::from(grid.cols),
+                signals::GRID_SUMS as i64,
+            ],
+            data: grid.cells.concat(),
+        },
+        Err(e) => unreachable!("one pair per cell of the stub frame: {e}"),
+    }
+}
+
 /// The stub's faces: two in frame pixels inside the frame, five landmarks around each centre, at
 /// 0.9; then, as the engine answers `faces.regions`, one template face per region at 0
 /// (`branches/faces/region.rs`).
@@ -375,6 +395,7 @@ fn tensor(
         "ocr_det_scores" => fp32(&[d], 0.7),
         "quality_sums" => quality_tensor(frame),
         "colour_counts" => colour_tensor(frame),
+        "sharpness_grid" => grid_tensor(frame),
         "derivative_jpegs" => Tensor::Bytes(
             plan.derivatives
                 .iter()

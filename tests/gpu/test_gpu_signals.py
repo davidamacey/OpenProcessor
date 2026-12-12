@@ -22,12 +22,13 @@ import pytest
 from PIL import Image
 
 from scripts.codegen import frame_engine_colour_goldens as colour_twin
-from scripts.codegen.frame_engine_signals_goldens import pattern, r5, sums
+from scripts.codegen.frame_engine_signals_goldens import laplacian, pattern, r5, sums
 from src.domain import (
     colours as colour_domain,
     frame_engine_outputs as engine_out,
     frame_engine_wire as wire,
 )
+from tests._sharpness_grid import grid_rects, grid_shape
 
 
 pytestmark = pytest.mark.gpu
@@ -55,7 +56,7 @@ def engine() -> Any:
 
 
 def _ask(
-    engine: Any, data: bytes, *, colours: bool = False
+    engine: Any, data: bytes, *, colours: bool = False, output: str | None = None
 ) -> tuple[str, dict[str, Any], np.ndarray | None]:
     import json
 
@@ -73,7 +74,7 @@ def _ask(
     return (
         status,
         branches,
-        r.as_numpy(engine_out.COLOUR_COUNTS if colours else engine_out.QUALITY_SUMS),
+        r.as_numpy(output or (engine_out.COLOUR_COUNTS if colours else engine_out.QUALITY_SUMS)),
     )
 
 
@@ -117,6 +118,30 @@ def test_the_colour_counts_equal_numpys_integers_on_a_lossless_picture(
     assert got is not None
     assert got.shape == (2, colour_domain.CLASSES)
     assert got.tolist() == colour_twin.counts_of(rgb, colour_twin.class_table())
+
+
+@pytest.mark.parametrize('rgb', _pictures())
+def test_each_grid_cell_equals_numpys_sums_of_its_own_rectangle(
+    engine: Any, rgb: np.ndarray
+) -> None:
+    """Exact: each cell is ``lap_sums`` of its rectangle, the Laplacian mirrored at the cell's edge,
+    so it equals numpy's sums of the cut-out cell (plan 17 section 6, "Exactness test")."""
+    status, branches, got = _ask(engine, _png(rgb), output=engine_out.SHARPNESS_GRID)
+    assert status == 'ok'
+    assert branches['signals'] == {'status': 'ok'}
+    assert got is not None
+    h, w = rgb.shape[:2]
+    rows, cols = grid_shape(w, h)
+    assert got.shape == (rows, cols, 3)
+    want = [_cell(rgb[y1:y2, x1:x2]) for x1, y1, x2, y2 in grid_rects(w, h)]
+    assert got.reshape(-1, 3).tolist() == want
+
+
+def _cell(rgb: np.ndarray) -> list[int]:
+    """``[pixels, sum, sum of squares]`` of one cut-out cell (``sums`` without R5's variance check,
+    which scores a cell under 2 pixels on a side as 0.0)."""
+    lap = laplacian(r5.grey_bt601(rgb))
+    return [lap.size, int(lap.sum()), int((lap * lap).sum())]
 
 
 def _variance(row: np.ndarray) -> float:
