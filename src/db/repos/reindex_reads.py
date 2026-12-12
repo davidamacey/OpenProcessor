@@ -28,7 +28,7 @@ from sqlalchemy import text
 from src.config.region_state import RegionStatus
 from src.db.vector_ddl import SCHEMA
 from src.db.vector_names import checked_table, index_name
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import ANALYSIS_TARGETS, Target
 from src.domain.item_geometry import crop_revision
 from src.domain.storage_keys import make_key
 
@@ -157,7 +157,7 @@ async def page_docs(
 ) -> list[ReadDoc]:
     """Up to ``limit`` subjects with a key above ``after``, in key order. ``skip_gapped_in`` is the id of the space
     whose ``vector_gaps`` rows leave a subject out (see :func:`page_sql`)."""
-    if target is Target.VIDEO_FRAME:
+    if target in ANALYSIS_TARGETS:
         return []
     params = {**_params(project_id, target), 'after': after, 'limit': limit}
     if skip_gapped_in is not None:
@@ -177,7 +177,7 @@ async def docs_by_keys(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> list[ReadDoc]:
     """The subjects among ``keys`` that exist and would be embedded, in key order."""
-    if not keys or target is Target.VIDEO_FRAME:
+    if not keys or target in ANALYSIS_TARGETS:
         return []
     rows = await session.execute(
         text(by_keys_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}
@@ -208,7 +208,7 @@ def total_sql(target: Target) -> str:
 async def count_subjects(session: AsyncSession, project_id: uuid.UUID, target: Target) -> int:
     """How many subjects a full build of ``target`` visits (summary totals, P3). A video-frame space has
     none: the sampled frame is not kept, so its vectors are written by the analysis, never rebuilt here."""
-    if target is Target.VIDEO_FRAME:
+    if target in ANALYSIS_TARGETS:
         return 0
     found = await session.execute(text(total_sql(target)), _params(project_id, target))
     return int(found.scalar_one())
@@ -306,7 +306,7 @@ async def current_revisions(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> dict[int, int]:
     """``{key: revision now}`` of the subjects among ``keys`` that still exist."""
-    if not keys or target is Target.VIDEO_FRAME:
+    if not keys or target in ANALYSIS_TARGETS:
         return {}
     rows = await session.execute(
         text(revisions_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}

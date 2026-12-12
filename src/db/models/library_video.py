@@ -153,6 +153,9 @@ class VideoObjectTrack(Base):
     """``[x1, y1, x2, y2]`` normalised to the displayed frame, at ``best_t_s``."""
     score: Mapped[float] = mapped_column(REAL)
     n_frames: Mapped[int] = mapped_column(Integer)
+    track_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True))
+    """The track's integer key (revision 0078): the ``subject_key`` of its vector in a ``video_track`` space. Never
+    written: a track written again keeps it."""
 
 
 # V18: the videos with a class, newest first by ``photo_key``, under the project
@@ -162,6 +165,8 @@ Index(
     VideoObjectTrack.class_name,
     VideoObjectTrack.photo_key.desc(),
 )
+# A track by its key (the join of a vector row and of a search hit to its track)
+Index('uq_video_object_tracks_key', VideoObjectTrack.track_key, unique=True)
 
 
 class VideoCaption(Base):

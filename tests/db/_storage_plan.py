@@ -30,6 +30,7 @@ import _video_plan as video14
 import _video_processing_plan as video_processing
 import _video_start_offset_plan as video_start_offset
 import _video_still_boxes_plan as still_boxes
+import _video_track_vectors_plan as track_vectors
 
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
@@ -416,6 +417,8 @@ ADDED_COLUMNS_0075 = video_processing.ADDED_COLUMNS
 ADDED_COLUMNS_0076 = {'detections': ('keypoints',)}
 # revision 0077: a kept still's hash, a still box's track and a copied still's time
 ADDED_COLUMNS_0077 = still_boxes.ADDED_COLUMNS
+# revision 0078: the integer key of an object track
+ADDED_COLUMNS_0078 = track_vectors.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -436,6 +439,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0075.get(table, ()),  # 0075
         *ADDED_COLUMNS_0076.get(table, ()),  # 0076
         *ADDED_COLUMNS_0077.get(table, ()),  # 0077
+        *ADDED_COLUMNS_0078.get(table, ()),  # 0078
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
@@ -449,6 +453,10 @@ COLUMNS_NOW = {
     **{t: _after_0041(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
     **video14.COLUMNS,
     'video_frames': (*video14.COLUMNS['video_frames'], *ADDED_COLUMNS_0077['video_frames']),
+    'video_object_tracks': (
+        *video14.COLUMNS['video_object_tracks'],
+        *ADDED_COLUMNS_0078['video_object_tracks'],
+    ),
     **still_boxes.COLUMNS,
     **motion.COLUMNS,
     **{

@@ -273,6 +273,16 @@ def video_frame_vector_delete_statement(lock_key: int, space_key: str) -> str:
     return f'DELETE FROM {qualified(lock_key, "video_frame", space_key)} WHERE subject_key IN {_FRAME_KEYS}'  # nosec B608  validated names
 
 
+_TRACK_KEYS = '(SELECT track_key FROM video_object_tracks WHERE photo_key = ANY(:keys))'
+
+
+def video_track_vector_delete_statement(lock_key: int, space_key: str) -> str:
+    """The delete of the vectors of every object track of the videos among the photos in ``:keys``, run before the
+    photo delete: the track keys are read from ``video_object_tracks`` (``pk_video_object_tracks``, which
+    ``photo_key`` leads) in the statement and never carried as a list."""
+    return f'DELETE FROM {qualified(lock_key, "video_track", space_key)} WHERE subject_key IN {_TRACK_KEYS}'  # nosec B608  validated names
+
+
 def vector_delete_statement(lock_key: int, target: str, space_key: str) -> str:
     """The delete of a subject's vectors, run before the photo delete: a vector table has no foreign
     key to its subject (the template cannot know which table the key points to)."""

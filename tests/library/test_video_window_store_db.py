@@ -20,13 +20,14 @@ from db._library_people_seed import PeopleWorld, new_people_world
 
 from src.config.settings import TritonModelConfig
 from src.db import vector_ddl
-from src.db.repos import video_frames
+from src.db.repos import video_frames, video_track_vectors
 from src.db.repos.analysers import face_detector_analyser, photo_text_analyser
-from src.db.repos.embedding_spaces import SpaceRow, list_spaces
+from src.db.repos.embedding_spaces import SpaceRow, get_model_version_by_id, list_spaces
 from src.db.repos.video_frames import (
     FaceWrite,
     FrameWrite,
     RunStart,
+    StoredWindow,
     TrackWrite,
     WindowSpaces,
     WindowWrite,
@@ -52,6 +53,9 @@ class Lab:
         self.w: PeopleWorld = new_people_world(pg)
         self.frame_space = self._space(Target.VIDEO_FRAME)
         self.face_space = self._space(Target.FACE)
+        self.track_space = self._space(Target.VIDEO_TRACK)
+        self.track_model = self._track_model()
+        self.last = StoredWindow([], 0)
         self.video = self.w.photo(0)
         self.w.sql("UPDATE photos SET media_kind = 'video' WHERE photo_key = %s", self.video)
         self.w.sql(
@@ -68,12 +72,34 @@ class Lab:
 
         return asyncio.run(read())
 
+    def _track_model(self) -> str | None:
+        async def read() -> str | None:
+            version = await run_repo(
+                'read the version', get_model_version_by_id, self.track_space.model_version_id
+            )
+            return None if version is None else version.triton_image_model
+
+        return asyncio.run(read())
+
+    def track_vector(self, n: int) -> list[float]:
+        v = [0.0] * int(self.track_space.dim)
+        v[n % len(v)] = 1.0
+        return v
+
     def vector(self, n: int) -> list[float]:
         v = [0.0] * int(self.frame_space.dim)
         v[n % len(v)] = 1.0
         return v
 
-    def window(self, times: Sequence[float], *, base: int = 0, analyser: int = 0) -> WindowWrite:
+    def window(
+        self,
+        times: Sequence[float],
+        *,
+        base: int = 0,
+        analyser: int = 0,
+        appearance: list[float] | None = None,
+        model: str | None = None,
+    ) -> WindowWrite:
         frames = []
         for t in times:
             faces = []
@@ -100,11 +126,15 @@ class Lab:
                     )
                 ]
             frames.append(FrameWrite(t, 0, 0.5, None, None, self.vector(int(t)), faces, []))
-        tracks = [TrackWrite(base + 9, 'car', 0.0, 2.0, 1.0, [0.1, 0.1, 0.5, 0.5], 0.9, 3)]
+        tracks = [
+            TrackWrite(
+                base + 9, 'car', 0.0, 2.0, 1.0, [0.1, 0.1, 0.5, 0.5], 0.9, 3, appearance, model
+            )
+        ]
         return WindowWrite(frames, tracks, max(times) + 1.0)
 
     def store(self, window: WindowWrite) -> list[str]:
-        async def put(session: Any) -> list[str]:
+        async def put(session: Any) -> StoredWindow:
             face = await face_detector_analyser(
                 session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
             )
@@ -137,11 +167,12 @@ class Lab:
                 self.w.record.lock_key,
                 self.video,
                 rewritten,
-                WindowSpaces(self.frame_space, self.face_space),
+                WindowSpaces(self.frame_space, self.face_space, self.track_space, self.track_model),
                 text_analyser=text,
             )
 
-        return self.w.run(put)
+        self.last = self.w.run(put)
+        return self.last.dropped
 
     def count(self, table: str) -> int:
         return int(
@@ -281,3 +312,40 @@ def test_the_videos_of_another_project_are_not_read_or_flagged(lab: Lab) -> None
         return await choices_of(session, other, [lab.video])
 
     assert lab.w.run(read) == []
+
+
+def _with_vector(lab: Lab, **kw: Any) -> WindowWrite:
+    return lab.window([0.0, 1.0], appearance=lab.track_vector(2), model=lab.track_model, **kw)
+
+
+def test_a_track_vector_lands_once_in_the_video_track_space_however_often_the_window_is_stored(
+    lab: Lab,
+) -> None:
+    """Pending the wave run (R9, R10): one row per track keyed by its ``track_key``."""
+    lab.store(_with_vector(lab))
+    lab.store(_with_vector(lab))
+    assert lab.last.tracks_without_vector == 0
+    assert lab.vectors_in(lab.track_space) == 1
+    assert lab.w.sql(
+        'SELECT count(*) FROM video_object_tracks WHERE photo_key = %s AND track_key IS NOT NULL',
+        lab.video,
+    ) == [(1,)]
+    stored = lab.w.run(
+        lambda session: video_track_vectors.read_vector(session, lab.track_space, lab.video, 9)
+    )
+    assert stored is not None
+
+
+def test_a_vector_of_another_model_is_stored_without_a_vector_and_counted(lab: Lab) -> None:
+    window = lab.window([0.0], appearance=lab.track_vector(2), model='some_other_encoder')
+    lab.store(window)
+    assert lab.last.tracks_without_vector == 1
+    assert lab.count('video_object_tracks') == 1
+    assert lab.vectors_in(lab.track_space) == 0
+
+
+def test_a_flagged_videos_first_window_takes_the_track_vectors_with_the_tracks(lab: Lab) -> None:
+    lab.store(_with_vector(lab))
+    lab.w.run(lambda session: flag_for_reanalysis(session, [lab.video]))
+    lab.store(replace(lab.window([4.0]), start=_start(reset=True)))
+    assert lab.vectors_in(lab.track_space) == 0

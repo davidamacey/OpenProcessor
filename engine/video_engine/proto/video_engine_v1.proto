@@ -87,6 +87,12 @@ message TrackEnded {
   Box best_box = 6;
   float score = 7;
   uint32 n_frames = 8;
+  // Change note (plan 14, TK11a): the track's appearance vector, L2-normalised, in the space of the
+  // library's crop encoder; empty when the track's group makes none. The C++ engine leaves both
+  // fields empty.
+  repeated float appearance = 9;
+  // The served model name that made `appearance`; empty exactly when `appearance` is.
+  string appearance_model = 10;
 }
 
 message WindowCounters {

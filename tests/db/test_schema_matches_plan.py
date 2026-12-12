@@ -31,6 +31,7 @@ import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
 import _video_still_boxes_plan as still_boxes
+import _video_track_vectors_plan as track_vectors
 import psycopg
 import pytest
 
@@ -310,6 +311,8 @@ NAMED_CHECKS |= still_boxes.NAMED_CHECKS
 POLICIES |= still_boxes.POLICIES
 UNPROTECTED |= still_boxes.UNPROTECTED
 FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
+# 0078: the key of an object track (its column is in the whole-schema column plan) and its unique index
+PLAIN_INDEXES |= track_vectors.PLAIN_INDEXES
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

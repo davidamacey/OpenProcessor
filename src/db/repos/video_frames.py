@@ -5,7 +5,8 @@ one transaction (:func:`store_window`): the frames upserted on (``photo_key``, `
 stores nothing twice, the frames' vectors by key set in the video-frame space, the faces of each frame with
 their ``video_frame_key`` and ``track_no`` and their vectors in the face space (and **no** ``face_state``
 row: a video's faces enter the grouping only through its tracks), the text lines of each frame, the ended
-object tracks, and ``library_videos.analysed_to_s``, the resume point. One statement per table.
+object tracks with their appearance vectors in the video-track space, and ``library_videos.analysed_to_s``, the
+resume point. One statement per table.
 
 ``t_s`` is a ``real`` column (4 bytes): :func:`frame_time` is the value the column holds, and every key the
 caller builds from a time goes through it, so the time the engine sent and the time read back are the same.
@@ -36,6 +37,7 @@ from src.db.repos.text_search import insert_text_lines
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
 from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite, replace_still_boxes
+from src.db.repos.video_track_vectors import delete_for_videos, write_vectors
 from src.domain.embedding_spaces import Role, Target
 from src.domain.wire_ids import to_wire
 
@@ -173,6 +175,10 @@ class TrackWrite:
     best_box: Sequence[float]
     score: float
     n_frames: int
+    appearance: Sequence[float] | None = None
+    """The track's appearance vector as the engine sent it (``None``: the track's group makes none)."""
+    appearance_model: str | None = None
+    """The served model name that made ``appearance``."""
 
 
 @dataclass(frozen=True)
@@ -197,10 +203,38 @@ class WindowWrite:
 
 @dataclass(frozen=True)
 class WindowSpaces:
-    """The vector spaces a window writes: the video-frame space and, when faces are on, the face space."""
+    """The vector spaces a window writes: the video-frame space and, when faces are on, the face space, and the
+    video-track space of the object tracks (``None``: the library has none yet)."""
 
     frame: SpaceRow
     face: SpaceRow | None
+    track: SpaceRow | None = None
+    track_model: str | None = None
+    """The served model name of the track space's encoder: a track vector made by another model is never stored."""
+
+
+@dataclass(frozen=True)
+class StoredWindow:
+    """What :func:`store_window` did beyond its rows."""
+
+    dropped: list[str]
+    """The store keys of the still files the run's reset dropped (the caller deletes them after the commit)."""
+    tracks_without_vector: int
+    """Tracks that came with an appearance vector which was not stored: no track space, another model's vector, a
+    vector of another width."""
+
+
+def usable_appearance(track: TrackWrite, spaces: WindowSpaces) -> bool:
+    """Whether the track's vector belongs in the track space: the space exists, the vector says which model made it,
+    that model is the space's and the vector has the space's width. Anything else is stored without a vector."""
+    space = spaces.track
+    return (
+        space is not None
+        and bool(track.appearance)
+        and track.appearance_model is not None
+        and track.appearance_model == spaces.track_model
+        and len(track.appearance or ()) == space.dim
+    )
 
 
 async def _store_frames(
@@ -314,9 +348,10 @@ async def store_window(
     *,
     text_analyser: int,
     box_analysers: BoxAnalysers | None = None,
-) -> list[str]:
+) -> StoredWindow:
     """Write one window in the caller's transaction; the store keys of the still files the run's reset dropped
-    (the caller deletes them after the commit; empty for any window but the first of a reset run).
+    (the caller deletes them after the commit; empty for any window but the first of a reset run) and how many
+    tracks arrived with a vector that was not stored.
     ``box_analysers`` (``None``: the choice keeps no stills for labeling) names the sources whose boxes in the
     window's frames are replaced by the window's own.
 
@@ -372,8 +407,35 @@ async def store_window(
         ],
         key=('photo_key', 'track_no'),
     )
+    refused = await _store_track_vectors(
+        session, project, lock_key, photo_key, window.tracks, spaces
+    )
     await session.execute(_RESUME, {'to_s': window.analysed_to_s, 'photo': photo_key})
-    return dropped
+    return StoredWindow(dropped, refused)
+
+
+async def _store_track_vectors(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    photo_key: int,
+    tracks: Sequence[TrackWrite],
+    spaces: WindowSpaces,
+) -> int:
+    """The appearance vectors of the window's tracks that belong in the track space (never a vector of another
+    model: fail closed); how many tracks sent one that did not."""
+    sent = [t for t in tracks if t.appearance]
+    usable = [t for t in sent if usable_appearance(t, spaces)]
+    if usable and spaces.track is not None:
+        await write_vectors(
+            session,
+            project,
+            lock_key,
+            spaces.track,
+            photo_key,
+            {t.track_no: t.appearance or () for t in usable},
+        )
+    return len(sent) - len(usable)
 
 
 @dataclass(frozen=True)
@@ -544,6 +606,8 @@ async def reset_for_analysis(
         await delete_vectors(session, lock_key, [spaces.frame], frames)
         if spaces.face is not None and faces:
             await delete_vectors(session, lock_key, [spaces.face], faces)
+    if spaces.track is not None:
+        await delete_for_videos(session, lock_key, spaces.track, keys)
     await session.execute(_DROP_TRACKS, {'photos': keys})
     await session.execute(_DROP_STILL_BOXES, {'photos': keys})
     await session.execute(_REWIND, {'photos': keys})

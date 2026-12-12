@@ -142,7 +142,7 @@ async def test_three_builds_start_with_one_key_each_and_the_switch_flag(
 ) -> None:
     reg = _Registry(monkeypatch, _snapshot(_pe_primaries()))
     started = await _start('re-embed-2026-11-26')
-    assert len(started) == len(TARGETS) == 4, 'frame, item, box and video frame'
+    assert len(started) == len(TARGETS) == 5, 'frame, item, box, video frame and video track'
     assert {kw['target'] for kw in reg.registered} == set(TARGETS)
     assert {kw['idempotency_key'] for kw in reg.registered} == {
         f're-embed-2026-11-26:{t.value}' for t in TARGETS
@@ -520,14 +520,15 @@ async def test_a_half_switched_library_flips_only_the_targets_still_on_the_old_e
     which would be taken for a lost race and leave the other two on the old encoder for good."""
     primaries = {s.target: s for s in _pe_primaries()}
     by_hand = _space(Target.FRAME, KEY_CLIP, role=Role.PRIMARY)
+    rest = tuple(t for t in TARGETS if t is not Target.FRAME)
     old_frame = dataclasses.replace(primaries[Target.FRAME], role=Role.OPTIONAL)
     spaces = [
         by_hand,
         old_frame,
-        *(primaries[t] for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
-        *(_space(t, KEY_CLIP) for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
+        *(primaries[t] for t in rest),
+        *(_space(t, KEY_CLIP) for t in rest),
     ]
-    runs = {t: _run() for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)}
+    runs: dict[Target, dict[str, Any]] = {t: _run() for t in rest}
     reg = _Registry(monkeypatch, _snapshot(spaces, runs))
     assert await switch.promote_when_built(PROJECT) is True
     assert reg.flipped == [[(t, KEY_CLIP) for t in TARGETS if t is not Target.FRAME]]

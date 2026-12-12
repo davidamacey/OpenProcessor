@@ -81351,7 +81351,8 @@
           "frame",
           "item_text",
           "face",
-          "video_frame"
+          "video_frame",
+          "video_track"
         ],
         "title": "Target",
         "type": "string"

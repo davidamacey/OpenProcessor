@@ -64,6 +64,7 @@ from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import (
     vector_delete_statement,
     video_frame_vector_delete_statement,
+    video_track_vector_delete_statement,
 )
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
@@ -184,10 +185,12 @@ def _vector_delete(
     videos: media_rows.VideosOfChunk,
 ) -> tuple[str, tuple[int, ...]]:
     """The delete of one space's vectors for the chunk and the keys it takes: by the space's target, the
-    chunk's item, box, face or photo keys; a ``video_frame`` space by the keys of the chunk's videos,
-    whose frame keys the statement reads from ``video_frames``."""
+    chunk's item, box, face or photo keys; a ``video_frame`` or ``video_track`` space by the keys of the chunk's
+    videos, whose frame or track keys the statement reads from ``video_frames`` or ``video_object_tracks``."""
     if target == 'video_frame':
         return video_frame_vector_delete_statement(project.lock_key, space), videos.photo_keys
+    if target == 'video_track':
+        return video_track_vector_delete_statement(project.lock_key, space), videos.photo_keys
     keys = {
         'item': rows.item_keys,
         'item_text': rows.item_keys,

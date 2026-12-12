@@ -19,6 +19,7 @@ from typing import Any
 
 import _video_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _video_still_boxes_plan as still_boxes
+import _video_track_vectors_plan as track_vectors
 import pytest
 from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
@@ -92,7 +93,11 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        later = still_boxes.ADDED_COLUMNS.get(table, ())  # 0077 appends a hash to the frames
+        # 0077 appends a hash to the frames, 0078 a key to the object tracks
+        later = (
+            *still_boxes.ADDED_COLUMNS.get(table, ()),
+            *track_vectors.ADDED_COLUMNS.get(table, ()),
+        )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
@@ -213,6 +218,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     expected = (
         *plan.CLOSED_LISTS[table, name],
         *(('graph', 'plate_boxes', 'plate_read') if table == 'analysers' else ()),
+        *(('video_track',) if table == 'embedding_spaces' else ()),  # 0078, the same way
     )
     assert _check_list(upgrade_sql(), table, name) == expected
     assert models[table] == expected
@@ -489,10 +495,15 @@ def test_a_library_gets_a_video_frame_space_made_by_the_frame_encoder() -> None:
     face: Any = SimpleNamespace(id='face', model_key='face_enc', version=1, native_dim=512)
     project = uuid.uuid4()
     with_video = spaces.default_space_rows(
-        project, frame=frame, crop=crop, created_by='t', face=face, video_frames=True
+        project, frame=frame, crop=crop, created_by='t', face=face, videos=True
     )
     by_target = {row.target: row for row in with_video}
-    assert set(by_target) == {*spaces.DEFAULT_TARGETS, Target.FACE, Target.VIDEO_FRAME}
+    assert set(by_target) == {
+        *spaces.DEFAULT_TARGETS,
+        Target.FACE,
+        Target.VIDEO_FRAME,
+        Target.VIDEO_TRACK,
+    }
     assert (
         by_target[Target.VIDEO_FRAME].model_version_id == by_target[Target.FRAME].model_version_id
     )
