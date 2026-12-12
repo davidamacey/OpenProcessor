@@ -213,20 +213,41 @@ class VideoAnalyseStarted(JobRefWire):
             started_at=None,
             videos=12,
             skipped=[sample(VideoReanalysisLoss)],
+            more_remain=False,
         )['json_schema_extra'],
     )
 
     videos: int = Field(ge=1)
     skipped: list[VideoReanalysisLoss] = Field(default_factory=list)
+    more_remain: bool = Field(
+        default=False,
+        description='A backfill opens at most 1,000 videos a request: more of the library lack the stage; send it again.',
+    )
+
+
+class VideoAnalyseSkipped(LibraryResponse):
+    """The answer of an automatic request (`missing_stage`) that opened nothing because a run would drop stored results
+    of every video it found: no job was started, the videos are recorded as left alone and are not read again."""
+
+    model_config = example(videos=0, skipped=[sample(VideoReanalysisLoss)], more_remain=False)
+
+    videos: Literal[0]
+    skipped: list[VideoReanalysisLoss]
+    more_remain: bool = Field(
+        description='More of the library lack the stage; send the request again.'
+    )
 
 
 class VideoAnalysePreview(LibraryResponse):
     """``POST {L}/videos/analyse/preview``: what the request would do, nothing written."""
 
-    model_config = example(videos=12, losses=[sample(VideoReanalysisLoss)])
+    model_config = example(videos=12, losses=[sample(VideoReanalysisLoss)], more_remain=False)
 
     videos: int = Field(ge=0, description='How many videos would be opened.')
     losses: list[VideoReanalysisLoss]
+    more_remain: bool = Field(
+        description='A backfill reads at most 1,000 videos a request: more of the library lack the stage.'
+    )
 
 
 # --- the video ----------------------------------------------------------------------

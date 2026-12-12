@@ -36,6 +36,7 @@ from src.schemas.curation.library_video import (
     LibraryDefault,
     VideoAnalysePreview,
     VideoAnalyseRequest,
+    VideoAnalyseSkipped,
     VideoAnalyseStarted,
     VideoReanalysisLoss,
 )
@@ -62,7 +63,7 @@ MAX_VIDEOS: Final = 1_000
 DROPS_OUTPUTS: Final = 'reanalysis_drops_outputs'
 
 
-@dataclass(frozen=True)
+@dataclass
 class Opening:
     """What a request opens and what it leaves alone."""
 
@@ -70,6 +71,8 @@ class Opening:
     skipped: list[choice_reads.VideoChoiceRow] = field(default_factory=list)
     losses: Counter[tuple[LossKind, VideoStage]] = field(default_factory=Counter)
     """``(kind, stage)`` of each loss, with the number of videos it touches."""
+    more: bool = False
+    """A backfill read :data:`MAX_VIDEOS` videos and more of the library lack the stage."""
     confirmed: dict[int, list[tuple[LossKind, VideoStage]]] = field(default_factory=dict)
     """For each opened video that has losses (confirmed by the request), the losses the job may run with."""
 
@@ -194,12 +197,15 @@ def _asked(
 
 async def _candidates(
     session: AsyncSession, project: uuid.UUID, body: VideoAnalyseRequest
-) -> list[choice_reads.VideoChoiceRow]:
-    """The videos the request names, less those with a live analysis job.
+) -> tuple[list[choice_reads.VideoChoiceRow], bool]:
+    """The videos the request names, less those with a live analysis job, and whether a backfill left more of
+    the library unread (it reads one page of :data:`MAX_VIDEOS`; what a request flags or skips is gone from the next
+    read, so sending it again goes on).
 
     Raises:
-        RequestRejectedError: no video, every video already queued, or too many (all 422).
+        RequestRejectedError: no video, every video already queued, or a selection of too many (all 422).
     """
+    more = False
     if body.selection is not None:
         scope = await photo_acts.selection_scope(session, project, body.selection)
         keys: list[int] = []
@@ -210,9 +216,11 @@ async def _candidates(
         chosen = await choice_reads.choices_of(session, project, keys)
     else:
         assert body.missing_stage is not None  # the request names exactly one
-        chosen = await choice_reads.videos_missing_stage(
+        page = await choice_reads.videos_missing_stage(
             session, project, body.missing_stage, 0, MAX_VIDEOS + 1
         )
+        more = len(page) > MAX_VIDEOS
+        chosen = page[:MAX_VIDEOS]
     if not chosen:
         raise RequestRejectedError(422, {'error': 'no_video_to_analyse', 'message': NO_VIDEO_WORDS})
     live = await live_images(session, project)
@@ -224,7 +232,7 @@ async def _candidates(
         )
     if len(videos) > MAX_VIDEOS:
         raise RequestRejectedError(422, {'error': 'too_many_videos', 'limit': MAX_VIDEOS})
-    return videos
+    return videos, more
 
 
 async def _opening(
@@ -232,8 +240,10 @@ async def _opening(
 ) -> tuple[Opening, VideoChoice | None, bool]:
     inputs = await _inputs(session, project)
     asked, replaces = _asked(body, inputs)
-    videos = await _candidates(session, project, body)
-    return plan_opening(inputs, videos, asked=asked, confirm=body.confirm_losses), asked, replaces
+    videos, more = await _candidates(session, project, body)
+    opening = plan_opening(inputs, videos, asked=asked, confirm=body.confirm_losses)
+    opening.more = more
+    return opening, asked, replaces
 
 
 def _drops(losses: Counter[tuple[LossKind, VideoStage]]) -> RequestRejectedError:
@@ -251,16 +261,23 @@ async def preview(project: uuid.UUID, body: VideoAnalyseRequest) -> VideoAnalyse
     """What :func:`start` would do, written nowhere."""
     async with async_session_factory()() as session, project_tx(session, project):
         opening, _asked_choice, _replaces = await _opening(session, project, body)
-    return VideoAnalysePreview(videos=len(opening.opened), losses=loss_rows(opening.losses))
+    return VideoAnalysePreview(
+        videos=len(opening.opened), losses=loss_rows(opening.losses), more_remain=opening.more
+    )
 
 
-async def start(project: uuid.UUID, body: VideoAnalyseRequest) -> VideoAnalyseStarted:
+async def start(
+    project: uuid.UUID, body: VideoAnalyseRequest
+) -> VideoAnalyseStarted | VideoAnalyseSkipped:
     """Flag the request's videos, store the choice it names as each one's own and start the analysis of the first.
 
     Raises:
         RequestRejectedError: 422 no video, every video already queued, too many, or a choice that breaks the
             rules (``processing_invalid``); 409 ``reanalysis_drops_outputs`` while a run would drop stored
-            results and ``confirm_losses`` is false (or every video of an automatic request has a loss).
+            results and ``confirm_losses`` is false.
+
+    An automatic request (``missing_stage``) whose every video would lose something starts no job: it records them
+    and answers :class:`VideoAnalyseSkipped`.
     """
     async with async_session_factory()() as session, project_tx(session, project):
         opening, asked, replaces = await _opening(session, project, body)
@@ -278,8 +295,12 @@ async def start(project: uuid.UUID, body: VideoAnalyseRequest) -> VideoAnalyseSt
                     else stored_video_form(asked)
                 )
                 await video_frames.set_requested_choice(session, keys, document)
-    if refused or not opening.opened:
+    if refused:
         raise _drops(opening.losses)
+    if not opening.opened:
+        return VideoAnalyseSkipped(
+            videos=0, skipped=loss_rows(opening.losses), more_remain=opening.more
+        )
     first = opening.opened[0]
     async with async_session_factory()() as session:
         started = await start_job(
@@ -291,4 +312,9 @@ async def start(project: uuid.UUID, body: VideoAnalyseRequest) -> VideoAnalyseSt
         )
     ref = JobRefWire(kind=KIND, kind_label=LABEL, id=str(started.job.id), label=LABEL)
     skipped = loss_rows(opening.losses) if opening.skipped else []
-    return VideoAnalyseStarted(**ref.model_dump(), videos=len(opening.opened), skipped=skipped)
+    return VideoAnalyseStarted(
+        **ref.model_dump(),
+        videos=len(opening.opened),
+        skipped=skipped,
+        more_remain=opening.more,
+    )

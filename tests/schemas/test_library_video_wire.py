@@ -43,6 +43,7 @@ EXPECTED = {
     'VideoAnalyseRequest',
     'VideoReanalysisLoss',
     'VideoAnalyseStarted',
+    'VideoAnalyseSkipped',
     'VideoAnalysePreview',
 }
 

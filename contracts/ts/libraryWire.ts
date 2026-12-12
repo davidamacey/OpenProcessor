@@ -5567,6 +5567,7 @@ export interface VideoAlong {
 export interface VideoAnalysePreview {
   videos: number;
   losses: VideoReanalysisLoss[];
+  more_remain: boolean;
 }
 
 export interface VideoAnalyseRequest {
@@ -5574,6 +5575,12 @@ export interface VideoAnalyseRequest {
   missing_stage: string | null;
   choice: VideoChoiceBody | LibraryDefault | null;
   confirm_losses: boolean;
+}
+
+export interface VideoAnalyseSkipped {
+  videos: number;
+  skipped: VideoReanalysisLoss[];
+  more_remain: boolean;
 }
 
 export interface VideoAnalyseStarted {
@@ -5584,6 +5591,7 @@ export interface VideoAnalyseStarted {
   started_at: string | null;
   videos: number;
   skipped: VideoReanalysisLoss[];
+  more_remain: boolean;
 }
 
 export interface VideoAnalysis {

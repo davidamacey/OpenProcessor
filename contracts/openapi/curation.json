@@ -86844,6 +86844,7 @@
                 "videos": 3
               }
             ],
+            "more_remain": false,
             "videos": 12
           }
         ],
@@ -86855,6 +86856,11 @@
             "title": "Losses",
             "type": "array"
           },
+          "more_remain": {
+            "description": "A backfill reads at most 1,000 videos a request: more of the library lack the stage.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
           "videos": {
             "description": "How many videos would be opened.",
             "minimum": 0.0,
@@ -86864,7 +86870,8 @@
         },
         "required": [
           "videos",
-          "losses"
+          "losses",
+          "more_remain"
         ],
         "title": "VideoAnalysePreview",
         "type": "object"
@@ -86937,6 +86944,50 @@
         "title": "VideoAnalyseRequest",
         "type": "object"
       },
+      "VideoAnalyseSkipped": {
+        "additionalProperties": false,
+        "description": "The answer of an automatic request (`missing_stage`) that opened nothing because a run would drop stored results\nof every video it found: no job was started, the videos are recorded as left alone and are not read again.",
+        "examples": [
+          {
+            "more_remain": false,
+            "skipped": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "videos": 0
+          }
+        ],
+        "properties": {
+          "more_remain": {
+            "description": "More of the library lack the stage; send the request again.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "videos": {
+            "const": 0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "skipped",
+          "more_remain"
+        ],
+        "title": "VideoAnalyseSkipped",
+        "type": "object"
+      },
       "VideoAnalyseStarted": {
         "additionalProperties": false,
         "description": "The answer of a re-analysis: the job of the first video, how many were opened, and the videos left alone\nbecause a run would drop stored results (an automatic pass records them and never confirms).",
@@ -86946,6 +86997,7 @@
             "kind": "library_video_analyse",
             "kind_label": "Video analysis",
             "label": "Video analysis",
+            "more_remain": false,
             "skipped": [
               {
                 "kind": "detector_replaced",
@@ -86973,6 +87025,12 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "more_remain": {
+            "default": false,
+            "description": "A backfill opens at most 1,000 videos a request: more of the library lack the stage; send it again.",
+            "title": "More Remain",
+            "type": "boolean"
           },
           "skipped": {
             "items": {
@@ -142779,7 +142837,7 @@
     },
     "/curation/projects/{project}/library/videos/analyse": {
       "post": {
-        "description": "Analyze videos again with the tasks asked for: the selection's (`selection`), or the library's analyzed videos\nthat lack a stage (`missing_stage`, the backfill a Processing write offers). A `choice` is kept as each video's\nown (`{library_default: true}` clears it). Nothing stored is dropped when this answers: the new run drops the old\nresults when its first window is stored, and every run keeps the stages already stored. The answer is the first\nvideo's job. 422 when the selection has no video, every chosen video is already waiting or being analyzed (it says\nhow many), there are more than 1,000, or the choice breaks the rules (`processing_invalid`); 409\n`reanalysis_drops_outputs` (with the losses) while a run would replace or drop stored results and\n`confirm_losses` is false, and for a backfill whose every video would.",
+        "description": "Analyze videos again with the tasks asked for: the selection's (`selection`), or the library's analyzed videos\nthat lack a stage (`missing_stage`, the backfill a Processing write offers). A `choice` is kept as each video's\nown (`{library_default: true}` clears it). Nothing stored is dropped when this answers: the new run drops the old\nresults when its first window is stored, and every run keeps the stages already stored. The answer is the first\nvideo's job. 422 when the selection has no video, every chosen video is already waiting or being analyzed (it says\nhow many), there are more than 1,000, or the choice breaks the rules (`processing_invalid`); 409\n`reanalysis_drops_outputs` (with the losses) while a run would replace or drop stored results and\n`confirm_losses` is false. A backfill (`missing_stage`) reads one page of 1,000 videos (`more_remain`: send it\nagain); when every video it read would lose something it starts no job and answers 200 with `videos: 0` and the\n`skipped` losses.",
         "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
         "parameters": [
           {
@@ -142827,7 +142885,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VideoAnalyseStarted"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoAnalyseStarted"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoAnalyseSkipped"
+                    }
+                  ],
+                  "title": "Response Analyse Videos Curation Projects  Project  Library Videos Analyse Post"
                 }
               }
             },

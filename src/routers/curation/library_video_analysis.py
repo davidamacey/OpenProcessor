@@ -49,6 +49,7 @@ from src.schemas.curation.library_video import (
     PlaybackRequest,
     VideoAnalysePreview,
     VideoAnalyseRequest,
+    VideoAnalyseSkipped,
     VideoAnalyseStarted,
     VideoDetail,
 )
@@ -89,15 +90,15 @@ _ANALYSE_ERRORS: dict[int | str, dict[str, Any]] = {
 
 @router.post(
     '/library/videos/analyse',
-    response_model=VideoAnalyseStarted,
+    response_model=VideoAnalyseStarted | VideoAnalyseSkipped,
     status_code=202,
     tags=[TAG],
     responses=_ANALYSE_ERRORS,
     dependencies=LIBRARY,
 )
 async def analyse_videos(
-    body: VideoAnalyseRequest, _job_key: JobStartKey = None
-) -> VideoAnalyseStarted:
+    body: VideoAnalyseRequest, response: Response, _job_key: JobStartKey = None
+) -> VideoAnalyseStarted | VideoAnalyseSkipped:
     """Analyze videos again with the tasks asked for: the selection's (`selection`), or the library's analyzed videos
     that lack a stage (`missing_stage`, the backfill a Processing write offers). A `choice` is kept as each video's
     own (`{library_default: true}` clears it). Nothing stored is dropped when this answers: the new run drops the old
@@ -105,8 +106,13 @@ async def analyse_videos(
     video's job. 422 when the selection has no video, every chosen video is already waiting or being analyzed (it says
     how many), there are more than 1,000, or the choice breaks the rules (`processing_invalid`); 409
     `reanalysis_drops_outputs` (with the losses) while a run would replace or drop stored results and
-    `confirm_losses` is false, and for a backfill whose every video would."""
-    return await reanalyse.start(current_project_id(), body)
+    `confirm_losses` is false. A backfill (`missing_stage`) reads one page of 1,000 videos (`more_remain`: send it
+    again); when every video it read would lose something it starts no job and answers 200 with `videos: 0` and the
+    `skipped` losses."""
+    answer = await reanalyse.start(current_project_id(), body)
+    if isinstance(answer, VideoAnalyseSkipped):
+        response.status_code = 200  # no job was started
+    return answer
 
 
 @router.post(

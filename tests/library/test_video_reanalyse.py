@@ -18,7 +18,11 @@ from src.db.repos import video_frames
 from src.db.repos.video_reanalysis_reads import VideoChoiceRow
 from src.domain.video_choice import VideoFacts, resolve_video_choice, stored_video_choice
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_video import VideoAnalyseRequest
+from src.schemas.curation.library_video import (
+    VideoAnalyseRequest,
+    VideoAnalyseSkipped,
+    VideoAnalyseStarted,
+)
 from src.services.library.video import reanalyse
 from src.services.library.video.analyse_choice import ChoiceInputs
 
@@ -262,6 +266,7 @@ async def test_the_chosen_videos_are_flagged_set_pending_and_nothing_is_dropped(
     assert started['jobs'] == [
         ('library_video_analyse', {'image_id': to_wire(uuid.UUID(int=3)), 'priority': 'fresh'})
     ]
+    assert isinstance(ref, VideoAnalyseStarted)
     assert (ref.kind, ref.id, ref.videos, ref.skipped) == (
         'library_video_analyse',
         str(uuid.UUID(int=77)),
@@ -458,7 +463,7 @@ async def test_a_backfill_opens_the_videos_without_a_loss_and_records_the_others
 
 
 @pytest.mark.asyncio
-async def test_a_backfill_where_every_video_would_lose_something_records_them_and_answers_409(
+async def test_a_backfill_where_every_video_would_lose_something_records_them_and_opens_nothing(
     started: dict[str, Any],
 ) -> None:
     library = resolve_video_choice(
@@ -466,11 +471,38 @@ async def test_a_backfill_where_every_video_would_lose_something_records_them_an
     )
     started['inputs'] = ChoiceInputs(library, False, FACTS)
     started['rows'] = [_analysed(4)]
-    with pytest.raises(RequestRejectedError) as raised:
-        await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='detect'))
-    assert raised.value.status_code == 409
+    answer = await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='detect'))
+    assert isinstance(answer, VideoAnalyseSkipped)
+    assert answer.videos == 0
+    assert [(row.kind, row.videos) for row in answer.skipped] == [('detector_replaced', 1)]
     assert (4, 'video_reanalysis', 'skipped', 'would_drop_outputs') in started['ledger']
     assert started['flagged'] == []
+    assert started['jobs'] == [], 'nothing opened, so no job'
+
+
+@pytest.mark.asyncio
+async def test_a_backfill_of_a_library_over_the_limit_reads_one_page_and_says_more_remain(
+    started: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reanalyse, 'MAX_VIDEOS', 2)
+    started['rows'] = [_analysed(1), _analysed(2), _analysed(3)]
+    answer = await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='ocr'))
+    assert isinstance(answer, VideoAnalyseStarted)
+    assert (answer.videos, answer.more_remain) == (2, True)
+    assert started['flagged'] == [[1, 2]]
+    assert started['missing'] == ('ocr', 0, 3)
+    preview = await reanalyse.preview(PROJECT, VideoAnalyseRequest(missing_stage='ocr'))
+    assert (preview.videos, preview.more_remain) == (2, True)
+
+
+@pytest.mark.asyncio
+async def test_a_backfill_that_read_everything_says_nothing_remains(
+    started: dict[str, Any],
+) -> None:
+    started['rows'] = [_analysed(1)]
+    answer = await reanalyse.start(PROJECT, VideoAnalyseRequest(missing_stage='ocr'))
+    assert isinstance(answer, VideoAnalyseStarted)
+    assert answer.more_remain is False
 
 
 def test_a_request_names_exactly_one_target_and_a_backfill_takes_no_choice() -> None:

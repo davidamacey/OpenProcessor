@@ -51148,6 +51148,7 @@
                 "videos": 3
               }
             ],
+            "more_remain": false,
             "videos": 12
           }
         ],
@@ -51159,6 +51160,11 @@
             "title": "Losses",
             "type": "array"
           },
+          "more_remain": {
+            "description": "A backfill reads at most 1,000 videos a request: more of the library lack the stage.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
           "videos": {
             "description": "How many videos would be opened.",
             "minimum": 0,
@@ -51168,7 +51174,8 @@
         },
         "required": [
           "videos",
-          "losses"
+          "losses",
+          "more_remain"
         ],
         "title": "VideoAnalysePreview",
         "type": "object"
@@ -51244,6 +51251,50 @@
         "title": "VideoAnalyseRequest",
         "type": "object"
       },
+      "VideoAnalyseSkipped": {
+        "additionalProperties": false,
+        "description": "The answer of an automatic request (`missing_stage`) that opened nothing because a run would drop stored results\nof every video it found: no job was started, the videos are recorded as left alone and are not read again.",
+        "examples": [
+          {
+            "more_remain": false,
+            "skipped": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "videos": 0
+          }
+        ],
+        "properties": {
+          "more_remain": {
+            "description": "More of the library lack the stage; send the request again.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "videos": {
+            "const": 0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "skipped",
+          "more_remain"
+        ],
+        "title": "VideoAnalyseSkipped",
+        "type": "object"
+      },
       "VideoAnalyseStarted": {
         "additionalProperties": false,
         "description": "The answer of a re-analysis: the job of the first video, how many were opened, and the videos left alone\nbecause a run would drop stored results (an automatic pass records them and never confirms).",
@@ -51253,6 +51304,7 @@
             "kind": "library_video_analyse",
             "kind_label": "Video analysis",
             "label": "Video analysis",
+            "more_remain": false,
             "skipped": [
               {
                 "kind": "detector_replaced",
@@ -51281,6 +51333,12 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "more_remain": {
+            "default": false,
+            "description": "A backfill opens at most 1,000 videos a request: more of the library lack the stage; send it again.",
+            "title": "More Remain",
+            "type": "boolean"
           },
           "skipped": {
             "items": {

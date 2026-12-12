@@ -51,7 +51,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     async def preview(project: Any, body: Any) -> VideoAnalysePreview:
         seen.append(('preview', body))
-        return VideoAnalysePreview(videos=2, losses=[])
+        return VideoAnalysePreview(videos=2, losses=[], more_remain=False)
 
     monkeypatch.setattr(router_module.reanalyse, 'start', start)
     monkeypatch.setattr(router_module.reanalyse, 'preview', preview)
@@ -78,6 +78,7 @@ def test_a_selection_is_analyzed_again_with_a_202_and_the_served_shape(
         'started_at': None,
         'videos': 1,
         'skipped': [],
+        'more_remain': False,
     }
     assert [name for name, _ in api.calls] == ['start']
 
@@ -112,7 +113,7 @@ def test_a_backfill_names_only_its_stage(
 def test_the_preview_answers_what_it_would_do_and_is_marked_read_only(api: SimpleNamespace) -> None:
     reply = api.client.post(f'{BASE}/preview', json=SELECTION)
     assert reply.status_code == 200
-    assert reply.json() == {'videos': 2, 'losses': []}
+    assert reply.json() == {'videos': 2, 'losses': [], 'more_remain': False}
     openapi = api.client.app.openapi()
     operation = openapi['paths']['/curation/projects/{project}/library/videos/analyse/preview'][
         'post'
@@ -124,6 +125,21 @@ def test_the_old_bare_selection_body_is_refused_not_accepted_as_a_shim(
     api: SimpleNamespace,
 ) -> None:
     assert api.client.post(BASE, json={'image_ids': ['a' * 32]}).status_code == 422
+
+
+def test_a_backfill_that_opened_nothing_is_a_200_with_no_job(
+    api: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation import library_video_analysis as router_module
+    from src.schemas.curation.library_video import VideoAnalyseSkipped
+
+    async def nothing(*_a: Any) -> VideoAnalyseSkipped:
+        return VideoAnalyseSkipped(videos=0, skipped=[], more_remain=True)
+
+    monkeypatch.setattr(router_module.reanalyse, 'start', nothing)
+    reply = api.client.post(BASE, json={'missing_stage': 'ocr'})
+    assert reply.status_code == 200
+    assert reply.json() == {'videos': 0, 'skipped': [], 'more_remain': True}
 
 
 def test_a_service_refusal_keeps_its_status(
