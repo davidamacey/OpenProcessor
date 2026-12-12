@@ -8,10 +8,13 @@
 //!
 //! 1. [`FrontCard::convert`]: the decoded planes become the shown RGB frame in a slot of the video's
 //!    ring ([`GpuSlots`], frame-pool memory freed in order on the prep stream), on the card after
-//!    the decoder's post-processing (its `ready_event`); the stream is waited for, because the
-//!    decoder unmaps the surface when the call returns;
-//! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, which is
-//!    filled and written by the photo path's resample kernels; one event after the writes hands
+//!    the decoder's post-processing (its `ready_event`); the host waits for nothing: an event
+//!    recorded after the convert goes back to the decoder, which unmaps its surface once the event
+//!    is over, and stays with the slot for the readers on other streams (the still encoder's
+//!    stream waits for it on the card, the tracker's thread on the host);
+//! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, and one
+//!    letterbox launch writes every canvas of every call ([`VideoKernels::write_inputs`]); one
+//!    event after the writes hands
 //!    the inputs to the models (each model's stream waits for it on the card), and the calls go
 //!    out together, each owning its slot ([`OwnedCall`]);
 //! 3. [`FrontCard::encode_still`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
@@ -25,17 +28,17 @@ use std::time::Duration;
 
 use gpu_frame::{
     AllocError, CallTurn, Charge, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders,
-    Event, FramePool, InputArena, InputSlot, SliceError, Stream, WaitOnDrop,
+    Event, FramePool, InputArena, SliceError, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
-use gpu_video::session::DecodedFrame;
+use gpu_video::VideoError;
+use gpu_video::session::{DecodedFrame, ReadsDone};
 use tokio::runtime::Handle;
 
 use super::analyser::{DeviceCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
-use super::bands::pad_bands;
-use super::kernel::VideoKernels;
+use super::kernel::{InputWrite, VideoKernels};
 use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
@@ -73,6 +76,9 @@ pub struct ShownFrame {
     buf: DeviceBuf,
     width: u32,
     height: u32,
+    /// Recorded on the prep stream after the convert that wrote the slot last: what a reader on
+    /// another stream waits for. `None` before the first convert.
+    ready: Option<Arc<Event>>,
 }
 
 impl DeviceRange for ShownFrame {
@@ -120,6 +126,7 @@ impl SlotMemory for GpuSlots {
             buf,
             width: size.width,
             height: size.height,
+            ready: None,
         })
     }
 
@@ -144,6 +151,22 @@ impl SlotMemory for GpuSlots {
             .filter(|e| !e.is_complete())
             .try_for_each(|e| self.prep.wait_event(e))
             .map_err(|e| RingError::Device(e.to_string()))
+    }
+}
+
+/// The convert's event as the decoder's completion: its surface is free once it is over.
+#[derive(Debug)]
+struct ConvertDone(Arc<Event>);
+
+impl ReadsDone for ConvertDone {
+    fn is_done(&self) -> Result<bool, VideoError> {
+        Ok(self.0.is_complete())
+    }
+
+    fn wait(&self) -> Result<(), VideoError> {
+        self.0
+            .synchronize()
+            .map_err(|e| VideoError::Sink(format!("the convert's event: {e}")))
     }
 }
 
@@ -360,43 +383,29 @@ impl<C: VideoCalls> GpuPixels<C> {
         })
     }
 
-    /// Queues the fill of the call's pad bands (what no resample writes) and its resamples from
-    /// `frame` on the stream.
-    fn write_input(
+    /// The wait for the decoder's post-processing, the convert and the event after it, all on the
+    /// prep stream. The decoder unmaps its surface when the event is over, not when this returns:
+    /// the host waits for nothing (CUDA Programming Guide 13, 4.2 "Streams": work on a stream runs
+    /// in order, `cudaStreamWaitEvent` orders streams on the device).
+    fn queue_convert(
         &mut self,
-        frame: &ShownFrame,
-        call: &DeviceCall<'_>,
-        slice: &InputSlot,
-    ) -> Result<(), GpuFault> {
-        let card = &self.card;
-        let sets = call
-            .resamples
-            .iter()
-            .map(|r| {
-                card.prep
-                    .weights(&mut self.weights, &card.parts.frames, &self.stream, r)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for band in pad_bands(call.input, call.resamples) {
-            if band.width == band.pitch {
-                let len = band.pitch * band.height;
-                self.stream.memset(slice, band.offset, len, call.fill)?;
-            } else {
-                self.stream.memset_2d(
-                    slice,
-                    band.offset,
-                    band.pitch,
-                    band.width,
-                    band.height,
-                    call.fill,
-                )?;
-            }
+        frame: &DecodedFrame,
+        geometry: &Geometry,
+        into: &mut ShownFrame,
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
+        if frame.ready_event != 0 {
+            let event = usize::try_from(frame.ready_event).map_err(fault)?;
+            // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
+            // over, made in the device's primary context, which is this stream's
+            unsafe { self.stream.wait_raw_event(event) }.map_err(fault)?;
         }
-        for (r, set) in call.resamples.iter().zip(&sets) {
-            card.prep
-                .resample(&card.parts.frames, &self.stream, frame, slice, r, set)?;
-        }
-        Ok(())
+        self.card
+            .video
+            .convert(&self.stream, frame, geometry, self.rotation_deg, into)
+            .map_err(fault)?;
+        let done = Arc::new(self.stream.record().map_err(fault)?);
+        into.ready = Some(Arc::clone(&done));
+        Ok(Some(Box::new(ConvertDone(done))))
     }
 }
 
@@ -412,20 +421,14 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         frame: &DecodedFrame,
         geometry: &Geometry,
         into: &mut ShownFrame,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         self.card.parts.ctx.bind().map_err(fault)?;
-        if frame.ready_event != 0 {
-            let event = usize::try_from(frame.ready_event).map_err(fault)?;
-            // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
-            // over, made in the device's primary context, which is this stream's
-            unsafe { self.stream.wait_raw_event(event) }.map_err(fault)?;
+        let queued = self.queue_convert(frame, geometry, into);
+        if queued.is_err() {
+            // what was queued before the failure reads the surface the decoder unmaps next
+            let _ = self.stream.synchronize();
         }
-        self.card
-            .video
-            .convert(&self.stream, frame, geometry, self.rotation_deg, into)
-            .map_err(fault)?;
-        // the decoder reuses its surface once this returns
-        self.stream.synchronize().map_err(fault)
+        queued
     }
 
     fn submit(
@@ -448,7 +451,6 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         from: &Lease<GpuSlots>,
         halt: &Halt,
     ) -> Result<Vec<u8>, AnalyseError> {
-        // the convert was waited for, so an encoder on another stream reads the frame whole
         let frame = from.buf();
         let parts = &self.card.parts;
         parts.ctx.bind().map_err(fault)?;
@@ -458,6 +460,11 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
                 parts.encoders.create(&stream).map_err(fault)
             },
             |encoder| {
+                // the encoder's stream is not the prep stream: it waits, on the card, for the
+                // convert that wrote the slot (CUDA Programming Guide 13, `cudaStreamWaitEvent`)
+                if let Some(ready) = &frame.ready {
+                    encoder.stream().wait_event(ready).map_err(fault)?;
+                }
                 encoder
                     .encode(
                         frame,
@@ -502,9 +509,21 @@ impl<C: VideoCalls> GpuPixels<C> {
         // declared after the slots, so dropped before them: a failed launch leaves the earlier
         // ones writing the slots, which go back to the region only once the stream is waited for
         let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
-        for (call, slot) in calls.iter().zip(&slots) {
-            self.write_input(frame, call, slot).map_err(stage_fault)?;
-        }
+        let writes: Vec<_> = calls
+            .iter()
+            .zip(&slots)
+            .map(|(call, input)| InputWrite { call, input })
+            .collect();
+        card.video
+            .write_inputs(
+                &card.prep,
+                &mut self.weights,
+                &card.parts.frames,
+                &self.stream,
+                frame,
+                &writes,
+            )
+            .map_err(stage_fault)?;
         let ready = Arc::new(self.stream.record().map_err(stage_fault)?);
         wait.disarm();
         Ok(calls
@@ -549,6 +568,16 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         };
         self.card.parts.ctx.bind().map_err(fault)?;
         GpuBackend::new(kernels, params).map_err(fault)
+    }
+
+    fn await_convert(&self, slot: &Lease<GpuSlots>) -> Result<(), AnalyseError> {
+        // the tracker's backend runs on a stream of its own that this crate cannot order on the
+        // card (lane E1 gives it an event wait); the thread of the track side waits instead, and
+        // the decode side does not
+        match &slot.buf().ready {
+            Some(ready) => ready.synchronize().map_err(fault),
+            None => Ok(()),
+        }
     }
 
     fn step_with<R>(&self, slot: &Lease<GpuSlots>, step: impl FnOnce(&FrameView) -> R) -> R {

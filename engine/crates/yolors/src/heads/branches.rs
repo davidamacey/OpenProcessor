@@ -12,7 +12,7 @@ use gpu_nn::net::{BufferId, Decode, DecodeBuffers, RowForm, Step, View};
 use gpu_nn::shape::{Activation, AnchorLevels, Levels, Scaling};
 
 use crate::SpecError;
-use crate::arch::blocks::conv::{conv_new, dwconv_new};
+use crate::arch::blocks::conv::{conv_new, conv_siblings, dwconv_new};
 use crate::arch::graph::{Lowering, Map, Params};
 use crate::arch::spec::{ClassTower, Spec};
 
@@ -119,15 +119,29 @@ impl Trunk {
         let (name, prefix) = (&self.name, self.prefix);
         let mut row_off = 0;
         for (l, x) in self.levels.iter().enumerate() {
-            let dst = flat(raw, self.bins, row_off, x.hw);
-            box_branch(lw, &format!("{name}.{prefix}cv2.{l}"), *x, c2, dst);
-            let dst = flat(cls, self.nc, row_off, x.hw);
-            cls_branch(
-                lw,
-                &format!("{name}.{prefix}cv3.{l}"),
-                (*x, c3, self.class_tower),
-                dst,
+            let (box_name, cls_name) = (
+                format!("{name}.{prefix}cv2.{l}"),
+                format!("{name}.{prefix}cv3.{l}"),
             );
+            let box_dst = flat(raw, self.bins, row_off, x.hw);
+            let cls_dst = flat(cls, self.nc, row_off, x.hw);
+            if self.class_tower == ClassTower::Plain {
+                // Both branches open with a 3x3 `Conv` of `x`: one launch writing both hidden maps.
+                let joint = lw.new_map(x.hw, c2 + c3);
+                let [t_box, t_cls] = conv_siblings(
+                    lw,
+                    [&format!("{box_name}.0"), &format!("{cls_name}.0")],
+                    (*x, joint),
+                    (c2, c3),
+                    (3, 1),
+                    Activation::Silu,
+                );
+                box_tail(lw, &box_name, t_box, c2, box_dst);
+                plain_cls_tail(lw, &cls_name, t_cls, c3, cls_dst);
+            } else {
+                box_branch(lw, &box_name, *x, c2, box_dst);
+                cls_branch(lw, &cls_name, (*x, c3, self.class_tower), cls_dst);
+            }
             more(lw, (l, *x, row_off));
             row_off += self.geometry.sizes[l];
         }
@@ -152,8 +166,26 @@ pub(super) fn flat(buf: BufferId, c: usize, row_off: usize, hw: (usize, usize)) 
 /// whose last convolution has no activation. `c2` is the hidden width.
 pub(super) fn box_branch(lw: &mut Lowering, name: &str, x: Map, c2: usize, dst: Map) {
     let t1 = conv_new(lw, &format!("{name}.0"), x, c2, (3, 1), Activation::Silu);
+    box_tail(lw, name, t1, c2, dst);
+}
+
+/// The box branch after its first convolution `t1`.
+fn box_tail(lw: &mut Lowering, name: &str, t1: Map, c2: usize, dst: Map) {
     let t2 = conv_new(lw, &format!("{name}.1"), t1, c2, (3, 1), Activation::Silu);
     plain_1x1(lw, &format!("{name}.2"), t2, dst, Activation::None);
+}
+
+/// The plain class branch after its first convolution `t1`.
+fn plain_cls_tail(lw: &mut Lowering, name: &str, t1: Map, hidden: usize, dst: Map) {
+    let t2 = conv_new(
+        lw,
+        &format!("{name}.1"),
+        t1,
+        hidden,
+        (3, 1),
+        Activation::Silu,
+    );
+    plain_1x1(lw, &format!("{name}.2"), t2, dst, Activation::Sigmoid);
 }
 
 /// The class branch from `x` through `hidden` channels to the class probabilities in `dst`: the depthwise tower
@@ -164,7 +196,7 @@ pub(super) fn cls_branch(
     (x, hidden, tower): (Map, usize, ClassTower),
     dst: Map,
 ) {
-    let last = match tower {
+    match tower {
         ClassTower::Depthwise => {
             let d1 = dwconv_new(lw, &format!("{name}.0.0"), x, 3, Activation::Silu);
             let p1 = conv_new(
@@ -176,14 +208,15 @@ pub(super) fn cls_branch(
                 Activation::Silu,
             );
             let d2 = dwconv_new(lw, &format!("{name}.1.0"), p1, 3, Activation::Silu);
-            conv_new(
+            let last = conv_new(
                 lw,
                 &format!("{name}.1.1"),
                 d2,
                 hidden,
                 (1, 1),
                 Activation::Silu,
-            )
+            );
+            plain_1x1(lw, &format!("{name}.2"), last, dst, Activation::Sigmoid);
         }
         ClassTower::Plain => {
             let t1 = conv_new(
@@ -194,17 +227,9 @@ pub(super) fn cls_branch(
                 (3, 1),
                 Activation::Silu,
             );
-            conv_new(
-                lw,
-                &format!("{name}.1"),
-                t1,
-                hidden,
-                (3, 1),
-                Activation::Silu,
-            )
+            plain_cls_tail(lw, name, t1, hidden, dst);
         }
-    };
-    plain_1x1(lw, &format!("{name}.2"), last, dst, Activation::Sigmoid);
+    }
 }
 
 /// A plain `nn.Conv2d` 1x1 (no folded batch norm: tensors `<name>.weight` and `<name>.bias`).

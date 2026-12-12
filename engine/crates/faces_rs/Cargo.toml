@@ -27,6 +27,10 @@ required-features = ["kernels"]
 name = "compact_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "device_fusion_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 safetensors.workspace = true
 tempfile.workspace = true

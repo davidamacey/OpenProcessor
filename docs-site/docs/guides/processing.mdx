@@ -50,8 +50,8 @@ reason and stays off. Besides the tasks you can:
 - pick how often a still is taken, from the intervals the server offers;
 - turn on **Keep stills for labeling**: the analysis then keeps every still that holds a box (an object
   the detector found, a person the pose model found) and stores the boxes with it, so the stills can be
-  [sent to a project](./send-to-project.mdx) and labeled there. The **Objects for labeling** preset is
-  the object detector with the stills kept. Poses and prompts work only on kept stills, so turning one
+  [sent to a project](./send-to-project.mdx) and labeled there. The **Label objects** preset (`label_objects`)
+  is the object detector with the stills kept. Poses and prompts work only on kept stills, so turning one
   of them on while the stills are not kept is refused: turn **Keep stills for labeling** on first.
 - turn on **Prompts (SAM 3)** for videos: the analysis then keeps every still it takes (up to 900 a
   video), and a follow-up job on the `open_vocab` queue runs your active

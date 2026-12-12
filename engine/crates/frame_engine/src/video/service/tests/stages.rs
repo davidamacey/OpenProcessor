@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use gpu_frame::CallError;
 use gpu_track::dcf::RgbFrame;
+use gpu_video::session::ReadsDone;
 
 use super::*;
 use crate::video::analyser::{
@@ -116,7 +117,7 @@ impl FrontCard for ScriptFront {
         _frame: &DecodedFrame,
         geometry: &Geometry,
         into: &mut HostBuf,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         let n = self.0.converted.fetch_add(1, Ordering::SeqCst) + 1;
         if self.0.fail_convert_at == Some(n) {
             return Err(AnalyseError("the stub card failed".into()));
@@ -126,7 +127,7 @@ impl FrontCard for ScriptFront {
             geometry.shown.height as usize,
         );
         into.frame = Some(RgbFrame::new(w, h, vec![90; w * h * 3]).expect("sized"));
-        Ok(())
+        Ok(None)
     }
 
     fn submit(
@@ -178,7 +179,7 @@ impl Drop for TimedDecode {
 }
 
 impl FrameSink for TimedDecode {
-    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         self.inner.frame(frame)
     }
 

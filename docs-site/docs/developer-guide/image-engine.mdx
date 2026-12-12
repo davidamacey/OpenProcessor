@@ -121,6 +121,29 @@ The video path is in the engine (NVDEC decode, the resident detector and face se
 nvJPEG stills) but the compose `video-engine-*` services still run the DeepStream engine until the native video path
 passes its gate.
 
+## Sibling convolution fusion
+
+Convolutions that read the same input with the same kernel, stride and activation, and write side by side in one
+buffer, are lowered as one `convmma` launch over weights joined along the output channels (`Fusion::Siblings`, the default
+of `yolors::arch::lower` and `faces_rs::scrfd::lower`). Every output element still sums the same products in the same
+`K` order, so the fused program answers the unfused one bit for bit. `Fusion::Off` (`lower_with`) is the reference the
+device tests compare against, and the tensor list of an architecture (`expected_tensors`) is read from it; a fused weight
+names every checkpoint tensor it joins (`WeightPlan::parts` in `yolors`, `Recipe::Join` in `faces_rs`), so the manifest
+check is unchanged.
+
+| Family | What fuses |
+|---|---|
+| YOLO `C3` and `C3k` | `cv1` and the bypass `cv2` write both halves of the concatenation buffer in one launch |
+| YOLO heads with a plain class tower (YOLOv8, YOLOv5u) | the first 3x3 convolution of the box and class branches of each level |
+| SCRFD heads | the box and keypoint convolutions of each level |
+
+The SCRFD class score stays its own launch: its sigmoid is that launch's epilogue and a launch has one activation.
+Joining all three needs a per-channel-range activation in `convmma`, planned as a follow-up in
+[plan 12](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/12_native_fusion_plan.md).
+The proof is `engine/crates/yolors/tests/sibling_fusion.rs` and `engine/crates/faces_rs/tests/scrfd_fusion.rs` (launch
+count and host bit equality) and the `device_fusion_gpu` tests of both crates (card rows at batch 1, 8 and 32 in FP32
+and FP16, on the tiny fixtures and on a real model folder the test is pointed at).
+
 ## Next: standalone Rust GPU crates
 
 The engine serves every model itself from standalone Rust crates with our own GPU kernels, one crate per model family

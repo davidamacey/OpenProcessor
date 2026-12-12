@@ -35,6 +35,32 @@ pub fn conv_to(
     });
 }
 
+/// Two `Conv`s of the same `src` (kernel, stride, activation) written into `dst.slice(0, c_a)` and
+/// `dst.slice(c_a, c_b)`, with `names` for their tensors: one launch over the joined weights when the
+/// lowering fuses siblings, else one each. Returns the two ranges.
+pub fn conv_siblings(
+    lw: &mut Lowering,
+    names: [&str; 2],
+    (src, dst): (Map, Map),
+    (c_a, c_b): (usize, usize),
+    (k, stride): (usize, usize),
+    act: Activation,
+) -> [Map; 2] {
+    let ranges = [dst.slice(0, c_a), dst.slice(c_a, c_b)];
+    let spec = |name, dst| ConvSpec {
+        params: Params::Folded(name),
+        kind: ConvKind::Dense,
+        src,
+        dst,
+        residual: None,
+        k,
+        stride,
+        act,
+    };
+    lw.conv_pair(&spec(names[0], ranges[0]), &spec(names[1], ranges[1]));
+    ranges
+}
+
 /// A `Conv` of `src` into a new map of `c_out` channels.
 pub fn conv_new(
     lw: &mut Lowering,

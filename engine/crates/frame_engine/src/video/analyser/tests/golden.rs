@@ -21,7 +21,9 @@ use gpu_frame::OutputTensor;
 use gpu_track::dcf::RgbFrame;
 use gpu_video::VideoError;
 use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
-use gpu_video::session::{ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
+use gpu_video::session::{
+    ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, ReadsDone, Rect,
+};
 use tokio_stream::StreamExt;
 
 use crate::kernels::Resample;
@@ -473,9 +475,9 @@ impl FrontCard for GoldenCard {
         frame: &DecodedFrame,
         geometry: &Geometry,
         into: &mut HostBuf,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         into.frame = Some(scene(frame.pts_us / FRAME_US, geometry.shown));
-        Ok(())
+        Ok(None)
     }
 
     fn submit(
@@ -954,11 +956,15 @@ async fn a_run_hands_its_stage_totals_to_the_sink() {
     ] {
         assert!(stages.contains(&stage), "{stage} in {stages:?}");
     }
-    // the visual tracker: every frame is converted and stepped; the stills come on top
-    assert!(
-        (t.frames..=t.frames + detector).contains(&t.blocking_dec),
-        "{t:?}"
-    );
+    // the visual tracker: every frame is converted and stepped; the decode side waits for the
+    // card only for a still (a convert waits for nothing), the track side once per detector
+    // frame's answers and once per step
+    let stills = t
+        .stages
+        .iter()
+        .find(|s| s.stage == "vdec.still")
+        .map_or(0, |s| s.count);
+    assert_eq!(t.blocking_dec, stills, "{t:?}");
     assert_eq!(t.blocking_trk, detector + t.frames, "{t:?}");
     assert!(t.ring.bytes_peak > 0, "{t:?}");
 }

@@ -170,14 +170,14 @@ impl FrontCard for Stub {
         frame: &DecodedFrame,
         _: &Geometry,
         into: &mut HostBuf,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         if self.fail_load {
             return Err(AnalyseError("the card is gone".into()));
         }
         self.log.lock().expect("log").loads += 1;
         self.step = frame.pts_us / 100_000;
         into.frame = Some(blank());
-        Ok(())
+        Ok(None)
     }
 
     fn detector_floor(&self, _model: &str) -> Option<f32> {
@@ -633,12 +633,12 @@ impl FrontCard for Moving {
         frame: &DecodedFrame,
         _: &Geometry,
         into: &mut HostBuf,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         // the test numbers its frames in `pts_us`
         self.step = frame.pts_us;
         self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         into.frame = Some(scene(self.left()));
-        Ok(())
+        Ok(None)
     }
 
     fn submit(
@@ -845,6 +845,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
     assert_eq!(outcomes(&mut a, 5), [E, N, N, N, E]);
 }
 
+mod convert_done;
 mod golden;
 mod inputs;
 mod lookahead;
@@ -867,7 +868,7 @@ impl FrontCard for FailsFromSecond {
         _: &DecodedFrame,
         _: &Geometry,
         into: &mut HostBuf,
-    ) -> Result<(), AnalyseError> {
+    ) -> Result<Option<Box<dyn ReadsDone>>, AnalyseError> {
         let n = self
             .converts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -876,7 +877,7 @@ impl FrontCard for FailsFromSecond {
             return Err(AnalyseError("the card is gone".into()));
         }
         into.frame = Some(blank());
-        Ok(())
+        Ok(None)
     }
 
     fn submit(

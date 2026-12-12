@@ -71,6 +71,12 @@ open queue and the queue's own filters. Its results replace the queue (one ranke
 page, each with its match score in the item's Scores row), the query is kept in
 the address (`q`), and clearing the box returns to the queue.
 
+## Pose key points
+
+An item found by the pose model draws its key points as joints and bones over the
+photo, beside the mask outline. A still copied from a video shows **Video time**,
+its moment in that video.
+
 ## More like this
 
 A **More like this** link under the item's details (shown when semantic search
