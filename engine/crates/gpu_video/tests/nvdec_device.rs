@@ -661,10 +661,12 @@ impl FrameSink for Deferred {
     fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         let bytes = frame_bytes(f);
         if let Some((ptr, len)) = self.flood {
+            // keeps the sink's own stream busy, so its copy of this frame finishes long after the
+            // decoder has gone on to the next pictures: an unmap before the event would let NVDEC
+            // write over a surface the copy has not read yet
             for value in 0..8_u8 {
-                // SAFETY: `ptr` is `len` bytes of this context; the null stream is the legacy one.
-                unsafe { result::memset_d8_async(ptr, value, len, std::ptr::null_mut()) }
-                    .expect("flood");
+                // SAFETY: `ptr` is `len` bytes of this context, used by this stream only.
+                unsafe { result::memset_d8_async(ptr, value, len, self.stream) }.expect("flood");
             }
         }
         // SAFETY: the allocation is freed by the test after the stream is idle; the event is the
@@ -690,8 +692,8 @@ impl FrameSink for Deferred {
 }
 
 /// Frames the decoder keeps mapped while their reads run come out as the frames it unmaps at once
-/// do: the same pixels at the same times, even with the legacy default stream kept busy and with
-/// the reads still queued when the next picture is mapped. 8-bit, 10-bit, B frames, an interlaced
+/// do: the same pixels at the same times, with the sink's stream kept busy so its reads are still
+/// queued when the next pictures are mapped. 8-bit, 10-bit, B frames, an interlaced
 /// clip and a mid-stream sequence change (the decoder is rebuilt with frames held).
 #[test]
 fn frames_held_mapped_for_a_deferred_read_equal_the_settled_reads() {
