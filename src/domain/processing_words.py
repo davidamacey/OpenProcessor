@@ -7,13 +7,16 @@ that every stage, preset, feature and refusal reason has its words.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from src.domain.processing_choice import ChoiceErrorReason, PresetName, ProcessingStage
+    from src.domain.processing_choice import PresetName, ProcessingStage
+    from src.domain.stage_choice import ChoiceErrorReason
+    from src.domain.video_choice import VideoPresetName, VideoStage
 
 
 STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
@@ -94,8 +97,12 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
     'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
+    'stage_not_built': '{stage} cannot be run by this version yet.',
+    'model_missing': 'The model that {stage} needs is not installed.',
+    'unknown_class': 'The detector has no class named {stage}.',
+    'detector_not_detect': '{stage} is not an object detector.',
+    'bad_interval': 'A still every {stage} seconds is not offered.',
 }
-_STAGE_LABEL_OF: Final[dict[str, str]] = {str(k): v for k, v in STAGE_LABELS.items()}
 
 AlwaysKey = Literal['decode', 'thumbnails', 'metadata']
 ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
@@ -119,11 +126,105 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
 
 LINKED_PLATE_TEXT: Final = 'Plate text is set in its own section.'
 LINKED_VLM: Final = 'AI labeling is set in its own section.'
-LINKED_VIDEO: Final = 'This page covers photos. Videos are analyzed with their own settings.'
+LINKED_VIDEO_ON: Final = 'Videos are analyzed with the choice in the video section.'
+LINKED_VIDEO_OFF: Final = 'No analysis task is on for new videos. Change it in the video section.'
+LINKED_VIDEO_UNREADABLE: Final = (
+    'The stored choice for videos is not readable. Save a new one in the video section.'
+)
+
+# The video family: its own stages, presets and features (plan 13); the refusal sentences are shared.
+VIDEO_STAGE_LABELS: Final[Mapping[VideoStage, str]] = {
+    'detect': 'Find objects',
+    'faces': 'Faces',
+    'embed_frame': 'Whole-frame vectors',
+    'ocr': 'Text in frames',
+    'pose': 'Poses',
+    'open_vocab': 'Prompts (SAM 3)',
+}
+VIDEO_STAGE_DESCRIPTIONS: Final[Mapping[VideoStage, str]] = {
+    'detect': 'An object detector finds and follows the cars, people and products in each new video.',
+    'faces': 'Faces are found in the frames of new videos and grouped into people.',
+    'embed_frame': 'Each sampled frame of a new video gets one vector, which search by meaning uses.',
+    'ocr': 'Text in the frames of new videos is read so it can be searched.',
+    'pose': 'Key points of the people in sampled frames are found.',
+    'open_vocab': 'Your prompt set is run on the stills kept from new videos.',
+}
+VIDEO_PRESET_LABELS: Final[Mapping[VideoPresetName, str]] = {
+    'full': 'Everything',
+    'find_in_videos': 'Find in videos',
+    'custom': 'Custom',
+}
+VIDEO_PRESET_DESCRIPTIONS: Final[Mapping[VideoPresetName, str]] = {
+    'full': 'Every task this server can run on a video.',
+    'find_in_videos': 'Search by meaning, people and text in videos. No object detector.',
+    'custom': 'Pick the tasks one by one.',
+}
+VIDEO_FEATURE_LABELS: Final[Mapping[str, str]] = {
+    'video_objects': 'Objects in videos',
+    'video_people': 'People in videos',
+    'video_meaning': 'Search by meaning in videos',
+    'video_text': 'Text in videos',
+    'video_poses': 'Poses in videos',
+    'video_prompts': 'Prompts on videos',
+}
+VIDEO_FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
+    'video_objects': (
+        'Objects are not found in newly analyzed videos, so they cannot be searched by class '
+        'or sent for labeling.'
+    ),
+    'video_people': (
+        'Faces are not found in newly analyzed videos, so People does not grow from them.'
+    ),
+    'video_meaning': 'Newly analyzed videos cannot be found by meaning.',
+    'video_text': 'Text in newly analyzed videos is not read, so it cannot be searched.',
+    'video_poses': 'Poses are not found in newly analyzed videos.',
+    'video_prompts': 'Your prompt set is not run on newly analyzed videos.',
+}
+# What the Processing page says when a video task runs although the photo task of the same name is off.
+VIDEO_NOT_FOLLOWED: Final[Mapping[str, str]] = {
+    'embed_frame': 'Videos get whole-frame vectors although new photos do not.',
+    'ocr': 'Videos read text although new photos do not.',
+}
 
 
-def refusal(reason: ChoiceErrorReason, stage: str | None) -> str:
+@dataclass(frozen=True)
+class FamilyWords[S: str, P: str]:
+    """The words of one family of stages: what its rows, presets, features and backfill buttons say."""
+
+    stage_labels: Mapping[S, str]
+    stage_descriptions: Mapping[S, str]
+    preset_labels: Mapping[P, str]
+    preset_descriptions: Mapping[P, str]
+    feature_labels: Mapping[str, str]
+    feature_off_sentences: Mapping[str, str]
+
+
+PHOTO: Final[FamilyWords[ProcessingStage, PresetName]] = FamilyWords(
+    STAGE_LABELS,
+    STAGE_DESCRIPTIONS,
+    PRESET_LABELS,
+    PRESET_DESCRIPTIONS,
+    FEATURE_LABELS,
+    FEATURE_OFF_SENTENCES,
+)
+
+
+VIDEO: Final[FamilyWords[VideoStage, VideoPresetName]] = FamilyWords(
+    VIDEO_STAGE_LABELS,
+    VIDEO_STAGE_DESCRIPTIONS,
+    VIDEO_PRESET_LABELS,
+    VIDEO_PRESET_DESCRIPTIONS,
+    VIDEO_FEATURE_LABELS,
+    VIDEO_FEATURE_OFF_SENTENCES,
+)
+
+MODEL_UNREADABLE: Final = 'The manifest of the model {model} cannot be read.'
+
+
+def refusal(
+    reason: ChoiceErrorReason, stage: str | None, words: FamilyWords[Any, Any] = PHOTO
+) -> str:
     """The sentence of a refused choice. A stage that has no label (a preset name, an unknown key
     of a hand-edited document) is quoted as it is."""
-    label = _STAGE_LABEL_OF.get(stage, stage) if stage else 'This stage'
+    label = words.stage_labels.get(stage, stage) if stage else 'This stage'
     return REFUSAL_SENTENCES[reason].format(stage=label)

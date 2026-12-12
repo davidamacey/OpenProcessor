@@ -1,6 +1,6 @@
 """The ``settings_defaults`` axis of project ``clone_settings``: the source's
-settings document, i.e. the strategy defaults, the ingest policy, the VLM policy and the processing
-choice, and the mode of plate text (never a reading)."""
+settings document, i.e. the strategy defaults, the ingest policy, the VLM policy, the processing
+choice and a library's video choice, and the mode of plate text (never a reading)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import bind_project, current_project_id
 from src.db.session import async_session_factory
-from src.domain.processing_choice import ChoiceError
+from src.domain import processing_words as words
+from src.domain.stage_choice import ChoiceError
 from src.services.curation import processing_store
 from src.services.curation.ingest_policy import IngestPolicyBody
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
@@ -34,6 +35,20 @@ async def _source_choice(source: ProjectRecord) -> ProcessingChoice | None:
     return stored.choice if stored.row is not None and stored.row.processing is not None else None
 
 
+async def _source_video_document(source: ProjectRecord) -> dict[str, object] | None:
+    """The source library's stored video choice, ``None`` when it never stored one or is a workspace (which holds
+    no videos). A stored choice that breaks the rules refuses the clone: it is never copied. Runs under the
+    source's read-only bind."""
+    if source.kind != 'library':
+        return None
+    async with async_session_factory()() as session:
+        try:
+            stored = await processing_store.read_video(session, current_project_id())
+        except processing_store.StoredChoiceInvalidError as exc:
+            raise processing_store.refused(exc.error, family=words.VIDEO) from exc
+    return None if stored.row is None else stored.row.video_processing
+
+
 async def clone_settings_document(*, source: ProjectRecord, target_record: ProjectRecord) -> None:
     """Copy the source's strategy defaults, ingest policy, VLM policy, processing choice (its stages
     but ``faces``, a library setting) and the mode of plate text (never a reading) into the
@@ -47,6 +62,7 @@ async def clone_settings_document(*, source: ProjectRecord, target_record: Proje
         source_vlm_policy = await get_vlm_policy()
         source_id = current_project_id()
         source_choice = await _source_choice(source)
+        source_video = await _source_video_document(source)
     if source_choice is not None:
         # before the first write: a choice the target's kind cannot run refuses the clone whole
         try:
@@ -75,4 +91,6 @@ async def clone_settings_document(*, source: ProjectRecord, target_record: Proje
             await processing_store.clone_choice(
                 session, target_id, target_record.kind, source_choice
             )
+        if source_video is not None and target_record.kind == 'library':
+            await processing_store.clone_video(session, target_id, source_video)
         await clone_policy(session, source_id, target_id)

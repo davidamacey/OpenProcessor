@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 PREVIOUS = '0071_project_processing'
+REVISION = '0072_processing_from_policy'
 FULL_WORKSPACE = {
     'detect': True, 'region': True, 'embed_crops': True, 'embed_frame': True, 'ocr': False,
     'near_duplicates': True, 'signals': False, 'clustering': True, 'previews': False,
@@ -40,6 +41,17 @@ def _downgrade_to(pg: PgDatabase, revision: str) -> None:
         cfg = migrate.alembic_config()
         cfg.attributes['connection'] = conn
         command.downgrade(cfg, revision)
+        conn.commit()
+    engine.dispose()
+
+
+def _upgrade_to(pg: PgDatabase, revision: str) -> None:
+    """Upgrade to ``revision`` and no further, so what this revision did is read before a later one moves it."""
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.upgrade(cfg, revision)
         conn.commit()
     engine.dispose()
 
@@ -199,7 +211,8 @@ def test_the_ledger_reasons_move_for_photos_and_a_videos_faces_row_keeps_its_own
                 (key, project, kind, analyser, state, reason),
             )
 
-    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
+    # this revision and no later one: 0075 moves a video's row too (tests/db/test_video_processing_migration.py)
+    _upgrade_to(pg_own, REVISION)
 
     assert _ledger(pg_own, photo) == {
         'text_reader': ('skipped', 'stage_off'),

@@ -16,19 +16,7 @@ from src.config.faces import faces_enabled
 from src.config.footprint import staged_ingest
 from src.db.session import project_tx
 from src.domain import processing_words as words
-from src.domain.processing_choice import (
-    FEATURE_NEEDS,
-    KIND_ALLOWED,
-    PRESET_STAGES,
-    PRESETS,
-    STAGE_REQUIRES,
-    STAGES,
-    ChoiceError,
-    ProcessingChoice,
-    effects,
-    needed_by,
-    resolve_choice,
-)
+from src.domain.processing_choice import FAMILIES, KIND_ALLOWED, STAGES, ProcessingChoice
 from src.schemas.curation.processing import (
     AlwaysPart,
     BackfillStep,
@@ -41,6 +29,8 @@ from src.schemas.curation.processing import (
 )
 from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.curation.plate_text_mode import project_mode
+from src.services.curation.processing_store import StoredChoiceInvalidError, video_of_row
+from src.services.curation.stage_rows import feature_effects, preset_options, stage_rows
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.record.context import active_region_profile
 
@@ -51,11 +41,12 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.settings import SettingsRow
-    from src.domain.processing_choice import PresetName, ProcessingStage
+    from src.domain.processing_choice import ProcessingStage
 
 
 SECTION_PLATE_TEXT = 'plate_text'
 SECTION_VLM = 'vlm'
+SECTION_VIDEO = 'video'
 
 
 @dataclass(frozen=True)
@@ -68,50 +59,30 @@ class ViewFacts:
     plate_text_on: bool
     vlm_on: bool
     region_note: str | None
+    video_on: bool | None = None
+    """Whether any video task is on (a library); ``None``: the stored video choice cannot be read, or a workspace."""
 
 
 def stage_set(stages: frozenset[ProcessingStage]) -> ProcessingStages:
     return ProcessingStages(**{s: s in stages for s in STAGES})
 
 
-def _stage_row(choice: ProcessingChoice, stage: ProcessingStage, facts: ViewFacts) -> StageRow:
-    reason = None
-    if stage not in KIND_ALLOWED[choice.kind]:
-        reason = words.refusal('stage_not_supported', stage)
-    elif stage == 'faces' and not facts.faces_deployment:
-        reason = words.refusal('faces_disabled', stage)
-    return StageRow(
-        stage=stage,
-        label=words.STAGE_LABELS[stage],
-        description=words.STAGE_DESCRIPTIONS[stage],
-        on=stage in choice.stages,
-        available=reason is None,
-        unavailable_reason=reason,
-        needs=list(STAGE_REQUIRES.get(stage, ())),
-        needed_by=list(needed_by(stage)),
-        note=facts.region_note if stage == 'region' and stage in choice.stages else None,
-    )
+def _unavailable(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingStage, str]:
+    """The sentence of each stage this kind of project or this server cannot run."""
+    out: dict[ProcessingStage, str] = {}
+    for stage in STAGES:
+        if stage not in KIND_ALLOWED[choice.kind]:
+            out[stage] = words.refusal('stage_not_supported', stage)
+        elif stage == 'faces' and not facts.faces_deployment:
+            out[stage] = words.refusal('faces_disabled', stage)
+    return out
 
 
-def _preset_option(choice: ProcessingChoice, name: PresetName, facts: ViewFacts) -> PresetOption:
-    chosen = PRESET_STAGES[name][choice.kind]
-    reason = None
-    if name != 'custom':
-        try:
-            # the set this server runs for the preset, not the table's: faces off leaves faces out
-            chosen = resolve_choice(
-                choice.kind, preset=name, faces_enabled=facts.faces_deployment
-            ).stages
-        except ChoiceError as err:
-            reason = words.refusal(err.reason, err.stage)
-    return PresetOption(
-        name=name,
-        label=words.PRESET_LABELS[name],
-        description=words.PRESET_DESCRIPTIONS[name],
-        stages=None if chosen is None else stage_set(chosen),
-        available=reason is None,
-        unavailable_reason=reason,
-    )
+def _notes(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingStage, str]:
+    """The sentence about a stage in this project: the region profile's, while the stage is on."""
+    if facts.region_note and 'region' in choice.stages:
+        return {'region': facts.region_note}
+    return {}
 
 
 def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:
@@ -125,7 +96,14 @@ def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:
         LinkedSwitch(key='vlm', on=facts.vlm_on, sentence=words.LINKED_VLM, section=SECTION_VLM),
     ]
     if choice.kind == 'library':
-        out.append(LinkedSwitch(key='video', on=None, sentence=words.LINKED_VIDEO, section=None))
+        sentence = {
+            None: words.LINKED_VIDEO_UNREADABLE,
+            True: words.LINKED_VIDEO_ON,
+            False: words.LINKED_VIDEO_OFF,
+        }[facts.video_on]
+        out.append(
+            LinkedSwitch(key='video', on=facts.video_on, sentence=sentence, section=SECTION_VIDEO)
+        )
     return out
 
 
@@ -134,23 +112,29 @@ def build_view(
 ) -> ProcessingView:
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, and the
     ``backfill`` steps of a write."""
+    family = FAMILIES[choice.kind]
     return ProcessingView(
         kind=choice.kind,
         preset=choice.preset,
         stages=stage_set(choice.stages),
         revision=facts.revision,
-        stage_rows=[_stage_row(choice, s, facts) for s in STAGES],
-        presets=[_preset_option(choice, p, facts) for p in PRESETS],
-        effects=[
-            FeatureEffect(
-                feature=e.feature,
-                label=words.FEATURE_LABELS[e.feature],
-                available=e.available,
-                sentence=None if e.available else words.FEATURE_OFF_SENTENCES[e.feature],
-                needs=list(FEATURE_NEEDS[e.feature]),
-            )
-            for e in effects(choice)
-        ],
+        stage_rows=stage_rows(
+            family,
+            words.PHOTO,
+            choice.stages,
+            StageRow,
+            reasons=_unavailable(choice, facts),
+            notes=_notes(choice, facts),
+        ),
+        presets=preset_options(
+            family,
+            words.PHOTO,
+            PresetOption,
+            stage_set,
+            faces_allowed=facts.faces_deployment,
+            refusal=lambda err: words.refusal(err.reason, err.stage),
+        ),
+        effects=feature_effects(family, words.PHOTO, choice.stages, FeatureEffect),
         linked=_linked(choice, facts),
         always=[AlwaysPart(key=k, label=v) for k, v in words.ALWAYS_LABELS.items()],
         staged=facts.staged and choice.kind == 'library',
@@ -166,6 +150,13 @@ async def _region_note(session: AsyncSession, project_id: uuid.UUID) -> str | No
     return words.NO_REGION_PROFILE if profile is None else None
 
 
+def _video_on(row: SettingsRow | None) -> bool | None:
+    try:
+        return bool(video_of_row(row).choice.stages)
+    except StoredChoiceInvalidError:
+        return None
+
+
 async def gather_context(
     session: AsyncSession, project_id: uuid.UUID, row: SettingsRow | None
 ) -> ViewFacts:
@@ -179,6 +170,7 @@ async def gather_context(
         plate_text_on=await project_mode(session, project_id) != 'off',
         vlm_on=vlm.scope != 'off',
         region_note=await _region_note(session, project_id),
+        video_on=_video_on(row),
     )
 
 

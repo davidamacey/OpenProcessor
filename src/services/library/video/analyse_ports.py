@@ -31,6 +31,7 @@ from src.domain import video_keys
 from src.domain.decode_route import VIDEO_PREPARED
 from src.domain.embedding_spaces import Target
 from src.domain.job_failure import JobFailedError
+from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
 from src.domain.wire_ids import to_wire
@@ -72,6 +73,19 @@ REFUSED_FOLLOW_UP_KINDS: Final = ('library_video_captions',)
 engine cannot read still plays, so the subtitle streams inside it are still read."""
 _FOLLOW_UP_IDEMPOTENCY: Final = '{kind}:{image}:{run}'
 """One follow-up per analysis run: ``run`` is the analysis job's id, so a re-analysis queues its own."""
+
+
+def face_ledger_entry(photo_key: int, analyser_id: int, *, faces: bool) -> LedgerEntry:
+    """The ``face_detector`` row of an analysed video: ``done`` when faces ran, else ``skipped`` with the reason a
+    photo's row has when a stage is off (``stage_off``: the library's switch, the deployment's or the video's own
+    choice)."""
+    return LedgerEntry(
+        photo_key,
+        'face_detector',
+        analyser_id,
+        'done' if faces else 'skipped',
+        None if faces else STAGE_OFF_REASON,
+    )
 
 
 class _Blobs:
@@ -288,13 +302,7 @@ class _Db:
                 self._project,
                 [
                     LedgerEntry(photo_key, ANALYSER_KIND, video, 'done'),
-                    LedgerEntry(
-                        photo_key,
-                        'face_detector',
-                        self.face_analyser,
-                        'done' if faces else 'skipped',
-                        None if faces else 'faces_disabled',
-                    ),
+                    face_ledger_entry(photo_key, self.face_analyser, faces=faces),
                     # the video's faces exist now: its grouping row opens here, never at registration
                     *(
                         [LedgerEntry(photo_key, 'face_grouping', grouping, 'pending')]

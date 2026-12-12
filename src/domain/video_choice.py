@@ -1,0 +1,403 @@
+"""The video choice: which tasks run on a library's videos, and the fail-closed rules.
+
+The stage rules are the shared core (:mod:`src.domain.stage_choice`); this module is the video family of it and
+what photos do not have: the object detector a video runs and the classes kept from it, the still interval, the
+kept stills, what the engine and the still plan are told for a choice, and what a re-analysis may do to the outputs
+already stored (:func:`reanalysis_plan`, which never drops one unasked). Pure rules: no I/O, no pydantic; what
+needs the model repository or the settings (:class:`VideoFacts`) is gathered by the service layer and passed in.
+
+Faces are one switch, as for photos: the ``faces`` stage is on only while the library's setting and the deployment's
+are both on (``faces_allowed``), the stored document never holds it, and a stage set that names it past either is
+refused with ``faces_disabled``. A preset means its stages this server can run.
+
+``detector`` is the object model of the ``detect`` stage (``None``: the deployment's default) and is ignored,
+and not kept, while ``detect`` is off. ``classes`` narrow what is stored, not what the detector runs (the tracker
+needs every box), and are class names, never indexes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
+
+from src.domain import stage_choice
+from src.domain.processing_plan import BRANCHES, Branch
+from src.domain.stage_choice import ChoiceError, ChoiceErrorReason, StageFamily
+from src.domain.video_analysis import SAMPLE_EVERY_S
+from src.utils.class_names import normalize_class_name
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+VideoStage = Literal['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab']
+VideoPresetName = Literal['full', 'find_in_videos', 'custom']
+
+VIDEO_STAGES: Final[tuple[VideoStage, ...]] = get_args(VideoStage)
+SAMPLE_INTERVALS_S: Final = (1.0, 2.0, 5.0, 10.0)
+DEFAULT_SAMPLE_EVERY_S: Final = SAMPLE_EVERY_S
+
+FEATURE_NEEDS: Final[Mapping[str, tuple[VideoStage, ...]]] = {
+    'video_objects': ('detect',),
+    'video_people': ('faces',),
+    'video_meaning': ('embed_frame',),
+    'video_text': ('ocr',),
+    'video_poses': ('pose',),
+    'video_prompts': ('open_vocab',),
+}
+"""What each video feature needs, by stage. The words are in :mod:`src.domain.processing_words`."""
+
+VIDEO: Final[StageFamily[VideoStage, VideoPresetName]] = StageFamily(
+    stages=VIDEO_STAGES,
+    presets={
+        'full': frozenset({'detect', 'faces', 'embed_frame', 'ocr'}),
+        'find_in_videos': frozenset({'faces', 'embed_frame', 'ocr'}),
+    },
+    requires={},
+    feature_needs=FEATURE_NEEDS,
+    faces_stage='faces',
+    allowed=frozenset(VIDEO_STAGES),
+    built=frozenset({'detect', 'faces', 'embed_frame', 'ocr'}),
+    default='full',
+    custom='custom',
+)
+"""The video stages. ``pose`` and ``open_vocab`` are in the vocabulary and refused as ``stage_not_built``
+until their runners and storage exist."""
+
+_EXTRA_KEYS: Final = frozenset({'detector', 'classes', 'sample_every_s', 'keep_stills'})
+
+# The photo-engine branches a still runs for a stage; the quality signals run on every still.
+_STILL_BRANCHES: Final[Mapping[VideoStage, tuple[Branch, ...]]] = {
+    'embed_frame': ('embed_frame',),
+    'ocr': ('ocr',),
+    'faces': ('faces', 'face_embed'),
+}
+
+
+@dataclass(frozen=True)
+class VideoChoice:
+    """What a video runs. ``preset`` is derived from ``stages``, so it never disagrees."""
+
+    preset: VideoPresetName
+    stages: frozenset[VideoStage]
+    detector: str | None
+    """The object model of ``detect``; ``None``: the deployment's default. ``None`` while ``detect`` is off."""
+    classes: tuple[str, ...]
+    """Normalized class names kept from the detector, sorted; empty: every class. Empty while ``detect`` is off."""
+    sample_every_s: float
+    keep_stills: bool
+    """Keep boxed stills for labeling."""
+
+    def runs(self, stage: VideoStage) -> bool:
+        return stage in self.stages
+
+
+@dataclass(frozen=True)
+class VideoFacts:
+    """What the server can run, gathered by the service layer: the domain reads nothing."""
+
+    default_detector: str
+    detectors: Mapping[str, tuple[str, ...]]
+    """The detector models a person may name that are installed and detect boxes, with their class names."""
+    not_detect: frozenset[str]
+    """The models a person may name that are installed but do another task."""
+    pose_installed: bool
+    segmenter_configured: bool
+
+
+@dataclass(frozen=True)
+class EngineTasks:
+    """What the video engine is told to run for a video (the task statement of its ``Analyse`` request)."""
+
+    object_model: str | None
+    """The detector, or ``None`` when ``detect`` is off."""
+    classes: tuple[str, ...]
+    faces: bool
+    sample_every_s: float
+
+
+@dataclass(frozen=True)
+class ReanalysisLoss:
+    """A stored output a re-analysis would replace or drop."""
+
+    kind: Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
+    stage: VideoStage
+
+
+def _normalized_classes(names: Iterable[str]) -> tuple[str, ...]:
+    out: set[str] = set()
+    for name in names:
+        slug = normalize_class_name(name)
+        if not slug:
+            raise ChoiceError('unknown_class', name)
+        out.add(slug)
+    return tuple(sorted(out))
+
+
+def unrunnable(
+    facts: VideoFacts, *, detector: str | None, faces_allowed: bool
+) -> dict[VideoStage, ChoiceErrorReason]:
+    """The stages this server cannot run now and why: not built, faces past a switch, a model that is not
+    installed (``detector`` is the model of ``detect``; ``None``: the default)."""
+    out: dict[VideoStage, ChoiceErrorReason] = {}
+    for stage in VIDEO_STAGES:
+        if stage not in VIDEO.built:
+            out[stage] = 'stage_not_built'
+        elif stage == 'faces' and not faces_allowed:
+            out[stage] = 'faces_disabled'
+        elif (
+            (stage == 'detect' and (detector or facts.default_detector) not in facts.detectors)
+            or (stage == 'pose' and not facts.pose_installed)
+            or (stage == 'open_vocab' and not facts.segmenter_configured)
+        ):
+            out[stage] = 'model_missing'
+    return out
+
+
+def resolve_video_choice(
+    *,
+    preset: VideoPresetName | None = None,
+    stages: Iterable[str] | None = None,
+    detector: str | None = None,
+    classes: Iterable[str] = (),
+    sample_every_s: float = DEFAULT_SAMPLE_EVERY_S,
+    keep_stills: bool = False,
+    faces_allowed: bool,
+    facts: VideoFacts,
+) -> VideoChoice:
+    """The choice a write asks for. Exactly one of ``preset`` and ``stages`` is given. A preset gives its stages
+    this server can run; a stage set is taken as written and refused, never trimmed.
+
+    Raises:
+        ChoiceError: the choice cannot run exactly as written: a core rule (``preset_not_supported``,
+            ``stage_not_supported``, ``stage_not_built``, ``faces_disabled``, ``missing_dependency``),
+            ``bad_interval``, ``model_missing`` (a stage whose model is not installed, or a detector that is not
+            offered), ``detector_not_detect`` or ``unknown_class`` (a name the detector does not have).
+        ValueError: both or neither of ``preset`` and ``stages`` were given (the wire model refuses it first).
+    """
+    name, chosen = stage_choice.resolve(
+        VIDEO, preset=preset, stages=stages, faces_allowed=faces_allowed
+    )
+    if sample_every_s not in SAMPLE_INTERVALS_S:
+        raise ChoiceError('bad_interval', str(sample_every_s))
+    wanted: tuple[str, ...] = ()
+    if 'detect' not in chosen:
+        detector = None
+    else:
+        model = detector or facts.default_detector
+        if model in facts.not_detect:
+            raise ChoiceError('detector_not_detect', model)
+        if model not in facts.detectors:
+            raise ChoiceError('model_missing', 'detect')
+        wanted = _normalized_classes(classes)
+        known = {normalize_class_name(c) for c in facts.detectors[model]}
+        unknown = next((c for c in wanted if c not in known), None)
+        if unknown is not None:
+            raise ChoiceError('unknown_class', unknown)
+    problems = unrunnable(facts, detector=detector, faces_allowed=faces_allowed)
+    missing = next(
+        (s for s in VIDEO_STAGES if s in chosen and problems.get(s) == 'model_missing'), None
+    )
+    if missing is not None:
+        raise ChoiceError('model_missing', missing)
+    return VideoChoice(name, chosen, detector, wanted, float(sample_every_s), keep_stills)
+
+
+def stored_video_form(choice: VideoChoice) -> dict[str, Any]:
+    """The document written to ``project_settings.video_processing`` for ``choice``."""
+    return {
+        **stage_choice.stored_form(VIDEO, choice.preset, choice.stages),
+        'detector': choice.detector,
+        'classes': list(choice.classes),
+        'sample_every_s': choice.sample_every_s,
+        'keep_stills': choice.keep_stills,
+    }
+
+
+def stored_video_choice(
+    stored: Mapping[str, object] | None, *, library_faces: bool, faces_allowed: bool
+) -> VideoChoice:
+    """The choice a library's videos run: its stored document, or ``full`` with the default detector, every
+    class and the default interval when it has none. ``faces`` is on only when the library's setting
+    (``library_faces``) and ``faces_allowed`` both are. The stored ``preset`` is not trusted. Whether the models
+    are installed is not read here: a choice that later loses its model is not repaired, the job refuses it.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for a document of the wrong shape, ``bad_interval``,
+            or the core's rule a stored set breaks. Never repaired.
+    """
+    name, chosen = stage_choice.stored_stages(
+        VIDEO,
+        stored,
+        library_faces=library_faces,
+        faces_allowed=faces_allowed,
+        extra_keys=_EXTRA_KEYS,
+    )
+    if stored is None:
+        return VideoChoice(name, chosen, None, (), DEFAULT_SAMPLE_EVERY_S, False)
+    detector, wanted = _checked_detector(stored['detector']), _checked_classes(stored['classes'])
+    interval, keep = stored['sample_every_s'], stored['keep_stills']
+    if (
+        isinstance(interval, bool)
+        or not isinstance(interval, int | float)
+        or not isinstance(keep, bool)
+    ):
+        raise ChoiceError('stored_malformed')
+    if interval not in SAMPLE_INTERVALS_S:
+        raise ChoiceError('bad_interval', str(interval))
+    if 'detect' not in chosen and (detector is not None or wanted):
+        raise ChoiceError('stored_malformed')
+    return VideoChoice(name, chosen, detector, wanted, float(interval), keep)
+
+
+def narrow_video(
+    choice: VideoChoice, override: Mapping[str, bool], *, faces_allowed: bool
+) -> VideoChoice:
+    """``choice`` for one file at ingest: a ``False`` drops that stage (and what needs it), a ``True`` for a
+    stage that is on is a no-op. A file never widens the library's choice.
+
+    Raises:
+        ChoiceError: ``stage_not_supported`` for a name that is no stage; ``stage_not_in_choice`` for a ``True``
+            on a stage that is off.
+    """
+    narrowed = stage_choice.narrow(VIDEO, choice.stages, override, faces_allowed=faces_allowed)
+    detect = 'detect' in narrowed.stages
+    return VideoChoice(
+        narrowed.preset,
+        narrowed.stages,
+        choice.detector if detect else None,
+        choice.classes if detect else (),
+        choice.sample_every_s,
+        choice.keep_stills,
+    )
+
+
+def engine_tasks(choice: VideoChoice, *, default_detector: str) -> EngineTasks:
+    """The task statement of ``choice``. ``default_detector`` is the deployment's detector, named in every
+    request so the engine's own default never decides what a request runs."""
+    return EngineTasks(
+        object_model=(choice.detector or default_detector) if choice.runs('detect') else None,
+        classes=choice.classes,
+        faces=choice.runs('faces'),
+        sample_every_s=choice.sample_every_s,
+    )
+
+
+def still_branches(choice: VideoChoice) -> tuple[Branch, ...]:
+    """The photo-engine branches each still of a video runs, in canonical order: the stages' own, and the
+    quality signals the poster pick reads on every still."""
+    wanted: set[Branch] = {'signals'}
+    for stage in choice.stages:
+        wanted.update(_STILL_BRANCHES.get(stage, ()))
+    return tuple(b for b in BRANCHES if b in wanted)
+
+
+def reanalysis_plan(
+    asked: VideoChoice,
+    stored_stages: frozenset[VideoStage] | None,
+    stored_choice: Mapping[str, object] | None,
+    *,
+    faces_allowed: bool,
+    facts: VideoFacts,
+) -> tuple[VideoChoice, tuple[ReanalysisLoss, ...]]:
+    """What a re-analysis runs, and which stored outputs it would still replace or drop.
+
+    Every re-analysis runs the stages asked plus every stage already stored that this server can still run, so a
+    narrower ask loses nothing: the frames are the spine of every output and a new pass samples new frames.
+    ``stored_stages`` is the video's ``analysed_stages`` (``None``: never analysed) and ``stored_choice`` its
+    ``analysed_choice`` (``None``: analysed before choices were recorded, with the default detector and every
+    class). The detector and classes are the asked ones when the ask names ``detect``, else the stored ones; the
+    interval is always the asked one (the outputs are made again at it, which is not a loss).
+
+    A loss is a stored stage this server cannot run now (``stage_not_runnable``; ``faces_off`` for faces past the
+    switch), a different detector for stored ``detect`` (``detector_replaced``) and classes narrower than the
+    stored ones (``classes_narrowed``). Callers confirm them or skip the video.
+    """
+    if stored_stages is None:
+        return asked, ()
+    stored_raw, stored_classes = _kept_detector_and_classes(stored_choice)
+    default = facts.default_detector
+    stored_effective = stored_raw or default
+    stored_detect = 'detect' in stored_stages
+    asked_detect = asked.runs('detect')
+    named = asked_detect and asked.detector is not None
+    if named:
+        run_raw = asked.detector
+    elif asked_detect and not (stored_detect and stored_effective in facts.detectors):
+        run_raw = None  # a kept detector that is gone is never kept: the default runs, and the loss is said
+    else:
+        run_raw = stored_raw
+    problems = unrunnable(facts, detector=run_raw, faces_allowed=faces_allowed)
+    stages = asked.stages | {s for s in stored_stages if s not in problems}
+    losses: list[ReanalysisLoss] = [
+        ReanalysisLoss('faces_off' if s == 'faces' else 'stage_not_runnable', s)
+        for s in VIDEO_STAGES
+        if s in stored_stages and s in problems
+    ]
+    # the classes belong to the detector they were checked against: the asked ones apply only while that is the
+    # detector this run keeps
+    run_effective = run_raw or default
+    run_classes = (
+        asked.classes
+        if asked_detect and run_effective == (asked.detector or default)
+        else stored_classes
+    )
+    if stored_detect and 'detect' in stages:
+        if run_effective != stored_effective:
+            losses.append(ReanalysisLoss('detector_replaced', 'detect'))
+        elif run_classes and (not stored_classes or not set(stored_classes) <= set(run_classes)):
+            losses.append(ReanalysisLoss('classes_narrowed', 'detect'))
+    detect = 'detect' in stages
+    ordered = frozenset(s for s in VIDEO_STAGES if s in stages)
+    choice = VideoChoice(
+        stage_choice.preset_named(VIDEO, ordered, faces_allowed=faces_allowed),
+        ordered,
+        run_raw if detect else None,
+        run_classes if detect else (),
+        asked.sample_every_s,
+        asked.keep_stills,
+    )
+    return choice, tuple(sorted(losses, key=lambda loss: VIDEO_STAGES.index(loss.stage)))
+
+
+def _checked_detector(value: object) -> str | None:
+    """A stored detector: ``None`` (the default) or a name with something in it and no padding.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for anything else.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str) and value and value == value.strip():
+        return value
+    raise ChoiceError('stored_malformed')
+
+
+def _checked_classes(value: object) -> tuple[str, ...]:
+    """Stored classes: a list of normalized class names (the form a write stores), sorted without repeats.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for anything else.
+    """
+    if not isinstance(value, list):
+        raise ChoiceError('stored_malformed')
+    names: set[str] = set()
+    for name in value:
+        if not isinstance(name, str) or not name or normalize_class_name(name) != name:
+            raise ChoiceError('stored_malformed')
+        names.add(name)
+    return tuple(sorted(names))
+
+
+def _kept_detector_and_classes(
+    stored: Mapping[str, object] | None,
+) -> tuple[str | None, tuple[str, ...]]:
+    """The detector (``None``: the default) and the classes of a video's ``analysed_choice``; a missing key is
+    the default.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for a detector or classes of the wrong shape.
+    """
+    kept = stored or {}
+    return _checked_detector(kept.get('detector')), _checked_classes(kept.get('classes', []))

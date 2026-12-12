@@ -1,7 +1,7 @@
 """The backfill a write of the processing choice offers: for each stage it turned on, the request
 that fills the stage for the photos stored while it was off (design section 3.9 of plan 10).
 
-Pure: the stages turned on in, the steps out. The payloads are the shape of ``POST .../reprocess``
+Pure: the stages turned on in, the steps out . The payloads are the shape of ``POST .../reprocess``
 (:class:`~src.schemas.curation.processing.BackfillReprocess`; a test checks that
 :class:`~src.services.curation.reprocess_models.ReprocessRequest` takes each of them), and the two
 stages a run fills (duplicate stacks, clusters) name the action and carry the body of its route, so a

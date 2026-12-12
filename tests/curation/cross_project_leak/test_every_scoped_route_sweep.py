@@ -78,7 +78,6 @@ from curation.cross_project_leak._route_tables import (
     LIBRARY_PATHS,
     LIBRARY_PERSON_ROUTES,
     LIBRARY_PLATES_OFF_LAST,
-    LIBRARY_PREFIX,
     LIBRARY_QUEUES_FIRST,
     LIBRARY_REFUSED,
     LIBRARY_REQUESTS,
@@ -95,6 +94,7 @@ from curation.cross_project_leak._route_tables import (
     UNSEEDED_WRITES,
     UUID_JOB_ID,
     WRITES_FIRST,
+    is_library_route,
 )
 from curation.cross_project_leak._row_witness import scoped_tables
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
@@ -104,6 +104,7 @@ from curation.cross_project_leak._store_scope import (
     store_files,
 )
 from src.db.repos import embedding_spaces as spaces_repo
+from src.services.curation import video_processing_facts
 from src.services.models.model_control import ModelControlService
 from tests.embedding_spaces._seed import shipped_engines
 
@@ -121,7 +122,7 @@ pytestmark = pytest.mark.db
 
 def _is_library(key: tuple[str, str]) -> bool:
     """A library route (``{L}``): swept against the library world, refused by a workspace."""
-    return key[1] == LIBRARY_PREFIX.rstrip('/') or key[1].startswith(LIBRARY_PREFIX)
+    return is_library_route(key[1])
 
 
 def _refused_as_workspace(response: Any, tag: str) -> list[str]:
@@ -649,6 +650,13 @@ def test_every_library_route_stays_inside_the_library(
     # the space registry reads the installed-engine inventory (model_engines rows), which this world never built
     monkeypatch.setattr(spaces_repo, 'ready_engine_contracts', lambda _session: shipped_engines())
     monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)
+
+    async def detector_installed(_name: str) -> object:
+        return object()
+
+    # no model repository runs here: the video choice reads each candidate detector's manifest and class names
+    monkeypatch.setattr(video_processing_facts, 'head_of', detector_installed)
+    monkeypatch.setattr(video_processing_facts, 'get_class_names', lambda _name: {0: 'car'})
     record = get_project_registry().snapshot()[LIBRARY_SLUG]
     assert record.kind == 'library'
     conninfo = leak_env.pg_conninfo

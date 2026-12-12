@@ -18,8 +18,6 @@ from src.domain.processing_choice import (
     PRESETS,
     STAGE_REQUIRES,
     STAGES,
-    ChoiceError,
-    ChoiceErrorReason,
     ChoiceKind,
     PresetName,
     ProcessingChoice,
@@ -36,6 +34,7 @@ from src.domain.processing_choice import (
     stored_form,
 )
 from src.domain.processing_plan import ALLOWED, PlanRequest, resolve
+from src.domain.stage_choice import ChoiceError, ChoiceErrorReason
 
 
 def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:

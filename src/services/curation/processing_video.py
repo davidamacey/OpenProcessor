@@ -1,0 +1,97 @@
+"""The video choice of a library as the Processing routes serve it: read, preview and write, each answering the
+view (:class:`~src.schemas.curation.processing.VideoChoiceView`).
+
+The rules are :mod:`src.domain.video_choice`, the storage :mod:`src.services.curation.processing_store`, the facts
+they are checked against :mod:`src.services.curation.video_processing_facts` and the rows
+:mod:`src.services.curation.processing_view_video`; this module only puts them in order. A library only: the router
+refuses a workspace before it gets here.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.db.session import project_tx
+from src.services.curation import processing_store, video_processing_facts
+from src.services.curation.processing_view_video import build_video_view
+from src.services.library.people.face_switch import off_sentence
+from src.services.library.settings import row_values
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.settings import SettingsRow
+    from src.domain.processing_choice import ProcessingStage
+    from src.domain.video_choice import VideoChoice
+    from src.schemas.curation.processing import VideoChoiceBody, VideoChoiceUpdate, VideoChoiceView
+
+
+async def _photo_stages(
+    session: AsyncSession, project_id: uuid.UUID
+) -> frozenset[ProcessingStage] | None:
+    """The stages of the library's photo choice, ``None`` while it cannot be read (the page then says nothing
+    about what videos do beyond it)."""
+    try:
+        async with project_tx(session, project_id):
+            return (await processing_store.read_in_tx(session, project_id, 'library')).choice.stages
+    except processing_store.StoredChoiceInvalidError:
+        return None
+
+
+async def _view(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    choice: VideoChoice,
+    row: SettingsRow | None,
+) -> VideoChoiceView:
+    facts = await video_processing_facts.gather()
+    return build_video_view(
+        choice,
+        facts,
+        revision=0 if row is None else row.revision,
+        faces_allowed=processing_store.video_faces_allowed(row),
+        faces_off_sentence=off_sentence(row_values(row)),
+        photo_stages=await _photo_stages(session, project_id),
+    )
+
+
+async def get(session: AsyncSession, project_id: uuid.UUID) -> VideoChoiceView:
+    """The library's video choice with every decision the page needs.
+
+    Raises:
+        StoredChoiceInvalidError: the stored document breaks the rules (write a new one to repair it).
+    """
+    stored = await processing_store.read_video(session, project_id)
+    return await _view(session, project_id, stored.choice, stored.row)
+
+
+async def preview(
+    session: AsyncSession, project_id: uuid.UUID, body: VideoChoiceBody
+) -> VideoChoiceView:
+    """The view of a proposed choice, written nowhere.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules.
+    """
+    facts = await video_processing_facts.gather()
+    choice, row = await processing_store.preview_video(session, project_id, body, facts)
+    return await _view(session, project_id, choice, row)
+
+
+async def put(
+    session: AsyncSession, project_id: uuid.UUID, body: VideoChoiceUpdate
+) -> VideoChoiceView:
+    """Replace the choice. The answer's ``backfill`` is empty until the analyze route takes a choice.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules (nothing is written).
+        RequestRejectedError: 409 ``revision_conflict`` for a stale ``expected_revision``.
+    """
+    facts = await video_processing_facts.gather()
+    stored = await processing_store.write_video(
+        session, project_id, body, facts, expected_revision=body.expected_revision
+    )
+    return await _view(session, project_id, stored.choice, stored.row)

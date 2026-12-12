@@ -7,15 +7,19 @@ same row: a write that moves it must write both columns in one ``put_settings`` 
 revision, after the same ``409 in_use`` guard as ``PATCH {L}/settings`` (design section 3.5), and that
 needs the row locked in the caller's transaction.
 
+A library's video choice (``project_settings.video_processing``) is the second document of the module
+(:func:`read_video`, :func:`write_video`): it has no ``faces`` write of its own, because the faces setting is the
+library's one switch and a video choice that names faces past it is refused.
+
 Reads fail closed: a stored document that breaks the rules of
-:mod:`src.domain.processing_choice` raises :class:`~src.domain.processing_choice.ChoiceError` and is
+:mod:`src.domain.processing_choice` raises :class:`~src.domain.stage_choice.ChoiceError` and is
 never repaired.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config.faces import faces_enabled
 from src.db.repos import erasure_purges, settings as settings_repo
@@ -24,13 +28,20 @@ from src.db.session import project_tx
 from src.domain import people_words, processing_words
 from src.domain.processing_choice import (
     STAGES,
-    ChoiceError,
     ChoiceKind,
     ProcessingChoice,
     resolve_choice,
     stored_choice,
     stored_form,
     stored_runs,
+)
+from src.domain.stage_choice import ChoiceError
+from src.domain.video_choice import (
+    VIDEO_STAGES,
+    VideoChoice,
+    resolve_video_choice,
+    stored_video_choice,
+    stored_video_form,
 )
 from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library.settings import (
@@ -49,7 +60,8 @@ if TYPE_CHECKING:
 
     from src.db.repos.settings import SettingsRow
     from src.domain.processing_choice import ProcessingStage
-    from src.schemas.curation.processing import ProcessingProposal
+    from src.domain.video_choice import VideoFacts
+    from src.schemas.curation.processing import ProcessingProposal, VideoChoiceBody
 
 
 class StoredChoiceInvalidError(Exception):
@@ -63,13 +75,18 @@ class StoredChoiceInvalidError(Exception):
         self.revision = revision
 
 
-def refused(err: ChoiceError, status: int = 422) -> Exception:
+def refused(
+    err: ChoiceError,
+    status: int = 422,
+    *,
+    family: processing_words.FamilyWords[Any, Any] = processing_words.PHOTO,
+) -> Exception:
     """The ``processing_invalid`` refusal of ``err`` as a service raises it: the reason code, the stage
     at fault and the sentence (the routes answer the same body)."""
     return rejection(
         status,
         'processing_invalid',
-        processing_words.refusal(err.reason, err.stage),
+        processing_words.refusal(err.reason, err.stage, family),
         reason=err.reason,
         stage=err.stage,
     )
@@ -202,18 +219,28 @@ async def write(
                         faces_enabled=faces_now, expected_revision=expected_revision
                     ),
                 )
-        try:
-            saved = await settings_repo.put_settings(
-                session, project_id, expected_revision=expected_revision, changes=changes
-            )
-        except RevisionConflictError as exc:
-            raise rejection(
-                409,
-                'revision_conflict',
-                'the processing choice changed since you loaded it',
-                current_revision=exc.current_revision,
-            ) from exc
-        return _read(kind, saved)
+        return _read(kind, await _put(session, project_id, changes, expected_revision))
+
+
+async def _put(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    changes: dict[str, object],
+    expected_revision: int,
+) -> SettingsRow:
+    """Write the settings columns of ``changes`` under ``expected_revision``; a stale one is 409
+    ``revision_conflict`` naming the current revision."""
+    try:
+        return await settings_repo.put_settings(
+            session, project_id, expected_revision=expected_revision, changes=changes
+        )
+    except RevisionConflictError as exc:
+        raise rejection(
+            409,
+            'revision_conflict',
+            'the processing choice changed since you loaded it',
+            current_revision=exc.current_revision,
+        ) from exc
 
 
 def carried_stages(source: ProcessingChoice) -> frozenset[ProcessingStage]:
@@ -251,4 +278,123 @@ async def clone_choice(
             project_id,
             expected_revision=0 if row is None else row.revision,
             changes={'processing': stored_form(choice)},
+        )
+
+
+@dataclass(frozen=True)
+class StoredVideoProcessing:
+    """A library's video choice, the settings revision it was read at, and the row it was read from."""
+
+    choice: VideoChoice
+    revision: int
+    row: SettingsRow | None
+
+
+def video_faces_allowed(row: SettingsRow | None) -> bool:
+    """Whether the ``faces`` stage may be on for the library's videos: its own setting and the deployment's."""
+    return faces_enabled() and row_values(row).faces_enabled
+
+
+def video_of_row(row: SettingsRow | None) -> StoredVideoProcessing:
+    revision = 0 if row is None else row.revision
+    allowed = video_faces_allowed(row)
+    try:
+        choice = stored_video_choice(
+            None if row is None else row.video_processing,
+            library_faces=allowed,
+            faces_allowed=allowed,
+        )
+    except ChoiceError as err:
+        raise StoredChoiceInvalidError(err, revision) from err
+    return StoredVideoProcessing(choice, revision, row)
+
+
+async def read_video_in_tx(session: AsyncSession, project_id: uuid.UUID) -> StoredVideoProcessing:
+    """The library's video choice (``full`` when it never stored one) inside the caller's project transaction.
+
+    Raises:
+        StoredChoiceInvalidError: the stored document breaks the rules.
+    """
+    return video_of_row(await settings_repo.get_settings(session, project_id))
+
+
+async def read_video(session: AsyncSession, project_id: uuid.UUID) -> StoredVideoProcessing:
+    """:func:`read_video_in_tx` in its own project transaction."""
+    async with project_tx(session, project_id):
+        return await read_video_in_tx(session, project_id)
+
+
+def _proposed_video(
+    proposal: VideoChoiceBody, row: SettingsRow | None, facts: VideoFacts
+) -> VideoChoice:
+    """The choice a proposal asks for, under the library's faces setting and the deployment's (the rules decide)."""
+    stages = (
+        None
+        if proposal.stages is None
+        else [s for s in VIDEO_STAGES if getattr(proposal.stages, s)]
+    )
+    return resolve_video_choice(
+        preset=proposal.preset,
+        stages=stages,
+        detector=proposal.detector,
+        classes=proposal.classes,
+        sample_every_s=proposal.sample_every_s,
+        keep_stills=proposal.keep_stills,
+        faces_allowed=video_faces_allowed(row),
+        facts=facts,
+    )
+
+
+async def preview_video(
+    session: AsyncSession, project_id: uuid.UUID, proposal: VideoChoiceBody, facts: VideoFacts
+) -> tuple[VideoChoice, SettingsRow | None]:
+    """The choice ``proposal`` would store and the row it would replace; nothing is written. The stored choice
+    need not be valid: a person repairs it by writing a new one.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules.
+    """
+    async with project_tx(session, project_id):
+        row = await settings_repo.get_settings(session, project_id)
+    return _proposed_video(proposal, row, facts), row
+
+
+async def write_video(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    proposal: VideoChoiceBody,
+    facts: VideoFacts,
+    *,
+    expected_revision: int,
+) -> StoredVideoProcessing:
+    """Store the video choice. The library's ``faces`` setting is read, never written: a proposal that names
+    faces while it is off is refused.
+
+    Raises:
+        ChoiceError: the proposal breaks the rules (nothing is written).
+        RequestRejectedError: 409 ``revision_conflict`` when ``expected_revision`` is not the row's revision.
+    """
+    async with project_tx(session, project_id):
+        row = await settings_repo.get_settings(session, project_id, for_update=True)
+        choice = _proposed_video(proposal, row, facts)
+        saved = await _put(
+            session,
+            project_id,
+            {'video_processing': stored_video_form(choice)},
+            expected_revision,
+        )
+        return video_of_row(saved)
+
+
+async def clone_video(
+    session: AsyncSession, project_id: uuid.UUID, document: dict[str, object]
+) -> None:
+    """Store ``document``, a video choice another library already holds, as this library's (a settings clone)."""
+    async with project_tx(session, project_id):
+        row = await settings_repo.get_settings(session, project_id, for_update=True)
+        await _put(
+            session,
+            project_id,
+            {'video_processing': document},
+            0 if row is None else row.revision,
         )

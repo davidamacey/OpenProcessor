@@ -484,6 +484,21 @@ UUID_JOB_ID: frozenset[tuple[str, str]] = frozenset(
 # A workspace project answers every one of them 409 project_not_library. Each route lane adds the rows
 # of its own routes, keyed like the tables above.
 LIBRARY_PREFIX = '/library/'
+# Library routes outside `/library/`: the video choice is a library's (a workspace holds no videos) and sits with the
+# processing choice of the photos.
+LIBRARY_ONLY_PATHS: tuple[str, ...] = ('/processing/video',)
+
+
+def is_library_route(path: str) -> bool:
+    """Whether ``path`` (relative to the project) is a library route: swept against the library world, refused by a
+    workspace."""
+    return (
+        path == LIBRARY_PREFIX.rstrip('/')
+        or path.startswith(LIBRARY_PREFIX)
+        or any(path == only or path.startswith(only + '/') for only in LIBRARY_ONLY_PATHS)
+    )
+
+
 # The request a library route needs to get past validation (``params`` or ``json``), given the
 # world's path parameters (``LibraryWorld.params()``).
 _RULE = {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
@@ -515,6 +530,10 @@ def _timeline_document(image_id: str) -> dict[str, Any]:
 
 
 LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
+    # the video choice: a valid body for each write; the PUT names revision 0 while the library's settings row
+    # exists (its settings edit runs first), so it is refused as a conflict and writes nothing
+    ('PUT', '/processing/video'): lambda _p: {'json': {'preset': 'full', 'expected_revision': 0}},
+    ('POST', '/processing/video/preview'): lambda _p: {'json': {'preset': 'full'}},
     # plate text: the world's second photo holds a car with one read plate (b1); the edits name the car
     # (`vehicle_item`), the drawn plate lies inside it (LIBRARY_PATHS gives these routes that photo)
     ('PUT', '/library/photos/{image_id}/plate_text/{box_id}'): lambda p: {
@@ -858,6 +877,15 @@ LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
 """Path parameters that take another value of the world than their name says: the trash route takes the first
 photo before these routes run, and the world's look-up is of the second."""
 LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
+    ('PUT', '/processing/video'): (
+        409,
+        'revision_conflict',
+        (
+            'the sweep names settings revision 0 on a library that has a settings row, so nothing is written and '
+            'the revisions the other bodies name stay valid; the write is in '
+            'tests/curation/test_video_processing_routes.py and the row in the database tier'
+        ),
+    ),
     ('GET', '/library/phone/title_requests'): (
         409,
         'title_drafts_off',
@@ -919,6 +947,10 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
 asserts that very refusal and no other, so a 404 for a photo it cannot find still fails."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
+    (
+        'POST',
+        '/processing/video/preview',
+    ): 'resolves a proposed video choice for the view; writes nothing',
     ('DELETE', '/library/shares/links/{link_id}/uploads'): (
         "moves the photos guests added through the link to the trash; the world's link has none"
     ),

@@ -15942,6 +15942,7 @@
               "in_use",
               "processing_invalid",
               "too_many_stage_sets",
+              "model_manifest_unreadable",
               "face_exists",
               "protected_by_model",
               "detector_in_use",
@@ -16331,6 +16332,17 @@
               }
             ],
             "title": "Min Side"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "owner_project": {
             "anyOf": [
@@ -20490,6 +20502,41 @@
           "error"
         ],
         "title": "DetectorError",
+        "type": "object"
+      },
+      "DetectorOption": {
+        "additionalProperties": false,
+        "description": "An object detector a video may run.",
+        "properties": {
+          "classes": {
+            "description": "The detector's class names.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "default": {
+            "description": "Whether this is the server default (what a null `detector` runs).",
+            "title": "Default",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "label",
+          "classes",
+          "default"
+        ],
+        "title": "DetectorOption",
         "type": "object"
       },
       "DetectorUnavailableDetail": {
@@ -38980,7 +39027,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for video, which has no switch on this page.",
+            "description": "Whether any video task is on for `video`; null when the stored video choice cannot be read.",
             "title": "On"
           },
           "section": {
@@ -86824,6 +86871,69 @@
         "title": "VideoAnalysis",
         "type": "object"
       },
+      "VideoBackfillRequest": {
+        "additionalProperties": false,
+        "description": "The body that opens a library's analyzed videos that lack a stage: the library's video choice, plus what\neach video stores, runs again for them.",
+        "properties": {
+          "missing_stage": {
+            "enum": [
+              "detect",
+              "faces",
+              "embed_frame",
+              "ocr",
+              "pose",
+              "open_vocab"
+            ],
+            "title": "Missing Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "missing_stage"
+        ],
+        "title": "VideoBackfillRequest",
+        "type": "object"
+      },
+      "VideoBackfillStep": {
+        "additionalProperties": false,
+        "description": "What turning a video stage on offers for the videos analyzed while it was off.",
+        "properties": {
+          "action": {
+            "const": "videos_reanalyse",
+            "description": "`videos_reanalyse` is `POST .../library/videos/analyse`.",
+            "title": "Action",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/VideoBackfillRequest",
+            "description": "The body to `POST .../library/videos/analyse`."
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "faces",
+              "embed_frame",
+              "ocr",
+              "pose",
+              "open_vocab"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "sentence",
+          "action",
+          "request"
+        ],
+        "title": "VideoBackfillStep",
+        "type": "object"
+      },
       "VideoBacklog": {
         "additionalProperties": false,
         "description": "How far the analysis of this library's videos has got, for the jobs page.",
@@ -86872,6 +86982,279 @@
           "words"
         ],
         "title": "VideoBacklog",
+        "type": "object"
+      },
+      "VideoChoiceBody": {
+        "additionalProperties": false,
+        "description": "A video choice to preview or store: exactly one of a named preset and a whole stage set, and what the\ndetector, the classes and the stills are.",
+        "properties": {
+          "classes": {
+            "description": "Class names of the detector to keep; empty: every class. This narrows what is stored, not what the detector runs. Ignored while `detect` is off.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Classes",
+            "type": "array"
+          },
+          "detector": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object model of `detect`; null: the server default. Ignored while `detect` is off.",
+            "title": "Detector"
+          },
+          "keep_stills": {
+            "default": false,
+            "description": "Keep boxed stills of the videos for labeling.",
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "find_in_videos",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A named preset. `custom` is not a set to pick: send `stages` instead.",
+            "title": "Preset"
+          },
+          "sample_every_s": {
+            "default": 2.0,
+            "description": "Seconds between the sampled frames; one of the served `intervals`.",
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+          }
+        },
+        "title": "VideoChoiceBody",
+        "type": "object"
+      },
+      "VideoChoiceUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT`` body: the choice plus the settings revision the caller read.",
+        "properties": {
+          "classes": {
+            "description": "Class names of the detector to keep; empty: every class. This narrows what is stored, not what the detector runs. Ignored while `detect` is off.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Classes",
+            "type": "array"
+          },
+          "detector": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object model of `detect`; null: the server default. Ignored while `detect` is off.",
+            "title": "Detector"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the view the caller read; the settings row has one.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "keep_stills": {
+            "default": false,
+            "description": "Keep boxed stills of the videos for labeling.",
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "find_in_videos",
+                  "custom"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A named preset. `custom` is not a set to pick: send `stages` instead.",
+            "title": "Preset"
+          },
+          "sample_every_s": {
+            "default": 2.0,
+            "description": "Seconds between the sampled frames; one of the served `intervals`.",
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole stage set. A set equal to a preset is stored under that preset name, any other under `custom`. `faces` is on only while the library and the server both allow faces; it is never stored here."
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "VideoChoiceUpdate",
+        "type": "object"
+      },
+      "VideoChoiceView": {
+        "additionalProperties": false,
+        "description": "What the library's videos run, with every decision the page needs.",
+        "properties": {
+          "backfill": {
+            "description": "Filled only in the answer of a write, once the analyze route takes a choice: one step for each stage the write turned on, to run over the videos analyzed while it was off. Empty now.",
+            "items": {
+              "$ref": "#/components/schemas/VideoBackfillStep"
+            },
+            "title": "Backfill",
+            "type": "array"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "detector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detector"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorOption"
+            },
+            "title": "Detectors",
+            "type": "array"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/VideoFeatureEffect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "intervals": {
+            "description": "The still intervals, in seconds, a video may be sampled at.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Intervals",
+            "type": "array"
+          },
+          "keep_stills": {
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "not_followed": {
+            "description": "Sentences about video tasks that run although the photo task of the same name is off.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Followed",
+            "type": "array"
+          },
+          "preset": {
+            "enum": [
+              "full",
+              "find_in_videos",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPresetOption"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "revision": {
+            "description": "The settings row revision to send as `expected_revision`.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample_every_s": {
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stage_rows": {
+            "items": {
+              "$ref": "#/components/schemas/VideoStageRow"
+            },
+            "title": "Stage Rows",
+            "type": "array"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/VideoStages"
+          }
+        },
+        "required": [
+          "preset",
+          "stages",
+          "detector",
+          "classes",
+          "sample_every_s",
+          "keep_stills",
+          "revision",
+          "stage_rows",
+          "presets",
+          "effects",
+          "detectors",
+          "intervals",
+          "not_followed"
+        ],
+        "title": "VideoChoiceView",
         "type": "object"
       },
       "VideoClipRequest": {
@@ -87475,6 +87858,60 @@
         "title": "VideoFaceTracks",
         "type": "object"
       },
+      "VideoFeatureEffect": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether the feature works for new photos.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "enum": [
+                "detect",
+                "faces",
+                "embed_frame",
+                "ocr",
+                "pose",
+                "open_vocab"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is lost, shown as a banner; null when it works.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "feature",
+          "label",
+          "available",
+          "sentence",
+          "needs"
+        ],
+        "title": "VideoFeatureEffect",
+        "type": "object"
+      },
       "VideoHighlight": {
         "additionalProperties": false,
         "description": "The best span of a video (3 to 15 seconds), chosen from its pictures and sound.",
@@ -87900,6 +88337,64 @@
         "title": "VideoPersonSpan",
         "type": "object"
       },
+      "VideoPresetOption": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "enum": [
+              "full",
+              "find_in_videos",
+              "custom"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoStages"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stages the preset sets for this kind; null for `custom`."
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description",
+          "stages",
+          "available",
+          "unavailable_reason"
+        ],
+        "title": "VideoPresetOption",
+        "type": "object"
+      },
       "VideoRow": {
         "additionalProperties": false,
         "examples": [
@@ -87968,6 +88463,149 @@
           "has_track"
         ],
         "title": "VideoRow",
+        "type": "object"
+      },
+      "VideoStageRow": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether this kind of project and this server can run it.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needed_by": {
+            "description": "Stages that need this one: turning it off turns them off first.",
+            "items": {
+              "enum": [
+                "detect",
+                "faces",
+                "embed_frame",
+                "ocr",
+                "pose",
+                "open_vocab"
+              ],
+              "type": "string"
+            },
+            "title": "Needed By",
+            "type": "array"
+          },
+          "needs": {
+            "description": "Stages that must be on for this one.",
+            "items": {
+              "enum": [
+                "detect",
+                "faces",
+                "embed_frame",
+                "ocr",
+                "pose",
+                "open_vocab"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence about this stage in this project, or null.",
+            "title": "Note"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "faces",
+              "embed_frame",
+              "ocr",
+              "pose",
+              "open_vocab"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sentence that says why not.",
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "description",
+          "on",
+          "available",
+          "unavailable_reason",
+          "needs",
+          "needed_by",
+          "note"
+        ],
+        "title": "VideoStageRow",
+        "type": "object"
+      },
+      "VideoStages": {
+        "additionalProperties": false,
+        "description": "Whether each video stage runs. Every field is required: a stage set is written whole.",
+        "properties": {
+          "detect": {
+            "title": "Detect",
+            "type": "boolean"
+          },
+          "embed_frame": {
+            "title": "Embed Frame",
+            "type": "boolean"
+          },
+          "faces": {
+            "title": "Faces",
+            "type": "boolean"
+          },
+          "ocr": {
+            "title": "Ocr",
+            "type": "boolean"
+          },
+          "open_vocab": {
+            "title": "Open Vocab",
+            "type": "boolean"
+          },
+          "pose": {
+            "title": "Pose",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detect",
+          "faces",
+          "embed_frame",
+          "ocr",
+          "pose",
+          "open_vocab"
+        ],
+        "title": "VideoStages",
         "type": "object"
       },
       "VideoTrack": {
@@ -149281,6 +149919,177 @@
           }
         },
         "summary": "Preview Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ],
+        "x-op-read-only": true
+      }
+    },
+    "/curation/projects/{project}/processing/video": {
+      "get": {
+        "description": "The tasks that run on the library's videos (everything until a person picks): the preset and stages,\nthe detector and the classes kept from it, the still interval, one row per stage with what it needs and why\nit cannot run, the presets, what each task that is off costs, the detectors and intervals on offer, and the\nvideo tasks that run although the photo task of the same name is off. 409 `project_not_library` for a\nworkspace; 409 `processing_invalid` when the stored choice breaks the rules (write a new one to repair it).",
+        "operationId": "get_video_processing_curation_projects__project__processing_video_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoChoiceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ]
+      },
+      "put": {
+        "description": "Replace the video choice with a preset or a whole stage set, a detector, classes and a still interval.\nNothing is added or dropped to make it valid: a refused choice answers 422 `processing_invalid` with the\nreason, the stage at fault and the sentence. 409 `revision_conflict` when `expected_revision` is not the\nsettings revision. Affects videos analyzed from now on; stored results are never changed. `faces` is on only\nwhile the library's setting and the server's both are, and is read, never written, here. The answer's\n`backfill` lists, for each stage the write turned on, the request that opens the videos analyzed while it\nwas off.",
+        "operationId": "put_video_processing_curation_projects__project__processing_video_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoChoiceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoChoiceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Put Video Processing",
+        "tags": [
+          "Curation",
+          "Processing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/processing/video/preview": {
+      "post": {
+        "description": "The view of a proposed video choice, written nowhere: the effects the picker warns about, or the 422\n`processing_invalid` that says why the choice is refused.",
+        "operationId": "preview_video_processing_curation_projects__project__processing_video_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoChoiceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoChoiceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Preview Video Processing",
         "tags": [
           "Curation",
           "Processing"

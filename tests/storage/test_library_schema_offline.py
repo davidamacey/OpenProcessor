@@ -23,6 +23,7 @@ import _phone2_plan as phone2
 import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _video_plan as chapter14
+import _video_processing_plan as video_processing
 import _video_start_offset_plan as video_start_offset
 import pytest
 from _released_names import as_released
@@ -105,6 +106,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
             *playable_attempts.ADDED_COLUMNS.get(table, ()),  # and 0056 to the prepared copies
             *video_start_offset.ADDED_COLUMNS.get(table, ()),  # and 0061 to the videos
+            *video_processing.ADDED_COLUMNS.get(table, ()),  # and 0075 to the videos
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
