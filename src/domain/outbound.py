@@ -238,6 +238,10 @@ INTERNAL: Final[tuple[InternalCall, ...]] = (
     InternalCall('src.clients.photo_path', f'the photo-path server (op-api): {_COMPOSE}'),
     InternalCall('src.services.curation.bulk_ingest.sender', 'this API itself, by its own address'),
     InternalCall('src.services.detection.segmenter_health', f'the segmenter: {_COMPOSE}'),
+    InternalCall(
+        'src.services.models.precision_accuracy',
+        f"the frame engine's metrics port: {_COMPOSE}",
+    ),
     InternalCall('src.services.detection.segmenter_http', f'the segmenter: {_COMPOSE}'),
     InternalCall('src.services.periodic.serving_inventory', f'Triton: {_COMPOSE}'),
     InternalCall('src.services.projects.mlflow_cleanup', f'MLflow: {_COMPOSE}'),
