@@ -23,10 +23,22 @@ pub enum ModelFactsError {
     /// The manifest is unreadable or not a model of this kind.
     #[error("{0}")]
     Invalid(String),
+    /// The manifest is a model of another task than detect (segment, pose, classify, obb).
+    #[error("{0}")]
+    NotDetect(String),
 }
 
-/// The newest numeric version folder of `<root>/<name>`.
+/// The manifest task of a detector.
+const DETECT: &str = "detect";
+
+/// The newest numeric version folder of `<root>/<name>`; `name` is one folder of the repository,
+/// so a request cannot name a path outside it.
 fn latest_version(root: &Path, name: &str) -> Result<PathBuf, ModelFactsError> {
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
+        return Err(ModelFactsError::Invalid(format!(
+            "{name:?} is not a model name"
+        )));
+    }
     let dir = root.join(name);
     let newest = std::fs::read_dir(&dir)
         .map_err(|e| ModelFactsError::Missing(format!("{}: {e}", dir.display())))?
@@ -55,12 +67,18 @@ fn square(height: usize, width: usize, name: &str) -> Result<u32, ModelFactsErro
 ///
 /// # Errors
 ///
-/// [`ModelFactsError`] when the model has no manifest, it is not a YOLO detector manifest, or its
-/// input is not square.
+/// [`ModelFactsError`] when the model has no manifest, it is not a YOLO detector manifest (a
+/// manifest of another task is [`ModelFactsError::NotDetect`]; one with no task is a detector, as
+/// the model loader reads it), or its input is not square.
 pub fn object_detector(root: &Path, name: &str) -> Result<DetectorFacts, ModelFactsError> {
     let folder = latest_version(root, name)?;
     let manifest = yolors::manifest::Manifest::read(&folder)
         .map_err(|e| ModelFactsError::Invalid(format!("{name}: {e}")))?;
+    if let Some(task) = manifest.task.as_deref().filter(|t| *t != DETECT) {
+        return Err(ModelFactsError::NotDetect(format!(
+            "{name} is a {task} model, not a detector"
+        )));
+    }
     let (h, w) = manifest
         .input_hw()
         .map_err(|e| ModelFactsError::Invalid(format!("{name}: {e}")))?;

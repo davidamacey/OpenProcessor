@@ -364,6 +364,27 @@ fn a_still_is_on_an_inferred_frame() {
 }
 
 #[test]
+fn a_video_with_no_detector_takes_a_still_from_the_first_shown_frame_at_or_after_each_mark() {
+    // the default schedule takes only inferred frames; a video with no detector has none
+    let with_detector = StillSchedule::new(1.0, 0);
+    assert!(!with_detector.due(0.0, false));
+    assert!(with_detector.due(0.0, true));
+    let mut none = StillSchedule::at_any_frame(1.0, 2);
+    let mut taken = Vec::new();
+    for t in [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0] {
+        if none.due(t, false) {
+            none.taken(t);
+            taken.push(t);
+        }
+    }
+    assert_eq!(taken, [0.0, 1.0], "a mark per second, at most max_stills");
+    assert!(
+        !StillSchedule::at_any_frame(0.0, 0).due(5.0, false),
+        "no interval, no still"
+    );
+}
+
+#[test]
 fn max_stills_and_skipped_stills() {
     let mut b = builder(&request(1.0, 3, true));
     let mut frames = plain(1.0, 10.0);

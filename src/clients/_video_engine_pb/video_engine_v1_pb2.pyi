@@ -80,6 +80,9 @@ class AnalyseRequest(_message.Message):
     WANT_FACES_FIELD_NUMBER: _builtins.int
     PRIORITY_FIELD_NUMBER: _builtins.int
     SOLO_FIELD_NUMBER: _builtins.int
+    RUN_OBJECTS_FIELD_NUMBER: _builtins.int
+    OBJECT_MODEL_FIELD_NUMBER: _builtins.int
+    TASKS_VERSION_FIELD_NUMBER: _builtins.int
     video_ref: _builtins.str
     """The image id as text; no integer key leaves OP."""
     path: _builtins.str
@@ -96,6 +99,14 @@ class AnalyseRequest(_message.Message):
     priority: Global___Priority.ValueType
     solo: _builtins.bool
     """Run with no batch-mate."""
+    run_objects: _builtins.bool
+    """Whether this video runs an object detector (and object tracks). `classes` (9) applies to it."""
+    object_model: _builtins.str
+    """The object detector by model name; required when run_objects, empty otherwise."""
+    tasks_version: _builtins.int
+    """2: this request states its tasks (run_objects, object_model, want_faces). The engine refuses
+    any other value.
+    """
     @_builtins.property
     def classes(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
         """Class names; empty means every class."""
@@ -115,10 +126,13 @@ class AnalyseRequest(_message.Message):
         want_faces: _builtins.bool = ...,
         priority: Global___Priority.ValueType = ...,
         solo: _builtins.bool = ...,
+        run_objects: _builtins.bool = ...,
+        object_model: _builtins.str = ...,
+        tasks_version: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["classes", b"classes", "duration_s", b"duration_s", "frame_rate", b"frame_rate", "max_stills", b"max_stills", "path", b"path", "priority", b"priority", "rotation_deg", b"rotation_deg", "sample_every_s", b"sample_every_s", "solo", b"solo", "start_s", b"start_s", "video_ref", b"video_ref", "want_faces", b"want_faces"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["classes", b"classes", "duration_s", b"duration_s", "frame_rate", b"frame_rate", "max_stills", b"max_stills", "object_model", b"object_model", "path", b"path", "priority", b"priority", "rotation_deg", b"rotation_deg", "run_objects", b"run_objects", "sample_every_s", b"sample_every_s", "solo", b"solo", "start_s", b"start_s", "tasks_version", b"tasks_version", "video_ref", b"video_ref", "want_faces", b"want_faces"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -442,6 +456,7 @@ class EngineStatus(_message.Message):
     GPU_NAME_FIELD_NUMBER: _builtins.int
     GPU_UUID_FIELD_NUMBER: _builtins.int
     REGISTRY_OK_FIELD_NUMBER: _builtins.int
+    TASKS_VERSION_FIELD_NUMBER: _builtins.int
     ready: _builtins.bool
     not_ready_reason: _builtins.str
     slots_total: _builtins.int
@@ -451,6 +466,8 @@ class EngineStatus(_message.Message):
     gpu_name: _builtins.str
     gpu_uuid: _builtins.str
     registry_ok: _builtins.bool
+    tasks_version: _builtins.int
+    """The highest tasks_version this engine runs; 0 for an engine that runs a fixed task set."""
     @_builtins.property
     def models(self) -> _containers.RepeatedCompositeFieldContainer[Global___ModelStatus]: ...
     def __init__(
@@ -466,14 +483,54 @@ class EngineStatus(_message.Message):
         gpu_name: _builtins.str = ...,
         gpu_uuid: _builtins.str = ...,
         registry_ok: _builtins.bool = ...,
+        tasks_version: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["fresh_slots", b"fresh_slots", "gpu_name", b"gpu_name", "gpu_uuid", b"gpu_uuid", "models", b"models", "not_ready_reason", b"not_ready_reason", "ready", b"ready", "registry_ok", b"registry_ok", "slots_free", b"slots_free", "slots_total", b"slots_total", "waiting", b"waiting"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["fresh_slots", b"fresh_slots", "gpu_name", b"gpu_name", "gpu_uuid", b"gpu_uuid", "models", b"models", "not_ready_reason", b"not_ready_reason", "ready", b"ready", "registry_ok", b"registry_ok", "slots_free", b"slots_free", "slots_total", b"slots_total", "tasks_version", b"tasks_version", "waiting", b"waiting"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
 Global___EngineStatus: _TypeAlias = EngineStatus  # noqa: Y015
+
+@_typing.final
+class LoadModelRequest(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    NAME_FIELD_NUMBER: _builtins.int
+    name: _builtins.str
+    def __init__(
+        self,
+        *,
+        name: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["name", b"name"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___LoadModelRequest: _TypeAlias = LoadModelRequest  # noqa: Y015
+
+@_typing.final
+class LoadModelReply(_message.Message):
+    DESCRIPTOR: _descriptor.Descriptor
+
+    LOADED_FIELD_NUMBER: _builtins.int
+    loaded: _builtins.bool
+    """False: the model was already loaded."""
+    def __init__(
+        self,
+        *,
+        loaded: _builtins.bool = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _Never  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["loaded", b"loaded"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___LoadModelReply: _TypeAlias = LoadModelReply  # noqa: Y015
 
 @_typing.final
 class CancelRequest(_message.Message):

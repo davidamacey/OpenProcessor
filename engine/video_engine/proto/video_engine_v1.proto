@@ -13,6 +13,9 @@ service VideoEngine {
   rpc Analyse(AnalyseRequest) returns (stream AnalyseEvent);
   rpc Status(StatusRequest) returns (EngineStatus);
   rpc Cancel(CancelRequest) returns (CancelReply);
+  // Loads a detect model into this engine's repository for later Analyse calls. Runs outside any
+  // video's slot; an engine that does not implement it answers UNIMPLEMENTED (the C++ engine).
+  rpc LoadModel(LoadModelRequest) returns (LoadModelReply);
 }
 
 enum Priority {
@@ -40,6 +43,13 @@ message AnalyseRequest {
   Priority priority = 11;
   // Run with no batch-mate.
   bool solo = 12;
+  // Whether this video runs an object detector (and object tracks). `classes` (9) applies to it.
+  bool run_objects = 13;
+  // The object detector by model name; required when run_objects, empty otherwise.
+  string object_model = 14;
+  // 2: this request states its tasks (run_objects, object_model, want_faces). The engine refuses
+  // any other value.
+  uint32 tasks_version = 15;
 }
 
 // Normalised to the displayed frame (after rotation), 0.0 to 1.0.
@@ -139,6 +149,17 @@ message EngineStatus {
   string gpu_name = 8;
   string gpu_uuid = 9;
   bool registry_ok = 10;
+  // The highest tasks_version this engine runs; 0 for an engine that runs a fixed task set.
+  uint32 tasks_version = 11;
+}
+
+message LoadModelRequest {
+  string name = 1;
+}
+
+message LoadModelReply {
+  // False: the model was already loaded.
+  bool loaded = 1;
 }
 
 message CancelRequest {

@@ -184,14 +184,15 @@ pub struct FaceModel {
     pub spec: FaceSpec,
 }
 
-/// What every analyser of the engine shares.
+/// What one video's analysis runs on: the settings every video shares and the object detector the
+/// video chose (`None`: it runs no object detector).
 #[derive(Debug, Clone)]
 pub struct AnalyserConfig {
-    /// The object detector.
-    pub objects: ObjectModel,
+    /// The object detector of this video, if it runs one.
+    pub objects: Option<ObjectModel>,
     /// The face detector.
     pub faces: FaceModel,
-    /// The object detector's class names in index order.
+    /// The object detector's class names in index order (empty with no object detector).
     pub labels: Vec<String>,
     /// Frames the object detector skips between two runs.
     pub interval: u32,
@@ -339,9 +340,12 @@ where
         Ok((charge, ring))
     })?;
     let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
+    // a video with no detector has nothing to track: no correlation filter, no tracker work
+    let detects = config.objects.is_some() || request.want_faces;
     let visual = config
         .dcf
         .clone()
+        .filter(|_| detects)
         .map(|params| track.backend(params).map(Dcf::new))
         .transpose()
         .map_err(|e| StageError::Fault(e.0))?;
@@ -352,7 +356,11 @@ where
         visual: visual.is_some(),
         container,
         rotation: request.rotation_deg,
-        schedule: StillSchedule::new(request.sample_every_s, request.max_stills),
+        schedule: if detects {
+            StillSchedule::new(request.sample_every_s, request.max_stills)
+        } else {
+            StillSchedule::at_any_frame(request.sample_every_s, request.max_stills)
+        },
         ring,
         tickets: tx,
         progress: Arc::clone(&progress),
@@ -407,9 +415,10 @@ impl<F: FrontCard> DecodeHalf<F> {
             self.rotation,
         );
         let ran = Ran {
-            objects: self
-                .frame_no
-                .is_multiple_of(u64::from(self.config.interval) + 1),
+            objects: self.config.objects.is_some()
+                && self
+                    .frame_no
+                    .is_multiple_of(u64::from(self.config.interval) + 1),
             faces: self.want_faces
                 && self
                     .frame_no
@@ -430,7 +439,9 @@ impl<F: FrontCard> DecodeHalf<F> {
             ran,
             decode_errors: std::mem::take(&mut self.pending_errors),
         };
-        let mut slot = if ran.any() || self.visual {
+        // a video with no detector converts a frame only for a still that is due on it
+        let still_due = !ran.any() && self.schedule.due(t_s, false);
+        let mut slot = if ran.any() || self.visual || still_due {
             let started = Instant::now();
             let slot = self.slot(frame, &geometry)?;
             self.clock.add(StageName::Convert, started.elapsed());
@@ -520,11 +531,14 @@ impl<F: FrontCard> DecodeHalf<F> {
         shown: FrameSize,
         ran: Ran,
     ) -> Result<Answers, StageError> {
-        let objects = ran
-            .objects
-            .then(|| object_canvas(&self.config.objects, self.config.inputs.objects, shown))
-            .transpose()
-            .map_err(|e| StageError::Fault(e.0))?;
+        let objects = match (ran.objects, &self.config.objects) {
+            (true, Some(model)) => Some((
+                model,
+                object_canvas(model, self.config.inputs.objects, shown)
+                    .map_err(|e| StageError::Fault(e.0))?,
+            )),
+            _ => None,
+        };
         let spec = &self.config.faces.spec;
         let face_calls = ran
             .faces
@@ -539,9 +553,9 @@ impl<F: FrontCard> DecodeHalf<F> {
             _ => &faces::scrfd::OUTPUT_NAMES,
         };
         let mut calls = Vec::new();
-        if let Some(canvas) = &objects {
+        if let Some((model, canvas)) = &objects {
             calls.push(DeviceCall {
-                model: &self.config.objects.name,
+                model: &model.name,
                 input: &canvas.input,
                 fill: canvas.fill,
                 resamples: std::slice::from_ref(&canvas.resample),
@@ -563,7 +577,9 @@ impl<F: FrontCard> DecodeHalf<F> {
                 .next()
                 .ok_or_else(|| StageError::Fault("the card gave fewer answers than calls".into()))
         };
-        let objects = objects.map(|canvas| Ok((next()?, canvas))).transpose()?;
+        let objects = objects
+            .map(|(_, canvas)| Ok((next()?, canvas)))
+            .transpose()?;
         let faces = face_calls
             .map(|calls| {
                 let answers = calls.iter().map(|_| next()).collect::<Result<_, _>>()?;
@@ -573,8 +589,9 @@ impl<F: FrontCard> DecodeHalf<F> {
         Ok(Answers { objects, faces })
     }
 
-    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify):
-    /// encoded from the frame's slot, and the schedule told the outcome at once.
+    /// The still of a frame at `t_s` when one is due (only frames a detector ran on qualify, any
+    /// frame of a video that runs none): encoded from the frame's slot, and the schedule told the
+    /// outcome at once.
     fn still(
         &mut self,
         slot: &mut Lease<F::Memory>,
@@ -789,7 +806,9 @@ impl<T: TrackCard> TrackHalf<T> {
     ) -> Result<Vec<Detection>, AnalyseError> {
         let mut found = Vec::new();
         if let Some((outputs, canvas)) = &answered.objects {
-            let model = &self.config.objects;
+            let model = self.config.objects.as_ref().ok_or_else(|| {
+                AnalyseError("an object detector answered for a video that runs none".into())
+            })?;
             let boxes = detect::settle(outputs, &canvas.letterbox, shown.width, shown.height)
                 .map_err(AnalyseError)?;
             let classes = self.config.labels.len();

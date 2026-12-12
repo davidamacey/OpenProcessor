@@ -110,10 +110,13 @@ enum File {
 struct StubSources {
     files: BTreeMap<String, File>,
     seeks: Arc<Mutex<Vec<f64>>>,
+    /// The files opened.
+    opens: Arc<AtomicUsize>,
 }
 
 impl Sources for StubSources {
     fn open(&self, path: &Path) -> Result<Box<dyn PacketSource>, VideoError> {
+        self.opens.fetch_add(1, Ordering::SeqCst);
         match self.files.get(path.to_str().expect("utf-8 path")) {
             Some(File::Video {
                 seconds,
@@ -338,12 +341,57 @@ impl TrackStage for StubTrack {
     }
 }
 
+/// The object detectors the stub holds: `served` serve calls, `NOT_DETECT` serves too but is a
+/// segmentation model; every `load_model` adds one, up to the bound the engine has.
 struct StubAnalysers {
     labels: Vec<String>,
     frames: Arc<AtomicUsize>,
+    served: Mutex<Vec<String>>,
 }
 
+const NOT_DETECT: &str = "segmenter";
+const DETECTOR: &str = "yolo";
+const MAX_DETECTORS: usize = 8;
+
+#[tonic::async_trait]
 impl Analysers for StubAnalysers {
+    fn check_tasks(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        if !request.run_objects {
+            return Ok(());
+        }
+        let name = &request.object_model;
+        if name == NOT_DETECT {
+            return Err(TaskRefusal::Invalid(format!(
+                "object_model_not_detect: {name}"
+            )));
+        }
+        if !self.served.lock().expect("served").contains(name) {
+            return Err(TaskRefusal::Precondition(format!(
+                "model_not_loaded: {name}"
+            )));
+        }
+        Ok(())
+    }
+
+    async fn load_model(&self, name: &str) -> Result<bool, TaskRefusal> {
+        if name == NOT_DETECT {
+            return Err(TaskRefusal::Invalid(format!(
+                "object_model_not_detect: {name}"
+            )));
+        }
+        let mut served = self.served.lock().expect("served");
+        if served.iter().any(|n| n == name) {
+            return Ok(false);
+        }
+        if served.len() >= MAX_DETECTORS {
+            return Err(TaskRefusal::Precondition(format!(
+                "too_many_detectors: {name}"
+            )));
+        }
+        served.push(name.to_owned());
+        Ok(true)
+    }
+
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
         let (tx, rx) = crossbeam_channel::bounded(4);
         Ok(StagePair {
@@ -367,11 +415,15 @@ impl Analysers for StubAnalysers {
         })
     }
 
-    fn labels(&self) -> &[String] {
-        &self.labels
+    fn labels(&self, request: &AnalyseRequest) -> Vec<String> {
+        if request.run_objects {
+            self.labels.clone()
+        } else {
+            Vec::new()
+        }
     }
 
-    fn max_shadow_tracking_age(&self) -> u32 {
+    fn max_shadow_tracking_age(&self, _request: &AnalyseRequest) -> u32 {
         51
     }
 }
@@ -380,11 +432,13 @@ struct Rig {
     service: VideoService,
     seeks: Arc<Mutex<Vec<f64>>>,
     frames: Arc<AtomicUsize>,
+    opens: Arc<AtomicUsize>,
 }
 
 fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: usize) -> Rig {
     let seeks = Arc::new(Mutex::new(Vec::new()));
     let frames = Arc::new(AtomicUsize::new(0));
+    let opens = Arc::new(AtomicUsize::new(0));
     let deps = Deps {
         sources: Arc::new(StubSources {
             files: files
@@ -392,11 +446,13 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
                 .map(|(p, f)| ((*p).to_owned(), f.clone()))
                 .collect(),
             seeks: Arc::clone(&seeks),
+            opens: Arc::clone(&opens),
         }),
         decoders: Arc::new(decoders),
         analysers: Arc::new(StubAnalysers {
             labels: vec!["person".into(), "car".into()],
             frames: Arc::clone(&frames),
+            served: Mutex::new(vec![DETECTOR.into()]),
         }),
     };
     let service = VideoService::new(
@@ -421,6 +477,7 @@ fn rig_with(files: &[(&str, File)], decoders: StubDecoders, slots: u32, queue: u
         service,
         seeks,
         frames,
+        opens,
     }
 }
 
@@ -455,6 +512,9 @@ fn request(path: &str) -> AnalyseRequest {
         duration_s: 5.0,
         frame_rate: 2.0,
         want_faces: true,
+        tasks_version: TASKS_VERSION,
+        run_objects: true,
+        object_model: DETECTOR.into(),
         ..AnalyseRequest::default()
     }
 }

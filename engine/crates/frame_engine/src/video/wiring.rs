@@ -20,10 +20,10 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::analyser::{AnalyserConfig, FaceModel, ObjectModel};
-use super::analysers::EngineAnalysers;
+use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
-use super::models::{self, ModelFactsError};
+use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
@@ -68,7 +68,8 @@ impl VideoTask {
     }
 }
 
-/// The analyser's settings from the models on disk.
+/// The analyser's settings for the default request, from the models on disk: the object detector
+/// the deployment names (`OP_VIDEO_OBJECT_MODEL`) is the one it runs.
 ///
 /// # Errors
 ///
@@ -85,12 +86,12 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
     let (tracker, dcf) = tracker_config(s)
         .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
     Ok(AnalyserConfig {
-        objects: ObjectModel {
+        objects: Some(ObjectModel {
             name: s.object_model.clone(),
             input_size: objects.input_size,
-            fill: 114,
+            fill: OBJECT_FILL,
             threshold: OBJECT_THRESHOLD,
-        },
+        }),
         faces: FaceModel {
             spec: FaceSpec {
                 detector: s.face_model.clone(),
@@ -162,14 +163,62 @@ fn visual_kernels() -> Result<Arc<DcfKernels>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// What `Status` reports, read each time from the repository: ready while both models serve.
+/// The detect models of the repository on disk, and the ones `LoadModel` has loaded.
+struct RepositoryDetectors {
+    repository: Arc<dyn ModelRepository>,
+    root: PathBuf,
+    /// The names `LoadModel` was asked for and answered, in the order it first was.
+    loaded: Mutex<Vec<String>>,
+}
+
+impl RepositoryDetectors {
+    fn loaded(&self) -> Vec<String> {
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[tonic::async_trait]
+impl Detectors for RepositoryDetectors {
+    fn is_ready(&self, name: &str) -> bool {
+        self.repository.is_ready(name)
+    }
+
+    fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
+        models::object_detector(&self.root, name)
+    }
+
+    async fn load(&self, name: &str) -> Result<bool, String> {
+        let loaded = if self.repository.is_ready(name) {
+            false
+        } else {
+            match self.repository.load(name).await {
+                Ok(()) => true,
+                // another call loaded it between the check and the load
+                Err(_) if self.repository.is_ready(name) => false,
+                Err(e) => return Err(format!("model {name} did not load: {e}")),
+            }
+        };
+        let mut names = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+        Ok(loaded)
+    }
+}
+
+/// What `Status` reports, read each time from the repository: ready while both default models
+/// serve; the models `LoadModel` loaded are listed beside them.
 fn facts(
-    repository: &dyn ModelRepository,
+    detectors: &RepositoryDetectors,
     s: &VideoSettings,
     precision: &str,
     card: &(String, String),
     load_error: &Mutex<Option<String>>,
 ) -> Facts {
+    let repository = &*detectors.repository;
     let names = [&s.object_model, &s.face_model];
     let built: Vec<bool> = names.iter().map(|n| repository.is_ready(n)).collect();
     let failure = load_error
@@ -188,10 +237,21 @@ fn facts(
         models: names
             .iter()
             .zip(&built)
-            .map(|(n, built)| ModelStatus {
-                name: (*n).clone(),
+            .map(|(n, built)| ((*n).clone(), *built))
+            .chain(
+                detectors
+                    .loaded()
+                    .into_iter()
+                    .filter(|n| !names.contains(&n))
+                    .map(|n| {
+                        let built = repository.is_ready(&n);
+                        (n, built)
+                    }),
+            )
+            .map(|(name, engine_built)| ModelStatus {
+                name,
                 precision: precision.to_owned(),
-                engine_built: *built,
+                engine_built,
             })
             .collect(),
         gpu_name: card.0.clone(),
@@ -244,14 +304,19 @@ pub fn start<C: VideoCalls>(
         .map_err(|e| format!("the video kernels: {e}"))?;
     let identity = gpu_frame::device_identity(CARD).map_err(|e| format!("no CUDA device: {e}"))?;
     let load_error = Arc::new(Mutex::new(None));
+    let detectors = Arc::new(RepositoryDetectors {
+        repository: Arc::clone(&res.repository),
+        root: res.model_dir.clone(),
+        loaded: Mutex::new(Vec::new()),
+    });
     let facts = {
-        let (repository, video, load_error, precision) = (
-            Arc::clone(&res.repository),
+        let (detectors, video, load_error, precision) = (
+            Arc::clone(&detectors),
             video.clone(),
             Arc::clone(&load_error),
             res.precision,
         );
-        Arc::new(move || facts(&*repository, &video, precision, &identity, &load_error))
+        Arc::new(move || facts(&detectors, &video, precision, &identity, &load_error))
     };
     let deps = Deps {
         sources: Arc::new(FileSources),
@@ -261,6 +326,7 @@ pub fn start<C: VideoCalls>(
         analysers: Arc::new(EngineAnalysers::new(
             GpuPixelsFactory(Arc::new(card)),
             config,
+            detectors,
         )),
     };
     let service = VideoService::new(
@@ -355,8 +421,143 @@ pub async fn spawn(
 mod tests {
     use gpu_track::config::{RECOVERY_MAX_AGE, VisualTrackerType};
 
-    use super::{MAX_FACES, tracker_config};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use super::{MAX_FACES, RepositoryDetectors, facts, tracker_config};
+    use crate::proto::{ModelConfig, ModelStatistics};
+    use crate::repository::{IndexEntry, ModelRepository, RepositoryError};
+    use crate::video::analysers::Detectors;
     use crate::video::settings::VideoSettings;
+    use crate::wire::contract::TensorModel;
+
+    /// A repository that loads what it is asked to and serves it.
+    #[derive(Default)]
+    struct Serving(Mutex<BTreeSet<String>>);
+
+    #[tonic::async_trait]
+    impl ModelRepository for Serving {
+        async fn index(&self, _ready_only: bool) -> Result<Vec<IndexEntry>, RepositoryError> {
+            Err(RepositoryError::Internal("not used".into()))
+        }
+
+        async fn load(&self, name: &str) -> Result<(), RepositoryError> {
+            if !self.0.lock().expect("serving").insert(name.to_owned()) {
+                return Err(RepositoryError::FailedPrecondition(format!(
+                    "{name} is loaded"
+                )));
+            }
+            Ok(())
+        }
+
+        async fn unload(&self, _name: &str) -> Result<(), RepositoryError> {
+            Err(RepositoryError::Internal("not used".into()))
+        }
+
+        async fn config(
+            &self,
+            _name: &str,
+            _version: &str,
+        ) -> Result<ModelConfig, RepositoryError> {
+            Err(RepositoryError::Internal("not used".into()))
+        }
+
+        async fn statistics(&self, _name: &str) -> Result<Vec<ModelStatistics>, RepositoryError> {
+            Err(RepositoryError::Internal("not used".into()))
+        }
+
+        async fn tensor_model(
+            &self,
+            _name: &str,
+        ) -> Result<Option<Arc<TensorModel>>, RepositoryError> {
+            Err(RepositoryError::Internal("not used".into()))
+        }
+
+        fn is_ready(&self, name: &str) -> bool {
+            self.0.lock().expect("serving").contains(name)
+        }
+    }
+
+    fn detectors() -> (Arc<Serving>, RepositoryDetectors) {
+        let repository = Arc::new(Serving::default());
+        let detectors = RepositoryDetectors {
+            repository: Arc::clone(&repository) as Arc<dyn ModelRepository>,
+            root: PathBuf::new(),
+            loaded: Mutex::new(Vec::new()),
+        };
+        (repository, detectors)
+    }
+
+    #[tokio::test]
+    async fn status_lists_the_models_load_model_loaded_beside_the_two_defaults() {
+        let (repository, detectors) = detectors();
+        let s = settings(&[]);
+        let ready = |detectors: &RepositoryDetectors| {
+            facts(
+                detectors,
+                &s,
+                "fp16",
+                &("card".into(), "uuid".into()),
+                &Mutex::new(None),
+            )
+            .ready
+        };
+        assert!(!ready(&detectors), "no default model serves yet");
+        for name in [&s.object_model, &s.face_model] {
+            repository.0.lock().expect("serving").insert(name.clone());
+        }
+        assert!(
+            ready(&detectors),
+            "the service is ready on the two defaults alone"
+        );
+        let listed = |detectors: &RepositoryDetectors| {
+            facts(
+                detectors,
+                &s,
+                "fp16",
+                &("card".into(), "uuid".into()),
+                &Mutex::new(None),
+            )
+            .models
+            .into_iter()
+            .map(|m| m.name)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            listed(&detectors),
+            [s.object_model.clone(), s.face_model.clone()]
+        );
+        assert_eq!(detectors.load("second_detector").await, Ok(true));
+        assert_eq!(
+            detectors.load("second_detector").await,
+            Ok(false),
+            "already serving"
+        );
+        assert_eq!(
+            detectors.load(&s.object_model).await,
+            Ok(false),
+            "the default is not listed twice"
+        );
+        assert_eq!(
+            listed(&detectors),
+            [
+                s.object_model.clone(),
+                s.face_model.clone(),
+                "second_detector".to_owned()
+            ]
+        );
+        assert!(detectors.is_ready("second_detector"));
+        repository
+            .0
+            .lock()
+            .expect("serving")
+            .remove("second_detector");
+        assert!(
+            ready(&detectors),
+            "a loaded detector that goes away does not unready it"
+        );
+    }
 
     fn settings(vars: &[(&str, &str)]) -> VideoSettings {
         VideoSettings::read(&|name| {

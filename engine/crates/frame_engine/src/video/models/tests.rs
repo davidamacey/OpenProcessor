@@ -69,3 +69,24 @@ fn a_missing_model_or_version_is_missing_and_a_wrong_kind_is_invalid() {
         Err(ModelFactsError::Invalid(_))
     ));
 }
+
+#[test]
+fn a_manifest_of_another_task_is_not_a_detector_and_a_name_is_one_folder() {
+    let pose = repository(&fixtures("yolors").join("tiny_pose11"), "pose", &["1"]);
+    let refused = object_detector(pose.path(), "pose").expect_err("a pose model");
+    assert!(
+        matches!(&refused, ModelFactsError::NotDetect(why) if why.contains("pose")),
+        "{refused:?}"
+    );
+    let root = repository(&fixtures("yolors").join("tiny_detect"), "yolo", &["1"]);
+    assert!(object_detector(root.path(), "yolo").is_ok());
+    for name in ["", ".", "..", "../yolo", "yolo/1", "a\\b", ".hidden"] {
+        assert!(
+            matches!(
+                object_detector(root.path(), name),
+                Err(ModelFactsError::Invalid(_))
+            ),
+            "{name:?} names no folder of the repository"
+        );
+    }
+}

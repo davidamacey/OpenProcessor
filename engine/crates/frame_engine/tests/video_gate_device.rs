@@ -211,7 +211,11 @@ fn replay_capture_through_the_trackers() {
         .ok()
         .and_then(|v| v.parse().ok())
     {
-        s.config.objects.fill = fill;
+        s.config
+            .objects
+            .as_mut()
+            .expect("the default detector")
+            .fill = fill;
     }
     let face_class = i32::try_from(s.config.labels.len()).expect("classes");
     let capture = read_capture(
@@ -673,10 +677,14 @@ fn every_clip_is_served_at_its_shape_under_the_arm() {
                 .load(&mut pixels, frame, geometry)
                 .map_err(VideoError::Sink)?;
             let found = native_detections(&mut pixels, shown.frame(), &s.config, geometry.shown);
-            let object = object_canvas(&s.config.objects, inputs.objects, geometry.shown)
-                .expect("canvas")
-                .input
-                .shape;
+            let object = object_canvas(
+                s.config.objects.as_ref().expect("the default detector"),
+                inputs.objects,
+                geometry.shown,
+            )
+            .expect("canvas")
+            .input
+            .shape;
             let face = face_calls(&s.config.faces.spec, inputs.faces, geometry.shown)
                 .expect("face calls")[0]
                 .input
@@ -849,6 +857,7 @@ async fn serve_clips_through_the_service() {
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
+    let tasks = video_rig::default_tasks(&video);
     let task = start(
         video,
         listener,
@@ -894,7 +903,7 @@ async fn serve_clips_through_the_service() {
     ));
     let mut workers = Vec::new();
     for _ in 0..slots {
-        let (queue, mut client) = (Arc::clone(&queue), client.clone());
+        let (queue, mut client, tasks) = (Arc::clone(&queue), client.clone(), tasks.clone());
         workers.push(tokio::spawn(async move {
             let mut done = Vec::new();
             loop {
@@ -911,7 +920,7 @@ async fn serve_clips_through_the_service() {
                         max_stills: 3600,
                         want_faces: true,
                         priority: Priority::Backlog as i32,
-                        ..AnalyseRequest::default()
+                        ..tasks.clone()
                     })
                     .await
                     .unwrap_or_else(|e| panic!("clip {i}: {e}"))

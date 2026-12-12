@@ -28,8 +28,8 @@ use super::analyser::ActiveVideos;
 use super::metrics::{RunSink, RunTotals, StageClock, StageName};
 use super::proto::video_engine_server::{VideoEngine, VideoEngineServer};
 use super::proto::{
-    AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, ModelStatus, Priority,
-    Refusal, RefusalCode, StatusRequest, analyse_event,
+    AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, LoadModelReply,
+    LoadModelRequest, ModelStatus, Priority, Refusal, RefusalCode, StatusRequest, analyse_event,
 };
 use super::sampling::{Event, FrameSize, ObjectObs, WindowBuilder};
 use super::slots::{Admission, AdmissionRequest, Admit, CancelWhere, SlotGuard};
@@ -82,17 +82,59 @@ pub struct RunContext {
     pub active_videos: ActiveVideos,
 }
 
+/// The version of the task statement this service runs: a request carries it as `tasks_version`
+/// and `Status` reports it.
+pub const TASKS_VERSION: u32 = 2;
+
+/// Why the engine cannot run the tasks a request states, or load the model a call names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TaskRefusal {
+    /// The request is wrong whatever the engine holds (`INVALID_ARGUMENT`).
+    Invalid(String),
+    /// The engine does not hold what the request needs now (`FAILED_PRECONDITION`).
+    Precondition(String),
+    /// The engine failed (`INTERNAL`).
+    Internal(String),
+}
+
+impl From<TaskRefusal> for Status {
+    fn from(refusal: TaskRefusal) -> Self {
+        match refusal {
+            TaskRefusal::Invalid(why) => Self::invalid_argument(why),
+            TaskRefusal::Precondition(why) => Self::failed_precondition(why),
+            TaskRefusal::Internal(why) => Self::internal(why),
+        }
+    }
+}
+
 /// Makes the two stages of a request's analysis.
+#[tonic::async_trait]
 pub trait Analysers: Send + Sync {
+    /// Whether the engine can run the tasks `request` states: the detector it names is a loaded
+    /// detect model. Called by the handler before the video takes a slot, so a refusal touches
+    /// nothing else; reads memory and, the first time a name is seen, its manifest.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskRefusal::Invalid`] for a model that is not a detector,
+    /// [`TaskRefusal::Precondition`] for one that is not loaded or past the bound of detectors.
+    fn check_tasks(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal>;
     /// # Errors
     ///
     /// [`StageError::Fault`] when the models or the card cannot serve the request,
     /// [`StageError::Busy`] when the card stays full for the admission's bound.
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError>;
-    /// The object detector's class names in index order.
-    fn labels(&self) -> &[String];
-    /// The tracker's `maxShadowTrackingAge`, which the track expiry must exceed.
-    fn max_shadow_tracking_age(&self) -> u32;
+    /// The class names of the object detector `request` runs, in index order (none without one).
+    fn labels(&self, request: &AnalyseRequest) -> Vec<String>;
+    /// The tracker's `maxShadowTrackingAge` for the detectors `request` runs, which the track
+    /// expiry must exceed.
+    fn max_shadow_tracking_age(&self, request: &AnalyseRequest) -> u32;
+    /// Loads the detect model `name` for later requests; false when it was already loaded.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskRefusal`]: not a detector, past the bound of detectors, or the load failed.
+    async fn load_model(&self, name: &str) -> Result<bool, TaskRefusal>;
 }
 
 /// The three seams of a service.
@@ -211,7 +253,23 @@ pub fn check_request(request: &AnalyseRequest, media_roots: &[String]) -> Option
     if !matches!(request.rotation_deg, 0 | 90 | 180 | 270) {
         return Some("rotation_deg must be 0, 90, 180 or 270".into());
     }
-    None
+    task_statement(request)
+}
+
+/// What is wrong with the way a request states its tasks; the engine runs no default set.
+fn task_statement(request: &AnalyseRequest) -> Option<String> {
+    if request.tasks_version != TASKS_VERSION {
+        return Some(format!(
+            "the request does not state its tasks: tasks_version must be {TASKS_VERSION}"
+        ));
+    }
+    match (request.run_objects, request.object_model.is_empty()) {
+        (true, true) => Some("object_model_missing: run_objects needs an object_model".into()),
+        (false, false) => {
+            Some("object_model_without_objects: an object_model needs run_objects to be set".into())
+        }
+        _ => None,
+    }
 }
 
 /// Registration read a video track from this file when the request carries a duration and a frame rate.
@@ -499,8 +557,8 @@ fn analyse(
         })?;
     let mut builder = WindowBuilder::new(
         request,
-        shared.deps.analysers.labels().to_vec(),
-        shared.deps.analysers.max_shadow_tracking_age(),
+        shared.deps.analysers.labels(request),
+        shared.deps.analysers.max_shadow_tracking_age(request),
     )
     .map_err(|e| StopCause::Fault(e.to_string()))?;
     builder.set_decoder(decoder.name());
@@ -650,6 +708,7 @@ impl VideoService {
             gpu_name: facts.gpu_name,
             gpu_uuid: facts.gpu_uuid,
             registry_ok: facts.registry_ok,
+            tasks_version: TASKS_VERSION,
         }
     }
 
@@ -731,6 +790,8 @@ impl VideoEngine for VideoService {
         if !now.ready {
             return Err(Status::unavailable(now.not_ready_reason));
         }
+        // refused here, before a slot: a model that cannot run touches no other video
+        shared.deps.analysers.check_tasks(&request)?;
         let ask = AdmissionRequest {
             video_ref: request.video_ref.clone(),
             priority: Priority::try_from(request.priority).unwrap_or(Priority::Backlog),
@@ -776,6 +837,18 @@ impl VideoEngine for VideoService {
         _request: Request<StatusRequest>,
     ) -> Result<Response<EngineStatus>, Status> {
         Ok(Response::new(Self::status(self)))
+    }
+
+    async fn load_model(
+        &self,
+        request: Request<LoadModelRequest>,
+    ) -> Result<Response<LoadModelReply>, Status> {
+        if self.shared.draining.load(Ordering::Acquire) {
+            return Err(Status::unavailable("the engine is draining"));
+        }
+        let name = request.into_inner().name;
+        let loaded = self.shared.deps.analysers.load_model(&name).await?;
+        Ok(Response::new(LoadModelReply { loaded }))
     }
 
     async fn cancel(

@@ -49,6 +49,11 @@ class VideoEngineStub:
                 request_serializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelRequest.SerializeToString,
                 response_deserializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelReply.FromString,
                 _registered_method=True)
+        self.LoadModel = channel.unary_unary(
+                '/op.video_engine.v1.VideoEngine/LoadModel',
+                request_serializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelRequest.SerializeToString,
+                response_deserializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelReply.FromString,
+                _registered_method=True)
 
 
 class VideoEngineServicer:
@@ -74,6 +79,14 @@ class VideoEngineServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def LoadModel(self, request, context):
+        """Loads a detect model into this engine's repository for later Analyse calls. Runs outside any
+        video's slot; an engine that does not implement it answers UNIMPLEMENTED (the C++ engine).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_VideoEngineServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -91,6 +104,11 @@ def add_VideoEngineServicer_to_server(servicer, server):
                     servicer.Cancel,
                     request_deserializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelRequest.FromString,
                     response_serializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelReply.SerializeToString,
+            ),
+            'LoadModel': grpc.unary_unary_rpc_method_handler(
+                    servicer.LoadModel,
+                    request_deserializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelRequest.FromString,
+                    response_serializer=src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelReply.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -174,6 +192,33 @@ class VideoEngine:
             '/op.video_engine.v1.VideoEngine/Cancel',
             src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelRequest.SerializeToString,
             src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.CancelReply.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def LoadModel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/op.video_engine.v1.VideoEngine/LoadModel',
+            src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelRequest.SerializeToString,
+            src_dot_clients_dot___video__engine__pb_dot_video__engine__v1__pb2.LoadModelReply.FromString,
             options,
             channel_credentials,
             insecure,
