@@ -9,7 +9,7 @@ use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
 
 use super::analyser::TrackCard;
-use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
+use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::FrameSize;
 use super::service::AnalyseError;
 
@@ -186,8 +186,8 @@ impl TrackCard for HostTrack {
         step(held(slot))
     }
 
-    fn release_of_step(&self) -> Release<Done> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
+    fn release_of_step(&self, _backend: &CpuBackend) -> Result<Release<Done>, AnalyseError> {
+        Ok(Release::After(Done))
     }
 }
 

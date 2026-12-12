@@ -191,10 +191,10 @@ fn torn_reads(frames: u64, drop_fences: bool, reader: Reader) -> u64 {
                     Reader::Fenced => lease.add_reader(Release::After(trk.record())),
                     Reader::HostWaits => {
                         trk.synchronize();
-                        lease.add_reader(Release::HostComplete(HostContract::TrackerStepReturned));
+                        lease.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
                     }
                     Reader::HostReturnsEarly => {
-                        lease.add_reader(Release::HostComplete(HostContract::TrackerStepReturned));
+                        lease.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
                     }
                 }
                 lease.release();

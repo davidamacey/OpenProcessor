@@ -358,13 +358,15 @@ fn per_round(short: &ApiCalls, long: &ApiCalls, name: &str, extra_rounds: usize)
     (at(long) as f64 - at(short) as f64) / extra_rounds as f64
 }
 
-/// A steady-state round (one learn, one localize) makes no event, issues one upload per call and
-/// one read and waits for its stream once per call.
+/// A steady-state round (one learn, one localize) creates no event and makes the host wait for the
+/// stream once: the localize's read. A learn returns with its work queued; each call records one
+/// event after its upload and the next call waits for that event only, before it writes the
+/// pinned block again.
 ///
 /// Counts, not times: the driver API calls of a short and of a long run are compared, so the
 /// setup (module load, the first allocations) cancels out. Needs `nsys` and a card.
 #[test]
-fn a_steady_state_round_creates_no_event_and_blocks_twice() {
+fn a_steady_state_round_creates_no_event_and_waits_for_its_stream_once() {
     if std::env::var_os("CUDAKIT_REQUIRE_GPU").is_none_or(|v| v != "1") {
         eprintln!("skipping: set CUDAKIT_REQUIRE_GPU=1 to run GPU tests");
         return;
@@ -390,29 +392,76 @@ fn a_steady_state_round_creates_no_event_and_blocks_twice() {
         rate("cuMemcpyDtoHAsync"),
         rate("cuLaunchKernel"),
     );
-    for name in [
-        "cuEventCreate",
-        "cuEventDestroy",
-        "cuEventRecord",
-        "cuStreamWaitEvent",
-    ] {
+    for name in ["cuEventCreate", "cuEventDestroy", "cuStreamWaitEvent"] {
         assert!(
             rate(name) == 0.0,
             "{name}: {} per round, want none",
             rate(name)
         );
     }
+    assert!(rate("cuEventRecord") <= 2.0, "one record per upload");
+    // two are ours (one per upload); cudarc's pinned-slice accessors make four more, on events
+    // that were never recorded, which return at once
+    assert!(rate("cuEventSynchronize") <= 6.0, "one wait per upload");
     assert!(
-        rate("cuStreamSynchronize") <= 2.0,
-        "learn and localize wait once each"
+        rate("cuStreamSynchronize") <= 1.0,
+        "only the localize waits for its stream"
     );
     assert!(rate("cuMemcpyHtoDAsync") <= 2.0, "one upload per call");
     assert!(rate("cuMemcpyDtoHAsync") <= 1.0, "one read per round");
 }
 
-/// The host-side cost of one `learn` and one `localize` call (each waits for its stream, so this
-/// is the wall time of a call as the video service sees it): the median of 200 calls after a
-/// warm-up, on 1280 x 720 noise with a grid of targets.
+/// Learns that follow each other with no wait between them, each of its own frame and boxes,
+/// leave the filters the host emulation's learns leave: no upload overwrites the pinned block
+/// while an earlier copy still reads it. The calls only queue, so the only wait is the event of
+/// each copy; the fence recorded on the backend's stream after the last learn is what the
+/// frame's next writer waits for.
+#[test]
+fn learns_back_to_back_never_rewrite_the_upload_block_under_a_copy() {
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
+    let mut host = CpuBackend::new(params(8));
+    let frames: Vec<RgbFrame> = (0..24).map(frame_of).collect();
+    let on_card: Vec<Uploaded> = frames.iter().map(|f| upload(&stream, f)).collect();
+    for (step, (frame, card_frame)) in frames.iter().zip(&on_card).enumerate() {
+        device
+            .learn(&card_frame.view, &updates(step))
+            .expect("device learns");
+        host.learn(frame, &updates(step)).expect("host learns");
+    }
+    let fence = device
+        .stream()
+        .record_event(None)
+        .expect("an event after the last learn");
+    fence.synchronize().expect("the fence completes");
+    assert!(fence.is_complete());
+    let last = frames.len();
+    let (next, next_card) = (frame_of(last), upload(&stream, &frame_of(last)));
+    let asks: Vec<Request> = updates(last - 1)
+        .iter()
+        .map(|u| Request {
+            id: u.id,
+            region: u.region,
+        })
+        .collect();
+    let on_device = device
+        .localize(&next_card.view, &asks)
+        .expect("device localizes");
+    let on_host = host.localize(&next, &asks).expect("host localizes");
+    let worst = on_device
+        .iter()
+        .zip(&on_host)
+        .map(|(d, h)| same(d.as_ref().expect("a filter"), h.as_ref().expect("a filter")))
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-5, "response maps differ by {worst}");
+}
+
+/// The host-side cost of one `learn` and one `localize` call (a learn only queues its work and a
+/// localize waits for its stream, so the learn's device time shows up in the localize that
+/// follows it, as the video service sees it): the median of 200 calls after a warm-up, on
+/// 1280 x 720 noise with a grid of targets.
 ///
 /// A measurement, not a check: it returns at once unless `OP_TRACK_BENCH=1` is set (and
 /// `CUDAKIT_REQUIRE_GPU=1`, as every device test). Run a before and an after build back to back:

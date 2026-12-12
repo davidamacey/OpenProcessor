@@ -13,9 +13,16 @@
 //! one stream of this backend, in order (CUDA Programming Guide, "Streams"), so the buffers reach
 //! the kernels as plain addresses ([`Span`]): no slice wraps the frame or the pool, which would
 //! create events for each call and wait on and record them at each launch. A call makes one
-//! upload, from a pinned block, and a localize one read, into a pinned block, and each call waits
-//! for its stream before it returns, so the card side may overwrite its buffer as soon as a call
-//! has returned and the pinned blocks are free again.
+//! upload, from a pinned block, and a localize one read, into a pinned block.
+//!
+//! A localize waits for its stream before it returns: the host needs the responses. A learn does
+//! not: it returns with its upload and kernels queued, and the card side must not overwrite the
+//! frame before they have read it, so the caller records an event on [`GpuBackend::stream`] after
+//! its last read of the frame and the frame's next writer waits for that event on the card (the
+//! video ring's `Release::After`). The pinned upload block is written again only after the event
+//! of the copy that read it (`staging`); the download block is written by a read and read by the
+//! host after the same wait, so it needs no event. A failed call, and the drop, wait for the
+//! stream.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -24,11 +31,15 @@ use std::sync::Arc;
 use super::backend::{DcfError, Raw, Request, Update, VisualBackend};
 use super::params::{DcfParams, REGULARISATION};
 use cudakit::cudarc::driver::{
-    CudaSlice, CudaStream, DevicePtr, DeviceRepr, PinnedHostSlice, ValidAsZeroBits, result,
+    CudaEvent, CudaSlice, CudaStream, DevicePtr, DeviceRepr, PinnedHostSlice, ValidAsZeroBits,
+    result,
 };
 use gpu_nn::kernels::track::{Batch, FrameSpan, Span, SpanMut, StateSpans, StateSpansMut, Track};
 use gpu_nn::kernels::{NnRuntime, new_stream};
 use gpu_nn::reference::track::{FeatureShape, constants};
+use staging::{BlockGuard, CopyMark};
+
+mod staging;
 
 /// Why the device backend failed.
 #[derive(Debug, thiserror::Error)]
@@ -59,8 +70,9 @@ impl FrameView {
     /// # Safety
     ///
     /// `ptr` addresses `3 * width * height` bytes of device memory in this process's context, and
-    /// they stay allocated and are not written while any call of the backend that takes this view
-    /// runs.
+    /// they stay allocated and are not written until the work of every call of the backend that
+    /// takes this view has completed on the card: a localize has completed when it returns, a learn
+    /// when an event recorded on [`GpuBackend::stream`] after it has.
     #[must_use]
     pub unsafe fn from_device(ptr: u64, width: usize, height: usize) -> Self {
         Self { ptr, width, height }
@@ -181,7 +193,28 @@ struct Pool {
 /// The pinned blocks the upload comes from and the read goes to.
 struct Staging {
     upload: PinnedHostSlice<u32>,
+    /// The rule that keeps `upload` from being written while a copy still reads it.
+    upload_guard: BlockGuard<CopyEvent>,
     download: PinnedHostSlice<f32>,
+}
+
+/// The marker of the upload copy: one event, made with the backend and recorded again after each
+/// copy (`CU_EVENT_DISABLE_TIMING`, the cheaper kind), so a call creates no event.
+struct CopyEvent {
+    event: CudaEvent,
+    stream: Arc<CudaStream>,
+}
+
+impl CopyMark for CopyEvent {
+    fn mark(&self) -> Result<(), DeviceError> {
+        self.event.record(&self.stream).map_err(fault)
+    }
+
+    fn wait_done(&self) -> Result<(), DeviceError> {
+        // `cuEventSynchronize` waits for the most recent record of this event only, never for
+        // the stream (CUDA Programming Guide 13.x, "Events")
+        self.event.synchronize().map_err(fault)
+    }
 }
 
 /// The filters of one video on the card.
@@ -225,11 +258,17 @@ impl GpuBackend {
             spectra: DevBuf::zeroed(&stream, 2 * targets * row)?,
             out: DevBuf::zeroed(&stream, targets * (4 + 2 * n * n))?,
         };
+        let upload_guard = BlockGuard::new(CopyEvent {
+            event: context.new_event(None).map_err(fault)?,
+            stream: Arc::clone(&stream),
+        });
         // SAFETY: both blocks are zeroed before they are used; the write-combined upload block is
-        // only written by the host and the download block only read after its copy has landed.
+        // only written by the host, after the copy that read it last has completed
+        // (`upload_guard`), and the download block only read after its copy has landed.
         let staging = unsafe {
             Staging {
                 upload: pinned(context.alloc_pinned::<u32>(UPLOAD_WORDS * targets))?,
+                upload_guard,
                 download: pinned(
                     context.alloc_pinned_with_flags::<f32>(targets * (4 + 2 * n * n), 0),
                 )?,
@@ -282,6 +321,8 @@ impl GpuBackend {
     ) -> Result<(), DeviceError> {
         let targets = regions.len();
         let words = 4 * targets + targets + rates.map_or(0, <[f32]>::len);
+        // the copy of the previous call may still be reading the block
+        self.staging.upload_guard.before_write()?;
         let host = self.staging.upload.as_mut_slice().map_err(fault)?;
         let host = host.get_mut(..words).ok_or_else(too_small)?;
         let (boxes, rest) = host.split_at_mut(4 * targets);
@@ -296,9 +337,10 @@ impl GpuBackend {
         self.stream.context().bind_to_thread().map_err(fault)?;
         // SAFETY: `host` is the front of the pinned upload block, `words` long, and the card side
         // of the copy is the same number of words at the front of the upload buffer; the block is
-        // not written again before the call ends with a wait for the stream.
+        // not written again before the event recorded below has completed (`before_write`).
         unsafe { result::memcpy_htod_async(self.pool.upload.ptr, host, self.stream.cu_stream()) }
-            .map_err(fault)
+            .map_err(fault)?;
+        self.staging.upload_guard.after_copy()
     }
 
     /// The windowed, transformed features of the uploaded boxes, left in the pool's spectra buffer
@@ -346,6 +388,14 @@ impl GpuBackend {
                 false,
             )
             .map_err(fault)
+    }
+
+    /// The stream every kernel and copy of this backend runs on. The caller records an event on it
+    /// after a step to learn when the backend's last read of the step's frame has completed: a
+    /// learn returns before that.
+    #[must_use]
+    pub fn stream(&self) -> &Arc<CudaStream> {
+        &self.stream
     }
 
     /// Waits for the stream, so the frame is read for the last time and the pinned blocks are free.
@@ -480,9 +530,10 @@ impl GpuBackend {
                 self.state.weights.span_mut(),
             )
             .map_err(fault)?;
-        // the frame is the card side's buffer, which its next conversion overwrites on its own
-        // stream: nothing here may still read it; the pinned upload block is free again too
-        self.finish()
+        // no wait: the frame is the card side's buffer, which its next conversion overwrites on its
+        // own stream, so the caller fences this call's reads with an event on `stream`; the pinned
+        // upload block is guarded by the event of its copy
+        Ok(())
     }
 
     /// One read of the front of the output buffer, into the pinned block; waits for the stream.

@@ -136,7 +136,7 @@ pub trait TrackCard: Send + 'static {
     /// The memory of the video's ring (the decode side's).
     type Memory: SlotMemory;
     /// The visual tracker's backend.
-    type Backend: VisualBackend<Error: std::fmt::Display> + HostCompleteStep + Send;
+    type Backend: VisualBackend<Error: std::fmt::Display> + Send;
 
     /// A visual tracker backend for one video with `params`.
     ///
@@ -153,17 +153,21 @@ pub trait TrackCard: Send + 'static {
         step: impl FnOnce(&<Self::Backend as VisualBackend>::Frame) -> R,
     ) -> R;
 
-    /// How the tracker's reads of the slot just stepped end (plan 06b section 3.3).
-    fn release_of_step(&self) -> Release<<Self::Memory as SlotMemory>::Fence>;
+    /// How the tracker's reads of the slot just stepped end (plan 06b section 3.3): the fence of
+    /// everything the backend queued on its stream so far, recorded after the step returned, so
+    /// the slot's next writer waits on the card and the host waits for nothing (plan 14 section
+    /// 4.9). A backend whose calls complete before they return answers with a fence that is
+    /// complete already.
+    ///
+    /// # Errors
+    ///
+    /// [`AnalyseError`] when the fence cannot be recorded; the backend's work has then been waited
+    /// for, so the slot is free to go back.
+    fn release_of_step(
+        &self,
+        backend: &Self::Backend,
+    ) -> Result<Release<<Self::Memory as SlotMemory>::Fence>, AnalyseError>;
 }
-/// A visual tracker backend whose every call waits for its own stream before it returns, so its
-/// reads of a frame are over when a step returns: the correlation filter's card backend (lane A2's
-/// `finish`; lane E1 replaces the wait by an event fence) and its host backend.
-pub trait HostCompleteStep {}
-
-impl HostCompleteStep for gpu_track::dcf::device::GpuBackend {}
-impl HostCompleteStep for gpu_track::dcf::CpuBackend {}
-
 /// The object detector.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectModel {
@@ -878,7 +882,7 @@ impl<T: TrackCard> TrackHalf<T> {
                 tracker.step_predict_only_with(&mut view)
             }
         });
-        from.add_reader(self.card.release_of_step());
+        from.add_reader(self.card.release_of_step(dcf.backend())?);
         result.map_err(fault)
     }
 

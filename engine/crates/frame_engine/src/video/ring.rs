@@ -82,7 +82,8 @@ pub trait SlotMemory: Send + Sync + 'static {
 #[derive(Debug)]
 pub enum Release<F> {
     /// The reader waited for its own stream before its call returned; the variant names that
-    /// contract.
+    /// contract. The visual tracker does not use it: it never waits, and releases with the event
+    /// of its stream ([`Release::After`]).
     HostComplete(HostContract),
     /// The reader's stream recorded `F` after its last read of the slot.
     After(F),
@@ -91,9 +92,6 @@ pub enum Release<F> {
 /// The documented waits a [`Release::HostComplete`] relies on, each pinned by a test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostContract {
-    /// The visual tracker's backend ends every call with a wait for its stream (lane A2's
-    /// `finish`, which lane E1 removes).
-    TrackerStepReturned,
     /// `Encoder::encode` returns after its stream was waited for.
     StillEncodeReturned,
 }
