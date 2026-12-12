@@ -24,9 +24,22 @@ wider `--tiers` and nothing is ingested again
 5. **Label in the project:** the objects the engine found come over with their class names. Label by cluster
    and train as usual ([Workspace](../cropwright/user-guide/workspace.md)).
 
+## Send videos
+
+Select videos with the photos and send them the same way. A video is not copied; its **kept stills** are:
+the stills the analysis kept because they hold a box, when the video was analyzed with **Keep stills for
+labeling** on ([Choose what runs on videos](./processing.mdx#choose-what-runs-on-videos)). Each kept still
+arrives in the project as a photo, and each box on it (an object the detector found, a person the pose
+model found) becomes an item with its class by name, ready to label by cluster like any other.
+The dry run counts them apart from the photos (`n_video_stills` and `n_still_boxes`). A video that was not
+analyzed with the stills kept has nothing to send; analyze it again with the choice first. Sending the same
+video again replaces the items made from its stills the last time and keeps every label you gave.
+
 ## Limits
 
-- Faces, people and text read on objects do not cross.
-- Photos covered by a `hide` or `block` exclusion rule are not sent.
+- Faces, people and text read on objects do not cross; a video's faces and text do not either.
+- A kept still is read from the library's own file store; a library whose files are kept in a bucket
+  cannot send stills yet, and the job result counts them as failed (`n_video_stills_failed`).
+- Photos and videos covered by a `hide` or `block` exclusion rule, in the trash or in a locked folder are not sent.
 - The library stays as it is; your source files are not touched.
 - Developer view: [Send to project, for developers](../developer-guide/send-to-project-dev.mdx).

@@ -19,10 +19,38 @@ models `SendToProjectRequest`, `SendToProjectResponse` and `SendToProjectJobResu
 | `include_items` | copy the objects (items) with their classes; default true |
 | `dry_run` | true answers the counts only |
 
-A dry run answers `n_photos`, `n_items`, `classes` (by name), `n_left_out_by_rules` and
-`n_left_out_trashed`, with `job_id` null. Without `dry_run` the answer holds the `job_id`, followed with
-`GET /jobs/{job_id}`; the job result is `n_photos_copied`, `n_items_copied`, `n_classes_copied`,
-`n_left_out_by_rules`. A 400 answers a refused selection or filter.
+A dry run answers `n_photos`, `n_items`, `n_video_stills`, `n_still_boxes`, `classes` (by name, the
+photos' objects and the stills' boxes together), `n_left_out_by_rules` and `n_left_out_trashed`, with
+`job_id` null. Without `dry_run` the answer holds the `job_id`, followed with `GET /jobs/{job_id}`; the job
+result is `n_photos_copied`, `n_items_copied`, `n_classes_copied`, `n_left_out_by_rules`,
+`n_video_stills_copied`, `n_still_items_copied` and `n_video_stills_failed`. A 400 answers a refused
+selection or filter.
+
+## Videos
+
+`resolve_photos_to_send` splits the selection: the page step of the combine copies photos only
+(`media_kind = 'photo'`), so the video keys travel apart in `SendSelection.video_keys` and are never
+counted in `n_photos`. The same job then runs the still phase (`src/services/library/video/send_stills.py`),
+a keyset page of 32 kept stills at a time (`src/db/repos/video_still_reads.py`):
+
+1. the page's videos pass `SendSelection.keep` again (trash, hide and block rules failing closed, the locked
+   folder);
+2. the stills the target does not hold (by SHA-256) are landed by `PhotoPathClient.land_copy`
+   (`engine/crates/op_api/src/photo_path/land_copy.rs`: `check_copyable` takes the kept still of a frame as a
+   third key class beside a source file and a kept original; the front refuses a byte mismatch, and a store
+   that is a bucket answers `bad_key` because stills are read from a local store only);
+3. `ingest_uploaded` ingests them with `detect`, `pose` and `open_vocab` off, under the send's run tag;
+4. `photo_provenance` gets one idempotent row per still (kind `combine`, `combine_job_id` the send's run,
+   `origin_image_id` the video, `origin_t_s` the still's time), so every erasure statement that walks copies
+   treats a still copy as a photo copy;
+5. `index_items(..., video_still=VideoStillOrigin(...), replaces=Replaces(video_still=...))` makes one item per
+   box: class by name through `ensure_detector_classes`, an `adopted_detector` opinion (machine, never
+   validated), `keypoints`, `mask_polygon` and `track_no` on the detection row, crop vectors from one engine
+   call per still. The analysers are the library's own rows (deployment-wide), named by id.
+
+Reads run in the library's `project_tx`; landing, ingest, provenance and items run bound to the target and in
+its `project_tx`, so no row of the send lands in the library. A re-send replaces the detections of the
+origin's analysers and of every `video_objects` analyser on the still and touches no claim of a person.
 
 ## Rules
 

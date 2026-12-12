@@ -202,7 +202,9 @@ faces count only the photos in view. The album list leaves out an album a hide r
 whose photos are all hidden (it stays ordered by its stored photo count, which includes hidden photos).
 The search suggestions leave out the class, keyword and text a hide rule names. Send to project checks
 the rules again when it copies each page, so a rule turned on after the request still applies and the
-photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists, a class rule does so when the
+photos it takes are counted in `n_left_out_by_rules`. A send that names videos sends their kept stills
+(the stills an analysis with `keep_stills` kept, with their boxes) as photos with one item per box, in the same job
+after the photos; the dry run counts them in `n_video_stills` and `n_still_boxes`, never in `n_photos`. Date rules keep a video out of the video lists, a class rule does so when the
 video holds an object of the class (see Video analysis), and a person rule when a face track of the video is that person's
 (see "People in a video"); a video has no text, place or album rows, so the other kinds do not cover it. The inference API's searches, clusters and
 duplicates over the built-in `core` library honor its rules the same way.
