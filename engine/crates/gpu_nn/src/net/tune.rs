@@ -125,13 +125,41 @@ impl BatchBucket {
     }
 }
 
+/// The batch from which the heuristic offers the 128-row tiles (unmeasured: plan 12 K1 owes the per-layer
+/// times; a measured [`TuneTable`] entry overrides the rule). Below it every shape keeps the tile of the
+/// 64-row family, which the models are close to TensorRT at.
+const WIDE_FROM_BATCH: usize = 8;
+
+/// CTAs a 128-row tile must put on the card to be offered: two waves of an 80-SM card (the RTX 3080 Ti;
+/// the RTX A6000 has 84), so the last wave's idle share stays under a third.
+const WIDE_TILE_CTAS: usize = 160;
+
+/// The 128-row tile for `rows` rows of `c_out` channels, if the batch is one that offers them and the tile
+/// puts [`WIDE_TILE_CTAS`] blocks on the card. The tile's width is the widest the channels fill (256, 128 or
+/// 64): a narrower tile on wide channels would only be another small tile.
+fn wide_tile(c_out: usize, rows: usize, batch: usize) -> Option<Tile> {
+    if batch < WIDE_FROM_BATCH {
+        return None;
+    }
+    let (bn, tile) = [
+        (256, Tile::T128x256),
+        (128, Tile::T128x128),
+        (64, Tile::T128x64),
+    ]
+    .into_iter()
+    .find(|(bn, _)| c_out >= *bn)?;
+    (rows.div_ceil(128) * c_out.div_ceil(bn) >= WIDE_TILE_CTAS).then_some(tile)
+}
+
 /// The tile the heuristic picks for `key` served at `batch` images: yolo.cu's rule on
 /// `M = batch * oh * ow`, the rows of the implicit GEMM (a batch of 0 counts as 1).
 #[must_use]
 pub fn choose(key: &ConvKey, batch: usize) -> Tile {
     let rows = key.pixels() * batch.max(1);
     let blocks64 = rows.div_ceil(64) * key.c_out.div_ceil(64);
-    if key.k == 3 && rows >= 1600 && key.c_out >= 128 {
+    if let Some(wide) = wide_tile(key.c_out, rows, batch) {
+        wide
+    } else if key.k == 3 && rows >= 1600 && key.c_out >= 128 {
         Tile::T64x128
     } else if key.c_out <= 32 && rows >= 6400 {
         Tile::T64x32
@@ -391,6 +419,40 @@ mod tests {
         // a 1 x 1 layer of 64 channels on 8 x 8: one block of rows at batch 1, 64 at batch 64.
         assert_eq!(choose(&key(64, 64, 1, 8), 1), Tile::T32x32);
         assert_eq!(choose(&key(64, 64, 1, 8), 64), Tile::T64x64W8);
+    }
+
+    #[test]
+    fn a_batch_of_eight_or_more_whose_rows_fill_the_card_takes_a_128_row_tile() {
+        // 80 x 80 maps of a batch of 32: 204,800 rows.
+        assert_eq!(choose(&key(128, 128, 3, 80), 32), Tile::T128x128);
+        assert_eq!(choose(&key(64, 64, 3, 80), 32), Tile::T128x64);
+        // 40 x 40, 256 channels: 51,200 rows, 400 blocks of 128 x 256.
+        assert_eq!(choose(&key(256, 256, 1, 40), 32), Tile::T128x256);
+        // Too few blocks of that tile to fill two waves: the 64-row tile stays.
+        assert_eq!(choose(&key(256, 256, 3, 14), 32), Tile::T64x128);
+        // The same shapes at batch 1 and 2 keep the tiles they had.
+        for batch in [1, 2, 7] {
+            assert_eq!(choose(&key(128, 128, 3, 80), batch), Tile::T64x128);
+            assert_eq!(choose(&key(64, 64, 3, 80), batch), Tile::T64x64W8);
+        }
+    }
+
+    #[test]
+    fn no_shape_takes_a_128_row_tile_below_the_batch_that_offers_them() {
+        let wide = [Tile::T128x256, Tile::T128x128, Tile::T128x64];
+        for c_out in [4, 32, 64, 80, 128, 256, 512] {
+            for hw in [7, 14, 20, 40, 80, 160, 320] {
+                for k in [1, 3] {
+                    let layer = key(c_out, c_out, k, hw);
+                    for batch in 0..WIDE_FROM_BATCH {
+                        assert!(
+                            !wide.contains(&choose(&layer, batch)),
+                            "{layer:?} batch {batch}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

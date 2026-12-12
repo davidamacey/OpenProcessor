@@ -2,7 +2,8 @@
 //! The tensor-core half-precision kernels of the detection family (card P2.3, kernels K1 and
 //! K7): the implicit-GEMM convolution on `mma.sync.m16n8k16` and the fused attention.
 //!
-//! - [`conv_mma`]: `convmma_f16_t<BM>x<BN>[w<warps>]`, one entry per block tile, FP16 in and
+//! - [`conv_mma`]: `convmma_f16_t<BM>x<BN>[w<warps>]`, one entry per block tile (32 to 128 rows,
+//!   32 to 256 channels), FP16 in and
 //!   out, FP32 accumulate (yolo.cu's `ACC32` path), bias + SiLU + residual in the epilogue into
 //!   strided NHWC views. 1x1 and 3x3 (any square kernel), stride 1 or 2 (any stride).
 //! - [`attn_flash`]: `convmma_attn_f16`, the position-sensitive attention of `C2PSA` fused

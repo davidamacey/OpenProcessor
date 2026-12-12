@@ -10,6 +10,12 @@
 //! slice by slice, each `mma` adding 16 products to the FP32 accumulator, so a tile choice
 //! never changes a bit (batch invariance).
 //!
+//! The tiles run from 32 x 32 to 128 x 256 (plan 12 K1): CUTLASS's SM80 implicit-GEMM defaults are
+//! 128 x 128 and 128 x 256 threadblock tiles with 64 x 64 warp tiles (CUTLASS 4.9
+//! `media/docs/cpp/implicit_gemm_convolution.md`, `efficient_gemm.md`), which fill the card when
+//! `M = batch * oh * ow` is large. A warp tile of 64 x 64 holds 128 accumulators per thread: `ptxas`
+//! reports no spill for any entry (`engine/kernels/README.md`).
+//!
 //! Shared memory holds `STAGES` stages of `A` (`bm x 32` halves) and `B` (`bn x 32` halves) as
 //! rows of four 16-byte segments, the segment index xor-swizzled with the row (`row & 3`) so the
 //! eight rows of one `ldmatrix` hit distinct banks. Loads are `cp.async.cg` of 16 bytes with the
@@ -59,7 +65,8 @@ mod body {
     use cuda_device::async_copy::{
         cp_async_cg_zfill_16, cp_async_commit_group, cp_async_wait_group,
     };
-    use cuda_device::wmma::{ldmatrix_x4, mma_m16n8k16_f32_f16};
+    use cuda_device::shared::cvta_generic_to_shared_u32;
+    use cuda_device::wmma::{ldmatrix_x4_shared_u32, mma_m16n8k16_f32_f16};
     use cuda_device::{DynamicSharedArray, device, thread};
 
     use super::Geometry;
@@ -124,6 +131,12 @@ mod body {
         // SAFETY: the launcher sizes dynamic shared memory with `tile_shared_bytes(BM, BN)`:
         // `STAGES` A tiles of `BM * BK` halves, then `STAGES` B tiles of `BN * BK` halves.
         let b_tiles: *mut u16 = unsafe { a_tiles.add(STAGES * BM * BK) };
+        // The shared-window addresses of the two tile arrays, converted once: `ldmatrix` takes them as
+        // `u32` in the typed `_shared_u32` form, which lets ptxas fold the offsets into the `LDS`
+        // immediate (cuda-rust #1465, `04_kernel_lessons.md`).
+        // SAFETY: `a_tiles` is a generic pointer into this block's dynamic shared memory.
+        let a_shared = unsafe { cvta_generic_to_shared_u32(a_tiles.cast::<u8>()) };
+        let b_shared = a_shared + (STAGES * BM * BK * 2) as u32;
 
         let mut acc = [[[0.0f32; 4]; NI]; MI];
 
@@ -195,9 +208,8 @@ mod body {
             // SAFETY: as in the prologue.
             unsafe { cp_async_commit_group() };
             let stage = ks % STAGES;
-            // SAFETY: stage `stage` of each tile, inside dynamic shared memory.
-            let (a_st, b_st) =
-                unsafe { (a_tiles.add(stage * BM * BK), b_tiles.add(stage * BN * BK)) };
+            let a_st = a_shared + (stage * BM * BK * 2) as u32;
+            let b_st = b_shared + (stage * BN * BK * 2) as u32;
             let mut kh = 0;
             while kh < 2 {
                 let mut a = [[0u32; 4]; MI];
@@ -206,7 +218,7 @@ mod body {
                     let row = wm + mi * 16 + (lane & 15);
                     let seg = kh * 2 + (lane >> 4);
                     // SAFETY: a 16-byte row of the resident A stage; all lanes take part.
-                    a[mi] = unsafe { ldmatrix_x4(a_st.add(swz(row, seg)).cast::<u32>()) };
+                    a[mi] = unsafe { ldmatrix_x4_shared_u32(a_st + (swz(row, seg) * 2) as u32) };
                     mi += 1;
                 }
                 let mut b = [[0u32; 2]; NI];
@@ -216,7 +228,7 @@ mod body {
                     let n = wn + nj * 16 + (j >> 1) * 8 + row_in;
                     let seg = kh * 2 + (j & 1);
                     // SAFETY: as above, for the B stage.
-                    let r = unsafe { ldmatrix_x4(b_st.add(swz(n, seg)).cast::<u32>()) };
+                    let r = unsafe { ldmatrix_x4_shared_u32(b_st + (swz(n, seg) * 2) as u32) };
                     b[nj * 2] = [r[0], r[1]];
                     b[nj * 2 + 1] = [r[2], r[3]];
                     nj += 1;
@@ -460,3 +472,9 @@ tile_entry!(convmma_f16_t64x64w8, 64, 64, 2, 4, 2, 2, 1);
 tile_entry!(convmma_f16_t64x64w4, 64, 64, 2, 2, 2, 4, 2);
 tile_entry!(convmma_f16_t64x32, 64, 32, 2, 2, 2, 2, 2);
 tile_entry!(convmma_f16_t32x32, 32, 32, 2, 2, 1, 2, 1);
+// Plan 12 K1: 128-row tiles for a batch whose rows fill the card (`gpu_nn::net::tune::choose`).
+// The warp tile is at most 64 x 64 (`MI = 4`, `NI = 8`: 128 accumulators), the largest that keeps
+// the accumulators in registers (`04_kernel_lessons.md`: shrink a spilling warp tile).
+tile_entry!(convmma_f16_t128x128, 128, 128, 2, 2, 4, 8, 4);
+tile_entry!(convmma_f16_t128x64, 128, 64, 2, 2, 4, 4, 4);
+tile_entry!(convmma_f16_t128x256, 128, 256, 2, 4, 4, 8, 2);

@@ -183,6 +183,9 @@ impl Op {
 
 fn tile_entry(tile: Tile) -> &'static [(NnKernels, &'static str)] {
     match tile {
+        Tile::T128x256 => &[(NnKernels::Convmma, "convmma_f16_t128x256")],
+        Tile::T128x128 => &[(NnKernels::Convmma, "convmma_f16_t128x128")],
+        Tile::T128x64 => &[(NnKernels::Convmma, "convmma_f16_t128x64")],
         Tile::T64x128 => &[(NnKernels::Convmma, "convmma_f16_t64x128")],
         Tile::T64x64W8 => &[(NnKernels::Convmma, "convmma_f16_t64x64w8")],
         Tile::T64x64W4 => &[(NnKernels::Convmma, "convmma_f16_t64x64w4")],

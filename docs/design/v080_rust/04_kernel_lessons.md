@@ -70,6 +70,13 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - **The tensor-core area built unchanged.** `convmma` (mma.sync, cp.async, ldmatrix-free fragments, shared memory above
   48 KiB for no tile) compiled on v0.5.0 with no source change; `ptxas -v` for sm_80 shows no spills, 61 to 100 registers
   for the five tile entries, 140 for the fused attention, and local frames of 48 to 160 bytes (fragment arrays).
+- **128-row `convmma` tiles (plan 12 K1, 11 Dec).** `t128x128` (2 x 2 warps of 64 x 64), `t128x64` (2 x 2 warps of
+  64 x 32) and `t128x256` (2 x 4 warps of 64 x 64) compile unchanged from the same `run::<..>` body: `ptxas -v` sm_80 and
+  sm_86, no spills, 222, 144 and 242 registers (255 is the limit). The typed `ldmatrix_x4_shared_u32` with one
+  `cvta_generic_to_shared_u32` per tile array compiled in the same body and every old tile's output digest on 54 layer and
+  batch cases (GPU 1) is unchanged, registers of the old entries 55 to 94 against 61 to 100 before. A tile above 48 KiB
+  needs `cuFuncSetAttribute(CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES)` at load (`gpu_nn::kernels::convmma`);
+  `cp_async_wait_group` takes a compile-time constant, so a stage count that varies needs a literal in each arm.
 - **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
   `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
   (ledger U1).
