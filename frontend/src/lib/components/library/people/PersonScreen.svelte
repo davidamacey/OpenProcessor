@@ -50,7 +50,8 @@
 
   const person = $derived(store.person);
   const tab = $derived(page.url.searchParams.get('tab') === 'faces' ? 'faces' : 'photos');
-  const back = backTo('/library/people');
+  // Photos and Faces are tabs of this page, and a face opens the viewer: Back must not walk through them.
+  const back = backTo('/library/people', { exact: true });
   const base = $derived<`/library/people/${string}`>(
     `/library/people/${encodeURIComponent(personId)}`,
   );
@@ -226,6 +227,7 @@
       <Tabs
         label="Photos or faces"
         value={tab}
+        replace
         items={[
           { id: 'photos', label: 'Photos', href: projectHref(base) },
           {

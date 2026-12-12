@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server again. A contract test now sends the first playback request through the real request builder and checks it
   against the served route, which fails while the route requires a `supported` list the empty first call cannot send.
 
+- On a person's page, **Back** always goes to People, and switching between Photos and Faces replaces the history entry
+  instead of adding one, so Back no longer walks through the tabs and the photos opened from them. Route tabs take a
+  `replace` setting for this, and a back target an `exact` one.
+
 ### Added
 
 - The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
