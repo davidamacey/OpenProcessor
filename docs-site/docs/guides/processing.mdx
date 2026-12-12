@@ -53,6 +53,13 @@ reason and stays off. Besides the tasks you can:
   [sent to a project](./send-to-project.mdx) and labeled there. The **Objects for labeling** preset is
   the object detector with the stills kept. Poses and prompts work only on kept stills, so turning one
   of them on while the stills are not kept is refused: turn **Keep stills for labeling** on first.
+- turn on **Prompts (SAM 3)** for videos: the analysis then keeps every still it takes (up to 900 a
+  video), and a follow-up job on the `open_vocab` queue runs your active
+  [open-vocabulary set](./open-vocabulary.mdx) on each of them, never on every frame. Each hit is a box
+  of the target's class on the still (with its mask outline when the target asks for one), so it is sent
+  and labeled like any other box. With no active set the job ends at once and says so; while the
+  segmenter is down it waits and tries again, then fails with `segmenter_unavailable`, and the video's
+  analysis stays done.
 
 Lines such as "Videos read text although new photos do not" tell you where the video choice
 differs from the photo choice. A task that is on but that no video engine here runs shows a note
