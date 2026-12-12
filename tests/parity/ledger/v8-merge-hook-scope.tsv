@@ -1,0 +1,2 @@
+# Lane v8-merge-hook-scope: the merge diff replaces the files pre-commit passes.
+tests/codegen/test_cargo_affected.py::test_the_merge_diff_is_added_to_the_conflicted_files_pre_commit_passes	python: tests/codegen/test_cargo_affected.py::test_a_merge_is_scoped_by_its_diff_against_the_first_parent_alone
