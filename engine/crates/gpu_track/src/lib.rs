@@ -4,6 +4,8 @@
 //! `DeepSORT`), with black-box output comparison; no `DeepStream` binary is read.
 //!
 //! - [`kalman`]: the constant-velocity bbox filters of the documentation's simple and regular estimators;
+//! - [`appearance`]: `ReID` features and the per-target gallery;
+//! - [`ids`]: the id counter a video's trackers share;
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
@@ -18,10 +20,12 @@
 #![cfg_attr(not(feature = "device"), forbid(unsafe_code))]
 #![cfg_attr(feature = "device", deny(unsafe_code))]
 
+pub mod appearance;
 pub mod assoc;
 mod bbox;
 pub mod config;
 pub mod dcf;
+pub mod ids;
 pub mod kalman;
 pub mod lifecycle;
 pub mod sort;
