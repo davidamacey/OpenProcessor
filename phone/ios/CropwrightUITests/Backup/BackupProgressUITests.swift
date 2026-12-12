@@ -39,7 +39,7 @@ final class BackupProgressUITests: CropwrightUITestCase {
     element(app, "album.review").tap()
     let summary = element(app, "album.confirm.summary")
     XCTAssertTrue(summary.waitForExistence(timeout: 10), "the question before anything is sent")
-    XCTAssertTrue(summary.label.hasPrefix("2 items"), summary.label)
+    XCTAssertTrue(summary.label.hasPrefix("3 items"), "Garden (1) and Trips (2): \(summary.label)")
     XCTAssertTrue(summary.label.contains("size unknown"), "a size PhotoKit does not give is not guessed")
 
     element(app, "album.cancel").tap()
