@@ -12,8 +12,9 @@
 //!    recorded after the convert goes back to the decoder, which unmaps its surface once the event
 //!    is over, and stays with the slot for the readers on other streams (the still encoder's
 //!    stream waits for it on the card, the tracker's thread on the host);
-//! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, which is
-//!    filled and written by the photo path's resample kernels; one event after the writes hands
+//! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, and one
+//!    letterbox launch writes every canvas of every call ([`VideoKernels::write_inputs`]); one
+//!    event after the writes hands
 //!    the inputs to the models (each model's stream waits for it on the card), and the calls go
 //!    out together, each owning its slot ([`OwnedCall`]);
 //! 3. [`FrontCard::encode_still`]: nvJPEG, on an encoder the videos share ([`Stills`]): a still is
@@ -27,7 +28,7 @@ use std::time::Duration;
 
 use gpu_frame::{
     AllocError, CallTurn, Charge, Chroma, Context, DeviceBuf, DeviceRange, Encoder, Encoders,
-    Event, FramePool, InputArena, InputSlot, SliceError, Stream, WaitOnDrop,
+    Event, FramePool, InputArena, SliceError, Stream, WaitOnDrop,
 };
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::{DcfKernels, FrameView, GpuBackend};
@@ -37,8 +38,7 @@ use tokio::runtime::Handle;
 
 use super::analyser::{DeviceCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
-use super::bands::pad_bands;
-use super::kernel::VideoKernels;
+use super::kernel::{InputWrite, VideoKernels};
 use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
@@ -407,45 +407,6 @@ impl<C: VideoCalls> GpuPixels<C> {
         into.ready = Some(Arc::clone(&done));
         Ok(Some(Box::new(ConvertDone(done))))
     }
-
-    /// Queues the fill of the call's pad bands (what no resample writes) and its resamples from
-    /// `frame` on the stream.
-    fn write_input(
-        &mut self,
-        frame: &ShownFrame,
-        call: &DeviceCall<'_>,
-        slice: &InputSlot,
-    ) -> Result<(), GpuFault> {
-        let card = &self.card;
-        let sets = call
-            .resamples
-            .iter()
-            .map(|r| {
-                card.prep
-                    .weights(&mut self.weights, &card.parts.frames, &self.stream, r)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for band in pad_bands(call.input, call.resamples) {
-            if band.width == band.pitch {
-                let len = band.pitch * band.height;
-                self.stream.memset(slice, band.offset, len, call.fill)?;
-            } else {
-                self.stream.memset_2d(
-                    slice,
-                    band.offset,
-                    band.pitch,
-                    band.width,
-                    band.height,
-                    call.fill,
-                )?;
-            }
-        }
-        for (r, set) in call.resamples.iter().zip(&sets) {
-            card.prep
-                .resample(&card.parts.frames, &self.stream, frame, slice, r, set)?;
-        }
-        Ok(())
-    }
 }
 
 impl<C: VideoCalls> FrontCard for GpuPixels<C> {
@@ -548,9 +509,21 @@ impl<C: VideoCalls> GpuPixels<C> {
         // declared after the slots, so dropped before them: a failed launch leaves the earlier
         // ones writing the slots, which go back to the region only once the stream is waited for
         let mut wait = WaitOnDrop::new(Arc::clone(&self.stream));
-        for (call, slot) in calls.iter().zip(&slots) {
-            self.write_input(frame, call, slot).map_err(stage_fault)?;
-        }
+        let writes: Vec<_> = calls
+            .iter()
+            .zip(&slots)
+            .map(|(call, input)| InputWrite { call, input })
+            .collect();
+        card.video
+            .write_inputs(
+                &card.prep,
+                &mut self.weights,
+                &card.parts.frames,
+                &self.stream,
+                frame,
+                &writes,
+            )
+            .map_err(stage_fault)?;
         let ready = Arc::new(self.stream.record().map_err(stage_fault)?);
         wait.disarm();
         Ok(calls

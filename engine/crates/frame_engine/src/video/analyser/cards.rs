@@ -15,17 +15,17 @@ use crate::video::ring::{Lease, Release, SlotMemory};
 use crate::video::sampling::Geometry;
 use crate::video::stage::{Answer, Halt, StageError};
 
-/// One model call on the resident frame: the input is written from the frame (a fill, then the
-/// resamples) and the named outputs come back.
+/// One model call on the resident frame: the input is written from the frame (one canvas per
+/// batch element: the resample's window, the fill around it) and the named outputs come back.
 #[derive(Debug)]
 pub struct DeviceCall<'a> {
     /// The model's name.
     pub model: &'a str,
     /// The input tensor.
     pub input: &'a InputSpec,
-    /// The value the input is filled with before the resamples write into it.
+    /// The value of every byte of the input no resample writes (the canvas's padding).
     pub fill: u8,
-    /// The resamples of the frame into the input.
+    /// The resamples of the frame into the input: one per batch element, each its canvas.
     pub resamples: &'a [Resample],
     /// The outputs to return.
     pub outputs: &'static [&'static str],
