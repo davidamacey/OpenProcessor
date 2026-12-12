@@ -16,7 +16,6 @@ from functools import cache
 from pathlib import Path
 
 import _video_still_boxes_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
-from _schema_head import HEAD
 from _storage_render import create_table_columns, statements
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -63,7 +62,10 @@ def test_the_revision_chains_on_0076_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    # later revisions chain on it: the head of the code reaches 0077 through their down_revisions
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def _create() -> str:

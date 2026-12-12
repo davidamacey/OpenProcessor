@@ -51,6 +51,7 @@ _NOUN = {
     Target.ITEM: 'objects',
     Target.BOX: 'boxes',
     Target.VIDEO_FRAME: 'video frames',
+    Target.VIDEO_TRACK: 'video tracks',
 }
 _DEAD_JOBS = (FAILED, CANCELLED)
 

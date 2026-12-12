@@ -153,3 +153,5 @@ _.allow_tf32  # scripts/native_parity/oracle_torch.py: torch backend switches re
 _.enable_profiling  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (the probe run that sizes each node output)
 _.profile_file_prefix  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (where the probe's profile is written)
 _.log_severity_level  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (quiet reference sessions)
+_.nearest_tracks  # src/db/repos/video_track_vectors.py: the nearest-track read plan 15's following logic calls; tests/library/test_video_track_vectors.py and tests/db/test_video_track_vector_plans.py run it (vulture scans without tests)
+_.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read plan 15 calls (track to track, a box to a track); tests/library/test_video_window_store_db.py runs it

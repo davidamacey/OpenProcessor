@@ -380,7 +380,7 @@ async def _library_ready_to_flip(pg_env: Any) -> tuple[uuid.UUID, str]:
             await repo.add_spaces(
                 session,
                 spaces.default_space_rows(
-                    project, frame=version, crop=version, created_by='t', video_frames=True
+                    project, frame=version, crop=version, created_by='t', videos=True
                 ),
             )
         for target in switch.TARGETS:

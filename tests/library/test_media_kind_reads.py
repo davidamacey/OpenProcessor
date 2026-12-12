@@ -391,6 +391,18 @@ _put(
     '_VIDEO_FRAME_FROM',
 )
 _put(
+    _repo('vector_search'),
+    'video_aware',
+    'B14: a video track space is searched where the video is not in the trash',
+    '_VIDEO_TRACK_FROM',
+)
+_put(
+    _repo('video_track_vectors'),
+    'video_aware',
+    'B14: the nearest tracks are those of videos that are not in the trash',
+    'nearest_sql',
+)
+_put(
     _repo('erasure'),
     'video_aware',
     'L-VP: the faces that share a track with an erased exemplar are read through video_face_tracks, so only a video',

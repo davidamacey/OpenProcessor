@@ -36,6 +36,13 @@ class Target(StrEnum):
     ITEM_TEXT = 'item_text'
     FACE = 'face'
     VIDEO_FRAME = 'video_frame'
+    VIDEO_TRACK = 'video_track'
+
+
+#: The targets a video's analysis fills and no build reads back from the record: the sampled frame is not kept
+#: and a track's vector cannot be made again from a stored still, so a re-index finds no subject for them and a
+#: re-analysis of the videos writes them (the video-frame vectors and the track vectors of plan 14 section 4.8).
+ANALYSIS_TARGETS = frozenset({Target.VIDEO_FRAME, Target.VIDEO_TRACK})
 
 
 class Role(StrEnum):

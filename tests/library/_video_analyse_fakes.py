@@ -13,7 +13,7 @@ from jobs_fakes import FakeJobContext
 
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
-from src.db.repos.video_frames import RunStart, VideoJobFacts, WindowWrite, frame_time
+from src.db.repos.video_frames import RunStart, StoredWindow, VideoJobFacts, WindowWrite, frame_time
 from src.domain.video_choice import VideoFacts, stored_video_choice
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, plan_for
 from src.services.library.video.analyse_job import CopyState, Ports
@@ -181,7 +181,7 @@ class FakeDb:
         segments = [f.segment_no for f in self.frames.values()]
         return max(numbers, default=0), max(segments, default=-1) + 1
 
-    async def write_window(self, photo_key: int, write: WindowWrite) -> list[str]:
+    async def write_window(self, photo_key: int, write: WindowWrite) -> StoredWindow:
         self.windows += 1
         dropped: list[str] = []
         self.starts.append(write.start)
@@ -212,7 +212,8 @@ class FakeDb:
                 'analysed_to_s': max(self.video.analysed_to_s or 0.0, write.analysed_to_s),
             }
         )
-        return dropped
+        # this fake has no track space: every vector a track brings is refused, as the store counts it
+        return StoredWindow(dropped, sum(1 for t in write.tracks if t.appearance))
 
     async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None:
         self.ledger = ('failed', code)

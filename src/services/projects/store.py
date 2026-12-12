@@ -190,7 +190,7 @@ async def create_with_default_spaces(
             crop=crop,
             created_by=new.created_by,
             face=face,
-            video_frames=new.kind == 'library',
+            videos=new.kind == 'library',
         ),
     )
     await seed_default_profile(session, row.id, frame.model_key)

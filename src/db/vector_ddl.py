@@ -40,6 +40,7 @@ TARGET_CODES = {
     Target.ITEM_TEXT: 't',
     Target.FACE: 'x',
     Target.VIDEO_FRAME: 'v',
+    Target.VIDEO_TRACK: 'k',
 }
 # The spaces whose rows the stats count (``/query/stats``): their tables carry the size triggers.
 SIZED_TARGETS = frozenset({Target.FRAME, Target.ITEM, Target.FACE, Target.VIDEO_FRAME})

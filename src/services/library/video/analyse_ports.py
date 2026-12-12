@@ -28,6 +28,7 @@ from src.db.repos.analysers import (
     signals_analyser,
     video_object_analyser,
 )
+from src.db.repos.embedding_spaces import get_model_version_by_id
 from src.db.repos.video_dispatch_reads import WAITING_FOR_COPY
 from src.db.repos.video_still_boxes import BoxAnalysers
 from src.db.session import async_session_factory
@@ -144,6 +145,7 @@ class _Db:
         """The spaces and analysers a window is stored under; refuses a library with no video-frame space."""
         async with self._ctx.session() as session:
             primary = await repo.primary_spaces(session, self._project)
+            track_model = await self._track_model(session, primary.get(Target.VIDEO_TRACK))
             self.values = await library_settings.read_values(session, self._project)
             self.face_analyser = await face_detector_analyser(
                 session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
@@ -157,7 +159,17 @@ class _Db:
             )
         self.frame_space = primary.get(Target.FRAME)
         # the face space is always there: a run's reset drops the face vectors of the frames it replaces
-        self.spaces = repo.WindowSpaces(video_space, primary.get(Target.FACE))
+        self.spaces = repo.WindowSpaces(
+            video_space, primary.get(Target.FACE), primary.get(Target.VIDEO_TRACK), track_model
+        )
+
+    @staticmethod
+    async def _track_model(session: Any, space: SpaceRow | None) -> str | None:
+        """The served model name of the track space's encoder: what a track's ``appearance_model`` must equal."""
+        if space is None:
+            return None
+        version = await get_model_version_by_id(session, space.model_version_id)
+        return None if version is None else version.triton_image_model
 
     async def open_boxes(self, plan: RunChoice, pose: wire.PoseSpec | None) -> None:
         """The analyser of each source whose boxes this run writes: the objects of the detector the engine runs
@@ -187,14 +199,14 @@ class _Db:
         async with self._ctx.session() as session:
             return await repo.run_numbers(session, photo_key, from_zero=from_zero)
 
-    async def write_window(self, photo_key: int, write: repo.WindowWrite) -> Sequence[str]:
+    async def write_window(self, photo_key: int, write: repo.WindowWrite) -> repo.StoredWindow:
         """The window in one transaction. The first window of a run that replaces an earlier analysis also puts
         the video's face rows of the ledger back to the start (``face_detector`` pending, ``face_grouping``
         forgotten: it is written again when the new analysis finishes, so a person rule never passes a video whose
         new faces are not placed)."""
         assert self.spaces is not None  # open() ran
         async with self._ctx.session() as session:
-            dropped = await repo.store_window(
+            stored = await repo.store_window(
                 session,
                 self._project,
                 self._lock_key,
@@ -211,7 +223,7 @@ class _Db:
                     [LedgerEntry(photo_key, 'face_detector', self.face_analyser, 'pending')],
                 )
                 await forget_ledger(session, self._project, [photo_key], 'face_grouping')
-            return dropped
+            return stored
 
     async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None:
         """A refusal is final: the ledger row is ``failed`` and its reason the code (the words are served from

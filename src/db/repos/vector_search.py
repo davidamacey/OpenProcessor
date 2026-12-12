@@ -89,6 +89,8 @@ _FACE_FROM = (
 _VIDEO_FRAME_FROM = (
     'video_frames s JOIN photo_state ps ON ps.photo_key = s.photo_key AND ps.trashed_at IS NULL'
 )
+# a video track is searched where its video is not in the trash, the same way
+_VIDEO_TRACK_FROM = 'video_object_tracks s JOIN photo_state ps ON ps.photo_key = s.photo_key AND ps.trashed_at IS NULL'
 _PROJECT = 's.project_id = :search_project'
 """The filter binds ``:flt_project`` too (the serving-partition probe of ``cluster_uids`` reads it), so
 every statement of a filtered search binds both names to the one project."""
@@ -97,7 +99,8 @@ every statement of a filtered search binds both names to the one project."""
 @dataclass(frozen=True)
 class Hit:
     """One ranked subject: the item it belongs to (in a frame space the photo: ``item_key`` holds
-    its ``photo_key``; in a video-frame space the sampled frame: ``item_key`` holds its ``video_frame_key``), its cosine distance and, in a box space, the box that matched and whether its
+    its ``photo_key``; in a video-frame space the sampled frame: ``item_key`` holds its ``video_frame_key``; in a
+    video-track space the object track: ``item_key`` holds its ``track_key``), its cosine distance and, in a box space, the box that matched and whether its
     vector was made from an older region revision."""
 
     item_key: int
@@ -152,8 +155,11 @@ def _from(target: Target) -> tuple[str, str]:
         return _FACE_FROM, 's.face_key'
     if target is Target.VIDEO_FRAME:
         return _VIDEO_FRAME_FROM, 's.video_frame_key'
+    if target is Target.VIDEO_TRACK:
+        return _VIDEO_TRACK_FROM, 's.track_key'
     msg = (
-        f'a search reads an item, a box, a frame, a face or a video-frame space, not {target.value}'
+        'a search reads an item, a box, a frame, a face, a video-frame or a video-track space, '
+        f'not {target.value}'
     )
     raise ValueError(msg)
 
@@ -276,6 +282,8 @@ def _columns(target: Target) -> str:
         return f's.face_key AS item_key, {distance}'
     if target is Target.VIDEO_FRAME:
         return f's.video_frame_key AS item_key, {distance}'
+    if target is Target.VIDEO_TRACK:
+        return f's.track_key AS item_key, {distance}'
     base = f's.item_key, {distance}'
     if target is Target.ITEM:
         return base

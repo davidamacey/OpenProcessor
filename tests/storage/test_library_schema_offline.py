@@ -216,7 +216,8 @@ LATER_VALUES = {
         'plate_read',
     ),
     # 0037: a library's video-frame space
-    ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),
+    # 0078: a video track's appearance vector (0037 reads the model's list, so its render has it too)
+    ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame', 'video_track'),
 }
 
 

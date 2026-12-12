@@ -31,7 +31,7 @@ from src.db.repos import (
     projects as repo,
 )
 from src.db.session import async_session_factory, deployment_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target
+from src.domain.embedding_spaces import ANALYSIS_TARGETS, EmbeddingSpaceError, Role, Status, Target
 from src.services.core_encoder import CoreEncoder, install_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
@@ -55,6 +55,7 @@ _TARGET_USE = {
     Target.ITEM: 'crop',
     Target.BOX: 'crop',
     Target.VIDEO_FRAME: 'frame',
+    Target.VIDEO_TRACK: 'crop',
 }
 _CREATED_BY = 'core_library'
 
@@ -134,7 +135,7 @@ async def _swap_space(
         frame=versions['frame'],
         crop=versions['crop'],
         created_by=_CREATED_BY,
-        video_frames=True,
+        videos=True,
     )
     new = next(row for row in wanted if row.target is target)
     again = await spaces_repo.get_space(session, record.id, target, new.space_key)
@@ -202,7 +203,7 @@ async def _align_spaces(
         primary = await spaces_repo.get_primary_space(session, record.id, target)
         if primary is None or primary.space_key != uses[name].space:
             stale.append((target, primary))
-    late = [(t, p) for t, p in stale if t is Target.VIDEO_FRAME and p is None]
+    late = [(t, p) for t, p in stale if t in ANALYSIS_TARGETS and p is None]
     stale = [s for s in stale if s not in late]
     for target, old in late:
         await _swap_space(session, record, target, versions, old)

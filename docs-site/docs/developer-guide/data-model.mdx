@@ -75,6 +75,12 @@ must be live; the system binds any scope). Application code reaches rows only th
   (taken time, place, favorite, hidden, trash, title).
 - An **item** is one object of a photo (`items`: `item_key`, `crop_id`); `region_boxes` hold its boxes;
   `faces` hold faces of the photo.
+- A video's **object track** (`video_object_tracks`, one row per video and track number) has an integer `track_key`.
+  Its appearance vector is one row of the library's `video_track` space, keyed by `track_key` and made by the same
+  encoder as the box space, so a track compares with a photo's boxes and, through the text tower, with text. The
+  video engine sends the vector with the ended track; a vector made by another model than the space's is never
+  stored. Erasing or re-analysing a video deletes its track vectors with its tracks. After an encoder switch the
+  space fills as videos are analysed again.
 - **Claims** point at a photo and, by `subject_*` columns, at a crop, a box, a face, a pair or an entity.
   `withdraws_claim_id` makes undo a new claim.
 - **`item_state`** is folded from the machine results and the live claims by `fold_item`

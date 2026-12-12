@@ -12,6 +12,7 @@ export const EMBEDDING_TARGETS = [
   'item_text',
   'face',
   'video_frame',
+  'video_track',
 ] as const;
 export type EmbeddingTarget = (typeof EMBEDDING_TARGETS)[number];
 
