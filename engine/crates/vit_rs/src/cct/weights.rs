@@ -1,7 +1,7 @@
 //! The program's weights from the checkpoint's tensors: the kernels' layouts and the constants
 //! made at load. The checkpoint stays as the converter wrote it (`export/weights/plate_reader.py`).
 
-use super::graph::CctWeight;
+use super::graph::{CctWeight, HeadPad};
 use super::spec::CctSpec;
 use gpu_runtime::checkpoint::{build_weights, layout};
 
@@ -46,9 +46,38 @@ fn one(
             .zip(norm(prefix, "weight")?)
             .map(|(beta, gamma)| beta - gamma)
             .collect(),
+        CctWeight::HeadRows { name, pad, cols } => pad_rows(ckpt.get(name)?, *pad, *cols),
+        CctWeight::HeadCols { name, pad } => pad_cols(ckpt.get(name)?, *pad),
         CctWeight::Zeros => vec![0.0; len],
-        CctWeight::ReducerQueries => reducer_queries(ckpt, spec)?,
+        CctWeight::ReducerQueries(pad) => pad_cols(&reducer_queries(ckpt, spec)?, *pad),
     })
+}
+
+/// `[groups * from][cols]` as `[groups * to][cols]`: each head's rows, then `to - from` zero rows.
+/// A tensor that is not `groups * from * cols` long comes out of the wrong length, which the caller
+/// ([`build_weights`]) refuses by name.
+pub(super) fn pad_rows(x: &[f32], pad: HeadPad, cols: usize) -> Vec<f32> {
+    let HeadPad { from, to, .. } = pad;
+    let mut out = Vec::with_capacity(x.len() / from.max(1) * to);
+    for head in x.chunks((from * cols).max(1)) {
+        out.extend_from_slice(head);
+        out.resize(out.len() + to.saturating_sub(from) * cols, 0.0);
+    }
+    out
+}
+
+/// `[rows][groups * from]` as `[rows][groups * to]`: each head's columns, then `to - from` zero
+/// columns. A wrong length is refused by the caller as for [`pad_rows`].
+pub(super) fn pad_cols(x: &[f32], pad: HeadPad) -> Vec<f32> {
+    let HeadPad { groups, from, to } = pad;
+    let mut out = Vec::with_capacity(x.len() / from.max(1) * to);
+    for row in x.chunks((groups * from).max(1)) {
+        for head in row.chunks(from.max(1)) {
+            out.extend_from_slice(head);
+            out.resize(out.len() + to.saturating_sub(from), 0.0);
+        }
+    }
+    out
 }
 
 /// `[oc][ic][ky][kx]` to `[oc][ky][kx][ic]`.
