@@ -8,12 +8,14 @@
 
 mod common;
 
+use std::ffi::c_void;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::Duration;
 
 use common::{background, render};
 use cudakit::Options;
-use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr};
+use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result};
 use gpu_nn::kernels::open_runtime;
 use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
@@ -399,16 +401,32 @@ fn a_steady_state_round_creates_no_event_and_waits_for_its_stream_once() {
             rate(name)
         );
     }
-    assert!(rate("cuEventRecord") <= 2.0, "one record per upload");
-    // two are ours (one per upload); cudarc's pinned-slice accessors make four more, on events
-    // that were never recorded, which return at once
-    assert!(rate("cuEventSynchronize") <= 6.0, "one wait per upload");
-    assert!(
-        rate("cuStreamSynchronize") <= 1.0,
-        "only the localize waits for its stream"
+    let exactly = |name: &str, want: f64, why: &str| {
+        assert!(
+            (rate(name) - want).abs() < 0.05,
+            "{name}: {} per round, want {want} ({why})",
+            rate(name)
+        );
+    };
+    exactly("cuEventRecord", 2.0, "one record per upload");
+    // Two waits are the guard's, one before each upload that follows a copy (the learn's waits for
+    // the localize's of the round before, the localize's for the learn's). The other four are
+    // cudarc's pinned-slice accessors, one for each `as_mut_slice` of the two uploads and of the
+    // read and one `as_slice` of the read, on events that were never recorded, so they return at
+    // once; the count is exact for the pinned cudakit-cudarc 0.19.10, and a new version that
+    // changes it must be looked at, not tolerated.
+    exactly(
+        "cuEventSynchronize",
+        6.0,
+        "2 guard waits and 4 accessor waits",
     );
-    assert!(rate("cuMemcpyHtoDAsync") <= 2.0, "one upload per call");
-    assert!(rate("cuMemcpyDtoHAsync") <= 1.0, "one read per round");
+    exactly(
+        "cuStreamSynchronize",
+        1.0,
+        "only the localize waits for its stream",
+    );
+    exactly("cuMemcpyHtoDAsync", 2.0, "one upload per call");
+    exactly("cuMemcpyDtoHAsync", 1.0, "one read per round");
 }
 
 /// Learns that follow each other with no wait between them, each of its own frame and boxes,
@@ -456,6 +474,144 @@ fn learns_back_to_back_never_rewrite_the_upload_block_under_a_copy() {
         .map(|(d, h)| same(d.as_ref().expect("a filter"), h.as_ref().expect("a filter")))
         .fold(0.0, f32::max);
     assert!(worst < 1e-5, "response maps differ by {worst}");
+}
+
+/// Holds a stream back, on the device, until the gate opens: a host function that blocks on the
+/// gate (CUDA Driver API, `cuLaunchHostFunc`: the stream runs nothing after it until it returns;
+/// the function makes no CUDA call). It gives up after 30 s so a failing test cannot hang.
+struct Gate(Mutex<bool>, Condvar);
+
+/// How long a test waits to see that a call is still blocked.
+const BLOCKED: Duration = Duration::from_millis(300);
+
+#[expect(
+    unsafe_code,
+    reason = "the host function a stream runs behind the gate"
+)]
+unsafe extern "C" fn wait_for_gate(arg: *mut c_void) {
+    // SAFETY: `arg` is the `Arc<Gate>` raw pointer `hold_back` made for exactly this call.
+    let gate = unsafe { Arc::from_raw(arg.cast::<Gate>()) };
+    let open = gate.0.lock().expect("gate");
+    let _ = gate
+        .1
+        .wait_timeout_while(open, Duration::from_secs(30), |open| !*open);
+}
+
+#[expect(unsafe_code, reason = "queues a host function on the stream")]
+fn hold_back(stream: &CudaStream) -> Arc<Gate> {
+    let gate = Arc::new(Gate(Mutex::new(false), Condvar::new()));
+    // SAFETY: the host function takes back the `Arc` raw pointer made here, once.
+    unsafe {
+        result::stream::launch_host_function(
+            stream.cu_stream(),
+            wait_for_gate,
+            Arc::into_raw(Arc::clone(&gate)).cast_mut().cast(),
+        )
+    }
+    .expect("hold the stream back");
+    gate
+}
+
+fn open_gate(gate: &Gate) {
+    *gate.0.lock().expect("gate") = true;
+    gate.1.notify_all();
+}
+
+/// A learn whose copy has not run yet, because its stream is held back, keeps the next learn from
+/// writing the pinned upload block: the next call blocks in the guard until the copy has run, and
+/// the filters both learns leave are the host emulation's. A guard that does not wait lets the
+/// second call return at once, whatever the size of the copy.
+#[test]
+fn a_learn_waits_for_the_copy_that_reads_the_pinned_block_before_it_writes_it_again() {
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
+    let mut host = CpuBackend::new(params(8));
+    let (first, second) = (frame_of(0), frame_of(1));
+    let (first_card, second_card) = (upload(&stream, &first), upload(&stream, &second));
+    let gate = hold_back(device.stream());
+    device
+        .learn(&first_card.view, &updates(0))
+        .expect("the first learn only queues");
+    let (told, blocked) = mpsc::channel();
+    let view = second_card.view;
+    let learning = std::thread::spawn(move || {
+        device.learn(&view, &updates(1)).expect("the second learn");
+        told.send(()).expect("report");
+        device
+    });
+    assert!(
+        blocked.recv_timeout(BLOCKED).is_err(),
+        "the second learn returned while the first one's copy was still queued"
+    );
+    open_gate(&gate);
+    blocked
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the second learn finishes once the copy has run");
+    let mut device = learning.join().expect("the thread");
+    host.learn(&first, &updates(0)).expect("host learns");
+    host.learn(&second, &updates(1)).expect("host learns");
+    let next = frame_of(2);
+    let next_card = upload(&stream, &next);
+    let asks: Vec<Request> = updates(1)
+        .iter()
+        .map(|u| Request {
+            id: u.id,
+            region: u.region,
+        })
+        .collect();
+    let on_device = device
+        .localize(&next_card.view, &asks)
+        .expect("device localizes");
+    let on_host = host.localize(&next, &asks).expect("host localizes");
+    let worst = on_device
+        .iter()
+        .zip(&on_host)
+        .map(|(d, h)| same(d.as_ref().expect("a filter"), h.as_ref().expect("a filter")))
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-5, "response maps differ by {worst}");
+}
+
+/// A call that fails with work queued waits for its stream before it returns the error, so a copy
+/// in flight never reads a pinned block the next call writes: with the stream held back, a
+/// localize that asks for more targets than the pool holds does not return until the gate opens.
+#[test]
+fn a_failed_call_drains_the_stream_before_it_returns() {
+    let Some((shared, stream)) = card() else {
+        return;
+    };
+    let mut device = GpuBackend::new(&shared, params(8)).expect("the device backend");
+    let learned = upload(&stream, &frame_of(0));
+    device
+        .learn(&learned.view, &updates(0))
+        .expect("device learns");
+    device.stream().synchronize().expect("the learn has run");
+    let asks: Vec<Request> = vec![
+        Request {
+            id: updates(0)[0].id,
+            region: updates(0)[0].region,
+        };
+        9
+    ];
+    let gate = hold_back(device.stream());
+    let (told, blocked) = mpsc::channel();
+    let view = learned.view;
+    let failing = std::thread::spawn(move || {
+        let refused = device.localize(&view, &asks);
+        told.send(()).expect("report");
+        (device, refused)
+    });
+    assert!(
+        blocked.recv_timeout(BLOCKED).is_err(),
+        "the failed call returned with its stream still held back"
+    );
+    open_gate(&gate);
+    blocked
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the failed call returns once the stream has drained");
+    let (_device, refused) = failing.join().expect("the thread");
+    assert!(refused.is_err(), "nine requests do not fit a pool of eight");
 }
 
 /// The host-side cost of one `learn` and one `localize` call (a learn only queues its work and a
