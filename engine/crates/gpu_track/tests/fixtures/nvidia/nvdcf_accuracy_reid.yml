@@ -1,0 +1,18 @@
+%YAML:1.0
+# The ReID block and the re-association switches of NVIDIA's NvDCF accuracy sample, as the Gst-nvtracker page
+# (DeepStream 9.2) shows them: key names and values only, written from the page. Target re-association is not
+# built yet, so this file is refused at reidType.
+ReID:
+  reidType: 2    # need customization
+  reidHistorySize: 148
+  reidFeatureSize: 128
+  inferDims: [128, 64, 3]
+  inputOrder: 1
+  colorFormat: 0
+  offsets: [0.0, 0.0, 0.0]
+  netScaleFactor: 1.0000
+  keepAspc: 1
+TrajectoryManagement:
+  useUniqueID: 0
+  enableReAssoc: 1
+  reidExtractionInterval: 2
