@@ -100,8 +100,10 @@ call spent), `failed`.
 **On videos.** With the stage on in a library's video choice (see
 [Choose what runs on videos](./processing.mdx#choose-what-runs-on-videos)), the analysis keeps every
 sampled still and queues the job `library_video_open_vocab` after it. The job runs the active set on each
-kept still, a page at a time, and stores each hit as a box on the still (the target's class; a target with
-no class stores its hits under the prompt). A run again replaces a still's prompt boxes; the boxes go to a
+kept still, a page at a time, and stores each hit as a box on the still (the target's class). Discovery targets, the ones
+with no `class_name`, run on photos only: on a photo a hit is a proposal you name, and a still's box would
+make a class of the prompt text in the labeling project, so the job skips them and counts them as
+`skipped_discovery_targets`. A run again replaces a still's prompt boxes; the boxes go to a
 labeling project with the video's other still boxes when you send the video.
 
 A run is idempotent (ids are deterministic in image and box, so a re-run upserts). Output a

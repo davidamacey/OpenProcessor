@@ -57,7 +57,7 @@ reason and stays off. Besides the tasks you can:
   video), and a follow-up job on the `open_vocab` queue runs your active
   [open-vocabulary set](./open-vocabulary.mdx) on each of them, never on every frame. Each hit is a box
   of the target's class on the still (with its mask outline when the target asks for one), so it is sent
-  and labeled like any other box. With no active set the job ends at once and says so; while the
+  and labeled like any other box. Targets with no class (discovery) run on photos only. With no active set the job ends at once and says so; while the
   segmenter is down it waits and tries again, then fails with `segmenter_unavailable`, and the video's
   analysis stays done.
 

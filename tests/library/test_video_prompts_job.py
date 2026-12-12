@@ -124,14 +124,33 @@ async def test_a_hit_is_stored_as_an_open_vocab_still_box_with_the_targets_class
 
 
 @pytest.mark.asyncio
-async def test_a_target_with_no_class_stores_its_hits_under_the_prompt() -> None:
+async def test_a_discovery_target_is_skipped_on_video_and_reported_never_made_a_class() -> None:
+    """A discovery target (no class) is a proposal a person names on photos; on a still it would make a class of the
+    prompt text in the labeling project. Only the class target is asked and stored."""
     db = FakeDb(count=1)
     discovery = OpenVocabTarget(prompt='crate', class_name='', mask=False)
-    await prompts_job.run_prompts(
-        db, _read, _ov(discovery), segment=Segmenter({'crate': [_candidate()]}), sleep=Slept()
+    segment = Segmenter({'forklift': [_candidate()], 'crate': [_candidate(0.8)]})
+    result = await prompts_job.run_prompts(
+        db, _read, _ov(FORKLIFT, discovery), segment=segment, sleep=Slept()
     )
-    ((_frame, (box,)),) = db.writes[0].items()
-    assert box.class_name == 'Crate'
+    assert segment.calls == [(['forklift'], True)]
+    ((_frame, boxes),) = db.writes[0].items()
+    assert [b.class_name for b in boxes] == ['Forklift']
+    assert result.skipped_discovery_targets == 1
+    assert result.counts()['skipped_discovery_targets'] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_set_of_discovery_targets_alone_asks_and_writes_nothing_and_says_so() -> None:
+    db = FakeDb(count=2)
+    discovery = OpenVocabTarget(prompt='crate', class_name='', mask=False)
+    segment = Segmenter({'crate': [_candidate()]})
+    result = await prompts_job.run_prompts(
+        db, _read, _ov(discovery), segment=segment, sleep=Slept()
+    )
+    assert segment.calls == []
+    assert db.writes == []
+    assert result.counts()['skipped_discovery_targets'] == 1
 
 
 @pytest.mark.asyncio

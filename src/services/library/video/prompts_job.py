@@ -8,7 +8,7 @@ clicks on frame 0 only (plan 13 section 4.7).
 The pass is the photo pass's own: :func:`~src.services.curation.open_vocab_run.plan_open_vocab_image` gates, calls
 :func:`~src.services.detection.segmenter_http.segment_prompts_once` once per still with every prompt, and selects
 the hits (score floor, size, NMS, instance cap); the hits become boxes of source ``open_vocab`` on the still (the
-target's class, as the registry spells it; the prompt for a target with no class; the mask outline when the target
+target's class, as the registry spells it; the mask outline when the target
 asks for masks), under the analyser of the set's revision (``open_vocab_run.open_vocab_origin``). A still's boxes
 are replaced as a set, so a run again never holds two.
 
@@ -99,6 +99,9 @@ class PromptsResult:
     boxes: int = 0
     unreadable: int = 0
     """Kept stills whose file the store could not read: counted, never taken for "no hit"."""
+    skipped_discovery_targets: int = 0
+    """Enabled targets with no class: on photos a hit is a proposal a person names, and a still's box has no such
+    state, so they run on photos only."""
     skipped_gate: int = 0
     """Stills no target was asked on (the gate spent no call)."""
     cancelled: bool = False
@@ -111,6 +114,7 @@ class PromptsResult:
             'boxes': self.boxes,
             'unreadable': self.unreadable,
             'skipped_gate': self.skipped_gate,
+            'skipped_discovery_targets': self.skipped_discovery_targets,
             **({'cancelled': True} if self.cancelled else {}),
             **{f'dropped_{k}': v for k, v in sorted(self.dropped.items())},
         }
@@ -132,7 +136,7 @@ def _boxes(
                 SOURCE,
                 ordinal,
                 None,
-                spelled[hit.class_name or hit.prompt],
+                spelled[hit.class_name],
                 hit.candidate.bbox_norm,
                 hit.candidate.score,
                 mask_polygon=None if points is None else [c for point in points for c in point],
@@ -184,9 +188,11 @@ async def run_prompts(
         JobFailedError: ``segmenter_unavailable`` when a still's call failed every attempt; the page it was in is
             not written.
     """
-    targets = ov.enabled_targets
+    targets = tuple(t for t in ov.enabled_targets if t.class_name)
     by_target = {(t.prompt, t.class_name): t for t in targets}
-    result = PromptsResult()
+    result = PromptsResult(skipped_discovery_targets=len(ov.enabled_targets) - len(targets))
+    if not targets:
+        return result
     after = reads.FIRST_STILL_AFTER_S
     while True:
         if cancelled():
@@ -213,7 +219,7 @@ async def run_prompts(
             found[still.video_frame_key] = plan.selection.kept
             for _hit, reason in plan.selection.dropped:
                 result.dropped[reason] = result.dropped.get(reason, 0) + 1
-        names = {h.class_name or h.prompt for hits in found.values() for h in hits}
+        names = {h.class_name for hits in found.values() for h in hits}
         classes = await resolve_target_classes(names)
         spelled = {name: classes[name].class_name for name in names}
         boxed = {frame: _boxes(hits, by_target, spelled) for frame, hits in found.items()}

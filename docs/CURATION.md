@@ -415,7 +415,8 @@ library's encoder as a photo) and stores a window of stills at a time: the frame
 joined to the engine's tracks, the text on them and the objects the engine followed. A pause, a restart or the
 end of a 30 minute slice resumes where the last window ended. A video whose choice runs the stage `open_vocab` also keeps every sampled still (up to 900) and queues
 `library_video_open_vocab` after the last window: the job runs the active prompt set on each kept still through the
-segmenter and stores the hits as `open_vocab` boxes of the stills (no set active: it ends at once with the reason; a
+segmenter and stores the hits as `open_vocab` boxes of the stills (targets with no `class_name` are skipped and counted as
+`skipped_discovery_targets`: discovery runs on photos only; no set active: it ends at once with the reason; a
 segmenter outage is tried again, then fails `segmenter_unavailable` with nothing of that page written). When the last window is stored the poster (the
 sharpest still of the first third) becomes the video's thumbnail, and the video is searched like a photo.
 
