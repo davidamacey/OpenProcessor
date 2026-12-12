@@ -31,7 +31,8 @@ function bodies). Contracts:
    CUDA crates name ``cudakit``, nobody names upstream ``cudarc``, the CUDA-free crates reach no
    ``tonic``/``axum``/``prost``/CUDA crate even transitively, the model-family crates hold no
    ``extern "C"`` and no ``libloading``, and among the ``gpu_*`` crates only those that open a
-   library at run time (:data:`_LIBLOADING_CRATES`) name ``libloading``.
+   library at run time (:data:`_LIBLOADING_CRATES`) name ``libloading``; only ``op_db`` names
+   ``tokio-postgres``, ``tokio-postgres-rustls`` or ``deadpool-postgres`` (plan 18 section 3.3).
 
 10. ``src/services/sharing/`` must not import a graph repository (``src.db.repos.graph_*``, also as
    ``from src.db.repos import graph_x``): a share never reads the knowledge graph, whose relations name people
@@ -371,6 +372,10 @@ _FAMILY_CRATES = frozenset({'yolors', 'faces_rs', 'vit_rs', 'ppocr_rs'})
 # (``gpu_video``) and TensorRT's libnvinfer (``gpu_trt``, plan 09 section 3.6). No other ``gpu_*``
 # crate names ``libloading``.
 _LIBLOADING_CRATES = frozenset({'gpu_frame', 'gpu_video', 'gpu_trt'})
+# The one Rust PostgreSQL client crate: only ``op_db`` names a PostgreSQL driver or its pool, so the
+# connection layer, its pool bounds and its timeouts exist once (plan 18 section 3.3).
+_POSTGRES_CLIENT_CRATE = 'op_db'
+_POSTGRES_CLIENT_DEPS = frozenset({'tokio-postgres', 'tokio-postgres-rustls', 'deadpool-postgres'})
 _EXTERN_C = re.compile(r'\bextern\s+"C"')
 
 # ``(crate, dependency)`` -> reason, for a dependency the plan removes in a named lane. An entry
@@ -419,6 +424,8 @@ def _banned_for(name: str, shipped: set[str]) -> list[str]:
             and name not in _SERVER_CRATES
             and (name.startswith('gpu_') or name in _FAMILY_CRATES or name == 'op_segment')
         ):
+            banned.add(dep)
+        if dep in _POSTGRES_CLIENT_DEPS and name != _POSTGRES_CLIENT_CRATE:
             banned.add(dep)
         if dep == 'libloading' and (
             name in _FAMILY_CRATES or (name.startswith('gpu_') and name not in _LIBLOADING_CRATES)
