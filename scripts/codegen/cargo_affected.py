@@ -36,11 +36,14 @@ The rules:
 4. No effect on a Rust run: ``engine/deny.toml``, ``engine/rustfmt.toml`` (their own hooks run), a
    ``.md`` file outside a crate, and ``engine/video_engine/`` (not a Cargo member). Files outside
    ``engine/`` are ignored.
-5. A merge in progress (``MERGE_HEAD`` exists): pre-commit hands the hooks only the conflicted
-   files then (``get_conflicted_files`` in pre-commit's ``git.py``), so the merge's own diff, the
-   staged tree against the first parent, is added to the file list. If that diff cannot be read,
-   or ``cargo metadata`` fails, the whole workspace is selected: when the scope is unknown, it is
-   everything.
+5. A merge in progress (``MERGE_HEAD`` exists): pre-commit hands the hooks the files that differ from
+   either parent (``get_conflicted_files`` in pre-commit's ``git.py``, ``git diff -m <tree> HEAD
+   MERGE_HEAD``). The diff against the second parent is the mainline's own earlier work (already
+   proved when it was committed) and made every merge a whole-workspace run. The passed files are
+   therefore replaced by what the merge brings in: the staged tree against the first parent
+   (``git diff --cached --name-only HEAD``), under the same rules as any commit. If that diff cannot
+   be read, or ``cargo metadata`` fails, the whole workspace is selected: when the scope is unknown,
+   it is everything.
 6. ``OP_CARGO_SCOPE=workspace`` forces the whole workspace (the wave runner sets it).
 
 Only the standard library is used, so the hook runs without the project venv.
@@ -243,7 +246,7 @@ def decide(
     forced_workspace: bool = False,
     merge_files: list[str] | bool | None = False,
 ) -> Scope:
-    """The scope for ``files``. ``merge_files``: False, no merge; a list, the merge diff; None, unreadable."""
+    """The scope for ``files``. ``merge_files``: False, no merge; a list, the merge diff (it replaces ``files``); None, unreadable."""
     if forced_workspace:
         return Scope(workspace=True, reason='OP_CARGO_SCOPE=workspace')
     all_files = list(files)
@@ -252,7 +255,7 @@ def decide(
             workspace=True, reason='a merge is in progress and its diff cannot be determined'
         )
     if isinstance(merge_files, list):
-        all_files += merge_files
+        all_files = merge_files
     if metadata is None:
         return Scope(workspace=True, reason='cargo metadata failed, so the crate graph is unknown')
     return scope_of(all_files, parse_metadata(metadata, repo_root))
