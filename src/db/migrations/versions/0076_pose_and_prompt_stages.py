@@ -13,12 +13,14 @@ rewritten in Python, ``body_sha256`` recomputed with ``src.db.repos.config_base.
 therefore get a new hash, and the digest is stored nowhere but on the revision row.
 
 The settings move is one ``UPDATE`` over ``project_settings`` (one row per project), the set bodies are few, and the
-column is added without a rewrite, so there is nothing to batch by key range. Every step is idempotent. No closed list
+column is added without a rewrite, so there is nothing to batch by key range. The check is added ``NOT VALID`` under
+``lock_timeout`` and validated in an autocommit block after that DDL committed, so the scan holds no
+``ACCESS EXCLUSIVE``. Every step is idempotent. No closed list
 changes: the pose analyser is of the kind ``detector`` and the ledger kinds have no check.
 
-The downgrade drops the column and the two keys, and restores ``run_on_ingest`` on the set bodies from
-``processing.stages.open_vocab``: ``true`` on the active revision of the set of each project whose choice had it on,
-``false`` on every other body, the hash recomputed the same way.
+The downgrade first restores ``run_on_ingest`` on the set bodies from ``processing.stages.open_vocab`` (``true`` on the
+active revision of the set of each project whose choice has it on, ``false`` on every other body, the hash recomputed
+the same way), then removes the two keys, then drops the check and the column.
 
 Official documentation read: PostgreSQL 18 ALTER TABLE (``ADD COLUMN``, ``ADD CONSTRAINT ... NOT VALID``, ``VALIDATE
 CONSTRAINT``, ``DISABLE TRIGGER``; https://www.postgresql.org/docs/18/sql-altertable.html), JSON functions and operators

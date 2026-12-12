@@ -17,7 +17,12 @@ from typing import Any, Final
 
 
 KEYPOINTS_CHECK: Final = 'ck_detections_keypoints'
+LOCK_TIMEOUT: Final = '60s'
+"""The longest the revision waits for a lock: ``db-migrate`` runs while the previous API and workers still serve, so
+a lock that cannot be had fails the upgrade (which can be run again) instead of stalling the deployment."""
 
+#: The DDL, in the revision's transaction under ``SET LOCAL lock_timeout``. The ``ADD CONSTRAINT`` holds ``ACCESS
+#: EXCLUSIVE`` on ``detections`` until its transaction ends, so it is only added ``NOT VALID`` (no scan).
 ADD_KEYPOINTS: Final = (
     'ALTER TABLE detections ADD COLUMN IF NOT EXISTS keypoints real[] NULL',
     f'ALTER TABLE detections DROP CONSTRAINT IF EXISTS {KEYPOINTS_CHECK}',
@@ -25,8 +30,10 @@ ADD_KEYPOINTS: Final = (
         f'ALTER TABLE detections ADD CONSTRAINT {KEYPOINTS_CHECK} '
         'CHECK (keypoints IS NULL OR cardinality(keypoints) % 3 = 0) NOT VALID'
     ),
-    f'ALTER TABLE detections VALIDATE CONSTRAINT {KEYPOINTS_CHECK}',
 )
+#: The scan, run in an autocommit block after the DDL committed: ``VALIDATE CONSTRAINT`` takes ``SHARE UPDATE
+#: EXCLUSIVE``, which lets reads and writes go on.
+VALIDATE_KEYPOINTS: Final = f'ALTER TABLE detections VALIDATE CONSTRAINT {KEYPOINTS_CHECK}'
 DROP_KEYPOINTS: Final = (
     f'ALTER TABLE detections DROP CONSTRAINT IF EXISTS {KEYPOINTS_CHECK}',
     'ALTER TABLE detections DROP COLUMN IF EXISTS keypoints',

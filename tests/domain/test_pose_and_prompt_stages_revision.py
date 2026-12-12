@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import CheckConstraint
@@ -23,6 +24,8 @@ from src.domain.processing_choice import resolve_choice, stored_form
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     import pytest
 
     from src.domain.processing_choice import ChoiceKind
@@ -47,9 +50,30 @@ class _Conn:
         return []
 
 
+AUTOCOMMIT_BEGIN = '<autocommit block>'
+AUTOCOMMIT_END = '</autocommit block>'
+
+
+class _Context:
+    """Alembic's ``MigrationContext`` as far as the revision uses it: ``autocommit_block`` commits the open
+    transaction, runs its statements outside any, and begins a new one."""
+
+    def __init__(self, conn: _Conn) -> None:
+        self.conn = conn
+
+    @contextmanager
+    def autocommit_block(self) -> Iterator[None]:
+        self.conn.calls.append((AUTOCOMMIT_BEGIN, None))
+        yield
+        self.conn.calls.append((AUTOCOMMIT_END, None))
+
+
 class _Op:
     def __init__(self, conn: _Conn) -> None:
         self.conn = conn
+
+    def get_context(self) -> _Context:
+        return _Context(self.conn)
 
     def get_bind(self) -> _Conn:
         return self.conn
@@ -97,15 +121,32 @@ def test_the_column_and_the_check_are_the_ones_of_the_model() -> None:
     assert f'CHECK ({checks[changes.KEYPOINTS_CHECK]})' in add
 
 
-def test_the_check_is_added_not_valid_then_validated() -> None:
+def test_the_check_is_added_not_valid_then_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``ADD CONSTRAINT`` holds ``ACCESS EXCLUSIVE`` until its transaction ends, so the validation scan runs in
+    an autocommit block after the DDL committed, under the lock it needs (reads and writes go on), and every wait
+    is bounded by ``lock_timeout``."""
     statements = changes.ADD_KEYPOINTS
     assert statements[0].startswith(
         'ALTER TABLE detections ADD COLUMN IF NOT EXISTS keypoints real[]'
     )
     assert 'NOT VALID' in statements[2]
-    assert statements[3] == f'ALTER TABLE detections VALIDATE CONSTRAINT {changes.KEYPOINTS_CHECK}'
-    assert all('IF NOT EXISTS' in s or 'IF EXISTS' in s or 'ADD CONSTRAINT' in s or 'VALIDATE' in s
-               for s in statements)  # fmt: skip
+    assert (
+        f'ALTER TABLE detections VALIDATE CONSTRAINT {changes.KEYPOINTS_CHECK}'
+    ) == changes.VALIDATE_KEYPOINTS
+    assert changes.VALIDATE_KEYPOINTS not in statements
+    sql = _sql(_run(monkeypatch, apply.upgrade_all, []))
+    bound = f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'"
+    assert sql[0] == bound
+    assert sql[1 : 1 + len(statements)] == list(statements)
+    begin, end = sql.index(AUTOCOMMIT_BEGIN), sql.index(AUTOCOMMIT_END)
+    assert sql[begin + 1 : end] == [
+        f"SET lock_timeout = '{changes.LOCK_TIMEOUT}'",
+        changes.VALIDATE_KEYPOINTS,
+        'RESET lock_timeout',
+    ]
+    assert sql.index(statements[2]) < begin < end < sql.index(changes.STAGES_UP)
 
 
 def test_the_stored_documents_move_in_one_statement_over_project_settings() -> None:
@@ -151,7 +192,7 @@ def test_the_upgrade_rewrites_each_body_with_the_trigger_off_and_the_hash_recomp
     keep = {'targets': [], 'run_on_ingest': False}
     calls = _run(monkeypatch, apply.upgrade_all, [(CONFIG, 3, keep), (CONFIG, 4, {'targets': []})])
     sql = _sql(calls)
-    assert sql[: len(changes.ADD_KEYPOINTS)] == list(changes.ADD_KEYPOINTS)
+    assert sql.index(changes.ADD_KEYPOINTS[0]) < sql.index(changes.STAGES_UP)
     # the settings read the bodies' flag, so they move before the bodies lose it
     assert sql.index(changes.STAGES_UP) < sql.index(changes.BODIES_WITH_KEY)
     off = sql.index('ALTER TABLE config_revisions DISABLE TRIGGER config_revisions_immutable')
