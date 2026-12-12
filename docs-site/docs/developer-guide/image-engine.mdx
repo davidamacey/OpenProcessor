@@ -106,6 +106,17 @@ size of the load launched (the driver loads a kernel's code on first use, and th
 under capture is exempt, so the load runs a pass for it). The detectors have no linear layer, so a load runs a pass per tile
 bucket (batch 1, 2 to 8, 9 and more), not one per size; `LoadCounts::eager_passes` reports the passes run.
 
+A model's runner launches the next batch before it waits for the current one, with at most `MAX_IN_FLIGHT` (2) batches
+in flight per model (`gpu_runtime::runner`). The detector and face sessions split a run in two:
+`PrecisionSessions::launch_from_device_at` (and `launch_compact_from_device_at`, the compact read of the video path)
+queues the input copies, the graph and the copies of the answer into one of the session's two pinned blocks and returns;
+`finish` (or `finish_compact`) waits for that block's own event only. The session's stream keeps its fixed buffers
+safe: the next batch's input copy, suppression rows and replay start only after the batch before has been copied out
+of the arena (CUDA Programming Guide, "Streams"). A batch whose FP16 pass overflowed, or whose compact read found an
+image above its cap, copies its own input again from the calls' slots at the finish, because the next batch has
+replaced the session's input by then; a call's slot is reported read only when its batch is finished. The other
+families run each batch to its answer at the launch.
+
 Kernels are Rust compiled with cuda-oxide into cubins for sm_75, 80, 86, 89, 90 and 120. Convolution and attention take a
 FP16 tensor-core path on compute capability 8.0 and newer (`convmma`, `OP_FRAME_ENGINE_YOLO_PRECISION`,
 `OP_FRAME_ENGINE_FACES_PRECISION`); a card below 8.0 runs FP32. The FP16 error bounds follow the published analysis and a
