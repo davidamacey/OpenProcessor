@@ -178,3 +178,4 @@ _.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devi
 _.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)
 _.lock_original  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
 _.requeue_failed  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
+_.ingest_kept_files  # src/services/curation/uploaded_ingest.py: called by the phone upload job (lane v8-phone-async-store, commit 5); tests/curation/test_ingest_kept_files.py runs it
