@@ -188,6 +188,37 @@ card. Besides the process series, `/metrics` has two gauges for the decode lanes
 `op_frame_engine_nvjpeg_in_use_bytes` and `op_frame_engine_nvjpeg_peak_bytes`. It exposes counters in
 OpenMetrics text and writes no `_created` series.
 
+### The video decode-ahead arm
+
+`OP_VIDEO_DECODE_AHEAD` (0 to 4, default 0; a value outside it stops the start, naming the variable) sets how
+many pictures NVDEC may decode ahead of the display: the decoder parser's display delay, `ulMaxDisplayDelay`
+in NVIDIA's Video Codec SDK. At 0 a picture is shown as soon as it is decoded. At n the decoder works n pictures
+ahead while a shown one is still converted, which can raise the rate of a single decode-bound video, and holds
+one more decode surface per picture for every video on the card (about 3 MB each at 1080p). It is an arm of the
+video speed plan: the value that wins on the decode-rate and memory rows becomes the constant and the setting is
+deleted.
+
+### The video series
+
+With `OP_VIDEO_ENGINE_PORT` set the engine also analyses videos, and its `/metrics` carries the
+`op_frame_engine_video_*` series. A run adds its totals when it ends, so a rate over a window reads the
+runs that ended in it; the two live gauges are read at each scrape.
+
+| Series | Reads as |
+|---|---|
+| `op_frame_engine_video_stage_seconds_total{stage}` | Seconds each stage of a video's two threads ran (`vdec.demux`, `vdec.decode`, `vdec.convert`, `vdec.inputs`, `vdec.submit`, `vdec.still` on the decode thread; `vtrk.wait`, `vtrk.answers`, `vtrk.track`, `vtrk.windows`, `vtrk.send` on the track thread). `rate()` of a stage over the number of videos is its busy share; the decode call includes the convert, inputs and submit that run inside the decoder's callback. |
+| `op_frame_engine_video_stage_calls_total{stage}` | How often the stage ran |
+| `op_frame_engine_video_blocking_calls_total{thread}` | Host waits for the card on the decode (`dec`) and track (`trk`) thread; divide by the shown frames for waits per frame |
+| `op_frame_engine_video_frames_total{kind}` | `shown` frames ticketed to the track side, `detector` frames a detector ran on |
+| `op_frame_engine_video_decode_errors_total` | Pictures lost to the decoder or demuxer |
+| `op_frame_engine_video_runs_total{outcome}` | Runs by how they ended; `finished` is the normal end |
+| `op_frame_engine_video_slots_busy` | Videos running now |
+| `op_frame_engine_video_lookahead` | Detector frames each video looks ahead (W) with that many running |
+| `op_frame_engine_video_ring_slots` | Slots the ring of the run that ended last held |
+
+The model series (`op_frame_engine_model_queue_wait_seconds`, `..._batch_rows`) carry the video's
+detector calls too, so queue time and rows per batch are read from them.
+
 On the API side the ingest has its own limits: `OP_MAX_INGEST_CONCURRENCY` (photos in flight per
 request, 16). See
 [Advanced configuration](../configuration/advanced.mdx).

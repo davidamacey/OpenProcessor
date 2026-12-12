@@ -25,7 +25,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::analyser::ActiveVideos;
-use super::metrics::{RunSink, RunTotals, StageClock, StageName};
+use super::metrics::{RunSink, RunTotals, StageClock, StageName, outcome_label};
 use super::proto::video_engine_server::{VideoEngine, VideoEngineServer};
 use super::proto::{
     AnalyseEvent, AnalyseRequest, CancelReply, CancelRequest, EngineStatus, LoadModelReply,
@@ -610,7 +610,13 @@ fn analyse(
             );
             StageClock::default()
         });
-        (shared.config.on_run_end)(&RunTotals::of(&request.video_ref, &decoded, &tracked));
+        let outcome = outcome_label(halt.cause().as_ref());
+        (shared.config.on_run_end)(&RunTotals::of(
+            &request.video_ref,
+            outcome,
+            &decoded,
+            &tracked,
+        ));
     });
     halt.cause().map_or(Ok(()), Err)
 }
@@ -684,6 +690,12 @@ impl VideoService {
                 force_stop: AtomicBool::new(false),
             }),
         })
+    }
+
+    /// The videos holding a slot now.
+    #[must_use]
+    pub fn running(&self) -> u32 {
+        self.shared.admission.snapshot().running
     }
 
     /// The engine's status, as `Status` answers it.

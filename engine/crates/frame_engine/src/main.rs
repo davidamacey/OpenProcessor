@@ -299,7 +299,7 @@ async fn run_gpu(settings: Settings) -> Result<ExitCode, Box<dyn std::error::Err
             return Err(refusal.into());
         }
     };
-    let video = video::spawn(&settings, &pipeline).await?;
+    let video = video::spawn(&settings, &pipeline, &metrics.video).await?;
     run(settings, metrics, pipeline, video, Some(ledger)).await
 }
 

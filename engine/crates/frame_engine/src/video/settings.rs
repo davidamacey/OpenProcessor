@@ -24,6 +24,7 @@ const TRACKING_RULES: &str = "OP_VIDEO_FACE_TRACKING";
 const FEATURE_LEVEL: &str = "OP_VIDEO_TRACKER_FEATURE_LEVEL";
 const DETECTOR_SHAPES: &str = "OP_VIDEO_DETECTOR_SHAPES";
 const FACE_INPUT: &str = "OP_VIDEO_FACE_INPUT";
+const DECODE_AHEAD: &str = "OP_VIDEO_DECODE_AHEAD";
 
 /// The read-only mounts the engine image carried.
 const DEFAULT_MEDIA_ROOTS: &str = "/data/store:/data/source:/var/lib/openprocessor";
@@ -40,6 +41,10 @@ const DEFAULT_OBJECT_MODEL: &str = "yolo26_small_trt";
 const DEFAULT_FACE_MODEL: &str = "scrfd_10g_bnkps_uint8";
 /// The largest interval: at 30 frames a second, a detector run every fifth frame.
 const MAX_OBJECT_INTERVAL: i64 = 4;
+/// The most pictures NVDEC may work ahead of the display (`OP_VIDEO_DECODE_AHEAD`). The Video Codec
+/// SDK guide states no upper bound for `ulMaxDisplayDelay`; each picture ahead holds one more decode
+/// surface per video, so the arm of plan 06a C2 stops at 4.
+const MAX_DECODE_AHEAD: i64 = 4;
 /// A call with no event taken by its client for this long is freed (`VE_IDLE_SECONDS`).
 pub const IDLE: Duration = Duration::from_secs(600);
 /// Grace for running videos on SIGTERM (`--drain-seconds`).
@@ -132,6 +137,9 @@ pub struct VideoSettings {
     pub feature_level: Option<u32>,
     /// The detectors' input shapes.
     pub inputs: DetectorInputs,
+    /// Pictures NVDEC works ahead of the display, 0 to 4: the parser's `ulMaxDisplayDelay`, an arm
+    /// of plan 06a C2 (0 shows a picture as soon as it is decoded).
+    pub decode_ahead: u32,
 }
 
 /// What an unset variable means: the service off, the defaults of [`VideoSettings::read`].
@@ -149,6 +157,7 @@ impl Default for VideoSettings {
             tracking_rules: TrackingRules::Adopted,
             feature_level: None,
             inputs: DetectorInputs::default(),
+            decode_ahead: 0,
         }
     }
 }
@@ -194,6 +203,7 @@ impl VideoSettings {
             tracking_rules: read_tracking_rules(&env)?,
             feature_level,
             inputs: read_inputs(&env)?,
+            decode_ahead: env.int(DECODE_AHEAD, 0, 0, MAX_DECODE_AHEAD)?,
         })
     }
 }

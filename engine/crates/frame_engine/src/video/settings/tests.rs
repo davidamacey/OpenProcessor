@@ -254,3 +254,20 @@ fn the_face_input_is_a_shape_of_the_640_model_and_the_rect_needs_the_rect_set() 
         assert!(err.to_string().contains("OP_VIDEO_FACE_INPUT"), "{err}");
     }
 }
+
+#[test]
+fn the_decode_ahead_defaults_to_zero_reads_zero_to_four_and_refuses_the_rest_by_name() {
+    assert_eq!(read(&[]).expect("default").decode_ahead, 0);
+    for (text, value) in [("0", 0), ("2", 2), ("4", 4)] {
+        assert_eq!(
+            read(&[("OP_VIDEO_DECODE_AHEAD", text)])
+                .expect(text)
+                .decode_ahead,
+            value
+        );
+    }
+    for bad in ["5", "-1", "two", "1.5"] {
+        let err = read(&[("OP_VIDEO_DECODE_AHEAD", bad)]).expect_err(bad);
+        assert!(err.to_string().contains("OP_VIDEO_DECODE_AHEAD"), "{err}");
+    }
+}
