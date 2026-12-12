@@ -31,10 +31,6 @@ from weights import clip_text, common, pe, reference
 
 
 _TOOLS = ('torch', 'numpy', 'safetensors', 'einops')
-_CHECKPOINT_URL = (
-    'https://huggingface.co/facebook/PE-Core-L14-336/resolve/'
-    'bafb0f76541d399057e980a25947f67acec76575/PE-Core-L14-336.pt'
-)
 _LN_EPS = 1e-5
 # What a full ``CLIP`` (the checkpoint's class: the text tower plus the image tower) holds beside the text tower.
 _OTHER_TOWER = frozenset({'logit_scale'})
@@ -148,7 +144,7 @@ def _parser() -> argparse.ArgumentParser:
     ver.add_argument('folder', type=Path)
     ver.add_argument('source', type=Path)
     for p in (conv, ver):
-        p.add_argument('--source-url', default=_CHECKPOINT_URL)
+        p.add_argument('--source-url', default=None)
         p.add_argument('--variant', default='PE-Core-L14-336')
         p.add_argument('--perception-models-path', type=Path, default=None)
         p.add_argument('--rtol', type=float, default=reference.RTOL)
@@ -159,7 +155,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         src = load_checkpoint(
-            args.source, args.variant, args.source_url, args.perception_models_path
+            args.source,
+            args.variant,
+            args.source_url or pe.source_url_of(args.variant),
+            args.perception_models_path,
         )
         if args.command == 'convert':
             clip_text.convert(src, args.out, args.name, 'pe_text', tool_versions(), args.version)

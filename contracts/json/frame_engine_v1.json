@@ -1200,7 +1200,101 @@
         }
       ],
       "max_batch_size": 32,
+      "name": "pe_b16_crop_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "INT64",
+          "name": "text_tokens",
+          "shape": [
+            -1
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_b16_text_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "text_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        }
+      ],
+      "max_batch_size": 32,
       "name": "pe_crop_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            112,
+            112
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_crop_encoder_112",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            168,
+            168
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_crop_encoder_168",
       "outputs": [
         {
           "datatype": "FP32",
@@ -1231,6 +1325,54 @@
           "name": "image_embeddings",
           "shape": [
             1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_s16_crop_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            512
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "pe_t16_crop_encoder",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "image_embeddings",
+          "shape": [
+            512
           ]
         }
       ]

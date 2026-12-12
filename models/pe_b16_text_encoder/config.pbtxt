@@ -1,0 +1,49 @@
+# PE-Core-B16-224 text encoder — the query tower of pe_b16_crop_encoder (plan 14 TK6a): B16 pairs with a text tower
+# of L14's shape (width 1024, 24 layers) and its own weights. Opt-in, like the other PE variants; point
+# PE_TEXT_MODEL at it only together with a B16 crop space.
+#
+# src/clients/pe_encoder.py encodes every query through this Triton model
+# (OP_PE_TEXT_TRITON_MODEL names it). The tensor names below are a contract
+# with that client.
+#
+# Input:  text_tokens [B, T] INT64, T <= 32 — PE SimpleTokenizer ids
+#         (SOT + BPE + EOT, zero-padded; tokenized in Python by the client,
+#         which trims the padding after the batch's last EOT, hence dims -1)
+# Output: text_embeddings [B, 1024] FP32, L2-normalized
+#
+# Model file: 1/model.plan from export/export_pe_text_encoder.py
+# (--install-triton builds the TensorRT FP16 plan and writes it). Load it explicitly:
+#   --load-model=pe_text_encoder
+
+name: "pe_b16_text_encoder"
+platform: "tensorrt_plan"
+max_batch_size: 32
+
+input [
+  {
+    name: "text_tokens"
+    data_type: TYPE_INT64
+    dims: [ -1 ]
+  }
+]
+
+output [
+  {
+    name: "text_embeddings"
+    data_type: TYPE_FP32
+    dims: [ 1024 ]
+  }
+]
+
+dynamic_batching {
+  preferred_batch_size: [ 4, 8, 16, 32 ]
+  max_queue_delay_microseconds: 2000
+}
+
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+    gpus: [ 0 ]
+  }
+]
