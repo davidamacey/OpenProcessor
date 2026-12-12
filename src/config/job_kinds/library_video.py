@@ -1,4 +1,5 @@
-"""Job kinds that prepare a library video a browser cannot open as it is."""
+"""Job kinds that prepare a library video a browser cannot open as it is, and the one that runs the prompt set on
+its kept stills."""
 
 from __future__ import annotations
 
@@ -60,6 +61,20 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_video_storyboard',
         exclusive_scope='image_id',
         writes_store=True,
+    ),
+    # The active SAM 3 prompt set on a video's kept stills (plan 13 section 4.7): it calls the segmenter one still at a
+    # time, up to 900 stills a video, on the open-vocabulary worker, which mounts the store read-only; it writes
+    # database rows only.
+    JobKind(
+        name='library_video_open_vocab',
+        task_name='op.library_video.open_vocab',
+        queue=TaskQueues.OPEN_VOCAB,
+        project_scope='project',
+        soft_limit_s=2 * 60 * 60,
+        hard_limit_s=2 * 60 * 60 + 15 * 60,
+        max_queue_wait_s=6 * 60 * 60,
+        exclusive_group='library_video_open_vocab',
+        exclusive_scope='image_id',
     ),
     # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton
     # server" (src/tasks/runtime/hooks.py), which this worker is not.
