@@ -210,7 +210,7 @@ def test_the_models_hold_the_widened_lists() -> None:
         in_models = {
             'entities': ENTITY_KINDS,
             # 0058 appends the two analysers of the library's plate reading
-            'analysers': ANALYSER_KINDS[:-2],
+            'analysers': ANALYSER_KINDS[:-4],
             'memory_details': MEMORY_KINDS,
         }[table]
         assert _list(upgrade_sql(), table, name) == in_models

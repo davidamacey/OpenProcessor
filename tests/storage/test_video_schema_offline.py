@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import _privacy_reads_plan as privacy_reads
 import _video_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _video_still_boxes_plan as still_boxes
 import _video_track_vectors_plan as track_vectors
@@ -93,10 +94,11 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        # 0077 appends a hash to the frames, 0078 a key to the object tracks
+        # 0077 appends a hash to the frames, 0078 a key to the object tracks, 0080 the places of a track
         later = (
             *still_boxes.ADDED_COLUMNS.get(table, ()),
             *track_vectors.ADDED_COLUMNS.get(table, ()),
+            *privacy_reads.ADDED_COLUMNS.get(table, ()),
         )
         assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
@@ -213,11 +215,15 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
         # a later revision appends its own queue (0049 ``library_scan``): the list of 0037 is the start of it
         'queue_controls': TaskQueues.ALL[: len(plan.CLOSED_LISTS[table, name])],
     }
-    # 0037 reads the model's list of analyser kinds, so the kinds of 0051 and 0058 are in its render and in the
+    # 0037 reads the model's list of analyser kinds, so the kinds of 0051, 0058 and 0080 are in its render and in the
     # models
     expected = (
         *plan.CLOSED_LISTS[table, name],
-        *(('graph', 'plate_boxes', 'plate_read') if table == 'analysers' else ()),
+        *(
+            ('graph', 'plate_boxes', 'plate_read', 'video_track_places', 'video_object_reads')
+            if table == 'analysers'
+            else ()
+        ),
         *(('video_track',) if table == 'embedding_spaces' else ()),  # 0078, the same way
     )
     assert _check_list(upgrade_sql(), table, name) == expected

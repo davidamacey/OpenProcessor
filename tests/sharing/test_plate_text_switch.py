@@ -179,7 +179,7 @@ async def test_a_share_with_the_switch_on_serves_no_reading_while_the_library_is
     s.sql('UPDATE album_shares SET include_plate_text = true WHERE share_key = %s', s.lib.share)
     if off_by == 'row':
         super_conn.execute(
-            "INSERT INTO plate_text_policies (project_id, mode, updated_by) VALUES (%s, 'off', 'test')",
+            "INSERT INTO privacy_policies (project_id, plate_mode, updated_by) VALUES (%s, 'off', 'test')",
             (world['project'],),
         )
     else:

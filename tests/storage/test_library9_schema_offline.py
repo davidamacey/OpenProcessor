@@ -163,7 +163,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
 
     models = {
         # 0037 appends the video kinds, 0051 the graph's, 0058 the two of the library's plate reading
-        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS) - 3],
+        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS) - 3 - 2],
         'config_documents': CONFIG_KINDS,
         'jobs': PAUSE_REASONS,
     }

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
-from src.db.repos.plate_text_policies import PolicyRow
+from src.db.repos.privacy_policies import PolicyRow
 
 
 if TYPE_CHECKING:

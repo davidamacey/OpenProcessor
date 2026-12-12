@@ -14,7 +14,7 @@ TABLES = {
     'exclusion_rules', 'exclusion_audit', 'photo_exclusions', 'exclusion_candidates',
     'event_details', 'memory_details', 'memory_chapters', 'memory_member_details', 'featured_log',
     'memory_timelines', 'calendar_accounts', 'calendar_sources', 'calendar_events',
-    'calendar_matches', 'music_tracks', 'renders', 'render_members', 'plate_text_policies',
+    'calendar_matches', 'music_tracks', 'renders', 'render_members', 'privacy_policies',
     'meaning_details', 'event_meanings',
 }  # fmt: skip
 
@@ -26,7 +26,7 @@ CREATION_ORDER = (
     'exclusion_rules', 'exclusion_audit', 'photo_exclusions', 'exclusion_candidates',
     'event_details', 'memory_details', 'memory_chapters', 'memory_member_details', 'featured_log',
     'memory_timelines', 'calendar_accounts', 'calendar_sources', 'calendar_events',
-    'calendar_matches', 'music_tracks', 'renders', 'render_members', 'plate_text_policies',
+    'calendar_matches', 'music_tracks', 'renders', 'render_members', 'privacy_policies',
     'meaning_details', 'event_meanings',
 )  # fmt: skip
 
@@ -89,7 +89,7 @@ COLUMNS = {
         'stale_at', 'file_deleted_at', 'created_at',
     ),
     'render_members': ('render_key', 'photo_key', 'project_id'),
-    'plate_text_policies': (
+    'privacy_policies': (
         'project_id', 'mode', 'raw_retention_days', 'revision', 'updated_at', 'updated_by',
         'updated_by_user_id',
     ),
@@ -218,7 +218,7 @@ NAMED_CHECKS = {
     'ck_memory_details_title_source', 'ck_memory_member_details_role',
     'ck_calendar_accounts_provider', 'ck_calendar_accounts_status', 'ck_calendar_matches_state',
     'ck_music_tracks_mood', 'ck_renders_preset', 'ck_renders_status',
-    'ck_plate_text_policies_mode', 'ck_plate_text_policies_raw_retention_days',
+    'ck_privacy_policies_plate_mode', 'ck_privacy_policies_raw_retention_days',
     'ck_meaning_details_meaning_kind', 'ck_meaning_details_mode', 'ck_box_texts_tier',
     'ck_box_state_text_tier',
 }  # fmt: skip
@@ -273,7 +273,7 @@ TABLE_CHECKS = {
     ('music_tracks', 'ck_music_tracks_mood'): ('calm', 'warm', 'upbeat'),
     ('renders', 'ck_renders_preset'): ('landscape_1080p', 'portrait_1080p', 'square_1080p'),
     ('renders', 'ck_renders_status'): ('queued', 'running', 'done', 'failed', 'stale'),
-    ('plate_text_policies', 'ck_plate_text_policies_mode'): ('off', 'raw'),
+    ('privacy_policies', 'ck_privacy_policies_plate_mode'): ('off', 'raw'),
     ('meaning_details', 'ck_meaning_details_meaning_kind'): (
         'theme', 'event_kind', 'utility', 'setting',
     ),

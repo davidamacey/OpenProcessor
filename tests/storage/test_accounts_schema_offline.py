@@ -413,7 +413,7 @@ SEAMS = (
     ('config_documents', 'updated_by_user_id', 'updated_by_user_key'),
     ('assist_loop_runs', 'created_by_user_id', 'created_by_user_key'),
     ('assist_loop_reviews', 'reviewer_user_id', 'reviewer_user_key'),
-    (as_released('plate_text_policies'), 'updated_by_user_id', 'updated_by_user_key'),
+    (as_released('privacy_policies'), 'updated_by_user_id', 'updated_by_user_key'),
 )  # fmt: skip
 
 
@@ -458,7 +458,7 @@ def test_the_two_updated_by_tables_stamp_the_row_with_the_acting_person(up: str)
     triggers = re.findall(r'CREATE TRIGGER (\w+) BEFORE UPDATE ON (\w+) FOR EACH ROW', up)
     assert triggers == [
         ('config_documents_updated_by', 'config_documents'),
-        (as_released('plate_text_policies_updated_by'), as_released('plate_text_policies')),
+        (as_released('privacy_policies_updated_by'), as_released('privacy_policies')),
     ]
 
 

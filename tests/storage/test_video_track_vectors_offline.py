@@ -16,6 +16,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _privacy_reads_plan as later  # revision 0080 appends to the table after 0078
 import _video_track_vectors_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 from _schema_head import HEAD
 from alembic.migration import MigrationContext
@@ -51,7 +52,7 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0077_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0077_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0078_video_track_vectors'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
@@ -62,7 +63,11 @@ def test_the_revision_chains_on_0077_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    # 0079 chains on it: the head of the code reaches 0078 through the later down_revisions
+    assert code_head() == HEAD != module.revision
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def test_the_track_key_is_an_identity_column_with_a_unique_index() -> None:
@@ -108,8 +113,9 @@ def test_the_downgrade_puts_the_old_list_back_not_valid_and_drops_the_key() -> N
 def test_the_models_match_the_plan() -> None:
     table = Base.metadata.tables[VideoObjectTrack.__tablename__]
     names = [c.name for c in table.columns]
-    for added in plan.ADDED_COLUMNS['video_object_tracks']:
-        assert names[-1] == added
+    added = list(plan.ADDED_COLUMNS['video_object_tracks'])
+    appended = list(later.ADDED_COLUMNS['video_object_tracks'])
+    assert names[len(names) - len(appended) - len(added) :] == [*added, *appended]
     assert table.columns['track_key'].identity is not None
     assert table.columns['track_key'].identity.always
     assert {i.name for i in table.indexes} >= plan.PLAIN_INDEXES

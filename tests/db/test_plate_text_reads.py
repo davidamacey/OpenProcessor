@@ -16,7 +16,7 @@ from _storage_seed import analyser
 
 from src.db.repos.item_records import load_item_records
 from src.db.repos.plate_text_groups import group_rows, group_total, representatives
-from src.db.repos.plate_text_policies import read_policy
+from src.db.repos.privacy_policies import read_policy
 from src.db.repos.region_text import finish_run, open_run
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
@@ -74,7 +74,7 @@ def world(pg_env: Any) -> tuple[Any, list[int]]:
 def _policy(pg_env: Any, project: Any, mode: str) -> None:
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            'INSERT INTO plate_text_policies (project_id, mode, updated_by) VALUES (%s, %s, %s)',
+            'INSERT INTO privacy_policies (project_id, plate_mode, updated_by) VALUES (%s, %s, %s)',
             (project, mode, 'test'),
         )
 
@@ -88,7 +88,7 @@ async def test_a_project_with_no_policy_row_has_none(world: Any, pg_env: Any) ->
     async with async_session_factory()() as session, project_tx(session, project):
         row = await read_policy(session, project)
     assert row is not None
-    assert (row.mode, row.raw_retention_days, row.revision) == ('raw', None, 1)
+    assert (row.plate_mode, row.raw_retention_days, row.revision) == ('raw', None, 1)
 
 
 @pytest.mark.asyncio
@@ -163,7 +163,7 @@ async def test_the_route_service_pages_by_cursor_and_holds_no_group_while_off(
     assert (off.effective_mode, off.groups, off.total) == ('off', [], 0)
 
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        conn.execute('DELETE FROM plate_text_policies WHERE project_id = %s', (project,))
+        conn.execute('DELETE FROM privacy_policies WHERE project_id = %s', (project,))
     async with async_session_factory()() as session:
         page = await plate_text_groups.list_groups(session, project, None, 2)
         assert [g.text for g in page.groups] == ['AB-12', 'MN8BV5CX2ZL4']

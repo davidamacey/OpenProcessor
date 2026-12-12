@@ -19,13 +19,15 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
+from src.db.models.boxes import TEXT_TIERS
 from src.db.models.storage_common import RealArray, fk_index, project_column
 from src.db.search_config import SEARCH_CONFIG
 from src.db.types import NOW, check, in_list
@@ -34,8 +36,9 @@ from src.db.types import NOW, check, in_list
 CAPTION_SOURCES = ('embedded', 'sidecar', 'speech')
 """Where a caption track came from: a subtitle stream of the file, a ``.srt`` or ``.vtt`` beside it, or speech."""
 
-STILL_BOX_SOURCES = ('object', 'pose', 'open_vocab')
-"""What found the box of a kept still: the video engine's object detector, the pose model, the SAM 3 prompt pass."""
+STILL_BOX_SOURCES = ('object', 'pose', 'open_vocab', 'region')
+"""What found the box of a kept still: the video engine's object detector, the pose model, the SAM 3 prompt pass,
+or (``region``) a detector looking inside an object's box (the plate on a vehicle)."""
 
 
 def _photo_key(*, primary_key: bool = False) -> Mapped[int]:
@@ -89,6 +92,11 @@ class VideoStillBox(Base):
         check('box', 'cardinality(box) = 4'),
         check('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
         check('mask_polygon', 'mask_polygon IS NULL OR cardinality(mask_polygon) % 2 = 0'),
+        # a region box has its object's box as parent and only a region box has one; only a region box is read
+        check('parent', "(source = 'region') = (parent_still_box_key IS NOT NULL)"),
+        check('text_owner', "text IS NULL OR source = 'region'"),
+        check('text_pair', '(text IS NULL) = (text_fold IS NULL)'),
+        check('text_tier', 'text_tier IS NULL OR ' + in_list('text_tier', TEXT_TIERS)),
     )
 
     still_box_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -112,6 +120,97 @@ class VideoStillBox(Base):
     """A pose box's key points: flat ``x, y, visibility`` triples in the model's order."""
     mask_polygon: Mapped[list[float] | None] = mapped_column(RealArray)
     """A prompt hit's mask outline: flat ``x, y`` pairs."""
+    parent_still_box_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('video_still_boxes.still_box_key', ondelete='CASCADE')
+    )
+    """The object's box a ``region`` box was found in; ``NULL`` for every other source. Deleting the object's box
+    deletes its regions and their readings."""
+    text: Mapped[str | None]
+    """The folded reading of a ``region`` box, as ``box_state`` folds a photo's (the two-reader rule over
+    ``still_box_texts``)."""
+    text_fold: Mapped[str | None]
+    text_tier: Mapped[str | None]
+    text_choice: Mapped[str | None]
+    text_disagreement: Mapped[bool | None]
+    text_reader: Mapped[str | None]
+    text_conf_char_min: Mapped[float | None] = mapped_column(REAL)
+    text_key: Mapped[str | None] = mapped_column(
+        Computed('txt.lookalike_key(text_fold)', persisted=True)
+    )
+    """The look-alike search key of ``text_fold``, written by the database."""
+    text_del_keys: Mapped[list[str] | None] = mapped_column(
+        ARRAY(Text), Computed('txt.deletion_keys(txt.lookalike_key(text_fold), 2)', persisted=True)
+    )
+    """The two-edit deletion keys of ``text_key``, written by the database (a generated column cannot read another
+    one, so the key expression is repeated)."""
+
+
+# plan 15 section 4.3: a plate's reading and the search keys of it, each for a named query
+Index(
+    'ix_video_still_boxes_parent',
+    VideoStillBox.parent_still_box_key,
+    postgresql_where=VideoStillBox.parent_still_box_key.is_not(None),
+)
+Index(
+    'ix_video_still_boxes_text',
+    VideoStillBox.project_id,
+    VideoStillBox.text_fold,
+    postgresql_where=VideoStillBox.text_fold.is_not(None),
+)
+Index(
+    'ix_video_still_boxes_key',
+    VideoStillBox.project_id,
+    VideoStillBox.text_key,
+    postgresql_where=VideoStillBox.text_key.is_not(None),
+)
+Index(
+    'ix_video_still_boxes_key_trgm',
+    VideoStillBox.project_id,
+    VideoStillBox.text_key,
+    postgresql_using='gin',
+    postgresql_ops={'text_key': 'gin_trgm_ops'},
+    postgresql_where=VideoStillBox.text_key.is_not(None),
+)
+Index(
+    'ix_video_still_boxes_del_keys',
+    VideoStillBox.project_id,
+    VideoStillBox.text_del_keys,
+    postgresql_using='gin',
+    postgresql_where=VideoStillBox.text_key.is_not(None),
+)
+
+
+STILL_BOX_READERS = ('ocr', 'line_reader')
+"""The readers of a still box's text: the engine's recogniser and the plate line reader."""
+
+
+class StillBoxText(Base):
+    """One reading per still box and reader, general like ``box_texts`` (the readings of a ``region`` box today)."""
+
+    __tablename__ = 'still_box_texts'
+    __table_args__ = (
+        fk_index('still_box_texts', 'project_id'),
+        # retention: the readings older than the policy's days
+        Index('ix_still_box_texts_read', 'project_id', 'read_at'),
+        check('reader', in_list('reader', STILL_BOX_READERS)),
+        check('tier', 'tier IS NULL OR ' + in_list('tier', TEXT_TIERS)),
+    )
+
+    still_box_key: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey('video_still_boxes.still_box_key', ondelete='CASCADE'),
+        primary_key=True,
+    )
+    reader: Mapped[str] = mapped_column(primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    text: Mapped[str | None]
+    text_raw: Mapped[str | None]
+    confidence: Mapped[float | None] = mapped_column(REAL)
+    conf_char_min: Mapped[float | None] = mapped_column(REAL)
+    tier: Mapped[str | None]
+    read_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    """When the reading was made: what retention ages out."""
 
 
 class VideoFaceTrack(Base):
@@ -140,7 +239,14 @@ class VideoObjectTrack(Base):
     class is its name), its span and the best box it had."""
 
     __tablename__ = 'video_object_tracks'
-    __table_args__ = (check('best_box', 'cardinality(best_box) = 4'),)
+    __table_args__ = (
+        check('best_box', 'cardinality(best_box) = 4'),
+        check('start_position', '(start_lat IS NULL) = (start_lon IS NULL)'),
+        check('end_position', '(end_lat IS NULL) = (end_lon IS NULL)'),
+        check('best_position', '(best_lat IS NULL) = (best_lon IS NULL)'),
+        check('path_m', 'path_m IS NULL OR path_m >= 0'),
+        check('sample_boxes', 'sample_boxes IS NULL OR cardinality(sample_boxes) % 5 = 0'),
+    )
 
     project_id: Mapped[uuid.UUID] = project_column()
     photo_key: Mapped[int] = _photo_key(primary_key=True)
@@ -156,8 +262,46 @@ class VideoObjectTrack(Base):
     track_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True))
     """The track's integer key (revision 0078): the ``subject_key`` of its vector in a ``video_track`` space. Never
     written: a track written again keeps it."""
+    start_utc: Mapped[dt.datetime | None]
+    end_utc: Mapped[dt.datetime | None]
+    """When the track started and ended on the clock; ``NULL`` when the video has no clock."""
+    start_lat: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    start_lon: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    end_lat: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    end_lon: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    best_lat: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    best_lon: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    """Where the camera was at the start, the end and the best moment; ``NULL`` with no position."""
+    path_m: Mapped[float | None] = mapped_column(REAL)
+    """The distance the camera travelled while the track lasted."""
+    sample_boxes: Mapped[list[float] | None] = mapped_column(RealArray)
+    """Flat ``t_s, x1, y1, x2, y2`` for every sampled still where the track had a box, in time order."""
+    best_still_box_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('video_still_boxes.still_box_key', ondelete='SET NULL')
+    )
+    """The object's box on the kept still that is read for plates."""
 
 
+# Q6: the tracks seen in a window of time; Q5: the tracks near a place; the SET NULL of a deleted still box
+Index(
+    'ix_video_object_tracks_seen',
+    VideoObjectTrack.project_id,
+    VideoObjectTrack.start_utc,
+    VideoObjectTrack.photo_key,
+    VideoObjectTrack.track_no,
+    postgresql_where=VideoObjectTrack.start_utc.is_not(None),
+)
+Index(
+    'ix_video_object_tracks_place',
+    func.point(VideoObjectTrack.best_lon, VideoObjectTrack.best_lat),
+    postgresql_using='gist',
+    postgresql_where=VideoObjectTrack.best_lat.is_not(None),
+)
+Index(
+    'ix_video_object_tracks_best',
+    VideoObjectTrack.best_still_box_key,
+    postgresql_where=VideoObjectTrack.best_still_box_key.is_not(None),
+)
 # V18: the videos with a class, newest first by ``photo_key``, under the project
 Index(
     'ix_video_object_tracks_class',

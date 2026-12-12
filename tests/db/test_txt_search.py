@@ -149,8 +149,8 @@ def test_every_function_is_a_definer_owned_by_the_text_role_with_a_fixed_search_
         ).fetchall()
     assert len(rows) == len(roles.TEXT_FUNCTIONS)
     for name, definer, owner, config in rows:
-        # ``deletion_keys`` is the one pure helper: it reads no table, so it is not a definer function
-        assert definer is (name != 'deletion_keys'), name
+        # ``deletion_keys`` and ``lookalike_key`` are the pure helpers: they read no table, so they are not definer functions
+        assert definer is (name not in ('deletion_keys', 'lookalike_key')), name
         assert owner == roles.TEXT_OWNER, name
         assert any(c.startswith('search_path=pg_catalog, pg_temp') for c in config), name
 

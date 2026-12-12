@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from src.config.plate_text import effective_mode
 from src.config.project_context import try_current_project
 from src.db.repos.photo_state import is_library
-from src.db.repos.plate_text_policies import read_policy
+from src.db.repos.privacy_policies import read_policy
 from src.db.session import project_tx
 
 
@@ -44,7 +44,7 @@ class PlateTextOffError(ValueError):
 async def project_mode(session: AsyncSession, project_id: uuid.UUID) -> PlateTextMode:
     """The library's effective mode. Runs inside the caller's ``project_tx``."""
     row = await read_policy(session, project_id)
-    return effective_mode(None if row is None else row.mode)
+    return effective_mode(None if row is None else row.plate_mode)
 
 
 def marks_plate_text(profile: DetectionProfile | None) -> bool:

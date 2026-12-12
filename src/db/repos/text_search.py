@@ -34,11 +34,13 @@ LINE_INSERT_CHUNK: Final = 1000
 """The most ``text_lines`` rows one INSERT carries: 1,000 rows of 11 columns stay far under the
 65,535 bind parameters of the wire protocol."""
 
+# The copy holds look-alike keys, not strict folds (plan 15 section 4.6): a fragment, a word or a near search of it
+# compares keys, and the strict fold stays on ``box_state`` for the entries.
 _PUT_BOX_TEXT = text(
     'SELECT txt.put_box_text(s.keys, s.folds) FROM ('
     'SELECT array_agg(c.k ORDER BY c.k) AS keys, array_agg(x.folds ORDER BY c.k) AS folds '
     'FROM unnest(:changed) AS c(k) LEFT JOIN LATERAL ('
-    "SELECT string_agg(b.text_fold, ' ' ORDER BY b.box_id) AS folds FROM box_state b "
+    "SELECT string_agg(txt.lookalike_key(b.text_fold), ' ' ORDER BY b.box_id) AS folds FROM box_state b "
     'WHERE b.item_key = c.k AND b.text_fold IS NOT NULL) x ON true) s'
 ).bindparams(bindparam('changed', type_=ARRAY(BigInteger())))
 

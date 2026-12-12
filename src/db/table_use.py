@@ -465,10 +465,35 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the featured photos selection (lane L-C3c)',
         'chapter 5',
     ),
-    'plate_text_policies': (
-        'the policy routes (lane PT3a)',
-        'the read-side gate of plate text (lane PT1)',
-        'chapter 5',
+    'privacy_policies': (
+        'the privacy routes (lanes PT3a, PV1)',
+        'the read-side gate of plate text (lane PT1) and the display readers of faces and plates (plan 15)',
+        'chapter 5, plan 15',
+    ),
+    'still_box_texts': (
+        'the plate reading of a video (plan 15, lane PV4b)',
+        'the folded reading of a still box, the video plates panel and the plate-text purge (plan 15)',
+        'plan 15',
+    ),
+    'following_alerts': (
+        'the following sweep (plan 15, lane PV6)',
+        'the following routes and the memberless-alert cleanup (plan 15)',
+        'plan 15',
+    ),
+    'following_alert_sightings': (
+        'the following sweep (plan 15, lane PV6)',
+        'the following routes and the sweep merge by shared member (plan 15)',
+        'plan 15',
+    ),
+    'following_known': (
+        'the following routes (plan 15, lane PV6)',
+        'the following sweep, which never alerts on a known vehicle (plan 15)',
+        'plan 15',
+    ),
+    'outbound_copies': (
+        'the burned-copy jobs of shares and exports (plan 15, lanes PV8, PV11)',
+        'the share, download and zip routes, which serve a ready copy and never the original (plan 15)',
+        'plan 15',
     ),
     'meaning_details': (
         'the meanings build (lane L-C7b)',

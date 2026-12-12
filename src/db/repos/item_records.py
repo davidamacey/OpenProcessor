@@ -31,7 +31,7 @@ from src.db.repos.claims import combine_origin_claims_statement
 from src.db.repos.item_provenance import ItemProvenance, read_provenance
 from src.db.repos.near_dup import item_groups
 from src.db.repos.photo_provenance import item_wire_provenance_statement
-from src.db.repos.plate_text_policies import read_policy
+from src.db.repos.privacy_policies import read_policy
 from src.domain.derived_keys import cache_key
 from src.domain.item_origin import CombineClaim, CombineSource, ItemOrigin, item_origin
 
@@ -611,7 +611,7 @@ async def load_item_records(
         mine = [r for r in records if states[r.item_key]['project_id'] == project]
         provenance.update(await read_provenance(session, project, mine))
         policy = await read_policy(session, project)
-        modes[project] = effective_mode(None if policy is None else policy.mode)
+        modes[project] = effective_mode(None if policy is None else policy.plate_mode)
     return [
         replace(
             r,

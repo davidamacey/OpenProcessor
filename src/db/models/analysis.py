@@ -26,7 +26,7 @@ ANALYSER_KINDS = (
     'events', 'memories', 'exclusion_sweep', 'text_vote', 'meanings', 'signals',
     'face_drawn', 'face_region_import', 'video_analysis', 'video_tracks', 'video_captions',
     'video_highlight', 'video_objects', 'video_transcript', 'graph', 'plate_boxes',
-    'plate_read',
+    'plate_read', 'video_track_places', 'video_object_reads',
 )  # fmt: skip
 LEDGER_STATES = ('pending', 'done', 'failed', 'skipped')
 
@@ -71,6 +71,17 @@ Index(
     AnalysisLedger.kind,
     AnalysisLedger.photo_key,
     postgresql_where=text("state <> 'done'"),
+)
+# Q12 (plan 15): the follow-up passes' work list, the videos whose places or plate readings became ``done`` after
+# a cursor of ``(updated_at, photo_key)``
+Index(
+    'ix_analysis_ledger_video_done',
+    AnalysisLedger.project_id,
+    AnalysisLedger.updated_at,
+    AnalysisLedger.photo_key,
+    postgresql_where=text(
+        "kind IN ('video_track_places', 'video_object_reads') AND state = 'done'"
+    ),
 )
 # The nightly pass that re-opens the refusals of a video's analysis (plan 13 section 4.2); the reasons are the frozen
 # list of ``0075_video_processing``.

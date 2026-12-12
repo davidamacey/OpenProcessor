@@ -2,7 +2,7 @@
 
 The first write creates the row at revision 1; a later one is compare-and-set on the revision; a stale
 one raises with the current revision. Both statements read or write by the primary key
-``pk_plate_text_policies`` (the plan cases: no sequential scan of the table, which holds a row per
+``pk_privacy_policies`` (the plan cases: no sequential scan of the table, which holds a row per
 project). The pattern of ``test_events_cursor.py``.
 """
 
@@ -19,7 +19,7 @@ from _app_plan import app_explain
 from _item_read_support import new_project
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos.plate_text_policies import (
+from src.db.repos.privacy_policies import (
     PolicyRevisionConflictError,
     put_policy,
     read_policy,
@@ -43,7 +43,7 @@ async def _put(project: uuid.UUID, mode: str, revision: int, days: int | None = 
         return await put_policy(
             session,
             project,
-            mode=mode,
+            plate_mode=mode,
             raw_retention_days=days,
             expected_revision=revision,
             by='test',
@@ -60,7 +60,7 @@ def test_a_project_with_no_row_reads_none_then_the_first_write_creates_it(
 ) -> None:
     assert asyncio.run(_read(project)) is None
     row = asyncio.run(_put(project, 'raw', 0, 90))
-    assert (row.mode, row.raw_retention_days, row.revision) == ('raw', 90, 1)
+    assert (row.plate_mode, row.raw_retention_days, row.revision) == ('raw', 90, 1)
     assert asyncio.run(_read(project)) == row
 
 
@@ -76,11 +76,11 @@ def test_a_second_create_is_a_conflict_that_names_the_current_revision(
 def test_a_change_moves_the_revision_and_a_stale_one_is_refused(project: uuid.UUID) -> None:
     asyncio.run(_put(project, 'raw', 0))
     row = asyncio.run(_put(project, 'off', 1))
-    assert (row.mode, row.revision) == ('off', 2)
+    assert (row.plate_mode, row.revision) == ('off', 2)
     with pytest.raises(PolicyRevisionConflictError) as raised:
         asyncio.run(_put(project, 'raw', 1))
     assert raised.value.current_revision == 2
-    assert asyncio.run(_read(project)).mode == 'off'
+    assert asyncio.run(_read(project)).plate_mode == 'off'
 
 
 def test_a_stale_write_to_a_project_with_no_row_is_a_conflict_at_revision_zero(
@@ -108,7 +108,7 @@ def test_a_clone_copies_the_mode_and_leaves_the_source_alone(
     asyncio.run(_put(project, 'raw', 0, 60))
     assert asyncio.run(clone()) is True
     copied = asyncio.run(_read(target))
-    assert (copied.mode, copied.raw_retention_days) == ('raw', 60)
+    assert (copied.plate_mode, copied.raw_retention_days) == ('raw', 60)
     assert asyncio.run(_read(project)).revision == 1
 
 
@@ -126,8 +126,10 @@ def _plan(pg: Any, statement: Any) -> str:
 def test_the_read_and_the_write_use_the_primary_key(pg_env: Any, project: uuid.UUID) -> None:
     for statement in (
         read_statement(project),
-        update_statement(project, mode='off', raw_retention_days=None, expected_revision=1, by='t'),
+        update_statement(
+            project, plate_mode='off', raw_retention_days=None, expected_revision=1, by='t'
+        ),
     ):
         plan = _plan(pg_env, statement)
-        assert 'pk_plate_text_policies' in plan, plan
-        assert not re.search(r'Seq Scan on plate_text_policies\b', plan), plan
+        assert 'pk_privacy_policies' in plan, plan
+        assert not re.search(r'Seq Scan on privacy_policies\b', plan), plan

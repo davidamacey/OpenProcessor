@@ -15,7 +15,9 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _privacy_reads_plan as later  # revision 0080 appends to the table
 import _video_still_boxes_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+from _schema_head import HEAD
 from _storage_render import create_table_columns, statements
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -51,7 +53,7 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0076_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0076_and_is_followed_by_the_head() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0077_video_still_boxes'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
@@ -63,6 +65,7 @@ def test_the_revision_chains_on_0076_and_is_the_one_head() -> None:
     }
     assert module.down_revision in named
     # later revisions chain on it: the head of the code reaches 0077 through their down_revisions
+    assert code_head() == HEAD != module.revision
     revision = code_head()
     while revision != module.revision:
         revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
@@ -141,12 +144,17 @@ def test_the_downgrade_drops_the_columns_then_the_table() -> None:
 
 def test_the_models_match_the_plan() -> None:
     table = Base.metadata.tables[VideoStillBox.__tablename__]
-    assert tuple(c.name for c in table.columns) == plan.COLUMNS['video_still_boxes']
-    assert {i.name for i in table.indexes} == plan.PLAIN_INDEXES
+    assert tuple(c.name for c in table.columns) == (
+        *plan.COLUMNS['video_still_boxes'],
+        *later.ADDED_COLUMNS['video_still_boxes'],
+    )
+    assert {i.name for i in table.indexes} == plan.PLAIN_INDEXES | {
+        n for n in later.PARTIAL_INDEXES if n.startswith('ix_video_still_boxes_')
+    }
     assert {
         c.name for c in table.constraints if c.name
     } >= plan.NAMED_CHECKS | plan.UNIQUE_CONSTRAINTS
-    assert STILL_BOX_SOURCES == plan.SOURCES
+    assert (*plan.SOURCES, 'region') == STILL_BOX_SOURCES  # revision 0080 adds the region source
     for model, added in (
         (VideoFrame, 'still_sha256'),
         (Detection, 'track_no'),

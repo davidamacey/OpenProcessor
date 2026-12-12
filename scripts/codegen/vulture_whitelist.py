@@ -155,3 +155,9 @@ _.profile_file_prefix  # export/trt/streaming_reference.py: onnxruntime SessionO
 _.log_severity_level  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (quiet reference sessions)
 _.nearest_tracks  # src/db/repos/video_track_vectors.py: the nearest-track read plan 15's following logic calls; tests/library/test_video_track_vectors.py and tests/db/test_video_track_vector_plans.py run it (vulture scans without tests)
 _.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read plan 15 calls (track to track, a box to a track); tests/library/test_video_window_store_db.py runs it
+
+# Plan 15 cores whose first callers are later lanes of the same plan (delete each line when its caller lands)
+_.lookalike_key  # src/domain/region_text.py: the look-alike search key, called by the search side of lane PV5 (docs/design/v080_rust/15_plates_vehicles_privacy_plan.md); tests/domain/test_lookalike_key.py runs it
+_.text_served  # src/domain/privacy_display.py: the text gate of the shares and the viewer, called by lanes PV2 and PV7; tests/domain/test_privacy_display.py runs it
+_.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
+_.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it

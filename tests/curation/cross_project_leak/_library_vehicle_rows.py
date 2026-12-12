@@ -16,7 +16,7 @@ from typing import Any
 
 import psycopg
 
-from src.db.repos.plate_text_policies import put_policy
+from src.db.repos.privacy_policies import put_policy
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import to_wire
@@ -87,7 +87,7 @@ def turn_plate_text_off(project: uuid.UUID) -> None:
             await put_policy(
                 session,
                 project,
-                mode='off',
+                plate_mode='off',
                 raw_retention_days=None,
                 expected_revision=0,
                 by='sweep',
