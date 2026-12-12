@@ -128,6 +128,26 @@ def _seed_video(conn: Any, project: uuid.UUID) -> None:
         (project, photo),
     )
     conn.execute(
+        'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no, still_key, still_sha256) '
+        "VALUES (%s, %s, 1, 0, 'derived/stills/sweep.jpg', %s)",
+        (project, photo, 'a' * 64),
+    )
+    frame = _one(
+        conn.execute('SELECT video_frame_key FROM video_frames WHERE photo_key = %s', (photo,))
+    )
+    conn.execute(  # an analyser row is immutable and shared by the projects: the first insert stays
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('video_objects', 'sweep.objects', '', %s) "
+        'ON CONFLICT DO NOTHING',
+        ('c' * 64,),
+    )
+    objects = _one(conn.execute("SELECT analyser_id FROM analysers WHERE name = 'sweep.objects'"))
+    conn.execute(
+        'INSERT INTO video_still_boxes (project_id, photo_key, video_frame_key, source, ordinal, track_no, '
+        "class_name, analyser_id, box, score) VALUES (%s, %s, %s, 'object', 0, 1, 'car', %s, "
+        "'{0.1,0.1,0.5,0.6}', 0.9)",
+        (project, photo, frame, objects),
+    )
+    conn.execute(
         'INSERT INTO video_highlights (project_id, photo_key, start_s, end_s, score, reasons, method) '
         "VALUES (%s, %s, 1, 5, 0.5, '{motion}', 'rubric_v1')",
         (project, photo),

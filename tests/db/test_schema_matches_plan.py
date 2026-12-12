@@ -30,6 +30,7 @@ import _research_plan as research
 import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
+import _video_still_boxes_plan as still_boxes
 import psycopg
 import pytest
 
@@ -301,6 +302,14 @@ NAMED_CHECKS |= video14.NAMED_CHECKS
 POLICIES |= video14.POLICIES
 UNPROTECTED |= video14.UNPROTECTED
 FOREIGN_KEYS |= video14.FOREIGN_KEYS
+# 0077: the boxes of a video's kept stills
+TABLES |= still_boxes.TABLES
+UNIQUE_CONSTRAINTS |= still_boxes.UNIQUE_CONSTRAINTS
+PLAIN_INDEXES |= still_boxes.PLAIN_INDEXES
+NAMED_CHECKS |= still_boxes.NAMED_CHECKS
+POLICIES |= still_boxes.POLICIES
+UNPROTECTED |= still_boxes.UNPROTECTED
+FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

@@ -72,6 +72,12 @@ def test_the_listed_cascades_are_the_cascades_of_the_models() -> None:
     assert catalogue.cascade_tables() == reached, sorted(catalogue.cascade_tables() ^ reached)
 
 
+def test_a_videos_still_boxes_go_with_its_photo_and_with_each_frame() -> None:
+    reach = {(e.table, e.column, e.reach, e.via) for e in catalogue.CATALOGUE}
+    assert ('video_still_boxes', 'photo_key', 'cascade', 'photos') in reach
+    assert ('video_still_boxes', 'video_frame_key', 'cascade', 'video_frames') in reach
+
+
 def test_a_person_cascades_to_its_state_edges_and_claims() -> None:
     reached = _cascades_from('entities')
     listed = {e.table for e in catalogue.CATALOGUE if e.via == 'entities'}

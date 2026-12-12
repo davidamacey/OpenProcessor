@@ -330,6 +330,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the objects of a video, the videos-with-a-class filter and the moment search (lanes L-VOB, L-VSR)',
         'chapter 14',
     ),
+    'video_still_boxes': (
+        'the video analysis job, which writes the boxes of the stills it keeps (lane VC7)',
+        'the send of a video to a labeling project (lane VC7)',
+        'plan 13',
+    ),
     'video_face_tracks': (
         'the face tracks job (lane L-VFT)',
         "a person's videos and the video's people (lanes L-VFT, L-VSR)",

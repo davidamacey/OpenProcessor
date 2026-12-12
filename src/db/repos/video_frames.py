@@ -35,6 +35,7 @@ from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.text_search import insert_text_lines
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
+from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite, replace_still_boxes
 from src.domain.embedding_spaces import Role, Target
 from src.domain.wire_ids import to_wire
 
@@ -154,6 +155,10 @@ class FrameWrite:
     vector: Sequence[float] | None
     faces: Sequence[FaceWrite]
     text_lines: Sequence[Mapping[str, Any]]
+    still_sha256: str | None = None
+    """The SHA-256 (hex) of the kept still's bytes: what its landing in a labeling project is checked against."""
+    boxes: Sequence[StillBoxWrite] = ()
+    """The boxes found in the kept still (only while the choice keeps stills for labeling)."""
 
 
 @dataclass(frozen=True)
@@ -215,6 +220,7 @@ async def _store_frames(
                 'faces': len(f.faces),
                 'has_text': bool(f.text_lines),
                 'still_key': f.still_key,
+                'still_sha256': f.still_sha256,
             }
             for f in frames
         ],
@@ -307,9 +313,12 @@ async def store_window(
     spaces: WindowSpaces,
     *,
     text_analyser: int,
+    box_analysers: BoxAnalysers | None = None,
 ) -> list[str]:
     """Write one window in the caller's transaction; the store keys of the still files the run's reset dropped
     (the caller deletes them after the commit; empty for any window but the first of a reset run).
+    ``box_analysers`` (``None``: the choice keeps no stills for labeling) names the sources whose boxes in the
+    window's frames are replaced by the window's own.
 
     The first window of a run (``window.start``) first drops what an earlier analysis stored, in the same
     transaction as the new window, so a refusal or a failure before this commit leaves the video as it was.
@@ -335,6 +344,14 @@ async def store_window(
         )
         await _store_faces(session, project, lock_key, photo_key, keys, window.frames, spaces.face)
         await _store_text(session, project, photo_key, text_analyser, keys, window.frames)
+        if box_analysers is not None:
+            await replace_still_boxes(
+                session,
+                project,
+                photo_key,
+                box_analysers,
+                {keys[frame_time(f.t_s)]: f.boxes for f in window.frames},
+            )
     await upsert_distinct(
         session,
         VideoObjectTrack,

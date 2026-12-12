@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0076_pose_and_prompt_stages'
+HEAD: Final = '0077_video_still_boxes'

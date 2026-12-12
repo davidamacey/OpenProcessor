@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import _video_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+import _video_still_boxes_plan as still_boxes
 import pytest
 from _schema_head import HEAD
 from _storage_render import create_table_columns, create_tables
@@ -91,7 +92,8 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        later = still_boxes.ADDED_COLUMNS.get(table, ())  # 0077 appends a hash to the frames
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
         assert set(added) <= set(names), table
