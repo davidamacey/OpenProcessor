@@ -195,6 +195,9 @@ pub struct Fp16Program {
     /// For each step of [`Self::program`], whether it is an FP16 step (its operands are FP16
     /// buffers) rather than an island step with FP32 buffers.
     pub fp16_steps: Vec<bool>,
+    /// Whether a linear layer followed by a GELU of its output may lower to one cuBLASLt product
+    /// with the GELU epilogue ([`Self::with_gelu_epilogue`]).
+    pub gelu_epilogue: bool,
 }
 
 /// One use of a buffer by an FP16 operand: its view and, for a write, the pixels written.
@@ -567,6 +570,7 @@ impl Fp16Program {
             scratch: Vec::new(),
             zeros: 0,
             fp16_steps: Vec::new(),
+            gelu_epilogue: false,
         };
         let island = out.prepare(program)?;
         out.assign_weights(&island)?;
@@ -579,6 +583,18 @@ impl Fp16Program {
             .collect();
         out.casts.sort_by_key(|c| c.at);
         Ok(out)
+    }
+
+    /// Lets the lowering run a linear layer and the GELU that follows it as one cuBLASLt product
+    /// with `CUBLASLT_EPILOGUE_GELU_BIAS` (cuBLAS 13.5, `cublasLtEpilogue_t`).
+    ///
+    /// That GELU is the tanh approximation, while the program's [`Step::Gelu`] is the exact erf
+    /// form, so the fused forward is not bit-compatible with the unfused one: a model opts in only
+    /// where its own FP16 bars hold with it (plan 12, card F6).
+    #[must_use]
+    pub fn with_gelu_epilogue(mut self, on: bool) -> Self {
+        self.gelu_epilogue = on;
+        self
     }
 
     /// Checks every step, adds the attention's scratch and returns the island steps: the

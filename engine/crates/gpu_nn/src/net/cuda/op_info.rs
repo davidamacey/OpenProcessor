@@ -29,7 +29,10 @@ impl Op {
     /// Whether the op needs the cuBLASLt products [`super::Runner::with_linear`] prepares.
     #[must_use]
     pub fn needs_linear(&self) -> bool {
-        matches!(self, Self::Linear(_) | Self::Linear16(_))
+        matches!(
+            self,
+            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_)
+        )
     }
 
     /// Whether the op needs the `ocr16` area [`super::Runner::with_ocr16`] loads.
@@ -121,7 +124,7 @@ impl Op {
                 (Yolo, "yolo_decode_rows_f32"),
             ],
             // cuBLASLt, not a kernel of an area.
-            Self::Linear(_) | Self::Linear16(_) => &[],
+            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) => &[],
             Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
             Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
             Self::Rope(_) => &[(Attn, "attn_rope_f32")],

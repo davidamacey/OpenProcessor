@@ -131,11 +131,22 @@ fn product_of<T: Element>(
 ) -> Matmul {
     match T::PRECISION {
         Precision::F32 => product(shape, src_pix, dst_pix, math),
-        Precision::F16 => Matmul::linear(shape.rows, shape.n, shape.k, Operands::F16)
-            .with_output(Output::F16)
-            .with_epilogue(Epilogue::Bias)
-            .with_strides(Some(src_pix), None, Some(dst_pix)),
+        Precision::F16 => fp16_product(shape, src_pix, dst_pix).with_epilogue(Epilogue::Bias),
     }
+}
+
+/// The FP16 product of [`product_of`] with the epilogue left for the caller to set.
+fn fp16_product(shape: &LinearShape, src_pix: usize, dst_pix: usize) -> Matmul {
+    Matmul::linear(shape.rows, shape.n, shape.k, Operands::F16)
+        .with_output(Output::F16)
+        .with_strides(Some(src_pix), None, Some(dst_pix))
+}
+
+/// The FP16 product with the bias and then GELU in its epilogue
+/// (`CUBLASLT_EPILOGUE_GELU_BIAS`): what [`Linear::run_gelu`] launches.
+#[must_use]
+pub fn gelu_bias_product(shape: &LinearShape, src_pix: usize, dst_pix: usize) -> Matmul {
+    fp16_product(shape, src_pix, dst_pix).with_epilogue(Epilogue::GeluBias)
 }
 
 /// The linear launcher of one device: its plans, and cuBLASLt prepared on the device.
@@ -259,6 +270,47 @@ impl Linear {
         shape: &LinearShape,
         ops: LinearOperands<'_, '_, T>,
     ) -> Result<(), Error> {
+        self.launch(gpu, shape, ops, false)
+    }
+
+    /// [`Linear::run`] with GELU applied after the bias inside the product's epilogue, in FP16
+    /// only. cuBLASLt's GELU is the tanh approximation (cuBLAS 13.5 `cublasLtEpilogue_t`
+    /// `CUBLASLT_EPILOGUE_GELU_BIAS`: "apply Bias and then GELU transform"; cudakit 0.3.0
+    /// `Epilogue` docs name the tanh form), not the exact erf of [`crate::kernels::gelu::Gelu`], so
+    /// a caller takes it only where the model's own bars hold with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for FP32 operands or for `accumulate` (the residual would be added
+    /// before the GELU); otherwise as [`Linear::run`].
+    pub fn run_gelu<T: Element + MatmulElement>(
+        &self,
+        gpu: &Gpu,
+        shape: &LinearShape,
+        ops: LinearOperands<'_, '_, T>,
+    ) -> Result<(), Error> {
+        if T::PRECISION != Precision::F16 {
+            return Err(unsupported(
+                "linear",
+                "a GELU epilogue is the FP16 form only",
+            ));
+        }
+        if ops.accumulate {
+            return Err(unsupported(
+                "linear",
+                "a GELU epilogue cannot follow a residual add",
+            ));
+        }
+        self.launch(gpu, shape, ops, true)
+    }
+
+    fn launch<T: Element + MatmulElement>(
+        &self,
+        gpu: &Gpu,
+        shape: &LinearShape,
+        ops: LinearOperands<'_, '_, T>,
+        gelu: bool,
+    ) -> Result<(), Error> {
         let context = "linear";
         let LinearShape { batch, rows, k, n } = *shape;
         if batch == 0 || rows == 0 || k == 0 || n == 0 {
@@ -276,9 +328,12 @@ impl Linear {
         // cuBLASLt checks each buffer for exactly its stored matrix.
         let weight = exact(ops.weight, n * k)?;
         let bias = exact(ops.bias, n)?;
-        let plan = self
-            .plans
-            .plan(gpu, product_of::<T>(shape, (src.pix, dst.pix), self.math))?;
+        let spec = if gelu {
+            gelu_bias_product(shape, src.pix, dst.pix)
+        } else {
+            product_of::<T>(shape, (src.pix, dst.pix), self.math)
+        };
+        let plan = self.plans.plan(gpu, spec)?;
         let scale = if ops.accumulate {
             Scale::ACCUMULATE
         } else {

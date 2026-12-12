@@ -127,11 +127,23 @@ pub fn launches_fp16(
     let at = Places::with_formats(program, Some(&fp.formats), plan, batch)?;
     let mut pools = Pools::default();
     let mut ops = Vec::with_capacity(program.steps.len() + fp.casts.len());
-    for (index, step) in program.steps.iter().enumerate() {
+    let mut index = 0;
+    while index < program.steps.len() {
         for cast in fp.casts_at(index) {
             ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
         }
-        ops.push(lower_step16(&at, &mut pools, (fp, index, step), tiles)?);
+        if let Some(op) = linear_gelu(&at, &mut pools, fp, index) {
+            ops.push(op);
+            index += 2;
+            continue;
+        }
+        ops.push(lower_step16(
+            &at,
+            &mut pools,
+            (fp, index, &program.steps[index]),
+            tiles,
+        )?);
+        index += 1;
     }
     for cast in fp.casts_at(program.steps.len()) {
         ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
@@ -157,6 +169,30 @@ pub fn launches_fp16(
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
     })
+}
+
+/// The product at `index` and the GELU after it as one [`Op::LinearGelu16`], when the program
+/// asked for the epilogue ([`Fp16Program::gelu_epilogue`]) and the pair is exactly a product
+/// whose own output is activated in place with nothing between: an FP16 product with no residual
+/// (the epilogue would activate the sum with it), a GELU over the product's whole output view, no
+/// cast between them, and a product that lowers (else the unfused path reports why).
+fn linear_gelu(at: &Places<'_>, pools: &mut Pools, fp: &Fp16Program, index: usize) -> Option<Op> {
+    if !fp.gelu_epilogue || !fp.fp16_steps[index] || fp.casts_at(index + 1).next().is_some() {
+        return None;
+    }
+    let (Step::Linear(l), Step::Gelu(g)) = (
+        fp.program.steps.get(index)?,
+        fp.program.steps.get(index + 1)?,
+    ) else {
+        return None;
+    };
+    if l.residual.is_some() || g.x != l.dst || g.rows != l.rows {
+        return None;
+    }
+    gelu(at, Roles::f16(pools), index + 1, g).ok()?;
+    linear(at, Roles::f16(pools), index, l)
+        .ok()
+        .map(Op::LinearGelu16)
 }
 
 fn cast_op(at: &Places<'_>, pools: &mut Pools, cast: &Cast) -> CastOp {

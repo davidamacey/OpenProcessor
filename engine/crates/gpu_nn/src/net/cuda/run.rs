@@ -794,7 +794,8 @@ impl Bound {
                 Op::Sdpa16(a) => fp16.sdpa(table, a, false)?,
                 Op::SdpaFlash16(a) => fp16.sdpa(table, a, true)?,
                 Op::Rows16(r) => fp16.rows(table, r)?,
-                Op::Linear16(l) => fp16.linear(table, l)?,
+                Op::Linear16(l) => fp16.linear(table, l, false)?,
+                Op::LinearGelu16(l) => fp16.linear(table, l, true)?,
             }
         }
         Ok(())

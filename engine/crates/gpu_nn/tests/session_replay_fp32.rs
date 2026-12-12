@@ -198,6 +198,7 @@ fn the_transformer_program_replays_the_bytes_of_the_eager_run_at_every_size() {
         let options = SessionOptions {
             math: Math::Fp32,
             read,
+            ..SessionOptions::default()
         };
         replay_equals_eager(&card, &program, name, options);
     }
@@ -215,6 +216,7 @@ fn tf32_products_replay_the_bytes_of_the_eager_tf32_run() {
     let options = SessionOptions {
         math: Math::Tf32,
         read: ReadMode::Pinned,
+        ..SessionOptions::default()
     };
     replay_equals_eager(&card, &seq_programs::attention(), "attention_tf32", options);
 }
@@ -237,6 +239,7 @@ fn the_best_class_read_on_the_card_is_the_first_maximum_of_the_rows() {
     let options = SessionOptions {
         math: Math::Fp32,
         read: ReadMode::Pageable,
+        ..SessionOptions::default()
     };
     let mut captured = session(&card, &program, "best", options);
     let columns = program.buffers[program.output.0 as usize].c;
@@ -285,10 +288,12 @@ fn an_fp16_session_takes_neither_pageable_reads_nor_tf32_products() {
         SessionOptions {
             math: Math::Fp32,
             read: ReadMode::Pageable,
+            ..SessionOptions::default()
         },
         SessionOptions {
             math: Math::Tf32,
             read: ReadMode::Pinned,
+            ..SessionOptions::default()
         },
     ] {
         let refused = PrecisionSessions::load_in_with(
