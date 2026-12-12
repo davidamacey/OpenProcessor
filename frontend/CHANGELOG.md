@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Build memories now** on the Memories page makes the library look for memories at once, shows the job's progress while it
+  runs and how it ended ("Made 3 memories", or the server's refusal such as memories being switched off), and reads the lists
+  again when it finishes.
 - The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
   photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
   position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.
