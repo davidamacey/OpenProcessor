@@ -510,7 +510,9 @@ def find_gpx_fmt(explicit: Path | None) -> Path:
     for cand in [explicit] if explicit else [d / 'gpx.fmt' for d in GPX_FMT_DIRS]:
         if cand and cand.is_file():
             return cand
-    raise ParityError('gpx.fmt not found: pass --gpx-fmt (ships with ExifTool, fmt_files/gpx.fmt)')
+    raise ParityError(
+        'gpx.fmt not found: pass --gpx-fmt (the pinned release tarball has fmt_files/gpx.fmt; the images install only the script and lib/)'
+    )
 
 
 def parse_gpx(text: str) -> list[dict[str, Any]]:

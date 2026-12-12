@@ -29,7 +29,7 @@ def _open(page, app_url, path=PEOPLE_URL, viewport=DESKTOP, ready='person-tile')
 
 
 def _names(page):
-    return page.get_by_test_id('person-tile').locator('a span[title]').all_inner_texts()
+    return page.get_by_test_id('person-tile').locator('a span[title]')
 
 
 def _person_url(data, name):
@@ -51,8 +51,8 @@ def test_people_grid_shows_named_and_unnamed_people_with_served_counts(stub, pag
     expect(
         page.get_by_text('give them a name, starting with the one in the most photos')
     ).to_be_visible()
-    names = _names(page)
-    assert names[0] == 'Ana' and 'Unnamed person' in names
+    expect(_names(page).first).to_have_text('Ana')
+    expect(_names(page).filter(has_text='Unnamed person').first).to_be_visible()
     # Only the first unnamed person says how to name them; a row of the same hint would be noise.
     expect(page.get_by_test_id('name-cue')).to_have_count(1)
     ana = data.person('Ana')
@@ -84,7 +84,7 @@ def test_named_filter_and_order_are_asked_of_the_server(stub, page, app_url):
             ?.textContent === 'Ana'""",
         timeout=ACTION_TIMEOUT_MS,
     )
-    names = _names(page)
+    names = _names(page).all_inner_texts()
     assert names == sorted(names, key=str.lower), names
 
 
@@ -92,7 +92,7 @@ def test_hidden_people_show_only_when_asked_for(stub, page, app_url):
     data = serve_people(stub)
     data.person('Bruno').hidden = True
     _open(page, app_url)
-    assert 'Bruno' not in _names(page)
+    expect(_names(page).filter(has_text='Bruno')).to_have_count(0)
     page.get_by_role('button', name='Hidden people').click()
     expect(page.get_by_role('link', name='Bruno', exact=False)).to_be_visible()
     expect(
@@ -192,7 +192,7 @@ def test_hiding_selected_people_applies_at_once_and_undo_shows_them_again(stub, 
     _choose(page, 'Ana', 'Bruno')
     page.get_by_test_id('people-bulk-hide').click()
     expect(page.get_by_text('2 people hidden from People')).to_be_visible()
-    assert 'Ana' not in _names(page)
+    expect(_names(page).filter(has_text='Ana')).to_have_count(0)
     assert data.person('Ana').hidden
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('2 people shown in People')).to_be_visible()

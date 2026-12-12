@@ -67,9 +67,9 @@ def test_confirming_sends_the_count_and_leaves_for_the_people_list(stub, page, a
     assert _non_dry_forgets(stub) == [{'dry_run': False, 'confirm_count': n_faces}]
     assert data.forgotten == [ana.id]
     page.get_by_test_id('person-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert (
-        'Ana' not in page.get_by_test_id('person-tile').locator('a span.truncate').all_inner_texts()
-    )
+    expect(
+        page.get_by_test_id('person-tile').locator('a span.truncate').filter(has_text='Ana')
+    ).to_have_count(0)
 
 
 def test_cancel_and_escape_erase_nothing_and_return_focus(stub, page, app_url):

@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,7 +66,8 @@ class DeviceSettingsTest {
   fun settingsSurviveAnotherOpeningOfTheFile() =
     runBlocking {
       open().update { it.copy(deleteSyncUp = true, cacheGb = 10) }
-      scope.cancel()
+      // DataStore frees the file for another store when its scope's job completes, not when cancel() returns.
+      scope.coroutineContext.job.cancelAndJoin()
       val reopened =
         DeviceSettings(
           PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + SupervisorJob())) {

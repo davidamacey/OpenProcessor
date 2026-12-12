@@ -267,5 +267,5 @@ def test_object_rows_of_one_label_are_told_apart_by_their_served_names(stub, pag
     ed.open(page, app_url)
     rows = page.get_by_test_id('object-list').locator('li[data-crop-id]')
     expect(rows).to_have_count(3)
-    assert [r.strip() for r in rows.all_inner_texts()] == ['bus', 'car 1', 'car 2']
+    expect(rows).to_have_text(['bus', 'car 1', 'car 2'])
     shot(page, 'images-image-id', widths=(360, 768, 1440, 2560), height=1400)

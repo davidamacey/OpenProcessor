@@ -6,9 +6,7 @@ once, an edit recipe on its own and a Live Photo whose clip cannot be played. Sh
 
 from __future__ import annotations
 
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -59,33 +57,14 @@ def files_of(image_id: str) -> list[dict[str, Any]]:
     }.get(i, [])
 
 
-_CLIP: list[bytes] = []
+_CLIP_FILE = Path(__file__).resolve().parent / 'motion_clip.webm'
 
 
 def motion_clip() -> bytes:
-    """A 6 second WebM clip (a web-playable stand-in for the served motion proxy)."""
-    if not _CLIP:
-        out = Path(tempfile.mkdtemp(prefix='bundles-clip-')) / 'clip.webm'
-        subprocess.run(
-            [
-                'ffmpeg',
-                '-v',
-                'error',
-                '-f',
-                'lavfi',
-                '-i',
-                'testsrc=size=320x240:rate=10:duration=6',
-                '-c:v',
-                'libvpx',
-                '-b:v',
-                '200k',
-                str(out),
-            ],
-            check=True,
-            timeout=60,
-        )
-        _CLIP.append(out.read_bytes())
-    return _CLIP[0]
+    """A 6 second WebM clip (a web-playable stand-in for the served motion proxy), committed so the
+    suite needs no ffmpeg. Made with: ffmpeg -f lavfi -i testsrc=size=320x240:rate=10:duration=6
+    -c:v libvpx -b:v 200k motion_clip.webm"""
+    return _CLIP_FILE.read_bytes()
 
 
 def serve_bundles(stub: Any, *, hevc: bool = False) -> Viewer:

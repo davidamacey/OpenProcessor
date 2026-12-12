@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from collections_stub import DUP_GROUPS, serve_collections, serve_duplicates, trash_tile
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -104,7 +105,7 @@ def test_trash_shows_days_left_and_restores_the_selection_with_undo(stub, page, 
     page.get_by_test_id('restore').click()
     expect(page.get_by_text('2 photos restored')).to_be_visible()
     expect(photos).to_have_count(6, timeout=ACTION_TIMEOUT_MS)
-    assert c.writes[-1][0] == 'RESTORE' and len(c.writes[-1][2]) == 2
+    wait_for_write(page, c.writes, lambda w: w[0] == 'RESTORE' and len(w[2]) == 2)
     expect(page.get_by_role('button', name='Undo')).to_be_visible()
 
 
@@ -126,7 +127,9 @@ def test_empty_trash_shows_the_served_counts_and_sentence_and_asks_once(stub, pa
     expect(page.get_by_test_id('empty-state')).to_contain_text(
         'No photos in the trash', timeout=ACTION_TIMEOUT_MS
     )
-    assert c.writes[-1] == ('EMPTY', 'trash', {'dry_run': False, 'confirm_count': 13})
+    wait_for_write(
+        page, c.writes, lambda w: w == ('EMPTY', 'trash', {'dry_run': False, 'confirm_count': 13})
+    )
 
 
 def test_empty_trash_leaves_out_the_sentence_when_no_model_keeps_copies(stub, page, app_url):

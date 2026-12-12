@@ -1,7 +1,7 @@
 """Stored ingest profiles lose the detector ``output`` field: ``"output": "fused"`` is removed from every detector.
 
 Revision ID: 0071_retire_detector_output
-Revises: 0068_plate_line_search
+Revises: 0070_transcript_link_key
 
 Every detector of the engine now answers fused rows, with the suppression inside the model's own program, so the
 field that chose between ``fused`` and ``raw`` rows is gone from the profile (``IngestDetectorSpec`` forbids it).
@@ -32,7 +32,7 @@ from src.db.repos.config_base import body_sha256
 
 
 revision = '0071_retire_detector_output'
-down_revision = '0068_plate_line_search'
+down_revision = '0070_transcript_link_key'
 branch_labels = None
 depends_on = None
 

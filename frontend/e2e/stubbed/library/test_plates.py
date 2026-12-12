@@ -167,11 +167,14 @@ def test_the_plate_switch_is_on_by_default_and_turning_it_off_asks_first(stub, p
     assert p.policy_writes == []
     page.get_by_role('dialog').get_by_role('button', name='Turn off and remove').click()
     expect(switch).not_to_be_checked(timeout=ACTION_TIMEOUT_MS)
-    assert p.policy_writes[-1]['mode'] == 'off'
+    _until(page, lambda: p.policy_writes and p.policy_writes[-1]['mode'] == 'off', 'the off write')
     switch.click()
     expect(switch).to_be_checked(timeout=ACTION_TIMEOUT_MS)
-    _until(page, lambda: len(p.policy_writes) == 2, 'the second policy write')
-    assert p.policy_writes[-1]['mode'] == 'raw'
+    _until(
+        page,
+        lambda: len(p.policy_writes) == 2 and p.policy_writes[-1]['mode'] == 'raw',
+        'the second policy write',
+    )
 
 
 def test_the_switch_is_disabled_with_a_reason_when_the_detector_is_not_installed(

@@ -41,7 +41,7 @@ from src.db.roles import TEXT_OWNER
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     import psycopg
 
@@ -188,10 +188,14 @@ def app_plan_with_bodies(
     params: Any,
     *,
     project: uuid.UUID | str | None,
+    settings: Mapping[str, str] | None = None,
 ) -> str:
     """The plan of ``statement`` as the application role bound to ``project`` (``None``: the system actor in
     deployment scope), followed by the plan of
     every statement run inside a function it calls.
+
+    ``settings`` are set for the transaction before the role changes (a planner cost constant, to prove a
+    plan holds on a server that is not tuned like the product's).
 
     A ``SECURITY DEFINER`` function's body runs as the function's owner, and its plan is not part of the
     caller's ``EXPLAIN``. ``EXPLAIN ANALYZE`` runs the statement (in the rolled-back transaction of
@@ -207,7 +211,7 @@ def app_plan_with_bodies(
     try:
         with conn.transaction(force_rollback=True):
             conn.execute("LOAD 'auto_explain'")
-            for name, value in _NESTED_PLANS:
+            for name, value in (*_NESTED_PLANS, *(settings or {}).items()):
                 conn.execute('SELECT set_config(%s, %s, true)', (name, value))
             with as_app(conn, project) as app:
                 rows = app.execute('EXPLAIN (ANALYZE, TIMING OFF) ' + statement, params).fetchall()

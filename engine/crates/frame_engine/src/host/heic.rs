@@ -15,8 +15,10 @@
 //! - the embedded ICC profile of the image, for the colour step (an `nclx` colour description
 //!   moves no primaries here, as in pillow-heif).
 //!
-//! libheif's own security limits stay at their defaults (2^30 pixels, the engine's ceiling too, so
-//! a larger claim is refused as `decoder` by libheif before the engine's gate answers `huge`):
+//! libheif's own security limits stay at their defaults (2^30 pixels, the engine's ceiling too).
+//! From libheif 1.18 the pixel limit is enforced when the image is decoded, so a larger claim is
+//! answered `huge` by the engine's gate before any decode (libheif 1.17 refuses it as `decoder`
+//! when it opens the file):
 //! `SecurityLimits` per context, and `max_total_memory`, need `libheif-rs`'s `v1_19` and `v1_20`
 //! features, which a development host with libheif 1.17 cannot link. The photo's reserve is
 //! therefore not libheif's limit; the host budget bounds it by the estimate of [`peak`].

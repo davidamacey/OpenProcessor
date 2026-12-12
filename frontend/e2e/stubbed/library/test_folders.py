@@ -35,8 +35,9 @@ def test_the_top_level_lists_the_served_folders_with_their_counts(stub, page, ap
     expect(page.get_by_role('heading', level=1)).to_have_text('Folders')
     expect(_rows(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_text(SENTENCE)).to_be_visible()
-    counts = page.get_by_test_id('folder-count').all_text_contents()
-    assert counts == ['312 photos', '12,040 photos', '10,000+ photos', '— photos']
+    expect(page.get_by_test_id('folder-count')).to_have_text(
+        ['312 photos', '12,040 photos', '10,000+ photos', '— photos']
+    )
     # A folder with folders inside opens them; one without has no link into it.
     expect(_rows(page).nth(1).get_by_test_id('folder-open')).to_have_attribute(
         'href', re.compile(r'/folders\?path=source%2Fnas$')

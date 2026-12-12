@@ -60,6 +60,13 @@ BUILD_TIMEOUT_S = 600
 # with it off VACUUM cannot mark the pages of a table it has just seen loaded all-visible (the commit
 # record is not yet flushed), the visibility map stays empty, and the plan tests that expect an
 # index-only scan get a sequential one.
+#
+# The data directory is RAM, so the WAL is RAM too, and ``max_wal_size`` is how much of it the server
+# keeps before it checkpoints and recycles segments. At 8 GB (a size meant for a disk) one worker
+# seeding the 500,000-photo plan libraries held 5.7 GB of WAL on top of 3 GB of data (measured on
+# 3 test files, two workers: 9.3 GB for one container); two such servers fill a 16 GB hosted runner,
+# which GitHub then shuts down ("The runner has received a shutdown signal", exit 143). 1 GB keeps
+# the WAL small, and a checkpoint on tmpfs is a copy in memory, so it stalls no worker.
 SHM_SIZE = '256m'
 PG_VOLUME = '/var/lib/postgresql'
 SERVER_COMMAND = [
@@ -79,7 +86,7 @@ SERVER_COMMAND = [
     '-c',
     'full_page_writes=off',
     '-c',
-    'max_wal_size=8GB',
+    'max_wal_size=1GB',
     '-c',
     'checkpoint_timeout=1h',
 ]

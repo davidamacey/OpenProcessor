@@ -3,23 +3,11 @@ import XCTest
 /// The viewer of an HDR photo in its two states (shown in HDR, and waiting for the ask on a metered network), at
 /// the default and the largest text size, in portrait and landscape. Run by `scripts/screens.sh`.
 @MainActor
-final class HdrScreenshotTests: CropwrightUITestCase {
+final class HdrScreenshotTests: ScreenshotUITestCase {
   private struct State {
     let name: String
     let extra: [String]
     let waitFor: String
-  }
-
-  private func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    guard let folder = ProcessInfo.processInfo.environment["OP_SHOT_DIR"] else { return }
-    let url = URL(fileURLWithPath: folder, isDirectory: true)
-    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    try? screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
   }
 
   func testTheHdrViewerInEveryState() throws {

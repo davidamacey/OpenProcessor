@@ -128,6 +128,10 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 - A wrong video engine setting no longer stops the start, and an off video analysis says nothing about engines.
 - The still phase of a send to a project names every stored still, checks its lease, resumes after a restart and honours `include_items`; a kept video still is fetched from a bucket store.
 - A photo stored without a pose run while the stage is on waits for one in the ledger; an ingest service requires the pose model only when the stage runs.
+- The native Rust workspace pins serde 1.0.230: 1.0.229 was yanked from crates.io after the 0.7.0 release, and the dependency
+  check refuses yanked crates.
+- The iOS screen-walk waits for the app in the foreground and warms the simulator's screenshot service before its first
+  screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
 
 ### Security
 
@@ -172,7 +176,7 @@ Read these before moving from 0.6.x.
 - **An NVIDIA GPU and the NVIDIA container runtime are required.** `--control-plane-only` and `OP_CONTROL_PLANE_ONLY` are removed:
   every service needs its dependencies, and the API refuses to start without Triton.
 - **OpenSearch is gone.** Projects, items, classes, vectors, recognised text, configs, jobs and events are PostgreSQL rows
-  (schema migrations `0001` through `0068`, applied at start). The `op_*` indexes, the OpenSearch dashboards,
+  (schema migrations `0001` through `0069`, applied at start). The `op_*` indexes, the OpenSearch dashboards,
   `./openprocessor curation migrate-registry` and the file job protocols are removed.
 - **The image set changed.** Published as `davidamacey/<name>:0.7.0`: `openprocessor`, `openprocessor-server` (the Rust front),
   `openprocessor-frame-engine`, `openprocessor-triton`, `openprocessor-ml`, `openprocessor-export`, `openprocessor-segmenter`,
@@ -193,6 +197,9 @@ Read these before moving from 0.6.x.
 
 ### Added
 
+- **Release tooling.** `scripts/release/preflight.sh` (also `make release-preflight`) runs release checklist step 1 in one go, and
+  `scripts/release/post_release_verify.sh --version vX.Y.Z` checks a published release: assets, installer, digests against
+  `images.lock`, and every image at the version and `latest`.
 - **Photo library in Cropwright.** A timeline with a zoom, albums and smart albums (rules, holidays, calendar entries), events and
   trips, stacks of near-copies, marks, picks, archive and trash, a map with places and landmarks, people and pets, search by meaning
   in English, Spanish, French, German, Portuguese and Chinese, "What is this?" on a photo, an image editor, a table view, a command
@@ -295,6 +302,11 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 
 ### Fixed
 
+- The two-edit plate search reads its key index at any planner cost setting. The key probe of `txt.near_folds` could be planned as a sequential scan of the text copy with the key test as a join filter (2.7 s in a CI run; the index is about three times cheaper at the product's `random_page_cost` of 1.1, within a few percent at the PostgreSQL default of 4, dearer at 8). Each key probe is now planned alone (`OFFSET 0`), and revision `0069_near_folds_fence` installs the body on a database already at `0065_near_folds_key_probe` or later (safe to replay; nothing to undo).
+- `/ready` no longer answers 503 "required models not READY" after a Triton restart on an install with both encoders. Triton lists a
+  model it has not loaded since it started by name alone, with no state, and the check accepted the idle embedding family only when
+  the index said `UNAVAILABLE` / `unloaded`; the family now passes while Triton holds it unloaded either way and loads on its first use.
+- The installer no longer refuses a release install with "service image tusproject/tusd ... is not pinned by images.lock". The phone-upload (tusd), valkey and valkey-exporter images were literal or unkeyed in `docker-compose.yml`, so the release script never pinned their digests; they now have keys in `scripts/lib/image_keys.sh` (`TUSD_IMAGE`, `VALKEY_IMAGE`, `VALKEY_EXPORTER_IMAGE`), a test fails when any compose service image lacks a key, and `build_and_publish.sh --third-party-only` adds missing third-party lines to `images.lock` without a rebuild.
 - The album total in the album list and the Albums count in the library summary no longer count a deleted album. The count read
   the albums that are active and not merged but not the hidden flag a deletion sets; it now shares the list's own condition.
 - A member on the Backup screen sees it named in the library sidebar and in the narrow section select, not a blank select.
@@ -332,6 +344,8 @@ Cropwright; the `OP_LOAD_PROFILE` setting and the `docker-compose.ingest-focus.y
 - Share-route refusals send `Cache-Control: no-store` and carry no server timing, so a cache never keeps "no such link"; a share
   page sends one `Referrer-Policy: no-referrer`.
 - Cropwright speaks https when a certificate is mounted and its pages carry a content security policy.
+- The PostgreSQL image now upgrades its Debian packages when it is built (krb5, openssl, zstd and zlib fixes the pinned base predates),
+  and the release gate scans for fixable HIGH findings as well as CRITICAL ones, the same bar as the CI image scan.
 - Model upload and export refuse a model name that is not a slug; a detector `labels_path` must name a file inside the model
   repository; the segmenter image builds SAM 3 from a pinned commit.
 - Error responses no longer include the underlying exception text; the cause is logged server-side.

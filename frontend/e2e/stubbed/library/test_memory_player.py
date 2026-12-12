@@ -9,6 +9,7 @@ import json
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from memories_stub import MEMORY_URL, serve_memories
 from playwright.sync_api import expect
 from stub_places_search import hold
@@ -180,7 +181,7 @@ def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_put
     _open(page, app_url)
     page.get_by_test_id('memory-save').click()
     expect(page.get_by_text('Saved', exact=True).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert data.writes[-1] == (
+    assert wait_for_write(page, data.writes, lambda w: w[2].get('state') == 'saved') == (
         'PATCH',
         'mem-1',
         {'title': None, 'subtitle': None, 'state': 'saved', 'note': None, 'expected_revision': 4},
@@ -188,7 +189,7 @@ def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_put
     expect(page.get_by_test_id('memory-save')).to_have_count(0)
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_test_id('memory-save')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert data.writes[-1][2] == {
+    assert wait_for_write(page, data.writes, lambda w: w[2].get('state') == 'suggested')[2] == {
         'title': None,
         'subtitle': None,
         'state': 'suggested',
@@ -247,7 +248,7 @@ def test_moving_a_photo_changes_the_preview_and_saves_with_every_slot_time_kept(
     expect(page.get_by_test_id('memory-render')).to_be_disabled()
     page.get_by_test_id('slideshow-save').click()
     expect(page.get_by_text('Slideshow saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    method, memory_id, body = data.writes[-1]
+    method, memory_id, body = wait_for_write(page, data.writes, lambda w: w[0] == 'PUT')
     assert (method, memory_id, body['expected_revision']) == ('PUT', 'mem-1', 2)
     items = body['timeline']['items']
     assert [s['image_id'] for s in items[:2]] == [
@@ -294,13 +295,15 @@ def test_the_music_picker_offers_the_suggested_track_first_and_no_music(stub, pa
     choices.first.check()
     page.get_by_test_id('slideshow-save').click()
     expect(page.get_by_text('Slideshow saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    music = data.writes[-1][2]['timeline']['music']
+    music = wait_for_write(
+        page, data.writes, lambda w: w[2]['timeline']['music']['track_id'] == 'trk-3'
+    )[2]['timeline']['music']
     assert music['track_id'] == 'trk-3'
     assert music['gain_db'] == -3.0
     page.get_by_test_id('music-none').check()
     page.get_by_test_id('slideshow-save').click()
     expect(page.get_by_test_id('player-music')).to_contain_text('No music chosen.')
-    assert data.writes[-1][2]['timeline']['music'] is None
+    wait_for_write(page, data.writes, lambda w: w[2]['timeline']['music'] is None)
 
 
 def test_a_library_with_no_tracks_says_so_in_the_editor(stub, page, app_url):
@@ -322,7 +325,7 @@ def test_the_title_is_written_against_the_revision_and_a_stale_one_shows_the_ref
     expect(page.get_by_role('heading', level=1)).to_have_text(
         'Summer in Lisbon', timeout=ACTION_TIMEOUT_MS
     )
-    assert data.writes[-1] == (
+    assert wait_for_write(page, data.writes, lambda w: w[2].get('title') == 'Summer in Lisbon') == (
         'PATCH',
         'mem-1',
         {
@@ -354,7 +357,11 @@ def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, ap
     # The dialog is titled for what it holds: a finished video is "Your video".
     dialog = page.get_by_role('dialog', name='Your video')
     expect(dialog.get_by_test_id('render-done')).to_be_visible(timeout=15000)
-    assert data.writes[-1] == ('RENDER', 'mem-1', {'preset': 'square_1080p', 'length': None})
+    wait_for_write(
+        page,
+        data.writes,
+        lambda w: w == ('RENDER', 'mem-1', {'preset': 'square_1080p', 'length': None}),
+    )
     expect(dialog.get_by_test_id('video-player')).to_be_visible()
     expect(dialog.get_by_test_id('render-facts')).to_have_text('19s, 4.8 MB')
     expect(dialog.get_by_test_id('render-download')).to_have_attribute(

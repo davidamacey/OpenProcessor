@@ -8,6 +8,7 @@ import re
 
 from collections_stub import serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_write
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_places_search import serve_search
@@ -148,7 +149,7 @@ def test_saving_a_new_smart_album_sends_the_rule_and_opens_it(stub, page, app_ur
         'Favorites of 2019', timeout=ACTION_TIMEOUT_MS
     )
     expect(page).to_have_url(re.compile(r'/library/search\?saved_search='))
-    (method, _, body) = c.writes[-1]
+    (method, _, body) = wait_for_write(page, c.writes, lambda w: w[0] == 'POST')
     assert method == 'POST'
     assert body['title'] == 'Favorites of 2019'
     assert body['kind'] == 'saved_search'
@@ -192,7 +193,7 @@ def test_a_smart_album_shows_its_photos_and_its_rule_is_edited_in_place(stub, pa
     editor.get_by_test_id('smart-album-title').fill('Summer 2019')
     editor.get_by_test_id('save-smart-album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Summer 2019')
-    (method, path, body) = c.writes[-1]
+    (method, path, body) = wait_for_write(page, c.writes, lambda w: w[0] == 'PUT')
     assert (method, path, body['title']) == ('PUT', 's-summer', 'Summer 2019')
 
 
@@ -240,7 +241,7 @@ def test_deleting_a_smart_album_asks_once_and_says_it_cannot_be_brought_back(stu
     page.get_by_test_id('delete-smart-album').click()
     dialog.get_by_role('button', name='Delete smart album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Smart albums')
-    assert c.writes[-1] == ('DELETE', 's-summer', None)
+    wait_for_write(page, c.writes, lambda w: w == ('DELETE', 's-summer', None))
     expect(page.get_by_test_id('smart-album-card')).to_have_count(1)
 
 

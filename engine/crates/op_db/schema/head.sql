@@ -1,4 +1,4 @@
--- alembic revision: 0068_plate_line_search
+-- alembic revision: 0070_transcript_link_key
 --
 -- PostgreSQL database dump
 --
@@ -1871,10 +1871,15 @@ BEGIN
   -- overlap as the union of the keys' independent frequencies (array_selfuncs.c, mcelem_array_overlap_selec),
   -- which for ~70 keys that rows share is a large share of the table, and it then reads the table in order
   -- instead of the index. A probe by one key is priced by that key and always uses the index.
+  -- OFFSET 0 keeps the probe a subquery of its own (the planner pulls up a subquery that has no LIMIT or OFFSET, then
+  -- may join it the other way round: the table as the outer relation, a sequential scan, and the key test as a join
+  -- filter of every row against every key, which costs within a few percent of the probes at random_page_cost 4 and
+  -- more at higher values). Planned alone, the probe by one key is the index at any cost setting.
   RETURN QUERY SELECT d.tok FROM
                  (SELECT DISTINCT u.tok FROM unnest(v_keys) AS k(del_key)
                     CROSS JOIN LATERAL (SELECT t.folds FROM txt.item_box_text AS t
-                                         WHERE t.project_id = v_project AND t.del_keys @> ARRAY[k.del_key]) AS m
+                                         WHERE t.project_id = v_project AND t.del_keys @> ARRAY[k.del_key]
+                                         OFFSET 0) AS m
                     CROSS JOIN LATERAL unnest(string_to_array(m.folds, ' ')) AS u(tok)
                    WHERE length(u.tok) <= 12
                      AND public.levenshtein_less_equal(u.tok, q_key, q_max_edits) <= q_max_edits) AS d
@@ -3481,7 +3486,7 @@ CREATE TABLE public.deployment_settings (
     revision bigint DEFAULT '1'::bigint NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by text NOT NULL,
-    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text, 'triton_model_residency'::text])))
+    CONSTRAINT ck_deployment_settings_key CHECK ((key = ANY (ARRAY['local_vlm_desired'::text, 'vlm_paused_for_training'::text, 'active_serving_profile'::text, 'upgrade_state'::text, 'triton_model_residency'::text, 'opentranscribe_link'::text])))
 );
 
 
