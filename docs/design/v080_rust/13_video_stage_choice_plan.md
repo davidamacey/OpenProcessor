@@ -3,7 +3,9 @@
 Status: **open, plan only; nothing built.** Written 11 Dec 2026 on `int/v080` at `f530699708` (lane
 `v8-video-choice-plan`) as the follow-up card that [plan 10](10_selectable_pipeline_plan.md) section 3.1 names
 ("a follow-up card extends the choice to video"). Revised the same day (lane `v8-plan13-fix`, from `033fc0e2a5`)
-after an independent review (26 findings, 3 blocking); section 11 maps each finding to its resolution. Plan 10 is
+after an independent review (26 findings, 3 blocking), and again (lane `v8-plan13-fix2`, from `ef6bb677e5`) after an
+independent card check of VC3, VC6 and VC7 (4 blocking, 13 major); section 11 maps each finding of both to its
+resolution. Plan 10 is
 built and merged (P1 to P5: `processing_choice.py`, migrations 0071 and 0072, the Processing page). A fresh
 implementation agent with no memory of the planning conversation can run the lanes of section 6 from this file
 alone. Paths are relative to the repository root; Rust paths are under `engine/crates/` unless rooted. Find code by
@@ -43,7 +45,7 @@ replaces the open-vocabulary set's `run_on_ingest` flag). A library's videos get
 (`project_settings.video_processing`) with its own presets; a video may carry its own choice
 (`library_videos.requested_choice`), set on upload or on "Analyze again with"; what a finished analysis ran is stored
 with it (`analysed_choice`, `analysed_stages`, `sample_every_s`). A re-analysis runs the requested stages **plus every
-stage already stored**, so nothing stored is lost; anything it would still replace or drop is served first and needs
+stage already stored**, and deletes nothing before its first new window is written, so nothing stored is lost; anything it would still replace or drop is served first and needs
 the person's confirmation, and automatic re-runs skip such videos. The engine's `Analyse` request states the video's
 tasks (object detector by name or none, faces or not, still interval); the video service builds each video's analyzer
 from its own request, submits calls only for that video's models, keeps loading its default detectors at start (the
@@ -264,6 +266,7 @@ class VideoChoice:
     detector: str | None        # None: the deployment's default (OP_VIDEO_OBJECT_MODEL); ignored when detect is off
     classes: tuple[str, ...]    # normalized names; empty: every class of the detector
     sample_every_s: float
+    keep_stills: bool           # keep boxed stills for labeling (4.10); on for label_objects, needed by pose and open_vocab
 
 @dataclass(frozen=True)
 class VideoFacts:               # gathered by the service layer, passed in; the domain reads nothing
@@ -339,44 +342,69 @@ Video effects (served, about new analyses):
 
 - **Library default for videos:** new column `project_settings.video_processing` (JSONB, nullable; `NULL` is the
   `full` default), stored as `{"preset", "stages": {stage: bool} (every stage but faces), "detector": str | null,
-  "classes": [str], "sample_every_s": float}`, under the settings row's one revision. Read and written by the
-  existing `processing_store.py`, generalised over the column and family (it reads the row `for_update=True` and
-  writes with `settings_repo.put_settings(changes=...)` under `expected_revision`); `clone_settings.py` copies it. A
-  stored document that breaks the rules is refused with `ChoiceError` (`stored_malformed` or the rule), never
-  repaired: the analysis of that library's videos refuses them with code `video_choice_invalid` and the page shows
-  the refusal. A library only: a workspace never holds videos (VF5), so the routes answer the library guard's refusal
-  (`require_library`).
+  "classes": [str], "sample_every_s": float, "keep_stills": bool}`, under the settings row's one revision. Read and
+  written by the existing `processing_store.py`, generalised over the column and family (it reads the row
+  `for_update=True` and writes with `settings_repo.put_settings(changes=...)` under `expected_revision`);
+  `clone_settings.py` copies it. A stored document that breaks the rules is refused with `ChoiceError`
+  (`stored_malformed` or the rule), never repaired: the analysis of that library's videos refuses them with code
+  `video_choice_invalid` and the page shows the refusal. A library only: a workspace never holds videos (VF5), so the
+  routes answer the library guard's refusal (`require_library`).
 - **The video's own choice:** new column `library_videos.requested_choice` (JSONB, nullable). `NULL`: the video follows
   the library default. Set by `POST {L}/videos/analyse` with a `choice` (section 4.3), by a per-file choice on upload or
   in a manifest (section 4.4), cleared by `choice: {"library_default": true}`. It stays with the video: the nightly
   re-check (`recheck.requeue_outdated`) and any later re-analysis use it.
-- **What ran:** new columns `library_videos.analysed_choice` (JSONB: the resolved choice plus the model names that
-  ran: object detector, face pair, encoder, OCR spec, pose model), `library_videos.analysed_stages` (`text[]`) and
-  `library_videos.sample_every_s` (`real`, the interval used; `NULL` reads as 2.0, analyzed before choices were
-  recorded), all written by `finish_video` in the same transaction as `analysed_at`. `reset_for_analysis`'s
-  `_REWIND` leaves the three alone: they describe the last finished analysis until the next `finish_video` replaces
-  them, and the re-analysis rule (4.5) reads them.
-- **Per-video spacing (finding 5).** `shown_span` takes the video's step (`shown_span(start_s, end_s, step_s)`), and
-  `moments.GAP_S` becomes `gap_s(step_s) = 1.5 * step_s`. Every read feeding `moments.py`, `list_moments.py` and
-  `objects.py` selects `library_videos.sample_every_s` in its own statement (a join on `uq_library_videos_photo`, no
-  extra query per row). The lane runs `rg "SAMPLE_EVERY_S|MIN_SPAN_S|GAP_S" src` and moves every consumer;
-  `video_highlight_cuts.MIN_SPAN_S` (3 s, highlight length) is a different constant and stays.
-- **Resolved once per analysis.** The job resolves the effective choice when a video's analysis starts from zero
-  (`State.windows_done == 0`) and keeps it in the job checkpoint (`State.wire` gains `choice`). Every later slice,
-  retry or resume reads the checkpoint, never the settings again, so a library default changed while a long video
-  is half analyzed cannot give it two task sets. A re-analysis (`reset_to_pending`) starts from zero and resolves
-  again, through `reanalysis_plan` (4.5).
-- **Dispatcher (finding 6).** Unchanged: it still queues `image_id` and `priority` and skips nothing new. Capability is
-  the job's: `pick_replica` filters by it, and with no capable ready replica raises the existing
-  `VideoEngineUnavailableError` (the usual backoff; the message names the task set). A stored choice that is invalid
-  or names a missing model is a refusal (`Refused('video_choice_invalid')`, `Refused('model_missing')`): the ledger
-  row is `failed` with that code, as every refusal is, so the dispatcher never loops on it. Way out: the nightly
-  check (`recheck.py`) gains one pass, `reopen_choice_refusals`, that reads `video_analysis` rows `failed` with one of
-  the two codes in keyset pages (`ix_analysis_ledger_open`, one statement per page, `REOPEN_PER_NIGHT = 1000`),
-  resolves each distinct effective choice of the page once (the library document is read once; a video's
-  `requested_choice` comes in the page's own select), and sets `pending` the rows whose cause is gone (a ledger write
-  only: nothing was stored for a refused start). A person's "Analyze again" re-opens at once, and the video view
-  serves `waiting {reason, videos}` with a `videos_reanalyse` step for them. Query-plan test as the app role.
+- **What the stored windows were made with:** new columns `library_videos.analysed_choice` (JSONB: the resolved choice
+  plus the model names that run: object detector, face pair, encoder, OCR spec, pose model),
+  `library_videos.analysed_stages` (`text[]`) and `library_videos.sample_every_s` (`real`; `NULL` reads as 2.0,
+  analyzed before choices were recorded). They are written **in the transaction of a run's first window** (with the
+  reset below), so they always describe the frames that are stored, and a later job of the same run reads them;
+  `finish_video` sets `analysed_at` as today.
+- **The reset moves into the first window (card check VC6-1).** `reset_to_pending` (the analyze route, the library
+  backfill, the nightly `requeue_outdated`) no longer drops anything: it sets the `video_analysis` ledger row
+  `pending` and the new flag `library_videos.reanalyse_from_zero` (`boolean NOT NULL DEFAULT false`), in one
+  transaction, and the video keeps every stored output and stays searchable. The job, for a flagged video, starts at
+  0 s with a fresh `State`, does every check it can refuse on (effective choice valid, models installed, a capable
+  ready replica, section 4.11) **before** anything is deleted, and only in the transaction that stores the run's
+  first window runs today's `reset_for_analysis` statements (frames but those holding a person-confirmed face, their
+  faces, text lines and vectors, object tracks, still boxes; `analysed_at`, `analysed_to_s`, `poster_t_s` cleared),
+  writes `analysed_choice`, `analysed_stages`, `sample_every_s`, clears the flag, moves the `face_detector` row to
+  `pending` and forgets `face_grouping` (the two ledger writes `reset_to_pending` does today), and stores the window.
+  A refusal, an engine outage or a failed job before that commit leaves the video exactly as it was. The still files
+  of the dropped frames are deleted after the commit through the window's existing `to_delete` list (card check
+  VC7-11). During the run the outputs past the analyzed point are absent until the run reaches them, as today from
+  the request on. Readers that took `analysed_at IS NULL` as "being analyzed" are checked by the lane (`rg
+  "analysed_at IS NULL|analysed_at is None" src`); `outdated_videos` and the backfill selector add `NOT
+  reanalyse_from_zero`, so a flagged video is not opened twice.
+- **Resolved once per run, persisted (card check VC6-3).** The job resolves the effective choice (through
+  `reanalysis_plan`, 4.5) only when the run starts from zero (`reanalyse_from_zero` or `analysed_to_s` null or 0);
+  otherwise it reads `analysed_choice` from the row, written with the first window. A new job for a half-analyzed
+  video (the previous one failed or was lost: a new job has an empty checkpoint) therefore keeps the run's task set
+  even if the library default changed in between; the job checkpoint (`State.wire`) is not the source.
+- **Per-video spacing (finding 5, card check VC6-4).** `shown_span(start_s, end_s, step_s)` and `gap_s(step_s) = 1.5 *
+  step_s` (replacing `moments.GAP_S`); `spans_of_frames(frames, why, step_s)`. The reads that feed them select
+  `coalesce(library_videos.sample_every_s, 2.0)` in their own statement (a join on `uq_library_videos_photo`, no query
+  per row) and carry it in their row types: `src/db/repos/video_moment_reads.py` (`frames_by_key`, `frames_matching`,
+  `frames_matching_sql`, `frames_with_words`), `video_object_reads.py` (`best_tracks`, `best_tracks_sql`,
+  `tracks_of_video`, `spans_of_classes`, the `ObjectTrack` row), `video_people_reads.py` (`person_tracks_in`, the
+  `PersonTrack` row) and `video_highlight_reads.py` [U: the lane checks whether its rows reach `shown_span`; if not,
+  it is left alone]. Consumers: `moments.py`, `list_moments.py`, `objects.py`. `video_highlight_cuts.MIN_SPAN_S` (3 s,
+  highlight length) is a different constant and stays.
+- **Dispatcher.** Unchanged: it queues `image_id` and `priority` from `pending` rows. Every way a video's task set can
+  be unrunnable ends in a **refusal** (`Refused(code)`: ledger `failed` with the code, shown on the video and in the
+  Processing view's `waiting`), so it leaves the dispatcher's walk and takes none of its budget (card check VC6-2):
+  `video_choice_invalid`, `model_missing`, `video_engine_lacks_tasks` (no ready replica runs the set, for example
+  `find_in_videos` with only the C++ engine), `video_tasks_rejected` (the engine answered `INVALID_ARGUMENT` to the task
+  statement, or `FAILED_PRECONDITION` `too_many_detectors`, or `model_not_loaded` after the one reload). A plain
+  engine outage keeps today's backoff. Way out: the nightly check gains `reopen_choice_refusals` (called from
+  `src/services/library/health_report.py` beside `requeue_refusable` and `requeue_outdated`): keyset pages over a new
+  partial index `ix_analysis_ledger_reopen` (`(project_id, kind, photo_key)` where `state IN ('failed', 'skipped')`
+  and `reason` in the reopenable codes and `would_drop_outputs`, section 4.5), one statement per page,
+  `REOPEN_PER_NIGHT = 1000`; it resolves each distinct effective choice of the page once (the library document once; a
+  video's `requested_choice` in the page's own select) against the facts and the replicas' `Status`, and sets
+  `pending` the rows whose cause is gone. A person's "Analyze again" re-opens at once. The Processing `PUT` and
+  preview serve, per stage row, an `engine_note` when no answering replica runs the set ("No video engine here can run
+  this; videos will wait"), read from the replicas' `tasks_version` with the client's bounded `Status` call.
+  Query-plan tests as the app role.
 
 ### 4.3 Routes, wire models and contract
 
@@ -385,39 +413,51 @@ The wire models are added to the existing `src/schemas/curation/processing.py` (
 (`StageRow[ProcessingStage]` for photos, `StageRow[VideoStage]` for videos; same fields):
 
 - `VideoStages` (one `bool` per `VideoStage`), `VideoChoiceBody {preset | stages, detector, classes,
-  sample_every_s}` (exactly one of `preset` and `stages`), `VideoChoiceUpdate` (`VideoChoiceBody` +
-  `expected_revision`), `VideoChoiceView {preset, stages, detector, classes, sample_every_s, revision, stage_rows,
-  presets, effects, detectors: list[DetectorOption{model, label, classes, default}], intervals: list[float],
-  not_followed: list[str], waiting: list[VideoWaiting{reason, sentence, videos}], backfill}`.
-- `VideoAnalyseRequest {selection: LibrarySelection, choice: VideoChoiceBody | LibraryDefault | None,
-  confirm_losses: bool = False}` in `src/schemas/curation/library_video.py`, where `LibraryDefault =
-  {library_default: Literal[True]}`. `None` keeps each video's own stored choice.
-- `VideoAnalysePreview` answer: `{videos, losses: list[ReanalysisLoss{stage, sentence, videos}]}`.
+  sample_every_s, keep_stills}` (exactly one of `preset` and `stages`), `VideoChoiceUpdate` (`VideoChoiceBody` +
+  `expected_revision`), `VideoChoiceView {preset, stages, detector, classes, sample_every_s, keep_stills, revision,
+  stage_rows, presets, effects, detectors: list[DetectorOption{model, label, classes, default}], intervals:
+  list[float], not_followed: list[str], waiting: list[VideoWaiting{reason, sentence, videos}], backfill}`; a stage
+  row carries `engine_note` (4.2).
+- `BackfillStep.action` gains `'videos_reanalyse'` with `request: VideoBackfillRequest {missing_stage}` (VC1), the
+  body the frontend posts to `POST {L}/videos/analyse` (card check VC6-5).
+- `VideoAnalyseRequest` in `src/schemas/curation/library_video.py`: `{selection: LibrarySelection | None,
+  missing_stage: VideoStage | None, choice: VideoChoiceBody | LibraryDefault | None, confirm_losses: bool = False}`,
+  exactly one of `selection` and `missing_stage`; `LibraryDefault = {library_default: Literal[True]}`; `choice` `None`
+  keeps each video's own stored choice. `missing_stage` selects the library's analyzed videos whose `analysed_stages`
+  lack the stage and whose `requested_choice` is `NULL` (the backfill, 4.5); it takes no `choice` and no
+  `confirm_losses` (an automatic path never confirms).
+- The answer `VideoAnalyseStarted` extends `JobRefWire` (its fields unchanged, so callers reading the job keep working)
+  with `videos: int` (opened) and `skipped: list[ReanalysisLoss{kind, stage, sentence, videos}]` (videos left alone
+  because a re-run would drop or replace stored outputs; for `missing_stage` they are also recorded in the ledger,
+  4.5). The preview answer `VideoAnalysePreview {videos, losses}` has the same loss rows.
 
 | Method and path | Body | Answer | Errors |
 |---|---|---|---|
 | `GET /curation/projects/{project}/processing/video` | none | `VideoChoiceView` | library guard |
 | `PUT /curation/projects/{project}/processing/video` | `VideoChoiceUpdate` | `VideoChoiceView` with `backfill` for stages turned on | 422 `processing_invalid` `{reason, stage, sentence}`; 409 `revision_conflict` |
 | `POST /curation/projects/{project}/processing/video/preview` | `VideoChoiceBody` (`READ_ONLY_POST`) | `VideoChoiceView` of the proposal, nothing written | 422 as above |
-| `POST /curation/projects/{project}/library/videos/analyse` | **`VideoAnalyseRequest`** (was a bare `LibrarySelection`) | `JobRefWire` | as today, plus 422 `processing_invalid`; 409 `reanalysis_drops_outputs` with the served `losses` when they are not confirmed |
+| `POST /curation/projects/{project}/library/videos/analyse` | **`VideoAnalyseRequest`** (was a bare `LibrarySelection`) | `VideoAnalyseStarted` | as today, plus 422 `processing_invalid`; 409 `reanalysis_drops_outputs` with the served losses when a selection's re-run would lose outputs and `confirm_losses` is false |
 | `POST /curation/projects/{project}/library/videos/analyse/preview` | `VideoAnalyseRequest` (`READ_ONLY_POST`) | `VideoAnalysePreview`, nothing written | 422 as above |
 
 - The three `processing/video` routes go in the existing `src/routers/curation/processing.py` (thin handlers over
   `processing_store` and `processing_view`); the two `videos/analyse` routes stay in
   `src/routers/curation/library_video_analysis.py`.
-- The `analyse` route stores `choice` as each chosen video's `requested_choice` in the same transaction as
-  `reset_to_pending`. An explicit re-analysis may name **any** set the library can run (it is a person's explicit ask,
-  as plan 10 section 3.9 allows a reprocess scope the choice has off), within the two privacy ceilings: `faces`
-  (section 4.1) and, when built, `plates` (the plate-text policy). It never drops a stored output unasked (4.5).
-- Callers of the changed body move in the same commit, no shim accepting the old body (finding 18):
+- The `analyse` route checks the choice (4.11) and the losses **before** it flags anything, then stores `choice` as
+  each chosen video's `requested_choice` in the same transaction as `reset_to_pending` (which now only flags, 4.2). An
+  explicit re-analysis may name **any** set the library can run (a person's explicit ask, as plan 10 section 3.9
+  allows a reprocess scope the choice has off), within the two privacy ceilings: `faces` (section 4.1) and, when
+  built, `plates` (the plate-text policy). It never drops a stored output unasked (4.5).
+- Callers of the changed body and answer move in the same commit, no shim accepting the old body (finding 18):
   `scripts/release/acceptance_phases_library.sh` (`{"selection": {"image_ids": [...]}}`),
-  `scripts/bench/_video_eval_names.py`, `scripts/bench/live_checks/rows_video.py`, the tests listed in 1.1, and the
-  `pyproject.toml` layering line, which then names `src.schemas.curation.library_video` (`VideoAnalyseRequest`).
+  `scripts/bench/_video_eval_names.py`, `scripts/bench/live_checks/rows_video.py`, the tests listed in 1.1, the
+  `pyproject.toml` layering line (which then names `src.schemas.curation.library_video`, `VideoAnalyseRequest`), and
+  `docs/CURATION.md` (its sentence on `POST .../videos/analyse` gains the choice, the losses confirmation and that the
+  stored outputs stay until the new run's first window).
 - `ProcessingView.linked` (`processing_view.py` `_linked`): the `video` row serves `on` (whether any video stage is
   on) and the sentence from the video choice, and links to the new video section; `LINKED_VIDEO` in
   `processing_words.py` is replaced, not kept.
 - `VideoDetail` (`src/schemas/curation/library_video.py`) gains `analysed_with: AnalysedWith | None` (stage labels,
-  detector, interval, and `differs_from_library: bool`; "Analyzed before choices were recorded" when
+  detector, interval, kept stills, and `differs_from_library: bool`; "Analyzed before choices were recorded" when
   `analysed_choice` is `NULL`).
 - `make contracts`; commit `contracts/` with each route or wire change.
 
@@ -483,12 +523,19 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   route answers 409 `reanalysis_drops_outputs` with the same list unless `confirm_losses` is true. Faces dropped
   under `faces_off` follow the existing reset (frames with a person-confirmed face stay, as `_DROPPABLE` does today).
 - **Automatic** (the library-default backfill below, `recheck.requeue_outdated`, `reopen_choice_refusals`): a video
-  whose plan has a loss is not reset; it is counted and served ("N videos were not analyzed again because that would
-  remove stored results"); nothing automatic ever confirms. This changes `requeue_outdated` for one case: an outdated
-  video whose stored faces are now past the ceiling stays outdated instead of losing its faces (purging faces is
-  `./openprocessor faces purge`, a separate explicit action).
-- The job applies the same union at resolve time (it reads `analysed_stages` and `analysed_choice`, which the reset
-  leaves in place), so a video's `requested_choice` stays the person's ask and the run never drops what is stored.
+  whose plan has a loss is not flagged; it gets a ledger row kind `video_reanalysis`, `skipped`, reason
+  `would_drop_outputs` (ledger kinds have no check), which the outdated read and the backfill selector exclude by an
+  anti-join, so a skipped video costs no scan the next night (card check VC6-8), and which `reopen_choice_refusals`
+  deletes when the plan has no loss any more (faces back on, model installed). The count is served (the analyze
+  answer's `skipped`, the Processing view's `waiting`: "N videos were not analyzed again because that would remove
+  stored results"); nothing automatic ever confirms. This changes `requeue_outdated` for one case: an outdated video
+  whose stored faces are now past the ceiling stays outdated instead of losing its faces (purging faces is
+  `./openprocessor faces purge`, a separate explicit action). The night's budget (`OUTDATED_PER_NIGHT`) counts
+  skipped videos too.
+- The job applies the same union at resolve time (it reads `analysed_stages` and `analysed_choice`, which stay until
+  the run's first window), so a video's `requested_choice` stays the person's ask and the run never drops what is
+  stored; the losses were checked before the flag was set, and the job re-checks them and refuses
+  (`would_drop_outputs`, ledger `failed`, re-openable) if they changed since (a model removed in between).
 - Removing a stage's stored output on purpose is not a re-analysis and is not built here.
 
 **Backfill.**
@@ -502,13 +549,16 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   The lane reads `reprocess_targets.py` for how `open_vocab_status` builds its clause; a query-plan test as the app
   role.
 - **Videos:** a stage turned on in the library default serves one `BackfillStep{stage, sentence, videos, action:
-  'videos_reanalyse'}`: a re-analysis of the library's analysed videos whose `analysed_stages` lack the stage and whose
-  `requested_choice` is `NULL` (a video with its own choice is left alone), through `reanalysis_plan` (so the run is
-  the new default plus what each video stores, and a video with a loss is skipped and counted). The whole video is
+  'videos_reanalyse', request: {missing_stage: stage}}` (4.3): the route opens the library's analyzed videos whose
+  `analysed_stages` lack the stage and whose `requested_choice` is `NULL` (a video with its own choice is left alone),
+  through `reanalysis_plan` (so the run is the new default plus what each video stores, and a video with a loss is
+  skipped and recorded). Opening only flags (4.2): nothing is dropped until each video's first new window, so turning
+  a stage on never empties the library's search, people or text. The whole video is
   analyzed again, because every video stage needs a decode pass and the kept stills are only a few (`_keep`). Owner
   question 12.
-- The selector reads in chunks of the library selection (`query.resolve_selection`, keyset) with
-  `photo_key = ANY(:keys) AND analysed_at IS NOT NULL AND NOT (analysed_stages @> ARRAY[:stage])` on the
+- The selector (`src/db/repos/video_dispatch_reads.py`, new `videos_missing_stage`) reads the library's videos in
+  keyset pages by `photo_key` with `analysed_at IS NOT NULL AND NOT reanalyse_from_zero AND requested_choice IS NULL
+  AND NOT (analysed_stages @> ARRAY[:stage])` and the anti-join on `video_reanalysis` `skipped` rows, on the
   `uq_library_videos_photo` index (a video never analyzed has `analysed_stages` `NULL` and is excluded on purpose: its
   first analysis runs the default anyway), at most `MAX_VIDEOS` (1,000) per request, the bound `reanalyse.start`
   already has; a query-plan test runs it as the app role.
@@ -675,12 +725,21 @@ message LoadModelReply { bool loaded = 1; }  // false: it was already loaded
   (`INVALID_ARGUMENT` `object_model_not_detect`), refuses a name past the bounded facts map (`MAX_VIDEO_DETECTORS =
   8`, `FAILED_PRECONDITION` `too_many_detectors`), and calls the same `repository.load` that `load_models` calls, under
   the client's deadline (`LOAD_TIMEOUT_S`, 120 s). The call is per replica, so no mapping from a video replica to a
-  KServe control address is needed. A request naming a model that is not loaded is refused at `create`, before
-  admission, with `FAILED_PRECONDITION` `model_not_loaded: <name>`: no load inside a request (a load captures graphs
-  for seconds and would hold the slot). The Python job (VC6) calls `load_model` on the picked replica when
-  `Status.models` does not show the resolved object model ready, and once more on `model_not_loaded` (an idle unload
-  between the two calls; the frame engine's idle-unload tick may unload a non-default detector); then the usual
-  backoff counts it. Pose and every still-plan model go through the photo engine (section 4.6), not this path.
+  KServe control address is needed. No load happens inside a request (a load captures graphs for seconds and would
+  hold the slot). The Python job (VC6) calls `load_model` on the picked replica when `Status.models` does not show the
+  resolved object model ready, and once more on `model_not_loaded` (an idle unload between the two calls; the frame
+  engine's idle-unload tick may unload a non-default detector); a second `model_not_loaded` is the refusal
+  `video_tasks_rejected` (4.2).
+- **Where the refusals live (card check VC3-1).** `Analysers::create` runs inside the per-video `analyse()`, after
+  admission, the source open and the decoder; its error becomes `StopCause::Fault` and `Status::internal`. So the task
+  checks do not go there: a new `Analysers::check_tasks(&request) -> Result<(), TaskRefusal>` (reading the bounded
+  facts map and the repository's readiness, no I/O beyond them) is called by the handler (`service.rs`
+  `VideoService::analyse`) right after `check_request` and the readiness check, **before** `admission.acquire`: the
+  task statement (`INVALID_ARGUMENT`), a model that is not a detect manifest (`INVALID_ARGUMENT`
+  `object_model_not_detect`; `models::object_detector` gains the manifest `task` check, reading
+  `yolors::manifest::Manifest.task` and treating `None` as detect, as `models/yolo.rs` does), and a model that is not
+  loaded (`FAILED_PRECONDITION` `model_not_loaded: <name>`). A refused request takes no slot, opens no file and touches
+  no other video. Pose and every still-plan model go through the photo engine (section 4.6), not this path.
 - **Per-request analyzer.** `AnalyserConfig` splits into the shared part (tracker, face model, intervals, DCF tables)
   and the per-video part, built in `EngineAnalysers::create` from the request: `objects: Option<ObjectModel>` and its
   `labels`. Detector facts (`models::object_detector`: input size, class names) are read once per model name into the
@@ -691,7 +750,12 @@ message LoadModelReply { bool loaded = 1; }  // false: it was already loaded
 - **Calls only for chosen models.** `DecodeHalf::ticket` sets `Ran.objects` (`video/stage.rs`) only when the video has
   an object model and `Ran.faces` only when `want_faces`; the submit path (`object_canvas`, the object call at `model:
   &self.config.objects.name`) reads the video's own config. A video with neither detector submits no model call at all.
-  `ticket_cap` (`video/stage.rs`) takes the video's own interval.
+  `ticket_cap` and `ring_target` keep using the detector frame interval (`OP_VIDEO_OBJECT_INTERVAL`, a deployment
+  setting), not `sample_every_s`: nothing per request changes them.
+- **No tracker for a video with nothing to track (card check VC3-2).** The default tracker is NvDCF, so `config.dcf`
+  is `Some` and `DecodeHalf.visual` is true for every video today, and `ticket()` converts every frame (`ran.any() ||
+  self.visual`). For a video that runs neither detector, `visual` is false (no correlation filter is built for it, the
+  track half steps nothing), and a frame is converted only when a still is due.
 - **Stills with no detector.** `StillSchedule` (`video/sampling.rs`) takes a still at each mark from **any** shown frame
   when the video runs no detector (with a detector, the rule stays "first inferred frame at or after the mark", so the
   default request's stills are bit-identical to today's). The decode side then converts a frame only when a detector
@@ -707,57 +771,101 @@ message LoadModelReply { bool loaded = 1; }  // false: it was already loaded
 - **Failure isolation unchanged.** A refused request (`model_not_loaded`, `object_model_not_detect`, a bad task
   statement) fails before admission and touches no other video; a fault inside one video's run ends that call only
   (plan 06b section 5). A `LoadModel` that fails answers its caller only.
-- **Metrics.** The video run totals (`video/metrics.rs`) gain the video's task set as a bounded label
-  (`objects+faces`, `objects`, `faces`, `none`: four values) on the per-run counters [U: the lane reads which run
-  series exist and adds the label only where the cardinality stays four; if none fits, no label and the commit says so].
+- **Metrics.** None: `video/metrics.rs` has no Prometheus series for the video (they are plan 05's P7.5), so the task
+  set gets no label in this plan (card check VC3-6); the run log line names the task set.
 
 ### 4.10 Video outputs into labeling
 
-- **Per-still boxes are stored (VF2).** New table `video_still_boxes`: `still_box_key bigint identity` (PK),
-  `project_id` (project column, RLS and grants like every project table: follow `video_object_tracks` in
-  `src/db/migrations/schema_0037/tables.py`), `photo_key` (the video), `video_frame_key` (FK `video_frames`,
-  `ON DELETE CASCADE`), `source` (`CHECK` in `object`, `pose`, `open_vocab`), `track_no int NULL` (the engine's object
-  track for `object`), `class_name text` (by name; the registry's spelling through `ensure_detector_classes`, as
-  `_class_names` does for tracks), `analyser_id` (FK `analysers`: the model), `box real[4]`, `score real`, `keypoints
-  real[] NULL`, `mask_polygon real[] NULL`. Index `(photo_key, video_frame_key)`. Written by `store_window` in the
-  window's one transaction (objects from `Still.objects`, pose from the still plan), by the SAM 3 follow-up
-  (open_vocab); dropped with their frame by the reset (cascade) and by the erasure of the video.
+- **Kept stills only when asked (card check VC7-7).** The video choice carries `keep_stills` (served as "Keep stills
+  for labeling"; preset `label_objects` sets it, `full` and `find_in_videos` do not; `pose` and `open_vocab` need it,
+  so a set naming either has it on, served). With `keep_stills` off nothing below is stored and `_keep` keeps exactly what it keeps today, so the default
+  analysis is unchanged (section 8, GPU row 1). With it on, `_keep` also keeps every still that has a still box (and
+  every still when the choice has `open_vocab`, 4.7), up to `MAX_FRAMES_PER_VIDEO` (900). Size: one kept still is one
+  `video_keys.still_file` JPEG [U: the lane reads the still encode size in `video/stills.rs` and states the bytes
+  per still in the card's commit; at a few hundred KB a 10-minute video at 2 s keeps about 300 stills, tens of MB].
+  Owner question 7.
+- **A boxed still is never deleted as a superseded pick (card check VC7-6).** `Pick` gains `boxed: bool` beside
+  `face`; `Carry.deletable` keeps a pick that is `face or boxed`; `_keep` passes `boxed=bool(boxes)`. `Pick.wire` writes
+  `boxed`, `Pick.load` reads it with `False` when absent (an older checkpoint holds no boxed still, so `False` is its
+  true value, not a compatibility default). Red test: a boxed poster candidate replaced by a better still keeps its
+  file.
+- **Per-still boxes are stored (VF2), only with `keep_stills`.** New table
+  `video_still_boxes`: `still_box_key bigint identity` (PK), `project_id` (project column, RLS and grants like every
+  project table: follow `video_object_tracks` in `src/db/migrations/schema_0037/tables.py`), `photo_key` (the video),
+  `video_frame_key` (FK `video_frames`, `ON DELETE CASCADE`), `source` (`CHECK` in `object`, `pose`, `open_vocab`),
+  `ordinal smallint` (the box's place in the still's answer), `track_no int NULL`, `class_name text` (by name; the
+  registry's spelling through `ensure_detector_classes`, as `_class_names` does for tracks), `analyser_id` (FK
+  `analysers`), `box real[4]`, `score real`, `keypoints real[] NULL`, `mask_polygon real[] NULL`; unique
+  `(video_frame_key, source, ordinal)`, index `(photo_key, video_frame_key)`. **Idempotent (card check VC7-5):**
+  `store_window` deletes the window's frames' still boxes of the sources it writes, then inserts, in the window's one
+  transaction, so a frame kept through a reset (a person-confirmed face) or a replayed window never holds two sets;
+  the SAM 3 follow-up does the same for `open_vocab` per frame. Analyzer per source (card check VC7-8): `object` uses
+  the analyzer row the job already resolves for its object tracks (`analyse_ports.py`, the `get_or_create_analyser`
+  call for `video_object_tracks`; the lane names it in the commit), `pose` the pose model's `detector` analyzer
+  (VC5's), `open_vocab` the set revision's `open_vocab` analyzer (`open_vocab_run.open_vocab_origin`). `track_no` uses
+  the same `base` offset as `assemble_window` gives the tracks (`TrackWrite(base + t.track_no ...)`), and the engine's
+  `0` (no track) is stored `NULL`, so `track_no` joins `video_object_tracks`. Objects come from `Still.objects`, read
+  where `EngineStill` is built (`analyse_job.py` `_Window.add`, with the class-name spelling of `ports.class_names`);
+  pose rows from VC5's pose answer reader, not a second one.
 - **Registries a project table joins (finding 11).** `src/services/erasure/catalogue.py` (beside
   `video_object_tracks`), `src/db/table_use.py` (writer: the video analysis job and the SAM 3 follow-up; readers: the
   send and the still-box reads), `src/db/phone_marks.py` (the reason text, as for `video_object_tracks`),
   `src/domain/photo_refresh.py` `_NA` (videos are refused by the changed-file path rule, so an edited video file never
-  reaches the refresh; the review's "the refresh drops them" does not apply), the cross-project leak rows
-  `tests/curation/cross_project_leak/_pg_rows.py`, and `docs-site/docs/developer-guide/data-model.mdx`.
-- **Kept stills.** `_keep` also keeps a still that has a still box when the video's choice has a labeling stage
-  (`detect`, `pose`, `open_vocab`), and every still when it has `open_vocab` (4.7). Owner question 7 (storage).
-- **Send to a labeling project (VF5, finding 12).** `POST {L}/send_to_project` accepts videos in the selection.
-  Photos keep their path (the combine copy job). Videos go through a new job kind `library_video_stills_send`
-  (queue `jobs`), started by the same request when the selection holds videos with boxed kept stills; the answer
-  (`SendToProjectResponse`) gains `n_video_stills`, `n_still_boxes` (dry run) and `video_stills_job_id`. The job, per
-  keyset page of 32 stills (`(photo_key, video_frame_key)`, the new index):
-  1. reads the page (`src/db/repos/video_still_reads.py`, new: the kept stills with at least one still box of the
-     selected videos, and their boxes, one statement);
-  2. lands each still's JPEG (`video_frames.still_key`, from the object store) as an uploaded file of the target
-     workspace and runs `uploaded_ingest.ingest_uploaded` with `service_factory` (the worker pattern), so the target
-     creates the photo the one documented way: the frame engine decodes it, the target's own choice runs its stages
-     and detectors on it, and a repeat of the same bytes is the ingest's own duplicate;
-  3. in one `project_tx` of the target per page: `photo_provenance` row (`kind = 'video_still'`, new value of
-     `PROVENANCE_KINDS`; `origin_project_slug` = the library, `origin_image_id` = the video's id, `origin_t_s` = the
-     still's time; `ON CONFLICT DO NOTHING` on `uq_photo_provenance_source`, so the first time of a repeated still is
-     kept), and one item per still box through `index_items` with its analyzer's model as the detector, a machine
-     class opinion by name (never validated, so every later human decision wins: the lock rule is untouched; the
-     `class_source` a copied machine opinion gets is the one `combine/record_copy.py` writes, which the lane reads
-     first), `keypoints` and `mask_polygon` on the detection row and `detections.track_no`; a re-send writes no second
-     item for the same box (the item identity of `detector_crop_id`, `src/services/curation/item_doc.py`; the lane
-     confirms `index_items` keys on it);
-  4. when the target's choice has `embed_crops`: `reembed_items` (parts `crop`) for the page's new items, then
-     `assign.place_new` for their vectors, so they appear in cluster review; with `embed_crops` off they stay without
-     vectors, as any item of that target does.
-  Erasure of the library video finds the copies by `ix_photo_provenance_origin`, as for photos (ER-b). Dry run:
-  `count_send` reports stills and boxes per class name. Registration (finding 22): `src/tasks/library_video_stills_send.py`,
-  `src/tasks/app.py` includes, `src/config/job_kinds/library_video_stills_send.py` and `__init__.py` (import and
-  list), `src/config/task_routes/library_video_stills_send.py` and `__init__.py` (import and list),
-  `contracts/json/job_kinds.json` by `make contracts`.
+  reaches the refresh), the cross-project leak rows `tests/curation/cross_project_leak/_pg_rows.py`, and
+  `docs-site/docs/developer-guide/data-model.mdx`.
+- **Still bytes are hashed when kept (card check VC7-3).** The job holds each still's JPEG (`EngineStill.jpeg`) when it
+  writes the file, so `video_frames.still_sha256` (new, `text NULL`) is written with `still_key`; it is what the
+  landing check needs below.
+- **Send to a labeling project (VF5, finding 12; card checks VC7-1 to VC7-4, VC7-9).** `POST {L}/send_to_project`
+  accepts videos in the selection, and the send stays **one job**: `run_send_job`
+  (`src/services/projects/combine/job.py`) creates and activates the target as today (a new target too, and a
+  videos-only selection), copies the photos, then runs a still phase (`src/services/library/video/send_stills.py`,
+  new) over the selected videos. The answer (`SendToProjectResponse`) gains `n_video_stills` and `n_still_boxes` with
+  defaults of 0 (dry run; `count_send` counts them per class name), so the frontend's hand-built responses still type
+  check until VC9b shows them. The still phase, per keyset page of 32 stills on `(photo_key, video_frame_key)`:
+  1. **Privacy first.** The page's videos pass through the same `SendSelection.keep`
+     (`src/services/projects/combine/selection.py`) the photo pages pass: trashed videos, videos under a hide or block
+     rule (failing closed while a person rule is unchecked) and the locked folder are left out and counted, as
+     `resolve_photos_to_send` does for photos.
+  2. **Read** (`src/db/repos/video_still_reads.py`, new): the kept stills of the page's videos with at least one still
+     box, their `still_key`, `still_sha256`, time, and their boxes, one statement.
+  3. **Land and ingest.** The JPEGs are landed into the target's landing folder by `PhotoPathClient.land_copy`
+     (`src/clients/photo_path.py`, `CopyItem(key, sha256)`; the front refuses a byte mismatch), extended so the front
+     accepts a library's derived still key beside source files and kept originals [U: the lane finds the front's key
+     class check in `engine/crates/op_local_file` and the photo-path service, and adds the still key class there;
+     if that needs more than a key class, stop and report: the fallback is landing the bytes through the upload
+     receiver, which needs a design pass]. `uploaded_ingest.ingest_uploaded` (with `service_factory`, the worker
+     pattern) then creates each photo the documented way (the frame engine decodes it), with the run tag of the send's
+     combine run and a `stages` override that turns `detect` and `region` off (the still's boxes are its items; the
+     target's detector would add a second item per object), the target's other stages as it chooses. A repeat of the
+     same bytes is the ingest's own duplicate.
+  4. **Provenance**, one idempotent statement before the items (`index_items` opens its own commit group, so the two
+     cannot share a transaction): `photo_provenance` with `kind = 'combine'`, `combine_job_id` = the send's run,
+     `origin_project_slug` = the library, `origin_image_id` = the video's id and the new `origin_t_s` = the still's
+     time (`ON CONFLICT DO NOTHING` on `uq_photo_provenance_source`; the first time of a repeated still is kept). Using
+     kind `combine` (not a new kind) means every erasure statement that walks copies (`src/db/repos/erasure.py`
+     `_FIND_COPIES`, `_DROP_COLLIDING_ORIGINS`, `_CLEAR_ORIGINS`; `erasure_kept.py`; `photo_provenance.combined_origins`;
+     `path_repair.py`; the wire reader in `item_records.py`) finds and treats a still copy exactly as a photo copy: an
+     erased library video's still photos made by the send are deleted unless kept by a person's work, as for photos
+     (ER-b). `origin_t_s` is shown in the item's provenance on the wire.
+  5. **Items**, by the precedent of the open-vocabulary pass on a stored photo (`open_vocab_run.py`): the still boxes
+     become `DetectedItem`s with a new origin `VideoStillOrigin` (`src/services/curation/ingest_objects.py`, beside
+     `OpenVocabOrigin` and `ImportOrigin`: the library analyzer of the box, whose rows are deployment-wide, and the pair
+     `(model name, version)`), class opinions by name through `ensure_class_by_name` in the target registry (machine
+     opinions, never validated: every later human decision wins; the lock rule is untouched), `keypoints`,
+     `mask_polygon` and `track_no` in their fields; `engine_detect.frame_for_items` computes their crops and crop
+     vectors in one engine call; `index_items(service, ctx, items, video_still=origin, replaces=Replaces(video_still=
+     <video id, still time>))` writes them, so a re-send replaces the earlier still items of that origin and a
+     person's claims survive (`src/services/curation/ingest_rerun.py` `Replaces` gains the field). The changes:
+     `origin_analyser` and `_refuse_unknown_origins` (`ingest_index.py`) accept the `video_still` origin; `detection_row`
+     (`ingest_objects.py`) writes `mask_polygon` for it (today only for `open_vocab`), `keypoints` and `track_no`;
+     `index_items` gains the `video_still` parameter. The items are placed in the serving cluster partition by the
+     same commit path that places ingested items (`ingest_vectors.py`, `place_new`) [U: the lane confirms
+     `index_items` reaches it for a stored photo, as the open-vocabulary pass does; if not, it calls `place_new` after
+     the commit], so they appear in cluster review.
+- **Orphaned still files (card check VC7-11).** The first window's reset (4.2) returns the dropped frames' `still_key`s
+  to the window's `to_delete` list, deleted after the commit; the erasure of a video deletes its still files with its
+  frames through the catalog entry.
 - **Faces, text, tracks.** Face boxes and text are not labeling items (people and search, as for photos); tracks
   travel only as the still boxes' `track_no`.
 
@@ -765,7 +873,7 @@ message LoadModelReply { bool loaded = 1; }  // false: it was already loaded
 |---|---|---|---|---|---|
 | Photo pose | items + `detections.keypoints`, class `person` by name | yes, skeleton shown | yes (crop vector in the same decode) | box lines (key points: owner question 5) | detect (pose: owner question 5) |
 | Photo SAM 3 | items + `mask_polygon` (unchanged) | yes | as today | box lines (masks: owner question 5) | detect |
-| Video objects | `video_object_tracks` + `video_still_boxes` | after send: items per still | after send (`reembed_items` + `place_new`) | box lines | detect |
+| Video objects | `video_object_tracks` (+ `video_still_boxes` with `keep_stills`) | after send: items per still | after send (`frame_for_items` + `index_items`) | box lines | detect |
 | Video pose | `video_still_boxes` (`keypoints`) | after send | after send | as photo pose | as photo pose |
 | Video SAM 3 | `video_still_boxes` (`mask_polygon`) | after send | after send | as photo SAM 3 | as photo SAM 3 |
 | Video faces, text | `faces`, `text_lines` (unchanged) | no | no | no | no |
@@ -777,15 +885,19 @@ message LoadModelReply { bool loaded = 1; }  // false: it was already loaded
 | `PUT`/preview video choice | stage not built / model not installed / faces past a switch / unknown class / detector not of task detect / interval not in the list / stored document malformed | 422 `processing_invalid` with `reason`, `stage`, served `sentence` |
 | `POST {L}/videos/analyse` | as above for `choice` | 422 `processing_invalid` |
 | `POST {L}/videos/analyse` | the re-analysis would replace or drop stored outputs and `confirm_losses` is false | 409 `reanalysis_drops_outputs` with the served losses |
-| Automatic re-analysis (backfill, nightly) | the same losses | the video is skipped and counted; nothing confirmed |
+| Automatic re-analysis (backfill, nightly) | the same losses | the video is not flagged: ledger `video_reanalysis` `skipped` `would_drop_outputs`, counted and served; nothing confirmed |
+| Any re-analysis | a check the job could refuse on | done before the flag is set and again at job start; nothing is deleted before the run's first window commits |
 | Upload, manifest, bulk | a file's set turns on a stage the run's set has off | 422 `processing_invalid` `stage_not_in_choice` |
 | Upload | more than 8 distinct sets | 422 `too_many_stage_sets` |
 | Ingest of a project | stored photo choice names `pose` and the pose model is not installed | 409 `processing_invalid` `model_missing` |
 | Analysis job | stored video choice invalid | refused, ledger `failed` `video_choice_invalid`; re-opened by the nightly pass or "Analyze again" |
 | Analysis job | a chosen model missing from the repository | refused, ledger `failed` `model_missing`; as above |
-| Analysis job | no ready replica runs the task set | `VideoEngineUnavailableError`, the usual backoff |
-| Video engine | `tasks_version != 2` / `object_model` and `run_objects` disagree / not a detect model | `INVALID_ARGUMENT` |
-| Video engine | model not loaded / more than 8 detectors | `FAILED_PRECONDITION` (`model_not_loaded`: the job loads it and tries again once) |
+| Analysis job | no ready replica runs the task set (for example a no-detector set with only the C++ engine) | refused, ledger `failed` `video_engine_lacks_tasks`; re-opened when a capable replica answers; never a dispatcher loop |
+| Analysis job | the engine rejects the task statement, `too_many_detectors`, or `model_not_loaded` after one reload | refused, ledger `failed` `video_tasks_rejected`; re-openable |
+| Analysis job | the losses changed since the request (a model removed) | refused, ledger `failed` `would_drop_outputs`; re-openable |
+| Video engine handler, before admission | `tasks_version != 2` / `object_model` and `run_objects` disagree / not a detect model | `INVALID_ARGUMENT` |
+| Video engine handler, before admission | model not loaded | `FAILED_PRECONDITION` `model_not_loaded` (the job loads it and tries again once) |
+| `LoadModel` | not a detect model / more than 8 detectors | `INVALID_ARGUMENT` / `FAILED_PRECONDITION` `too_many_detectors` |
 | Frame engine | `pose` branch with no `PoseSpec`, or a non-pose model in it | plan fault `missing_field` / `bad_field` (contract-generated cases) |
 
 Nothing is added, dropped or guessed to make a set valid.
@@ -801,6 +913,10 @@ Nothing is added, dropped or guessed to make a set valid.
   (section 1.1), so nothing else moves.
 - A `pose` ledger kind for photos (4.6) and `open_vocab` `skipped`/`stage_off` rows (4.5). No new per-stage ledger rows
   for videos: `analysed_stages` records what ran.
+- Video refusal codes on the `video_analysis` row (`failed`): `video_choice_invalid`, `model_missing`,
+  `video_engine_lacks_tasks`, `video_tasks_rejected`, `would_drop_outputs`; the automatic-skip row kind
+  `video_reanalysis` (`skipped`, `would_drop_outputs`). All re-openable by `reopen_choice_refusals` (4.2) over
+  `ix_analysis_ledger_reopen`.
 
 ### 4.13 Migrations
 
@@ -813,12 +929,16 @@ adds them). Numbers chain after lane `v8-plate-names`' `0073_plate_model_names` 
 
 - **0075_video_processing** (lane VC1; down revision `0074_plate_text_names`): adds `project_settings.video_processing
   jsonb`, `library_videos.requested_choice jsonb`, `library_videos.analysed_choice jsonb`,
-  `library_videos.analysed_stages text[]`, `library_videos.sample_every_s real`. Data: every analyzed video
+  `library_videos.analysed_stages text[]`, `library_videos.sample_every_s real`, `library_videos.reanalyse_from_zero
+  boolean NOT NULL DEFAULT false`, and the partial index `ix_analysis_ledger_reopen` on `analysis_ledger (project_id,
+  kind, photo_key)` where `state IN ('failed', 'skipped')` and `reason` is one of the frozen list
+  (`video_choice_invalid`, `model_missing`, `video_engine_lacks_tasks`, `video_tasks_rejected`, `would_drop_outputs`).
+  Data: every analyzed video
   (`analysed_at IS NOT NULL`; a never-analysed video keeps `NULL`, which every selector excludes on purpose) gets
   `analysed_stages` from what its version ran: `{detect, embed_frame, ocr}` plus `faces` where its `face_detector`
   ledger row is `done`; `analysed_choice` and `sample_every_s` stay `NULL` (unknown models; read as 2.0 s; the detail
   says "Analyzed before choices were recorded"). The video `face_detector` reason move of 4.12. Downgrade drops the
-  columns and moves the video rows back to `faces_disabled`.
+  columns and the index and moves the video rows back to `faces_disabled`.
 - **0076_pose_and_prompt_stages** (lane VC5): `detections.keypoints real[]` with its check; the stored `processing`
   documents gain `pose` and `open_vocab` (4.7); `run_on_ingest` leaves the set bodies by the 0069 method (4.7). No
   closed list changes (the pose analyzer is kind `detector`; ledger kinds have no check). Batched by key range as the
@@ -826,10 +946,10 @@ adds them). Numbers chain after lane `v8-plate-names`' `0073_plate_model_names` 
   idempotent, reversible: the downgrade restores `run_on_ingest` from `processing.stages.open_vocab` on the active
   set's revision body only (others `false`), recomputes `body_sha256` the same way, drops the two keys and the column,
   and says so in its docstring.
-- **0077_video_still_boxes** (lane VC7): the table of 4.10 with RLS, grants and its index, `detections.track_no int
-  NULL`, `photo_provenance.origin_t_s real NULL`, and `PROVENANCE_KINDS` + `video_still` by `swap_check` (drop the
-  check, add the new one `NOT VALID`, validate; downgrade deletes no rows and refuses if `video_still` rows exist,
-  saying so).
+- **0077_video_still_boxes** (lane VC7): the table of 4.10 with RLS, grants, its unique key and index,
+  `video_frames.still_sha256 text NULL`, `detections.track_no int NULL`, `photo_provenance.origin_t_s real NULL`. No
+  closed list changes: still copies are provenance kind `combine` (4.10). Downgrade drops them (still copies then read
+  as plain combine copies, which they are).
 
 ### 4.14 Frontend (Cropwright)
 
@@ -839,7 +959,9 @@ The backend serves every decision; the frontend renders. The video section reuse
   only): preset cards (`PresetCard.svelte`), one switch per stage row (`StageRow.svelte`), effects as warnings
   (`ProcessingEffects.svelte`, Lucide `TriangleAlert`), the backfill button (`BackfillSteps.svelte`), all fed from
   `VideoChoiceView`; new components only for what photos lack: `DetectorPicker.svelte` (served `detectors`, class
-  chips from the served class names) and `IntervalPicker.svelte` (served `intervals`); the served `not_followed` line
+  chips from the served class names) and `IntervalPicker.svelte` (served `intervals`); the "Keep stills for
+  labeling" switch (served `keep_stills`, locked on with the served reason when pose or SAM 3 is chosen) and each
+  row's served `engine_note`; the served `not_followed` line
   ("Videos read text although new photos do not") and the `waiting` line. [U: the lane reads the props of
   `StageRow`, `PresetCard`, `ProcessingPicker` and `StagesCard`; a component that hard-codes a photo stage name is
   generalised in the same commit, never copied.]
@@ -899,10 +1021,15 @@ seen red, the red output quoted in the commit body; a test that pins today's beh
 passes before and after and is not counted as the red proof. Every brief starts: find the documented pattern or
 library for the packages you touch, read the pinned version's docs, cite them in the commit body.
 
-### 6.1 The open lanes on 11 Dec and the order
+### 6.1 The open lanes and the order (updated 11 Dec, second fix pass)
 
-Checked with `git -C .claude/worktrees/<lane> status --short` and `git diff --name-only int/v080...lane/<lane>`:
+Checked with `git worktree list`, `git -C .claude/worktrees/<lane> status --short` and `git diff --name-only
+int/v080...lane/<lane>` on `int/v080` at `ef6bb677e5`:
 
+- **Merged since the first pass:** F1 (`v8-vp-rect-switch`, `3228cd4f47`: video detector input shapes; it added
+  `video/analyser/inputs.rs`, `video/analyser/tests/inputs.rs`, `tests/video_rig/gate.rs` and changed `analysers.rs`,
+  `wiring.rs`, `settings.rs`, `golden.rs`) and E2 (`v8-vp-prep-switch`, `ef6bb677e5`: video frame conversion on the
+  Rust vprep kernels). Neither gates anything any more; VC3 reads their merged code.
 - **`v8-plate-names`** (C1 to C3 committed, C4 staged, C5 and C6 to come; the rename plan on branch
   `lane/v8-plate-names` under `docs/design/v080_rust/`, its section 7). It touches, or will touch, a wide surface: every
   token "identity text" in `src/`, `frontend/`, docs and tests (C4: among plan 13's files `processing_view.py`,
@@ -910,21 +1037,20 @@ Checked with `git -C .claude/worktrees/<lane> status --short` and `git diff --na
   `src/db/models/analysis.py`, `src/db/table_use.py`, `src/services/erasure/{catalogue,runner}.py`,
   `wire_record.py`, `item_records.py`, `src/config/task_routes/periodic.py`, `src/config/job_kinds/`, `combine/execute.py`,
   `tests/curation/cross_project_leak/`, the processing page test, `docs/design/curation_api_contract.md`,
-  `docs-site/docs/developer-guide/data-model.mdx`, `docs-site/docs/architecture/frame-engine-and-ingest.mdx`); C2:
-  `models/families.rs`, `models/trt/needed.rs` and golden, `src/services/engine_inference.py`, `export/model_sources.py`,
-  `scripts/lib/model_groups.sh`, `docker-compose.yml`, `contracts/json/frame_engine_v1.json`, migrations 0073 and 0074
-  with `tests/db/_schema_head.py`; C5: `env.template`, `docker-compose.yml`, `pyproject.toml`, `CLAUDE.md`; C6:
-  `docs/design/v080_rust/{00_plan,01_lane_cards,02_sources,10_selectable_pipeline_plan}.md`, `CHANGELOG.md`.
-  **Rule: every plan 13 card that touches Python under `src/` (other than VC2a's and VC4a's lists), the frontend,
-  docs-site, migrations, `env.template`, `02_sources.md` or the TensorRT/export files starts after `v8-plate-names`
-  merges.**
-- **`v8-vp-rect-switch`** (F1): committed `engine/native.rs`, `engine/gpu_native.rs`, `settings.rs`,
-  `video/settings.rs` (+ tests), `tests/trt_preload_device.rs`, `tests/video_rig/mod.rs`, `env.template`; staged
-  `video/{analyser,analysers,wiring}.rs`, `video/analyser/{inputs,tests,tests/golden,tests/inputs}.rs`,
-  `video/service/tests/stages.rs`, `tests/video_rig/detections.rs`.
-- **`v8-vp-prep-switch`** (E2): staged `video/{card,convert,kernel,mod}.rs`, `gpu_frame/src/cuda.rs` (+ tests),
-  `gpu_nn/src/kernels/vprep.rs` (+ test), the `video.cu` kernel and cubins, `frame_engine_cubins`, `engine/kernels/`,
-  `engine/xtask`.
+  `docs-site/docs/developer-guide/data-model.mdx`, `docs-site/docs/architecture/frame-engine-and-ingest.mdx`,
+  `contracts/json/job_kinds.json`); C2: `models/families.rs`, `models/trt/needed.rs` and golden,
+  `src/services/engine_inference.py`, `export/model_sources.py`, `scripts/lib/model_groups.sh`, `docker-compose.yml`,
+  `contracts/json/frame_engine_v1.json`, migrations 0073 and 0074 with `tests/db/_schema_head.py`; C5: `env.template`,
+  `docker-compose.yml`, `pyproject.toml`, `CLAUDE.md`; C6: `docs/design/v080_rust/{00_plan,01_lane_cards,02_sources,
+  10_selectable_pipeline_plan}.md`, `CHANGELOG.md`. **Rule: a card that touches any of those files, a migration,
+  the frontend, docs-site, `env.template`, `02_sources.md` or the TensorRT/export files starts after `v8-plate-names`
+  merges.** VC2a, VC3 and VC4a touch none of them (checked file by file), so they are exempt.
+- **`v8-vc-perfile`** (VC2a, one commit `2153fd3c96`, more staged) and **`v8-vc-pose-engine`** (VC4a, staged:
+  `frame_engine/src/{branches/{detect,mod,pose,pose_tests},models/yolo,photo/*,stub*,wire/plan}.rs`, the contract
+  generator and plan cases with their generated files, `src/domain/{frame_engine_detectors,frame_engine_wire,
+  processing_plan}.py`, `tests/test_{frame_engine_contract,frame_engine_wire,processing_choice,processing_plan}.py`).
+  The plan names these lanes by their worktree names. VC3's files (`frame_engine/src/video/`, the proto, the video
+  client, `src/config/video_engine.py`, `analyse_job.py`, the video tests) share nothing with either.
 
 Generated files (`contracts/**`, `engines_needed_cases.json`) are regenerated on the merged tree by the coordinator
 (`make contracts`, the golden script), never merged by hand; a lane still commits its own regenerated output, as the
@@ -932,11 +1058,11 @@ drift hook requires. That is the only overlap the order below allows.
 
 | Wave | Lane | Start condition | Model, effort |
 |---|---|---|---|
-| 1 (now) | VC2a `v8-vc-perfile` | none: disjoint from all three open lanes | Sonnet, high |
-| 1 (now) | VC4a `v8-vc-pose-branch` | none: its only shared file is the generated `contracts/json/frame_engine_v1.json` | Sonnet, high |
+| 1 (running) | VC2a `v8-vc-perfile` | started | Sonnet, high |
+| 1 (running) | VC4a `v8-vc-pose-engine` | started; its only shared file is the generated `contracts/json/frame_engine_v1.json` | Sonnet, high |
+| 1 (now) | VC3 `v8-vc-engine` | none: F1 and E2 are merged, and no open lane touches its files | Sonnet, high; Opus review of the engine change |
 | 2 | VC1 `v8-vc-domain` | `v8-plate-names` merged (its commit 3 after VC3 merged) | Sonnet, high; Opus review of the core extraction and the fail-closed rules |
-| 2 | VC3 `v8-vc-engine` | E2 and F1 merged | Sonnet, high; Opus review of the engine change |
-| 3 | VC4b `v8-vc-pose-serving` | `v8-plate-names`, F1 and VC4a merged | Sonnet, high |
+| 3 | VC4b `v8-vc-pose-serving` | `v8-plate-names` and VC4a merged | Sonnet, high |
 | 3 | VC6 `v8-vc-job` | VC1 and VC3 merged | Sonnet, high; Opus review |
 | 3 | VC9a `v8-vc-ui-choice` | VC1 merged (its dialog commit after VC6) | Sonnet, medium; review with screenshots |
 | 4 | VC5 `v8-vc-photo-stages` | VC1, VC4b merged | Sonnet, high; Opus review of migration 0076 |
@@ -946,26 +1072,27 @@ drift hook requires. That is the only overlap the order below allows.
 | 6 | VC9b `v8-vc-ui-labeling` | VC5, VC7 merged | Sonnet, medium; review with screenshots |
 | later | VC10 `v8-vc-plates-video` | owner yes (question 9) and `v8-plate-names` merged | Sonnet, high; Opus review (privacy) |
 
-Before VC3, VC6 and VC7 start, an independent reader checks each card against the code (names, file lists, shared
-files), as the review asked; the coordinator fixes what it finds in this file first.
+The independent card check of VC3, VC6 and VC7 asked for by the first review was done on 11 Dec; its findings are
+resolved in this file (section 11, second table). VC6 and VC7 changed in design (the reset moves into the first
+window; still copies are combine provenance with a `VideoStillOrigin`), so a short second read of those two cards
+against the code is worth doing before their lanes start (waves 3 and 5).
 
 **Overlap check per wave.** Wave 1: VC2a (`internal_ingest.py`, `uploaded_ingest.py`, `ingest_library_settings.py`,
-`bulk_ingest/{source,sender}.py`, `op_ingest/src/upload/`, `op_api/src/upload/`, two scripts, one guide) and VC4a
-(`frame_engine_wire.py`, `processing_plan.py`, contract generator and its generated files, `frame_engine/src/{models/yolo,
-models/rows,branches,wire,photo}`, the metrics golden) share nothing, and neither touches a file of the open lanes but
-the generated contract. Wave 2: VC1 (Python choice core, Processing store/view/words/backfill/router/schemas,
-settings repo and models, migration 0075, one line of `analyse_ports.py`) and VC3 (proto, generated stubs,
-`src/clients/video_engine.py`, `src/config/video_engine.py`, `build_request`/`pick_replica` in `analyse_job.py`, proto
-clients and fakes, `frame_engine/src/video/`, video tests) are disjoint; VC1's commit 3 reads `video_object_model()`
-and starts after VC3 merges (its commits 1 and 2 do not wait). Wave 3: VC4b (`families.rs`, `models/trt/`, export, `model_groups.sh`, `src/config/settings.py`,
-`model_residency.py`, `engine_inference.py`, `env.template`, `02_sources.md`, the engine doc), VC6
-(`src/services/library/video/`, `library_video_analysis.py`, `library_video.py` schema, `video_frames.py`,
-`video_dispatch_reads.py`, `video_analysis.py`,
-`video_words.py`, the scripts and tests of 4.3, `pyproject.toml`) and VC9a (frontend processing and video files, two
-guides) are disjoint. Wave 4: VC5 (photo choice, ingest pose reader, item wire path, open-vocabulary files, reprocess,
-migration 0076) and VC2b (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_ingest/`, `op_ingest`, `op_api`,
-`video/uploads.py`) are disjoint. Waves 5 and 6: VC7 alone, then VC8 (`prompts_job.py`, its registration, `video_choice.py`
-`built`, `analyse_ports.py` follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are disjoint.
+`bulk_ingest/{source,sender}.py`, `op_ingest/src/upload/`, `op_api/src/upload/`, two scripts, one guide), VC4a (the
+list above) and VC3 (proto, generated stubs, `src/clients/video_engine.py`, `src/config/video_engine.py`,
+`analyse_job.py` (`build_request`, `pick_replica`, `_attempt`, the error loop), proto clients and fakes,
+`frame_engine/src/video/`, video tests, `tests/library/test_video_analyse_job.py`) share nothing; `analyse_job.py` is
+no other wave-1 lane's. Wave 2: VC1 alone (Python choice core, Processing store/view/words/backfill/router/schemas,
+settings repo and models, migration 0075, one line of `analyse_ports.py`). Wave 3: VC4b (`families.rs`, `models/trt/`,
+export, `model_groups.sh`, `src/config/settings.py`, `model_residency.py`, `engine_inference.py`, `env.template`,
+`02_sources.md`, the engine doc), VC6 (`src/services/library/video/`, `src/services/library/health_report.py`,
+`library_video_analysis.py`, `library_video.py` schema, `video_frames.py`, `video_dispatch_reads.py`, the four
+`video_*_reads.py` spacing reads, `video_analysis.py`, `video_words.py`, `docs/CURATION.md`, the scripts and tests of
+4.3 and the card, `pyproject.toml`) and VC9a (frontend processing and video files, two guides) are disjoint. Wave 4:
+VC5 (photo choice, ingest pose reader, item wire path, open-vocabulary files, reprocess, migration 0076) and VC2b
+(`internal_ingest.py`, `uploaded_ingest.py`, `bulk_ingest/`, `op_ingest`, `op_api`, `video/uploads.py`) are disjoint.
+Waves 5 and 6: VC7 alone, then VC8 (`prompts_job.py`, its registration, `video_choice.py` `built`, `analyse_ports.py`
+follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are disjoint.
 
 ### VC1 `v8-vc-domain`: one choice core, the video choice, its store and routes, migration 0075
 
@@ -978,7 +1105,8 @@ migration 0076) and VC2b (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_inge
   generic models' names if Pydantic renames them (the lane checks the generated names and keeps the photo ones
   stable with explicit titles if they would change).
 - **Commit 2 (storage):** `src/db/models/config.py` (`ProjectSettings.video_processing`), `src/db/models/library.py`
-  (`LibraryVideo.requested_choice`, `analysed_choice`, `analysed_stages`, `sample_every_s`), `src/db/repos/settings.py`
+  (`LibraryVideo.requested_choice`, `analysed_choice`, `analysed_stages`, `sample_every_s`, `reanalyse_from_zero`),
+  `src/db/models/analysis.py` (the `ix_analysis_ledger_reopen` index), `src/db/repos/settings.py`
   (`SETTINGS_COLUMNS`, `SettingsRow`, `get_settings`), `src/services/projects/clone_settings.py` (copy
   `video_processing`), `src/db/migrations/versions/0075_video_processing.py` + `schema_0075/`,
   `tests/db/_schema_head.py`, and `src/services/library/video/analyse_ports.py` (the one `faces_disabled` literal of
@@ -987,7 +1115,7 @@ migration 0076) and VC2b (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_inge
   of `src/domain/processing_words.py` (`LINKED_VIDEO` replaced by served words); a facts service `src/services/curation/video_processing_facts.py` (installed detectors,
   their task and classes, pose installed, segmenter configured; 4.1); `processing_store.py` and `processing_view.py`
   gain the video column and view; `processing_backfill.py` the video step; `src/schemas/curation/processing.py` the
-  video wire models; `src/routers/curation/processing.py` the three `processing/video` routes;
+  video wire models, `VideoBackfillRequest` and `BackfillStep.action` `'videos_reanalyse'`; `src/routers/curation/processing.py` the three `processing/video` routes;
   `src/services/curation/processing_view.py` `_linked`; `docs/design/curation_api_contract.md` (the three
   routes); `contracts/`.
 - **Scope:** sections 4.1, 4.2 (columns, store, defaults), 4.3 (the three `processing/video` routes; `VideoDetail` and
@@ -1041,40 +1169,51 @@ migration 0076) and VC2b (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_inge
 - **Files:** `engine/video_engine/proto/video_engine_v1.proto` (4.9); `src/clients/_video_engine_pb/` (regenerated by
   `scripts/codegen/video_engine_stubs.py`); `src/clients/video_engine.py` (`ReplicaStatus.tasks_version`,
   `load_model(url, name)` with `LOAD_TIMEOUT_S`, `VideoEngineModelNotLoadedError` for `FAILED_PRECONDITION`
-  `model_not_loaded`, kept apart from `VideoEngineRejectedError`, `EngineApi` protocol gains `load_model`);
-  `src/config/video_engine.py` (`video_object_model()`, 4.1); `src/services/library/video/analyse_job.py`, only
-  `build_request` and `pick_replica`: the request to a `tasks_version` 2 replica states today's tasks
+  `model_not_loaded`, translated in `_translate` before the general `FAILED_PRECONDITION`/`INVALID_ARGUMENT` to
+  `VideoEngineRejectedError` mapping, `EngineApi` protocol gains `load_model`); `src/config/video_engine.py`
+  (`video_object_model()`, 4.1); `src/services/library/video/analyse_job.py`, only `build_request`, `pick_replica`,
+  `_attempt` (it passes the picked replica's `tasks_version` to `build_request`) and the error loop (it catches
+  `VideoEngineModelNotLoadedError` before `VideoEngineRejectedError`, and until VC6 treats it as the backoff, not as
+  `JobFailedError('video_engine_rejected')`): the request to a `tasks_version` 2 replica states today's tasks
   (`tasks_version=2`, `run_objects=True`, `object_model=video_object_model()`, `want_faces` as today) and the request
   to a version-0 replica leaves fields 13 to 15 unset, because the Rust engine refuses an unstated request from the
-  moment VC3 merges (the choice itself is VC6's); `tests/clients/_video_engine_fake.py`,
-  `tests/clients/test_video_engine_client.py`, `tests/library/_video_analyse_fakes.py`,
+  moment VC3 merges (the choice itself is VC6's); `tests/library/test_video_analyse_job.py`,
+  `tests/clients/_video_engine_fake.py`, `tests/clients/test_video_engine_client.py`, `tests/library/_video_analyse_fakes.py`,
   `scripts/research/bench3/clients/video.py` and `tests/research_scripts/test_bench3_clients.py`;
-  `frame_engine/src/video/{service,analyser,analysers,sampling,stage,wiring,models,metrics,proto}.rs` and their tests
-  (`video/analyser/tests.rs`, `video/sampling/tests.rs`, `video/service/tests.rs`, `video/service/tests/stages.rs`);
+  `frame_engine/src/video/{service,analyser,analysers,sampling,stage,wiring,models,proto}.rs` (`models.rs`
+  `object_detector` gains the manifest task check) and their tests: `video/analyser/tests.rs`,
+  `video/analyser/tests/golden.rs` (its `request(clip)` builder states `tasks_version: 2, run_objects: true,
+  object_model: <the fixture's detector>`, and the dump must stay bit-equal), `video/analyser/tests/inputs.rs`,
+  `video/sampling/tests.rs`, `video/service/tests.rs`, `video/service/tests/call.rs` (where the `check_request` cases
+  are; the task-statement and `check_tasks` cases go here), `video/service/tests/stages.rs`;
   `frame_engine/tests/video_rig/{mod,drive}.rs`, `tests/video_gate_device.rs`, `tests/video_analyse_device.rs` (device
-  legs compile only; run in the wave).
+  legs compile only; run in the wave). `video/metrics.rs` is not touched (4.9, no series to label).
 - **Scope:** section 4.9 whole, the client half of capability (`ReplicaStatus.tasks_version`, `load_model`, the
-  default request stated per replica). The C++
-  engine is not edited; its build with the changed proto is a wave row (a new method in the proto gives its generated
-  service base class a default `UNIMPLEMENTED` handler).
+  default request stated per replica). The C++ engine is not edited; its build with the changed proto is a wave row
+  (a new method in the proto gives its generated service base class a default `UNIMPLEMENTED` handler).
 - **Tests (offline, red first), on the existing harness:** per video, the analyzer `Driver` with its per-stub `Log`
   (`video/analyser/tests.rs`), one driver per task set {none}, {objects}, {objects, faces}, {faces}: each `Log.models`
-  holds only that set's models, and {none} submits no model call; a video with no detector gets a still at every mark;
-  a request with `tasks_version` 0, `run_objects` without a model, or a model without `run_objects` is `INVALID_ARGUMENT`
-  (service tests, `video/service/tests.rs`); an unknown detector name and a non-detect manifest are refused before
-  admission; `LoadModel` loads a detect model, refuses a non-detect one and a ninth name; a model not loaded is
-  `FAILED_PRECONDITION` `model_not_loaded` and another video's call in the same service test runs on; `Status` reports
-  `tasks_version` 2 and lists a model loaded through `LoadModel`; `counted_shadow_age` for faces-only; Python: a test
-  pinning `video_object_model()`'s default to the literal in `engine/crates/frame_engine/src/video/settings.rs`, and
-  `build_request` states the default tasks for a version-2 replica and leaves fields 13 to 15 unset for a version-0
-  one (red: today it sets neither). **Guard:** the
-  default request's stills, boxes, tracks and windows equal today's golden (`video/analyser/tests/golden.rs`), and the
-  service is ready exactly when the two defaults are loaded. The shared-batch property (two videos that chose objects
-  share an object batch) is `gpu_sched`'s and is proved only on GPU row 2 (section 7).
+  holds only that set's models, {none} submits no model call, and {none} converts a frame only when a still is due
+  (count the stub card's converts: red today, where NvDCF makes `visual` true and every frame converts) and steps no
+  correlation filter; a video with no detector gets a still at every mark; service tests (`video/service/tests/call.rs`
+  and `tests.rs`): a request with `tasks_version` 0, `run_objects` without a model, or a model without `run_objects`
+  is `INVALID_ARGUMENT`; a non-detect manifest is `INVALID_ARGUMENT` `object_model_not_detect` and a detector that is
+  not loaded is `FAILED_PRECONDITION` `model_not_loaded`, both answered **before admission** (the admission snapshot
+  shows no slot taken, no source opened) while another video's call in the same service runs on; `LoadModel` loads a
+  detect model, refuses a non-detect one and a ninth name; `Status` reports `tasks_version` 2 and lists a model loaded
+  through `LoadModel`; `counted_shadow_age` for faces-only. Python (`tests/library/test_video_analyse_job.py`,
+  `tests/clients/test_video_engine_client.py`): a test pinning `video_object_model()`'s default to the literal in
+  `engine/crates/frame_engine/src/video/settings.rs`; `build_request` states the default tasks for a version-2 replica
+  and leaves fields 13 to 15 unset for a version-0 one (red: today it sets neither); `FAILED_PRECONDITION`
+  `model_not_loaded` becomes `VideoEngineModelNotLoadedError`, any other `FAILED_PRECONDITION` stays
+  `VideoEngineRejectedError`. **Guards:** the default request's stills, boxes, tracks and windows equal today's golden
+  (`video/analyser/tests/golden.rs`), and the service is ready exactly when the two defaults are loaded. The
+  shared-batch property (two videos that chose objects share an object batch) is `gpu_sched`'s and is proved only on
+  GPU row 2 (section 7).
 - **Pending wave (GPU 2):** the 12 capture clips with the default request: dumps equal to before (bit identity); the
   mixed six-video row of section 7; `LoadModel` of a second detector while videos run.
 
-### VC4a `v8-vc-pose-branch`: the photo engine's `pose` branch (no serving files)
+### VC4a `v8-vc-pose-engine`: the photo engine's `pose` branch (no serving files)
 
 - **Files:** `src/domain/frame_engine_wire.py` (`EngineBranch`, `BRANCH_OUTPUTS`, `BUILT_BRANCHES`, the crop list
   rule), `src/domain/processing_plan.py` (`Branch`, `ALLOWED['library_ingest']`, `ALLOWED['curation_ingest']`),
@@ -1143,63 +1282,111 @@ migration 0076) and VC2b (`internal_ingest.py`, `uploaded_ingest.py`, `bulk_inge
 
 ### VC6 `v8-vc-job`: the analysis job follows each video's choice
 
-- **Files:** `src/services/library/video/{analyse_job,analyse_ports,analyse_stills,reanalyse,recheck,detail,moments,list_moments,objects}.py`,
-  `src/routers/curation/library_video_analysis.py` (`VideoAnalyseRequest`, the analyze preview route),
-  `src/schemas/curation/library_video.py` (`VideoAnalyseRequest`, `VideoAnalysePreview`, `AnalysedWith`),
-  `src/db/repos/video_frames.py` (`finish_video` writes `analysed_choice`, `analysed_stages`, `sample_every_s`;
-  `_REWIND` unchanged), `src/db/repos/video_dispatch_reads.py` (the re-open page read) and the reads that feed the
-  spacing consumers (`rg "shown_span|GAP_S" src`), `src/domain/video_analysis.py` (`shown_span` with a step),
-  `src/domain/video_words.py` (refusal and skip sentences), the callers of 4.3
-  (`scripts/release/acceptance_phases_library.sh`, `scripts/bench/_video_eval_names.py`,
-  `scripts/bench/live_checks/rows_video.py`, `tests/bench/test_library_eval_video_engine.py`,
-  `tests/release/test_acceptance_layout_phases.py`, `tests/schemas/test_library_video_analysis_wire.py`,
-  `tests/library/test_video_ids_name_a_selection.py`), `pyproject.toml` (the layering line), `docs/design/curation_api_contract.md`,
-  `contracts/`.
-- **Scope:** sections 4.2 (resolution at start through `reanalysis_plan`, checkpoint, requested choice, spacing,
-  refusals and the re-open pass), 4.3 (the analyze routes, `VideoDetail.analysed_with`), 4.5 (explicit, backfill and
-  nightly paths), 4.9's client half (`build_request` sets `run_objects`, `object_model`, `classes`, `want_faces`,
-  `sample_every_s`, `tasks_version`, or the fixed set for a version-0 replica; `pick_replica(statuses, stated)`;
-  `load_model` before the stream when needed, once more on `model_not_loaded`), `still_plan(choice)` and the poster
-  plan from `still_branches` (no `pose` yet). Not here: `pose` and `label_objects` (VC7), the per-file video choice
-  (VC2b).
-- **Tests (red first):** analyze `{ocr}` asked after a `full` analysis: the job resolves the union, so
-  faces, text, tracks and vectors are written again (the fake store sees all four), and the route without
-  `confirm_losses` answers 409 when the ask changes the detector; an automatic backfill skips a video with a loss and
-  counts it; `still_plan` of a library with photo `ocr` off and video `ocr` on reads text (the video choice is its own)
-  and of a video choice with `ocr` off does not; a checkpoint written under one choice resumes with it after the
-  library default changed; a `choice` on the analyze route is stored as `requested_choice` and used by the nightly
-  re-check; a C++-only replica set (`tasks_version` 0) gets the fixed-set request and a custom set raises
-  `VideoEngineUnavailableError`; a non-default detector not ready is loaded with `load_model` first, and
-  `model_not_loaded` loads and tries once; `finish_video` writes `analysed_stages` and `sample_every_s`; a 10 s video's
-  moments join frames 10 s apart and its spans are at least 10 s; a refused `model_missing` video is re-opened by the
-  nightly pass once the model is installed; the video `face_detector` row is `stage_off` with faces off.
-  **Guard:** the default choice's request equals today's `build_request` output but for `tasks_version` and the
-  explicit default model. Pending wave: plan tests as the app role of the re-open read and the spacing joins; a live
-  harness video with an OCR-only choice and one re-analyzed with a narrower set.
+- **Files:** `src/services/library/video/{analyse_job,analyse_ports,analyse_run,analyse_stills,analyse_window,reanalyse,recheck,detail,moments,list_moments,objects}.py`;
+  `src/services/library/health_report.py` (calls `reopen_choice_refusals` beside `requeue_refusable` and
+  `requeue_outdated`); `src/routers/curation/library_video_analysis.py` (`VideoAnalyseRequest`, the analyze preview
+  route); `src/schemas/curation/library_video.py` (`VideoAnalyseRequest`, `VideoAnalyseStarted`,
+  `VideoAnalysePreview`, `AnalysedWith`); `src/db/repos/video_frames.py`
+  (`reset_for_analysis` called from the first window's transaction and returning the dropped still keys,
+  `store_window` writing `analysed_choice`, `analysed_stages`, `sample_every_s` and clearing `reanalyse_from_zero` on
+  window 0, `finish_video`); `src/db/repos/video_dispatch_reads.py` (`outdated_videos` and the selectors exclude
+  flagged and `would_drop_outputs` videos; new `videos_missing_stage`; the re-open page read); the spacing reads
+  `src/db/repos/video_moment_reads.py`, `video_object_reads.py`, `video_people_reads.py`, `video_highlight_reads.py`
+  (4.2); `src/domain/video_analysis.py` (`shown_span` with a step, `gap_s`); `src/domain/video_words.py` (refusal and
+  skip sentences); the callers of 4.3 (`scripts/release/acceptance_phases_library.sh`, `scripts/bench/_video_eval_names.py`,
+  `scripts/bench/live_checks/rows_video.py`, `docs/CURATION.md`, `pyproject.toml`); `docs/design/curation_api_contract.md`;
+  `contracts/`. Tests: `tests/library/test_video_analyse_job.py`, `test_video_reanalyse.py`, `test_video_recheck.py`,
+  `test_video_dispatch.py`, `test_health_report.py`, `test_video_moments.py`, `test_video_objects.py`,
+  `test_list_moments.py`, `tests/domain/test_video_analysis_shapes.py`, new `tests/library/test_video_analyse_route.py`
+  (route-level, the recorder-session harness of `test_video_reanalyse.py`), `tests/bench/test_library_eval_video_engine.py`,
+  `tests/release/test_acceptance_layout_phases.py`, `tests/schemas/test_library_video_analysis_wire.py` (its pinned route
+  list gains the preview route), `tests/library/test_video_ids_name_a_selection.py`, and the plan tests
+  `tests/db/test_video_plans.py`, `test_video_moment_list_plans.py`, `test_video_object_search_plans.py`,
+  `tests/db/_video_plan.py` (pending wave).
+- **Scope:** sections 4.2 (the reset in the first window, resolve once per run and persist it, spacing, refusals and
+  the re-open pass), 4.3 (the analyze routes and answers, `VideoDetail.analysed_with`, the backfill request), 4.5
+  (explicit, backfill and nightly paths, the `video_reanalysis` skip rows), 4.9's client half (`build_request` sets
+  `run_objects`, `object_model`, `classes`, `want_faces`, `sample_every_s`, `tasks_version`, or the fixed set for a
+  version-0 replica; `pick_replica(statuses, stated)`; no capable replica is the refusal `video_engine_lacks_tasks`;
+  `load_model` before the stream when needed, once more on `model_not_loaded`, then `video_tasks_rejected`).
+  Not here: `pose`, `keep_stills` storage and `label_objects` (VC7), the per-file video choice (VC2b).
+- **Order inside the job (card check VC6-6).** `analyse_run.run_job` reads the facts and the row, resolves the choice
+  (or reads `analysed_choice` for a run already started, 4.2), runs the refusable checks, and only then builds the
+  ports: `open_ports` takes the resolved choice, so `StillAnalyser`, `poster` and `face_analysis` follow it.
+  `still_plan(choice, values)` takes the choice for the branches and `values` for the encoder; the poster always runs
+  `signals` (its quality pick) and `embed_frame` only when the choice has it. With `embed_frame` off,
+  `StillAnalysis.vector` and `PosterResult.vector` are `Optional`, `finish_video` writes no frame vector, and motion and
+  the cut rule (they read vectors) give no cut, so the poster pick falls back to quality alone; the effects list says
+  "Newly analyzed videos cannot be found by meaning" already.
+- **Tests (red first):** a refused start (`model_missing`) and an engine failure before the first window leave a
+  flagged video's frames, faces, text lines, tracks and vectors in place (fake store: no delete statement ran; red
+  today, where the route deletes); the first window's transaction holds the delete and the new window together; a
+  backfill of N videos deletes nothing at request time; analyze `{ocr}` asked after a `full` analysis: the job resolves
+  the union, so faces, text, tracks and vectors are written again, and the route without `confirm_losses` answers 409
+  when the ask changes the detector; an automatic backfill skips a video with a loss, writes its
+  `would_drop_outputs` row and does not scan it the next night; a library default `find_in_videos` with only a
+  version-0 replica ends each video in `failed` `video_engine_lacks_tasks` and the dispatcher queues none of them again
+  (red today: it would loop on `VideoEngineUnavailableError`); the nightly pass re-opens it once a version-2 replica
+  answers; a new job after a failed one keeps the run's choice when the library default changed in between (it reads
+  `analysed_choice`); `still_plan` of a library with photo `ocr` off and video `ocr` on reads text and of a video
+  choice with `ocr` off does not; an `{ocr}`-only analysis stores no frame vector and finishes; a `choice` on the
+  analyze route is stored as `requested_choice` and used by the nightly re-check; a non-default detector not ready is
+  loaded with `load_model` first, and a second `model_not_loaded` refuses with `video_tasks_rejected`; a 10 s video's
+  moments join frames 10 s apart and its spans are at least 10 s; the video `face_detector` row is `stage_off` with
+  faces off. **Guards:** the default choice's request equals the request VC3 left; the existing 2 s moment and span
+  tests pass with the step read from the row. Pending wave: plan tests as the app role of the re-open read (on
+  `ix_analysis_ledger_reopen`), `videos_missing_stage` and the spacing joins; a live harness video with an OCR-only
+  choice, one re-analyzed with a narrower set, and one refused before its first window.
 
 ### VC7 `v8-vc-labeling`: per-still boxes, pose on stills, kept stills, videos sent to a labeling project
 
-- **Files:** new table model in `src/db/models/library_video.py` (`VideoStillBox`), `src/db/repos/video_frames.py`
-  (`store_window` writes still boxes), new `src/db/repos/video_still_reads.py`, `src/services/library/video/analyse_window.py`
-  (`EngineStill.objects`, `_keep`), `analyse_stills.py` (pose rows of a still), `src/domain/video_choice.py`
-  (`VIDEO.built` + `pose`, `still_branches` + `pose`, preset `label_objects`), `src/domain/processing_words.py`
-  (the preset's words), `src/db/models/items.py` (`Detection.track_no`), `src/db/models/photos.py`
-  (`PhotoProvenance.origin_t_s`, `PROVENANCE_KINDS` + `video_still`), `src/services/library/send_to_project.py` (videos
-  in the selection, dry-run counts), `src/schemas/curation/library_people.py` (`SendToProjectRequest`/`Response`
-  fields), new `src/services/library/video/send_stills.py` (the job of 4.10) and its registration (4.10),
-  `src/services/erasure/catalogue.py`, `src/db/table_use.py`, `src/db/phone_marks.py`, `src/domain/photo_refresh.py`,
-  `tests/curation/cross_project_leak/_pg_rows.py`, `docs-site/docs/developer-guide/data-model.mdx`, migration
-  `versions/0077_video_still_boxes.py` + `schema_0077/`, `tests/db/_schema_head.py`, `contracts/`.
-- **Tests (red first):** a window's object boxes are stored per still with class names from the registry and their
-  track numbers; a still's pose rows are stored as `pose` still boxes with key points; `_keep` keeps a boxed still for
-  `label_objects` and drops it for `find_in_videos`; the send job over a fake target: two kept stills make two ingests
-  and one item per box with a machine opinion by name, the provenance row with `origin_t_s`, `reembed_items` then
-  `place_new` called for the new items when the target has `embed_crops`; a second send adds no item; a
-  human-validated class on a target item survives a re-send; the erasure catalog lists the table; cross-project leak
-  rows for the table and the changed route body; an offline statement test of `schema_0077` (RLS, `swap_check`). Done
-  check: "A video analyzed again with `{pose}`" (section 8) holds on the fake path. Pending wave: 0077 up and down; plan
-  tests as the app role for the still-box reads and the page read; the live harness send, with the still items seen in
-  a cluster after the send.
+- **Files, analysis side:** new table model in `src/db/models/library_video.py` (`VideoStillBox`;
+  `VideoFrame.still_sha256`), `src/db/repos/video_frames.py` (`store_window` writes still boxes delete-then-insert per
+  source, writes `still_sha256`), new `src/db/repos/video_still_reads.py`, `src/services/library/video/analyse_window.py`
+  (`EngineStill.objects`, `Pick.boxed`, `Carry.deletable`, `_keep`), `analyse_job.py` (`_Window.add`: `still.objects`,
+  class names, the track `base` offset and `0` to `NULL`), `analyse_ports.py` (the analyzer rows per source),
+  `analyse_stills.py` (pose rows of a still through VC5's reader), `src/domain/video_choice.py` (`VIDEO.built` +
+  `pose`, `still_branches` + `pose`, `keep_stills` rules, preset `label_objects`), `src/domain/processing_words.py`
+  (the preset's and the switch's words), `src/services/erasure/catalogue.py`, `src/db/table_use.py`,
+  `src/db/phone_marks.py`, `src/domain/photo_refresh.py`, `tests/curation/cross_project_leak/_pg_rows.py`,
+  `docs-site/docs/developer-guide/data-model.mdx`, migration `versions/0077_video_still_boxes.py` + `schema_0077/`,
+  `tests/db/_schema_head.py`.
+- **Files, send side:** `src/services/library/send_to_project.py` (videos in the selection, dry-run counts),
+  `src/schemas/curation/library_people.py` (`SendToProjectResponse.n_video_stills`, `n_still_boxes`, default 0),
+  `src/services/projects/combine/job.py` (`run_send_job` runs the still phase after the photos),
+  `src/services/projects/combine/selection.py` (`SendSelection.keep` applied to video keys), new
+  `src/services/library/video/send_stills.py`, `src/clients/photo_path.py` (`land_copy` for still keys) and the front's
+  key class [U of 4.10], `src/services/curation/ingest_objects.py` (`VideoStillOrigin`, `origin_analyser`,
+  `detection_row`), `src/services/curation/ingest_index.py` (`index_items` and `_refuse_unknown_origins` accept the
+  origin), `src/services/curation/item_doc.py` (the item fields `keypoints`, `track_no`),
+  `src/services/curation/ingest_rerun.py` (`Replaces.video_still`), `src/db/models/items.py` (`Detection.track_no`),
+  `src/db/models/photos.py` (`PhotoProvenance.origin_t_s`), `src/db/repos/item_records.py` and
+  `src/services/curation/wire_record.py` (`origin_t_s` in the provenance wire), `docs-site/docs/guides/send-to-project.mdx`,
+  `docs-site/docs/developer-guide/send-to-project-dev.mdx`, `docs/CURATION.md` (send section), `contracts/`. The
+  frontend files that build `SendToProjectResponse` by hand (`frontend/src/lib/library/sendToProject.ts` and its test,
+  `frontend/e2e/stubbed/library/viewer_stub.py`) belong to VC9b; the new fields have defaults, so the frontend check
+  stays green in between. No new job kind: the still phase runs in the send job.
+- **Tests (red first):** a window's object boxes are stored per still with class names from the registry and track
+  numbers that join `video_object_tracks` (offset applied, `0` stored `NULL`); a frame kept through a reset and a
+  replayed window hold one set of still boxes, not two; a still's pose rows are stored as `pose` still boxes with key
+  points; with `keep_stills` off (`full`), `_keep` keeps exactly what it keeps today and no still box is written
+  (**guard**: the existing `_keep` and poster tests, `tests/library/test_video_poster_pick.py`,
+  `test_video_window_store.py`, adapted only for the new dataclass fields); with `label_objects`, a boxed still is kept
+  and a boxed poster candidate replaced by a better still keeps its file; send (modelled on
+  `tests/sharing/test_share_copy.py`'s fake front and target): two kept stills land through `land_copy` with their
+  sha256 and ingest with `detect` and `region` off, the provenance rows are kind `combine` with `origin_t_s`, each
+  still box becomes one item with a machine opinion by name, `keypoints`, `mask_polygon` and `track_no` on its
+  detection row (red today: `_refuse_unknown_origins` refuses a non-project detector, and `detection_row` drops the
+  mask and has no key points), `frame_for_items` is called once per still, and a second send replaces the earlier still
+  items without touching a person's claim; a trashed video, a video under a hide rule and a locked-folder video are left
+  out of the still phase (video cases added to `tests/library/test_exclusion_surfaces.py`,
+  `test_send_to_project_exclusions.py`, `test_send_trashed_left_out.py`, `test_locked_folder.py`); a videos-only
+  selection to a new target creates and activates the target; erasing the library video deletes its sent still photos
+  and their items (`tests/erasure/test_erasure_copies.py` gains the video case: red if the copies used any kind but
+  `combine`) and the catalog lists the table (`tests/storage/test_erasure_catalogue.py`); cross-project leak rows for
+  the table; an offline statement test of `schema_0077` (RLS, unique key). Pending wave: 0077 up and down; plan tests as
+  the app role for `video_still_reads` and the still page read; the live harness send, with the still items seen in a
+  cluster after the send.
 
 ### VC8 `v8-vc-prompts-video`: SAM 3 on kept stills
 
@@ -1271,7 +1458,13 @@ Results go to `02_sources.md` section E and the private run folder; public table
   `person` by name, key points and a crop vector, and appear in cluster review.
 - A re-analysis that would replace the detector or drop a stage is refused until the person confirms the served
   losses; an automatic one skips the video and says so.
-- The default video analysis on a default install (on-demand loading off, default preload) runs exactly as before.
+- A re-analysis refused or failed before its first window leaves the video's frames, faces, text, tracks and vectors
+  as they were; turning a video stage on in the library default empties nothing.
+- With only the C++ video engine, a library set to "Find in videos" ends each video in a visible refusal
+  (`video_engine_lacks_tasks`) and the dispatcher queues none of them again; a version-2 engine re-opens them.
+- The default video analysis on a default install (on-demand loading off, default preload) runs exactly as before and
+  keeps no more stills than today.
+- Erasing a library video deletes the still photos and items its send made in labeling projects.
 - An upload of three photos with three per-file sets stores each with its own branches; a fourth file asking for a
   stage the project has off is refused 422 before anything is stored.
 - A choice that needs a model that is not installed is refused on write, and a stored one is refused by the job with
@@ -1300,11 +1493,15 @@ Results go to `02_sources.md` section E and the private run folder; public table
    need, and today's export keeps writing boxes and says so in its preview. **Not delivered by this plan.**
 6. **SAM 3 on video only on kept stills, in a follow-up job, never per frame?** Recommend yes (section 4.7: inline
    would stall engine slots; `sam3rs`'s tracker takes clicks on frame 0 only).
-7. **Still storage for labeling:** keep every sampled still that has a box when the video's choice has a labeling stage
-   (and every still with `open_vocab`), up to 900 per video? Recommend yes, with the bytes shown in the video detail;
-   the alternative (decode the frame again at send time) risks a box drawn on the wrong frame.
+7. **(changed by the card check) Still storage for labeling:** keep boxed stills only when the video's choice says
+   "Keep stills for labeling" (on in `label_objects`, needed by pose and SAM 3; off in `full` and `find_in_videos`, so
+   the default analysis stores what it stores today), every boxed still up to 900 per video (every still with
+   `open_vocab`)? Recommend yes, with the bytes shown in the video detail; the alternative (decode the frame again at
+   send time) risks a box drawn on the wrong frame.
 8. **Send videos to a labeling project as stills with their boxes, each still ingested as a photo of the target?**
-   Recommend yes; "label a whole track at once" is a later plan on top of the stored track numbers.
+   Recommend yes, in the same send job as photos, with the target's detector off for the still (the still's boxes are
+   its items, so no object appears twice) and the copy recorded like a photo copy, so erasure removes it; "label a
+   whole track at once" is a later plan on top of the stored track numbers.
 9. **Plate reading on video** (per vehicle track, under the plate-text policy) after the rename lane? Recommend yes, as
    VC10 after `v8-plate-names` merges. **Not delivered until the owner says yes.**
 10. **Retire the open-vocabulary set's `run_on_ingest` into the `open_vocab` stage?** Recommend yes (one switch per thing,
@@ -1315,8 +1512,9 @@ Results go to `02_sources.md` section E and the private run folder; public table
     stages plus every stage the video already stores (a whole re-analysis, so nothing stored is lost); a re-analysis
     that would still replace or drop something (a different detector, fewer classes, faces now off, a stage whose model
     is gone) is shown first and needs the person's confirmation, and automatic re-analyses skip such videos and count
-    them. An additive pass (only the missing stage, on stills extracted again) is built only if a measured backlog
-    shows the need.
+    them. Nothing stored is deleted until the new run's first window is written, so a refused or failed re-analysis
+    changes nothing. An additive pass (only the missing stage, on stills extracted again) is built only if a measured
+    backlog shows the need.
 13. **Per-file sets in the upload UI?** Recommend API and manifest only for now; the upload dialog keeps its one
     "Skip for this run" for the whole batch. **No upload UI for per-file sets in this plan.**
 
@@ -1366,3 +1564,45 @@ Each finding was checked against the code on `033fc0e2a5` before it was resolved
 | 24 | minor | The task comes from the manifest via `suppression.head_of`; installation via `resolve_load_dir`; classes via `get_class_names`; `OP_POSE_MODEL` in `TritonModelConfig` (`src/config/settings.py`); `OP_VIDEO_OBJECT_MODEL` in `src/config/video_engine.py`. |
 | 25 | minor | Checklist item 8 now separates red tests from **guard** tests; the cards mark their guards (default request, golden stills, photo tests across the core extraction) and keep a red test per behavior change. |
 | 26 | minor | Kept as owner decisions; questions 5, 9 and 13 now say "not delivered by this plan" so the summary shows the gap. |
+
+### 11.2 Second resolution (card check of VC3, VC6, VC7, 11 Dec; 4 blocking, 13 major, 10 minor)
+
+Each finding was checked against the code on `ef6bb677e5` (F1 and E2 merged) before it was resolved; all of them
+held. Where this table changes a design of the first table, the first table's row is superseded: rows 3 (where model
+refusals live), 6 (refusals instead of the backoff), 9 (no closed-list swap at all now), 12 (one send job, combine
+provenance, `VideoStillOrigin`) and 13 (`frame_for_items` instead of `reembed_items`).
+
+| # | Sev | Resolved how / declined why |
+|---|---|---|
+| X1 | minor | Section 6.1 rewritten: F1 and E2 are merged and gate nothing; VC3 moves to wave 1 and can start now. |
+| X2 | minor | VC4a is named `v8-vc-pose-engine`, the running worktree's name; VC2a already matched. |
+| X3 | minor | 6.1 says VC2a, VC3 and VC4a are exempt from the plate-names rule (no file in common, checked file by file). |
+| X4 | major | The five claims are fixed where they failed: #3 (refusals in the handler, VC3-1), #5 (the reads named, VC6-4), #6 (refusals, VC6-2), #12 (combine provenance, VC7-1), #18 (`docs/CURATION.md` added to 4.3 and VC6). |
+| X5 | minor | VC6 and VC7 file lists completed (`health_report.py`, the four spacing reads, `analyse_run.py`, `analyse_job.py`, `analyse_ports.py`, the positional tests). |
+| VC3-1 | major | 4.9 "Where the refusals live": a new `Analysers::check_tasks` called in the handler right after `check_request` and the readiness check, before `admission.acquire`; `models::object_detector` checks the manifest task (`None` is detect); `service/tests/call.rs` in the card; the test asserts no slot is taken. |
+| VC3-2 | major | 4.9 "No tracker for a video with nothing to track": no detector means `visual` false, no correlation filter, converts only for a due still; red test counts the stub card's converts. |
+| VC3-3 | major | `golden.rs` (its `request(clip)` states the tasks, dump stays bit-equal), `analyser/tests/inputs.rs` and `service/tests/call.rs` added to VC3. |
+| VC3-4 | minor | `_attempt` and the error loop named (`VideoEngineModelNotLoadedError` caught before `VideoEngineRejectedError`, backoff until VC6); the tests go in `tests/library/test_video_analyse_job.py`. |
+| VC3-5 | minor | 4.9 says `ticket_cap` and `ring_target` keep the deployment's detector frame interval; nothing per request changes them. |
+| VC3-6 | minor | The [U] is resolved: no metrics label (no video series exists); `video/metrics.rs` leaves the VC3 list. |
+| VC6-1 | blocking | 4.2: `reset_to_pending` only flags (`reanalyse_from_zero`) and sets the ledger `pending`; the job does every refusable check first and runs the reset statements in the transaction of the run's first window, with the new window; a refusal or failure before that commit leaves the video as it was; backfill and nightly opening delete nothing. Red tests in VC6. |
+| VC6-2 | blocking | 4.2 and 4.11: no capable replica is the refusal `video_engine_lacks_tasks`, and a rejected task statement, `too_many_detectors` or a second `model_not_loaded` is `video_tasks_rejected`: ledger `failed`, visible, out of the dispatcher's walk and budget, re-opened by `reopen_choice_refusals` when the cause is gone. Partly declined: the Processing `PUT` does not refuse a set no current engine runs (engines come and go at run time; the stored choice is configuration); it serves an `engine_note` per row instead. |
+| VC6-3 | major | Resolve only when the run starts from zero; `analysed_choice`, `analysed_stages`, `sample_every_s` are written in the first window's transaction and read by any later job of the run; red test with a new job after a failed one and a changed default. |
+| VC6-4 | major | 4.2 names the reads (`video_moment_reads.py`, `video_object_reads.py`, `video_people_reads.py`, `video_highlight_reads.py` [U]), the join (`coalesce(sample_every_s, 2.0)` on `uq_library_videos_photo`), the signatures (`shown_span(start, end, step)`, `gap_s(step)`, `spans_of_frames(frames, why, step)`), the plan tests, and keeps the 2 s tests as guards. |
+| VC6-5 | major | `reopen_choice_refusals` is called from `health_report.py` (in VC6 with its test); the backfill is `VideoAnalyseRequest.missing_stage` with selector `videos_missing_stage` (keyset, plan test), `BackfillStep.action` `'videos_reanalyse'` with `VideoBackfillRequest`, and the skipped count is served in the answer's `skipped` and recorded as `video_reanalysis` ledger rows. |
+| VC6-6 | major | VC6 states the order (facts, resolve, checks, then `open_ports` from the resolved choice), `still_plan(choice, values)`, `Optional` vectors with `embed_frame` off, the poster's quality-only fallback, and an `{ocr}`-only test; `analyse_run.py` added. |
+| VC6-7 | minor | `docs/CURATION.md`, `test_video_recheck.py`, `test_video_dispatch.py`, `test_video_reanalyse.py`, the wire test's route list, and a route test file `tests/library/test_video_analyse_route.py` added. |
+| VC6-8 | minor | Skipped videos get a `video_reanalysis` `skipped` row excluded by the outdated read (no rescans), the night's budget counts skips, and the re-open read uses the new partial index `ix_analysis_ledger_reopen` keyed on the reopenable reasons. |
+| VC6-9 | minor | `still_plan(choice, values)` stated; the poster always runs `signals`. |
+| VC7-1 | blocking | Still copies are provenance kind `combine` (with `combine_job_id` = the send's run and the new `origin_t_s`), so every erasure statement, the kept-copy walks, `combined_origins`, `path_repair.py` and the wire reader find them unchanged; no new provenance kind and no `swap_check` in 0077. Red test in `tests/erasure/test_erasure_copies.py`. |
+| VC7-2 | blocking | Items follow the open-vocabulary pass on a stored photo: a new `VideoStillOrigin` beside `OpenVocabOrigin`/`ImportOrigin` (the library analyzer, deployment-wide rows), `frame_for_items` for crops and vectors, `index_items(..., video_still=origin, replaces=Replaces(video_still=...))`; `origin_analyser`, `_refuse_unknown_origins` and `detection_row` (mask for this origin, `keypoints`, `track_no`) changed; files and red tests in VC7. |
+| VC7-3 | major | Landing by `land_copy` with `CopyItem(still key, still_sha256)`; `video_frames.still_sha256` written when the still is kept (the job holds `EngineStill.jpeg`); the front's key class for still keys is a [U] with a stop-and-report fallback; the still ingests with `detect` and `region` off (no doubled items); harness modelled on `tests/sharing/test_share_copy.py`. |
+| VC7-4 | major | The still phase runs inside `run_send_job`, so the target lifecycle (new target, videos-only selection) is the photo send's, and each page passes `SendSelection.keep` (trash, hide and block rules failing closed, locked folder); video cases added to the four existing exclusion and trash tests. |
+| VC7-5 | major | `video_still_boxes` has `ordinal` and unique `(video_frame_key, source, ordinal)`; `store_window` and the SAM 3 follow-up delete the frame's boxes of their source before inserting; red test with a frame kept through a reset and a replayed window. |
+| VC7-6 | major | `Pick.boxed` beside `face`, `Carry.deletable` keeps `face or boxed`; `Pick.load` reads `boxed` as `False` when absent, which is the true value for an older checkpoint (not a compatibility default); red test. |
+| VC7-7 | major | Keeping is keyed on a served `keep_stills` switch (on in `label_objects`, needed by pose and SAM 3, off in `full` and `find_in_videos`), so the default analysis keeps what it keeps today and writes no still boxes; GPU row 1 and section 8 hold; the byte figure per still is a [U] the lane reads from the still encode; owner question 7 updated. |
+| VC7-8 | major | `analyse_job.py` (`_Window.add`), `analyse_ports.py` and the positional tests added; the analyzer per source named; `track_no` takes the tracks' `base` offset and `0` is `NULL`, with a test; pose rows come from VC5's reader. |
+| VC7-9 | minor | The provenance insert is its own idempotent statement before `index_items`, which keeps its own commit group. |
+| VC7-10 | minor | The send docs (`send-to-project.mdx`, `send-to-project-dev.mdx`, `docs/CURATION.md`) are in VC7; the new response fields have defaults, and the hand-built frontend responses are VC9b's. |
+| VC7-11 | minor | The first window's reset returns the dropped frames' still keys to `to_delete` (deleted after the commit); erasure removes still files with the frames. |
+| VC7-12 | minor | Nothing to change (the statement-test harness and `head.sql` notes are as the check says). |
