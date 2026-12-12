@@ -26,6 +26,9 @@ nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
 # The host references and emulations of the `track` kernels (`gpu_nn::reference::track`), which the host
 # backend of the visual tracker runs. Loads CUDA at run time only, so this crate builds without a toolkit.
 gpu_nn = { path = "../gpu_nn" }
+# The linear assignment of the ByteTrack and BoT-SORT modes (`lap`): the Kuhn-Munkres solver of
+# https://docs.rs/pathfinding/4.17.0/pathfinding/kuhn_munkres/ (Apache-2.0 OR MIT).
+pathfinding = { version = "=4.17.0", default-features = false }
 thiserror.workspace = true
 # The profile file's TOML (https://docs.rs/toml/1.2.3/toml/) and its serde derive.
 serde = { workspace = true, features = ["derive"] }

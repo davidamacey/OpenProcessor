@@ -7,6 +7,7 @@
 //! - [`appearance`]: `ReID` features and the per-target gallery;
 //! - [`ids`]: the id counter a video's trackers share;
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
+//! - [`lap`]: the optimal assignment under a cost limit;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
@@ -14,6 +15,7 @@
 //!   host or (feature `device`) on the card;
 //! - [`profile`]: the class groups of a tracker, each with its own tracker file, read from a TOML file;
 //! - [`visual`]: the seam a visual tracker plugs into;
+//! - [`modes`]: the `NvDeepSORT`, `ByteTrack` and `BoT-SORT` association modes, each a tracker of its own;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
 // The device backend lends the card side's frame to the kernels (`dcf/device.rs`); without it the
@@ -28,7 +30,9 @@ pub mod config;
 pub mod dcf;
 pub mod ids;
 pub mod kalman;
+pub mod lap;
 pub mod lifecycle;
+pub mod modes;
 pub mod profile;
 pub mod sort;
 pub mod visual;

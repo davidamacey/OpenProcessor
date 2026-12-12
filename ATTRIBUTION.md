@@ -1222,6 +1222,23 @@ documentation and papers; no DeepStream binary or source is read for it.
   cosine similarity of a target's gallery, and the per-object feature output of `sort.rs`. The three files of
   `crates/gpu_track/tests/fixtures/nvidia/` list key names and values as the page shows them; they are written from the
   page, not copied from the SDK's sample files.
+- **ByteTrack** (Zhang, Sun, Jiang, Yu, Weng, Yuan, Luo, Liu and Wang, "ByteTrack: Multi-Object Tracking by Associating
+  Every Detection Box", ECCV 2022, https://arxiv.org/abs/2110.06864; https://github.com/ifzhang/ByteTrack, MIT, Copyright
+  (c) 2021 Yifu Zhang, commit `d1bf0191adff59bc8fcfeaa0b33d3d1642552a99`): the two-pass association, the `fuse_score`
+  cost, the cost limits and the lifecycle rules of `crates/gpu_track/src/modes/` (`bytetrack.rs`, `two_stage.rs`), ported
+  with the changes stated in the module headers (filter, lifecycle and association on this crate's parts). The reference's
+  MIT notice is kept here.
+- **BoT-SORT** (Aharon, Orfaig and Bobrovsky, "BoT-SORT: Robust Associations Multi-Pedestrian Tracking",
+  https://arxiv.org/abs/2206.14651; https://github.com/NirAharon/BoT-SORT, MIT, Copyright (c) 2022 Nir Aharon, commit
+  `251985436d6712aaf682aaaf5f71edb4987224bd`): the fused overlap and appearance cost, its two gates and the moving-average
+  feature of `crates/gpu_track/src/modes/botsort.rs`, ported with the changes stated in its header.
+- **Gst-nvtracker NvDeepSORT** (documentation above) and the DeepSORT paper: the Mahalanobis gate and the appearance
+  term of `crates/gpu_track/src/modes/deepsort.rs`, written from the published equations; the DeepSORT reference code
+  (GPL-3.0) is not read or copied.
+- **pathfinding 4.17.0** (https://github.com/evenfurther/pathfinding, Apache-2.0 OR MIT, Copyright Samuel Tardieu):
+  the Kuhn-Munkres solver behind `crates/gpu_track/src/lap.rs`, the linear assignment of the ByteTrack and BoT-SORT
+  modes; a dependency, not vendored. Its own dependencies added to the build are `deprecate-until` (MIT OR Apache-2.0);
+  `indexmap`, `num-traits`, `rustc-hash` and `thiserror` were already there.
 
 ### The visual tracker (`gpu_track::dcf`, area `track`)
 
