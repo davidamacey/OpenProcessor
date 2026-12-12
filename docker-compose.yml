@@ -702,8 +702,9 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      # tusd's own metrics page (-expose-metrics is on by default), over http or, with TLS, https.
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4617/metrics || wget -q -O /dev/null --no-check-certificate https://127.0.0.1:4617/metrics"]
+      # tusd's own metrics page (-expose-metrics is on by default), over the scheme the entrypoint chose: https
+      # when the TLS files are there, plain http (loopback only) when not. One try, never a http try on https.
+      test: ["CMD-SHELL", "if [ -s /run/secrets/op_tls/fullchain.pem ] && [ -s /run/secrets/op_tls/privkey.pem ]; then wget -q -O /dev/null --no-check-certificate https://127.0.0.1:4617/metrics; else wget -q -O /dev/null http://127.0.0.1:4617/metrics; fi"]
       interval: 30s
       timeout: 5s
       start_period: 10s
