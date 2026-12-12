@@ -540,6 +540,28 @@ async def test_land_copy_names_the_target_library_and_the_recorded_hash_per_item
 
 
 @pytest.mark.asyncio
+async def test_land_copy_names_a_kept_video_still_by_the_key_the_front_reads() -> None:
+    seen: list[Any] = []
+    still = 'projects/3/derived/video/' + 'ab' * 16 + '/stills/000012500.jpg'
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        seen.append(body)
+        return [
+            {
+                'key': still,
+                'landing_key': 'landing/12/h.u.0',
+                'size': 4,
+                'imohash': 'a' * 32,
+                'sha256': SHA,
+            }
+        ]
+
+    got = await _client(_echo(results)).land_copy(12, [photo_path.CopyItem(f'store/{still}', SHA)])
+    assert seen[0] == {'items': [{'key': still, 'project_key': 12, 'sha256': SHA}]}
+    assert got[0].key == f'store/{still}'
+
+
+@pytest.mark.asyncio
 async def test_land_copy_sends_at_most_512_items_a_call_and_keeps_the_order() -> None:
     sizes: list[int] = []
 

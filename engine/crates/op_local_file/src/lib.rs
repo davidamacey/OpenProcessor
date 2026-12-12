@@ -16,6 +16,7 @@ pub mod resolve;
 pub use claim::{ClaimMismatch, FileClaim};
 pub use file_ref::FileRef;
 pub use key::{
-    KeyError, POSTER_RENDITIONS, Root, check_original, check_stored_source, validate_key,
+    KeyError, POSTER_RENDITIONS, Root, check_original, check_stored_source, check_video_still,
+    validate_key,
 };
 pub use resolve::{CanonicalDirError, canonical_dir, resolve_under};
