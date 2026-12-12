@@ -28,6 +28,8 @@ class ProcessingStages(_Wire):
     """Whether each stage runs. Every field is required: a stage set is written whole."""
 
     detect: bool
+    pose: bool
+    open_vocab: bool
     region: bool
     embed_crops: bool
     embed_frame: bool
@@ -45,6 +47,8 @@ class StageOverride(_Wire):
     the project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`)."""
 
     detect: bool | None = None
+    pose: bool | None = None
+    open_vocab: bool | None = None
     region: bool | None = None
     embed_crops: bool | None = None
     embed_frame: bool | None = None

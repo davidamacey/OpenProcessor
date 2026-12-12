@@ -6399,6 +6399,8 @@
           "stage": {
             "enum": [
               "detect",
+              "pose",
+              "open_vocab",
               "region",
               "embed_crops",
               "embed_frame",
@@ -26673,6 +26675,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -58679,6 +58683,14 @@
             "title": "Ocr",
             "type": "boolean"
           },
+          "open_vocab": {
+            "title": "Open Vocab",
+            "type": "boolean"
+          },
+          "pose": {
+            "title": "Pose",
+            "type": "boolean"
+          },
           "previews": {
             "title": "Previews",
             "type": "boolean"
@@ -58694,6 +58706,8 @@
         },
         "required": [
           "detect",
+          "pose",
+          "open_vocab",
           "region",
           "embed_crops",
           "embed_frame",
@@ -79728,6 +79742,28 @@
             ],
             "title": "Ocr"
           },
+          "open_vocab": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Vocab"
+          },
+          "pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose"
+          },
           "previews": {
             "anyOf": [
               {
@@ -79786,6 +79822,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -79806,6 +79844,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -79840,6 +79880,8 @@
           "stage": {
             "enum": [
               "detect",
+              "pose",
+              "open_vocab",
               "region",
               "embed_crops",
               "embed_frame",

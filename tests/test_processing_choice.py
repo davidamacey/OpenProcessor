@@ -33,7 +33,7 @@ from src.domain.processing_choice import (
     stored_choice,
     stored_form,
 )
-from src.domain.processing_plan import ALLOWED, PlanRequest, resolve
+from src.domain.processing_plan import ALLOWED, PlanRequest, RouteKey, resolve
 from src.domain.stage_choice import ChoiceError, ChoiceErrorReason
 
 
@@ -156,6 +156,90 @@ class TestPresets:
         assert named({'detect', 'region'}) == 'detect_and_label'
         assert named({'detect'}) == 'custom'
         assert named(set()) == 'custom'
+
+
+class TestPoseAndPromptStages:
+    """Plan 13 card VC5: ``pose`` (an engine branch) and ``open_vocab`` (the segmenter pass after the
+    ingest) are photo stages of both kinds, need nothing and are in no preset."""
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('stage', ['pose', 'open_vocab'])
+    def test_both_kinds_hold_the_stage_and_no_preset_sets_it(
+        self, kind: ChoiceKind, stage: str
+    ) -> None:
+        assert stage in STAGES
+        assert stage in KIND_ALLOWED[kind]
+        for name in NAMED:
+            assert stage not in (PRESET_STAGES[name][kind] or set()), name
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('stage', ['pose', 'open_vocab'])
+    def test_the_stage_needs_nothing(self, kind: ChoiceKind, stage: str) -> None:
+        assert stage not in STAGE_REQUIRES
+        choice = resolve_choice(kind, stages={stage}, faces_enabled=True)
+        assert choice.stages == {stage}
+        assert choice.preset == 'custom'
+
+    def test_pose_is_the_engine_branch_of_the_same_name_and_open_vocab_is_none(self) -> None:
+        pose = resolve_choice('library', stages={'detect', 'pose'}, faces_enabled=True)
+        assert engine_branches(pose) == ('detect', 'pose')
+        prompts = resolve_choice('library', stages={'open_vocab'}, faces_enabled=True)
+        assert engine_branches(prompts) == ()
+
+    def test_the_plan_of_a_pose_choice_is_one_a_route_accepts(self) -> None:
+        kinds: tuple[tuple[ChoiceKind, RouteKey], ...] = (
+            ('library', 'library_ingest'),
+            ('workspace', 'curation_ingest'),
+        )
+        for kind, route in kinds:
+            choice = resolve_choice(kind, stages={'detect', 'pose'}, faces_enabled=True)
+            plan = ingest_plan(choice)
+            assert plan.route == route
+            assert resolve(route, PlanRequest(plan.branches), faces_enabled=True) == plan
+
+    def test_a_stored_document_without_the_two_keys_is_malformed_not_repaired(self) -> None:
+        old = {
+            'preset': 'full',
+            'stages': {
+                s: True for s in STAGES if s not in ('pose', 'open_vocab', 'faces', 'previews')
+            }
+            | {'previews': False},
+        }
+        with pytest.raises(ChoiceError) as err:
+            stored_choice('library', old, library_faces=False, faces_enabled=True)
+        assert err.value.reason == 'stored_malformed'
+
+    def test_the_stored_form_carries_both_keys(self) -> None:
+        choice = resolve_choice('library', stages={'pose', 'open_vocab'}, faces_enabled=True)
+        stages = stored_form(choice)['stages']
+        assert (stages['pose'], stages['open_vocab']) == (True, True)
+        full = stored_form(resolve_choice('library', preset='full', faces_enabled=True))['stages']
+        assert (full['pose'], full['open_vocab']) == (False, False)
+
+    def test_a_run_cannot_turn_on_a_stage_the_project_has_off(self) -> None:
+        full = resolve_choice('library', preset='full', faces_enabled=True)
+        for stage in ('pose', 'open_vocab'):
+            with pytest.raises(ChoiceError) as err:
+                narrow(full, {stage: True}, faces_enabled=True)
+            assert (err.value.reason, err.value.stage) == ('stage_not_in_choice', stage)
+
+    def test_the_two_features_work_only_with_their_stage(self) -> None:
+        assert FEATURE_NEEDS['poses'] == ('pose',)
+        assert FEATURE_NEEDS['prompt_objects'] == ('open_vocab',)
+        states = {
+            e.feature: e.available
+            for e in effects(resolve_choice('library', preset='full', faces_enabled=True))
+        }
+        assert not states['poses']
+        assert not states['prompt_objects']
+        on = resolve_choice('library', stages={'pose', 'open_vocab'}, faces_enabled=True)
+        states = {e.feature: e.available for e in effects(on)}
+        assert states['poses']
+        assert states['prompt_objects']
+
+    def test_the_words_name_both(self) -> None:
+        assert words.STAGE_LABELS['pose'] == 'Poses'
+        assert words.refusal('missing_dependency', 'pose') == 'Poses must be on first.'
 
 
 class TestRefusals:
@@ -405,8 +489,10 @@ class TestEnginePlan:
 
     def test_the_full_library_runs_every_branch_of_a_library_ingest(self) -> None:
         choice = resolve_choice('library', preset='full', faces_enabled=True)
-        # ``pose`` is an engine branch with no stage of the choice yet (plan 13, VC5)
+        # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
         assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
+        every = resolve_choice('library', stages=set(STAGES) - {'previews'}, faces_enabled=True)
+        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):
@@ -428,9 +514,11 @@ class TestEffects:
         return {e.feature: e.available for e in effects(choice)}
 
     def test_everything_works_under_full(self) -> None:
+        """Everything but the two features whose stages no preset sets (plan 13 section 4.6)."""
         choice = resolve_choice('library', preset='full', faces_enabled=True)
-        assert all(self._states(choice).values())
-        assert set(self._states(choice)) == set(FEATURE_NEEDS)
+        states = self._states(choice)
+        assert {f for f, ok in states.items() if not ok} == {'poses', 'prompt_objects'}
+        assert set(states) == set(FEATURE_NEEDS)
 
     def test_detect_and_label_loses_everything_but_objects_and_plates(self) -> None:
         choice = resolve_choice('library', preset='detect_and_label', faces_enabled=True)

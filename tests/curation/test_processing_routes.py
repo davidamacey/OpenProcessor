@@ -126,7 +126,11 @@ class TestGet:
         }
         assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
         assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm', 'video']
-        assert all(e['available'] and e['sentence'] is None for e in body['effects'])
+        # no preset turns on poses or prompts, so a project on the default choice has those two off
+        off = {e['feature'] for e in body['effects'] if not e['available']}
+        assert off == {'poses', 'prompt_objects'}
+        assert all(e['sentence'] for e in body['effects'] if not e['available'])
+        assert all(e['sentence'] is None for e in body['effects'] if e['available'])
         assert body['staged'] is False
 
     def test_a_workspace_is_offered_no_faces_text_or_video(
@@ -643,7 +647,9 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.reprocess_models import ReprocessRequest
 
     steps = backfill_steps(ALL, 'library')
-    assert [s.stage for s in steps] == [s for s in ALL if s != 'previews']
+    assert [s.stage for s in steps] == [
+        s for s in ALL if s not in ('previews', 'pose', 'open_vocab')
+    ]
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
         if step.suggested_reprocess is not None:

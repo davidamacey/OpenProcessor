@@ -52,6 +52,8 @@ if TYPE_CHECKING:
 
 ProcessingStage = Literal[
     'detect',
+    'pose',
+    'open_vocab',
     'region',
     'embed_crops',
     'embed_frame',
@@ -80,7 +82,16 @@ STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
 KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
     'library': frozenset(STAGES),
     'workspace': frozenset(
-        {'detect', 'region', 'embed_crops', 'embed_frame', 'near_duplicates', 'clustering'}
+        {
+            'detect',
+            'pose',
+            'open_vocab',
+            'region',
+            'embed_crops',
+            'embed_frame',
+            'near_duplicates',
+            'clustering',
+        }
     ),
 }
 
@@ -101,6 +112,7 @@ _FULL_LIBRARY: Final = frozenset[ProcessingStage](
         'clustering',
     }
 )
+# ``pose`` and ``open_vocab`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7).
 _FULL_WORKSPACE: Final = _FULL_LIBRARY & KIND_ALLOWED['workspace']
 PRESET_STAGES: Final[
     Mapping[PresetName, Mapping[ChoiceKind, frozenset[ProcessingStage] | None]]
@@ -122,10 +134,11 @@ PRESET_STAGES: Final[
 """The stages of each preset for each kind. ``None`` is a preset the kind refuses."""
 
 # The engine branches a stage runs. ``region`` only gates the region stage at ingest (the plate pass
-# is the one branch use of it), and ``near_duplicates``, ``clustering`` and ``previews`` gate Python
-# steps, so none of the four is an engine branch here.
+# is the one branch use of it), and ``near_duplicates``, ``clustering``, ``previews`` and ``open_vocab``
+# (the segmenter pass after the ingest) gate Python steps, so none of the five is an engine branch here.
 _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'detect': ('detect',),
+    'pose': ('pose',),
     'embed_crops': ('embed_crops',),
     'embed_frame': ('embed_frame',),
     'faces': ('faces', 'face_embed'),
@@ -144,6 +157,8 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
     'clusters': ('embed_crops', 'clustering'),
     'assist_loop': ('embed_crops', 'clustering'),
     'plates': ('detect',),
+    'poses': ('pose',),
+    'prompt_objects': ('open_vocab',),
 }
 """What each feature a person uses needs, by stage. The words (labels and sentences) are in
 :mod:`src.domain.processing_words`; a feature is offered to a kind only when the kind allows all of

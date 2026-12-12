@@ -28,7 +28,7 @@ export interface BackfillReprocess {
 }
 
 export interface BackfillStep {
-  stage: 'detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
   action: 'near_duplicates_run' | 'cluster_run' | null;
@@ -174,7 +174,7 @@ export interface FeatureEffect {
   label: string;
   available: boolean;
   sentence: string | null;
-  needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
 }
 
 export interface IngestBatchConfig {
@@ -503,6 +503,8 @@ export interface ProcessingProposal {
 
 export interface ProcessingStages {
   detect: boolean;
+  pose: boolean;
+  open_vocab: boolean;
   region: boolean;
   embed_crops: boolean;
   embed_frame: boolean;
@@ -549,6 +551,8 @@ export interface SourceBucket {
 
 export interface StageOverride {
   detect: boolean | null;
+  pose: boolean | null;
+  open_vocab: boolean | null;
   region: boolean | null;
   embed_crops: boolean | null;
   embed_frame: boolean | null;
@@ -561,14 +565,14 @@ export interface StageOverride {
 }
 
 export interface StageRow {
-  stage: 'detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   label: string;
   description: string;
   on: boolean;
   available: boolean;
   unavailable_reason: string | null;
-  needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needed_by: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
 }
 
@@ -616,6 +620,7 @@ export interface VideoChoiceView {
   detectors: DetectorOption[];
   intervals: number[];
   not_followed: string[];
+  waiting: VideoWaiting[];
   backfill: VideoBackfillStep[];
 }
 
@@ -646,6 +651,7 @@ export interface VideoStageRow {
   needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   note: string | null;
+  engine_note: string | null;
 }
 
 export interface VideoStages {
@@ -655,4 +661,10 @@ export interface VideoStages {
   ocr: boolean;
   pose: boolean;
   open_vocab: boolean;
+}
+
+export interface VideoWaiting {
+  reason: string;
+  sentence: string;
+  videos: number;
 }
