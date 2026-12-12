@@ -18,6 +18,7 @@ most 1920, bilinear; the detector's DB boxes come from the engine's own Rust pos
         --line-set SET2 --rec-out OUT2 --coco-text COCO_Text.json --dictionary D
 
     $PY scripts/bench/ocr_precision_accuracy.py map-diff --det-set SET --a OUT_A --b OUT_B   # detector maps
+    $PY scripts/bench/ocr_precision_accuracy.py rec-agree --set SET --a OUT_A --b OUT_B --dictionary D
     $PY scripts/bench/ocr_precision_accuracy.py report --results DIR                       # markdown tables
 
 Subcommands print one JSON object; ``score-*`` also take ``--json-out``. The metrics and their protocols are in
@@ -281,6 +282,21 @@ def score_crops(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def rec_agreement(args: argparse.Namespace) -> dict[str, Any]:
+    """How many lines two recogniser runs over one set read as the same string (exact, then letters and digits only)."""
+    classes = dictionary(args.dictionary)
+    a = read_batches(args.set, args.a, classes)
+    b = read_batches(args.set, args.b, classes)
+    differing = [(k, a[k], b[k]) for k in a if a[k] != b[k]]
+    return {
+        'lines': len(a),
+        'identical': 1 - len(differing) / max(len(a), 1),
+        'identical_normalised': sum(metrics.normalised(a[k]) == metrics.normalised(b[k]) for k in a)
+        / max(len(a), 1),
+        'examples': differing[:8],
+    }
+
+
 def coco_text_truth(path: Path, names: list[str]) -> dict[str, dict[str, Any]]:
     """Per photo: the care words (legible, English), the lines they form, and every other region (do not care)."""
     data = json.loads(path.read_text())
@@ -403,6 +419,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--dictionary', type=Path, required=True)
     p.add_argument('--json-out', type=Path)
+    p = sub.add_parser('rec-agree', help='share of lines two recogniser runs of one set read alike')
+    p.add_argument('--set', type=Path, required=True)
+    p.add_argument('--a', type=Path, required=True)
+    p.add_argument('--b', type=Path, required=True)
+    p.add_argument('--dictionary', type=Path, required=True)
     p = sub.add_parser('map-diff', help="how far two detector runs' maps and DB masks are apart")
     p.add_argument('--det-set', type=Path, required=True)
     p.add_argument('--a', type=Path, required=True)
@@ -433,6 +454,8 @@ def main(argv: list[str] | None = None) -> int:
         result = shapes(args.sets)
     elif args.cmd == 'score-crops':
         result = score_crops(args)
+    elif args.cmd == 'rec-agree':
+        result = rec_agreement(args)
     elif args.cmd == 'map-diff':
         items = json.loads((args.det_set / 'manifest.json').read_text())['items']
         result = report.mask_agreement(

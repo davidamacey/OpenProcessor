@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import argparse
+import json
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 
 from scripts.bench import _ocr_precision_metrics as m, ocr_precision_accuracy as acc
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def det(box: list[float], score: float = 0.9) -> dict:
@@ -88,3 +96,26 @@ def test_the_detector_input_follows_the_live_plan() -> None:
 def test_ctc_collapse_skips_blank_and_repeats() -> None:
     classes = ['blank', 'a', 'b', ' ']
     assert acc.ctc_text(classes, np.array([0, 1, 1, 0, 1, 2, 2, 0, 9])) == 'aab'
+
+
+def test_two_recogniser_runs_are_compared_line_by_line(tmp_path: Path) -> None:
+    dictionary = tmp_path / 'dict.txt'
+    dictionary.write_text('a\nb\n')  # classes: blank, a, b, space
+    (tmp_path / 'manifest.json').write_text(
+        json.dumps(
+            {
+                'kind': 'rec',
+                'items': [{'file': 'x.u8', 'h': 48, 'w': 320, 'n': 2, 'ids': ['p', 'q']}],
+            }
+        )
+    )
+    for run, rows in (('a', [[1, 2, 0], [1, 0, 2]]), ('b', [[1, 2, 0], [2, 0, 2]])):
+        out = tmp_path / run
+        out.mkdir()
+        np.asarray(rows, np.int32).tofile(out / 'x.u8.idx.i32')
+    args = argparse.Namespace(
+        set=tmp_path, a=tmp_path / 'a', b=tmp_path / 'b', dictionary=dictionary
+    )
+    result = acc.rec_agreement(args)
+    assert result['identical'] == 0.5
+    assert result['examples'] == [('q', 'ab', 'bb')]
