@@ -31,6 +31,11 @@ _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantize
 _.rewind  # onnxruntime CalibrationDataReader protocol, called by the quantizer
 _.TritonPythonModel  # Triton's Python backend instantiates the class of this name in a model's model.py
 
+_.pytest_addoption  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_configure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_unconfigure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+_.pytest_sessionfinish  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
+
 # Looked up by string
 _.preset_none  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
 _.preset_balanced_default  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
