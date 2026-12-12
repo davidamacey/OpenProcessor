@@ -26,6 +26,14 @@
     not_seen: 'warn',
   };
   const tone = $derived(TONE[device.state] ?? 'neutral');
+  /** The live pass, in the app's own words; an idle phone says nothing extra. The numbers are the served ones. */
+  const pass = $derived(
+    device.pass_state === 'running'
+      ? `Backing up ${formatCount(device.in_flight)} of ${formatCount(device.pass_total)}`
+      : device.pass_state === 'deferred'
+        ? 'Waiting for the phone'
+        : null,
+  );
 </script>
 
 <li
@@ -76,6 +84,9 @@
       <dd class="tabular-nums text-fg-1">{formatCount(device.failed)}</dd>
     </div>
   </dl>
+  {#if pass}
+    <p class="text-body text-info-text" role="status" data-testid="phone-pass">{pass}</p>
+  {/if}
   {#if device.last_error}
     <p class="text-body text-danger-text" data-testid="phone-last-error">
       {device.last_error}

@@ -1,7 +1,8 @@
 /**
  * "Build memories now": queues the memories build (`POST {L}/memories/build`) and follows its job
  * to the end with the same job read the app uses for every other job. The job's label, its
- * progress and its result are the server's; this adds nothing up and decides no reason. A refusal
+ * progress, its result and, when it made nothing new, its `sentence` are the server's; this adds
+ * nothing up and decides no reason. A refusal
  * (memories switched off, a build already running) is shown as the server worded it.
  */
 import type { JobRefWire } from '$contracts/ts/libraryWire';
@@ -19,6 +20,18 @@ interface Deps {
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+
+/** The served sentence of a build that made nothing new; else the counts of what it made. */
+function outcomeWords(result: JobView['result']): string {
+  const sentence = result?.sentence;
+  if (result?.outcome !== 'made' && typeof sentence === 'string' && sentence)
+    return sentence;
+  const made = num(result?.created) ?? 0;
+  const updated = num(result?.rebuilt) ?? 0;
+  if (made === 0 && updated === 0) return 'No new memories were made';
+  const rebuilt = updated > 0 ? `, updated ${updated.toLocaleString()}` : '';
+  return `Made ${plural(made, 'memory', 'memories')}${rebuilt}`;
+}
 
 export class MemoriesBuild {
   phase = $state<BuildPhase>('idle');
@@ -75,12 +88,7 @@ export class MemoriesBuild {
       this.phase = 'failed';
       return;
     }
-    const made = num(job.result?.created) ?? 0;
-    const updated = num(job.result?.rebuilt) ?? 0;
-    this.outcome =
-      made === 0 && updated === 0
-        ? 'No new memories were made'
-        : `Made ${plural(made, 'memory', 'memories')}${updated > 0 ? `, updated ${updated.toLocaleString()}` : ''}`;
+    this.outcome = outcomeWords(job.result);
     this.phase = 'done';
     this.onmade?.();
   }

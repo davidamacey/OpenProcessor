@@ -24,6 +24,10 @@ const device = (id: string, over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   settings: {},
   state: 'waiting',
   state_label: 'Waiting',
+  in_flight: 0,
+  pass_total: 0,
+  pass_state: 'idle',
+  pass_started_at: null,
   ...over,
 });
 const answer = (list: PhoneDevice[], next: string | null = null): PhoneDevices => ({

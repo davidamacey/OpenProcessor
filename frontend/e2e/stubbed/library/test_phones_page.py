@@ -9,7 +9,16 @@ from pathlib import Path
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
-from phones_stub import CONNECT, LOCAL_CA, PAIRING_CODE, PAIRING_ID, PIN, STATE_WORDS, serve_phones
+from phones_stub import (
+    CONNECT,
+    LOCAL_CA,
+    PAIRING_CODE,
+    PAIRING_ID,
+    PIN,
+    STATE_WORDS,
+    make_phone,
+    serve_phones,
+)
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 
@@ -84,6 +93,22 @@ def test_a_failed_read_shows_the_error_and_retry_reads_again(stub, page, app_url
     _open(page, app_url, viewport, ready='error-state')
     expect(page.get_by_text('The phone list is not available')).to_be_visible()
     _no_sideways_scroll(page)
+
+
+def test_a_phone_with_a_running_pass_shows_backing_up_n_of_m(stub, page, app_url):
+    serve_phones(
+        stub,
+        devices=[
+            make_phone(1, 'waiting', pass_state='running', in_flight=7, pass_total=28),
+            make_phone(2, 'waiting', pass_state='deferred'),
+            make_phone(3, pass_state='idle', in_flight=0, pass_total=0, pass_started_at=None),
+        ],
+    )
+    _open(page, app_url)
+    passes = page.get_by_test_id('phone-pass')
+    expect(passes).to_have_count(2)
+    expect(passes.nth(0)).to_have_text('Backing up 7 of 28')
+    expect(passes.nth(1)).to_have_text('Waiting for the phone')
 
 
 def test_the_built_in_library_shows_the_served_refusal_and_no_way_to_connect(stub, page, app_url):

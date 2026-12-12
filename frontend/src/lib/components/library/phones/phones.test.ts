@@ -56,6 +56,10 @@ const device = (over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   settings: {},
   state: 'failing',
   state_label: 'Stuck on three photos',
+  in_flight: 0,
+  pass_total: 0,
+  pass_state: 'idle',
+  pass_started_at: null,
   ...over,
 });
 const words: PhoneScreenWords = {
@@ -103,6 +107,28 @@ describe('PhoneRow', () => {
       root.querySelector('[data-testid="phone-last-backup"]')?.textContent?.trim(),
     ).toBe('Never');
     expect(root.querySelector('[data-testid="phone-last-error"]')).toBeNull();
+  });
+
+  it('shows "Backing up N of M" while a pass runs, the served numbers as they are', () => {
+    const root = mountUi(PhoneRow, {
+      device: device({ pass_state: 'running', in_flight: 7, pass_total: 28 }),
+      onforget: vi.fn(),
+    });
+    expect(root.querySelector('[data-testid="phone-pass"]')?.textContent?.trim()).toBe(
+      'Backing up 7 of 28',
+    );
+  });
+
+  it('says "Waiting for the phone" when the pass is deferred, and nothing when idle', () => {
+    const deferred = mountUi(PhoneRow, {
+      device: device({ pass_state: 'deferred' }),
+      onforget: vi.fn(),
+    });
+    expect(
+      deferred.querySelector('[data-testid="phone-pass"]')?.textContent?.trim(),
+    ).toBe('Waiting for the phone');
+    const idle = mountUi(PhoneRow, { device: device(), onforget: vi.fn() });
+    expect(idle.querySelector('[data-testid="phone-pass"]')).toBeNull();
   });
 
   it('shows when the phone was last seen beside its last backup', () => {

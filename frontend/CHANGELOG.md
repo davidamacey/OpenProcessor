@@ -27,9 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A phone on the Phones page shows **Backing up N of M** while a pass runs and **Waiting for the phone** when the pass is
+  deferred, from the served pass fields; an idle phone shows nothing extra.
 - **Build memories now** on the Memories page makes the library look for memories at once, shows the job's progress while it
   runs and how it ended ("Made 3 memories", or the server's refusal such as memories being switched off), and reads the lists
-  again when it finishes.
+  again when it finishes. When a build makes nothing new (up to date, too few photos, paused, memories off) the page shows
+  the sentence the server serves for that outcome.
 - The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says
   photos were added (`library.changed` on the project's event stream), so a phone's backup shows with no reload. The scroll
   position and the selection stay. One stream serves every screen; a burst of changes is answered by one read.

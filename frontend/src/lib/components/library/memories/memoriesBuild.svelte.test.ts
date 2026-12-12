@@ -52,6 +52,30 @@ describe('MemoriesBuild', () => {
     expect(ctrl.outcome).toBe('Made 1 memory, updated 2');
   });
 
+  it.each([
+    ['up_to_date', 'Your memories are up to date: there is nothing new to make.'],
+    ['too_few_photos', 'Not enough photos yet: a memory needs at least 5 photos.'],
+    ['paused', 'The build was paused before it finished.'],
+    ['memories_off', 'Memories are switched off in the library settings.'],
+  ])('shows the served sentence of the outcome %s', async (outcome, sentence) => {
+    const { ctrl } = build(
+      job({ result: { created: 0, rebuilt: 0, outcome, sentence } }),
+    );
+    await ctrl.run();
+    expect(ctrl.phase).toBe('done');
+    expect(ctrl.outcome).toBe(sentence);
+  });
+
+  it('keeps its own count line for a build that made memories', async () => {
+    const { ctrl } = build(
+      job({
+        result: { created: 2, rebuilt: 0, outcome: 'made', sentence: 'Made 2 memories.' },
+      }),
+    );
+    await ctrl.run();
+    expect(ctrl.outcome).toBe('Made 2 memories');
+  });
+
   it('says plainly when nothing was made', async () => {
     const { ctrl } = build(job({ result: { created: 0, rebuilt: 0 } }));
     await ctrl.run();

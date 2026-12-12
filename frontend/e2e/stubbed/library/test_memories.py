@@ -209,7 +209,17 @@ def test_build_memories_now_shows_the_jobs_progress_and_outcome_and_reads_the_li
         card, _detail = make_memory(len(data.cards))
         card.update(state='suggested', stage='ready')
         data.cards.append(card)
-        return job('job-build', 'completed', result={'created': 1, 'rebuilt': 0, 'kinds': ['trip']})
+        return job(
+            'job-build',
+            'completed',
+            result={
+                'created': 1,
+                'rebuilt': 0,
+                'kinds': ['trip'],
+                'outcome': 'made',
+                'sentence': 'Made 1 memory.',
+            },
+        )
 
     stub.on('GET', r'/jobs/job-build$', read_job)
     _open(page, app_url)
