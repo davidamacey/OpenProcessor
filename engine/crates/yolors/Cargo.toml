@@ -33,6 +33,10 @@ required-features = ["kernels"]
 name = "device_suppression_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "device_fusion_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # Puts an image on the card for the `run_from_device` leg (`tests/device_gpu.rs`).
 cudakit.workspace = true
