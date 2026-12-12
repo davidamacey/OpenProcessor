@@ -156,8 +156,9 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def live_images(*_a: Any) -> set[str]:
         return set(seen['live'])
 
-    async def flag(_s: Any, keys: Any) -> None:
+    async def flag(_s: Any, keys: Any, confirmed: Any = None) -> None:
         seen['flagged'].append(list(keys))
+        seen['confirmed'] = confirmed
 
     async def requested(_s: Any, keys: Any, choice: Any) -> None:
         seen['requested'].append((list(keys), choice))
@@ -229,6 +230,7 @@ def _row(n: int, **kw: Any) -> VideoChoiceRow:
         'sample_every_s': None,
         'analysed_to_s': None,
         'reanalyse_from_zero': False,
+        'confirmed_losses': None,
     }
     return VideoChoiceRow(**{**base, **kw})
 
@@ -387,6 +389,10 @@ async def test_an_ask_that_replaces_the_detector_is_a_409_with_the_losses_unless
     )
     answer = await reanalyse.start(PROJECT, confirmed)
     assert started['flagged'] == [[3, 4]]
+    assert started['confirmed'] == {
+        3: [('detector_replaced', 'detect')],
+        4: [('detector_replaced', 'detect')],
+    }, 'the losses the person confirmed go with the flag, so the job runs them'
     assert answer.videos == 2
 
 

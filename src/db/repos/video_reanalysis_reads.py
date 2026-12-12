@@ -44,11 +44,12 @@ class VideoChoiceRow:
     sample_every_s: float | None
     analysed_to_s: float | None
     reanalyse_from_zero: bool
+    confirmed_losses: Any
 
 
 _CHOICE_COLUMNS = (
     'ph.photo_key, ph.image_id, v.requested_choice, v.analysed_choice, v.analysed_stages, '
-    'v.sample_every_s, v.analysed_to_s, v.reanalyse_from_zero'
+    'v.sample_every_s, v.analysed_to_s, v.reanalyse_from_zero, v.confirmed_losses'
 )
 _CHOICES_OF = text(
     f'SELECT {_CHOICE_COLUMNS} FROM library_videos v '  # nosec B608  constant fragment

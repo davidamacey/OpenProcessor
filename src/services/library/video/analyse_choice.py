@@ -129,11 +129,23 @@ class StoredRun(Protocol):
     @property
     def reanalyse_from_zero(self) -> bool: ...
 
+    @property
+    def confirmed_losses(self) -> Any: ...
+
 
 def starts_from_zero(video: StoredRun) -> bool:
     """Whether the run starts at 0 s with nothing of its own stored yet: a flagged video, or one with no resume
     point."""
     return video.reanalyse_from_zero or not video.analysed_to_s
+
+
+def confirmed_of(video: StoredRun) -> frozenset[tuple[str, str]]:
+    """The losses the person confirmed when the re-analysis of ``video`` was opened. A document that is not a list of
+    pairs confirms nothing."""
+    found = video.confirmed_losses
+    if not isinstance(found, list):
+        return frozenset()
+    return frozenset((str(p[0]), str(p[1])) for p in found if isinstance(p, list) and len(p) == 2)
 
 
 def asked_choice(inputs: ChoiceInputs, video: StoredRun) -> VideoChoice:
@@ -206,12 +218,14 @@ def _refusal_of_problems(
 
 def plan_for(inputs: ChoiceInputs, video: StoredRun) -> RunChoice | Refusal:
     """The tasks the next run of ``video`` runs, or why it cannot run: a run that starts from zero is asked
-    its own or the library's choice and runs it with every stage already stored; a run already started keeps the
-    choice its first window recorded."""
+    its own or the library's choice and runs it with every stage already stored, and is refused only for a loss
+    the person did not confirm; a run already started keeps the choice its first window recorded."""
     try:
         if starts_from_zero(video):
             run, losses = losses_of(inputs, video, asked_choice(inputs, video))
-            if losses:
+            confirmed = confirmed_of(video)
+            if any((loss.kind, loss.stage) not in confirmed for loss in losses):
+                # a loss the person did not confirm: the models or the faces ceiling changed since the request
                 return Refusal('would_drop_outputs')
         else:
             run = analysed_video_choice(

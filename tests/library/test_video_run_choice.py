@@ -99,6 +99,25 @@ async def test_the_first_window_of_a_flagged_run_carries_the_reset_and_the_recor
 
 
 @pytest.mark.asyncio
+async def test_a_confirmed_loss_is_run_and_its_first_window_resets() -> None:
+    """The request confirmed that the detector is replaced: the job runs, and its first window drops the old."""
+    facts_with_plates = replace(FACTS, detectors={**FACTS.detectors, 'plate_det': ('plate',)})
+    ask = resolve_video_choice(
+        preset='full', detector='plate_det', faces_allowed=True, facts=facts_with_plates
+    )
+    db = _db(_flagged(confirmed_losses=[['detector_replaced', 'detect']]), ask)
+    db.inputs = ChoiceInputs(ask, True, facts_with_plates)
+    _old_frames(db)
+    w = World(FakeEngine([Script(ONE_WINDOW)]), db)
+    w.engine.set_status(V2)
+    result = await run(w)
+    assert isinstance(result, JobResult)
+    assert db.ledger == ('done', None)
+    assert [s.reset for s in db.starts if s is not None] == [True]
+    assert w.engine.requests[0].object_model == 'plate_det'
+
+
+@pytest.mark.asyncio
 async def test_a_flagged_run_starts_at_zero_with_what_survives_its_reset_not_with_the_old_numbers() -> (
     None
 ):

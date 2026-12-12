@@ -68,6 +68,7 @@ def _key(row: reads.VideoChoiceRow) -> str:
             row.analysed_choice,
             row.analysed_stages,
             row.sample_every_s,
+            row.confirmed_losses,
             choice_rules.starts_from_zero(row),
         ],
         sort_keys=True,

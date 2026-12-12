@@ -49,7 +49,7 @@ from src.services.library.video.register import ANALYSER_KIND, video_analyser
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,12 +70,19 @@ class Opening:
     skipped: list[choice_reads.VideoChoiceRow] = field(default_factory=list)
     losses: Counter[tuple[LossKind, VideoStage]] = field(default_factory=Counter)
     """``(kind, stage)`` of each loss, with the number of videos it touches."""
+    confirmed: dict[int, list[tuple[LossKind, VideoStage]]] = field(default_factory=dict)
+    """For each opened video that has losses (confirmed by the request), the losses the job may run with."""
 
 
-async def flag_for_analysis(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> None:
+async def flag_for_analysis(
+    session: AsyncSession,
+    project: uuid.UUID,
+    keys: Sequence[int],
+    confirmed: Mapping[int, Sequence[Sequence[str]]] | None = None,
+) -> None:
     """Flag videos so their next analysis starts from zero and set their ledger row ``pending`` (inside
     ``project_tx``). Nothing stored is dropped: the first window of that run does it."""
-    await video_frames.flag_for_reanalysis(session, keys)
+    await video_frames.flag_for_reanalysis(session, keys, confirmed=confirmed)
     analyser = await video_analyser(session)
     await record_ledger(
         session, project, [LedgerEntry(k, ANALYSER_KIND, analyser, 'pending') for k in keys]
@@ -122,7 +129,12 @@ def plan_opening(
             continue
         if losses:
             opening.losses.update((loss.kind, loss.stage) for loss in losses)
-        (opening.opened if confirm or not losses else opening.skipped).append(video)
+        if confirm or not losses:
+            opening.opened.append(video)
+            if losses:
+                opening.confirmed[video.photo_key] = [(loss.kind, loss.stage) for loss in losses]
+        else:
+            opening.skipped.append(video)
     return opening
 
 
@@ -258,7 +270,7 @@ async def start(project: uuid.UUID, body: VideoAnalyseRequest) -> VideoAnalyseSt
             await record_skipped(session, project, [v.photo_key for v in opening.skipped])
         if opening.opened and not refused:
             keys = [v.photo_key for v in opening.opened]
-            await flag_for_analysis(session, project, keys)
+            await flag_for_analysis(session, project, keys, opening.confirmed)
             if replaces:
                 document = (
                     None

@@ -79,13 +79,15 @@ class VideoJobFacts:
     """What the run's first window stored: the choice, the stages and the step its frames were made with."""
     reanalyse_from_zero: bool
     """The next run starts at 0 s and drops what an earlier one stored with its first window."""
+    confirmed_losses: Any
+    """The losses (``[kind, stage]`` pairs) the person confirmed for that run; ``None``: none."""
 
 
 _FACTS = text(
     'SELECT ph.photo_key, v.video_key, ph.image_id, ph.width, ph.height, v.size_bytes, v.path, v.source_state, v.duration_s, '
     'v.frame_rate, COALESCE(v.rotation_deg, 0) AS rotation_deg, v.analysed_to_s, v.analysed_at, '
     '(ps.trashed_at IS NOT NULL) AS trashed, v.requested_choice, v.analysed_choice, v.analysed_stages, '
-    'v.sample_every_s, v.reanalyse_from_zero '
+    'v.sample_every_s, v.reanalyse_from_zero, v.confirmed_losses '
     'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
     'JOIN photo_state ps ON ps.photo_key = ph.photo_key '
     'WHERE ph.project_id = :project AND ph.image_id = :image_id'
@@ -468,10 +470,14 @@ _REWIND = text(
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
 _RECORD_RUN = text(
     'UPDATE library_videos SET analysed_choice = CAST(:choice AS jsonb), analysed_stages = :stages, '
-    'sample_every_s = :step, reanalyse_from_zero = false WHERE photo_key = :photo'
+    'sample_every_s = :step, reanalyse_from_zero = false, confirmed_losses = NULL WHERE photo_key = :photo'
 ).bindparams(bindparam('stages', type_=ARRAY(Text())))
 _FLAG = text(
-    'UPDATE library_videos SET reanalyse_from_zero = true WHERE photo_key = ANY(:photos)'
+    'UPDATE library_videos SET reanalyse_from_zero = true, confirmed_losses = NULL '
+    'WHERE photo_key = ANY(:photos)'
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+_CONFIRM = text(
+    'UPDATE library_videos SET confirmed_losses = CAST(:losses AS jsonb) WHERE photo_key = ANY(:photos)'
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
 _SET_REQUESTED = text(
     'UPDATE library_videos SET requested_choice = CAST(:choice AS jsonb) WHERE photo_key = ANY(:photos)'
@@ -545,11 +551,25 @@ async def begin_run(
     return dropped
 
 
-async def flag_for_reanalysis(session: AsyncSession, photos: Sequence[int]) -> None:
+async def flag_for_reanalysis(
+    session: AsyncSession,
+    photos: Sequence[int],
+    *,
+    confirmed: Mapping[int, Sequence[Sequence[str]]] | None = None,
+) -> None:
     """Mark videos so their next analysis starts from zero. Nothing stored is dropped now: the first window of
-    that run drops it, in its own transaction."""
-    if photos:
-        await session.execute(_FLAG, {'photos': sorted(set(photos))})
+    that run drops it, in its own transaction. ``confirmed`` names, for a video, the losses (``[kind, stage]``) the
+    person confirmed; the job refuses a loss outside them (a model removed since). Videos with none confirmed
+    clear what an earlier flag left."""
+    if not photos:
+        return
+    await session.execute(_FLAG, {'photos': sorted(set(photos))})
+    groups: dict[str, list[int]] = {}
+    for key, losses in (confirmed or {}).items():
+        if losses:
+            groups.setdefault(json.dumps(sorted([k, s] for k, s in losses)), []).append(key)
+    for document, keys in groups.items():
+        await session.execute(_CONFIRM, {'photos': sorted(keys), 'losses': document})
 
 
 async def set_requested_choice(

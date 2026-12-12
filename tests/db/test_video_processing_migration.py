@@ -34,6 +34,7 @@ VIDEO_COLUMNS = {
     'analysed_stages',
     'sample_every_s',
     'reanalyse_from_zero',
+    'confirmed_losses',
 }
 
 

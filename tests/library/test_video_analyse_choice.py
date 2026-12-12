@@ -117,6 +117,24 @@ async def test_an_ask_that_replaces_the_stored_detector_is_refused_before_anythi
 
 
 @pytest.mark.asyncio
+async def test_a_loss_the_person_confirmed_runs_and_a_loss_outside_it_is_refused() -> None:
+    asked = _choice(preset='full', detector='plate_det', classes=['plate'])
+    stored = {
+        'analysed_to_s': 90.0,
+        'reanalyse_from_zero': True,
+        'analysed_stages': ['detect', 'embed_frame', 'ocr'],
+    }
+    confirmed = facts(**stored, confirmed_losses=[['detector_replaced', 'detect']])
+    run = await resolve_run(Reads(asked), confirmed)
+    assert isinstance(run, RunChoice)
+    assert run.tasks.object_model == 'plate_det'
+    other = facts(**stored, confirmed_losses=[['classes_narrowed', 'detect']])
+    assert await resolve_run(Reads(asked), other) == Refusal('would_drop_outputs')
+    nothing = facts(**stored, confirmed_losses='not a list')
+    assert await resolve_run(Reads(asked), nothing) == Refusal('would_drop_outputs')
+
+
+@pytest.mark.asyncio
 async def test_a_narrower_ask_runs_the_stored_stages_too() -> None:
     stored = facts(
         analysed_to_s=90.0,

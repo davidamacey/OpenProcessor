@@ -25,6 +25,7 @@ DEFAULT = 'yolo26_small_trt'
 FACTS = VideoFacts(
     DEFAULT, {DEFAULT: ('person',)}, frozenset(), pose_installed=False, segmenter_configured=False
 )
+_PLATES = replace(FACTS, detectors={DEFAULT: ('person',), 'plate_det': ('plate',)})
 V0 = engine_client.ReplicaStatus('a:1', pb.EngineStatus(ready=True, slots_free=3))
 V2 = engine_client.ReplicaStatus('b:1', pb.EngineStatus(ready=True, slots_free=3, tasks_version=2))
 
@@ -39,6 +40,7 @@ def _row(key: int, **kw: Any) -> VideoChoiceRow:
         'sample_every_s': None,
         'analysed_to_s': None,
         'reanalyse_from_zero': True,
+        'confirmed_losses': None,
     }
     return VideoChoiceRow(**{**base, **kw})
 
@@ -121,6 +123,23 @@ async def test_a_refusal_whose_cause_is_gone_is_set_pending(world: dict[str, Any
         (5, 'video_analysis', 'pending'),
         (9, 'video_analysis', 'pending'),
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_that_the_person_confirmed_the_loss_of_is_opened(
+    world: dict[str, Any],
+) -> None:
+    world['library'] = resolve_video_choice(
+        preset='full', detector='plate_det', faces_allowed=False, facts=_PLATES
+    )
+    world['facts'] = _PLATES
+    stored = {'analysed_stages': ['detect', 'ocr'], 'analysed_to_s': 90.0}
+    world['pages'][reads.ANALYSIS_KIND] = [
+        _row(5, **stored),
+        _row(6, **stored, confirmed_losses=[['detector_replaced', 'detect']]),
+    ]
+    assert await _run(world) == 1
+    assert world['opened'] == [(6, 'video_analysis', 'pending')]
 
 
 @pytest.mark.asyncio

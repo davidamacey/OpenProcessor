@@ -4,8 +4,9 @@ The names are written out here and never imported from the live code, whose valu
 revision must keep doing what it did. What moves (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
 sections 4.2, 4.12 and 4.13):
 
-* the library's video choice (``project_settings.video_processing``) and the five columns of a video that say what
-  it was asked to run and what its stored frames were made with (``library_videos``);
+* the library's video choice (``project_settings.video_processing``) and the columns of a video that say what
+  it was asked to run, what its stored frames were made with, whether a re-analysis is open and which losses the
+  person confirmed for it (``library_videos``);
 * the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``);
 * the stages a stored analysis ran, for every video analysed before choices were recorded;
 * the reason of a video's skipped ``face_detector`` ledger row: ``faces_disabled`` becomes ``stage_off``, the one
@@ -38,12 +39,14 @@ ADD_COLUMNS: Final = (
         'ADD COLUMN IF NOT EXISTS analysed_choice jsonb NULL, '
         'ADD COLUMN IF NOT EXISTS analysed_stages text[] NULL, '
         'ADD COLUMN IF NOT EXISTS sample_every_s real NULL, '
-        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false'
+        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false, '
+        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL'
     ),
 )
 DROP_COLUMNS: Final = (
     (
         'ALTER TABLE library_videos '
+        'DROP COLUMN IF EXISTS confirmed_losses, '
         'DROP COLUMN IF EXISTS reanalyse_from_zero, '
         'DROP COLUMN IF EXISTS sample_every_s, '
         'DROP COLUMN IF EXISTS analysed_stages, '

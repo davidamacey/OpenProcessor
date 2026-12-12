@@ -41,7 +41,7 @@ def facts(**kw: Any) -> VideoJobFacts:
         'size_bytes': 10_000, 'path': 'store/projects/1/a.mp4', 'source_state': 'present',
         'duration_s': 90.0, 'frame_rate': 30.0, 'rotation_deg': 0, 'analysed_to_s': None,
         'analysed_at': None, 'trashed': False, 'requested_choice': None, 'analysed_choice': None,
-        'analysed_stages': None, 'sample_every_s': None, 'reanalyse_from_zero': False,
+        'analysed_stages': None, 'sample_every_s': None, 'reanalyse_from_zero': False, 'confirmed_losses': None,
     }  # fmt: skip
     return VideoJobFacts(**{**base, **kw})
 
