@@ -610,8 +610,12 @@ def reanalysis_plan(asked: VideoChoice, stored_stages: frozenset[VideoStage] | N
   of the existing kind `detector`, its config the `PoseSpec`; no closed list changes, finding 9) and a class opinion
   by name (`person`, from the pose model's manifest class names), never a raw index. The key points go in a new
   column `detections.keypoints` (`real[]`, `CHECK (keypoints IS NULL OR cardinality(keypoints) % 3 = 0)`), beside
-  `mask_polygon`. A machine pose never overwrites a human- or import-validated class or box (the fold lock rule is
-  untouched: the pose item is a new item, not a write to an existing one).
+  `mask_polygon`. A machine pose never overwrites a human- or
+  import-validated class or box (the fold lock rule is untouched). A pose box that pairs at overlap (IoU) with an
+  existing item, by the record's claim matcher (`src/domain/claim_match.py`), joins that item through the fold
+  instead of making a second person item (decided after the VC5 review): an item a person or an import validated
+  keeps its class and box and gains the key points; only a pose box with no partner is a new item.
+  `tests/db/test_import_record.py` pins it.
 - **Key points on the wire (finding 10).** The path `mask_polygon` takes: `src/db/models/items.py`
   (`Detection.keypoints`), `src/db/repos/item_records.py` (`DetectionRecord.keypoints`, read beside `mask_polygon`),
   `src/services/curation/ingest_objects.py` (the write from the item's fields), `src/services/curation/wire_record.py`

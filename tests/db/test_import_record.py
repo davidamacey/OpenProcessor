@@ -26,7 +26,7 @@ import pytest
 from _app_plan import app_explain
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, scalar, wire
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects import postgresql
 
 from src.db.models.photos import Photo
@@ -313,6 +313,69 @@ def test_an_import_never_overrides_a_person(imported: _Imported) -> None:
     both = _import_labels(imported, 1)
     assert both.conflicts == set()
     assert imported.state(1)[:3] == (0, 'external_label', True)
+
+
+@pytest.mark.usefixtures('bound_async_engine')
+def test_a_pose_box_over_an_import_validated_item_joins_it_and_leaves_its_class_and_box(
+    imported: _Imported,
+) -> None:
+    """Plan 13 section 4.6: a pose box that pairs by overlap with an item the import validated joins that item (no
+    second person item) and its key points land on the item; the fold keeps the import's class and box, the pose
+    model's class opinion (``person``) is only an opinion."""
+    from src.services.record.attach import FoundObject, attach
+    from src.services.record.context import fold_context
+
+    _import_labels(imported, 0)
+    box_sql = 'SELECT bbox FROM item_state WHERE item_key = %s'
+    before = (imported.state(0), imported.scalar(box_sql, imported.items[0]))
+    assert before[0][:3] == (0, 'external_label', True)
+    photo_key = imported.scalar(
+        'SELECT photo_key FROM items WHERE item_key = %s', imported.items[0]
+    )[0]
+    with psycopg.connect(imported.pg.conninfo('super'), autocommit=True) as conn:
+        pose = analyser(conn, name='pose_model')
+    box = (0.1, 0.1, 0.5, 0.5)
+    found = FoundObject(
+        uuid.uuid4().hex,
+        box,
+        {
+            'analyser_id': pose,
+            'bbox': list(box),
+            'class_name': 'person',
+            'class_id': None,
+            'confidence': 0.8,
+            'proposal_name': 'person',
+            'blur_lap_var': None,
+            'blur_lap_ratio': None,
+            'blur_full_var': None,
+            'prompt': None,
+            'mask_polygon': None,
+            'keypoints': [0.2, 0.2, 1.0],
+        },
+    )
+
+    async def run() -> Any:
+        async with async_session_factory()() as session, project_tx(session, imported.project):
+            lock_key = (
+                await session.execute(
+                    text('SELECT lock_key FROM projects WHERE id = :p'), {'p': imported.project}
+                )
+            ).scalar_one()
+            return await attach(
+                session,
+                imported.project,
+                [photo_key],
+                {photo_key: [found]},
+                await fold_context(session, imported.project),
+                lock_key=lock_key,
+            )
+
+    outcome = asyncio.run(run())
+    assert outcome.created == ()
+    assert imported.scalar('SELECT count(*) FROM items WHERE photo_key = %s', photo_key)[0] == 1
+    on_item = 'SELECT count(*) FROM detections WHERE item_key = %s AND keypoints IS NOT NULL'
+    assert imported.scalar(on_item, imported.items[0])[0] == 1
+    assert (imported.state(0), imported.scalar(box_sql, imported.items[0])) == before
 
 
 @pytest.mark.usefixtures('bound_async_engine')
