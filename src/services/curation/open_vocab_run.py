@@ -69,7 +69,7 @@ from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from src.db.repos.rerun_reads import StoredPhoto
     from src.domain.content_ref import PhotoFile
@@ -179,13 +179,29 @@ async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
     return StoredFrame(jpeg, width, height, file)
 
 
-def _polygon(candidate: RegionCandidate) -> list[list[float]] | None:
+def polygon_points(candidate: RegionCandidate) -> list[list[float]] | None:
+    """The candidate's mask outline as ``[x, y]`` points rounded for storage, or ``None`` without a mask."""
     if candidate.mask_polygon is None:
         return None
     return [
         [round(x, _POLYGON_DECIMALS), round(y, _POLYGON_DECIMALS)]
         for x, y in candidate.mask_polygon
     ]
+
+
+async def resolve_target_classes(names: Iterable[str]) -> dict[str, ResolvedClass]:
+    """Each name's class in the bound project's registry (created under the open-vocabulary group when it is
+    new), by the name as given."""
+    registry = get_class_registry()
+    return {
+        name: await ensure_class_by_name(
+            registry,
+            normalize_class_name(name),
+            group=OPEN_VOCAB_CLASS_GROUP,
+            notes='created by an open-vocabulary pass',
+        )
+        for name in set(names)
+    }
 
 
 def open_vocab_origin(ov: OpenVocabSet, revision: int | None) -> OpenVocabOrigin:
@@ -212,7 +228,7 @@ def _detected(
 ) -> DetectedItem:
     x1, y1, x2, y2 = hit.candidate.bbox_norm
     extra: dict[str, Any] = {'source_prompt': hit.prompt}
-    polygon = _polygon(hit.candidate) if target.mask else None
+    polygon = polygon_points(hit.candidate) if target.mask else None
     if polygon is not None:
         extra['mask_polygon'] = polygon
     set_name, revision = origin.pair
@@ -307,15 +323,19 @@ async def plan_open_vocab_image(
     *,
     segment: SegmentImage,
     gate: GateContext | None = None,
+    subject_names: Sequence[str | None] = (),
 ) -> ImagePlan:
     """Gate, segment and select for ``targets`` on ``jpeg`` (a :class:`SegmenterFrame`'s picture)
-    against the photo's items. Writes nothing. Raises ``SegmenterCallError`` on an outage."""
+    against the photo's items. Writes nothing. Raises ``SegmenterCallError`` on an outage.
+
+    ``subject_names`` are class names the gate's first tier counts besides the photo's items (a
+    kept video still has no photo row: its boxes stand in; ``photo_key`` is ``None`` there)."""
     gate = gate or GateContext()
     items = [] if photo_key is None else await _existing(photo_key, ov.name)
     existing: list[ExistingBox] = []
     own: dict[str, str | None] = {}
     existing_ids: dict[str, str | None] = {}
-    names: list[str | None] = []
+    names: list[str | None] = list(subject_names)
     locked_count = 0
     for item in items:
         names.append(item.class_name)
@@ -435,15 +455,7 @@ async def run_open_vocab_image(
         return result
 
     by_target = {(t.prompt, t.class_name): t for t in todo}
-    registry = get_class_registry()
-    resolved: dict[str, ResolvedClass] = {}
-    for name in {h.class_name for h in kept if h.class_name}:
-        resolved[name] = await ensure_class_by_name(
-            registry,
-            normalize_class_name(name),
-            group=OPEN_VOCAB_CLASS_GROUP,
-            notes='created by an open-vocabulary pass',
-        )
+    resolved = await resolve_target_classes({h.class_name for h in kept if h.class_name})
     origin = open_vocab_origin(ov, revision)
     items = [
         _detected(
@@ -491,5 +503,7 @@ __all__ = [
     'load_stored_frame',
     'open_vocab_origin',
     'plan_open_vocab_image',
+    'polygon_points',
+    'resolve_target_classes',
     'run_open_vocab_image',
 ]
