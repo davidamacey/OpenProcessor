@@ -503,3 +503,34 @@ def test_a_stored_form_is_what_the_routes_write() -> None:
         'pose': False,
         'open_vocab': False,
     }
+
+
+def test_the_isolation_sweep_calls_the_video_routes_as_library_routes() -> None:
+    """The three routes are a library's, outside `/library/`: the sweep must refuse them as a workspace and call them
+    against the library world (a request, and either a refusal or "writes nothing" for each write), not skip them."""
+    from fastapi.routing import APIRoute
+
+    from curation.cross_project_leak import _route_tables as tables
+    from src.routers.curation import router as curation_router
+
+    keys = {
+        (method, route.path)
+        for route in curation_router.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods or ()
+        if route.path.startswith('/processing/video')
+    }
+    assert keys == {
+        ('GET', '/processing/video'),
+        ('PUT', '/processing/video'),
+        ('POST', '/processing/video/preview'),
+    }
+    assert not any(path.startswith(tables.POSTGRES_BACKED_PREFIXES) for _m, path in keys)
+    for method, path in keys:
+        assert tables.is_library_route(path), path
+        if method == 'GET':
+            continue
+        assert (method, path) in tables.LIBRARY_REQUESTS, (method, path)
+        assert (method, path) in {*tables.LIBRARY_NO_WRITE, *tables.LIBRARY_REFUSED}, (method, path)
+    # a stale write is a revision conflict (the library's settings row exists by then), which writes nothing
+    assert tables.LIBRARY_REFUSED[('PUT', '/processing/video')][:2] == (409, 'revision_conflict')
