@@ -7,7 +7,9 @@
   import type { Snippet } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import HistoryPanel from '$components/library/history/HistoryPanel.svelte';
   import LibrarySidebar from '$components/library/LibrarySidebar.svelte';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -22,6 +24,7 @@
 
   const isLibrary = $derived(projectsStore.kind === 'library');
   let summary = $state<LibrarySummary | null>(null);
+  let historyOpen = $state(false);
 
   // The photo viewer is a page of its own: remember what had focus as it opens (a tile, a pin,
   // a link), so closing it can give focus back to exactly that.
@@ -52,22 +55,41 @@
     >
       <LibrarySidebar {summary} />
     </aside>
-    <!-- Every screen starts at the pane's left edge: a narrow page (a form, a list) and a wide one
-         (a photo grid) share one left edge, where centring each in a wide pane made it jump.
-         The pane scrolls, so a keyboard reaches it (axe scrollable-region-focusable): it takes focus
-         and has a name, which also lets arrow keys scroll a screen with nothing else to focus. It is
-         positioned so a screen's hidden (`sr-only`, absolute) labels clip inside it instead of widening the page. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-      class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [&_[data-page-width]]:mx-0"
-      role="region"
-      aria-label="Library screen"
-      tabindex="0"
-      data-testid="library-pane"
-    >
-      {@render children()}
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        class="flex shrink-0 items-center justify-end gap-2 border-b border-line px-3 py-1"
+        data-testid="library-toolbar"
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="history"
+          aria-label="History"
+          title="History"
+          data-testid="library-history-button"
+          onclick={() => (historyOpen = true)}
+        />
+      </div>
+      <!-- Every screen starts at the pane's left edge: a narrow page (a form, a list) and a wide one
+           (a photo grid) share one left edge, where centring each in a wide pane made it jump.
+           The pane scrolls, so a keyboard reaches it (axe scrollable-region-focusable): it takes focus
+           and has a name, which also lets arrow keys scroll a screen with nothing else to focus. It is
+           positioned so a screen's hidden (`sr-only`, absolute) labels clip inside it instead of widening the page. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [&_[data-page-width]]:mx-0"
+        role="region"
+        aria-label="Library screen"
+        tabindex="0"
+        data-testid="library-pane"
+      >
+        {@render children()}
+      </div>
     </div>
   </div>
+  {#if historyOpen}
+    <HistoryPanel onclose={() => (historyOpen = false)} />
+  {/if}
 {:else}
   <PageShell>
     <PageHeader title="Library" />

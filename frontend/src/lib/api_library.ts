@@ -10,8 +10,11 @@ import type {
   ByContentResponse,
   LibraryFilter,
   LibraryOpResponse,
+  LibraryOperations,
   LibrarySummary,
   MetadataOpResponse,
+  OperationDetail,
+  OperationsQuery,
   TimelineBuckets,
   TimelineLocate,
   MomentPhotos,
@@ -86,6 +89,33 @@ export function postTrash(body: TrashRequest): Promise<LibraryOpResponse> {
     method: 'POST',
     body: JSON.stringify(body),
   });
+}
+
+/** `GET {L}/operations`: the library's operations, newest first; `kinds` and `mine` narrow it. */
+export function getLibraryOperations(
+  query: Pick<OperationsQuery, 'cursor' | 'limit'> &
+    Partial<Pick<OperationsQuery, 'kinds' | 'mine'>>,
+  signal?: AbortSignal,
+): Promise<LibraryOperations> {
+  return apiFetch<LibraryOperations>(
+    `${scoped()}/library/operations${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/operations/{op_id}`: one operation and a page of the photos it touched. */
+export function getLibraryOperation(
+  opId: string,
+  cursor: string | null,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<OperationDetail> {
+  return apiFetch<OperationDetail>(
+    `${scoped()}/library/operations/${encodeURIComponent(opId)}${qs({ cursor, limit })}`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/operations/{op_id}/undo`: undo one recorded operation, keeping later edits. */
