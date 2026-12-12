@@ -64,7 +64,9 @@ pub use governor::{
     Overrun, RuntimeEvents, VramBudget, VramError, VramProbe, VramSnapshot,
 };
 pub use graphs::{CapturedGraph, GraphCache, GraphError};
-pub use model::{Fault, Job, JobError, LoadContext, LoadError, Model, ModelBuilder};
+pub use model::{
+    Fault, Finish, Job, JobError, Launched, LoadContext, LoadError, Model, ModelBuilder,
+};
 pub use nvml::{
     GpuIdentity, GpuMetricsSink, GpuSample, NvmlLib, NvmlSampler, NvmlSource, SamplerHandle,
 };
@@ -72,7 +74,7 @@ pub use planner::{ALIGNMENT, CONTEXT_MEMORY_ALIGNMENT, MemoryPlan, PlanError, Te
 pub use plans::{PlanStore, PlanStoreError};
 pub use registry::{ModelHandle, ModelRegistry, RegistryError, RuntimeSettings, Unload};
 pub use residency::ModelStatus;
-pub use runner::{ModelRunner, RunnerError, RunnerHandle, SubmitError};
+pub use runner::{Executor, MAX_IN_FLIGHT, ModelRunner, RunnerError, RunnerHandle, SubmitError};
 pub use select::{DeviceSelection, SelectedDevice, VisibleDevices};
 pub use staging::{Download, Mode, NoSink, PinnedBlock, PinnedPool, TransferSink, Upload};
 pub use tune::{TuneEntry, TuneError, TuneKey, TuneLoad};

@@ -5,10 +5,14 @@
     reason = "helper functions outside #[test] fns: a failed setup must fail the test"
 )]
 
+use std::collections::VecDeque;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gpu_runtime::{JobError, LoadError, ModelId, ModelRunner, RunnerError, SubmitError};
+use gpu_runtime::{
+    Executor, JobError, LoadError, MAX_IN_FLIGHT, ModelId, ModelRunner, RunnerError, SubmitError,
+};
 use gpu_sched::{Batch, BatcherConfig, BatcherCore, SystemClock};
 
 #[expect(dead_code, reason = "each test binary uses part of the fixtures")]
@@ -195,4 +199,183 @@ fn a_zero_delay_job_runs_at_once_with_the_job_queued_before_it() {
     assert_eq!(recv(&waiting_rx).unwrap(), 2, "it left in the same batch");
     assert_eq!(*seen.lock().unwrap(), vec![2]);
     runner.shutdown(Duration::from_secs(5)).unwrap();
+}
+
+/// What a [`FakeStream`] saw, in the order it saw it.
+#[derive(Default)]
+struct Trace {
+    /// `launch n` and `wait n`, numbering batches by launch.
+    events: Vec<String>,
+    /// The values of the jobs, in the order they were answered.
+    answered: Vec<u32>,
+    /// The most batches in flight at once.
+    peak: usize,
+    /// Batches still in flight when the executor was dropped.
+    left: usize,
+}
+
+/// An executor over a fake stream: a launch queues the batch, a wait answers it. The first launch
+/// does not return until the test has queued the work it wants due behind it.
+struct FakeStream {
+    trace: Arc<Mutex<Trace>>,
+    flying: VecDeque<(usize, Batch<TestJob, u32>)>,
+    launched: usize,
+    hold_first: Option<Receiver<()>>,
+}
+
+impl Drop for FakeStream {
+    fn drop(&mut self) {
+        self.trace.lock().unwrap().left = self.flying.len();
+    }
+}
+
+impl Executor<TestJob, u32> for FakeStream {
+    fn launch(&mut self, batch: Batch<TestJob, u32>) {
+        if let Some(release) = self.hold_first.take() {
+            release.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        let n = self.launched;
+        self.launched += 1;
+        self.flying.push_back((n, batch));
+        let mut trace = self.trace.lock().unwrap();
+        trace.events.push(format!("launch {n}"));
+        trace.peak = trace.peak.max(self.flying.len());
+    }
+
+    fn complete_oldest(&mut self) {
+        let Some((n, batch)) = self.flying.pop_front() else {
+            return;
+        };
+        let mut trace = self.trace.lock().unwrap();
+        trace.events.push(format!("wait {n}"));
+        for item in batch.items {
+            let v = item.item.value;
+            trace.answered.push(v);
+            item.item.finish(Ok(v + 1));
+        }
+    }
+
+    fn in_flight(&self) -> usize {
+        self.flying.len()
+    }
+}
+
+/// A runner over a [`FakeStream`] whose first launch waits for the returned sender.
+fn fake_stream_runner() -> (
+    ModelRunner<TestJob, u32>,
+    Arc<Mutex<Trace>>,
+    mpsc::Sender<()>,
+) {
+    let trace = Arc::new(Mutex::new(Trace::default()));
+    let (release, hold_first) = mpsc::channel();
+    let exec = FakeStream {
+        trace: Arc::clone(&trace),
+        flying: VecDeque::new(),
+        launched: 0,
+        hold_first: Some(hold_first),
+    };
+    // A delay far longer than the test: a batch leaves when it is full (4 jobs) or at shutdown.
+    let runner = ModelRunner::spawn(
+        ModelId::new("m"),
+        core(Duration::from_secs(600)),
+        Arc::new(SystemClock),
+        Duration::from_secs(5),
+        move || Ok(exec),
+    )
+    .unwrap();
+    (runner, trace, release)
+}
+
+/// Queue `values` as jobs, and give back their replies.
+fn queue(
+    runner: &ModelRunner<TestJob, u32>,
+    values: std::ops::Range<u32>,
+) -> Vec<Receiver<Result<u32, JobError>>> {
+    let handle = runner.handle();
+    values
+        .map(|v| {
+            let (j, rx) = job(v);
+            handle.submit(submission(j)).unwrap();
+            rx
+        })
+        .collect()
+}
+
+#[test]
+fn the_next_batch_is_launched_before_the_current_one_is_waited_for() {
+    let (runner, trace, release) = fake_stream_runner();
+    let mut replies = queue(&runner, 0..4);
+    // The first batch is launching; two more full batches are due behind it.
+    replies.extend(queue(&runner, 4..8));
+    release.send(()).unwrap();
+    let got: Vec<u32> = replies.iter().map(|r| recv(r).unwrap()).collect();
+    assert_eq!(got, (1..=8).collect::<Vec<u32>>());
+    runner.shutdown(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        trace.lock().unwrap().events,
+        ["launch 0", "launch 1", "wait 0", "wait 1"],
+        "batch 1 was launched while batch 0 was in flight, and batch 0 was waited for first"
+    );
+}
+
+#[test]
+fn no_more_than_two_batches_are_in_flight_and_answers_come_in_launch_order() {
+    assert_eq!(MAX_IN_FLIGHT, 2, "the bound the card asked for");
+    let (runner, trace, release) = fake_stream_runner();
+    let mut replies = queue(&runner, 0..4);
+    replies.extend(queue(&runner, 4..12));
+    release.send(()).unwrap();
+    for reply in &replies {
+        recv(reply).unwrap();
+    }
+    runner.shutdown(Duration::from_secs(5)).unwrap();
+    let trace = trace.lock().unwrap();
+    assert_eq!(trace.peak, MAX_IN_FLIGHT);
+    assert_eq!(
+        trace.events,
+        [
+            "launch 0", "launch 1", "wait 0", "launch 2", "wait 1", "wait 2"
+        ]
+    );
+    assert_eq!(trace.answered, (0..12).collect::<Vec<u32>>());
+}
+
+#[test]
+fn a_batch_alone_is_waited_for_at_once_not_held_for_a_next_one() {
+    let (runner, trace, release) = fake_stream_runner();
+    let replies = queue(&runner, 0..4);
+    release.send(()).unwrap();
+    // Nothing else is due: the answer comes without another submission or the shutdown.
+    for reply in &replies {
+        recv(reply).unwrap();
+    }
+    assert_eq!(trace.lock().unwrap().events, ["launch 0", "wait 0"]);
+    runner.shutdown(Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn shutdown_completes_every_batch_in_flight_and_runs_what_was_queued() {
+    let (runner, trace, release) = fake_stream_runner();
+    // Two full batches and a partial one that only the shutdown releases.
+    let mut replies = queue(&runner, 0..4);
+    replies.extend(queue(&runner, 4..10));
+    release.send(()).unwrap();
+    runner.shutdown(Duration::from_secs(5)).unwrap();
+    for reply in &replies {
+        recv(reply).unwrap();
+    }
+    let trace = trace.lock().unwrap();
+    assert_eq!(trace.answered, (0..10).collect::<Vec<u32>>());
+    assert_eq!(
+        trace.left, 0,
+        "nothing was left in flight when the thread ended"
+    );
+    assert_eq!(
+        trace
+            .events
+            .iter()
+            .filter(|e| e.starts_with("wait"))
+            .count(),
+        3
+    );
 }
