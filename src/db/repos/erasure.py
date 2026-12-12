@@ -513,13 +513,19 @@ async def clear_pending(
     return tuple(r.pending_files), dict(r.counts)
 
 
-# Rows of the project that still name each original by its SHA-256: uq_photos_sha256 and
-# ix_photo_files_sha256 (both on (project_id, content_sha256), bytea); hex text in, hex keys out.
+# Rows of the project that still name each original by its SHA-256: uq_photos_sha256, ix_photo_files_sha256 and
+# uq_phone_uploads_content (all on (project_id, content_sha256, ...), bytea); hex text in, hex keys out. A phone's
+# accepted upload that is not finished (queued, waiting or processing) names the bytes before any photo does: the
+# hook keeps the object, writes the row under this original's lock, and the job stores the photo later. A refused
+# upload is no reference: its row is kept to answer verify, and a sent-again file is kept again before its row moves.
 _ROWS_NAMING_ORIGINAL = text(
     """SELECT h AS sha,
   (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
   + (SELECT count(*) FROM photo_files f
-     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex')) AS n
+     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex'))
+  + (SELECT count(*) FROM phone_uploads u
+     WHERE u.project_id = :p AND u.content_sha256 = decode(h, 'hex')
+       AND u.state IN ('queued', 'waiting', 'processing')) AS n
 FROM unnest(CAST(:hexes AS text[])) AS h"""
 ).bindparams(bindparam('hexes', type_=_TEXTS))
 
@@ -527,7 +533,7 @@ FROM unnest(CAST(:hexes AS text[])) AS h"""
 async def count_rows_naming_original(
     session: AsyncSession, project_id: uuid.UUID, sha256_hexes: Sequence[str]
 ) -> dict[str, int]:
-    """How many ``photos`` and ``photo_files`` rows of the project name each original (hex)."""
+    """How many ``photos``, ``photo_files`` and unfinished ``phone_uploads`` rows of the project name each original (hex)."""
     wanted = sorted(set(sha256_hexes))
     if not wanted:
         return {}

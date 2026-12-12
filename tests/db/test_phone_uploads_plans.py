@@ -249,3 +249,17 @@ def test_the_erasure_statement_that_names_a_refused_upload_uses_the_partial_uniq
     conn, project, _devices, _shas, ids = uploads_seed
     refused = _plan(conn, project, erasure._EXPLICIT['phone_uploads'], {'p': project, 'wires': ids})
     _uses(refused, 'uq_phone_uploads_original_id')
+
+
+def test_the_erasure_count_of_an_original_reads_the_uploads_by_the_content_key(
+    uploads_seed,
+) -> None:
+    conn, project, _devices, shas, _ids = uploads_seed
+    found = _plan(
+        conn,
+        project,
+        erasure._ROWS_NAMING_ORIGINAL,
+        {'p': project, 'hexes': [s.hex() for s in shas]},
+    )
+    assert 'uq_phone_uploads_content' in found, found
+    assert 'Seq Scan on phone_uploads' not in found, found
