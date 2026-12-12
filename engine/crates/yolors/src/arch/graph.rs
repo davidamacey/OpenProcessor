@@ -62,15 +62,52 @@ pub enum WeightLayout {
     },
 }
 
-/// One tensor the architecture needs: its checkpoint name, its shape there and its layout.
+/// One checkpoint tensor and its shape there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeightPlan {
+pub struct Part {
     /// The state-dict key.
     pub name: String,
     /// The shape in the checkpoint.
     pub shape: Vec<usize>,
+}
+
+/// One weight of the program: a checkpoint tensor re-laid for the kernels, or, for sibling
+/// convolutions fused into one launch, the tensors of every sibling laid one after the other along
+/// the output channels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeightPlan {
+    /// The state-dict key (of the first tensor, for a fused weight).
+    pub name: String,
+    /// The shape in the checkpoint (of the first tensor, for a fused weight).
+    pub shape: Vec<usize>,
     /// The kernel layout.
     pub layout: WeightLayout,
+    /// The tensors after the first that a fused weight joins (empty for every other weight).
+    pub joined: Vec<Part>,
+}
+
+impl WeightPlan {
+    /// Every checkpoint tensor the weight is made of, in the order they are joined.
+    pub fn parts(&self) -> impl Iterator<Item = Part> + '_ {
+        std::iter::once(Part {
+            name: self.name.clone(),
+            shape: self.shape.clone(),
+        })
+        .chain(self.joined.iter().cloned())
+    }
+}
+
+/// Whether sibling convolutions that read one input are lowered as one launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fusion {
+    /// Sibling dense convolutions (one input, one geometry, one activation, outputs side by side in
+    /// one buffer) are one launch over their weights joined along the output channels. Every output
+    /// element sums the same products in the same order, so the answer is the unfused one bit for bit.
+    #[default]
+    Siblings,
+    /// One launch per convolution: the reference the fused program is proven against, and the
+    /// tensor list of an architecture ([`expected_tensors`]).
+    Off,
 }
 
 /// A feature map: a view and its height and width in pixels.
@@ -127,8 +164,34 @@ pub struct ConvSpec<'a> {
     pub act: Activation,
 }
 
+/// The weight and bias tensor names of a convolution.
+fn tensor_names(params: Params<'_>) -> (String, String) {
+    match params {
+        Params::Folded(n) => (format!("{n}.conv.weight"), format!("{n}.conv.bias")),
+        Params::Plain(n) => (format!("{n}.weight"), format!("{n}.bias")),
+    }
+}
+
+/// Whether `a` and `b` are one launch in disguise: dense, no residual, the same input, geometry and
+/// activation, and outputs that are adjacent channel ranges of one buffer (`b` right after `a`), so
+/// the joined launch writes `a`'s range then `b`'s.
+fn fusable(a: &ConvSpec<'_>, b: &ConvSpec<'_>) -> bool {
+    let (da, db) = (a.dst, b.dst);
+    a.kind == ConvKind::Dense
+        && b.kind == ConvKind::Dense
+        && a.residual.is_none()
+        && b.residual.is_none()
+        && a.src == b.src
+        && (a.k, a.stride, a.act) == (b.k, b.stride, b.act)
+        && da.hw == db.hw
+        && da.view.buf == db.view.buf
+        && da.view.row_off == db.view.row_off
+        && da.view.c_off + da.view.c == db.view.c_off
+}
+
 /// The state of a lowering: buffers, weights and steps so far.
 pub struct Lowering {
+    fusion: Fusion,
     input_hw: (usize, usize),
     buffers: Vec<BufferDesc>,
     descs: Vec<WeightDesc>,
@@ -149,7 +212,14 @@ impl Lowering {
     /// A lowering for a network input of `input_hw`.
     #[must_use]
     pub fn new(input_hw: (usize, usize)) -> Self {
+        Self::with_fusion(input_hw, Fusion::default())
+    }
+
+    /// A lowering for a network input of `input_hw` that fuses sibling convolutions as `fusion` says.
+    #[must_use]
+    pub fn with_fusion(input_hw: (usize, usize), fusion: Fusion) -> Self {
         Self {
+            fusion,
             input_hw,
             buffers: Vec::new(),
             descs: Vec::new(),
@@ -196,6 +266,7 @@ impl Lowering {
             name,
             shape,
             layout,
+            joined: Vec::new(),
         });
         WeightId(u32::try_from(self.weights.len() - 1).unwrap_or(u32::MAX))
     }
@@ -242,6 +313,52 @@ impl Lowering {
             ConvKind::Depthwise => (WeightLayout::Depthwise { wc }, c.k * c.k * wc, 1),
         };
         let (weight, bias) = self.conv_weights(c.params, c_out, in_ch, c.k, layout, len);
+        self.push_conv(c, (weight, bias), wc);
+    }
+
+    /// Emits two sibling convolutions `a` and `b`: one launch when [`Fusion::Siblings`] is on and they
+    /// read one input alike (one geometry, one activation) and write adjacent channel ranges of one
+    /// buffer, else one each.
+    pub fn conv_pair(&mut self, a: &ConvSpec<'_>, b: &ConvSpec<'_>) {
+        if self.fusion == Fusion::Off || !fusable(a, b) {
+            self.conv(a);
+            self.conv(b);
+            return;
+        }
+        let wc = a.src.view.c.next_multiple_of(8);
+        let in_ch = a.src.view.c;
+        let (ca, cb) = (a.dst.view.c, b.dst.view.c);
+        let (weight, bias) = self.conv_weights(
+            a.params,
+            ca,
+            in_ch,
+            a.k,
+            WeightLayout::Dense { wc },
+            (ca + cb) * a.k * a.k * wc,
+        );
+        let (wb, bb) = tensor_names(b.params);
+        let part = |name: String, shape: Vec<usize>| Part { name, shape };
+        self.weights[weight.0 as usize]
+            .joined
+            .push(part(wb, vec![cb, in_ch, b.k, b.k]));
+        self.weights[bias.0 as usize]
+            .joined
+            .push(part(bb, vec![cb]));
+        self.descs[bias.0 as usize].len = ca + cb;
+        let joint = ConvSpec {
+            dst: Map {
+                view: View {
+                    c: ca + cb,
+                    ..a.dst.view
+                },
+                hw: a.dst.hw,
+            },
+            ..*a
+        };
+        self.push_conv(&joint, (weight, bias), wc);
+    }
+
+    fn push_conv(&mut self, c: &ConvSpec<'_>, (weight, bias): (WeightId, WeightId), wc: usize) {
         self.steps.push(Step::Conv(Conv {
             kind: c.kind,
             src: c.src.view,
@@ -267,10 +384,7 @@ impl Lowering {
         layout: WeightLayout,
         len: usize,
     ) -> (WeightId, WeightId) {
-        let (w, b) = match params {
-            Params::Folded(n) => (format!("{n}.conv.weight"), format!("{n}.conv.bias")),
-            Params::Plain(n) => (format!("{n}.weight"), format!("{n}.bias")),
-        };
+        let (w, b) = tensor_names(params);
         let weight = self.weight(w, vec![c_out, in_ch, k, k], layout, len);
         let bias = self.weight(b, vec![c_out], WeightLayout::Bias, c_out);
         (weight, bias)
@@ -449,6 +563,19 @@ fn plan(spec: &Spec) -> Result<Plan, SpecError> {
 /// [`SpecError::NotBuilt`] and [`SpecError::TaskNotBuilt`] for a graph or head this crate does not
 /// build.
 pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError> {
+    lower_with(spec, input_hw, Fusion::default())
+}
+
+/// [`lower`] with sibling convolutions fused as `fusion` says.
+///
+/// # Errors
+///
+/// As [`lower`].
+pub fn lower_with(
+    spec: &Spec,
+    input_hw: (usize, usize),
+    fusion: Fusion,
+) -> Result<Lowered, SpecError> {
     heads::check_task(spec)?;
     let plan = plan(spec)?;
     let largest = 1usize << plan.scale.iter().copied().max().unwrap_or(0);
@@ -463,7 +590,7 @@ pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError
             multiple: largest,
         });
     }
-    let mut lw = Lowering::new(input_hw);
+    let mut lw = Lowering::with_fusion(input_hw, fusion);
     let hw_of = |scale: usize| (input_hw.0 >> scale, input_hw.1 >> scale);
     let mut values: Vec<Map> = Vec::with_capacity(spec.layers.len());
     for (cat, layer) in spec.layers.iter().enumerate() {
@@ -519,7 +646,7 @@ pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError
     Err(SpecError::NotBuilt("the model has no head".to_owned()))
 }
 
-/// The tensors `spec` needs, by lowering it at the smallest valid input.
+/// The tensors `spec` needs, one plan each, by lowering it unfused at the smallest valid input.
 ///
 /// # Errors
 ///
@@ -527,5 +654,5 @@ pub fn lower(spec: &Spec, input_hw: (usize, usize)) -> Result<Lowered, SpecError
 pub fn expected_tensors(spec: &Spec) -> Result<Vec<WeightPlan>, SpecError> {
     heads::check_task(spec)?;
     let largest = 1usize << plan(spec)?.scale.iter().copied().max().unwrap_or(0);
-    Ok(lower(spec, (largest, largest))?.weights)
+    Ok(lower_with(spec, (largest, largest), Fusion::Off)?.weights)
 }

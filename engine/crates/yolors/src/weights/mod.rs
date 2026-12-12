@@ -21,7 +21,8 @@ use crate::manifest::Manifest;
 
 fn tensor_plans(plan: &[WeightPlan]) -> Vec<TensorPlan> {
     plan.iter()
-        .map(|w| TensorPlan::new(w.name.as_str(), &w.shape))
+        .flat_map(WeightPlan::parts)
+        .map(|p| TensorPlan::new(p.name.as_str(), &p.shape))
         .collect()
 }
 
@@ -57,6 +58,6 @@ pub fn load(
         &tensor_plans(plan),
     )?;
     plan.iter()
-        .map(|w| Ok(layout::relayout(ckpt.get(&w.name)?, w)))
+        .map(|w| layout::relayout(w, |name| ckpt.get(name)))
         .collect()
 }
