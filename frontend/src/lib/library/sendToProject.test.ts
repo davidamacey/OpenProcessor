@@ -11,6 +11,8 @@ const answer = (over: Record<string, unknown> = {}) => ({
   dry_run: true,
   n_photos: 2,
   n_items: 3,
+  n_video_stills: 0,
+  n_still_boxes: 0,
   classes: [{ class_name: 'dog', display_name: 'Dog', count: 2 }],
   n_left_out_by_rules: 0,
   n_left_out_trashed: 0,
@@ -102,6 +104,9 @@ describe('sendParts', () => {
         n_items_copied: 4,
         n_classes_copied: 2,
         n_left_out_by_rules: 1,
+        n_video_stills_copied: 0,
+        n_still_items_copied: 0,
+        n_video_stills_failed: 0,
       },
     });
     const bodies = vi.mocked(postSendToProject).mock.calls.map((c) => c[0]);

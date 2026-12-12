@@ -74591,11 +74591,14 @@
             "n_items": 180,
             "n_left_out_by_rules": 0,
             "n_left_out_trashed": 0,
-            "n_photos": 120
+            "n_photos": 120,
+            "n_still_boxes": 31,
+            "n_video_stills": 14
           }
         ],
         "properties": {
           "classes": {
+            "description": "Classes by name of the items the copy brings: the photos objects and the stills boxes.",
             "items": {
               "$ref": "#/components/schemas/ObjectCount"
             },
@@ -74635,7 +74638,20 @@
             "type": "integer"
           },
           "n_photos": {
+            "description": "Photos the target does not hold yet (a video is never one).",
             "title": "N Photos",
+            "type": "integer"
+          },
+          "n_still_boxes": {
+            "default": 0,
+            "description": "Boxes on those stills: each becomes an item in the target.",
+            "title": "N Still Boxes",
+            "type": "integer"
+          },
+          "n_video_stills": {
+            "default": 0,
+            "description": "Kept stills of the selected videos that hold boxes: each is sent as a photo.",
+            "title": "N Video Stills",
             "type": "integer"
           }
         },
@@ -74643,6 +74659,8 @@
           "dry_run",
           "n_photos",
           "n_items",
+          "n_video_stills",
+          "n_still_boxes",
           "classes",
           "n_left_out_by_rules",
           "n_left_out_trashed",

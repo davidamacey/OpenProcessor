@@ -263,6 +263,15 @@ _put(
     'OUTDATED_STORYBOARD_SQL',
 )
 _put(
+    _repo('video_still_reads'),
+    'video_aware',
+    "lane L-VC7 (plan 13 VC7): a send reads the kept stills of the selected videos (the frame rows of the video's photo key; "
+    'the photos row gives the video public id), and splits the videos from the photos among the keys of a selection '
+    "by the media kind it asks for ('video')",
+    '_STILLS',
+    '_VIDEOS_AMONG',
+)
+_put(
     _repo('video_prepare_reads'),
     'photo_only',
     "F2a: the clips of today's Live photos: a still with a stored clip, never a video (media_kind = 'photo')",

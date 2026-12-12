@@ -4249,6 +4249,9 @@ export interface SendToProjectJobResult {
   n_items_copied: number;
   n_classes_copied: number;
   n_left_out_by_rules: number;
+  n_video_stills_copied: number;
+  n_still_items_copied: number;
+  n_video_stills_failed: number;
 }
 
 export interface SendToProjectRequest {
@@ -4262,6 +4265,8 @@ export interface SendToProjectResponse {
   dry_run: boolean;
   n_photos: number;
   n_items: number;
+  n_video_stills: number;
+  n_still_boxes: number;
   classes: ObjectCount[];
   n_left_out_by_rules: number;
   n_left_out_trashed: number;

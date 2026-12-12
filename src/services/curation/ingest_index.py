@@ -98,6 +98,7 @@ from src.services.curation.ingest_objects import (
     Detectors,
     ImportOrigin,
     OpenVocabOrigin,
+    VideoStillOrigin,
     detector_analysers,
     found_objects,
     import_analysers,
@@ -289,6 +290,8 @@ class PreparedImage:
     pose: PoseOrigin | None = None
     """The pose model that ran on this photo: the box origin of its people among the items, and the ``pose``
     ledger row's ``done`` (``None``: no pose pass ran on this photo in this call)."""
+    video_still: VideoStillOrigin | None = None
+    """The finders of the boxes of a video's kept still, when this photo is one (a send from a library's video)."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -322,6 +325,7 @@ async def prepare_image(
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
     pose: PoseOrigin | None = None,
+    video_still: VideoStillOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -338,7 +342,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [], open_vocab, import_origin, replaces, pose,
+        detector_errors or [], open_vocab, import_origin, replaces, pose, video_still,
     )  # fmt: skip
 
 
@@ -912,12 +916,14 @@ async def index_items(
     import_origin: ImportOrigin | None = None,
     replaces: Replaces | None = None,
     pose: PoseOrigin | None = None,
+    video_still: VideoStillOrigin | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
     image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
     open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
     of them (their box origin is its pair); ``replaces`` the earlier output of a re-run that the
-    stored photo loses first; ``pose`` the pose model whose people are among the items."""
+    stored photo loses first; ``pose`` the pose model whose people are among the items;
+    ``video_still`` the finders of the boxes when the photo is a kept still of a video."""
     await require_encoder_for(*encoder_targets())
     prepared = await prepare_image(
         service,
@@ -928,6 +934,7 @@ async def index_items(
         import_origin=import_origin,
         replaces=replaces,
         pose=pose,
+        video_still=video_still,
     )
     if isinstance(prepared, IndexOutcome):
         return prepared
@@ -943,6 +950,7 @@ __all__ = [
     'OpenVocabOrigin',
     'PreparedImage',
     'Replaces',
+    'VideoStillOrigin',
     'commit_group',
     'index_items',
     'prepare_image',

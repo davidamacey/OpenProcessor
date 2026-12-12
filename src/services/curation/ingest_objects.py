@@ -47,6 +47,16 @@ class OpenVocabOrigin:
         return (self.set_name, self.revision)
 
 
+@dataclass(frozen=True)
+class VideoStillOrigin:
+    """The finders of the boxes of a kept still of a library's video: the object detector of the video engine
+    (an analyser of kind ``video_objects``) and the pose model (a ``detector``). Analyser rows are deployment-wide, so
+    the library's own ids stand in the project that receives the still; the items name their finder by the same
+    ``(box_detector, box_detector_version)`` pair every box does, and this maps each pair to its analyser."""
+
+    analysers: Mapping[tuple[str, str | None], int]
+
+
 IMPORT_ANALYSER_NAME = 'dataset_import'
 
 
@@ -170,9 +180,13 @@ def origin_analyser(
     open_vocab: int | None,
     imported: int | None = None,
 ) -> int | None:
-    """The analyser of an object's box origin: the photo's open-vocabulary run or import when the
-    object names it, else a detector of the service's list; ``None`` for any other origin."""
+    """The analyser of an object's box origin: a finder of the photo's video still, the photo's open-vocabulary
+    run or import when the object names it, else a detector of the service's list; ``None`` for any other origin."""
     pair = (item.box_detector, item.box_detector_version)
+    if p.video_still is not None and item.box_detector is not None:
+        found = p.video_still.analysers.get((item.box_detector, item.box_detector_version))
+        if found is not None:
+            return found
     if p.open_vocab is not None and open_vocab is not None and pair == p.open_vocab.pair:
         return open_vocab
     if p.import_origin is not None and imported is not None and pair == p.import_origin.pair:
@@ -186,7 +200,8 @@ def detection_row(
     """The object's ``detections`` row; every row names the open-vocabulary columns (attach
     writes one column set per call), set only for an open-vocabulary run's object."""
     item, box_var = p.items[idx], p.box_vars[idx]
-    outline = item.extra_fields.get('mask_polygon') if open_vocab else None
+    still = p.video_still is not None and analyser_id in p.video_still.analysers.values()
+    outline = item.extra_fields.get('mask_polygon') if open_vocab or still else None
     # an import's own boxes, and the detector's boxes it proposed (``proposed_by_import``): an
     # undo deletes both by this id
     import_id = item.extra_fields.get('proposed_by_import')
@@ -208,6 +223,7 @@ def detection_row(
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
         'keypoints': item.extra_fields.get('keypoints'),
+        'track_no': item.extra_fields.get('track_no'),
         'import_id': uuid.UUID(import_id) if import_id else None,
     }
 

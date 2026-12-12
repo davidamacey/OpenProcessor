@@ -33,6 +33,9 @@ class SendSelection:
     """Whether the objects on the photos travel with them."""
     existing_target: bool
     """The target was there before the send (it is not built or settled by the job)."""
+    video_keys: tuple[int, ...] = ()
+    """Source video keys, ascending and unique: the videos whose kept stills the still phase sends. A video is
+    never in ``photo_keys``: the page step copies photos only."""
     n_left_out_by_rules: int = 0
     keep: KeepPhotos | None = field(default=None, compare=False)
     """The keys of a page that may still leave the source, read again when the page is copied (the
@@ -50,6 +53,7 @@ class SendSelection:
             'photo_keys': list(self.photo_keys),
             'include_items': self.include_items,
             'existing_target': self.existing_target,
+            'video_keys': list(self.video_keys),
             'n_left_out_by_rules': self.n_left_out_by_rules,
         }
 
@@ -59,6 +63,7 @@ class SendSelection:
             photo_keys=tuple(int(k) for k in raw['photo_keys']),
             include_items=bool(raw['include_items']),
             existing_target=bool(raw['existing_target']),
+            video_keys=tuple(int(k) for k in raw.get('video_keys') or ()),
             n_left_out_by_rules=int(raw.get('n_left_out_by_rules') or 0),
         )
 

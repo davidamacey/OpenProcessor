@@ -550,6 +550,8 @@ class SendToProjectResponse(LibraryResponse):
         dry_run=True,
         n_photos=120,
         n_items=180,
+        n_video_stills=14,
+        n_still_boxes=31,
         classes=[sample(ObjectCount)],
         n_left_out_by_rules=0,
         n_left_out_trashed=0,
@@ -557,9 +559,18 @@ class SendToProjectResponse(LibraryResponse):
     )
 
     dry_run: bool
-    n_photos: int
+    n_photos: int = Field(description='Photos the target does not hold yet (a video is never one).')
     n_items: int
-    classes: list[ObjectCount]
+    n_video_stills: int = Field(
+        default=0,
+        description='Kept stills of the selected videos that hold boxes: each is sent as a photo.',
+    )
+    n_still_boxes: int = Field(
+        default=0, description='Boxes on those stills: each becomes an item in the target.'
+    )
+    classes: list[ObjectCount] = Field(
+        description='Classes by name of the items the copy brings: the photos objects and the stills boxes.'
+    )
     n_left_out_by_rules: int = Field(
         default=0, description='Photos left out by rules; 0 until the rules of chapter 5 exist.'
     )
@@ -573,13 +584,31 @@ class SendToProjectJobResult(LibraryResponse):
     """The ``result`` of the send job."""
 
     model_config = example(
-        n_photos_copied=120, n_items_copied=180, n_classes_copied=3, n_left_out_by_rules=0
+        n_photos_copied=120,
+        n_items_copied=180,
+        n_classes_copied=3,
+        n_left_out_by_rules=0,
+        n_video_stills_copied=14,
+        n_still_items_copied=31,
+        n_video_stills_failed=0,
     )
 
     n_photos_copied: int
     n_items_copied: int
     n_classes_copied: int
-    n_left_out_by_rules: int
+    n_left_out_by_rules: int = Field(
+        description='Photos and videos the library rules left out when their page was copied.'
+    )
+    n_video_stills_copied: int = Field(
+        default=0, description='Kept stills of videos now in the target with their boxes as items.'
+    )
+    n_still_items_copied: int = Field(
+        default=0, description='Items made from the boxes of those stills.'
+    )
+    n_video_stills_failed: int = Field(
+        default=0,
+        description='Stills that could not be landed, ingested or indexed (each is in the log with its reason).',
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals(), frozenset({FaceBatch}))

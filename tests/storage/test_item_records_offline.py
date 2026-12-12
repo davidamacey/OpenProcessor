@@ -168,12 +168,14 @@ def _prov(
     *,
     kind: str = 'import',
     origin: tuple[str, uuid.UUID] | None = None,
+    origin_t_s: float | None = None,
 ) -> dict[str, Any]:
     return {
         'photo_key': photo_key,
         'kind': kind,
         'origin_project_slug': origin[0] if origin else None,
         'origin_image_id': origin[1] if origin else None,
+        'origin_t_s': origin_t_s,
         'dataset_split': split,
         'label_state': label_state,
     }
@@ -183,7 +185,7 @@ def test_an_items_origin_comes_from_its_photos_combine_rows_and_its_combine_clai
     other = uuid.UUID(int=900)
     provenance = [
         _prov(100, 'train', None, kind='combine', origin=('cars-a', uuid.UUID(int=800))),
-        _prov(100, 'val', None, kind='combine', origin=('cars-b', other)),
+        _prov(100, 'val', None, kind='combine', origin=('cars-b', other), origin_t_s=12.5),
     ]
     payload = {'origins': ['cars-a:1', 'cars-b:2'], 'merged_origins': []}
     claims = [
@@ -218,6 +220,7 @@ def test_an_items_origin_comes_from_its_photos_combine_rows_and_its_combine_clai
     first, second = by_key[1].origin, by_key[2].origin
     assert first is not None
     assert (first.project, first.image_id, first.split) == ('cars-b', other, 'val')
+    assert first.t_s == 12.5  # a copied still names where in its video it was taken
     assert first.conflict_origins == ('cars-a:1', 'cars-b:2')
     # item 2 has no combine claim of its own: the photo's first combine source, and none of item 1's
     assert second is not None
