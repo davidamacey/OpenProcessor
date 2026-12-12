@@ -40,15 +40,13 @@ pub(crate) const COMPACT_CELL_CAP: usize = 256;
 
 /// The device sessions of the engine's card.
 ///
-/// The sessions that capture graphs (the box detectors, the face networks, the PE image encoder, the
-/// plate reader, the OCR networks and the video models) each run on a kernel runtime of their own, on
-/// the card's primary context: one stream per model, so a hand-off still pending on one of them
-/// never stalls another, and a model's graphs are captured with no other thread using its stream.
-/// The few that launch eagerly (the MobileCLIP image tower at FP32 and the text towers) share
+/// The sessions that capture graphs (the box detectors, the face networks, the PE and MobileCLIP image
+/// encoders, the plate reader, the OCR networks and the video models) each run on a kernel runtime of
+/// their own, on the card's primary context: one stream per model, so a hand-off still pending on one
+/// of them never stalls another, and a model's graphs are captured with no other thread using its
+/// stream. The text towers, fed token ids and launched eagerly, are the one family that shares
 /// `runtime`, the engine's first one (the card, and the context the weight store shares): a runtime
-/// of their own would add a module table and, for the transformers, a cuBLASLt workspace each, for
-/// no capture to protect. The MobileCLIP image tower at FP16 also captures, on that shared runtime:
-/// plan 12 card F3 does not list it, so it stays there until a card moves it.
+/// of their own would add a module table and a cuBLASLt workspace each, for no capture to protect.
 pub struct CudaSessions {
     runtime: Arc<NnRuntime>,
     precision: Precision,
@@ -442,8 +440,9 @@ impl Sessions<CudaDevice> for CudaSessions {
     ) -> Result<Box<dyn RowsRun>, LoadError> {
         let spec = vit_rs::mobileclip::MciSpec::from_manifest(manifest).map_err(failed)?;
         let precision = self.rows_precision(RowsNet::ClipImage)?;
+        let runtime = self.session_runtime()?;
         let session = vit_rs::clip::DeviceSession::image_with_precision(
-            &self.runtime,
+            &runtime,
             (ctx.weights, ctx.id),
             vit_rs::exec::ModelFiles {
                 folder: &at.dir,

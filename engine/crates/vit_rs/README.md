@@ -110,11 +110,12 @@ Every session type has a `Precision` parameter, chosen the way the detector and 
 `exec::DeviceSession::with_precision(runtime, owner, model, max_batch, (Precision, Math))` (PE, both buckets),
 `clip::DeviceSession::image_with_precision(runtime, owner, model, (max_batch, Precision))` (the MobileCLIP image tower),
 `cct::exec::DeviceSession::with_precision(runtime, owner, model, (max_batch, Precision))` (the plate reader). `new` and
-`image` are the FP32 forms. The PE and the plate reader replay a captured CUDA graph per bucket and batch size at either
+`image` are the FP32 forms. The PE, the plate reader and the MobileCLIP image tower replay a captured CUDA graph per bucket and batch size at either
 precision (`exec/device/captured.rs`, `gpu_nn::net::cuda::PrecisionSessions`), and an FP32 replay answers the bytes of the
 eager runner it replaced, which the parity rows judge (`Math::Tf32` still picks TF32 products for PE; FP16 takes none, its
-rerun is the exact forward). The MobileCLIP image tower at FP32 and the text towers still launch eagerly (`ProgramSet`;
-a token program has no captured form and no FP16 session).
+rerun is the exact forward). The text towers still launch eagerly (`EagerSet`;
+a token program has no captured form and no FP16 session). The MobileCLIP image tower's products are FP32 (no engine
+setting names TF32 for it).
 
 `Precision::Fp16` builds, per program, a `gpu_nn::net::cuda::PrecisionSessions` in one arena shared by the buckets
 (`exec/device/captured.rs`), so the guard is the one the detectors have and this crate adds none:
@@ -152,7 +153,7 @@ two that differ differs in one slot). MobileCLIP is checked on the tiny syntheti
 
 ## Not built yet
 
-The plate reader's `cct::exec::DeviceSession` (shared `exec::ProgramSet` with the PE session) is written but has not run on a
+The plate reader's `cct::exec::DeviceSession` (shared `exec::CapturedSet` with the PE session) is written but has not run on a
 card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at heads of 56 and 28) are pending wave run;
 the engine wiring is `frame_engine::models::plate_reader` (refuses until the registry wiring, card P2.4).
 

@@ -8,7 +8,7 @@
 
 mod device;
 
-pub(crate) use device::{CapturedSet, Item, ProgramSet, check_batch};
+pub(crate) use device::{CapturedSet, EagerSet, Item, check_batch};
 pub use device::{DeviceError, DeviceSession, ModelFiles, Outcome, Precision};
 
 use gpu_nn::net::Program;

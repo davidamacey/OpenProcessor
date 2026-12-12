@@ -1,34 +1,11 @@
-//! Running a program on input that is already on the card (card P2.4): the region slices a kernel
-//! of the frame engine wrote, copied device to device into the session's input and run as
-//! [`EagerSet::run`] runs an uploaded one.
+//! Running the PE on input that is already on the card (card P2.4): the region slices a kernel
+//! of the frame engine wrote, replayed from the session's captured graph as [`DeviceSession::run_at`]
+//! replays an uploaded input.
 
-use gpu_nn::net::cuda::{DeviceSource, expect_total};
+use gpu_nn::net::cuda::DeviceSource;
 
-use super::{DeviceError, DeviceSession, EagerSet, Outcome, launch, resident};
+use super::{DeviceError, DeviceSession, Outcome};
 use crate::SpecError;
-
-impl EagerSet {
-    /// Runs `batch` inputs of `per_image` bytes each, read from `parts`, through the program of
-    /// `key` and returns its output buffer, `[batch][rows][c]`.
-    pub(crate) fn run_from_device(
-        &mut self,
-        key: usize,
-        (batch, per_image): (usize, usize),
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, DeviceError> {
-        let Self {
-            runner,
-            residents,
-            input: staged,
-            max_batch,
-            ..
-        } = self;
-        let resident = resident(residents, *max_batch, key, batch)?;
-        expect_total(parts, batch * per_image)?;
-        runner.copy_input_from_device(parts, staged)?;
-        launch(runner, resident, batch, staged)
-    }
-}
 
 impl DeviceSession {
     /// [`Self::run`] with the `batch` images read from `parts` (planar `uint8`,
