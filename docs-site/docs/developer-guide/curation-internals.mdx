@@ -124,6 +124,18 @@ Every dataset, run and promote carries a lineage (dataset SHA, code versions, cl
 `training_runs`, so a model can be traced to its labels. The user guide is
 [Training, bake-off and promote](../operations/training-and-promote.mdx).
 
+## Pose items and video stills
+
+The pose model's person is an item whose `keypoints` (17 `[x, y, v]` triples on the COCO layout) are stored in
+`detections.keypoints` and served on the item wire. `has_pose` is an item filter of `GET /crops` and of the
+filter body (`src/domain/item_filter.py`): it matches an item with key points on any of its detections, and the
+frontend chip is bound to that served filter. The skeleton overlay draws the served points, with the 17-point
+edge list as a read-only drawing constant; another point count draws joints only. A still copied from a video
+carries `origin_t_s` on its provenance row, shown as **Video time**. The video stages (`label_objects`, `pose`,
+`open_vocab`, all tied to `keep_stills`) are in `src/domain/video_choice.py`; the ingest side is in
+[Frame engine and ingest](../architecture/frame-engine-and-ingest.mdx) and the send in
+[Send to project, for developers](./send-to-project-dev.mdx).
+
 ## Rules every curation change keeps
 
 - Every curation route is project-scoped and goes through the bound project and row-level security.
