@@ -11,6 +11,9 @@ const RESULT = {
   n_items_copied: 2408,
   n_classes_copied: 3,
   n_left_out_by_rules: 0,
+  n_video_stills_copied: 0,
+  n_still_items_copied: 0,
+  n_video_stills_failed: 0,
 };
 
 function render(over: Record<string, unknown> = {}) {
@@ -32,6 +35,28 @@ describe('SendDone', () => {
     expect(
       el.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, ' ').trim(),
     ).toBe('Sent 1,204 photos and 2,408 objects to Street cars.');
+  });
+
+  it('counts the video stills and their objects, and says how many stills failed', () => {
+    const { el } = render({
+      result: {
+        ...RESULT,
+        n_photos_copied: 10,
+        n_items_copied: 20,
+        n_video_stills_copied: 4,
+        n_still_items_copied: 9,
+        n_video_stills_failed: 2,
+      },
+    });
+    expect(
+      el.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, ' ').trim(),
+    ).toBe('Sent 10 photos, 4 video stills and 29 objects to Street cars.');
+    expect(
+      el
+        .querySelector('[data-testid="send-done-stills-failed"]')!
+        .textContent!.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe('2 video stills were not copied.');
   });
 
   it('leaves the objects out of the sentence when they were not sent', () => {

@@ -226,6 +226,8 @@ export interface Crop extends ItemProvenanceFields {
   open_vocab_set?: string | null;
   open_vocab_revision?: number | null;
   mask_polygon?: number[][] | null;
+  /** The pose key points, `[x, y, visibility]` triples in image-normalised coordinates. */
+  keypoints?: number[][] | null;
   region_gate_skip?: string | null;
   updated_at: string;
 }

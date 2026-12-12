@@ -5,7 +5,7 @@
    * The shared item-filter bar (OpenProcessor v0.4.0): class (by name) and
    * not-class, confidence and area bands, largest-N per image, origin,
    * embedding and review state, and, in the "Matching items" view, an
-   * open-vocabulary set and prompt. Every control is a `ServedFilterField`
+   * open-vocabulary set, prompt and pose. Every control is a `ServedFilterField`
    * drawn from a spec; a route's served `filter_specs` entry for a param
    * replaces the local spec. A control the route does not honour is absent
    * (`visible`), never disabled. The rarely used controls sit in a "More filters" popover. Nothing is range-checked here: a malformed
@@ -22,7 +22,7 @@
     visible?: (param: string) => boolean;
     /** The route's served `filter_specs`, to override local labels/options/bounds. */
     served?: readonly ReviewFilterSpec[];
-    showOpenVocab?: boolean;
+    showCropsOnly?: boolean;
     /** Params drawn inline; every other control sits in a "More filters"
      *  disclosure so the bar stays one row tall. */
     inline?: readonly string[];
@@ -38,7 +38,7 @@
     state: filter,
     visible = () => true,
     served = [],
-    showOpenVocab = false,
+    showCropsOnly = false,
     inline = ['class_name', 'open_vocab_set', 'source_prompt'],
     error = null,
     onchange,
@@ -46,7 +46,7 @@
   }: Props = $props();
 
   const controls = $derived(
-    resolveControls(served, showOpenVocab).filter((c) => visible(c.param)),
+    resolveControls(served, showCropsOnly).filter((c) => visible(c.param)),
   );
   const inlineControls = $derived(controls.filter((c) => inline.includes(c.param)));
   const moreControls = $derived(controls.filter((c) => !inline.includes(c.param)));
@@ -64,6 +64,7 @@
     'geo_bbox',
     'geo_polygon',
     'has_location',
+    'has_pose',
     'viz_box',
     'import_id',
     'audit_outcome',

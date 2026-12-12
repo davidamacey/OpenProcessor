@@ -235,6 +235,40 @@
                     {s.label}
                   </span>
                 </div>
+              {:else if s.kind === 'skeleton'}
+                <svg
+                  class="absolute inset-0 h-full w-full {s.dimmed ? 'opacity-40' : ''}"
+                  viewBox="0 0 1 1"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  data-testid="overlay-extra-skeleton"
+                >
+                  {#each s.bones as [x1, y1, x2, y2], i (i)}
+                    <line
+                      {x1}
+                      {y1}
+                      {x2}
+                      {y2}
+                      stroke="rgb(250, 204, 21)"
+                      stroke-width="2"
+                      vector-effect="non-scaling-stroke"
+                      data-testid="overlay-skeleton-bone"
+                    />
+                  {/each}
+                  {#each s.joints as [cx, cy], i (i)}
+                    <line
+                      x1={cx}
+                      y1={cy}
+                      x2={cx}
+                      y2={cy}
+                      stroke="rgb(250, 204, 21)"
+                      stroke-width="6"
+                      stroke-linecap="round"
+                      vector-effect="non-scaling-stroke"
+                      data-testid="overlay-skeleton-joint"
+                    />
+                  {/each}
+                </svg>
               {:else}
                 <svg
                   class="absolute inset-0 h-full w-full {s.dimmed ? 'opacity-40' : ''}"

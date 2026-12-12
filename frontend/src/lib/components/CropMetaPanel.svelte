@@ -6,6 +6,7 @@
   import VlmProvenanceRows from './provenance/VlmProvenanceRows.svelte';
   import ImportProvenanceRows from './provenance/ImportProvenanceRows.svelte';
   import CombineOriginRows from './provenance/CombineOriginRows.svelte';
+  import VideoStillRows from './provenance/VideoStillRows.svelte';
   import OpenVocabProvenanceRows from './provenance/OpenVocabProvenanceRows.svelte';
   import EmbeddingRows from './provenance/EmbeddingRows.svelte';
   import ReprocessControl from './datasets/ReprocessControl.svelte';
@@ -174,6 +175,7 @@
   <ImportProvenanceRows {crop} />
   <OpenVocabProvenanceRows {crop} />
   <CombineOriginRows {crop} />
+  <VideoStillRows {crop} />
   <EmbeddingRows {crop} />
 
   <!-- dq-queues cutover (2026-09-24): `class_confidence` is the served

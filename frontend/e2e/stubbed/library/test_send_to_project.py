@@ -137,6 +137,23 @@ def test_leaving_the_objects_out_changes_the_request_and_the_counts(stub, page, 
     assert _sends(stub)[-1][2]['include_items'] is False
 
 
+def test_a_video_is_counted_as_its_kept_stills_and_their_boxes(stub, page, app_url):
+    sends = _open(stub, page, app_url)
+    sends.stills, sends.still_boxes = 3, 5
+    _select_month(page)
+    first = sends.lib.months[0]
+    dialog = _open_dialog(page)
+    expect(dialog.get_by_test_id('send-counts')).to_have_text(
+        f'{first.count:,} photos, 3 video stills and {first.count * 2 + 5:,} objects',
+        timeout=ACTION_TIMEOUT_MS,
+    )
+    expect(dialog.get_by_test_id('send-videos-note')).to_be_visible()
+    dialog.get_by_test_id('send-apply').click()
+    done = page.get_by_test_id('send-done')
+    expect(done).to_contain_text('3 video stills', timeout=ACTION_TIMEOUT_MS)
+    shot(page, 'send-video-stills-done')
+
+
 def test_photos_left_out_by_rules_are_counted(stub, page, app_url):
     sends = _open(stub, page, app_url)
     sends.left_out = 5

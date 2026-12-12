@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The SVG layer of served overlay shapes on a 0-1 view box: boxes and
-   * outlines are drawn as served, a dropped shape (`dimmed`) faint. Sits
+   * outlines are drawn as served (a pose skeleton is drawn by `SourceImageOverlay`), a dropped shape (`dimmed`) faint. Sits
    * absolutely over the image its parent wraps.
    */
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
@@ -39,7 +39,7 @@
       >
         <title>{s.title}</title>
       </rect>
-    {:else}
+    {:else if s.kind === 'polygon'}
       <polygon
         points={s.points.map((q) => `${q[0]},${q[1]}`).join(' ')}
         fill="rgba(56, 189, 248, 0.15)"

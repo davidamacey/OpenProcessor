@@ -113,6 +113,7 @@ export type RawCrop = ItemProvenanceFields & {
   open_vocab_set?: string | null;
   open_vocab_revision?: number | null;
   mask_polygon?: number[][] | null;
+  keypoints?: number[][] | null;
   region_gate_skip?: string | null;
   /** The newest assist run's suggestions (attributes, the VLM's class answer). */
   assist?: ItemAssist | null;
@@ -204,6 +205,7 @@ export const RAW_CROP_KEYS = [
   'origin_item_id',
   'origin_image_id',
   'origin_split',
+  'origin_t_s',
   'combine_conflict',
   'combine_conflict_origins',
   'combine_merged_origins',
@@ -215,6 +217,7 @@ export const RAW_CROP_KEYS = [
   'open_vocab_set',
   'open_vocab_revision',
   'mask_polygon',
+  'keypoints',
   'region_gate_skip',
   'assist',
   'geometry_revision',
@@ -306,6 +309,7 @@ function mapCropOrigin(c: RawCrop) {
     origin_item_id: c.origin_item_id ?? null,
     origin_image_id: c.origin_image_id ?? null,
     origin_split: c.origin_split ?? null,
+    origin_t_s: c.origin_t_s ?? null,
   } satisfies Partial<Crop>;
 }
 
@@ -399,6 +403,7 @@ function mapCropGrouping(c: RawCrop) {
     open_vocab_set: c.open_vocab_set ?? null,
     open_vocab_revision: c.open_vocab_revision ?? null,
     mask_polygon: c.mask_polygon ?? null,
+    keypoints: c.keypoints ?? null,
     region_gate_skip: c.region_gate_skip ?? null,
   } satisfies Partial<Crop>;
 }

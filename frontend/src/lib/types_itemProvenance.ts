@@ -21,6 +21,8 @@ export type ItemProvenanceFields = {
   origin_item_id?: string | null;
   origin_image_id?: string | null;
   origin_split?: string | null;
+  /** The time in the video, in seconds, of a still copied from a video; null otherwise. */
+  origin_t_s?: number | null;
   combine_conflict?: boolean;
   combine_conflict_origins?: string[];
   combine_merged_origins?: string[];

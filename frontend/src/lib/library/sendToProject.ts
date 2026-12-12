@@ -14,6 +14,7 @@ import type {
 } from '$contracts/ts/libraryWire';
 import { apiErrorText } from '$lib/api_errors';
 import { postSendToProject } from '$lib/api_librarySend';
+import { plural } from '$lib/format/plural';
 import { followJob } from '$lib/jobs/followJob';
 
 export type SendTarget = SendToProjectRequest['target'];
@@ -21,6 +22,10 @@ export type SendTarget = SendToProjectRequest['target'];
 export interface SendCounts {
   photos: number;
   items: number;
+  /** Kept stills of the selected videos that hold boxes: each is sent as a photo. */
+  stills: number;
+  /** The boxes on those stills; each becomes an item (0 when the objects are not sent). */
+  stillBoxes: number;
   left: number;
   trashed: number;
   classes: { class_name: string; count: number }[];
@@ -36,6 +41,8 @@ export function sumAnswers(answers: readonly SendToProjectResponse[]): SendCount
   return {
     photos: answers.reduce((n, a) => n + a.n_photos, 0),
     items: answers.reduce((n, a) => n + a.n_items, 0),
+    stills: answers.reduce((n, a) => n + a.n_video_stills, 0),
+    stillBoxes: answers.reduce((n, a) => n + a.n_still_boxes, 0),
     left: answers.reduce((n, a) => n + a.n_left_out_by_rules, 0),
     trashed: answers.reduce((n, a) => n + a.n_left_out_trashed, 0),
     classes: Object.entries(classes).map(([class_name, count]) => ({
@@ -43,6 +50,22 @@ export function sumAnswers(answers: readonly SendToProjectResponse[]): SendCount
       count,
     })),
   };
+}
+
+/** What is sent, as the person reads it: "3 photos, 2 video stills and 7 objects". A count of
+ *  zero is left out unless it would leave nothing to say; `objects` null leaves the objects out. */
+export function sentWords(
+  photos: number,
+  stills: number,
+  objects: number | null,
+): string {
+  const words: string[] = [];
+  if (photos > 0 || stills === 0) words.push(plural(photos, 'photo'));
+  if (stills > 0) words.push(plural(stills, 'video still'));
+  if (objects !== null) words.push(plural(objects, 'object'));
+  return words.length < 2
+    ? words.join('')
+    : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
 /** What every part of the selection would copy, from the server's dry runs. */
@@ -74,6 +97,20 @@ export function combinedStatus(statuses: readonly string[]): string {
     if (statuses.includes(wanted)) return wanted;
   }
   return statuses[0] ?? 'queued';
+}
+
+/** Adds what one part's job copied to the total (the classes are the same set for every part). */
+function addResult(
+  total: SendToProjectJobResult,
+  r: Partial<SendToProjectJobResult>,
+): void {
+  total.n_photos_copied += r.n_photos_copied ?? 0;
+  total.n_items_copied += r.n_items_copied ?? 0;
+  total.n_classes_copied = Math.max(total.n_classes_copied, r.n_classes_copied ?? 0);
+  total.n_left_out_by_rules += r.n_left_out_by_rules ?? 0;
+  total.n_video_stills_copied += r.n_video_stills_copied ?? 0;
+  total.n_still_items_copied += r.n_still_items_copied ?? 0;
+  total.n_video_stills_failed += r.n_video_stills_failed ?? 0;
 }
 
 /** Starts the copy of every part, then follows all the jobs to their end. `onStatus` is told the
@@ -125,11 +162,7 @@ export async function sendParts(
             'The photos were not all copied. Try sending them again.',
         };
       }
-      const r = (job.result ?? {}) as Partial<SendToProjectJobResult>;
-      total.n_photos_copied += r.n_photos_copied ?? 0;
-      total.n_items_copied += r.n_items_copied ?? 0;
-      total.n_classes_copied = Math.max(total.n_classes_copied, r.n_classes_copied ?? 0);
-      total.n_left_out_by_rules += r.n_left_out_by_rules ?? 0;
+      addResult(total, (job.result ?? {}) as Partial<SendToProjectJobResult>);
     }
     return { ok: true, total, slug };
   } catch (e) {

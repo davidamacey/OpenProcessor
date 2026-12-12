@@ -11,7 +11,7 @@
 
 import { untrack } from 'svelte';
 import { apiErrorText } from '$lib/api_errors';
-import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
 import { createPager } from '$lib/pager.svelte';
 import { createReviewQueueController } from '$lib/review/reviewController.svelte';
 import {
@@ -46,7 +46,7 @@ export function createReviewQueueLoader(opts: ReviewQueueLoaderOptions) {
   const sourceQuery = $derived.by<ReviewSourceQuery>(() => {
     const queue = tabs.queue;
     const filter: Record<string, unknown> = {
-      ...ws.itemQuery(withoutOpenVocab),
+      ...ws.itemQuery(withoutCropsOnly),
       ...tabs.queueFilterValues,
     };
     // A queue is read from its own route; as a filter it would only repeat itself (and the

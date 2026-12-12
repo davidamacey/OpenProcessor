@@ -5,7 +5,7 @@
    * drawer under `lg`.
    */
   import RailClasses from './RailClasses.svelte';
-  import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+  import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
   import { reviewTabsVocabularyStore } from '$stores/reviewTabsVocabulary.svelte';
 
@@ -14,7 +14,7 @@
   // The counts follow the filter and the scope, not the queue (a queue's count under itself would
   // always be its own).
   const countQuery = $derived.by(() => {
-    const { review_tab: _queue, ...rest } = ws.itemQuery(withoutOpenVocab);
+    const { review_tab: _queue, ...rest } = ws.itemQuery(withoutCropsOnly);
     return rest;
   });
   $effect(() => {

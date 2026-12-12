@@ -7,6 +7,7 @@
   import Button from '$components/ui/Button.svelte';
   import type { SendToProjectJobResult } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
+  import { sentWords } from '$lib/library/sendToProject';
   import { projectHref } from '$lib/projectPaths';
 
   interface Props {
@@ -23,10 +24,18 @@
 
 <div data-testid="send-done">
   <p class="text-body text-fg-1 tabular-nums" role="status">
-    Sent {plural(result.n_photos_copied, 'photo')}{includeItems
-      ? ` and ${plural(result.n_items_copied, 'object')}`
-      : ''} to {targetName}.
+    Sent {sentWords(
+      result.n_photos_copied,
+      result.n_video_stills_copied,
+      includeItems ? result.n_items_copied + result.n_still_items_copied : null,
+    )} to {targetName}.
   </p>
+  {#if result.n_video_stills_failed > 0}
+    <p class="mt-1 text-meta text-warn-text" data-testid="send-done-stills-failed">
+      {plural(result.n_video_stills_failed, 'video still')}
+      {result.n_video_stills_failed === 1 ? 'was' : 'were'} not copied.
+    </p>
+  {/if}
   {#if result.n_left_out_by_rules > 0}
     <p class="mt-1 text-meta text-warn-text" data-testid="send-done-left-out">
       {plural(result.n_left_out_by_rules, 'photo')} left out by your rules.

@@ -231,6 +231,26 @@ describe('mapRawCrop full field mapping', () => {
     });
   });
 
+  describe('pose and video-still fields', () => {
+    it('maps the key points and the video time verbatim, and a missing key to null', () => {
+      const crop = mapRawCrop(makeItem());
+      expect(crop.keypoints).toEqual([
+        [0.2, 0.2, 0.9],
+        [0.25, 0.18, 0.8],
+      ]);
+      expect(crop.origin_t_s).toBe(12.5);
+      const { keypoints: _a, origin_t_s: _b, ...raw } = makeItem();
+      void [_a, _b];
+      const bare = mapRawCrop(raw);
+      expect(bare.keypoints).toBeNull();
+      expect(bare.origin_t_s).toBeNull();
+    });
+
+    it('keeps a served video time of 0 (not a falsy default)', () => {
+      expect(mapRawCrop(makeItem({ origin_t_s: 0 })).origin_t_s).toBe(0);
+    });
+  });
+
   describe('v0.4.0 embedding and open-vocabulary fields', () => {
     it('maps all six verbatim when served', () => {
       const raw = makeItem();

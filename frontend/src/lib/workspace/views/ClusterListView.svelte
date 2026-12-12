@@ -18,7 +18,7 @@
   import ClustersGrid from '$lib/components/clusters/ClustersGrid.svelte';
   import ClustersStatusBar from '$lib/components/clusters/ClustersStatusBar.svelte';
   import CropDetailModal from '$lib/components/CropDetailModal.svelte';
-  import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+  import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
   import type { ItemFilter, ItemFilterQuery } from '$lib/types_itemFilter';
   import type { Crop } from '$lib/types';
   import type { ClusterListFilter, ClusterSortId } from '$lib/types_clusterList';
@@ -105,7 +105,7 @@
   // toggle below keeps `max_rank`, so the grid leaves it out of the list query.
   const matchingModeActive = $derived(ws.matchingMode);
   function gridItemFilter(): ItemFilterQuery {
-    return ws.itemQuery((p) => withoutOpenVocab(p) && p !== 'max_rank');
+    return ws.itemQuery((p) => withoutCropsOnly(p) && p !== 'max_rank');
   }
   function matchingQuery(): ItemFilterQuery {
     return ws.itemQuery();

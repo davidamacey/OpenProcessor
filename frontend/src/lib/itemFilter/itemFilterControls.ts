@@ -75,25 +75,32 @@ const ITEM_FILTER_CONTROLS: ReviewFilterSpec[] = [
   { ...base, param: 'taken_to', kind: 'date', label: 'to' },
 ];
 
-const OPEN_VOCAB_CONTROLS: ReviewFilterSpec[] = [
+const CROPS_ONLY_CONTROLS: ReviewFilterSpec[] = [
   { ...base, param: 'open_vocab_set', kind: 'text', label: 'Open-vocabulary set' },
   { ...base, param: 'source_prompt', kind: 'text', label: 'Prompt' },
+  {
+    ...base,
+    param: 'has_pose',
+    kind: 'bool',
+    label: 'Pose',
+    description: 'Items with key points: the pose model found or joined them.',
+  },
 ];
 
 /** The params of the shared item filter (both lists above). */
 export const ITEM_FILTER_PARAMS: ReadonlySet<string> = new Set(
-  [...ITEM_FILTER_CONTROLS, ...OPEN_VOCAB_CONTROLS].map((c) => c.param),
+  [...ITEM_FILTER_CONTROLS, ...CROPS_ONLY_CONTROLS].map((c) => c.param),
 );
 
 /** The controls to draw: each local spec replaced by the served one when the
  *  route serves an entry for that param. */
 export function resolveControls(
   served: readonly ReviewFilterSpec[],
-  showOpenVocab: boolean,
+  showCropsOnly: boolean,
 ): ReviewFilterSpec[] {
   const byParam = new Map(served.map((s) => [s.param, s]));
-  const local = showOpenVocab
-    ? [...ITEM_FILTER_CONTROLS, ...OPEN_VOCAB_CONTROLS]
+  const local = showCropsOnly
+    ? [...ITEM_FILTER_CONTROLS, ...CROPS_ONLY_CONTROLS]
     : ITEM_FILTER_CONTROLS;
   return local.map((c) => byParam.get(c.param) ?? c);
 }
