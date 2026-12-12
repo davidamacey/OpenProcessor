@@ -359,7 +359,7 @@ async def read_photo_detail(
         has_text_lines=has_text_lines,
         panorama=base['projection'],
         motion=await motion_of(session, photo_key),
-        phone_hints=await served_hints(session, photo_key),
+        phone_hints=await served_hints(session, project, photo_key),
         hdr_kind=base['hdr_kind'],
         hdr_label=hdr_words(base['hdr_kind']),
     )
