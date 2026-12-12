@@ -18,7 +18,7 @@ use frame_engine::video::wiring::analyser_config;
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_track::dcf::device::DcfKernels;
 use gpu_video::VideoError;
-use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
+use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory, ReadsDone};
 
 use super::detections::Cuda;
 use super::{apply_arm, clips, load_models, models_dir, rig, settings_with};
@@ -78,9 +78,12 @@ pub fn decode_clip(
     where
         F: FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry) -> Result<(), VideoError>,
     {
-        fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+        fn frame(
+            &mut self,
+            frame: &DecodedFrame,
+        ) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
             if frame.pts_us < 0 {
-                return Ok(());
+                return Ok(None);
             }
             let d = frame.display;
             let geometry = frame_geometry(
@@ -89,7 +92,8 @@ pub fn decode_clip(
                 self.rotation,
             );
             self.frames += 1;
-            (self.each)(frame, &geometry)
+            (self.each)(frame, &geometry)?;
+            Ok(None)
         }
     }
     let mut source = FileSources.open(path).expect("demux");

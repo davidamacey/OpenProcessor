@@ -182,6 +182,10 @@ impl TrackCard for HostTrack {
         Ok(CpuBackend::new(params))
     }
 
+    fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
+        Ok(())
+    }
+
     fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
         step(held(slot))
     }

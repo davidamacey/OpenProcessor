@@ -215,11 +215,18 @@ pub struct CreateInfo {
 
 impl CreateInfo {
     /// The decoder of a sequence (deinterlacing it when it is interlaced): output at the coded size (no scaling, the consumer crops to
-    /// the display area), `surfaces` decode surfaces and one output surface: a picture is
-    /// unmapped before the next is mapped (`NvdecDecoder` shows one at a time and the sink has
-    /// finished with it when it returns), so a second would be a surface held for nothing.
+    /// the display area), `surfaces` decode surfaces and `output_surfaces` output surfaces: the
+    /// pictures that may be mapped at once (`ulNumOutputSurfaces`, NVDEC Video Decoder API
+    /// Programming Guide 13.0, 4.2.2: "at most `ulNumOutputSurfaces` frames can be mapped at a
+    /// time"). The session maps one picture per shown frame and keeps it mapped until its sink's
+    /// reads are done, so it asks for as many as it may hold ([`crate::session::MAPPED_FRAMES`]).
     #[must_use]
-    pub fn for_sequence(format: &VideoFormat, surfaces: u32, output_format: c_int) -> Self {
+    pub fn for_sequence(
+        format: &VideoFormat,
+        surfaces: u32,
+        output_surfaces: u32,
+        output_format: c_int,
+    ) -> Self {
         let wide = |v: c_uint| c_ulong::from(v);
         Self {
             width: wide(format.coded_width),
@@ -244,7 +251,7 @@ impl CreateInfo {
             },
             target_width: wide(format.coded_width),
             target_height: wide(format.coded_height),
-            num_output_surfaces: 1,
+            num_output_surfaces: c_ulong::from(output_surfaces),
             vid_lock: ptr::null_mut(),
             target_rect: [0; 4],
             enable_histogram: 0,
@@ -739,6 +746,18 @@ impl Decoder {
     }
 }
 
+impl Decoder {
+    /// Unmaps a picture [`Mapped::detach`] kept mapped, making its output surface available again
+    /// (guide 4.2.4: `cuvidUnmapVideoFrame` "must be called to make the output surface available").
+    /// The calling thread must have the CUDA context bound.
+    pub fn unmap(&self, picture: Detached) {
+        // SAFETY: the pointer is the one `cuvidMapVideoFrame64` gave for this decoder.
+        unsafe {
+            (self.lib.fns.cuvidUnmapVideoFrame64)(self.handle, picture.device_ptr);
+        }
+    }
+}
+
 impl Drop for Decoder {
     fn drop(&mut self) {
         // SAFETY: the handle is the one made in `create`, destroyed once; the owner binds the
@@ -768,6 +787,24 @@ impl Mapped<'_> {
     pub fn pitch(&self) -> usize {
         self.pitch as usize
     }
+}
+
+impl Mapped<'_> {
+    /// Keeps the picture mapped past this guard: it stays mapped until the caller hands the
+    /// returned value to [`Decoder::unmap`] (or the decoder is destroyed).
+    #[must_use]
+    pub fn detach(self) -> Detached {
+        let device_ptr = self.device_ptr;
+        std::mem::forget(self);
+        Detached { device_ptr }
+    }
+}
+
+/// A picture that stays mapped until [`Decoder::unmap`] is called for it: the session holds it
+/// while a sink's reads of it are still queued on the card.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Detached {
+    device_ptr: c_ulonglong,
 }
 
 impl Drop for Mapped<'_> {
@@ -866,7 +903,8 @@ mod callbacks {
     fn an_interlaced_sequence_is_deinterlaced_and_a_progressive_one_is_not() {
         let mut f = format();
         f.progressive_sequence = 0;
-        let mode = |f: &VideoFormat| CreateInfo::for_sequence(f, 4, SURFACE_NV12).deinterlace_mode;
+        let mode =
+            |f: &VideoFormat| CreateInfo::for_sequence(f, 4, 1, SURFACE_NV12).deinterlace_mode;
         assert_eq!(mode(&f), DEINTERLACE_ADAPTIVE);
         f.progressive_sequence = 1;
         assert_eq!(mode(&f), DEINTERLACE_WEAVE);

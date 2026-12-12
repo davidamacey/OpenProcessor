@@ -6,8 +6,16 @@
 //! length of the call. It is complete on the device once [`DecodedFrame::ready_event`] completes:
 //! the decoder's post-processing on its own stream records that event instead of the host waiting
 //! for it. A sink orders its reads after the event (a stream wait before a read on its stream,
-//! `cuEventSynchronize` before a host copy), and must have finished reading the frame, on its
-//! stream, before it returns: the surface is unmapped next.
+//! `cuEventSynchronize` before a host copy).
+//!
+//! The frame stays mapped until the sink's reads are over. A sink that finished them before it
+//! returned answers `None` and the surface is unmapped at once. A sink that queued them on the card
+//! and returned answers a [`ReadsDone`] (an event it recorded after its last read) and the decoder
+//! keeps the picture mapped, up to [`MAPPED_FRAMES`] of them, unmapping each once its event
+//! completed: `cuEventQuery` before a map, `cuEventSynchronize` only when every output surface is
+//! held, at the end of the stream, before a rebuilt decoder and on drop. The decoder is made with
+//! that many output surfaces (`ulNumOutputSurfaces`, NVDEC Video Decoder API Programming Guide
+//! 13.0, 4.2.2: "at most `ulNumOutputSurfaces` frames can be mapped at a time").
 //!
 //! The parser runs its callbacks on the thread of [`Decoder::decode`]. The sink is lent to them
 //! for exactly that call, so the callbacks can map each picture while the parser still holds it
@@ -21,9 +29,18 @@ use cudakit::cudarc::driver::{CudaContext, CudaEvent, CudaStream, sys};
 use crate::demux::{Packet, VideoCodec};
 use crate::error::VideoError;
 use crate::ffi::{
-    CHROMA_420, CreateInfo, CudaVideoCodec, Decoder as Nvdec, DispInfo, Nvcuvid, PacketFlags,
-    Parser, ParserEvents, PicRef, PictureStatus, SURFACE_NV12, SURFACE_P016, VideoFormat,
+    CHROMA_420, CreateInfo, CudaVideoCodec, Decoder as Nvdec, Detached, DispInfo, Nvcuvid,
+    PacketFlags, Parser, ParserEvents, PicRef, PictureStatus, SURFACE_NV12, SURFACE_P016,
+    VideoFormat,
 };
+use crate::held::Held;
+pub use crate::held::ReadsDone;
+
+/// Output surfaces of a decoder, the most pictures held mapped while their sink's reads run. Two:
+/// the frame being converted while the decoder works on the next; a third would add a surface
+/// (3.1 MB at 1080p NV12, 12.4 MB at 4K) for a convert that ends long before the next picture
+/// decodes (about 1.3 ms a 1080p frame on one engine against about 0.1 ms to convert).
+pub const MAPPED_FRAMES: u32 = 2;
 
 /// The unit of the packets' timestamps in the parser.
 const CLOCK_RATE_HZ: u32 = 1_000_000;
@@ -100,7 +117,9 @@ pub struct Rect {
     pub bottom: u32,
 }
 
-/// One decoded frame in device memory, valid only inside [`FrameSink::frame`].
+/// One decoded frame in device memory: valid inside [`FrameSink::frame`], and past it only while
+/// the sink's [`ReadsDone`] has not said its reads are over (a sink that returns none reads it
+/// before it returns).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecodedFrame {
     /// Presentation time of the packet it came from, in microseconds.
@@ -138,12 +157,16 @@ impl DecodedFrame {
 
 /// Takes the frames of a decode.
 pub trait FrameSink {
-    /// One frame, in presentation order within the stream's reordering.
+    /// One frame, in presentation order within the stream's reordering. `None` means every read of
+    /// the frame is over (or none was made) when this returns, so the surface is unmapped at once;
+    /// `Some(done)` means the reads are queued on the card and the decoder keeps the surface
+    /// mapped until `done` says they are over.
     ///
     /// # Errors
     ///
-    /// Any error stops the decode; it comes back from [`Decoder::decode`].
-    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError>;
+    /// Any error stops the decode; it comes back from [`Decoder::decode`]. A sink that returns an
+    /// error has finished its reads of the frame (the surface is unmapped at once).
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError>;
 
     /// `count` pictures of the call that just ended failed to decode (or decoded with an error the
     /// decoder concealed). The decode went on; a failed picture is not shown. The count comes
@@ -218,6 +241,9 @@ struct Core {
     /// it uses its latest record at the time of the wait (CUDA Runtime API, `cudaEventRecord`).
     ready: CudaEvent,
     sink: SinkSlot,
+    /// Pictures the sink still reads, mapped on `decoder`: declared before it, so the reads are
+    /// waited for before the decoder goes.
+    held: Held<Detached>,
     decoder: Option<Nvdec>,
     /// What the decoder was made for, to tell a new sequence that needs a new decoder.
     made_for: Option<SequenceKey>,
@@ -298,11 +324,13 @@ impl Core {
             interlaced: format.progressive_sequence == 0,
         };
         if self.made_for != Some(key) {
-            // A new decoder replaces the old one; the old one must be gone first so the card holds one.
+            // A new decoder replaces the old one; the old one must be gone first so the card holds
+            // one, and not before the sink's reads of the pictures it has mapped are over.
+            self.drain_held()?;
             self.decoder = None;
             self.decoder = Some(Nvdec::create(
                 &self.lib,
-                &CreateInfo::for_sequence(format, surfaces, surface),
+                &CreateInfo::for_sequence(format, surfaces, MAPPED_FRAMES, surface),
             )?);
             self.made_for = Some(key);
         }
@@ -341,6 +369,8 @@ impl Core {
         let Some(decoder) = &self.decoder else {
             return Ok(());
         };
+        // an output surface is free only once the sink's reads of an older picture are over
+        self.held.make_room(|picture| decoder.unmap(picture))?;
         let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
         // the sink reads the surface on a stream of its own, ordered after the post-processing by
         // this event (where the Video Codec SDK's `NvDecoder` synchronizes its `m_cuvidStream`)
@@ -370,7 +400,19 @@ impl Core {
             decode_surfaces: surfaces,
         };
         // SAFETY: see `SinkSlot`: the slot is set only while `decode` holds the `&mut` it came from.
-        unsafe { (*sink).frame(&frame) }
+        let reads = unsafe { (*sink).frame(&frame) }?;
+        if let Some(reads) = reads {
+            self.held.push(mapped.detach(), reads);
+        }
+        Ok(())
+    }
+
+    /// Waits for the sink's reads of every held picture and unmaps them, oldest first.
+    fn drain_held(&mut self) -> Result<(), VideoError> {
+        match &self.decoder {
+            Some(decoder) => self.held.drain(|picture| decoder.unmap(picture)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -511,6 +553,7 @@ impl NvdecDecoder {
             stream,
             ready,
             sink: SinkSlot(None),
+            held: Held::new(MAPPED_FRAMES as usize),
             decoder: None,
             made_for: None,
             format: None,
@@ -609,7 +652,9 @@ impl Decoder for NvdecDecoder {
     }
 
     fn flush(&mut self, sink: &mut dyn FrameSink) -> Result<(), VideoError> {
-        self.run(sink, Parser::end_of_stream)
+        self.run(sink, Parser::end_of_stream)?;
+        // the stream is over: no picture stays mapped past it
+        lock(&self.core).drain_held()
     }
 
     fn name(&self) -> &'static str {
@@ -623,7 +668,10 @@ impl Drop for NvdecDecoder {
         // context bound; a failure to bind leaves the driver to release them with the context.
         let _ = bind(&self.context);
         self.parser = None;
-        lock(&self.core).decoder = None;
+        let mut core = lock(&self.core);
+        // the sink's reads end before the decoder's surfaces go
+        let _ = core.drain_held();
+        core.decoder = None;
     }
 }
 

@@ -16,6 +16,7 @@ pub mod demux;
 mod error;
 pub mod ffi;
 mod fragments;
+pub mod held;
 pub mod matroska;
 pub mod session;
 
