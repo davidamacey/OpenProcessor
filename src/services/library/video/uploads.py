@@ -31,6 +31,7 @@ from src.services.curation.ingest_models import (
     IngestSummary,
 )
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.library.changes import announce_library_changed
 from src.services.library.erased_originals import readd
 from src.services.library.metadata.scan import VideoRead, read_videos, video_row
 from src.services.library.metadata.tracks import FileSegments, store_files
@@ -125,6 +126,9 @@ async def register_landed_videos(
         await _store_requested_choices(
             session, [(v, a) for (v, _r, _read), a in zip(ready, registered, strict=True)]
         )
+        added = sum(1 for a in registered if a.outcome == 'registered')
+        if added:
+            await announce_library_changed(session, project, added=added)
     for (video, _r, _read), answer in zip(ready, registered, strict=True):
         path = kept_location(video.key)
         if answer.outcome == 'registered':
