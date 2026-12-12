@@ -1,7 +1,9 @@
 //! The video gate's native side (plan `docs/design/v080_rust/00_plan.md` section 9.3, "Video gate").
 //!
-//! Three device tests, all `#[ignore]`d because they need a card, the two detectors' weights and
-//! clips. They write the native engine's figures as JSONL that `scripts/research/video/video_gate.py`
+//! Device tests, all `#[ignore]`d because they need a card, the two detectors' weights and clips.
+//! The arm of plan 06a F1 (`OP_VIDEO_DETECTOR_SHAPES`, `OP_VIDEO_FACE_INPUT`) is read by every one of
+//! them through the rig; `every_clip_is_served_at_its_shape_under_the_arm` checks it serves each clip.
+//! They write the native engine's figures as JSONL that `scripts/research/video/video_gate.py`
 //! scores against the `DeepStream` runs:
 //!
 //! * `replay_capture_through_the_trackers`: the clips of a `DeepStream` tracker capture are decoded
@@ -44,8 +46,8 @@ use std::time::{Duration, Instant};
 
 use frame_engine::kernels::WEIGHT_CACHE_BYTES;
 use frame_engine::repository::ModelRepository;
-use frame_engine::video::analyser::{AnalyserConfig, FrontCard, TrackCard};
-use frame_engine::video::card::{Card, GpuPixels, GpuTrack};
+use frame_engine::video::analyser::{FrontCard, TrackCard, face_calls, object_canvas};
+use frame_engine::video::card::{GpuPixels, GpuTrack};
 use frame_engine::video::device::{FileSources, NvdecDecoders};
 use frame_engine::video::proto::video_engine_client::VideoEngineClient;
 use frame_engine::video::proto::{AnalyseRequest, Priority, StatusRequest, analyse_event};
@@ -53,21 +55,20 @@ use frame_engine::video::ring::rgb_bytes;
 use frame_engine::video::sampling::{FrameObs, FrameSize, frame_geometry};
 use frame_engine::video::service::{Decoders, Sources};
 use frame_engine::video::stage::{Halt, decoder_estimate, ring_target, surface_bytes};
-use frame_engine::video::wiring::{Resources, analyser_config, start};
-use gpu_nn::kernels::{Options, open_runtime};
+use frame_engine::video::wiring::{Resources, start};
 use gpu_track::BBox;
 use gpu_track::dcf::Dcf;
-use gpu_track::dcf::device::DcfKernels;
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::VideoError;
 use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use video_rig::coco::coco_rows;
-use video_rig::detections::{Cuda, native_detections, write_detections};
+use video_rig::detections::{native_detections, write_detections};
 use video_rig::drive::{drive, pair};
+use video_rig::gate::{Setup, decode_clip, setup};
 use video_rig::shown::Shown;
-use video_rig::{MIB, apply_arm, clips, load_models, models_dir, rig, settings_with};
+use video_rig::{MIB, clips, models_dir, rig, settings_with};
 
 /// A request with faces and no still: the gate's runs read the boxes only.
 fn faces_only() -> AnalyseRequest {
@@ -119,96 +120,6 @@ fn run_pool<T: Send>(
     let mut done = done.into_inner().expect("done");
     done.sort_by_key(|(i, _)| *i);
     done.into_iter().map(|(_, r)| r).collect()
-}
-
-/// The card with the visual tracker's kernels, and the analyser's settings from the repository.
-struct Setup {
-    card: Arc<Card<Cuda>>,
-    config: AnalyserConfig,
-    // keeps the tokio runtime that the card's calls block on
-    rt: tokio::runtime::Runtime,
-    _native: frame_engine::engine::native::Native<gpu_runtime::CudaDevice>,
-}
-
-fn setup(slots_setting: Option<u32>) -> Setup {
-    let models = models_dir();
-    let rig = rig(&models);
-    let first = clips().remove(0).0;
-    let video = settings_with(
-        first.ancestors().nth(2).expect("a folder two levels up"),
-        slots_setting,
-    );
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
-        .enable_all()
-        .build()
-        .expect("runtime");
-    load_models(&rt, &rig, &video);
-    let mut config = analyser_config(&video, &models).expect("detector facts");
-    apply_arm(&mut config);
-    let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
-    let visual = Arc::new(DcfKernels::load(runtime).expect("the track kernels"));
-    let card = Arc::new(Card::new(rig.parts, rt.handle().clone(), Some(visual)).expect("card"));
-    Setup {
-        card,
-        config,
-        rt,
-        _native: rig.native,
-    }
-}
-
-/// Decodes `path` and hands each frame, with its shown geometry, to `each`.
-fn decode_clip(
-    path: &Path,
-    rotation: i32,
-    mut each: impl FnMut(
-        &DecodedFrame,
-        &frame_engine::video::sampling::Geometry,
-    ) -> Result<(), VideoError>,
-) -> (u64, FrameSize) {
-    struct Sink<'a, F> {
-        container: FrameSize,
-        rotation: i32,
-        frames: u64,
-        each: &'a mut F,
-    }
-    impl<F> FrameSink for Sink<'_, F>
-    where
-        F: FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry) -> Result<(), VideoError>,
-    {
-        fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
-            if frame.pts_us < 0 {
-                return Ok(());
-            }
-            let d = frame.display;
-            let geometry = frame_geometry(
-                (d.left, d.top, d.right, d.bottom),
-                self.container,
-                self.rotation,
-            );
-            self.frames += 1;
-            (self.each)(frame, &geometry)
-        }
-    }
-    let mut source = FileSources.open(path).expect("demux");
-    let info = source.info().clone();
-    let factory = NvdecFactory::open(0).expect("NVDEC");
-    let mut decoder = NvdecDecoders(factory).create(&info).expect("decoder");
-    let container = FrameSize {
-        width: info.width,
-        height: info.height,
-    };
-    let mut sink = Sink {
-        container,
-        rotation,
-        frames: 0,
-        each: &mut each,
-    };
-    while let Some(packet) = source.next_packet().expect("packet") {
-        decoder.decode(&packet, &mut sink).expect("decode");
-    }
-    decoder.flush(&mut sink).expect("flush");
-    (sink.frames, container)
 }
 
 // ------------------------------------------------------------------------------------------ replay
@@ -735,6 +646,59 @@ fn vram_base_parts() {
             mib(2 * 640 * 640 * 3)
         );
     }
+    drop(s.rt);
+}
+
+/// The arm of plan 06a F1 under test: the first frame of every clip through both detectors at the
+/// shape its own size picks. The models of the rig are lowered at the arm's shape set
+/// (`OP_VIDEO_DETECTOR_SHAPES`, `OP_VIDEO_FACE_INPUT`), so a frame whose shape the models were not
+/// built for fails here ("no session at the input shape") instead of in a long run. Prints, per
+/// clip, the frame size, the shapes both detectors got and the detections found. Run once per arm.
+#[test]
+#[ignore = "needs a card, OP_VIDEO_TEST_MODELS and OP_VIDEO_TEST_CLIPS; the arm is OP_VIDEO_DETECTOR_SHAPES and OP_VIDEO_FACE_INPUT"]
+fn every_clip_is_served_at_its_shape_under_the_arm() {
+    let s = setup(None);
+    let inputs = s.config.inputs;
+    println!("arm: {inputs:?}");
+    let mut shapes: Vec<[i64; 4]> = Vec::new();
+    for (path, rotation) in clips() {
+        let mut pixels = GpuPixels::open(&s.card, rotation).expect("card side");
+        let mut shown = Shown::default();
+        let mut named = None;
+        decode_clip(&path, rotation, |frame, geometry| {
+            if named.is_some() {
+                return Ok(());
+            }
+            shown
+                .load(&mut pixels, frame, geometry)
+                .map_err(VideoError::Sink)?;
+            let found = native_detections(&mut pixels, shown.frame(), &s.config, geometry.shown);
+            let object = object_canvas(&s.config.objects, inputs.objects, geometry.shown)
+                .expect("canvas")
+                .input
+                .shape;
+            let face = face_calls(&s.config.faces.spec, inputs.faces, geometry.shown)
+                .expect("face calls")[0]
+                .input
+                .shape;
+            println!(
+                "{}: {}x{} objects {:?} faces {:?}, {} detections",
+                path.display(),
+                geometry.shown.width,
+                geometry.shown.height,
+                object,
+                face,
+                found.len()
+            );
+            named = Some([object[2], object[3], face[2], face[3]]);
+            Ok(())
+        });
+        let got = named.expect("the clip had a frame");
+        if !shapes.contains(&got) {
+            shapes.push(got);
+        }
+    }
+    println!("shapes served (object h w, face h w): {shapes:?}");
     drop(s.rt);
 }
 

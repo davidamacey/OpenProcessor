@@ -19,6 +19,7 @@
 pub mod coco;
 pub mod detections;
 pub mod drive;
+pub mod gate;
 pub mod shown;
 
 use std::io::Write as _;
