@@ -39,6 +39,11 @@ class TritonModelConfig:
     # [300, 6] tensor, so any exported engine works interchangeably.
     YOLO_MODEL = env_str('YOLO_MODEL', 'yolov11_small_trt_end2end')
 
+    # Key points: the model of the photo engine's `pose` branch (rows of a box and its key points).
+    # Installed by the `pose` model group, never preloaded; it loads on first use
+    # (src/clients/model_residency.py `opt_in_models`).
+    POSE_MODEL = env_str('OP_POSE_MODEL', 'yolo26_small_pose')
+
     # Face Detection/Recognition (SCRFD + Umeyama alignment + ArcFace)
     FACE_DETECT_MODEL = env_str('FACE_DETECT_MODEL', 'scrfd_10g_bnkps')
     ARCFACE_MODEL = env_str('ARCFACE_MODEL', 'arcface_w600k_r50')

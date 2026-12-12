@@ -157,3 +157,4 @@ _.allow_tf32  # scripts/native_parity/oracle_torch.py: torch backend switches re
 _.enable_profiling  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (the probe run that sizes each node output)
 _.profile_file_prefix  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (where the probe's profile is written)
 _.log_severity_level  # export/trt/streaming_reference.py: onnxruntime SessionOptions field, read by the runtime (quiet reference sessions)
+_.pose_spec  # src/services/engine_inference.py: the plan spec of the photo engine's pose branch, called by ingest_engine_plan in lane VC5 (plan 13 section 6); tests/test_engine_pose_spec.py runs it (vulture scans without tests); delete this entry when VC5 calls it
