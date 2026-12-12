@@ -36,11 +36,28 @@ MAX_YAW = 0.35
 EYE_CORNERS = (33, 263)
 NOSE_TIP = 1
 FRONTAL_LIMIT = 0.25
+# FaceMesh eye contours as (corner, upper, upper, corner, lower, lower) for the eye aspect ratio
+# of Soukupova and Cech (CVWW 2016).
+EAR_EYES = ((33, 160, 158, 133, 153, 144), (362, 385, 387, 263, 373, 380))
 
 
 def closed_score(scores: Mapping[str, float]) -> float:
     """The lower of the two eye-blink scores: both eyes must look closed."""
     return min(scores[n] for n in BLINK_NAMES)
+
+
+def eye_aspect_ratio(landmarks: Sequence[tuple[float, float]]) -> float:
+    """Arm E1's closed score: minus the larger of the two eyes' aspect ratios (both eyes must
+    look closed, as for the blendshape rule); higher means more closed."""
+
+    def ear(idx: tuple[int, ...]) -> float:
+        p1, p2, p3, p4, p5, p6 = (np.asarray(landmarks[i], dtype=np.float64) for i in idx)
+        width = float(np.linalg.norm(p1 - p4))
+        return (
+            float(np.linalg.norm(p2 - p6) + np.linalg.norm(p3 - p5)) / (2 * width) if width else 0.0
+        )
+
+    return -max(ear(e) for e in EAR_EYES)
 
 
 def smile_score(scores: Mapping[str, float]) -> float:
@@ -149,6 +166,7 @@ class Landmarker:
                     'side_px': min(max(xs) - min(xs), max(ys) - min(ys)) * scale,
                     'frontal': frontal(xy),
                     'closed': closed_score(scores),
+                    'ear': eye_aspect_ratio(xy),
                     'smile': smile_score(scores),
                     'scores': scores,
                 }
@@ -175,8 +193,10 @@ def _summary(key: str, rows: list[dict[str, Any]], ms: list[float]) -> dict[str,
     }
 
 
-def run_cew(lm: Landmarker, root: Path, limit: int | None) -> dict[str, Any]:
-    """Every CEW face with its closed score; thresholds for 5 halving seeds, both directions."""
+def cew_rows(
+    lm: Landmarker, root: Path, limit: int | None
+) -> tuple[list[dict[str, Any]], list[float]]:
+    """One row per CEW image (the landmarker's largest face) and the milliseconds per image."""
     rows: list[dict[str, Any]] = []
     ms: list[float] = []
     for label, folder in ((1, 'ClosedFace'), (0, 'OpenFace')):
@@ -189,6 +209,12 @@ def run_cew(lm: Landmarker, root: Path, limit: int | None) -> dict[str, Any]:
             rec, t = _largest(lm, path)
             rows.append({'closed_label': label, **{k: v for k, v in rec.items() if k != 'scores'}})
             ms.append(t)
+    return rows, ms
+
+
+def run_cew(lm: Landmarker, root: Path, limit: int | None) -> dict[str, Any]:
+    """Every CEW face with its closed score; thresholds for 5 halving seeds, both directions."""
+    rows, ms = cew_rows(lm, root, limit)
     usable = select_faces(rows)
     out = _summary('cew', rows, ms)
     out['names_used'] = [*BLINK_NAMES]
