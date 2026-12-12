@@ -519,6 +519,7 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
                 Family::Plate => "plate",
                 Family::Faces => "faces",
                 Family::Ocr => "ocr",
+                Family::Reid => "reid",
             })),
             "{family:?} opened a session"
         );

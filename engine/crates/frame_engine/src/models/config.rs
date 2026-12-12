@@ -94,7 +94,7 @@ impl RowsPrecisions {
     #[must_use]
     pub fn of(self, family: Family) -> Option<PrecisionChoice> {
         match family {
-            Family::Pe | Family::Clip => Some(self.encoder),
+            Family::Pe | Family::Clip | Family::Reid => Some(self.encoder),
             Family::Ocr | Family::Plate => Some(self.ocr),
             Family::Yolo | Family::Faces => None,
         }
@@ -104,7 +104,7 @@ impl RowsPrecisions {
     #[must_use]
     pub fn setting(family: Family) -> Option<&'static str> {
         match family {
-            Family::Pe | Family::Clip => Some(ENCODER_PRECISION),
+            Family::Pe | Family::Clip | Family::Reid => Some(ENCODER_PRECISION),
             Family::Ocr | Family::Plate => Some(OCR_PRECISION),
             Family::Yolo | Family::Faces => None,
         }

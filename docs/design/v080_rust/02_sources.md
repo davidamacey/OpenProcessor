@@ -679,6 +679,23 @@ facebookresearch/perception_models at `3e352cc` (`core/vision_encoder/config.py`
 | INT8 recipe (E3) | `export/pe_quantize.py`: the 224 crop encoder's cut graph quantised by ModelOpt 0.48 PTQ (`quantize_mode='int8'`, `high_precision_dtype='fp32'`, `disable_mha_qdq`), calibrated on letterboxed crops of the pinned COCO calibration photos (the whole photo, its centre half and its four quadrants, six crops a photo; the last 8 photos are held out), the patch embedding, pooling head and final projection kept FP32. The gate is the cosine of each held-out crop against the FP32 graph at the PE bar 0.999 (ONNX Runtime CPU); the build is wave row R2b. **Not served:** the engine key knows `fp16` and `fp32` only (`export/trt/engine_key.py`, equal to the Rust reader by shared goldens), so an INT8 engine needs a `precision` value in both readers and in the build's request line; until that card, `pe_crop_encoder_int8` has no recipe and no config and an install of the name refuses. Real COCO box crops (from the annotations) are a refinement for the wave, the export container holds photos only |
 | F6 (cuBLASLt GELU epilogue) | Opt-in as for L14: no new session option is set for any variant; the epilogue stays behind `SessionOptions::gelu_epilogue` |
 
+### The dedicated ReID family: code path, no weights (12 Dec 2026, lane v8-trk-reid-family, plan 14 TK6b)
+
+CPU only, no weights fetched, no export or engine run. A `reid` model is any ONNX ReID network: `export/weights/reid_onnx.py`
+keeps the file and writes a manifest (input size, normalisation the engine bakes in, output width found by running the
+graph on a batch of one and two); the frame engine's `reid` family serves it on the TensorRT executor only and refuses a
+model with no current engine. No recipe in `export/model_sources.py` names weights and no engine build table builds a `reid`
+engine (`needed_for` answers none); both wait for the owner's yes. Candidate weights and their terms, as the plan's section 2
+records them (terms read from the cards and repositories named there, not re-fetched by this lane):
+
+| Candidate | Code and weights terms | Training data | Status |
+|---|---|---|---|
+| NVIDIA TAO ReIdentificationNet (ResNet-50, people) | NGC card "ready for commercial use", no licence name on the card; NVIDIA model terms | Market-1501 plus AI City 2023 people (partly synthetic) | a fallback only on the owner's yes; terms to be read in full first |
+| Torchreid / OSNet, ImageNet-only variant | MIT code; the ImageNet-only weights carry no ReID data | ImageNet only | the only licence-clean person fallback; the owner decides |
+| OSNet, FastReID, TransReID and CLIP-ReID weights trained on Market, Duke, MSMT17, VeRi | code MIT or Apache-2.0; the datasets are non-commercial | non-commercial sets | evaluation-only, never shipped |
+
+Owed: the device session and the engine build (R2b), the accuracy of any chosen network (A11).
+
 ### Window WG and family decisions
 
 | Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |
