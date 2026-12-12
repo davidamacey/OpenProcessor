@@ -1192,7 +1192,7 @@ documentation and papers; no DeepStream binary or source is read for it.
 
 - **NVIDIA Gst-nvtracker documentation** (DeepStream 9.2 developer guide, https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html):
   the behaviour NvSORT and NvDCF are specified by (state estimator, cascaded data association, target management) and
-  the configuration keys `crates/gpu_track/src/config.rs` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
+  the configuration keys `crates/gpu_track/src/config/` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
   NVIDIA's sample file (Apache-2.0, header kept, see "Video engine" above). The tracker profiles' group files (`engine/crates/frame_engine/configs/tracker/{default,sort}_group.yml` and the research
   `groups_tuned_*.yml`) are copies of that file with the header kept; the sort copy sets `visualTrackerType: 0`, the research copies
   change the `StateEstimator` group only (DeepSORT's published noise weights 1/20 and 1/160, arXiv 1703.07402, as starting values).
@@ -1212,6 +1212,12 @@ documentation and papers; no DeepStream binary or source is read for it.
   plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
+- **NVIDIA Gst-nvtracker documentation, ReID** (the same page, DeepStream 9.2: "Object Re-ID", "Model Inference" and
+  "Trajectory Management" key tables, the NvDeepSORT data-associator rows and the Re-ID Feature Output section): the
+  `ReID` and `TrajectoryManagement` keys of `crates/gpu_track/src/config/reid.rs` and `trajectory.rs`, the maximum
+  cosine similarity of a target's gallery, and the per-object feature output of `sort.rs`. The three files of
+  `crates/gpu_track/tests/fixtures/nvidia/` list key names and values as the page shows them; they are written from the
+  page, not copied from the SDK's sample files.
 
 ### The visual tracker (`gpu_track::dcf`, area `track`)
 
