@@ -133,3 +133,7 @@ def test_availability_is_a_sentence_that_starts_with_a_capital(
     available: bool, reason: str | None, words: str
 ) -> None:
     assert availability_words(available=available, reason=reason) == words
+
+
+def test_the_pose_model_has_words_not_its_id() -> None:
+    assert model_display_name(TritonModelConfig.POSE_MODEL) == 'YOLO26 small pose (key points)'

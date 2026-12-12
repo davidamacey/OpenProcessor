@@ -330,7 +330,7 @@ _ms_run_group_steps() {
                 'PROJECT_DIR=/app; source /app/scripts/lib/config.sh && generate_all_configs "$1" 0' \
                 _ "${GPU_PROFILE:-standard}" || return 1
             ;;
-        yolo | mobileclip | faces | ocr | plate_reader | plate_detector | pe)
+        yolo | mobileclip | faces | ocr | plate_reader | plate_detector | pose | pe)
             models="$(model_setup_group_models "$group")"
             # shellcheck disable=SC2086  # a list of model names
             "$runner" "${group}_weights" _ms_install_weights $models || return 1

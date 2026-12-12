@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{DeviceBackend, EvictingGovernor, LoadContext, LoadError, ModelId};
+use yolors::AnswerShape;
 
 use super::{
     Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Reason, Resolution,
@@ -23,7 +24,7 @@ use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement
 use crate::models::trt::engine_dir::Expected;
 use crate::models::trt::faces::FaceTails;
 use crate::models::trt::{Found, TrtHost, TrtSide, find_engine, precision_name};
-use crate::models::yolo::DetectRun;
+use crate::models::yolo::{DetectRun, has_tensorrt_form};
 
 /// The sessions of both executors and the settings that choose between them.
 pub struct ExecutorSessions<D: DeviceBackend> {
@@ -176,6 +177,31 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
 }
 
 impl<D: DeviceBackend> ExecutorSessions<D> {
+    /// The placement of a pose network `name` (folder `at`): the `rust` executor under every setting. Its head
+    /// has key points the TensorRT executor's detector tail does not read, so the build requests no engine
+    /// of it and no setting sends it there or refuses it; the log says so once per load and the gauge carries
+    /// the reason `pose_head` (plan 13 section 4.6).
+    fn pose_head(&self, name: &str, at: &Folder) -> Placement {
+        let resolution = if self.choices.of(Family::Yolo) == ExecutorChoice::Rust {
+            Resolution::rust_chosen()
+        } else {
+            tracing::info!(
+                model = %name,
+                "a pose network has no TensorRT engine: the rust executor serves it under every executor setting"
+            );
+            Resolution {
+                executor: Executor::Rust,
+                reason: Reason::PoseHead,
+                detail: None,
+            }
+        };
+        Placement {
+            served: Some(self.served(at, Executor::Rust, Some(self.rust.yolo_precision()))),
+            resolution,
+            ..Placement::rust()
+        }
+    }
+
     /// Where model `name` of `family` loads: the engine it needs is looked for (`shapes` at
     /// `precision`), the setting resolved against it (plan 09 section 4.4) and, for TensorRT, the
     /// family's `tails` and the lease of the session planned from the engine's record before
@@ -311,6 +337,12 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         shapes: &[(usize, usize)],
         governor: &Arc<EvictingGovernor>,
     ) -> Result<Placement, LoadError> {
+        if shapes
+            .first()
+            .is_some_and(|&hw| !has_tensorrt_form(AnswerShape::of(spec, hw).task))
+        {
+            return Ok(self.pose_head(name, at));
+        }
         let tails = || DetectorTails::of(spec, shapes).map(|t| PlacedTails::Detector(Arc::new(t)));
         self.place(
             (Family::Yolo, name),

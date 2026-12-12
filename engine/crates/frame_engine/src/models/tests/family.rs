@@ -87,6 +87,45 @@ impl DetectRun for FakeDetect {
     }
 }
 
+/// A pose session: one person with all 17 key points of YOLO26's pose head for every image.
+struct FakePose;
+
+impl DetectRun for FakePose {
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<gpu_nn::shape::SuppressParams>, Fault> {
+        Ok(None)
+    }
+
+    fn detect(
+        &mut self,
+        _hw: (usize, usize),
+        batch: usize,
+        _parts: &[DeviceSource],
+        _suppression: Option<&[gpu_nn::shape::SuppressParams]>,
+    ) -> Result<Vec<Answer>, Fault> {
+        let person = yolors::PosedDetection {
+            detection: Detection {
+                bbox: [1.0, 2.0, 3.0, 4.0],
+                score: 0.75,
+                class: 0,
+            },
+            keypoints: (0..17)
+                .map(|i| yolors::Keypoint {
+                    x: i as f32,
+                    y: 100.0 + i as f32,
+                    visible: Some(0.5),
+                })
+                .collect(),
+        };
+        Ok(vec![
+            Answer::Posed(yolors::Poses { rows: vec![person] });
+            batch
+        ])
+    }
+}
+
 struct FakeText;
 
 impl TextRun for FakeText {
@@ -109,10 +148,13 @@ impl Sessions<FakeDevice> for FakeSessions {
         &self,
         _ctx: &LoadContext<'_, FakeDevice>,
         _at: &Folder,
-        _manifest: &yolors::manifest::Manifest,
+        manifest: &yolors::manifest::Manifest,
         shapes: &[(usize, usize)],
     ) -> Result<Box<dyn DetectRun>, LoadError> {
         self.note(&format!("yolo {shapes:?}"));
+        if manifest.task.as_deref() == Some("pose") {
+            return Ok(Box::new(FakePose));
+        }
         Ok(Box::new(FakeDetect))
     }
 
@@ -481,6 +523,43 @@ async fn a_model_of_every_family_loads_and_answers_what_its_config_declares() {
             "{family:?} opened a session"
         );
     }
+}
+
+/// The real manifest of `yolo26s-pose.pt` (`kpt_shape` `[17, 3]`, one class), as the installer converts it.
+const POSE: Case = Case {
+    model: "yolo26_small_pose",
+    edit: &[],
+    fixture: "frame_engine/tests/fixtures/yolo26_small_pose",
+    input: ("images", "UINT8", &[2, 3, 640, 640]),
+    outputs: &["output0"],
+};
+
+#[tokio::test]
+async fn a_pose_model_loads_through_the_family_and_answers_rows_of_six_values_and_three_per_key_point()
+ {
+    let c = card_of(4096 * MIB);
+    let sessions = FakeSessions::new();
+    let f = families(&c, &sessions);
+    load_case(&c, &f, &POSE).expect("the pose model loads");
+    let outputs = vec!["output0".to_owned()];
+    let got = c
+        .process
+        .call(
+            POSE.model,
+            CallBody::of(vec![span_of(&POSE, 0x10_000)], outputs.clone(), None),
+            deadline(),
+            Queueing::default(),
+        )
+        .await
+        .expect("answers");
+    declared(&POSE, &outputs, &got);
+    assert_eq!(got[0].shape, [2, 300, 6 + 3 * 17], "the config's own dims");
+    let first: Vec<f32> = got[0].data[..(6 + 3 * 17) * 4]
+        .chunks(4)
+        .map(|b| f32::from_le_bytes(b.try_into().expect("4 bytes")))
+        .collect();
+    assert_eq!(first[..9], [1.0, 2.0, 3.0, 4.0, 0.75, 0.0, 0.0, 100.0, 0.5]);
+    assert_eq!(first[54..], [16.0, 116.0, 0.5], "the last key point");
 }
 
 #[test]

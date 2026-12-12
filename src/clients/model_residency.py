@@ -8,7 +8,8 @@ channel on the same engine, the KServe v2 protocol the engine speaks).
 engine as ``OP_FRAME_ENGINE_PRELOAD``; the engine loads only those).
 With ``OP_MODEL_ON_DEMAND=true`` every other model of the repository loads when a client is about to
 call it, which frees the GPU memory of the models a footprint does not use (the models of the embedding family
-``OP_CORE_ENCODER`` does not name load this way whatever the switch says: :func:`inactive_encoder_models`). Every endpoint still
+``OP_CORE_ENCODER`` does not name and the opt-in models, the pose model, load this way whatever the switch says:
+:func:`inactive_encoder_models`, :func:`opt_in_models`). Every endpoint still
 answers: the client first makes sure the model is READY and asks the engine (the model control API,
 ``RepositoryModelLoad``) to load it when it is not. A load that fails fails the
 call; nothing is skipped silently.
@@ -75,10 +76,20 @@ def inactive_encoder_models() -> frozenset[str]:
     return frozenset({models.PE_IMAGE_MODEL, models.PE_CROP_MODEL, models.PE_TEXT_MODEL})
 
 
+def opt_in_models() -> frozenset[str]:
+    """The models a choice may name that no install preloads: the pose model (``OP_POSE_MODEL``).
+
+    Like the inactive embedding family they sit unloaded until a call needs them, so they load on demand
+    whatever ``OP_MODEL_ON_DEMAND`` says; a model that was never installed fails to load and the call
+    fails with the engine's answer, never silently.
+    """
+    return frozenset({TritonModelConfig.POSE_MODEL})
+
+
 def loads_on_demand(model_name: str) -> bool:
     """Whether a call to ``model_name`` first makes sure the engine has it loaded: every model under
-    ``OP_MODEL_ON_DEMAND``, the models of the inactive embedding family always."""
-    return on_demand() or model_name in inactive_encoder_models()
+    ``OP_MODEL_ON_DEMAND``, the models of the inactive embedding family and the opt-in models always."""
+    return on_demand() or model_name in inactive_encoder_models() | opt_in_models()
 
 
 #: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset (Immich's model TTL is the same 300 s).

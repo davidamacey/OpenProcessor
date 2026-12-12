@@ -248,15 +248,18 @@ def engine_plan(
     has_boxes: bool = False,
     crop_embed: wire.CropEmbedSpec | None = None,
     encoder: CoreEncoder | None = None,
+    pose: wire.PoseSpec | None = None,
 ) -> wire.EnginePlan:
     """The plan for ``branches`` (names of :data:`src.domain.processing_plan.BRANCHES`), each with the
     spec this deployment runs it at. The frame and crop encoders are ``encoder``'s (a library's own),
     the core routes' when ``None``; ``crop_embed`` overrides the crop spec (the search by picture
-    passes the bound project's).
+    passes the bound project's); ``pose`` is the key-point model of the ``pose`` branch
+    (:func:`pose_spec`).
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
-            needs ``detect`` unless the call carries ``boxes``), or ``detect`` with no detector.
+            needs ``detect`` unless the call carries ``boxes``), ``detect`` with no detector or
+            ``pose`` with no pose spec.
     """
     chosen = [b for b in BRANCHES if b in branches]
     for branch in chosen:
@@ -265,6 +268,8 @@ def engine_plan(
                 raise ValueError(f'branch {branch} needs {needed}')
     if 'detect' in chosen and detector is None:
         raise ValueError('the detect branch needs a detector spec')
+    if 'pose' in chosen and pose is None:
+        raise ValueError('the pose branch needs a pose spec')
     engine_branches: tuple[wire.EngineBranch, ...] = tuple(
         b for b in wire.ENGINE_BRANCHES if b in chosen
     )
@@ -279,6 +284,7 @@ def engine_plan(
         else None,
         faces=face_spec(face_confidence, face_regions) if 'faces' in chosen else None,
         ocr=ocr_spec() if 'ocr' in chosen else None,
+        pose=pose if 'pose' in chosen else None,
     )
 
 
@@ -293,6 +299,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.crop_embed.model)
     if plan.region_detector is not None:
         names.append(plan.region_detector.model)
+    if plan.pose is not None:
+        names.append(plan.pose.model)
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.ocr is not None:
@@ -311,13 +319,34 @@ async def detector_spec(
     Raises:
         UpstreamError: the engine cannot say what the model's input is.
     """
+    served = await _served_input(model_name)
+    return wire.DetectorSpec(
+        model_name, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
+    )
+
+
+async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.PoseSpec:
+    """The key-point model (``OP_POSE_MODEL``) at the square input size it serves, read as
+    :func:`detector_spec` reads a detector's. The model is outside the preload, so it is loaded first.
+
+    Raises:
+        UpstreamError: the engine cannot say what the model's input is.
+    """
+    model = TritonModelConfig.POSE_MODEL
+    served = await _served_input(model)
+    return wire.PoseSpec(
+        model, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
+    )
+
+
+async def _served_input(model_name: str) -> _Served:
+    """What the engine serves of ``model_name`` (loaded first when it loads on demand), kept for
+    :data:`DETECTOR_SIZE_TTL_S`."""
     served = _kept(model_name)
     if served is None:
         await ensure_loaded(model_name)
         served = await _read_served(model_name)
-    return wire.DetectorSpec(
-        model_name, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
-    )
+    return served
 
 
 def _kept(model_name: str) -> _Served | None:

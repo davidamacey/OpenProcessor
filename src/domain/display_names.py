@@ -32,6 +32,7 @@ MODEL_NAMES: dict[str, str] = {
     'yolov11_small_trt_end2end': 'YOLO11 small',
     'yolov11_small_end2end': 'YOLO11 small (ONNX)',
     'yolo26_small_trt': 'YOLO26 small',
+    TritonModelConfig.POSE_MODEL: 'YOLO26 small pose (key points)',
     TritonModelConfig.FACE_DETECT_MODEL: 'SCRFD face detector',
     FRAME_ENGINE_FACE_DETECTOR: 'SCRFD face detector',
     TritonModelConfig.ARCFACE_MODEL: 'ArcFace face encoder',

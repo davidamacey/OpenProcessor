@@ -218,6 +218,54 @@ fn an_engine_that_is_not_there_is_reported_missing_with_the_reason() {
     assert!(!current && line.contains("no libnvinfer.so.11"), "{line}");
 }
 
+#[test]
+fn a_pose_network_needs_no_engine_under_any_precision_setting_and_is_left_out_of_every_list() {
+    // a pose head has key points the detector tail does not read: it runs on the `rust` executor and no
+    // engine of it is requested (plan 13 section 4.6); the real manifest of yolo26s-pose.pt
+    let repo = repository();
+    let dir = repo.path().join("yolo26_small_pose");
+    fs::create_dir_all(dir.join("1")).expect("a version");
+    fs::copy(
+        root().join("models/yolo26_small_pose/config.pbtxt"),
+        dir.join("config.pbtxt"),
+    )
+    .expect("the tracked config");
+    fs::copy(
+        root().join("engine/crates/frame_engine/tests/fixtures/yolo26_small_pose/model.json"),
+        dir.join("1/model.json"),
+    )
+    .expect("the pose manifest");
+    for precision in [
+        PrecisionChoice::Auto,
+        PrecisionChoice::Fp16,
+        PrecisionChoice::Fp32,
+    ] {
+        let s = settings(ExecutorChoices::default(), precision);
+        assert!(
+            needed_for(repo.path(), "yolo26_small_pose", &s)
+                .expect("reads")
+                .is_empty(),
+            "{precision:?}"
+        );
+    }
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let all = needed(repo.path(), &auto, true).expect("every model");
+    assert!(all.engines.iter().all(|n| n.model != "yolo26_small_pose"));
+    assert_eq!(
+        all.engines.len(),
+        4,
+        "the detector's two engines and the recogniser's two, as without the pose model"
+    );
+    assert!(all.not_installed.is_empty());
+    // the detector next to it is unchanged
+    assert_eq!(
+        needed_for(repo.path(), "yolo26_small_trt", &auto)
+            .expect("reads")
+            .len(),
+        2
+    );
+}
+
 /// A repository of the tracked configs of the encoder and OCR models, each with a manifest that
 /// names only its architecture (all `needed_for` reads of it).
 fn encoder_repository() -> tempfile::TempDir {

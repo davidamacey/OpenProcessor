@@ -69,6 +69,7 @@ const GOLDEN: &[Golden] = &[
     g("pe_text_encoder", 32, &[4, 8, 16, 32], 2000, 4096, 1),
     g("scrfd_10g_bnkps", 64, &[8, 16, 32], 5000, 4096, 1),
     g("scrfd_10g_bnkps_uint8", 64, &[8, 16, 32], 5000, 4096, 1),
+    g("yolo26_small_pose", 8, &[8], 5000, 4096, 1),
     g("yolo26_small_trt", 32, &[8, 16, 32], 5000, 4096, 2),
     g(
         "yolov11_small_trt_end2end",
