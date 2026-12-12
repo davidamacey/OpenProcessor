@@ -24,6 +24,7 @@ use gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT;
 
 use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
 use crate::kernels::NnRuntime;
+use crate::kernels::linear::Math;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
 use crate::net::cuda::run::{
@@ -248,7 +249,7 @@ impl TrunkSession {
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
         let suppression = suppression_of(&tails)?;
-        let runner = runner_for(runtime, &tails, None)?;
+        let runner = runner_for(runtime, &tails, None, Math::Fp32)?;
         suppression.prime(&runner)?;
         let stream = Arc::clone(runner.stream());
         let arena = runner.alloc_arena(layout.arena_bytes())?;

@@ -70,10 +70,12 @@ pub use anchor::AnchorOp;
 pub use clip_ops::{EotOp, GatherOp, ScaleOp};
 pub use dual::{
     Attempt, CompactOutcome, LoadReport, Model, Outcome, PrecisionError, PrecisionSessions,
-    SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
+    SessionOptions, SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
-pub use graph::{BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, graphs_captured};
+pub use graph::{
+    BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, ReadMode, graphs_captured,
+};
 pub use heads::{AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp};
 pub use lower::{
     AttnOp, ConvOp, DecodeOp, FirstOp, GeluOp, L2NormOp, LaunchPlan, LayerNormOp, LinearOp,

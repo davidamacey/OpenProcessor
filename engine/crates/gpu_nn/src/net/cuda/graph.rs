@@ -118,6 +118,21 @@ pub struct LoadCounts {
     pub graphs: usize,
 }
 
+/// How a session copies a pass's answer back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReadMode {
+    /// Through the session's pinned block, sized for the largest answer the session can give, with
+    /// the FP16 overflow words in the same copy (every FP16 session, and the FP32 ones whose
+    /// answers are small).
+    #[default]
+    Pinned,
+    /// By a pageable copy of the whole answer, as the eager FP32 runner reads, and no overflow
+    /// words: for an FP32 session whose answer is large (the OCR recogniser's probabilities, 18,712
+    /// classes per time step) and which a host mostly reads through [`Bound::read_best`], so a
+    /// pinned block of that size per shape would be held for nothing.
+    Pageable,
+}
+
 /// A session whose forward pass of every batch size is a captured graph.
 pub struct CapturedSession {
     // Field order is drop order: the graphs go before the buffers they replay on, the runner
@@ -131,6 +146,7 @@ pub struct CapturedSession {
     _weights: Box<dyn Any + Send>,
     runner: Runner,
     counts: LoadCounts,
+    read: ReadMode,
 }
 
 impl std::fmt::Debug for CapturedSession {
@@ -144,7 +160,8 @@ impl std::fmt::Debug for CapturedSession {
 impl CapturedSession {
     /// Runs every size of `bounds` (index `batch - 1`) once eagerly, then captures its pass.
     ///
-    /// `readback` is the session's one pinned block, large enough for the largest read of `bounds`.
+    /// `readback` is the session's one pinned block, large enough for the largest read of `bounds`
+    /// when `read` is [`ReadMode::Pinned`]; a [`ReadMode::Pageable`] session never reads through it.
     ///
     /// `keep` holds whatever owns `weights` (the weight store's tensors), kept alive for the
     /// graphs' life. The session replays on aliases of `weights` made on the runner's stream, so a
@@ -162,7 +179,7 @@ impl CapturedSession {
         bounds: Vec<Bound>,
         mut input: DeviceInput,
         weights: (&[&CudaSlice<u8>], Box<dyn Any + Send>),
-        readback: Readback,
+        (readback, read): (Readback, ReadMode),
     ) -> Result<Self, CudaRunError> {
         let (buffers, keep) = weights;
         let aliases = alias_buffers(runner.stream(), buffers);
@@ -173,7 +190,7 @@ impl CapturedSession {
             .iter()
             .map(Bound::read_bytes)
             .max()
-            .filter(|n| *n > readback.bytes())
+            .filter(|n| read == ReadMode::Pinned && *n > readback.bytes())
         {
             return Err(CudaRunError::Operands(format!(
                 "a pinned block of {} bytes for reads of {need}",
@@ -220,6 +237,7 @@ impl CapturedSession {
             _weights: keep,
             runner,
             counts,
+            read,
         })
     }
 
@@ -262,6 +280,11 @@ impl CapturedSession {
     /// [`CudaRunError::Operands`] for a spec [`RowsRead::new`] refuses or a pinned block smaller
     /// than a compact read; the driver's error for a failed allocation.
     pub fn with_rows_read(&mut self, spec: RowsReadSpec) -> Result<(), CudaRunError> {
+        if self.read == ReadMode::Pageable {
+            return Err(CudaRunError::Operands(
+                "a compact read needs the pinned block a pageable session does not hold".into(),
+            ));
+        }
         let rows = RowsRead::new(&self.runner, spec, self.graphs.max())?;
         let need = self
             .graphs
@@ -348,7 +371,31 @@ impl CapturedSession {
             .get(batch)
             .map_err(|e| CudaRunError::Operands(e.to_string()))?;
         graph.launch()?;
-        bound.read(&self.runner, &mut self.readback)
+        match self.read {
+            ReadMode::Pinned => bound.read(&self.runner, &mut self.readback),
+            ReadMode::Pageable => Ok(Read {
+                rows: bound.read_output(&self.runner)?,
+                flagged: Vec::new(),
+            }),
+        }
+    }
+
+    /// Replays the graph of `batch` on the input already in the session ([`Self::stage`] or
+    /// [`Self::stage_from_device`]) and returns what `read` copies back from the pass: the read of
+    /// a caller that wants less than the rows (each row's best class, [`Bound::read_best`]).
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] for a batch the session was not built for; the driver's error for
+    /// a failed replay, and whatever `read` returns.
+    pub fn replay_with<T>(
+        &self,
+        batch: usize,
+        read: impl FnOnce(&Bound, &Runner) -> Result<T, CudaRunError>,
+    ) -> Result<T, CudaRunError> {
+        let (graph, bound) = self.entry(batch)?;
+        graph.launch()?;
+        read(bound, &self.runner)
     }
 
     /// What an FP32 rerun of the staged images needs: the runner, the input of the last upload

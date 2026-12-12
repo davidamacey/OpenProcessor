@@ -1,21 +1,20 @@
 //! [`DeviceSession`]: a network on a card, one program per input shape, run by `gpu_nn` at FP32
 //! (the reference) or FP16 (the tensor-core form with a per-image FP32 rerun).
 //!
-//! The FP32 path ([`fp32`]) runs the programs on `gpu_nn`'s device runner on one arena. The FP16
-//! path ([`fp16`], chosen by the `precision` of [`DeviceSession::with_precision`], as `yolors` and
-//! `faces_rs` do) lowers each shape to its FP16 form, captures one CUDA graph per batch size in
-//! that precision only, and reruns in FP32 the images whose casts flagged a value FP16 cannot hold
-//! ([`gpu_nn::net::cuda::PrecisionSessions`]). Both take the registry's shape list when they load,
-//! and a call at another shape of the network lowers that shape on its first use
-//! ([`crate::buckets::ShapeSlots`]); a call is never run at a near shape. A binary without the
-//! kernel areas the path needs refuses before anything is read or allocated; there is no fallback
-//! to the host path or to the other precision.
+//! One path serves both precisions ([`captured`]): each shape is lowered at the session's
+//! precision and every batch size of it is captured as a CUDA graph when the shape loads, in that
+//! precision only (card F3 of plan 12; [`gpu_nn::net::cuda::PrecisionSessions`], as `yolors` and
+//! `faces_rs` run theirs). At FP16 the images whose casts flagged a value FP16 cannot hold are rerun
+//! in FP32 eagerly. Both take the registry's shape list when they load, and a call at another shape
+//! of the network lowers and captures that shape on its first use ([`crate::buckets::ShapeSlots`]);
+//! a call is never run at a near shape. A binary without the kernel areas the path needs refuses
+//! before anything is read or allocated; there is no fallback to the host path or to the other
+//! precision.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
 
-mod fp16;
-mod fp32;
+mod captured;
 mod from_device;
 
 pub use from_device::BestOutcome;
@@ -24,7 +23,7 @@ use std::sync::Arc;
 
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::Program;
-use gpu_nn::net::cuda::{CudaRunError, Outcome, PrecisionError};
+use gpu_nn::net::cuda::{CudaRunError, LoadCounts, Outcome, PrecisionError};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
 use gpu_runtime::{CudaDevice, ModelId, WeightError, WeightStore};
@@ -94,29 +93,22 @@ impl Network {
     }
 }
 
-enum Path {
-    Fp32(Box<fp32::Fp32Session>),
-    Fp16(Box<fp16::Fp16Session>),
-}
-
 /// A network on a card.
 pub struct DeviceSession {
-    path: Path,
+    sessions: captured::ShapeSessions,
 }
 
 impl std::fmt::Debug for DeviceSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self.path {
-            Path::Fp32(s) => s.fmt(f),
-            Path::Fp16(s) => s.fmt(f),
-        }
+        self.sessions.fmt(f)
     }
 }
 
 impl DeviceSession {
     /// Loads `network` for batches of up to `max_batch`, with the programs of `shapes` ready and
-    /// weights made from `ckpt` on `runtime`'s card, in FP32; any other shape is lowered when first
-    /// asked.
+    /// weights made from `ckpt` on `runtime`'s card, in FP32; any other shape is lowered and
+    /// captured when first asked. The session keeps the store, because a shape loaded after the
+    /// load takes its weights through it.
     ///
     /// # Errors
     ///
@@ -127,23 +119,24 @@ impl DeviceSession {
     /// from the others'.
     pub fn new(
         runtime: &Arc<NnRuntime>,
-        owner: (&WeightStore<CudaDevice>, &ModelId),
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
         model: (Network, &Checkpoint, &[Shape]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
-        Ok(Self {
-            path: Path::Fp32(Box::new(fp32::Fp32Session::new(
-                runtime, owner, model, max_batch,
-            )?)),
-        })
+        Self::with_precision(
+            runtime,
+            owner,
+            model,
+            max_batch,
+            (Precision::Fp32, &TuneTable::new()),
+        )
     }
 
     /// [`Self::new`] at `precision`. FP16 lowers every shape to its FP16 form (the normalised input
     /// is padded to eight channels so the first convolution can run on the tensor cores), uploads
     /// the dense weights as FP16 and captures the FP16 graphs only; an image that overflows is rerun
     /// in FP32 eagerly ([`Self::run_at`]). `tiles` holds the measured tensor-core tiles (the
-    /// heuristic where it has none). The session keeps the store, because a shape lowered after the
-    /// load takes its weights through it.
+    /// heuristic where it has none).
     ///
     /// # Errors
     ///
@@ -157,22 +150,15 @@ impl DeviceSession {
         max_batch: usize,
         (precision, tiles): (Precision, &TuneTable),
     ) -> Result<Self, DeviceError> {
-        let path = match precision {
-            Precision::Fp32 => Path::Fp32(Box::new(fp32::Fp32Session::new(
-                runtime,
-                (&**owner.0, owner.1),
-                model,
-                max_batch,
-            )?)),
-            Precision::Fp16 => Path::Fp16(Box::new(fp16::Fp16Session::new(
+        Ok(Self {
+            sessions: captured::ShapeSessions::new(
                 runtime,
                 owner,
                 model,
                 max_batch,
-                tiles.clone(),
-            )?)),
-        };
-        Ok(Self { path })
+                (precision, tiles.clone()),
+            )?,
+        })
     }
 
     /// The detector at each of `shapes` (`(height, width)`), from the verified `ckpt`.
@@ -182,7 +168,7 @@ impl DeviceSession {
     /// As [`Self::new`]; also [`DeviceError::Spec`] for a size that is not a bucket.
     pub fn det(
         runtime: &Arc<NnRuntime>,
-        owner: (&WeightStore<CudaDevice>, &ModelId),
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
         (spec, ckpt, shapes): (&DetSpec, &Checkpoint, &[(usize, usize)]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
@@ -224,7 +210,7 @@ impl DeviceSession {
     /// As [`Self::new`]; also [`DeviceError::Spec`] for a width that is not a bucket.
     pub fn rec(
         runtime: &Arc<NnRuntime>,
-        owner: (&WeightStore<CudaDevice>, &ModelId),
+        owner: (&Arc<WeightStore<CudaDevice>>, &ModelId),
         (spec, ckpt, widths): (&RecSpec, &Checkpoint, &[usize]),
         max_batch: usize,
     ) -> Result<Self, DeviceError> {
@@ -262,38 +248,34 @@ impl DeviceSession {
     /// The precision [`Self::run`] serves.
     #[must_use]
     pub fn precision(&self) -> Precision {
-        match &self.path {
-            Path::Fp32(_) => Precision::Fp32,
-            Path::Fp16(_) => Precision::Fp16,
-        }
+        self.sessions.precision()
     }
 
     /// The shapes this session holds: the ones it was loaded with, then those lowered since.
     #[must_use]
     pub fn shapes(&self) -> Vec<Shape> {
-        match &self.path {
-            Path::Fp32(s) => s.shapes(),
-            Path::Fp16(s) => s.shapes(),
-        }
+        self.sessions.shapes()
     }
 
     /// The program of `shape`, if the session holds it (at FP16 the program with the padded input
     /// map).
     #[must_use]
     pub fn program(&self, shape: Shape) -> Option<&Program> {
-        match &self.path {
-            Path::Fp32(s) => s.program(shape),
-            Path::Fp16(s) => s.program(shape),
-        }
+        self.sessions.program(shape)
     }
 
     /// The bytes of the session's one arena allocation.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
-        match &self.path {
-            Path::Fp32(s) => s.arena_bytes(),
-            Path::Fp16(s) => s.arena_bytes(),
-        }
+        self.sessions.arena_bytes()
+    }
+
+    /// What loading did, summed over the shapes held: one eager pass and one captured graph per
+    /// shape and batch size, at either precision. Only a shape lowered on its first call changes it
+    /// ([`Self::shapes`]); traffic at a held shape captures nothing.
+    #[must_use]
+    pub fn load_counts(&self) -> LoadCounts {
+        self.sessions.load_counts()
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][h][w]`) at `shape` and returns the
@@ -302,18 +284,16 @@ impl DeviceSession {
     /// # Errors
     ///
     /// [`DeviceError::Spec`] for a shape the network does not take; [`DeviceError::Batch`] for an
-    /// empty or too large batch or an input of the wrong size; [`DeviceError::Cuda`] and
-    /// [`DeviceError::Session`] when a launch or the copy fails.
+    /// input of the wrong size; [`DeviceError::Session`] for an empty or too large batch or when a
+    /// launch or the copy fails.
     pub fn run(
         &mut self,
         shape: Shape,
         batch: usize,
         input: &[u8],
     ) -> Result<Vec<f32>, DeviceError> {
-        match &mut self.path {
-            Path::Fp32(s) => s.run(shape, batch, input),
-            Path::Fp16(s) => Ok(s.run_at(shape, Precision::Fp16, batch, input)?.rows),
-        }
+        let precision = self.sessions.precision();
+        Ok(self.sessions.run_at(shape, precision, batch, input)?.rows)
     }
 
     /// [`Self::run`] with what the pass came to: the precision the rows were computed in, whether an
@@ -323,7 +303,7 @@ impl DeviceSession {
     ///
     /// # Errors
     ///
-    /// As [`Self::run`]; also [`DeviceError::Batch`] for FP16 asked of an FP32 session.
+    /// As [`Self::run`]; also [`DeviceError::Session`] for FP16 asked of an FP32 session.
     pub fn run_at(
         &mut self,
         shape: Shape,
@@ -331,22 +311,7 @@ impl DeviceSession {
         batch: usize,
         input: &[u8],
     ) -> Result<Outcome, DeviceError> {
-        match &mut self.path {
-            Path::Fp32(s) => {
-                if precision == Precision::Fp16 {
-                    return Err(DeviceError::Batch(
-                        "the session was not built for FP16".into(),
-                    ));
-                }
-                Ok(Outcome {
-                    rows: s.run(shape, batch, input)?,
-                    precision: Precision::Fp32,
-                    fell_back: false,
-                    reran: 0,
-                })
-            }
-            Path::Fp16(s) => s.run_at(shape, precision, batch, input),
-        }
+        self.sessions.run_at(shape, precision, batch, input)
     }
 }
 

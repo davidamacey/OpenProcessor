@@ -24,7 +24,7 @@ use ppocr_rs::graph::{lower_det, lower_rec};
 
 struct Card {
     runtime: Arc<NnRuntime>,
-    store: WeightStore<CudaDevice>,
+    store: Arc<WeightStore<CudaDevice>>,
 }
 
 /// The card and its weight store, or `None` (with a note) unless `CUDAKIT_REQUIRE_GPU=1`.
@@ -48,7 +48,13 @@ fn card() -> Option<Card> {
         .expect("a governor"),
     );
     let staging = Arc::new(PinnedPool::new(dev.clone(), 1 << 20, 2).expect("staging"));
-    let store = WeightStore::new(dev, gov, staging, Arc::new(NoSink), Duration::from_secs(5));
+    let store = Arc::new(WeightStore::new(
+        dev,
+        gov,
+        staging,
+        Arc::new(NoSink),
+        Duration::from_secs(5),
+    ));
     let runtime = Arc::new(open_runtime(0, Options::default()).expect("the kernel runtime"));
     Some(Card { runtime, store })
 }

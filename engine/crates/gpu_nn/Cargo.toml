@@ -65,6 +65,11 @@ required-features = ["kernels"]
 name = "session_seq16"
 required-features = ["kernels"]
 
+# A captured FP32 session against the eager runner, byte for byte, and its best-class read (tests/session_replay_fp32.rs).
+[[test]]
+name = "session_replay_fp32"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The tolerance file and the agreement metrics the numerics tests judge the emulations with.
 gpu_parity = { path = "../gpu_parity" }

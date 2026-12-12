@@ -7,17 +7,19 @@
 //! block's projections and norms) is resident once, and only the position and rotary tables are
 //! held per bucket. The activations of every bucket and batch size share one arena allocation made
 //! when the session loads, sized for the largest plan, and each (bucket, batch) pair has its own
-//! launches ([`Bound`]). The runner needs the `gelu` and `attn` kernel areas and cuBLASLt
-//! ([`Runner::with_transformer`]); a binary without them refuses before anything is read or
-//! allocated, and there is no fallback to the host path.
+//! launches ([`Bound`]) and, at either precision, its own captured CUDA graph (card F3 of plan 12:
+//! the FP32 forward is replayed from a graph, not launched step by step). The runner needs the
+//! `gelu` and `attn` kernel areas and cuBLASLt ([`Runner::with_transformer`]); a binary without
+//! them refuses before anything is read or allocated, and there is no fallback to the host path.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
 //! (`frame_engine::models::wired`); the session allocates the arena itself.
 
+mod captured;
 mod from_device;
-mod half;
 mod set;
 
+pub(crate) use captured::CapturedSet;
 pub(crate) use set::ProgramSet;
 
 use std::path::Path;
@@ -27,7 +29,7 @@ use gpu_nn::kernels::NnRuntime;
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::net::Program;
 pub use gpu_nn::net::cuda::Outcome;
-use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, Runner};
+use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, LoadCounts, Runner};
 pub use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::Arena;
 use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
@@ -171,11 +173,6 @@ impl EagerSet {
         })
     }
 
-    /// The keys the set serves.
-    pub(crate) fn keys(&self) -> Vec<usize> {
-        self.residents.iter().map(|r| r.key).collect()
-    }
-
     /// The program of `key`.
     pub(crate) fn program(&self, key: usize) -> Option<&Program> {
         self.residents
@@ -268,9 +265,19 @@ fn launch(
     Ok(bound.read_output(runner)?)
 }
 
+/// The math the linear layers of a session at `precision` multiply at. FP16 names none: its rerun is
+/// the exact FP32 forward, so the engine's TF32 setting (the default on compute capability 8.0 and
+/// newer) must not reach it.
+fn products(precision: Precision, named: Math) -> Math {
+    match precision {
+        Precision::Fp32 => named,
+        Precision::Fp16 => Math::Fp32,
+    }
+}
+
 /// The model on a card.
 pub struct DeviceSession {
-    set: ProgramSet,
+    set: CapturedSet,
 }
 
 impl std::fmt::Debug for DeviceSession {
@@ -369,14 +376,13 @@ impl DeviceSession {
                     .collect(),
             });
         }
-        let widest = model.spec.buckets.iter().max().copied().unwrap_or(0);
-        let set = match precision {
-            Precision::Fp32 => {
-                let runner = Runner::load(runtime)?.with_transformer_at(math)?;
-                ProgramSet::load(runner, owner, items, (max_batch, 3 * widest * widest))?
-            }
-            Precision::Fp16 => ProgramSet::load_half(runtime, owner, items, max_batch)?,
-        };
+        let set = CapturedSet::load(
+            runtime,
+            owner,
+            items,
+            max_batch,
+            (precision, products(precision, math)),
+        )?;
         Ok(Self { set })
     }
 
@@ -402,6 +408,13 @@ impl DeviceSession {
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
         self.set.arena_bytes()
+    }
+
+    /// What loading did: one eager pass and one captured graph per bucket and batch size, at either
+    /// precision. Traffic never changes it.
+    #[must_use]
+    pub fn load_counts(&self) -> LoadCounts {
+        self.set.load_counts()
     }
 
     /// Runs `batch` images of planar `uint8` input (`[batch][3][size][size]`) at the bucket of
@@ -442,5 +455,19 @@ impl DeviceSession {
             .into());
         }
         self.set.run(size, (batch, 3 * size * size), input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_engines_tf32_setting_reaches_an_fp32_session_and_never_an_fp16_one() {
+        assert_eq!(products(Precision::Fp32, Math::Tf32), Math::Tf32);
+        assert_eq!(products(Precision::Fp32, Math::Fp32), Math::Fp32);
+        // An FP16 session refuses TF32 products (its rerun is the exact forward), and the engine's
+        // PE setting is TF32 on every card from 8.0 up, FP16 included.
+        assert_eq!(products(Precision::Fp16, Math::Tf32), Math::Fp32);
     }
 }

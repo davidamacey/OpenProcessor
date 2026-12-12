@@ -1,13 +1,12 @@
 //! [`DeviceSession::run`] on crops that are already on the card (card P2.4): the region slices a
 //! kernel of the frame engine wrote, copied device to device into the session's input.
 
-use gpu_nn::net::cuda::{Bound, DeviceSource, Outcome, expect_total};
+use gpu_nn::net::cuda::{DeviceSource, Outcome};
 
 use gpu_nn::net::fp16::Precision;
 
-use super::fp16::Fp16Session;
-use super::fp32::Fp32Session;
-use super::{DeviceError, DeviceSession, Path};
+use super::captured::ShapeSessions;
+use super::{DeviceError, DeviceSession};
 use crate::buckets::Shape;
 use crate::decode::best_classes;
 
@@ -42,20 +41,12 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Outcome, DeviceError> {
-        match &mut self.path {
-            Path::Fp32(s) => Ok(Outcome {
-                rows: s.run_from_device(shape, batch, parts)?,
-                precision: Precision::Fp32,
-                fell_back: false,
-                reran: 0,
-            }),
-            Path::Fp16(s) => s.run_from_device(shape, batch, parts),
-        }
+        self.sessions.run_from_device(shape, batch, parts)
     }
 
     /// The recogniser on `batch` images read from `parts`, answering each time step's best class
     /// and its probability (`[batch][steps]` each) instead of the probabilities. At FP32 the
-    /// arg-max runs on the card ([`Bound::read_best`]), so a batch copies back two words per step
+    /// arg-max runs on the card ([`gpu_nn::net::cuda::Bound::read_best`]), so a batch copies back two words per step
     /// where the rows are thousands of classes (16 lines of width 2048 at 18,712 columns: about
     /// 0.1 MB against 306 MB). At FP16 the rows are read back and the host takes the first maximum
     /// of each: the same answer, without the saving, until the captured FP16 graphs carry the
@@ -86,18 +77,7 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<BestOutcome, DeviceError> {
-        match &mut self.path {
-            Path::Fp32(s) => {
-                let (classes, scores) = s.best_classes_from_device(shape, batch, parts)?;
-                Ok(BestOutcome {
-                    classes,
-                    scores,
-                    fell_back: false,
-                    reran: 0,
-                })
-            }
-            Path::Fp16(s) => s.best_classes_from_device(shape, batch, parts),
-        }
+        self.sessions.best_classes_from_device(shape, batch, parts)
     }
 }
 
@@ -114,55 +94,22 @@ pub struct BestOutcome {
     pub reran: usize,
 }
 
-impl Fp32Session {
-    pub(super) fn run_from_device(
-        &mut self,
-        shape: Shape,
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<Vec<f32>, DeviceError> {
-        self.run_with(
-            shape,
-            batch,
-            |runner, staged| {
-                expect_total(parts, batch * shape.input_bytes())?;
-                Ok(runner.copy_input_from_device(parts, staged)?)
-            },
-            Bound::read_output,
-        )
-    }
-
-    pub(super) fn best_classes_from_device(
-        &mut self,
-        shape: Shape,
-        batch: usize,
-        parts: &[DeviceSource],
-    ) -> Result<(Vec<u32>, Vec<f32>), DeviceError> {
-        let columns = self.class_columns()?;
-        self.run_with(
-            shape,
-            batch,
-            |runner, staged| {
-                expect_total(parts, batch * shape.input_bytes())?;
-                Ok(runner.copy_input_from_device(parts, staged)?)
-            },
-            |bound, runner| bound.read_best(runner, columns),
-        )
-    }
-}
-
-impl Fp16Session {
+impl ShapeSessions {
     pub(super) fn run_from_device(
         &mut self,
         shape: Shape,
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Outcome, DeviceError> {
+        let precision = self.precision();
         Ok(self
             .sessions(shape)?
-            .run_from_device_at(Precision::Fp16, batch, parts)?)
+            .run_from_device_at(precision, batch, parts)?)
     }
 
+    /// The best class of each step of `batch` lines read from `parts`. An FP32 session takes it on
+    /// the card, from the replayed graph's output ([`PrecisionSessions::best_from_device_at`]); an
+    /// FP16 session reads the rows and the host takes the first maximum of each.
     pub(super) fn best_classes_from_device(
         &mut self,
         shape: Shape,
@@ -171,6 +118,17 @@ impl Fp16Session {
     ) -> Result<BestOutcome, DeviceError> {
         let spec = self.recogniser()?;
         let columns = (spec.classes, spec.padded_classes());
+        if self.precision() == Precision::Fp32 {
+            let (classes, scores) = self
+                .sessions(shape)?
+                .best_from_device_at(batch, parts, columns.1)?;
+            return Ok(BestOutcome {
+                classes,
+                scores,
+                fell_back: false,
+                reran: 0,
+            });
+        }
         let Outcome {
             rows,
             fell_back,
