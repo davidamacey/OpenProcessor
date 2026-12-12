@@ -83,8 +83,45 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
     )
     assert (dropped.frames, dropped.still_keys) == (2, ['stills/11.jpg', 'stills/12.jpg'])
     assert deleted == [('video_frame', [11, 12]), ('face', [91])]
-    assert [entry.split()[0] for entry in log] == ['SELECT', 'SELECT', 'DELETE', 'DELETE', 'UPDATE']
+    assert [entry.split()[0] for entry in log] == [
+        'SELECT',
+        'SELECT',
+        'DELETE',
+        'DELETE',
+        'DELETE',
+        'UPDATE',
+    ]
     assert log[-1].startswith('UPDATE library_videos')
+
+
+def test_a_reset_deletes_the_still_boxes_of_every_video_including_those_of_a_kept_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A frame kept through a reset (a confirmed face) holds the boxes of the earlier run until the new run
+    samples it again with the stills kept; the reset takes them by the video, so a send never makes items of
+    boxes the new run did not find (and whose track numbers the new run renumbered)."""
+
+    async def delete_vectors(_s: Any, _k: int, _spaces: Any, _keys: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(video_frames, 'delete_vectors', delete_vectors)
+    statements: list[tuple[str, Any]] = []
+
+    class _Recording(_Session):
+        async def execute(self, statement: Any, params: Any = None) -> _Rows:
+            statements.append((' '.join(str(statement).split()), params))
+            return await super().execute(statement, params)
+
+    asyncio.run(
+        video_frames.reset_for_analysis(
+            _Recording([], [], []),  # type: ignore[arg-type]
+            7,
+            [6, 5, 5],
+            video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
+        )
+    )
+    (boxes,) = [p for sql, p in statements if sql.startswith('DELETE FROM video_still_boxes')]
+    assert boxes == {'photos': [5, 6]}
 
 
 def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(

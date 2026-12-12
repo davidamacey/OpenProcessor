@@ -481,6 +481,9 @@ _DROP_FRAMES = text('DELETE FROM video_frames WHERE video_frame_key = ANY(:frame
 _DROP_TRACKS = text('DELETE FROM video_object_tracks WHERE photo_key = ANY(:photos)').bindparams(
     bindparam('photos', type_=ARRAY(BigInteger()))
 )
+_DROP_STILL_BOXES = text('DELETE FROM video_still_boxes WHERE photo_key = ANY(:photos)').bindparams(
+    bindparam('photos', type_=ARRAY(BigInteger()))
+)
 _REWIND = text(
     'UPDATE library_videos SET analysed_at = NULL, analysed_to_s = NULL, poster_t_s = NULL '
     'WHERE photo_key = ANY(:photos)'
@@ -526,7 +529,8 @@ async def reset_for_analysis(
 
     Every frame of the videos goes with its faces, text lines and vectors, and their object tracks, except a
     frame that holds a face a person confirmed (their decision stays, and the new analysis writes its frame
-    again in place). The resume point and the analysed time are cleared; the caller sets the ledger rows.
+    again in place). The still boxes of every frame go, a kept frame's too: they are machine output of the earlier
+    run, and their track numbers belong to tracks that are gone. The resume point and the analysed time are cleared; the caller sets the ledger rows.
     One statement per table, by key set.
     """
     if not photos:
@@ -541,6 +545,7 @@ async def reset_for_analysis(
         if spaces.face is not None and faces:
             await delete_vectors(session, lock_key, [spaces.face], faces)
     await session.execute(_DROP_TRACKS, {'photos': keys})
+    await session.execute(_DROP_STILL_BOXES, {'photos': keys})
     await session.execute(_REWIND, {'photos': keys})
     return Reset(len(frames), [r[1] for r in found if r[1] is not None])
 
