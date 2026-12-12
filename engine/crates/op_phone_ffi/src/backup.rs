@@ -10,12 +10,12 @@ use op_phone_core::upload_answer::RawAnswer;
 use op_phone_core::wire::DeviceReport;
 
 use crate::browse_records::HttpHeader;
+use crate::device_records::{DeviceInfo, DeviceStatus};
 use crate::hints::UploadedPage;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
-    DeviceInfo, DeviceStatus, FailurePage, FileHashes, HeldPage, ListSummary, LocalResource,
-    ResourceKind, UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary,
-    WaitingPage, WaitingTotals,
+    FailurePage, FileHashes, HeldPage, ListSummary, LocalResource, ResourceKind, UploadAnswer,
+    UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary, WaitingPage, WaitingTotals,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -426,6 +426,10 @@ impl Backup {
                 .into_iter()
                 .map(|(k, v)| (k, v.into()))
                 .collect(),
+            in_flight: info.in_flight,
+            pass_total: info.pass_total,
+            pass_state: info.pass_state.map_or_default(Into::into),
+            pass_started_at: info.pass_started_at,
         };
         Ok(self.inner.report(report, &cancel.inner).await?.into())
     }

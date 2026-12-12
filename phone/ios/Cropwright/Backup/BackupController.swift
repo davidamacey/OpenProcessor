@@ -59,6 +59,11 @@ final class BackupController {
   private var uploadAgain = false
   var settling = false
   var automaticPass = false
+  var pulse: Task<Void, Never>?
+  var reporting = false
+  var reportAgain = false
+  /// When the round under way started: the report says so.
+  var roundStarted: Date?
 
   init(parts: BackupParts) {
     self.parts = parts
@@ -158,6 +163,7 @@ final class BackupController {
       if case .failed(let sentence) = phase { tracker.failed(sentence) }
     }
     stage = .idle
+    if transfers.pending == 0 { pulse?.cancel() }
     refreshStatus()
     libraryTick += 1
     if !cancel.isCancelled() { await report(cancel) }
@@ -176,7 +182,11 @@ final class BackupController {
     stage = .preparing
     running = cancel
     automaticPass = trigger.isAutomatic
-    if transfers.pending == 0 { transfers = Transfers() }
+    if transfers.pending == 0 {
+      transfers = Transfers()
+      roundStarted = parts.clock()
+    }
+    startPulse()
     transfers.adopt(held: await parts.uploader.inFlight().count)
     identifiers = [:]
     wholeLibraryRead = false

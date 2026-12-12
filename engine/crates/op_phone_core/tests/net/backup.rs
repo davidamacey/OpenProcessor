@@ -15,7 +15,7 @@ use op_phone_core::content_key::FileHashes;
 use op_phone_core::planner::{item_ref, list_assets, plan_uploads, record_hashes, record_uploaded};
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{self, AssetKey, AssetState, LocalAsset, ResourceKind};
-use op_phone_core::wire::{DeviceReport, PhoneConfig, Platform};
+use op_phone_core::wire::{DeviceReport, PassState, PhoneConfig, Platform};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -225,7 +225,8 @@ async fn the_device_report_carries_the_counts_of_the_store() {
         axum::Json(json!({
             "device_id": DEVICE, "name": "n", "platform": "ios", "os_version": "18", "app_version": "1",
             "created_at": "c", "last_seen_at": "s", "last_backup_at": null, "backed_up": 1, "waiting": 2,
-            "failed": 0, "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting"
+            "failed": 0, "last_error": null, "settings": {}, "state": "waiting", "state_label": "Waiting",
+            "pass_state": "running", "in_flight": 3, "pass_total": 10, "pass_started_at": "2026-12-12T20:00:00Z"
         }))
     }
     let server = serve(
@@ -246,6 +247,10 @@ async fn the_device_report_carries_the_counts_of_the_store() {
         last_backup_at: None,
         last_error: None,
         settings: BTreeMap::new(),
+        in_flight: 3,
+        pass_total: 10,
+        pass_state: PassState::Running,
+        pass_started_at: Some("2026-12-12T20:00:00Z".into()),
     };
 
     backup.report(report, &CancelToken::new()).await.unwrap();
@@ -255,6 +260,11 @@ async fn the_device_report_carries_the_counts_of_the_store() {
     assert_eq!(sent["waiting"], 2);
     assert_eq!(sent["failed"], 0);
     assert_eq!(sent["name"], "Anna's iPhone");
+    // The live state of the pass goes up with the counts, so the Phones page can say "Backing up 7 of 10".
+    assert_eq!(sent["in_flight"], 3);
+    assert_eq!(sent["pass_total"], 10);
+    assert_eq!(sent["pass_state"], "running");
+    assert_eq!(sent["pass_started_at"], "2026-12-12T20:00:00Z");
 }
 
 #[tokio::test]

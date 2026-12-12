@@ -93,4 +93,53 @@ import Testing
     #expect(await eventually { rig.controller.libraryTick > before + 1 && rig.controller.activity == nil })
     #expect(rig.controller.tracker.lastReported != nil, "the server heard of the settled round")
   }
+
+  @Test func theReportCarriesTheLivePassState() async throws {
+    let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
+    #expect(rig.controller.deviceInfo().passState == .idle)
+
+    await rig.controller.run(.appOpen)
+    var info = rig.controller.deviceInfo()
+    #expect(info.passState == .running)
+    #expect((info.inFlight, info.passTotal) == (2, 2))
+    #expect(info.passStartedAt != nil)
+
+    try answer(rig, try #require(rig.uploader.keys.first), status: 201)
+    rig.controller.uploadEnded(.accepted)
+    info = rig.controller.deviceInfo()
+    #expect((info.inFlight, info.passTotal) == (1, 2), "N of M is passTotal - inFlight of passTotal")
+  }
+
+  @Test func workTheSystemHoldsBackIsDeferredAndANetworkProblemIsNot() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.runWithoutUploading()
+    rig.controller.refreshStatus()
+    let info = rig.controller.deviceInfo()
+    #expect(info.passState == .deferred)
+    #expect((info.inFlight, info.passTotal, info.passStartedAt) == (0, 0, nil), "only a running pass has a total")
+    rig.path.set(PathSnapshot(satisfied: false, constrained: false, expensive: false))
+    rig.controller.refreshStatus()
+    #expect(rig.controller.deviceInfo().passState == .idle, "no network is its own words, not a deferral")
+  }
+
+  @Test func theServerHearsOfARunningRoundAtOnceAndThenOftenButNotAfterItEnded() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.controller.run(.appOpen)
+    var seen = Set<Date>()
+    #expect(
+      await eventually {
+        if let reported = rig.controller.tracker.lastReported { seen.insert(reported) }
+        return seen.count >= 3
+      }, "reports go on while a file is in flight")
+
+    try answer(rig, try #require(rig.uploader.keys.first), status: 201)
+    rig.controller.uploadEnded(.accepted)
+    #expect(await eventually { rig.controller.activity == nil })
+    try await Task.sleep(for: .milliseconds(200))
+    let settled = rig.controller.tracker.lastReported
+    try await Task.sleep(for: .milliseconds(250))
+    #expect(rig.controller.tracker.lastReported == settled, "nothing is reported when nothing runs")
+    let idle = rig.controller.deviceInfo()
+    #expect((idle.passState, idle.inFlight, idle.passTotal, idle.passStartedAt) == (.idle, 0, 0, nil))
+  }
 }

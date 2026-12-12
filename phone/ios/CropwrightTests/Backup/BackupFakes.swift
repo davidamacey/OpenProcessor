@@ -270,7 +270,7 @@ final class BackupRig {
         describeQueue: describeQueue, scopeStore: ScopeStore(folder: stub.folder.appendingPathComponent("data")),
         device: DeviceFacts(name: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0"),
         lowPower: { [lowPower] in lowPower.isOn }, start: { [starts] _ in starts.add() },
-        choiceDelay: .milliseconds(40)))
+        choiceDelay: .milliseconds(40), pulseInterval: .milliseconds(40)))
   }
 
   deinit {

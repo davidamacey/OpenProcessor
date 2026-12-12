@@ -41,4 +41,6 @@ struct BackupParts {
   var start: @MainActor @Sendable (BackupController) -> Void = { _ in }
   /// How long the choosing must pause before the pass starts.
   var choiceDelay: Duration = .milliseconds(700)
+  /// How often the server hears of a pass under way.
+  var pulseInterval: Duration = .seconds(10)
 }

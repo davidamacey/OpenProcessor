@@ -462,6 +462,20 @@ pub enum Platform {
     Android,
 }
 
+/// Where a backup pass stands on the phone, as the device report tells the server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum PassState {
+    /// Nothing is being sent and nothing was deferred.
+    #[default]
+    Idle,
+    /// A pass runs, or uploads are in flight.
+    Running,
+    /// Work waits and nothing is sending: the system deferred it.
+    Deferred,
+}
+
 /// One switch the app reports about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -621,6 +635,19 @@ pub struct DeviceReport {
     /// The switches the app reports.
     #[serde(default)]
     pub settings: BTreeMap<String, SettingValue>,
+    /// Uploads the phone's own session carries now.
+    #[serde(default)]
+    pub in_flight: u32,
+    /// Files handed to the session in the round under way: "N of M" is `pass_total - in_flight` of
+    /// `pass_total`.
+    #[serde(default)]
+    pub pass_total: u32,
+    /// Where the pass stands.
+    #[serde(default)]
+    pub pass_state: PassState,
+    /// When the round under way started (UTC).
+    #[serde(default)]
+    pub pass_started_at: Option<String>,
 }
 
 /// One phone of the library, as the server lists it.
@@ -658,6 +685,14 @@ pub struct PhoneDevice {
     pub state: String,
     /// The served words of the state.
     pub state_label: String,
+    /// The phone's pass as it last reported it (`idle`, `running`, `deferred`); shown, never branched on.
+    pub pass_state: String,
+    /// Uploads of the running pass not finished yet.
+    pub in_flight: u32,
+    /// The resources the running pass was asked to send.
+    pub pass_total: u32,
+    /// When the running pass began.
+    pub pass_started_at: Option<String>,
 }
 
 /// The sentences the Phones page and its two dialogs show beyond a phone's own state words.
