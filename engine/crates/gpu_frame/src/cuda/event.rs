@@ -48,6 +48,13 @@ impl Event {
                 "the stream belongs to another context than the event's",
             ));
         }
+        Self::record_raw(ctx, stream.cu_stream())
+    }
+
+    /// The one place an event is created and recorded: `cuEventCreate` without timing, then
+    /// `cuEventRecord` after everything queued on `stream` so far. The caller has checked that
+    /// `stream` belongs to `ctx`.
+    pub(super) fn record_raw(ctx: &Arc<Context>, stream: sys::CUstream) -> Result<Self, CudaError> {
         ctx.bind()?;
         let raw = ctx.check(
             "cuEventCreate",
@@ -57,9 +64,9 @@ impl Event {
             ctx: ctx.clone(),
             raw,
         };
-        // SAFETY: the event was just created, and `stream` is live for the length of the borrow.
+        // SAFETY: the event was just created, and the caller keeps `stream` live for the call.
         ctx.check("cuEventRecord", unsafe {
-            result::event::record(event.raw, stream.cu_stream())
+            result::event::record(event.raw, stream)
         })?;
         Ok(event)
     }

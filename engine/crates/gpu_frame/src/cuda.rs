@@ -282,20 +282,7 @@ impl Stream {
     ///
     /// [`CudaError::Driver`] when the context cannot be bound or the driver refuses the event.
     pub fn record(&self) -> Result<Event, CudaError> {
-        self.ctx.bind()?;
-        let raw = self.ctx.check(
-            "cuEventCreate",
-            result::event::create(sys::CUevent_flags::CU_EVENT_DISABLE_TIMING),
-        )?;
-        let event = Event {
-            ctx: self.ctx.clone(),
-            raw,
-        };
-        // SAFETY: the event was just created and the stream is live (owned by this value).
-        self.ctx.check("cuEventRecord", unsafe {
-            result::event::record(event.raw, self.raw)
-        })?;
-        Ok(event)
+        Event::record_raw(&self.ctx, self.raw)
     }
 
     /// Make this stream wait, on the device, for the work `event` recorded; the host does not
