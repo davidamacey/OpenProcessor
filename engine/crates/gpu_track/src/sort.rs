@@ -52,10 +52,12 @@ use crate::BBox;
 use crate::appearance::Feature;
 use crate::assoc::{Candidate, ScoreRule, greedy_match, iou, match_boxes_reid, size_similarity};
 use crate::config::{MatcherType, TrackerConfig};
+use crate::ids::IdSource;
 use crate::kalman::BboxKalman;
 use crate::lifecycle::{Lifecycle, Observation, TargetState};
 use crate::visual::{Localization, NoVisual, Visual};
 use reid::{TargetReid, check_features};
+use std::sync::Arc;
 
 /// One detection entering the tracker.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,7 +73,7 @@ pub struct Detection {
 /// An active target in one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetReport {
-    /// The target id, from 1 in order of creation; never reused.
+    /// The target id, increasing in order of creation across the trackers of one id source; never reused.
     pub id: u64,
     /// The class of the detection that created it.
     pub class_id: i32,
@@ -156,23 +158,50 @@ pub struct SortTracker {
     matched_detection: Vec<Option<usize>>,
     /// Per target, whether its class had a detector run on the frame being stepped.
     in_play: Vec<bool>,
-    next_id: u64,
+    ids: Arc<IdSource>,
     /// Detector frames stepped so far; the clock of the galleries' extraction interval.
     frame: u64,
 }
 
 impl SortTracker {
-    /// A tracker with no targets.
+    /// A tracker with no targets, drawing its ids from a source of its own.
     #[must_use]
     pub fn new(config: TrackerConfig) -> Self {
+        Self::with_ids(config, Arc::new(IdSource::new()))
+    }
+
+    /// A tracker with no targets drawing its ids from `ids`, which the trackers of one video share so
+    /// that no two targets of the video have the same id.
+    #[must_use]
+    pub fn with_ids(config: TrackerConfig, ids: Arc<IdSource>) -> Self {
         Self {
             config,
             targets: Vec::new(),
             matched_detection: Vec::new(),
             in_play: Vec::new(),
-            next_id: 1,
+            ids,
             frame: 0,
         }
+    }
+
+    /// Whether `features` would be accepted for `detections` detections by
+    /// [`Self::step_features_with`]; nothing is changed. Lets a caller that steps several trackers
+    /// refuse a frame before any of them moves.
+    ///
+    /// # Errors
+    /// As [`Self::step_features`].
+    pub fn check_input(
+        &self,
+        detections: usize,
+        features: &[Option<Feature>],
+    ) -> Result<(), ReidInputError> {
+        check_features(&self.config.reid, detections, features)
+    }
+
+    /// The configuration the tracker runs on.
+    #[must_use]
+    pub fn config(&self) -> &TrackerConfig {
+        &self.config
     }
 
     /// Targets held, shadow-tracked ones included.
@@ -696,7 +725,7 @@ impl SortTracker {
             );
         }
         self.targets.push(Target {
-            id: self.next_id,
+            id: self.ids.next_id(),
             class_id: d.class_id,
             confidence: d.confidence,
             reported: false,
@@ -708,7 +737,6 @@ impl SortTracker {
             reid,
         });
         self.matched_detection.push(Some(index));
-        self.next_id += 1;
     }
 
     fn report(

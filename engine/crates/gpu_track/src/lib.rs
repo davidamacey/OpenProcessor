@@ -13,6 +13,7 @@
 //! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels, on the
 //!   host or (feature `device`) on the card;
 //! - [`profile`]: the class groups of a tracker, each with its own tracker file, read from a TOML file;
+//! - [`classes`]: one tracker per class group, sharing one id space;
 //! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
@@ -24,6 +25,7 @@
 pub mod appearance;
 pub mod assoc;
 mod bbox;
+pub mod classes;
 pub mod config;
 pub mod dcf;
 pub mod ids;
