@@ -26,6 +26,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["region", "embed_crops"],
         "note": null
       },
@@ -37,7 +38,8 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needed_by": [],
+        "needs_any": [],
+        "needed_by": ["embed_crops"],
         "note": null
       },
       {
@@ -48,6 +50,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -59,6 +62,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["detect"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -69,7 +73,8 @@
         "on": true,
         "available": true,
         "unavailable_reason": null,
-        "needs": ["detect"],
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -81,6 +86,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["near_duplicates"],
         "note": null
       },
@@ -92,6 +98,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -103,6 +110,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -114,6 +122,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_frame"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -125,6 +134,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -136,6 +146,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_crops"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -147,6 +158,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       }
@@ -395,6 +407,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["region", "embed_crops"],
         "note": null
       },
@@ -406,7 +419,8 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needed_by": [],
+        "needs_any": [],
+        "needed_by": ["embed_crops"],
         "note": null
       },
       {
@@ -417,6 +431,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -428,6 +443,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["detect"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -438,7 +454,8 @@
         "on": true,
         "available": true,
         "unavailable_reason": null,
-        "needs": ["detect"],
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -450,6 +467,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["near_duplicates"],
         "note": null
       },
@@ -461,6 +479,7 @@
         "available": false,
         "unavailable_reason": "Face recognition is off for this server.",
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -472,6 +491,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -483,6 +503,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_frame"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -494,6 +515,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -505,6 +527,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_crops"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -516,6 +539,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       }
@@ -764,6 +788,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["region", "embed_crops"],
         "note": null
       },
@@ -775,7 +800,8 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needed_by": [],
+        "needs_any": [],
+        "needed_by": ["embed_crops"],
         "note": null
       },
       {
@@ -786,6 +812,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -797,6 +824,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["detect"],
+        "needs_any": [],
         "needed_by": [],
         "note": "No region profile is active, so no region boxes are proposed."
       },
@@ -807,7 +835,8 @@
         "on": true,
         "available": true,
         "unavailable_reason": null,
-        "needs": ["detect"],
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -819,6 +848,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["near_duplicates"],
         "note": null
       },
@@ -830,6 +860,7 @@
         "available": false,
         "unavailable_reason": "Faces is not available for this kind of project.",
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -841,6 +872,7 @@
         "available": false,
         "unavailable_reason": "Text in photos is not available for this kind of project.",
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -852,6 +884,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_frame"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -863,6 +896,7 @@
         "available": false,
         "unavailable_reason": "Colors and sharpness is not available for this kind of project.",
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -874,6 +908,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_crops"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -885,6 +920,7 @@
         "available": false,
         "unavailable_reason": "Large previews is not available for this kind of project.",
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       }
@@ -1093,6 +1129,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["region", "embed_crops"],
         "note": null
       },
@@ -1104,7 +1141,8 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needed_by": [],
+        "needs_any": [],
+        "needed_by": ["embed_crops"],
         "note": null
       },
       {
@@ -1115,6 +1153,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1126,6 +1165,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["detect"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1136,7 +1176,8 @@
         "on": true,
         "available": true,
         "unavailable_reason": null,
-        "needs": ["detect"],
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -1148,6 +1189,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": ["near_duplicates"],
         "note": null
       },
@@ -1159,6 +1201,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1170,6 +1213,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1181,6 +1225,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_frame"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1192,6 +1237,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1203,6 +1249,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": ["embed_crops"],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       },
@@ -1214,6 +1261,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
+        "needs_any": [],
         "needed_by": [],
         "note": null
       }

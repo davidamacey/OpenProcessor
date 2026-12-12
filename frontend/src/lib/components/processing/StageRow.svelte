@@ -56,6 +56,11 @@
           Needs: {row.needs.map(name).join(', ')}.
         </span>
       {/if}
+      {#if row.needs_any.length > 0}
+        <span class="block text-fg-3" data-testid="stage-needs-any-{row.stage}">
+          Needs one of: {row.needs_any.map(name).join(', ')}.
+        </span>
+      {/if}
       {#if row.needed_by.length > 0}
         <span class="block text-fg-3" data-testid="stage-needed-by-{row.stage}">
           Needed by: {row.needed_by.map(name).join(', ')}.

@@ -79972,6 +79972,28 @@
             "title": "Needs",
             "type": "array"
           },
+          "needs_any": {
+            "description": "Stages of which at least one must be on for this one; empty when it has no such need.",
+            "items": {
+              "enum": [
+                "detect",
+                "pose",
+                "open_vocab",
+                "region",
+                "embed_crops",
+                "embed_frame",
+                "faces",
+                "ocr",
+                "near_duplicates",
+                "signals",
+                "clustering",
+                "previews"
+              ],
+              "type": "string"
+            },
+            "title": "Needs Any",
+            "type": "array"
+          },
           "note": {
             "anyOf": [
               {
@@ -80027,6 +80049,7 @@
           "available",
           "unavailable_reason",
           "needs",
+          "needs_any",
           "needed_by",
           "note"
         ],
@@ -89095,6 +89118,22 @@
             "title": "Needs",
             "type": "array"
           },
+          "needs_any": {
+            "description": "Stages of which at least one must be on for this one; empty when it has no such need.",
+            "items": {
+              "enum": [
+                "detect",
+                "faces",
+                "embed_frame",
+                "ocr",
+                "pose",
+                "open_vocab"
+              ],
+              "type": "string"
+            },
+            "title": "Needs Any",
+            "type": "array"
+          },
           "note": {
             "anyOf": [
               {
@@ -89144,6 +89183,7 @@
           "available",
           "unavailable_reason",
           "needs",
+          "needs_any",
           "needed_by",
           "note"
         ],

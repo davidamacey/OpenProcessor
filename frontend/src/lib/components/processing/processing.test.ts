@@ -63,6 +63,16 @@ describe('StageRow', () => {
     expect(onchange).toHaveBeenCalledWith(false);
   });
 
+  it('shows a served any-of need as one line naming every alternative', () => {
+    const row = stageRows().find((r) => r.stage === 'embed_crops')!;
+    const el = mountUi(StageRow, { row, labels, checked: true, onchange: vi.fn() });
+    const text = q(el, 'stage-needs-any-embed_crops')!.textContent!;
+    expect(text).toContain('Needs one of');
+    expect(text).toContain(labels.detect);
+    expect(text).toContain(labels.pose);
+    expect(q(el, 'stage-needs-embed_crops')).toBeNull();
+  });
+
   it('keeps an unavailable stage off and says why', () => {
     const row = {
       ...stageRows()[0]!,

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 
 Branch = Literal[
@@ -48,9 +48,13 @@ PlanErrorReason = Literal[
 BRANCHES: tuple[Branch, ...] = get_args(Branch)
 
 REQUIRES: Mapping[Branch, tuple[Branch, ...]] = {
-    'embed_crops': ('detect',),
     'face_embed': ('faces',),
     'region': ('detect',),
+}
+
+# Branches that need at least one of a group: a crop is cut from a detector's box or a pose model's person box.
+REQUIRES_ANY: Mapping[Branch, tuple[Branch, ...]] = {
+    'embed_crops': ('detect', 'pose'),
 }
 
 # Branches that may carry an ``if_detected`` condition. The condition itself needs ``detect``.
@@ -124,6 +128,18 @@ class ResolvedPlan:
         return '+'.join(self.branches)
 
 
+def unmet_need(branch: Branch, chosen: Collection[Branch]) -> Branch | None:
+    """The first need of ``branch`` that ``chosen`` does not meet: a missing all-of branch, else the first
+    branch of an any-of group that is all absent. ``None`` when every need is met."""
+    for needed in REQUIRES.get(branch, ()):
+        if needed not in chosen:
+            return needed
+    group = REQUIRES_ANY.get(branch, ())
+    if group and not any(n in chosen for n in group):
+        return group[0]
+    return None
+
+
 def _default_branches(route: RouteKey, *, faces_enabled: bool) -> tuple[Branch, ...]:
     if route not in DEFAULT:
         raise PlanError('plan_required', route)
@@ -151,9 +167,9 @@ def _check_branches(
             raise PlanError('faces_disabled', branch)
     for branch in BRANCHES:
         if branch in chosen:
-            for needed in REQUIRES.get(branch, ()):
-                if needed not in chosen:
-                    raise PlanError('missing_dependency', needed)
+            missing = unmet_need(branch, chosen)
+            if missing is not None:
+                raise PlanError('missing_dependency', missing)
     return tuple(b for b in BRANCHES if b in chosen)
 
 

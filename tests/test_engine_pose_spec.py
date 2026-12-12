@@ -84,3 +84,14 @@ def test_a_plan_without_the_pose_branch_carries_no_pose_spec() -> None:
     detector = wire.DetectorSpec('yolo26_small_trt', 640, 114)
     plan = engine_inference.engine_plan(['detect'], detector=detector)
     assert plan.pose is None
+
+
+def test_the_crop_branch_is_met_by_pose_alone_and_refused_with_neither_box_source() -> None:
+    plan = engine_inference.engine_plan(['pose', 'embed_crops'], pose=wire.PoseSpec(POSE, 640, 114))
+    assert plan.branches == ('pose', 'embed_crops')
+    assert plan.crop_embed is not None
+    with pytest.raises(ValueError, match='embed_crops needs detect'):
+        engine_inference.engine_plan(['embed_crops'])
+    assert engine_inference.engine_plan(['embed_crops'], has_boxes=True).branches == (
+        'embed_crops',
+    )

@@ -10,6 +10,8 @@ export interface StageRowShape {
   available: boolean;
   unavailable_reason: string | null;
   needs: string[];
+  /** Stages of which at least one must be on; empty when the stage has no such need. */
+  needs_any: string[];
   needed_by: string[];
   note: string | null;
   /** Video rows only: set when the task is on and no video engine runs the whole set, so videos wait. */

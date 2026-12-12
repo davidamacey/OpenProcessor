@@ -110,6 +110,9 @@ class StageRowOf[S: str](_Wire):
     available: bool = Field(description='Whether this kind of project and this server can run it.')
     unavailable_reason: str | None = Field(description='The sentence that says why not.')
     needs: list[S] = Field(description='Stages that must be on for this one.')
+    needs_any: list[S] = Field(
+        description='Stages of which at least one must be on for this one; empty when it has no such need.'
+    )
     needed_by: list[S] = Field(
         description='Stages that need this one: turning it off turns them off first.'
     )

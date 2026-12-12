@@ -65,7 +65,8 @@ the kind `detector`, so a re-detect never replaces it), a class by name (`person
 detector's label, never from the model's index) and its key points in `detections.keypoints`. The photo's `pose`
 ledger row says `done`, or `skipped` for `stage_off` when the stage was off; the reprocess scope `pose` fills the
 photos stored while it was off, in one engine call per photo (the pose branch, the crops and the vectors). The stage
-rules still ask `detect` for `embed_crops`, so with `detect` off a person has its crop and blur sums but no crop vector.
+rules ask `detect` or `pose` for `embed_crops`, so with `detect` off and `pose` on a person still gets a crop vector and
+clusters; with both off `embed_crops` is refused (`missing_dependency`, naming `detect`).
 A failed pose branch fails the photo (`detector_infer`), as a failed detector does.
 
 **Readiness and reconnect.** Ready means the engine's models are loaded and the card answers

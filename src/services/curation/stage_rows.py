@@ -44,6 +44,7 @@ def stage_rows[S: str, P: str, R](
             available=s not in reasons,
             unavailable_reason=reasons.get(s),
             needs=list(family.requires.get(s, ())),
+            needs_any=list(family.requires_any.get(s, ())),
             needed_by=list(stage_choice.needed_by(family, s)),
             note=(notes or {}).get(s),
         )
