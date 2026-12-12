@@ -70,6 +70,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_UNDECODABLE_PICTURE,
     DetectorError,
 )
+from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
 from src.services.detection.crop_quality import variance_from_sums
@@ -80,6 +81,7 @@ from src.services.engine_inference import (
     face_spec,
     fit_batches,
     ocr_spec,
+    pose_spec,
     process_reloading,
 )
 from src.services.library.people.face_switch import faces_on
@@ -202,6 +204,11 @@ class EngineStaged:
     decode_route: str
     detector_errors: list[DetectorError] = field(default_factory=list)
     """The later detectors that failed, the others' boxes stand."""
+    pose_items: list[DetectedItem] = field(default_factory=list)
+    """The people the pose model found, in the answer's order, after the detectors' boxes in the engine's crop list;
+    they are no detector's output, so the detect filter leaves them alone."""
+    pose: PoseOrigin | None = None
+    """The pose model that ran on this photo (its items' box origin); ``None`` when the plan had no ``pose``."""
 
 
 @dataclass(frozen=True)
@@ -526,15 +533,25 @@ def _embed_class_ids(
     return frozenset(ids)
 
 
-def ingest_engine_plan(service: CurationIngestService, *, library: bool = False) -> wire.EnginePlan:
+def ingest_engine_plan(
+    service: CurationIngestService, *, library: bool = False, pose: wire.PoseSpec | None = None
+) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
     choice runs. The crop vectors are also left out when no class can be embedded (the policy's
     class lists). A ``library`` adds the faces with their vectors (unless faces are off), the
     whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
     photo's sharpness and exposure; an engine built before the branch refuses the plan:
     ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
-    metadata only, and no detector is needed."""
+    metadata only, and no detector is needed. ``pose`` is the spec of the pose model
+    (:func:`~src.services.engine_inference.pose_spec`), required exactly when the choice runs ``pose``: its people
+    come after the detector's boxes in the engine's crop list, so they get their crops and vectors in the same
+    decode.
+
+    Raises:
+        ValueError: the choice runs ``pose`` and no spec was given, or a spec was given and it does not."""
     recipe = service.recipe
+    if recipe.runs('pose') != (pose is not None):
+        raise ValueError('the pose stage and the pose spec go together')
     branches: list[wire.EngineBranch] = []
     detect = recipe.runs('detect')
     det = detector_spec(service) if detect else None
@@ -544,6 +561,8 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
                 'the engine plan needs a one-grey letterbox fill (engine_stage_applies)'
             )
         branches.append('detect')
+    if pose is not None:
+        branches.append('pose')
     if recipe.runs('embed_frame'):
         branches.append('embed_frame')
     embed_classes = None
@@ -571,6 +590,7 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         crops='inline' if detect else 'none',
         faces=faces,
         ocr=ocr,
+        pose=pose,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
         if detect
         else (),
@@ -616,10 +636,14 @@ async def run_engine_stage(
     key, or why it has none. The engine writes the photo's crops and grid thumbnail to the store
     (``image_id`` names them). ``deadline_s`` is the request's budget for the engine call."""
     library = is_library()
+    try:
+        pose = await pose_spec() if service.recipe.runs('pose') else None
+    except UpstreamError as exc:  # the pose model is not served now: a later try can find it
+        return EngineFailure(CALL_FAILED, str(exc))
     answer = await call_engine(
         service.frame_engine,
         photo,
-        ingest_engine_plan(service, library=library),
+        ingest_engine_plan(service, library=library, pose=pose),
         caller='ingest',
         derived=ingest_derived_spec(
             image_id, previews=service.recipe.stage('previews'), crops=service.recipe.runs('detect')
@@ -638,9 +662,13 @@ async def run_engine_stage(
     if frame_code is None:
         return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
     detect = 'detect' in answer.branches
-    n = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
+    n_boxes = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
+    people = (
+        pose_items(out, pose, width, height, det_source=len(detectors)) if pose is not None else []
+    )
+    n = n_boxes + len(people)
     whole = out.get(wire.WHOLE_EMBEDDING)
     crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
@@ -648,8 +676,8 @@ async def run_engine_stage(
         height=height,
         whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
         crop_embeddings=crops,
-        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3) if detect else np.zeros((1, 3), np.int64),
-        det_of={id(item): i for i, item in enumerate(items)},
+        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3) if detect else np.zeros((1 + n, 3), np.int64),
+        det_of={id(item): i for i, item in enumerate([*items, *people])},
         embedded=embedded,
         frame=frame_code,
         storage_key=photo.key,
@@ -668,7 +696,14 @@ async def run_engine_stage(
         if library
         else None,
     )
-    return EngineStaged(frame, items, answer.decode_route, errors)
+    return EngineStaged(
+        frame,
+        items,
+        answer.decode_route,
+        errors,
+        people,
+        pose_origin(pose) if pose is not None else None,
+    )
 
 
 async def face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:

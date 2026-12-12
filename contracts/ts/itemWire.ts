@@ -125,6 +125,7 @@ export interface ItemWire {
   open_vocab_set: string | null;
   open_vocab_revision: number | null;
   mask_polygon: number[][] | null;
+  keypoints: number[][] | null;
   probe_pred_class: unknown;
   probe_pred_class_id: number | null;
   probe_pred_entropy: number | null;
@@ -255,6 +256,7 @@ export const ITEM_WIRE_KEYS = [
   'open_vocab_set',
   'open_vocab_revision',
   'mask_polygon',
+  'keypoints',
   'probe_pred_class',
   'probe_pred_class_id',
   'probe_pred_entropy',

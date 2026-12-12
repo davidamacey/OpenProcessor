@@ -116,6 +116,7 @@ class DetectionRecord:
     blur_full_var: float | None
     prompt: str | None
     mask_polygon: list[float] | None
+    keypoints: list[float] | None
     import_id: uuid.UUID | None
 
 
@@ -490,8 +491,9 @@ def _one_each(rows: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
 async def _load_families(
     session: AsyncSession, keys: Sequence[int], photo_keys: Sequence[int], *, with_masks: bool
 ) -> _Families:
-    detection = _family(Detection, DetectionRecord, skip=['mask_polygon']).add_columns(
-        Detection.mask_polygon if with_masks else null().label('mask_polygon')
+    detection = _family(Detection, DetectionRecord, skip=['mask_polygon', 'keypoints']).add_columns(
+        Detection.mask_polygon if with_masks else null().label('mask_polygon'),
+        Detection.keypoints if with_masks else null().label('keypoints'),
     )
 
     def many(model: Any, record: type[Any], *order: Any) -> Any:
@@ -581,7 +583,7 @@ async def load_item_records(
 ) -> list[ItemRecord]:
     """One record per key of ``item_keys`` that exists, in the order given; a key with no state row
     (deleted since the page was read) is left out. ``with_masks`` reads the detections' outline
-    polygons, which a list never serves."""
+    polygons and key points, the heavy shapes a list never serves."""
     keys = list(dict.fromkeys(item_keys))
     if not keys:
         return []

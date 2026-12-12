@@ -764,7 +764,13 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
         'upsert_faces', 'face_keys_by_id', 'lock_faces', 'store_face_states', 'put_photo_text',
         'refresh', 'replace_colours',
     }  # fmt: skip
-    assert {e.kind for e in record_rows.ledger} == {'renditions', 'capture_parser', 'detector'}
+    # ``pose`` is off in the default choice: the photo's row says so (plan 13 section 4.6)
+    assert {e.kind for e in record_rows.ledger} == {
+        'renditions',
+        'capture_parser',
+        'detector',
+        'pose',
+    }
     # the one column that differs from chapter 2: a workspace photo stores its placeholder too
     [(_, derivative)] = [r for r in record_rows.results if r[0] == 'photo_derivatives']
     assert derivative['thumbhash'] == PLACEHOLDER

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from curation.engine_answer import DEFAULT_CANVAS, engine_answer, failed_answer
+from curation.engine_answer import DEFAULT_CANVAS, Pose, engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
 from src.clients import photo_path_keys
 from src.domain import frame_engine_wire as wire
@@ -24,6 +24,7 @@ from src.domain.storage_keys import python_key
 
 if TYPE_CHECKING:
     import asyncio
+    from collections.abc import Sequence
 
 
 class _Result:
@@ -97,6 +98,7 @@ def engine_result(
     det_source: np.ndarray | None = None,
     detector_errors: list[dict[str, object]] | None = None,
     frame: int | None = 1,
+    poses: Sequence[Pose] | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -117,6 +119,7 @@ def engine_result(
             det_source=det_source,
             detector_errors=detector_errors,
             frame=frame,
+            poses=poses,
         )
     )
     return _Result(
@@ -163,6 +166,8 @@ class Engine:
         self.detector_errors: list[dict[str, object]] | None = None
         #: the orientation frame answered (``None``: an answer without one)
         self.frame: int | None = 1
+        #: the people answered to a ``pose`` plan (``None``: the one fixed person)
+        self.poses: Sequence[Pose] | None = None
 
     async def probe_model_ready(
         self, model: str, *, channel: int = 0, timeout: float | None = None
@@ -216,6 +221,7 @@ class Engine:
             det_source=self.det_source,
             detector_errors=self.detector_errors,
             frame=self.frame,
+            poses=self.poses,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 

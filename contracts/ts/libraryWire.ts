@@ -1883,6 +1883,7 @@ export interface ItemFilter {
   label_validated: boolean | null;
   proposed_by_import: boolean | null;
   on_negative_frame: boolean | null;
+  has_pose: boolean | null;
   needs_new_class: boolean | null;
   review_dismissed: boolean | null;
   audit_outcome: string[];

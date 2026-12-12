@@ -33021,6 +33021,23 @@
             "title": "Item Text Lines",
             "type": "array"
           },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
           "label_locked": {
             "default": false,
             "title": "Label Locked",
@@ -33994,6 +34011,17 @@
               }
             ],
             "title": "Has Location"
+          },
+          "has_pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Pose"
           },
           "image_ids": {
             "items": {
@@ -64455,6 +64483,23 @@
             "title": "Item Text Lines",
             "type": "array"
           },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
+          },
           "label_locked": {
             "default": false,
             "title": "Label Locked",
@@ -67501,6 +67546,17 @@
             ],
             "title": "Has Location"
           },
+          "has_pose": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Pose"
+          },
           "image_ids": {
             "items": {
               "type": "string"
@@ -69972,6 +70028,23 @@
             },
             "title": "Item Text Lines",
             "type": "array"
+          },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
           },
           "label_locked": {
             "default": false,
@@ -72596,6 +72669,23 @@
             },
             "title": "Item Text Lines",
             "type": "array"
+          },
+          "keypoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keypoints"
           },
           "label_locked": {
             "default": false,
@@ -104120,6 +104210,24 @@
             }
           },
           {
+            "description": "true = items with key points (the pose model found them); false = the rest.",
+            "in": "query",
+            "name": "has_pose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = items with key points (the pose model found them); false = the rest.",
+              "title": "Has Pose"
+            }
+          },
+          {
             "description": "Ingest source tag (wire `source`).",
             "in": "query",
             "name": "source",
@@ -105561,6 +105669,24 @@
               ],
               "description": "true = items an import created from the detector; false = the rest.",
               "title": "Proposed By Import"
+            }
+          },
+          {
+            "description": "true = items with key points (the pose model found them); false = the rest.",
+            "in": "query",
+            "name": "has_pose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = items with key points (the pose model found them); false = the rest.",
+              "title": "Has Pose"
             }
           },
           {

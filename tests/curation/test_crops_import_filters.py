@@ -80,7 +80,7 @@ def test_the_wire_item_carries_the_import_fields(client: TestClient, script: Scr
     detection = DetectionRecord(
         analyser_id=1, bbox=[0.1, 0.1, 0.5, 0.5], class_name=None, class_id=None, confidence=None,
         proposal_name=None, blur_lap_var=None, blur_lap_ratio=None, blur_full_var=None,
-        prompt=None, mask_polygon=None, import_id=IMPORT,
+        prompt=None, mask_polygon=None, keypoints=None, import_id=IMPORT,
     )  # fmt: skip
     item = replace(
         record(1, import_ids=[IMPORT]),

@@ -92,12 +92,12 @@ class Detection(Base):
     blur_full_var: Mapped[float | None] = mapped_column(REAL)
     prompt: Mapped[str | None]
     mask_polygon: Mapped[list[float] | None] = mapped_column(RealArray)
-    # A pose item's key points: flat ``x, y, visibility`` triples of the pose model's order (normalized).
-    keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
     import_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    # A pose item's key points: flat ``x, y, visibility`` triples (revision 0076 adds the column last).
+    keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
 
 
 Index(

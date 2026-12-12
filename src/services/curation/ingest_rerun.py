@@ -29,11 +29,13 @@ class Replaces:
     """The earlier output of a re-run that a stored photo loses before its new objects are
     attached: the ``detections`` of the service's detectors (``detectors``) or of the
     open-vocabulary set ``open_vocab_set`` at any revision, except the rows of the prompts in
-    ``keep_prompts`` (targets the run did not look at). A person's claims are never touched."""
+    ``keep_prompts`` (targets the run did not look at), or of the pose model ``pose_model`` (a detector of its own
+    outside the project's list, which a re-detect never replaces). A person's claims are never touched."""
 
     detectors: bool = False
     open_vocab_set: str | None = None
     keep_prompts: tuple[str, ...] = ()
+    pose_model: str | None = None
 
 
 async def delete_replaced(
@@ -52,6 +54,8 @@ async def delete_replaced(
             )
         if replaces.open_vocab_set is not None:
             ids += await analyser_ids_named(session, 'open_vocab', replaces.open_vocab_set)
+        if replaces.pose_model is not None:
+            ids += await analyser_ids_named(session, 'detector', replaces.pose_model)
         await delete_detections(session, keys, ids, keep_prompts=replaces.keep_prompts)
 
 

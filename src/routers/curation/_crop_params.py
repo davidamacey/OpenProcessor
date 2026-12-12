@@ -39,6 +39,7 @@ class CropBrowse:
     dataset_split: str | None = None
     on_negative_frame: bool | None = None
     proposed_by_import: bool | None = None
+    has_pose: bool | None = None
     source: str | None = None
     open_vocab_set: str | None = None
     source_prompt: str | None = None
@@ -82,6 +83,12 @@ def crop_browse(
     proposed_by_import: Annotated[
         bool | None,
         Query(description='true = items an import created from the detector; false = the rest.'),
+    ] = None,
+    has_pose: Annotated[
+        bool | None,
+        Query(
+            description='true = items with key points (the pose model found them); false = the rest.'
+        ),
     ] = None,
     source: Annotated[str | None, Query(description='Ingest source tag (wire `source`).')] = None,
     open_vocab_set: Annotated[
@@ -163,6 +170,7 @@ def crop_browse(
         dataset_split=dataset_split,
         on_negative_frame=on_negative_frame,
         proposed_by_import=proposed_by_import,
+        has_pose=has_pose,
         source=source,
         open_vocab_set=open_vocab_set,
         source_prompt=source_prompt,
@@ -192,6 +200,7 @@ def _route_params(p: CropBrowse, region_text: str | None, region_text_match: str
         'dataset_split': p.dataset_split,
         'on_negative_frame': p.on_negative_frame,
         'proposed_by_import': p.proposed_by_import,
+        'has_pose': p.has_pose,
         'source': p.source,
         'needs_new_class': p.needs_new_class,
         'review_dismissed': p.review_dismissed,

@@ -207,6 +207,8 @@ LATER_RENDERED = {
     # 0058: the same for the plate line reader and the library pass (0020 reads the models' lists of both)
     ('box_texts', 'ck_box_texts_reader'): ('line_reader',),
     ('region_text_runs', 'ck_region_text_runs_trigger'): ('library_pass',),
+    # 0075: the key of the nightly re-open pass's cursor (0010's render reads the model's list)
+    ('project_state', 'ck_project_state_key'): ('video_reopen_cursor',),
 }
 
 

@@ -330,6 +330,13 @@ def _outline(polygon: list[float] | None) -> list[list[float]] | None:
     return [[polygon[i], polygon[i + 1]] for i in range(0, len(polygon) - 1, 2)]
 
 
+def _triples(flat: list[float] | None) -> list[list[float]] | None:
+    """Key points as the wire serves them: one ``[x, y, visibility]`` per point."""
+    if not flat:
+        return None
+    return [flat[i : i + 3] for i in range(0, len(flat) - 2, 3)]
+
+
 def serialize_record(
     record: ItemRecord, *, api_prefix: str | None = None, label: str | None = None
 ) -> dict[str, Any]:
@@ -369,6 +376,7 @@ def serialize_record(
         class_validated=s.class_validated,
     )
     open_vocab = next((d for d in record.detections if d.prompt is not None), None)
+    pose = next((d for d in record.detections if d.keypoints is not None), None)
     imported = next((d.import_id for d in record.detections if d.import_id is not None), None)
     item: dict[str, Any] = {
         'id': crop_id,
@@ -426,6 +434,7 @@ def serialize_record(
         'source_prompt': open_vocab.prompt if open_vocab else None,
         **open_vocab_provenance(record),
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
+        'keypoints': _triples(pose.keypoints if pose else None),
         **_record_probe(record),
         **_record_scores(record),
         **score_provenance(record),

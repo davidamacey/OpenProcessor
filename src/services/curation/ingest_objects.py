@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.analysers import get_or_create_analyser
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.services.curation.ingest_detector_items import detector_identity
+from src.services.curation.ingest_pose_items import stage_off_origin
 from src.services.detection.crop_quality import blur_ratio
 from src.services.record.attach import FoundObject
 
@@ -85,6 +86,9 @@ async def detector_analysers(
     """One analyser per box-origin pair of the group's objects (a pair no entry of the service's
     list spells is left out: its photo is refused)."""
     settings = profile_settings(service)
+    for p in prepared:
+        if p.pose is not None:
+            settings[p.pose.pair] = dict(p.pose.params)
     pairs = sorted(
         {(it.box_detector, it.box_detector_version) for p in prepared for it in p.items},
         key=lambda pair: (pair[0] or '', pair[1] or ''),
@@ -113,6 +117,15 @@ async def main_detector_analyser(session: AsyncSession, service: CurationIngestS
         name=identity[0],
         version=identity[1] or '',
         params=profile_settings(service)[identity],
+    )
+
+
+async def pose_stage_off_analyser(session: AsyncSession) -> int:
+    """The analyser of the ``pose`` ledger row of a photo stored while the stage is off: the configured pose model,
+    which the row says did not run."""
+    origin = stage_off_origin()
+    return await get_or_create_analyser(
+        session, kind='detector', name=origin.model, version='', params=origin.params
     )
 
 
@@ -194,6 +207,7 @@ def detection_row(
         'blur_full_var': p.full_var,
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
+        'keypoints': item.extra_fields.get('keypoints'),
         'import_id': uuid.UUID(import_id) if import_id else None,
     }
 

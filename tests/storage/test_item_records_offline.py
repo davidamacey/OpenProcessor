@@ -250,9 +250,11 @@ def test_masks_are_read_only_when_asked() -> None:
     plain = _Session([_state_row(1)])
     _run(plain, [1])
     assert 'detections.mask_polygon' not in plain.statements[1]
+    assert 'detections.keypoints' not in plain.statements[1]
     wanted = _Session([_state_row(1)])
     _run(wanted, [1], with_masks=True)
     assert 'detections.mask_polygon' in wanted.statements[1]
+    assert 'detections.keypoints' in wanted.statements[1]
 
 
 def test_boxes_carry_their_readings_and_a_box_without_a_key_has_none() -> None:

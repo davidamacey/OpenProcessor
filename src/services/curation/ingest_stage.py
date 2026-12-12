@@ -178,7 +178,11 @@ async def stage_engine(
         produced.items, ctx.width, ctx.height, produced.detector_errors, resolve=False
     )
     prepared = await prepare_image(
-        service, ctx, detected.items, detector_errors=detected.detector_errors
+        service,
+        ctx,
+        [*detected.items, *produced.pose_items],
+        detector_errors=detected.detector_errors,
+        pose=produced.pose,
     )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 

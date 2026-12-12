@@ -411,6 +411,8 @@ ADDED_COLUMNS_0056 = playable_attempts.ADDED_COLUMNS
 ADDED_COLUMNS_0061 = video_start_offset.ADDED_COLUMNS
 # revision 0075: a video's own choice and what its stored frames were made with
 ADDED_COLUMNS_0075 = video_processing.ADDED_COLUMNS
+# revision 0076: the key points of a pose item
+ADDED_COLUMNS_0076 = {'detections': ('keypoints',)}
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -429,6 +431,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0056.get(table, ()),  # 0056
         *ADDED_COLUMNS_0061.get(table, ()),  # 0061
         *ADDED_COLUMNS_0075.get(table, ()),  # 0075
+        *ADDED_COLUMNS_0076.get(table, ()),  # 0076
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
