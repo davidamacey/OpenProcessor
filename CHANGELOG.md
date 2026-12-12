@@ -104,6 +104,10 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- `./openprocessor models install --only <group>` on a TensorRT or auto install builds that group's engines after its weights (a full install built them in its last group only), so the model is served at once.
+- The install builds and checks the engines of every installed model (`engines needed --all`), not only the preload list, so the encoder family the install does not serve by default (PE or MobileCLIP) has its engines and switching to it is not refused; `engines needed --all` leaves out a model whose weights are not installed instead of failing on it.
+- TensorRT logged "The logger passed into createInferRuntime differs from one already registered" once per model: the engine now gives TensorRT one logger for the process.
+- The engine waits before it starts again after a failed run, as a crash-looping Kubernetes pod does (10 s, doubling, at most 5 minutes, forgotten after 10 minutes of running), and says why in `/ready` while it waits; Docker alone restarted it in milliseconds and kept no reason.
 - An upgrade that stopped part way (a model engine build killed for memory, say) could not be resumed: the re-run took its pre-upgrade dump with the new images against the old schema and refused. The installer now records the upgrade in `.install/state.json` once its backup is whole, a re-run resumes from that backup without a second dump, and the record is dropped when the new release has migrated the database and passed its health check. A backup is also published whole or not at all.
 - A video decode race on the NVDEC map stream, and a capped, shared set of still encoders for video.
 - The video colour conversion matches its host reference bit for bit.
