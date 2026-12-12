@@ -1,7 +1,10 @@
 //! The TensorRT runtime of one model, and the logger, error recorder and allocator it calls back.
 //!
 //! "How TensorRT Works" (TensorRT 11.5 documentation), Error Handling and Logging: the logger "must
-//! span any use of that interface" and be thread safe; the error recorder of an object "is also passed
+//! span any use of that interface" and be thread safe; `ILogger` (`NvInferRuntime.h`, 11.5): the logger
+//! of a runtime "is used for all objects created through that interface" and "must be valid until all
+//! objects created are released", and TensorRT keeps the first logger it is given, so one logger serves
+//! the process (the library's); the error recorder of an object "is also passed
 //! to any objects it creates" (the runtime's reaches every engine and context made from it). The
 //! [`CallbackState`] is boxed in the runtime and dropped only after `IRuntime` is destroyed, which is
 //! after its last engine (each engine holds the runtime).
@@ -15,8 +18,6 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
-
-use gpu_runtime::ModelId;
 
 use crate::TrtApi;
 use crate::allocator::Allocator;
@@ -74,20 +75,19 @@ impl Logger {
         }
     }
 
-    /// Messages to `tracing` with the model's name: errors as errors, warnings as warnings,
-    /// TensorRT's (chatty) info as debug and verbose as trace.
-    pub fn tracing(model: ModelId) -> Self {
-        Self::new(move |severity, message| match severity {
-            Severity::InternalError | Severity::Error => {
-                tracing::error!(model = %model, "TensorRT: {message}");
-            }
-            Severity::Warning => tracing::warn!(model = %model, "TensorRT: {message}"),
-            Severity::Info => tracing::debug!(model = %model, "TensorRT: {message}"),
-            Severity::Verbose => tracing::trace!(model = %model, "TensorRT: {message}"),
+    /// Messages to `tracing`: errors as errors, warnings as warnings, TensorRT's (chatty) info as
+    /// debug and verbose as trace. A message names no model: TensorRT sends one logger's messages
+    /// for every runtime of the process.
+    pub fn tracing() -> Self {
+        Self::new(|severity, message| match severity {
+            Severity::InternalError | Severity::Error => tracing::error!("TensorRT: {message}"),
+            Severity::Warning => tracing::warn!("TensorRT: {message}"),
+            Severity::Info => tracing::debug!("TensorRT: {message}"),
+            Severity::Verbose => tracing::trace!("TensorRT: {message}"),
         })
     }
 
-    fn log(&self, severity: Severity, message: &str) {
+    pub(crate) fn log(&self, severity: Severity, message: &str) {
         (self.sink)(severity, message);
     }
 }
@@ -109,10 +109,6 @@ pub struct CallbackState {
 }
 
 impl CallbackState {
-    pub(crate) fn log(&self, severity: i32, message: &str) {
-        self.logger.log(Severity::from_raw(severity), message);
-    }
-
     /// `IErrorRecorder::reportError`: kept for the calling thread, logged, and never fatal by itself
     /// (TensorRT decides; the call then fails here).
     pub(crate) fn report(&self, code: i32, description: &str) -> bool {
@@ -120,7 +116,7 @@ impl CallbackState {
             code: ErrorCode::from_raw(code),
             description: description.to_owned(),
         };
-        let message = format!("recorded {error}");
+        let message = format!("{}: recorded {error}", self.allocator.model());
         {
             let mut errors = lock(&self.errors);
             if errors.len() == ERROR_CAPACITY {
@@ -218,15 +214,16 @@ impl fmt::Debug for Runtime {
 impl Runtime {
     /// A runtime of `api` (`createInferRuntime_INTERNAL`) whose every device allocation goes through
     /// `allocator` (`IRuntime::setGpuAllocator`), whose errors are recorded per call
-    /// (`IRuntime::setErrorRecorder`) and whose messages go to `logger`.
+    /// (`IRuntime::setErrorRecorder`) and whose messages go to the one logger of `api`: TensorRT
+    /// keeps the first logger it is given and warns of every other, so a runtime has none of its own.
     ///
     /// # Errors
     ///
     /// [`TrtError::Call`] when TensorRT creates no runtime.
-    pub fn new(api: &impl TrtApi, allocator: Allocator, logger: Logger) -> Result<Self, TrtError> {
+    pub fn new(api: &impl TrtApi, allocator: Allocator) -> Result<Self, TrtError> {
         let shim = api.shim();
         let state = Box::new(CallbackState {
-            logger,
+            logger: shim.logger(),
             allocator,
             errors: Mutex::default(),
         });

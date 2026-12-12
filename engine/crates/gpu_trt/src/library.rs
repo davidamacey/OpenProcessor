@@ -23,6 +23,7 @@ use libloading::os::unix::{Library as Dl, RTLD_LOCAL, RTLD_NOW};
 use crate::TrtApi;
 use crate::errors::TrtError;
 use crate::ffi::{CShim, CreateRuntimeFn, Shim, ShimSource, header_version};
+use crate::runtime::Logger;
 
 /// The file opened from the library directory.
 pub const LIBRARY_FILE: &str = "libnvinfer.so.11";
@@ -156,7 +157,7 @@ impl Library {
         }
         // SAFETY: `create` is this library's `createInferRuntime_INTERNAL`; its version matches the
         // headers the shim is compiled against, and the library is leaked above.
-        let shim = Arc::new(unsafe { CShim::new(create) });
+        let shim = Arc::new(unsafe { CShim::new(create, Logger::tracing()) });
         Ok(Self {
             path,
             version: library,

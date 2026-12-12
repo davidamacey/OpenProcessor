@@ -51,23 +51,33 @@ OpTrtDims no_dims() noexcept
     return out;
 }
 
-// `ILogger`: forwards every message; TensorRT may call it from worker threads, the callback is thread safe.
+// `ILogger`: forwards every message; TensorRT may call it from worker threads, the sink is thread safe.
 class Logger final : public nvinfer1::ILogger
 {
 public:
-    explicit Logger(OpTrtCallbacks const& callbacks) noexcept
-        : mCallbacks(callbacks)
+    explicit Logger(OpTrtLogSink const& sink) noexcept
+        : mSink(sink)
     {
     }
 
     void log(Severity severity, nvinfer1::AsciiChar const* msg) noexcept override
     {
-        mCallbacks.log(mCallbacks.user, static_cast<int32_t>(severity), msg != nullptr ? msg : "");
+        mSink.log(mSink.user, static_cast<int32_t>(severity), msg != nullptr ? msg : "");
     }
 
 private:
-    OpTrtCallbacks mCallbacks;
+    OpTrtLogSink mSink;
 };
+
+// The one logger of the process, made by the first runtime. TensorRT registers the first logger it is given and
+// warns "The logger passed into createInferRuntime differs from one already registered" for every other (and
+// keeps using the first), and a logger must stay valid until every object made through it is released
+// (`ILogger`, NvInferRuntime.h). A function-local static is made once, thread safely, and never freed.
+Logger& process_logger(OpTrtLogSink const& sink) noexcept
+{
+    static Logger logger(sink);
+    return logger;
+}
 
 // `IErrorRecorder`: keeps the last kCAPACITY errors for TensorRT's queries (the interface requires them) and
 // forwards each to the callback, which owns the record Rust reads. Thread safe, as the interface requires.
@@ -187,17 +197,16 @@ private:
 
 } // namespace
 
-// The runtime and the three callback objects it refers to, which must outlive it and every engine.
+// The runtime and the two callback objects it refers to, which must outlive it and every engine (its logger is
+// the process's, `process_logger`).
 struct OpTrtRuntime
 {
     explicit OpTrtRuntime(OpTrtCallbacks const& callbacks) noexcept
-        : logger(callbacks)
-        , recorder(callbacks)
+        : recorder(callbacks)
         , allocator(callbacks)
     {
     }
 
-    Logger logger;
     Recorder recorder;
     Allocator allocator;
     IRuntime* runtime{nullptr};
@@ -232,7 +241,7 @@ cudaStream_t stream_of(uint64_t stream) noexcept
 
 bool callbacks_complete(OpTrtCallbacks const* callbacks) noexcept
 {
-    return callbacks != nullptr && callbacks->log != nullptr && callbacks->report_error != nullptr
+    return callbacks != nullptr && callbacks->report_error != nullptr
         && callbacks->allocate != nullptr && callbacks->deallocate != nullptr;
 }
 
@@ -253,9 +262,10 @@ int32_t op_trt_header_build(void)
 // `createInferRuntime_INTERNAL(&logger, NV_TENSORRT_VERSION)` (what the header's `createInferRuntime` does),
 // then `IRuntime::setErrorRecorder` and `IRuntime::setGpuAllocator`. The recorder is passed on to every
 // engine the runtime deserializes and to every context those engines create.
-OpTrtRuntime* op_trt_runtime_create(OpTrtCreateRuntime create, OpTrtCallbacks const* callbacks)
+OpTrtRuntime* op_trt_runtime_create(
+    OpTrtCreateRuntime create, OpTrtLogSink const* logger, OpTrtCallbacks const* callbacks)
 {
-    if (create == nullptr || !callbacks_complete(callbacks))
+    if (create == nullptr || logger == nullptr || logger->log == nullptr || !callbacks_complete(callbacks))
     {
         return nullptr;
     }
@@ -264,7 +274,7 @@ OpTrtRuntime* op_trt_runtime_create(OpTrtCreateRuntime create, OpTrtCallbacks co
     {
         return nullptr;
     }
-    holder->runtime = static_cast<IRuntime*>(create(&holder->logger, static_cast<int32_t>(NV_TENSORRT_VERSION)));
+    holder->runtime = static_cast<IRuntime*>(create(&process_logger(*logger), static_cast<int32_t>(NV_TENSORRT_VERSION)));
     if (holder->runtime == nullptr)
     {
         delete holder;

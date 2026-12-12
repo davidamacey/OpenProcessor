@@ -156,11 +156,16 @@ pub fn detector_plan() -> FakePlan {
     }
 }
 
-/// A fake with the detector plan registered.
-pub fn fake() -> FakeTrt {
-    let fake = FakeTrt::new();
+/// A fake with the detector plan registered, whose one logger is `logger`.
+pub fn fake_logging(logger: Logger) -> FakeTrt {
+    let fake = FakeTrt::with_logger(logger);
     fake.add_plan(PLAN, detector_plan());
     fake
+}
+
+/// A fake with the detector plan registered.
+pub fn fake() -> FakeTrt {
+    fake_logging(Logger::new(|_, _| {}))
 }
 
 /// Messages the logger received.
@@ -187,6 +192,6 @@ pub fn runtime(
         ModelId::new("detector"),
         Arc::clone(memory) as Arc<dyn DeviceMemory>,
     );
-    let runtime = Runtime::new(fake, allocator, Logger::new(|_, _| {})).unwrap();
+    let runtime = Runtime::new(fake, allocator).unwrap();
     (runtime, governor)
 }

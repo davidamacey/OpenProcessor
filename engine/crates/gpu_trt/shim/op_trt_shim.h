@@ -40,12 +40,19 @@ typedef struct OpTrtDims {
 // `createInferRuntime_INTERNAL(void* logger, int32_t version)` of the opened library.
 typedef void* (*OpTrtCreateRuntime)(void* logger, int32_t version);
 
-// The application's side of `ILogger`, `IErrorRecorder` and `IGpuAsyncAllocator`. Every callback may be
-// called from TensorRT's worker threads and must be thread safe; none may unwind.
+// The application's side of `ILogger`: one sink for the whole process. TensorRT keeps the first logger it is
+// given and the logger must stay valid until every object made through it is released (the `ILogger` comment
+// of `NvInferRuntime.h`), so `user` must live as long as the process. Called from TensorRT's worker threads:
+// thread safe, never unwinding. Severity is `ILogger::Severity` (0 internal error .. 4 verbose).
+typedef struct OpTrtLogSink {
+    void* user;
+    void (*log)(void* user, int32_t severity, const char* message);
+} OpTrtLogSink;
+
+// The application's side of `IErrorRecorder` and `IGpuAsyncAllocator`, one table per runtime. Every callback
+// may be called from TensorRT's worker threads and must be thread safe; none may unwind.
 typedef struct OpTrtCallbacks {
     void* user;
-    // `ILogger::log`: severity is `ILogger::Severity` (0 internal error .. 4 verbose).
-    void (*log)(void* user, int32_t severity, const char* message);
     // `IErrorRecorder::reportError`: code is `ErrorCode`; returns true when the error is fatal.
     bool (*report_error)(void* user, int32_t code, const char* description);
     // `IGpuAllocator::allocateAsync`: device memory of `size` bytes aligned to `alignment`, or null.
@@ -59,8 +66,10 @@ typedef struct OpTrtCallbacks {
 int32_t op_trt_header_version(void);
 int32_t op_trt_header_build(void);
 
-// A runtime with the callbacks as its logger, error recorder and GPU allocator; null on failure.
-OpTrtRuntime* op_trt_runtime_create(OpTrtCreateRuntime create, const OpTrtCallbacks* callbacks);
+// A runtime with the process's one logger (the first `logger` ever passed; later ones are ignored), and the
+// callbacks as its error recorder and GPU allocator; null on failure.
+OpTrtRuntime* op_trt_runtime_create(
+    OpTrtCreateRuntime create, const OpTrtLogSink* logger, const OpTrtCallbacks* callbacks);
 void op_trt_runtime_destroy(OpTrtRuntime* runtime);
 
 // `IRuntime::deserializeCudaEngine`; null on failure (the reason went to `report_error`).
