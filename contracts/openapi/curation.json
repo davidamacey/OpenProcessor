@@ -131765,12 +131765,12 @@
             }
           },
           {
-            "description": "The probe keys the browser said yes to.",
+            "description": "The probe keys the browser said yes to; none when it said yes to none (an empty list is no parameter in a query string).",
             "in": "query",
             "name": "supported",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "The probe keys the browser said yes to.",
+              "description": "The probe keys the browser said yes to; none when it said yes to none (an empty list is no parameter in a query string).",
               "items": {
                 "enum": [
                   "original",
@@ -143967,12 +143967,12 @@
             }
           },
           {
-            "description": "The probe keys the browser said yes to.",
+            "description": "The probe keys the browser said yes to; none when it said yes to none (an empty list is no parameter in a query string).",
             "in": "query",
             "name": "supported",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "The probe keys the browser said yes to.",
+              "description": "The probe keys the browser said yes to; none when it said yes to none (an empty list is no parameter in a query string).",
               "items": {
                 "enum": [
                   "original",
