@@ -24,16 +24,23 @@ class CropwrightUITestCase: XCTestCase {
     field.typeText(Self.address + (submit ? "\n" : ""))
   }
 
-  /// Brings a control into view in a long form.
+  /// Brings a control into view in a long form: down the list first, then back up for a row that lies above the screen
+  /// (a lazy list keeps only the rows near the screen in the accessibility tree).
   func reveal(_ element: XCUIElement, in app: XCUIApplication) {
     // A row far down a list may not exist until it is scrolled near (largest text sizes), so scroll first.
     _ = element.waitForExistence(timeout: 3)
+    let shown = { element.exists && element.isHittable && self.isClearOfTabBar(element, in: app) }
     var swipes = 0
-    while !(element.exists && element.isHittable && isClearOfTabBar(element, in: app)) && swipes < 10 {
+    while !shown() && swipes < 10 {
       app.swipeUp()
       swipes += 1
     }
-    XCTAssertTrue(element.exists && isClearOfTabBar(element, in: app), "\(element)")
+    swipes = 0
+    while !shown() && swipes < 10 {
+      app.swipeDown()
+      swipes += 1
+    }
+    XCTAssertTrue(shown(), "\(element)")
   }
 
   /// A list draws under the translucent tab bar, and on a short screen (an iPhone 14 Pro) `isHittable` stays true for a

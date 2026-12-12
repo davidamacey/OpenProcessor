@@ -17,12 +17,14 @@ final class SettingsUITests: CropwrightUITestCase {
 
     app = launch(["-stub", "full", "-stub-start", "tabs"], reset: false)
     openSettings(app)
+    let cellular = app.switches["settings.cellular"]
+    reveal(cellular, in: app)
+    XCTAssertTrue(cellular.isEnabled, "cellular is available once Wi-Fi only is off")
     for id in flips {
       let toggle = app.switches[id]
       reveal(toggle, in: app)
       XCTAssertNotEqual(toggle.value as? String, before[id], "\(id) kept its new value")
     }
-    XCTAssertTrue(app.switches["settings.cellular"].isEnabled, "cellular is available once Wi-Fi only is off")
   }
 
   func testSignOutAsksThenReturnsToConnect() {
