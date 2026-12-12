@@ -118,12 +118,43 @@ impl Runner {
         parts: &[DeviceSource],
         input: &mut DeviceInput,
     ) -> Result<(), CudaRunError> {
-        let queued = self.queue_input_copies(parts, input);
+        let queued = self.queue_input_copies(parts, input, true);
         if queued.is_err() {
             // A failed wait leaves nothing more to do than return the first error.
             let _ = self.stream.synchronize();
         }
         queued
+    }
+
+    /// [`Self::copy_input_from_device`] that leaves every part's [`Consumed`] alone: the caller
+    /// keeps the parts' slots held past the copy (a launched batch may read them again for its
+    /// FP32 rerun) and reports the read itself, with an event of [`Self::record_read`], once it
+    /// no longer needs them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::copy_input_from_device`].
+    pub(in crate::net::cuda) fn copy_input_holding(
+        &self,
+        parts: &[DeviceSource],
+        input: &mut DeviceInput,
+    ) -> Result<(), CudaRunError> {
+        let queued = self.queue_input_copies(parts, input, false);
+        if queued.is_err() {
+            // As `copy_input_from_device`.
+            let _ = self.stream.synchronize();
+        }
+        queued
+    }
+
+    /// An event recorded on the runner's stream now, as the completion of every read queued
+    /// before it: what a part's [`Consumed`] is given.
+    ///
+    /// # Errors
+    ///
+    /// The driver's error when the event cannot be made or recorded.
+    pub(in crate::net::cuda) fn record_read(&self) -> Result<Arc<dyn Completion>, CudaRunError> {
+        Ok(Arc::new(Recorded(self.stream.record_event(None)?)))
     }
 
     #[expect(
@@ -134,6 +165,7 @@ impl Runner {
         &self,
         parts: &[DeviceSource],
         input: &mut DeviceInput,
+        report: bool,
     ) -> Result<(), CudaRunError> {
         let capacity = input.buffer.len();
         let total = parts.iter().map(|p| p.bytes).sum::<usize>();
@@ -167,7 +199,7 @@ impl Runner {
             let copied = self.stream.memcpy_dtod(&from, &mut dst);
             let _pointer = from.leak();
             copied?;
-            if let Some(consumed) = &part.consumed {
+            if let Some(consumed) = part.consumed.as_ref().filter(|_| report) {
                 consumed.queued(Arc::new(Recorded(self.stream.record_event(None)?)));
             }
             at += part.bytes;

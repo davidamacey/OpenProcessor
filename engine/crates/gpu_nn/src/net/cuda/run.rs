@@ -10,6 +10,7 @@ mod rows_read;
 pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
+pub(super) use readback::{KeptLayout, ReadLayout};
 pub use readback::{Read, Readback};
 pub use rows_read::{CompactRead, ImageRows, KeptRows, RowsRead, RowsReadSpec};
 
@@ -819,6 +820,22 @@ impl Bound {
     pub fn read(&self, runner: &Runner, readback: &mut Readback) -> Result<Read, CudaRunError> {
         let region = self.output_region()?;
         readback.download(&runner.stream, self.flag.as_ref(), &region)
+    }
+
+    /// [`Self::read`] without the wait: the copies of the overflow words and the output are queued
+    /// into `readback` behind the pass, and the block is read by [`Readback::take_read`] once a
+    /// wait behind them is over.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], less the wait's.
+    pub(super) fn queue_read(
+        &self,
+        runner: &Runner,
+        readback: &mut Readback,
+    ) -> Result<ReadLayout, CudaRunError> {
+        let region = self.output_region()?;
+        readback.queue_download(&runner.stream, self.flag.as_ref(), &region)
     }
 
     /// Waits for the queued pass and returns the output buffer, `batch * rows * c` values.
