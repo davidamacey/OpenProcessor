@@ -19,7 +19,7 @@ use gpu_nn::shape::Activation;
 
 use super::spec::{STRIDES, ScrfdSpec};
 use crate::SpecError;
-use crate::builder::{Builder, Lowered, Map, Taps};
+use crate::builder::{Builder, Fusion, Lowered, Map, Taps};
 use crate::recipe::Recipe;
 
 /// The multiple an input side must be: the stride-32 map must exist and every average pool must see
@@ -36,6 +36,19 @@ fn half(hw: (usize, usize)) -> (usize, usize) {
 ///
 /// [`SpecError::InputSize`] unless both sides are multiples of 32.
 pub fn lower(spec: &ScrfdSpec, input_hw: (usize, usize)) -> Result<Lowered, SpecError> {
+    lower_with(spec, input_hw, Fusion::default())
+}
+
+/// [`lower`] with the head's sibling convolutions fused as `fusion` says.
+///
+/// # Errors
+///
+/// As [`lower`].
+pub fn lower_with(
+    spec: &ScrfdSpec,
+    input_hw: (usize, usize),
+    fusion: Fusion,
+) -> Result<Lowered, SpecError> {
     let fits = |side: usize| side != 0 && side.is_multiple_of(MULTIPLE);
     if !(fits(input_hw.0) && fits(input_hw.1)) {
         return Err(SpecError::InputSize {
@@ -45,6 +58,7 @@ pub fn lower(spec: &ScrfdSpec, input_hw: (usize, usize)) -> Result<Lowered, Spec
         });
     }
     let mut b = Builder::default();
+    b.fusion = fusion;
     let stage_outs = backbone(&mut b, spec, input_hw);
     let feats = neck(&mut b, spec, &stage_outs[1..]);
     let out = head(&mut b, spec, &feats);
@@ -236,19 +250,21 @@ fn head(b: &mut Builder, spec: &ScrfdSpec, feats: &[Map; 3]) -> BufferId {
             real: c,
         };
         let a = h.anchors;
-        for (name, dst, act) in [
-            ("cls", part(0, a), Activation::Sigmoid),
-            ("reg", part(a, 4 * a), Activation::None),
-            ("kps", part(5 * a, 10 * a), Activation::None),
-        ] {
-            b.conv(
-                &format!("head.{level}.{name}"),
-                (t, dst),
-                Taps::new(3, 1),
-                act,
-                None,
-            );
-        }
+        // The class score has a sigmoid, so it is a launch of its own; the box distances and the
+        // keypoints read the tower alike with no activation and sit side by side in the output.
+        b.conv(
+            &format!("head.{level}.cls"),
+            (t, part(0, a)),
+            Taps::new(3, 1),
+            Activation::Sigmoid,
+            None,
+        );
+        b.conv_siblings(
+            [&format!("head.{level}.reg"), &format!("head.{level}.kps")],
+            (t, part(a, 14 * a)),
+            (4 * a, 10 * a),
+            (Taps::new(3, 1), Activation::None),
+        );
         row_off += f.hw.0 * f.hw.1;
     }
     out.buf

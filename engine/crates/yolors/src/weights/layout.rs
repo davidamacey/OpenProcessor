@@ -13,19 +13,36 @@ use gpu_runtime::checkpoint::layout;
 
 use crate::arch::{WeightLayout, WeightPlan};
 
-/// `values` (the checkpoint's tensor `plan`) in the kernel's layout.
-#[must_use]
-pub fn relayout(values: &[f32], plan: &WeightPlan) -> Vec<f32> {
+/// The weight `plan` in the kernel's layout, each checkpoint tensor fetched with `get`. The parts of
+/// a fused convolution weight are each laid out whole and joined, which is the layout of the joined
+/// weight: the rows `[ky][kx][wc]` of the output channels are independent of each other.
+///
+/// # Errors
+///
+/// `get`'s error for a tensor it cannot give.
+pub fn relayout<'a, E>(
+    plan: &WeightPlan,
+    mut get: impl FnMut(&str) -> Result<&'a [f32], E>,
+) -> Result<Vec<f32>, E> {
+    let mut out = Vec::new();
+    for part in plan.parts() {
+        out.extend(relayout_part(get(&part.name)?, plan, &part.shape));
+    }
+    Ok(out)
+}
+
+/// `values` (the checkpoint tensor of `shape`, one part of `plan`) in the kernel's layout.
+fn relayout_part(values: &[f32], plan: &WeightPlan, shape: &[usize]) -> Vec<f32> {
     match plan.layout {
         WeightLayout::Bias => values.to_vec(),
-        WeightLayout::Dense { wc } => dense(values, &plan.shape, wc),
-        WeightLayout::Depthwise { wc } => depthwise(values, &plan.shape, wc),
+        WeightLayout::Dense { wc } => dense(values, shape, wc),
+        WeightLayout::Depthwise { wc } => depthwise(values, shape, wc),
         WeightLayout::Transposed2 { wc } => {
-            layout::transposed_phases(values, (plan.shape[0], plan.shape[1]), wc)
+            layout::transposed_phases(values, (shape[0], shape[1]), wc)
         }
         WeightLayout::Linear { n_pad } => {
             let mut out = values.to_vec();
-            out.resize(n_pad * plan.shape[1], 0.0);
+            out.resize(n_pad * shape[1], 0.0);
             out
         }
         WeightLayout::LinearBias { n_pad } => {

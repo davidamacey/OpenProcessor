@@ -31,7 +31,7 @@ use gpu_nn::shape::SuppressParams;
 use gpu_runtime::{CudaDevice, ModelId, WeightStore};
 
 use super::Outcome;
-use crate::arch::{Spec, lower};
+use crate::arch::{Fusion, Spec, lower, lower_with};
 use crate::manifest::Manifest;
 use crate::weights::{self, LoadError};
 use crate::{Answer, AnswerShape, SpecError};
@@ -126,7 +126,30 @@ impl DeviceSession {
         size: ((usize, usize), usize),
         precision: (Precision, &TuneTable),
     ) -> Result<Self, DeviceError> {
-        Self::open(runtime, weights, model, size, precision, None)
+        Self::open(
+            runtime,
+            weights,
+            model,
+            size,
+            precision,
+            (None, Fusion::default()),
+        )
+    }
+
+    /// [`Self::with_precision`] with the lowering's sibling-convolution fusion set: [`Fusion::Off`] is
+    /// the unfused program the byte rows of the fused one are compared with.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::with_precision`].
+    pub fn with_fusion(
+        runtime: &Arc<NnRuntime>,
+        weights: (&WeightStore<CudaDevice>, &ModelId),
+        model: ModelFiles<'_>,
+        size: ((usize, usize), usize),
+        (precision, fusion): ((Precision, &TuneTable), Fusion),
+    ) -> Result<Self, DeviceError> {
+        Self::open(runtime, weights, model, size, precision, (None, fusion))
     }
 
     /// [`Self::with_precision`] for one shape of a model served at several, in `arena`: the one
@@ -145,7 +168,14 @@ impl DeviceSession {
         precision: (Precision, &TuneTable),
         arena: &DeviceArena,
     ) -> Result<Self, DeviceError> {
-        Self::open(runtime, weights, model, size, precision, Some(arena))
+        Self::open(
+            runtime,
+            weights,
+            model,
+            size,
+            precision,
+            (Some(arena), Fusion::default()),
+        )
     }
 
     /// The arena of a model served at each of `shapes` (`(height, width)`), with sessions of up to
@@ -179,12 +209,12 @@ impl DeviceSession {
         model: ModelFiles<'_>,
         (input_hw, max_batch): ((usize, usize), usize),
         (precision, tiles): (Precision, &TuneTable),
-        arena: Option<&DeviceArena>,
+        (arena, fusion): (Option<&DeviceArena>, Fusion),
     ) -> Result<Self, DeviceError> {
         if max_batch == 0 {
             return Err(PrecisionError::Batch("a session serves at least one image".into()).into());
         }
-        let lowered = lower(model.spec, input_hw)?;
+        let lowered = lower_with(model.spec, input_hw, fusion)?;
         let host = weights::load(model.folder, model.manifest, &lowered.weights)?;
         let sessions = PrecisionSessions::load_in(
             runtime,

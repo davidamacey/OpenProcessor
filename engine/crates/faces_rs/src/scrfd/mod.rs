@@ -12,6 +12,6 @@ mod heads;
 pub mod reference;
 mod spec;
 
-pub use graph::lower;
+pub use graph::{lower, lower_with};
 pub use heads::{Heads, Level, cells_per_level};
 pub use spec::{ScrfdSpec, StageSpec, tensors};

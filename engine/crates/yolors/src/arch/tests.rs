@@ -15,7 +15,7 @@ use gpu_nn::net::host::{Feed, run_with};
 use safetensors::SafeTensors;
 
 use super::blocks::{attention, bottleneck, c2, c2f, c2psa, c3k, c3k2, conv, psa_block, sppf};
-use super::graph::{Lowering, Map};
+use super::graph::{Lowering, Map, WeightPlan};
 use crate::plan;
 use crate::reference::{Block, BlockKind, C3k2Mode, Tensor, Weights};
 use crate::weights::layout::relayout;
@@ -292,10 +292,10 @@ fn the_lowering_of_every_block_matches_the_reference() {
             .weights
             .iter()
             .map(|p| {
-                relayout(
-                    &case.tensors[p.name.strip_prefix("blk.").expect("a block tensor")].data,
-                    p,
-                )
+                relayout::<()>(p, |name| {
+                    Ok(&case.tensors[name.strip_prefix("blk.").expect("a block tensor")].data)
+                })
+                .expect("a tensor")
             })
             .collect();
         lowered.program.validate().expect("a valid program");
@@ -318,14 +318,19 @@ fn the_lowering_of_every_block_matches_the_reference() {
         }
         .forward(&reference_weights(&case), "blk", input);
         close(&case.name, &got, &to_nhwc(&want), 2e-5);
-        let names: Vec<&str> = lowered.weights.iter().map(|p| p.name.as_str()).collect();
+        let names: Vec<String> = lowered
+            .weights
+            .iter()
+            .flat_map(WeightPlan::parts)
+            .map(|p| p.name)
+            .collect();
         let listed: Vec<String> = case
             .tensors
             .keys()
             .filter(|k| !k.starts_with('@'))
             .map(|k| format!("blk.{k}"))
             .collect();
-        let mut sorted: Vec<&str> = names.clone();
+        let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
         sorted.sort_unstable();
         assert_eq!(
             sorted,
