@@ -39,7 +39,9 @@ class Sender:
         self.closed = False
         self.paths: list[str] = []
 
-    async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]:
+    async def post_batch(
+        self, paths: list[str], *, source: str, run_id: str, stages: Any = None
+    ) -> dict[str, Any]:
         self.paths += paths
         assert source == 'tag'
         results = []

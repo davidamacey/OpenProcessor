@@ -7,8 +7,10 @@ a repeated scan and an overlapping pass insert nothing.
 
 A file's key names one version of it: for an S3 source the object reference
 (``s3://bucket/key#etag=...``), for a folder source the path and ``"<mtime_ns>:<size>"`` joined
-by :data:`VERSION_SEP`, so a file rewritten in place is queued again. :func:`path_of` takes the
-part a run sends to the ingest route.
+by :data:`VERSION_SEP`, so a file rewritten in place is queued again. A manifest entry that names its
+own stage set (the stages that photo skips) carries it after :data:`SET_SEP` (:func:`manifest_key`), so the
+queue row, the resume and the run's batches all keep the set of the file, and the same path under two sets
+is two rows. :func:`path_of` takes the part a run sends to the ingest route.
 
 Calls are blocking and open a short transaction each, so a scan thread, a webhook handler and a
 run can all use one queue; an async caller runs them with ``asyncio.to_thread``.
@@ -16,6 +18,7 @@ run can all use one queue; an async caller runs them with ``asyncio.to_thread``.
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -36,7 +39,7 @@ from src.services.curation.ingest_models import (
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping
     from contextlib import AbstractContextManager
     from datetime import datetime
 
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
 
 MAX_ATTEMPTS = repo.MAX_ATTEMPTS
 VERSION_SEP = '\x1f'
+SET_SEP = '\x1e'
 # Failures that retrying cannot fix.
 TERMINAL_ERROR_KINDS = frozenset(
     {
@@ -89,7 +93,20 @@ class QueueEntry:
 
 def path_of(file_key: str) -> str:
     """What a run sends to the ingest route for ``file_key``: the path or object reference."""
-    return file_key.partition(VERSION_SEP)[0]
+    return file_key.partition(SET_SEP)[0].partition(VERSION_SEP)[0]
+
+
+def manifest_key(path: str, stages: Mapping[str, bool]) -> str:
+    """The file key of a manifest entry: its path, and the stages the photo skips when it names any."""
+    if not stages:
+        return path
+    return f'{path}{SET_SEP}{json.dumps(dict(stages), sort_keys=True, separators=(",", ":"))}'
+
+
+def stages_of(file_key: str) -> dict[str, bool]:
+    """The stages the photo of ``file_key`` skips (empty: the run's set); the inverse of :func:`manifest_key`."""
+    text = file_key.partition(SET_SEP)[2]
+    return {name: bool(wanted) for name, wanted in json.loads(text).items()} if text else {}
 
 
 def version_of(file_key: str) -> str:
@@ -99,7 +116,7 @@ def version_of(file_key: str) -> str:
             return ObjectRef.parse(file_key).etag
         except ValueError:
             return ''
-    return file_key.partition(VERSION_SEP)[2]
+    return file_key.partition(SET_SEP)[0].partition(VERSION_SEP)[2]
 
 
 def file_key_for(entry: QueueEntry, *, backend: str, bucket: str = '') -> str:
@@ -232,13 +249,16 @@ __all__ = [
     'MAX_ATTEMPTS',
     'MAX_RETRY_PAUSE_S',
     'RETRY_PAUSE_S',
+    'SET_SEP',
     'STATES',
     'TERMINAL_ERROR_KINDS',
     'VERSION_SEP',
     'QueueEntry',
     'SourceQueue',
     'failure_row',
+    'manifest_key',
     'path_of',
     'retry_pause_s',
+    'stages_of',
     'version_of',
 ]

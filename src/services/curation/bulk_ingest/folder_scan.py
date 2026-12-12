@@ -23,8 +23,8 @@ from src.services.curation.bulk_ingest.limits import (
     VIDEO_EXTENSIONS,
 )
 from src.services.curation.bulk_ingest.s3_listing import LAST_SCAN_META, ScanResult
-from src.services.curation.bulk_ingest.source import iter_manifest_paths
-from src.services.curation.bulk_ingest.source_queue import QueueEntry
+from src.services.curation.bulk_ingest.source import iter_manifest_entries
+from src.services.curation.bulk_ingest.source_queue import QueueEntry, manifest_key
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 
 
@@ -164,7 +164,8 @@ def scan_library_media(
 def scan_manifest(
     queue: SourceQueue, path: Path, *, should_stop: Callable[[], bool] = lambda: False
 ) -> ScanResult:
-    """Queue every entry of a manifest (``source.py``); known entries queue nothing."""
+    """Queue every entry of a manifest (``source.py``) under its own stage set; known entries queue nothing. An
+    entry the run cannot honour is not queued: it is reported as unreadable with its reason."""
     result = ScanResult()
     chunk: list[str] = []
 
@@ -174,11 +175,16 @@ def scan_manifest(
         result.duplicates += duplicates
         chunk.clear()
 
-    for entry in iter_manifest_paths(path):
+    for entry in iter_manifest_entries(path):
         if should_stop():
             break
         result.listed += 1
-        chunk.append(entry)
+        if entry.refused is not None:
+            result.unreadable += 1
+            if len(result.unreadable_samples) < UNREADABLE_SAMPLE_LIMIT:
+                result.unreadable_samples.append(f'{entry.path}: {entry.refused}')
+            continue
+        chunk.append(manifest_key(entry.path, entry.stages))
         if len(chunk) >= _CHUNK:
             flush()
     flush()

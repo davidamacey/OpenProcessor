@@ -118,6 +118,16 @@ class BulkRunAbortedError(RuntimeError):
 class ClaimedPath:
     file_key: str
     path: str
+    stages: Mapping[str, bool] = field(default_factory=dict)
+    """The stages this photo skips on top of the run's (a manifest entry's own set); a batch holds one set."""
+
+
+def _by_stage_set(claimed: Sequence[ClaimedPath]) -> list[list[ClaimedPath]]:
+    """``claimed`` in groups of one stage set each, in the order the sets first appear: a batch body never mixes sets."""
+    groups: dict[tuple[tuple[str, bool], ...], list[ClaimedPath]] = {}
+    for path in claimed:
+        groups.setdefault(tuple(sorted(path.stages.items())), []).append(path)
+    return list(groups.values())
 
 
 @dataclass(frozen=True)
@@ -359,8 +369,9 @@ class BulkIngestRun:
             if not claimed:
                 self.discovery_complete = True
                 return
-            for start in range(0, len(claimed), size):
-                await queue.put(claimed[start : start + size])
+            for group in _by_stage_set(claimed):
+                for start in range(0, len(group), size):
+                    await queue.put(group[start : start + size])
             await self._flush()
 
     # ------------------------------------------------------------------ workers
@@ -407,7 +418,10 @@ class BulkIngestRun:
             by_path.setdefault(claimed.path, []).append(claimed)
         try:
             body = await self.sender.post_batch(
-                list(by_path), source=self.options.source_tag, run_id=self.run_id
+                list(by_path),
+                source=self.options.source_tag,
+                run_id=self.run_id,
+                stages=batch[0].stages,
             )
         except BatchRequestError as exc:
             logger.error('bulk_ingest_batch_failed', error=str(exc), n=len(batch))
