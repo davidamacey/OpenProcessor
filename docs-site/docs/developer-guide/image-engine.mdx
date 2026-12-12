@@ -111,6 +111,13 @@ overflow. Model weights come from `export/weights/` converters (a `.pt` is read 
 restricted loader; an original YOLOv5 pickle through a short list of safe classes) and are checked against the source
 framework before the pair is placed.
 
+The FP16 lowering also launches some step sequences as one kernel: a convolution and the `PReLU` after it (the
+face recogniser's blocks), a squeeze-excite block's pool and its two 1 x 1 convolutions (the OCR detector), and the two
+pointwise depthwise convolutions of the plate reader's norms. Each fused launch stores the bytes of the separate launches it
+replaces, so a fusion changes the time, not the answer; a sequence that does not meet the conditions (an activation in
+the convolution, a residual, a result another step reads) keeps its separate launches. The program and the host runner
+keep the separate steps as the reference, and `crates/gpu_nn/src/net/cuda/fuse16.rs` holds the rules.
+
 The video path is in the engine (NVDEC decode, the resident detector and face sessions, an NvDCF-style visual tracker,
 nvJPEG stills) but the compose `video-engine-*` services still run the DeepStream engine until the native video path
 passes its gate.
