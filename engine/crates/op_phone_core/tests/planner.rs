@@ -149,23 +149,33 @@ fn originals_come_before_members_and_oldest_first() {
         ],
         &[],
     );
+    // Before any original is on the server only the originals are due, oldest first.
     let plan = plan_uploads(&store, 0, 10).unwrap();
     let order: Vec<(&str, UploadRole)> = plan
         .iter()
         .map(|u| (u.key.local_ref.as_str(), u.role))
         .collect();
     assert_eq!(
-        &order[..3],
-        &[
+        order,
+        [
             ("OLD", UploadRole::Original),
             ("MID", UploadRole::Original),
             ("NEW", UploadRole::Original)
         ]
     );
+    // The server accepted OLD's original: its members are due now, with OP-Of.
+    record_uploaded(&mut store, &key("OLD", ResourceKind::Photo), "OLD-photo").unwrap();
+    let plan = plan_uploads(&store, 0, 10).unwrap();
+    assert_eq!(
+        plan.iter()
+            .map(|u| (u.key.local_ref.as_str(), u.role == UploadRole::Original))
+            .collect::<Vec<_>>()[..2],
+        [("MID", true), ("NEW", true)]
+    );
     assert!(
-        order[3..]
+        plan[2..]
             .iter()
-            .all(|(r, role)| *r == "OLD" && *role != UploadRole::Original)
+            .all(|u| u.key.local_ref == "OLD" && u.role != UploadRole::Original)
     );
     let motion = plan.iter().find(|u| u.role == UploadRole::Motion).unwrap();
     assert_eq!(motion.of_image_id.as_deref(), Some("OLD-photo"));
@@ -175,7 +185,7 @@ fn originals_come_before_members_and_oldest_first() {
 }
 
 #[test]
-fn a_member_waits_until_its_original_has_an_image_id() {
+fn a_member_waits_until_its_original_is_on_the_server() {
     let mut store = Store::open_in_memory().unwrap();
     let original = asset("L1", ResourceKind::Photo, 1);
     let clip = asset("L1", ResourceKind::PairedVideo, 1);
@@ -196,18 +206,38 @@ fn a_member_waits_until_its_original_has_an_image_id() {
         "no original id yet"
     );
 
+    // The original is hashed (it has an image id) and queued, but the server does not hold it: a
+    // clip sent now is refused with `upload_original_unknown`.
     record_hashes(&mut store, &original.key, &hashes("orig")).unwrap();
+    let answers: Vec<_> = check_batch(&store)
+        .unwrap()
+        .into_iter()
+        .map(|i| CheckResult {
+            item_ref: i.item_ref,
+            state: BackupPresence::Absent,
+        })
+        .collect();
+    apply_check(&mut store, &answers).unwrap();
     let plan = plan_uploads(&store, 0, 10).unwrap();
     assert_eq!(
-        plan.len(),
-        1,
-        "the original is hashed: the clip may go, with OP-Of"
+        plan.iter().map(|u| u.role).collect::<Vec<_>>(),
+        [UploadRole::Original],
+        "the original goes first, alone"
     );
+
+    // Its upload is in flight: the clip still waits for the server's 201.
+    record_started(&mut store, &original.key).unwrap();
+    assert!(plan_uploads(&store, 0, 10).unwrap().is_empty());
+
+    record_uploaded(&mut store, &original.key, "orig").unwrap();
+    let plan = plan_uploads(&store, 0, 10).unwrap();
+    assert_eq!(plan.len(), 1, "the 201 came: the clip may go, with OP-Of");
+    assert_eq!(plan[0].role, UploadRole::Motion);
     assert_eq!(plan[0].of_image_id.as_deref(), Some("orig"));
 }
 
 #[test]
-fn a_member_goes_once_its_original_is_hashed_even_if_the_original_is_present() {
+fn a_member_goes_at_once_when_the_server_already_holds_its_original() {
     let mut store = Store::open_in_memory().unwrap();
     queued(
         &mut store,

@@ -211,14 +211,17 @@ pub const DUE_SQL: &str =
          WHERE u.state = 'queued' AND u.next_attempt_at <= ?1 AND a.state = 'absent'
            AND a.local_deleted_ms IS NULL
            AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
-                OR (o.image_id IS NOT NULL AND o.state <> 'server_deleted'))
+                OR o.state IN ('present', 'uploaded', 'verified'))
          ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),
                   a.created_ms, a.local_ref, a.resource_kind
          LIMIT ?2";
 
 /// The queued uploads that are due at `now`, originals before members, oldest asset first. A
-/// member is listed only once its original has an image id (it is sent with `OP-Of`), and never
-/// when its asset was erased on the server.
+/// member (a Live Photo's clip, an edit) is listed only once the server holds its original: the
+/// original's upload finished with a 201 (`uploaded`, `verified`), or the library already had it
+/// (`present`). A hashed original has an image id too, but a member sent before the server
+/// accepted it is refused with `upload_original_unknown`. A member is never listed when its asset
+/// was erased on the server.
 ///
 /// # Errors
 ///
