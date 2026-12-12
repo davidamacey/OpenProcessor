@@ -1,5 +1,7 @@
 # Plate text: reader, confident tier and the burst vote (run R7)
 
+Names updated 11 Dec 2026: `identity_text_*` became `plate_*` (models, scripts, modules, settings); the runs used the old names; no number changed.
+
 Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P parked by the owner on 21 November 2026 (no GPU window), then scored 6 December 2026 (section "Set P"; its reference check failed).
 
 Decision (set P half, 6 December 2026): the two-model reference failed its precondition (rule 1) in both attempts (exact match on the public-check crops 93.8% with Haiku passes, 95.3% with Sonnet passes, against 0.97), so by the registered rule the set P reference is not used: the dedicated reader is neither confirmed nor refused on set P, every set P half of a bar is "not shown on set P", and the vote is not measured (11 and 16 groups of 3 against 30 needed) and stays off. The registered fallback makes the plate reader a choice with PP-OCR the default read and leaves lane T1 unrun. What ships follows the owner's answer of 5 December 2026 instead (plate plan, "Owner answers"): the plate reader is in the default install and reads every plate cut beside PP-OCR, a reading both agree on is `confident`, and the two texts are served when they differ (plan section 2.3). The exploratory set P numbers below do not contradict that: the dedicated reader is never worse than PP-OCR on a scored cut.
@@ -281,6 +283,6 @@ and 2,856.
 
 ## Reproduce
 
-Public half: `scripts/research/identity_text/read_plates.py openalpr <dataset_root> <out_dir> --readers todays,cct-s-v2-global-model,cct-xs-v2-global-model --stack http://localhost:4603`, then `evaluate.py openalpr <run_dir>`. Dataset: the public `openalpr_endtoend` set, fetched by `scripts/datasets/fetch_openalpr_endtoend.py`. Metrics and intervals are in `score.py` (tests: `tests/research_scripts/test_identity_text.py`). The reader that ships is wired through `OP_IDENTITY_TEXT_MAX_MODE` (`src/config/identity_text.py`) and documented in [OCR.md](../OCR.md).
+Public half: `scripts/research/plates/read_plates.py openalpr <dataset_root> <out_dir> --readers todays,cct-s-v2-global-model,cct-xs-v2-global-model --stack http://localhost:4603`, then `evaluate.py openalpr <run_dir>`. Dataset: the public `openalpr_endtoend` set, fetched by `scripts/datasets/fetch_openalpr_endtoend.py`. Metrics and intervals are in `score.py` (tests: `tests/research_scripts/test_plates.py`). The reader that ships is wired through `OP_PLATE_TEXT_MAX_MODE` (`src/config/plate_text.py`) and documented in [OCR.md](../OCR.md).
 
 Raw outputs: archived privately, outside the repository (set P and a hosted model's view of it are in the run).

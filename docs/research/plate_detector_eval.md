@@ -1,5 +1,7 @@
 # Shippable plate detector (run R-DET)
 
+Names updated 11 Dec 2026: `identity_text_*` became `plate_*` (models, scripts, modules, settings); the runs used the old names; no number changed. The raw output folders under `artifacts_local/research/` on the owner's disk keep their old names (`identity_text_detector/`).
+
 Decision: pending (the owner decides; the numbers say both registered bars are met, see "Results"). The sections
 above "Setup" are the registration, written before any training; the results and findings were added after the run
 and change nothing registered there.
@@ -54,7 +56,7 @@ fetched).
 ### Model and recipe (fixed)
 
 - Trainer: `docker/trainer` through `trainer.run_training` (Ultralytics 8.4.220, `VALID_FAMILIES = {'yolo26'}`),
-  started by `scripts/research/identity_text/train_plate_detector.py`, which validates a run spec with the
+  started by `scripts/research/plates/train_plate_detector.py`, which validates a run spec with the
   trainer's own `parse_and_validate_spec` and builds the `model.train()` arguments with the trainer's own
   `build_train_kwargs`. The same OOM back-off, ONNX export and test-split evaluation as a product run apply.
 - Model: YOLO26n from `yolo26n.pt` (Ultralytics assets release `v8.4.0`, SHA-256
@@ -112,7 +114,7 @@ reported.
 ### Readable height and the vehicle floor (fixed)
 
 Run on the OpenALPR hand boxes with the readers of run R7 through the product path (the PT-E kit,
-`scripts/bench/library_eval_identity_text.py`, and `scripts/research/identity_text/readers.py`):
+`scripts/bench/library_eval_plate_text.py`, and `scripts/research/plates/readers.py`):
 
 - Ladder. Each photo is downscaled (`cv2.INTER_AREA`, never upscaled) so its hand-box plate height is each level in
   8, 10, 12, 14, 16, 20, 24, 32 and 48 px; the plate is cut from the hand box on the downscaled photo. A plate
@@ -130,9 +132,9 @@ Run on the OpenALPR hand boxes with the readers of run R7 through the product pa
 ### Seeds, outputs, licence
 
 - Seed `20261205` for training, the false-positive sample and any bootstrap. Scoring code:
-  `scripts/research/identity_text/detector_scoring.py` and `height_fit.py`; tests in
+  `scripts/research/plates/detector_scoring.py` and `height_fit.py`; tests in
   `tests/research_scripts/test_plate_detector.py`.
-- Raw outputs (predictions, sheets, logs, weights) go to `artifacts_local/research/identity_text_detector/`
+- Raw outputs (predictions, sheets, logs, weights) go to `artifacts_local/research/plate_detector/`
   (git-ignored). No image and no plate string enters a tracked file.
 - Licence of the result: Ultralytics' terms put models trained with its code under AGPL-3.0
   ([Ultralytics licence](https://www.ultralytics.com/license)); that is compatible with this project's
@@ -173,10 +175,10 @@ the three source CSVs add 7.7 GB. Every frame's author and original URL are in t
 - False-positive check: hosted model `claude-sonnet-5-5` (Claude Sonnet 5.5), two fresh-context passes.
 - Ladder: the live stack `op-combined` (health `ready`, version 0.6.0) at `http://127.0.0.1:5403` for PP-OCR
   ("todays"); the plate reader `cct-s-v2-global-model` in a venv outside the repo made from
-  `scripts/research/identity_text/requirements.txt` with `onnxruntime` replaced by `onnxruntime-gpu==1.32.0` (as that
+  `scripts/research/plates/requirements.txt` with `onnxruntime` replaced by `onnxruntime-gpu==1.32.0` (as that
   file says for GPU runs) plus `nvidia-cudnn-cu13` 9.29.0.40 (the host has CUDA 13 but no cuDNN), run with
   `CUDA_VISIBLE_DEVICES=0`. The API key was passed in `OP_API_KEY` and is not recorded.
-- Raw outputs, all under `artifacts_local/research/identity_text_detector/` (git-ignored): `aggregates.json`
+- Raw outputs, all under `artifacts_local/research/plate_detector/` (git-ignored): `aggregates.json`
   (and `aggregates_before_correct.json`), `fp_sample.json`, `fp_check/` (the 79 sheets), `fp_pass1_order.json`,
   `fp_pass2_order.json`, `fp_pass1_answers.json`, `fp_pass2_answers.json`, `ladder/aggregates_ladder.json`,
   `result.json`, `logs/` (`train.log`, `score.log`, `ladder.log`, `score_attempt1_oom.log`).
@@ -191,8 +193,8 @@ WT=$(git rev-parse --show-toplevel) ; ART=$WT/artifacts_local
 IMG=op-local/openprocessor-trainer:w34c-63c7f12bc    # any trainer image of the current checkout
 timeout 21600 docker run --rm --gpus device=0 --shm-size 8g --entrypoint python -w /app -e PYTHONPATH=/app \
   -v $ART/datasets/oi_plate_detector/set:/data/set \
-  -v $ART/research/identity_text_detector:/out \
-  -v $WT/scripts/research/identity_text/train_plate_detector.py:/work/train_plate_detector.py:ro \
+  -v $ART/research/plate_detector:/out \
+  -v $WT/scripts/research/plates/train_plate_detector.py:/work/train_plate_detector.py:ro \
   $IMG /work/train_plate_detector.py --dataset /data/set --out /out --gpu 0
 ```
 
@@ -204,11 +206,11 @@ evaluation, checkpoint path) under `/out`. The 6 hour `timeout` is the registere
 Scoring, after the run (all numbers and identifiers only; sheets show public photos):
 
 ```
-.venv/bin/python scripts/research/identity_text/score_plate_detector.py score --weights <best.pt> \
-  --dataset $ART/datasets/oi_plate_detector/set --openalpr <openalpr root> --out $ART/research/identity_text_detector --device 0
+.venv/bin/python scripts/research/plates/score_plate_detector.py score --weights <best.pt> \
+  --dataset $ART/datasets/oi_plate_detector/set --openalpr <openalpr root> --out $ART/research/plate_detector --device 0
 # two hosted-model passes over fp_check/ sheets listed in fp_sample.json, then:
-.venv/bin/python scripts/research/identity_text/score_plate_detector.py correct $ART/research/identity_text_detector/aggregates.json --checked N --confirmed K
-.venv/bin/python scripts/research/identity_text/height_ladder.py <openalpr root> $ART/research/identity_text_detector --stack http://localhost:4603 --device cuda
+.venv/bin/python scripts/research/plates/score_plate_detector.py correct $ART/research/plate_detector/aggregates.json --checked N --confirmed K
+.venv/bin/python scripts/research/plates/height_ladder.py <openalpr root> $ART/research/plate_detector --stack http://localhost:4603 --device cuda
 ```
 
 ## Results
@@ -355,19 +357,19 @@ detector only when its user supplies one (`export/install_weights.py` converts i
    timeout 1800 nice -n 19 docker run --rm --name op-rdet-score --user 1000:1000 --gpus device=0 --cpus 12 --shm-size 8g \
      --entrypoint python -w /work -e PYTHONPATH=/app -v $WT/scripts:/work/scripts:ro \
      -v $ART/datasets/oi_plate_detector/set:/data/set:ro -v $ART/datasets/openalpr_endtoend:/data/openalpr:ro \
-     -v $ART/research/identity_text_detector:/out $IMG /work/scripts/research/identity_text/score_plate_detector.py score \
-     --weights /out/runs/identity_text_detector/weights/best.pt --dataset /data/set --openalpr /data/openalpr --out /out --device 0
+     -v $ART/research/plate_detector:/out $IMG /work/scripts/research/plates/score_plate_detector.py score \
+     --weights /out/runs/plate_detector/weights/best.pt --dataset /data/set --openalpr /data/openalpr --out /out --device 0
    ```
 4. The false-positive check: two fresh-context passes over the sheets in `fp_check/`, each in its own seeded order,
-   then `score_plate_detector.py correct $ART/research/identity_text_detector/aggregates.json --checked 79 --confirmed 36`
+   then `score_plate_detector.py correct $ART/research/plate_detector/aggregates.json --checked 79 --confirmed 36`
    (run with the host `.venv/bin/python -I`; the tally of the two answer files is "both said yes").
 5. The ladder, as run: a venv outside the repo (`python3.12 -m venv <venv>`; `pip install -r
-   scripts/research/identity_text/requirements.txt`; replace `onnxruntime` by `onnxruntime-gpu==1.32.0`; add
+   scripts/research/plates/requirements.txt`; replace `onnxruntime` by `onnxruntime-gpu==1.32.0`; add
    `nvidia-cudnn-cu13`, link `libcudnn.so` to `libcudnn.so.9` in its `nvidia/cudnn/lib` and put that folder on
    `LD_LIBRARY_PATH`), with the live stack up (`OP_API_KEY` in the environment, never on the command line):
    ```
-   CUDA_VISIBLE_DEVICES=0 OP_API_KEY=... <venv>/bin/python -I scripts/research/identity_text/height_ladder.py \
-     $ART/datasets/openalpr_endtoend $ART/research/identity_text_detector/ladder \
+   CUDA_VISIBLE_DEVICES=0 OP_API_KEY=... <venv>/bin/python -I scripts/research/plates/height_ladder.py \
+     $ART/datasets/openalpr_endtoend $ART/research/plate_detector/ladder \
      --readers todays,cct-s-v2-global-model --stack http://127.0.0.1:5403 --device cuda
    ```
    Tests of the helpers: `tests/research_scripts/test_plate_detector.py`; of the set builder:

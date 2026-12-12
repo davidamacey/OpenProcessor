@@ -331,7 +331,7 @@ retried without new evidence.
   Each family is a `SessionPlan` and a constructor: `yolo.rs` (new; `output0` as `[rows, 300, 6]` padded rows; precision from
   `OP_FRAME_ENGINE_YOLO_PRECISION`, an FP16 batch that overflows reruns in FP32 and is counted in
   `op_frame_engine_model_fp16_fallbacks_total`), `pe.rs`, `clip.rs` (the text towers read the host copy of the INT64 ids, padded to
-  the context), `identity_text.rs`, `faces.rs`, `ocr.rs`; `rows.rs` turns a session's output rows into the model server's
+  the context), `plate_reader.rs`, `faces.rs`, `ocr.rs`; `rows.rs` turns a session's output rows into the model server's
   tensors (embeddings, plate `indices`/`scores`, the nine SCRFD heads, the OCR map and CTC read); `families.rs` is `Families`
   for `NativeRepository` (a model's family is its `model.json` architecture; a family not enabled answers `NotNative` and stays
   with Triton) and `device.rs` is `CudaSessions`, the card's sessions. Each crate got an additive `run_from_device` in a new
@@ -419,11 +419,11 @@ retried without new evidence.
 ### P3.2 Plate reader (CCT-S)
 - **Goal:** fast-plate-ocr `cct-s-v2-global-model` in `vit_rs` (conv tokenizer, transformer blocks,
   arg-max).
-- **Files:** `engine/crates/vit_rs/src/cct/`, `export/weights/identity_text.py`, engine wiring.
-- **Library:** `export/export_identity_text_reader.py` (the shipped graph); the PE blocks of P3.1.
+- **Files:** `engine/crates/vit_rs/src/cct/`, `export/weights/plate_reader.py`, engine wiring.
+- **Library:** `export/export_plate_reader.py` (the shipped graph); the PE blocks of P3.1.
 - **Gate (wave 3):** decoded text identical on every golden input (rung 3); identical reads at least 0.99.
 - **Result (CPU tiers, lane v8-p32-plate):** `vit_rs::cct` (spec, tensors, lowering, weights, FP32 reference, arg-max decode and text,
-  `HostSession`, `DeviceSession`), `export/weights/identity_text.py` (+ `identity_text_numpy.py`), `models/identity_text.rs`
+  `HostSession`, `DeviceSession`), `export/weights/plate_reader.py` (+ `plate_reader_numpy.py`), `models/plate_reader.rs`
   (refuses until the registry wiring, card P2.4). The source graph is not the PE block: it uses dynamic tanh (`gamma * tanh(alpha x) + beta`)
   instead of layer norm, SiLU instead of GELU, 2 heads of 56 (4 of 28 in the token reducer), a max-blur stem and a token reducer of ten
   learned queries, so the lane reuses `Linear`, `Sdpa`, `AddRows`, `SetRows` and `Conv` and adds only what nothing did: attention heads of any
@@ -618,7 +618,7 @@ retried without new evidence.
   region slices on a finish thread and calls the model server, the same `ModelCalls` call the in-process filling takes). Owed:
   the GPU leg of `Gpu::infer_host` and the `Routed`/`InProcess` filling of `GpuPipeline` (P2.4 replaces its `ModelServer`).
   **Result (lane v8-tensor-all, CPU tiers):** the tensor `ModelInfer` serves every tracked model, not only the text towers:
-  `tensor_models` of the contract is now one entry per `models/<name>/config.pbtxt` (15: YOLO11/YOLO26 and the identity-text
+  `tensor_models` of the contract is now one entry per `models/<name>/config.pbtxt` (15: YOLO11/YOLO26 and the plate-text
   detector, both SCRFD and both ArcFace, PP-OCR det and rec, PE image and crop, MobileCLIP image and both text towers, the plate
   reader), read by `scripts/codegen/frame_engine_contract.py` with Triton's own `ModelConfig` message
   (`tritonclient.grpc.model_config_pb2`), with the same names, datatypes and shapes, batch 1 to `max_batch_size`, byte size and
@@ -705,7 +705,7 @@ retried without new evidence.
   the Triton smoke check, its CI matrix row and dependabot entry and the `triton` budget row are deleted;
   `tests/test_no_triton.py` is the guard. Tests: the removed behaviour's tests are deleted with rows in
   `tests/parity/ledger/p52-switch.tsv`; the rest are renamed or fixed at the real name.
-  **Release blocker:** the weights pairs for MobileCLIP and the plate reader (`identity_text_reader`) are not published
+  **Release blocker:** the weights pairs for MobileCLIP and the plate reader (`plate_reader`) are not published
   yet; their groups report `unavailable` (installer exit 3, group status `unavailable`, rc 5) until the pairs are
   published with `scripts/release/publish_onnx_assets.py`. v0.8.0 cannot ship before they are.
   **Owed:** live install and upgrade runs on the stack (pending wave run); Rust `model_server.rs`, `Routed` and
@@ -760,7 +760,7 @@ retried without new evidence.
   (`export_*`, `trt_utils`, `trt_build_settings`, `yolo_trt_build`, `build_pe_engine`, the Triton config renderers, the PE ONNX
   export and its rotary and rearrange shims, `ocr_graph`, `ultralytics_export`, the `--formats plan` path of the bake-off
   quantizer), 282 ledger rows (both commits) in `tests/parity/ledger/export-native.tsv`; what other code needed moved first
-  (`weights/arcface.py` owns its pixel normalisation, `export/identity_text_source.py` is the line reader's pinned source,
+  (`weights/arcface.py` owns its pixel normalisation, `export/plate_reader_source.py` is the line reader's pinned source,
   `export/clip_loaders.py` the research CLIP loaders); (3) the export image has no TensorRT (the `engine-builder` and
   `builder-engine` stages, the pin and the preflight checks are gone) and keeps PyTorch from the layer it shares with ml,
   trainer and render, the converters and the two bundled photos: 8,452,595,371 bytes by `docker image inspect` (13.2 GB as

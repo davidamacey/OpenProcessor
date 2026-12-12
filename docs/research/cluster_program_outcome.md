@@ -184,7 +184,7 @@ Other open follow-ups: GPU clustering via cuML UMAP is described in [gpu_cluster
 
 [visual_judge_e0.md](visual_judge_e0.md) covers the harness (contact-sheet builder in
 `src/services/labeling/contact_sheet.py`, runners under `scripts/research/`). Hosted judges are refused
-for face, identity-text and plate sheets before any call.
+for face, plate-text and plate sheets before any call.
 
 | | COCO crops | Open Images vehicles |
 |---|---|---|

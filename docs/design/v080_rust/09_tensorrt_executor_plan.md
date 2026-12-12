@@ -418,11 +418,11 @@ or falls back as above, and `models repair` (or the next `update`) builds new en
 
 | Order | Family (`Family`) | Models | ONNX source | Plugins needed | Notes |
 |---|---|---|---|---|---|
-| 1 | Yolo, detect | `yolov11_small_trt_end2end`, `yolo26_small_trt`, `identity_text_detector`, promoted YOLO26/YOLO11/v8/v5u models | Ultralytics export of the pinned `.pt` | none (the cut is before top-k and NMS) | photo and video detector are one model; promoted models build at promotion in `model-export-worker` (same script) |
+| 1 | Yolo, detect | `yolov11_small_trt_end2end`, `yolo26_small_trt`, `plate_detector`, promoted YOLO26/YOLO11/v8/v5u models | Ultralytics export of the pinned `.pt` | none (the cut is before top-k and NMS) | photo and video detector are one model; promoted models build at promotion in `model-export-worker` (same script) |
 | 2 | Faces | `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | the pinned insightface ONNX | none | SCRFD keeps its rows-above compact read on the card; the video faces path uses it |
 | 3a | Pe, Clip | `pe_image_encoder`, `pe_crop_encoder`, `pe_text_encoder`, `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | v0.7.0 exporters restored | none expected [U: the v0.7.0 PE ONNX had a rearrange shim, `v0.7.0:export/pe_rearrange_shim.py`] | text towers take `int32` token ids: `ProgramInput::Tokens` keeps its layout |
 | 3b | Ocr | `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | v0.7.0 paddle2onnx path restored | none | the detector's shape buckets (`ppocr_rs::buckets`) become one profile per bucket |
-| 3c | Plate | `identity_text_reader` | v0.7.0 exporter restored | none | tiny; adopt only if measured faster |
+| 3c | Plate | `plate_reader` | v0.7.0 exporter restored | none | tiny; adopt only if measured faster |
 | later | SAM 3 | `op-segmenter` service | none today | [U] | only if the sam3rs gates and a measured share justify it; not planned here |
 | none | YOLOv9, v10, v12 promoted | | | | refused with a reason (00_plan question 17), whatever the executor |
 

@@ -79,7 +79,7 @@ with `core_recipe(CoreFlags(...))`.
 | Whole-photo vector (`embed_frame`, search by meaning) | always on | always on | always on | `enable_clip` | core only. Policy `none` stops it being **stored** but the engine still **computes** it (finding F3) | policy `none` ("No vectors now") |
 | Faces (detect) and face vectors | `faces_on` = `OP_FACES_ENABLED` and library `faces_enabled` | not allowed (no face store) | follows the library switch | `enable_faces` | `PATCH .../library/settings` `faces_enabled` | yes: Library settings, "Find faces and group them into people" |
 | Whole-photo text (OCR) | always on, unless staged | not run (workspace engine plan has no `ocr`) | follows library | `enable_ocr` | core only. **No per-library switch** (finding F1) | no |
-| Plate reading (`library_identity_text` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks identity text | follows library | n/a | `PUT .../identity_text/policy` `mode` | yes: "Plate text" in Privacy |
+| Plate reading (`library_plates` job, engine `region` branch) | runs after a run when the plate detector is installed and mode is not `off` | workspace: only for a profile that marks plate text | follows library | n/a | `PUT .../plate_text/policy` `mode` | yes: "Plate text" in Privacy |
 | Near-duplicates (pending marks, periodic run over frame vectors) | always queued (`enqueue_pending`) | always queued | always queued | `detect_near_duplicates` | core only | no ingest switch; runs on demand from "Duplicates" |
 | Signals (sharpness, exposure, colours) | always on | not run | follows library | not run | no | no |
 | Clustering (placement at ingest, scheduled refresh) | placement always; refresh unless `clustering.automatic=false` | same | same | n/a | policy `clustering.automatic` stops the refresh only (finding F4) | "Cluster automatically" checkbox |
@@ -92,7 +92,7 @@ with `core_recipe(CoreFlags(...))`.
 
 | Stage off | What stops working | Where the dependency lives today |
 |---|---|---|
-| Detection | object items; region stage; object vectors; clusters; review queues by cluster; assist loop; plate reading (it searches vehicles); export and training of machine boxes (imported labels still export) | `REQUIRES` in `src/domain/processing_plan.py` (`embed_crops`, `region` need `detect`); `identity_text_pass` needs vehicles |
+| Detection | object items; region stage; object vectors; clusters; review queues by cluster; assist loop; plate reading (it searches vehicles); export and training of machine boxes (imported labels still export) | `REQUIRES` in `src/domain/processing_plan.py` (`embed_crops`, `region` need `detect`); `plate_pass` needs vehicles |
 | Object vectors | clusters and cluster review; assist loop mini-clusters; uniqueness scores; diverse orders | `place_created` (no vector, no placement); clustering pool |
 | Whole-photo vector | search by meaning (`GET {L}/search` meaning part, `/search/text`); near-duplicates; things in photos; memory themes that read meanings | `REQUIRES['near_duplicates'] = ('embed_frame',)`; meanings build |
 | Faces | People, face search, the `face_grouping` work list, face exclusions | `faces_on`, `require_faces_on` (409 `faces_off`) |
@@ -179,7 +179,7 @@ importable next to it.
 - **Always run, never switchable:** decode with orientation, the `grid_360` thumbnail with thumbhash, and
   metadata (ExifTool). A photo cannot be stored or shown without them. Immich also always runs its equivalents.
 - **Linked switches, shown but stored elsewhere:**
-  - `identity_text` is the identity-text policy (`PUT .../identity_text/policy`). It is a privacy setting with
+  - `plate_text` is the plate-text policy (`PUT .../plate_text/policy`). It is a privacy setting with
     retention and purge, so it keeps its own route.
   - `vlm` is `vlm_policy.scope`.
   - The processing view shows both with their state and the settings section that changes them. The processing
@@ -287,7 +287,7 @@ Functions, each raising `ChoiceError(reason, stage)` (a `ValueError`, the shape 
 | `objects` | Objects and labels | detect | "Objects are not detected in new photos." |
 | `clusters` | Clusters | embed_crops, clustering | "New objects are not placed in clusters." |
 | `assist_loop` | AI labeling by cluster | embed_crops, clustering | "AI labeling by cluster has no clusters to work on." |
-| `plates` | Plate reading | detect (and the linked `identity_text` switch) | "Plate reading finds nothing in new photos: object detection is off." |
+| `plates` | Plate reading | detect (and the linked `plate_text` switch) | "Plate reading finds nothing in new photos: object detection is off." |
 
 Photos stored before a stage was turned off keep their data. Effects talk about **new** photos. A screen whose
 feature is affected shows the served sentence as a banner (section 3.10). An operation that cannot run at all is
@@ -389,7 +389,7 @@ New wire module `src/schemas/curation/processing.py`. All models use `extra='for
   - `stage_rows: list[StageRow{stage, label, description, on, available, unavailable_reason, needs, needed_by}]`;
   - `presets: list[PresetOption{name, label, description, stages, available, unavailable_reason}]`;
   - `effects: list[FeatureEffect{feature, label, available, sentence, needs}]`;
-  - `linked: list[LinkedSwitch{key: 'identity_text'|'vlm'|'video', on, sentence, section}]`;
+  - `linked: list[LinkedSwitch{key: 'plate_text'|'vlm'|'video', on, sentence, section}]`;
   - `always: list[AlwaysPart{key: 'decode'|'thumbnails'|'metadata', label}]`;
   - `backfill: list[BackfillStep]`, filled only on a write (**added by lane P5**, with the reprocess selectors it
     points at, so P1 ships no always-empty field);
@@ -441,10 +441,10 @@ commit `contracts/` in the same commit as the route. Delete the dead `Processing
     from `rules.LEVELS` whether the item level follows the stage too, and records it;
   - the meanings build (`src/services/library/meanings/build.py`) skips photos with no frame vector and reports
     "off" in its status;
-  - `library_identity_text` (`identity_text_job.py`) does nothing while `detect` is off, the same way it already
+  - `library_plates` (`plate_job.py`) does nothing while `detect` is off, the same way it already
     does nothing while the plate detector is missing. It must also pick only photos whose `detector` ledger row is
     `done`: a photo stored while `detect` was off has no vehicle item, and the pass would settle it `done`/`no_vehicle`,
-    a "nothing found" it never looked for (`identity_text_pass.py`);
+    a "nothing found" it never looked for (`plate_pass.py`);
   - `workflow_steps.py` leaves out the `cluster` step while `clustering` is off, and the `near_dups` step while
     `near_duplicates` is off, instead of showing them as never done.
 - **Ledger.** A stage left out by the effective plan writes `skipped` with reason `stage_off`. This covers:
@@ -825,7 +825,7 @@ pinned version's docs, and cite the pages in the commit body.
   - `src/services/curation/dataset_import/job.py`, `src/services/core_ingest_adapter.py`;
   - `src/services/near_duplicates/pending.py`, `src/services/periodic/near_dup_ticks.py`,
     `src/services/periodic/cluster_refresh.py`,
-    `src/services/library/meanings/build.py`, `src/services/library/identity_text_job.py`,
+    `src/services/library/meanings/build.py`, `src/services/library/plate_job.py`,
     `src/services/curation/workflow_steps.py`;
   - new migration `src/db/migrations/versions/0072_processing_from_policy.py`;
   - `scripts/codegen/frame_engine_plan_build_cases.py` (line 180 builds `curation_recipe()`),
@@ -850,7 +850,7 @@ pinned version's docs, and cite the pages in the commit body.
       with no engine analysis; a labeled item under `embed_crops` off behaves as `lazy` does today (section 3.8);
     - workflow steps without `cluster`/`near_dups`;
     - near-dup enqueue skipped;
-    - the identity-text job idle while `detect` is off.
+    - the plate-text job idle while `detect` is off.
   - update for the retired values: `tests/curation/test_embedding_selection.py`, `test_ingest_selected_mode.py`,
     `test_detection_only_mode.py`, `test_ingest_policy_routes.py`, `test_engine_plans_strict_parse.py`,
     `test_ingest_gpu_decode.py`, `test_ingest_detector_list.py`, `test_ingest_recipe.py`, `ingest_fakes.py`,
@@ -1075,7 +1075,7 @@ stages in `clock.rs` `ALL`, the contract `STAGES`/`METRICS`, `ProjectKind`, the 
     `embedding_states` embeds a labeled item even under `lazy`/`none`. P3 must read both paths and pin the result.
 12. Empty branch sets (every stage off, or only `previews`) hit `resolve()`'s `empty_plan`; a bare store is valid
     (`core_recipe` already does it). Pinned by a test.
-13. The identity-text pass would settle a photo stored with `detect` off as `done`/`no_vehicle`, a "nothing found"
+13. The plate-text pass would settle a photo stored with `detect` off as `done`/`no_vehicle`, a "nothing found"
     it never looked for; it now picks only photos whose `detector` ledger row is `done`.
 
 **Minor, fixed:** the `StageOverride` component name clashed with the generated type (now `SkipStages`); a stored set
