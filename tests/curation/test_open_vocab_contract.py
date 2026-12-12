@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.domain.open_vocab_status import OpenVocabStatus
+from src.domain.open_vocab_status import NOT_RUN, OpenVocabStatus
 from src.services.curation import open_vocab_vocabulary as vocab
 from src.services.curation.reprocess_models import ReprocessFilter
 from src.services.detection import profile_registry
@@ -140,9 +140,10 @@ def test_the_contract_publishes_the_enums() -> None:
             found |= set(node.get('enum', []))
         return found
 
-    assert enum_of(schemas['ReprocessFilter']['properties']['open_vocab_status']) == set(
-        get_args(OpenVocabStatus)
-    )
+    assert enum_of(schemas['ReprocessFilter']['properties']['open_vocab_status']) == {
+        *get_args(OpenVocabStatus),
+        NOT_RUN,
+    }
     assert enum_of(schemas['OpenVocabTestHit']['properties']['drop_reason']) == set(
         get_args(DropReason)
     )
