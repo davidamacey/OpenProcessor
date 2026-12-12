@@ -22,6 +22,7 @@
   import { vlmAvailability } from '$lib/vlm/vlmAvailability.svelte';
   import type { StatusPill } from '$lib/modelStatus';
   import type { ModelInfo } from '$lib/types_models';
+  import ModelAccuracyBadge from '$components/models/ModelAccuracyBadge.svelte';
   import ModelSharingInfo from '$components/models/ModelSharingInfo.svelte';
   import ShareModelDialog from '$components/models/ShareModelDialog.svelte';
   import { createModelSharing } from '$lib/models/modelSharingController.svelte';
@@ -295,6 +296,8 @@
               {m.last_error}
             </p>
           {/if}
+
+          <ModelAccuracyBadge model={m} />
 
           {#if m.next_step}
             <p class="mt-3 text-meta text-fg-2" data-testid="model-next-step">

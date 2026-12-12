@@ -623,6 +623,13 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/model_manifest_v1\.json|scripts/codegen/model_manifest_contract\.py|export/weights/common\.py)$
 
+      - id: precision-accuracy-drift
+        name: The precision accuracy evidence is rendered from its committed measurements
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/precision_accuracy_contract.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/precision_accuracy\.json|docs/benchmarks/precision_accuracy/.*|scripts/codegen/(precision_accuracy_contract|_case_file)\.py)$
+
   # The Android app (chapter 17): ktlint through the Gradle plugin, the version pinned in
   # phone/android/gradle/libs.versions.toml. detekt waits for a stable release built for Kotlin 2.4 (RN17 note,
   # part B section 10). Checked 6 December 2026 (github.com/detekt/detekt/releases): the latest stable is 1.23.8,

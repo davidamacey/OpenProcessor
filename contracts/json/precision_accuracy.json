@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "bar": 0.99,
+  "entries": [
+    {
+      "network": "ocr_det",
+      "model": "paddleocr_det_trt_uint8",
+      "weights_sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+      "executor": "rust",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "det_line_hmean",
+      "fp32_value": 0.5425117803728745,
+      "served_value": 0.5422895760802785,
+      "ratio": 0.9995904157280359,
+      "delta_points": -0.02222042925960066,
+      "dataset": {
+        "name": "COCO-Text C400 (COCO-Text v1.3 annotations on 400 COCO train photos)",
+        "unit": "photos",
+        "items": 400,
+        "files": [
+          {
+            "name": "COCO_Text.json",
+            "sha256": "63f81eee29cb3ffbfd77b8b7dbcfde07ee0070d5ccdceb669f2e2e75e8c2505f"
+          },
+          {
+            "name": "images.SHA256SUMS",
+            "sha256": "cde96f8f97a41f0218f7c7bf0f77ef3e0de1e7d44ad9e7c9bdb579405a567543"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_det",
+      "model": "paddleocr_det_trt_uint8",
+      "weights_sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+      "executor": "tensorrt",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "det_line_hmean",
+      "fp32_value": 0.5426229508196722,
+      "served_value": 0.5430680885972108,
+      "ratio": 1.0008203445447086,
+      "delta_points": 0.04451377775386289,
+      "dataset": {
+        "name": "COCO-Text C400 (COCO-Text v1.3 annotations on 400 COCO train photos)",
+        "unit": "photos",
+        "items": 400,
+        "files": [
+          {
+            "name": "COCO_Text.json",
+            "sha256": "63f81eee29cb3ffbfd77b8b7dbcfde07ee0070d5ccdceb669f2e2e75e8c2505f"
+          },
+          {
+            "name": "images.SHA256SUMS",
+            "sha256": "cde96f8f97a41f0218f7c7bf0f77ef3e0de1e7d44ad9e7c9bdb579405a567543"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_det",
+      "model": "paddleocr_det_trt_uint8",
+      "weights_sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+      "executor": "rust",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "det_word_hmean",
+      "fp32_value": 0.35505080693365215,
+      "served_value": 0.3552435016432626,
+      "ratio": 1.000542724325216,
+      "delta_points": 0.019269470961047475,
+      "dataset": {
+        "name": "COCO-Text C400 (COCO-Text v1.3 annotations on 400 COCO train photos)",
+        "unit": "photos",
+        "items": 400,
+        "files": [
+          {
+            "name": "COCO_Text.json",
+            "sha256": "63f81eee29cb3ffbfd77b8b7dbcfde07ee0070d5ccdceb669f2e2e75e8c2505f"
+          },
+          {
+            "name": "images.SHA256SUMS",
+            "sha256": "cde96f8f97a41f0218f7c7bf0f77ef3e0de1e7d44ad9e7c9bdb579405a567543"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_det",
+      "model": "paddleocr_det_trt_uint8",
+      "weights_sha256": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1",
+      "executor": "tensorrt",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "det_word_hmean",
+      "fp32_value": 0.35480496188910476,
+      "served_value": 0.3556153731120084,
+      "ratio": 1.002284103408782,
+      "delta_points": 0.08104112229036509,
+      "dataset": {
+        "name": "COCO-Text C400 (COCO-Text v1.3 annotations on 400 COCO train photos)",
+        "unit": "photos",
+        "items": 400,
+        "files": [
+          {
+            "name": "COCO_Text.json",
+            "sha256": "63f81eee29cb3ffbfd77b8b7dbcfde07ee0070d5ccdceb669f2e2e75e8c2505f"
+          },
+          {
+            "name": "images.SHA256SUMS",
+            "sha256": "cde96f8f97a41f0218f7c7bf0f77ef3e0de1e7d44ad9e7c9bdb579405a567543"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_rec",
+      "model": "paddleocr_rec_trt_uint8",
+      "weights_sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "executor": "rust",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "rec_word_accuracy",
+      "fp32_value": 0.9563719862227325,
+      "served_value": 0.9557979334098737,
+      "ratio": 0.9993997599039617,
+      "delta_points": -0.057405281285871634,
+      "dataset": {
+        "name": "SVT test + ICDAR 2013 test word crops",
+        "unit": "crops",
+        "items": 1742,
+        "files": [
+          {
+            "name": "svt_test.parquet",
+            "sha256": "33e589665288546c4cd28cede42ec3c41916183893ef9252eacb5e0eb82a967a"
+          },
+          {
+            "name": "ic13_test.parquet",
+            "sha256": "00c0ae7098f55382835ad76e1a8ae5e8a470e06889ceb40dbea7a5cf1381dcb2"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_rec",
+      "model": "paddleocr_rec_trt_uint8",
+      "weights_sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "executor": "tensorrt",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "rec_word_accuracy",
+      "fp32_value": 0.9563719862227325,
+      "served_value": 0.9569460390355913,
+      "ratio": 1.0006002400960385,
+      "delta_points": 0.05740528128588274,
+      "dataset": {
+        "name": "SVT test + ICDAR 2013 test word crops",
+        "unit": "crops",
+        "items": 1742,
+        "files": [
+          {
+            "name": "svt_test.parquet",
+            "sha256": "33e589665288546c4cd28cede42ec3c41916183893ef9252eacb5e0eb82a967a"
+          },
+          {
+            "name": "ic13_test.parquet",
+            "sha256": "00c0ae7098f55382835ad76e1a8ae5e8a470e06889ceb40dbea7a5cf1381dcb2"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_rec",
+      "model": "paddleocr_rec_trt_uint8",
+      "weights_sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "executor": "rust",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "rec_cer",
+      "fp32_value": 0.011199497592631358,
+      "served_value": 0.011304165794431652,
+      "ratio": 0.9907407407407407,
+      "delta_points": -0.010466820180029396,
+      "dataset": {
+        "name": "SVT test + ICDAR 2013 test word crops",
+        "unit": "crops",
+        "items": 1742,
+        "files": [
+          {
+            "name": "svt_test.parquet",
+            "sha256": "33e589665288546c4cd28cede42ec3c41916183893ef9252eacb5e0eb82a967a"
+          },
+          {
+            "name": "ic13_test.parquet",
+            "sha256": "00c0ae7098f55382835ad76e1a8ae5e8a470e06889ceb40dbea7a5cf1381dcb2"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    },
+    {
+      "network": "ocr_rec",
+      "model": "paddleocr_rec_trt_uint8",
+      "weights_sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+      "executor": "tensorrt",
+      "precision": "fp16",
+      "card_class": "sm86",
+      "card": "NVIDIA GeForce RTX 3080 Ti",
+      "metric": "rec_cer",
+      "fp32_value": 0.011199497592631358,
+      "served_value": 0.011094829390831066,
+      "ratio": 1.0094339622641508,
+      "delta_points": 0.010466820180029222,
+      "dataset": {
+        "name": "SVT test + ICDAR 2013 test word crops",
+        "unit": "crops",
+        "items": 1742,
+        "files": [
+          {
+            "name": "svt_test.parquet",
+            "sha256": "33e589665288546c4cd28cede42ec3c41916183893ef9252eacb5e0eb82a967a"
+          },
+          {
+            "name": "ic13_test.parquet",
+            "sha256": "00c0ae7098f55382835ad76e1a8ae5e8a470e06889ceb40dbea7a5cf1381dcb2"
+          }
+        ]
+      },
+      "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
+      "measured_on": "2026-12-11"
+    }
+  ]
+}

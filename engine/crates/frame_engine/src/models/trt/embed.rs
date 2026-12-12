@@ -28,6 +28,7 @@ use super::detect::{Reruns, TrunkRun, trunk_lease};
 use super::engine_dir::{CurrentEngine, Expected};
 use super::engine_json::EngineRecord;
 use super::trunk::{CHANNELS, LeasedTails, RoleMaps, TrunkTails};
+use crate::models::accuracy::Served;
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
 use crate::models::rows::{BestRows, RowsRun};
@@ -400,6 +401,8 @@ pub struct RowsPlacement {
     pub resolution: Resolution,
     /// The engine, when the executor is TensorRT.
     pub trt: Option<Arc<TrtRowsPlacement>>,
+    /// What it was placed on, for the accuracy series; `None` for sessions that do not say.
+    pub served: Option<Served>,
 }
 
 impl RowsPlacement {
@@ -409,6 +412,7 @@ impl RowsPlacement {
         Self {
             resolution: Resolution::rust_chosen(),
             trt: None,
+            served: None,
         }
     }
 

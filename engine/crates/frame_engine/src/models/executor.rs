@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use gpu_runtime::EvictingGovernor;
 
+use super::accuracy::Served;
 use super::families::Family;
 use super::trt::detect::{DetectorTails, detector_lease};
 use super::trt::engine_dir::{CurrentEngine, Expected};
@@ -269,6 +270,8 @@ pub struct Placement {
     pub resolution: Resolution,
     /// The engine, when the executor is TensorRT.
     pub trt: Option<Arc<TrtPlacement>>,
+    /// What it was placed on, for the accuracy series; `None` for sessions that do not say.
+    pub served: Option<Served>,
 }
 
 impl Placement {
@@ -278,6 +281,7 @@ impl Placement {
         Self {
             resolution: Resolution::rust_chosen(),
             trt: None,
+            served: None,
         }
     }
 

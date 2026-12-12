@@ -11,16 +11,18 @@ use super::{
     Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Reason, Resolution,
     TrtPlacement, resolve, verdict,
 };
+use crate::models::accuracy::{self, Evidence, Served};
 use crate::models::clip::TextRun;
 use crate::models::config::{PrecisionChoice, RowsPrecisions};
 use crate::models::families::{Family, Folder, Sessions};
 use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
+use crate::models::rows_precision::RowsNet;
 use crate::models::trt::detect::DetectorTails;
 use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement, rows_lease};
 use crate::models::trt::engine_dir::Expected;
 use crate::models::trt::faces::FaceTails;
-use crate::models::trt::{Found, TrtHost, TrtSide, find_engine};
+use crate::models::trt::{Found, TrtHost, TrtSide, find_engine, precision_name};
 use crate::models::yolo::DetectRun;
 
 /// The sessions of both executors and the settings that choose between them.
@@ -29,6 +31,7 @@ pub struct ExecutorSessions<D: DeviceBackend> {
     trt: Arc<dyn TrtSide<D>>,
     choices: ExecutorChoices,
     rows_precision: RowsPrecisions,
+    card: Option<(u32, u32)>,
     metrics: ModelMetrics,
 }
 
@@ -46,6 +49,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             trt,
             choices,
             rows_precision: RowsPrecisions::default(),
+            card: None,
             metrics,
         }
     }
@@ -58,9 +62,24 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         self
     }
 
+    /// The compute capability of the card the sessions run on, as the CUDA driver reports it: the card
+    /// class of the accuracy evidence and the `rust` executor's precision rule do not wait for the
+    /// TensorRT library to open.
+    #[must_use]
+    pub fn with_card(mut self, capability: (u32, u32)) -> Self {
+        self.card = Some(capability);
+        self
+    }
+
+    /// The card's compute capability: the driver's when told, else the TensorRT host's.
+    fn capability(&self) -> Option<(u32, u32)> {
+        self.card
+            .or_else(|| self.trt.host().ok().map(capability_of))
+    }
+
     /// Says which executor `model` loads on: the gauge once the load is done, and the log when
     /// `auto` fell back to `rust`.
-    fn record(&self, model: &str, resolution: &Resolution) {
+    fn record(&self, model: &str, resolution: &Resolution, served: Option<&Served>) {
         if let Some(detail) = &resolution.detail {
             tracing::warn!(
                 %model,
@@ -78,6 +97,56 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         }
         self.metrics
             .executor_chosen(model, resolution.executor.name(), resolution.reason.name());
+        if let Some(served) = served {
+            self.record_accuracy(model, served);
+        }
+    }
+
+    /// The measured accuracy of what `model` was placed on, for the gauge and the log: a warning when
+    /// the placed precision keeps less than 99 % of FP32's score, "not measured" with no entry.
+    fn record_accuracy(&self, model: &str, served: &Served) {
+        let evidence = Evidence::builtin().unwrap_or_else(|why| {
+            tracing::error!("the accuracy evidence is defective, nothing reads as measured: {why}");
+            static NONE: std::sync::OnceLock<Evidence> = std::sync::OnceLock::new();
+            NONE.get_or_init(Evidence::none)
+        });
+        let readings = evidence.readings(served);
+        for r in &readings {
+            if r.warning {
+                tracing::warn!(
+                    %model,
+                    executor = r.executor,
+                    precision = r.precision,
+                    metric = r.metric,
+                    ratio = r.ratio,
+                    dataset = %r.dataset,
+                    "accuracy warning: the placed precision keeps less than 99% of FP32's score"
+                );
+            } else if r.metric == accuracy::NOT_MEASURED {
+                tracing::info!(%model, executor = r.executor, precision = r.precision, "accuracy at this precision is not measured");
+            }
+        }
+        self.metrics.accuracy.chosen(model, &readings);
+    }
+
+    /// What `model`, whose folder is `at`, runs on: its weights, the executor, the precision it is
+    /// built at (`None` when not known) and the card class (known while the TensorRT library opened).
+    fn served(&self, at: &Folder, executor: Executor, precision: Option<Precision>) -> Served {
+        Served {
+            weights_sha256: accuracy::weights_sha256_in(&at.dir),
+            executor: executor.name(),
+            precision: precision.map(precision_name),
+            card_class: self.capability().map(accuracy::card_class_of),
+        }
+    }
+
+    /// The precision the `rust` executor builds one-network family `net` at on this card.
+    fn rust_rows_precision(&self, net: Option<RowsNet>) -> Option<Precision> {
+        let card = self.capability()?;
+        self.rows_precision
+            .on_rust(net?, card)
+            .ok()
+            .map(|r| r.precision)
     }
 
     /// A text tower has no TensorRT form (plan 09 section 3.4: the build requests no engine of it,
@@ -120,15 +189,20 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     ) -> Result<Placement, LoadError> {
         let choice = self.choices.of(family);
         if choice == ExecutorChoice::Rust {
-            return Ok(Placement::rust());
+            return Ok(Placement {
+                served: Some(self.served(at, Executor::Rust, Some(precision))),
+                ..Placement::rust()
+            });
         }
         let found = find_engine(self.trt.host(), name, at, precision, shapes);
         let resolution =
             resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
+        let served = Some(self.served(at, resolution.executor, Some(precision)));
         if resolution.executor == Executor::Rust {
             return Ok(Placement {
                 resolution,
                 trt: None,
+                served,
             });
         }
         let (Some(engine), Some(expected)) = (found.current, found.expected) else {
@@ -144,6 +218,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             ..expected
         });
         Ok(Placement {
+            served,
             resolution,
             trt: Some(Arc::new(TrtPlacement {
                 engine,
@@ -199,6 +274,19 @@ fn capability_of(host: &TrtHost) -> (u32, u32) {
     let mut parts = host.compute_capability.split('.');
     let mut next = || parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     (next(), next())
+}
+
+/// The network of a one-network family whose rows are `kind`, as the `rust` executor's precision rule
+/// names it.
+fn rows_net(family: Family, kind: Rows) -> Option<RowsNet> {
+    match (family, kind) {
+        (Family::Pe, _) => Some(RowsNet::Pe),
+        (Family::Clip, _) => Some(RowsNet::ClipImage),
+        (Family::Plate, _) => Some(RowsNet::Plate),
+        (Family::Ocr, Rows::Map) => Some(RowsNet::OcrDet),
+        (Family::Ocr, Rows::Probabilities) => Some(RowsNet::OcrRec),
+        _ => None,
+    }
 }
 
 /// A refused placement as the load's failure.
@@ -261,7 +349,11 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             Some(p) => self.trt.yolo(ctx, at, p)?,
             None => self.rust.yolo(ctx, at, manifest, shapes)?,
         };
-        self.record(ctx.id.as_str(), &placement.resolution);
+        self.record(
+            ctx.id.as_str(),
+            &placement.resolution,
+            placement.served.as_ref(),
+        );
         Ok(run)
     }
 
@@ -285,8 +377,13 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
     ) -> Result<RowsPlacement, LoadError> {
         let choice = self.choices.of(family);
         let want = self.rows_precision.of(family).unwrap_or_default();
+        let net = rows_net(family, kind);
         if choice == ExecutorChoice::Rust {
-            return Ok(RowsPlacement::rust());
+            let precision = self.rust_rows_precision(net);
+            return Ok(RowsPlacement {
+                served: Some(self.served(at, Executor::Rust, precision)),
+                ..RowsPlacement::rust()
+            });
         }
         let (precision, found) = self.find_rows_engine(family, name, at, shapes, (want, kind));
         let resolution =
@@ -295,11 +392,14 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             .current
             .filter(|_| resolution.executor == Executor::TensorRt)
         else {
+            let precision = self.rust_rows_precision(net);
             return Ok(RowsPlacement {
+                served: Some(self.served(at, Executor::Rust, precision)),
                 resolution,
                 trt: None,
             });
         };
+        let served = Some(self.served(at, Executor::TensorRt, Some(precision)));
         let (Some(expected), guard) = (found.expected, precision == Precision::Fp16) else {
             return Err(failed(format!("{name}: a current engine was not kept")));
         };
@@ -311,6 +411,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             ..expected
         });
         Ok(RowsPlacement {
+            served,
             resolution,
             trt: Some(Arc::new(TrtRowsPlacement {
                 engine,
@@ -332,7 +433,11 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
     }
 
     fn record_rows(&self, id: &ModelId, placement: &RowsPlacement) {
-        self.record(id.as_str(), &placement.resolution);
+        self.record(
+            id.as_str(),
+            &placement.resolution,
+            placement.served.as_ref(),
+        );
     }
 
     fn pe(
@@ -384,7 +489,11 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             Some(p) => self.trt.faces(ctx, at, p)?,
             None => self.rust.faces(ctx, at, manifest, shapes)?,
         };
-        self.record(ctx.id.as_str(), &placement.resolution);
+        self.record(
+            ctx.id.as_str(),
+            &placement.resolution,
+            placement.served.as_ref(),
+        );
         Ok(run)
     }
 

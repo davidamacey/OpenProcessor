@@ -162,3 +162,68 @@ describe('/models plain words', () => {
     expect(target.textContent).not.toContain('Inferences');
   });
 });
+
+describe('/models accuracy line', () => {
+  const MODEL = {
+    ...BASE,
+    name: 'det',
+    friendly_name: 'Detector',
+    status: 'ready',
+    status_label: 'Ready',
+    optional: false,
+  };
+  const line = (): HTMLElement | null =>
+    target.querySelector('[data-testid="model-accuracy"]');
+
+  it('warns on the card of a model whose precision loses accuracy', async () => {
+    await render([
+      {
+        ...MODEL,
+        accuracy: {
+          measured: true,
+          warning: true,
+          executor: 'rust',
+          precision: 'fp16',
+          text: 'Accuracy warning: FP16 -3.1 pts line hmean vs FP32 on COCO-Text',
+          ratio: 0.97,
+        },
+      },
+    ]);
+    expect(line()?.dataset.state).toBe('warning');
+    expect(line()?.textContent).toMatch(/Accuracy warning: FP16 -3.1 pts/);
+  });
+
+  it('says "not measured" neutrally when there is no measurement', async () => {
+    await render([
+      {
+        ...MODEL,
+        accuracy: {
+          measured: false,
+          warning: false,
+          executor: 'rust',
+          precision: 'fp16',
+          text: 'Accuracy at FP16 not measured on this card',
+        },
+      },
+    ]);
+    expect(line()?.dataset.state).toBe('not_measured');
+  });
+
+  it('shows no accuracy line for a passing measurement or a backend that serves none', async () => {
+    await render([
+      {
+        ...MODEL,
+        accuracy: {
+          measured: true,
+          warning: false,
+          executor: 'rust',
+          precision: 'fp16',
+          text: 'FP16 keeps 99.9% of FP32',
+          ratio: 0.999,
+        },
+      },
+      { ...MODEL, name: 'older' },
+    ]);
+    expect(line()).toBeNull();
+  });
+});

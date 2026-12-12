@@ -10,6 +10,26 @@ class ModelClassMappingCounts(BaseModel):
     unmapped: list[str]
 
 
+class ModelAccuracy(BaseModel):
+    """What the model's served precision costs in accuracy, as measured on a pinned public set.
+
+    ``measured`` false is "not measured on this card", neither a pass nor a warning. ``warning`` is the engine's
+    verdict: the placed precision keeps less than 99 % of the same executor's FP32 score on ``metric``.
+    ``delta_points`` is served minus FP32 in points, negative for a loss on every metric.
+    """
+
+    measured: bool
+    warning: bool
+    executor: str
+    precision: str
+    text: str
+    metric: str | None = None
+    dataset: str | None = None
+    ratio: float | None = None
+    delta_points: float | None = None
+    measured_on: str | None = None
+
+
 class ModelStatusEntry(BaseModel):
     """A Triton model, the segmenter or a VLM endpoint.
 
@@ -39,6 +59,7 @@ class ModelStatusEntry(BaseModel):
     endpoint: str | None = None
     unloadable: bool | None = None
     optional: bool | None = None
+    accuracy: ModelAccuracy | None = None
     # triton rows
     is_region_protected: bool | None = None
     requires_force_to_unload: bool | None = None

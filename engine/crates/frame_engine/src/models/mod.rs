@@ -5,6 +5,8 @@
 //! The branches call [`gpu_frame::ModelCalls`] and know none of this: a family joins by
 //! implementing [`gpu_runtime::ModelBuilder`] for [`InferJob`]s and being loaded into the registry.
 
+pub mod accuracy;
+pub mod accuracy_metrics;
 pub mod clip;
 pub mod config;
 pub mod device;

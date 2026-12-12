@@ -1,0 +1,29 @@
+---
+sidebar_position: 12
+title: Accuracy of the served precision
+---
+
+# Accuracy of the served precision
+
+The engine runs most networks at FP16 (half precision) because it is faster. FP16 can read a little
+less accurately than FP32. Each model card on the **Models** page can say so.
+
+## What the card shows
+
+| Card line | Meaning |
+|---|---|
+| Accuracy warning, in amber | The precision the model runs at keeps less than 99% of the FP32 score on a measured set. The line gives the loss in points, the metric and the set. |
+| "Accuracy at FP16 not measured on this card" | Nobody has measured this network at this precision on this graphics card. It is neither a pass nor a failure. |
+| Nothing | Measured, and at least 99% of FP32 (MLPerf Inference's rule). |
+
+Hover the line for the set, the share of FP32 and the day it was measured.
+
+## Where the numbers come from
+
+The measurements are committed in `contracts/json/precision_accuracy.json`, one entry per network,
+executor, precision, card class and metric, with the public set each was measured on and its digests.
+The text recognition and detection networks (PP-OCRv6) are measured on COCO-Text, SVT and ICDAR 2013:
+every FP16 cell keeps at least 99% of FP32, on both executors. The engine looks up the entry of what
+it actually placed, so a model that fell back to FP32 or to another executor reads its own entry. To
+add a card class or new weights, repeat the measurement with `scripts/bench/ocr_precision_accuracy.py`
+and render the file with `make contracts`.

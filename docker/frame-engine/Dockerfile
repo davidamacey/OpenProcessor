@@ -113,6 +113,8 @@ COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 COPY --from=contracts_json frame_engine_v1.json /repo/contracts/json/frame_engine_v1.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json precision_accuracy.json /repo/contracts/json/precision_accuracy.json
 # Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
 # ARG expansion): the registry (crates are content-addressed, so a shared locked cache is safe) and the
 # target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by

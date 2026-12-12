@@ -44436,6 +44436,95 @@
         "title": "MetricBlock",
         "type": "object"
       },
+      "ModelAccuracy": {
+        "description": "What the model's served precision costs in accuracy, as measured on a pinned public set.\n\n``measured`` false is \"not measured on this card\", neither a pass nor a warning. ``warning`` is the engine's\nverdict: the placed precision keeps less than 99 % of the same executor's FP32 score on ``metric``.\n``delta_points`` is served minus FP32 in points, negative for a loss on every metric.",
+        "properties": {
+          "dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
+          },
+          "delta_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Points"
+          },
+          "executor": {
+            "title": "Executor",
+            "type": "string"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "measured_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured On"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "precision": {
+            "title": "Precision",
+            "type": "string"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "measured",
+          "warning",
+          "executor",
+          "precision",
+          "text"
+        ],
+        "title": "ModelAccuracy",
+        "type": "object"
+      },
       "ModelChoice": {
         "description": "One row of the \"every model choice\" table.",
         "properties": {
@@ -44876,6 +44965,16 @@
         "additionalProperties": true,
         "description": "A Triton model, the segmenter or a VLM endpoint.\n\nThe fields after ``unloadable`` belong to one kind only; the route sets\n``response_model_exclude_unset`` so a row never gains a key it did not have.\n``extra='allow'`` keeps any key a producer adds that is not listed here.",
         "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelAccuracy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "active": {
             "anyOf": [
               {
