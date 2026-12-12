@@ -1448,6 +1448,31 @@
           ]
         }
       ],
+      "max_batch_size": 8,
+      "name": "yolo26_small_pose",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output0",
+          "shape": [
+            300,
+            57
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
       "max_batch_size": 32,
       "name": "yolo26_small_trt",
       "outputs": [

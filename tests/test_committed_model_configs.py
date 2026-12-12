@@ -48,6 +48,16 @@ def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> 
     assert committed(model) == rendered
 
 
+def test_the_pose_config_is_the_fused_detector_config_with_rows_of_17_key_points() -> None:
+    """Rows of ``[x1, y1, x2, y2, score, class]`` and ``x, y, visibility`` of each of ``kpt_shape[0]`` = 17
+    key points: 6 + 3 * 17 = 57 values; the committed file is the renderer's output for them."""
+    from src.domain.fused_detector_config import render_fused_config
+
+    rendered = signature(render_fused_config('yolo26_small_pose', 8, 'output0', [300, 6 + 3 * 17]))
+    assert committed('yolo26_small_pose') == rendered
+    assert (ROOT / 'models/yolo26_small_pose/labels.txt').read_text() == 'person\n'
+
+
 def test_pe_crop_config_plans_the_measured_768_mib() -> None:
     assert 'string_value: "768"' in (ROOT / 'models/pe_crop_encoder/config.pbtxt').read_text()
     assert 'string_value: "1536"' in (ROOT / 'models/pe_image_encoder/config.pbtxt').read_text()
