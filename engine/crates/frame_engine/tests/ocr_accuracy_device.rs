@@ -208,8 +208,10 @@ fn run_set() {
     let set_dir = PathBuf::from(var("OP_OCRACC_IN"));
     let out = PathBuf::from(var("OP_OCRACC_OUT"));
     std::fs::create_dir_all(&out).expect("the output folder");
-    let set: Set = serde_json::from_slice(&std::fs::read(set_dir.join("manifest.json")).unwrap())
-        .expect("manifest.json");
+    let set: Set = serde_json::from_slice(
+        &std::fs::read(set_dir.join("manifest.json")).expect("the set's manifest file"),
+    )
+    .expect("manifest.json");
     let kind = var("OP_OCRACC_KIND");
     assert_eq!(set.kind, kind, "the set is a {} set", set.kind);
     let precision = var("OP_OCRACC_PRECISION");
@@ -260,14 +262,16 @@ fn run_set() {
                 let dest = it
                     .dest
                     .get(i)
-                    .map_or((it.w as u32, it.h as u32), |d| (d[0], d[1]));
+                    .map_or((it.w as u32, it.h as u32), |d| (*d).into());
                 boxes.push(engine_boxes(&map, (it.h, it.w), dest));
                 maps.extend_from_slice(&map);
             }
             write_bytes(&out.join(format!("{}.map.f32", it.file)), &floats(&maps));
             write_bytes(
                 &out.join(format!("{}.boxes.json", it.file)),
-                serde_json::to_string(&boxes).unwrap().as_bytes(),
+                serde_json::to_string(&boxes)
+                    .expect("boxes are plain numbers, which serialise")
+                    .as_bytes(),
             );
         } else {
             let buf = rig.pool.upload(&data, &rig.stream).expect("on the card");

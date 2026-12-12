@@ -5,12 +5,18 @@
 //!
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- --nocapture fusions::`
 
-use cudakit::Error;
+use std::sync::Arc;
+
+use cudakit::{
+    Error,
+    cudarc::driver::{CudaSlice, CudaStream},
+};
 use gpu_nn::kernels::convmma::{ConvArgs, ConvMma, GateConv, Geometry, Operand, SeGateArgs, Tile};
 use gpu_nn::kernels::convmma_layers::{DwArgs, DwPairArgs, Layers, Pointwise};
 use gpu_nn::kernels::ocr16::Ocr16;
 use gpu_nn::reference::convmma::{GateWeights, dw_pair, se_gate};
 use gpu_nn::shape::{Activation, ConvShape, Layout, MapShape};
+use half::f16;
 
 use crate::common::{halves, values};
 use crate::convmma::bits;
@@ -371,6 +377,225 @@ const PAIRS: &[(&str, usize, usize)] = &[
     ("narrow", 77, 8),
 ];
 
+/// One case of the pair test: `name` of the map, its `rows` and `c`, the two activations and the batch.
+struct PairCase<'a> {
+    name: &'a str,
+    rows: usize,
+    c: usize,
+    seed: u32,
+    acts: (Activation, Activation),
+    batch: usize,
+}
+
+/// The host values of a pair case: the input and the two layers' weights and biases.
+struct PairHost {
+    src: Vec<f16>,
+    first: (Vec<f32>, Vec<f32>),
+    second: (Vec<f32>, Vec<f32>),
+}
+
+impl PairHost {
+    fn new(case: &PairCase<'_>) -> Self {
+        let (c, seed) = (case.c, case.seed);
+        Self {
+            src: tiled16(case.batch * case.rows * c, seed, 3.0),
+            first: (
+                values(c, seed + 1, -1.5, 1.5),
+                values(c, seed + 2, -0.5, 0.5),
+            ),
+            second: (
+                values(c, seed + 3, -1.5, 1.5),
+                values(c, seed + 4, -0.5, 0.5),
+            ),
+        }
+    }
+}
+
+/// [`PairHost`] on the card.
+struct PairDevice {
+    src: CudaSlice<u16>,
+    first: (CudaSlice<f32>, CudaSlice<f32>),
+    second: (CudaSlice<f32>, CudaSlice<f32>),
+}
+
+impl PairDevice {
+    fn upload(stream: &Arc<CudaStream>, host: &PairHost) -> Result<Self, Error> {
+        Ok(Self {
+            src: stream.clone_htod(&bits(&host.src))?,
+            first: (
+                stream.clone_htod(&host.first.0)?,
+                stream.clone_htod(&host.first.1)?,
+            ),
+            second: (
+                stream.clone_htod(&host.second.0)?,
+                stream.clone_htod(&host.second.1)?,
+            ),
+        })
+    }
+}
+
+/// The two launches the pair replaces: the first layer into a buffer of its own, the second reading it.
+fn two_launches(
+    (layers, stream): (&Layers, &Arc<CudaStream>),
+    case: &PairCase<'_>,
+    dev: &PairDevice,
+) -> Result<Vec<u16>, Error> {
+    let PairCase {
+        rows,
+        c,
+        acts,
+        batch,
+        ..
+    } = *case;
+    let layout = Layout::dense(rows, 1, c);
+    let shape = ConvShape {
+        batch,
+        h: rows,
+        w: 1,
+        c_in: c,
+        c_out: c,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let (src_view, w1_view, b1_view) = (
+        dev.src.as_view(),
+        dev.first.0.as_view(),
+        dev.first.1.as_view(),
+    );
+    let (w2_view, b2_view) = (dev.second.0.as_view(), dev.second.1.as_view());
+    let mut mid = stream.alloc_zeros::<u16>(batch * rows * c)?;
+    layers.depthwise(
+        stream,
+        &DwArgs {
+            shape,
+            src: Operand {
+                data: &src_view,
+                layout,
+            },
+            weight: &w1_view,
+            wc: c,
+            bias: &b1_view,
+            act: acts.0,
+            residual: None,
+        },
+        (&mut mid.as_view_mut(), layout),
+    )?;
+    let mut two = stream.alloc_zeros::<u16>(batch * rows * c)?;
+    let mid_view = mid.as_view();
+    layers.depthwise(
+        stream,
+        &DwArgs {
+            shape,
+            src: Operand {
+                data: &mid_view,
+                layout,
+            },
+            weight: &w2_view,
+            wc: c,
+            bias: &b2_view,
+            act: acts.1,
+            residual: None,
+        },
+        (&mut two.as_view_mut(), layout),
+    )?;
+    Ok(stream.clone_dtoh(&two)?)
+}
+
+/// The pair in one launch.
+fn one_launch(
+    (layers, stream): (&Layers, &Arc<CudaStream>),
+    case: &PairCase<'_>,
+    dev: &PairDevice,
+) -> Result<Vec<u16>, Error> {
+    let PairCase {
+        rows,
+        c,
+        acts,
+        batch,
+        ..
+    } = *case;
+    let layout = Layout::dense(rows, 1, c);
+    let (src_view, w1_view, b1_view) = (
+        dev.src.as_view(),
+        dev.first.0.as_view(),
+        dev.first.1.as_view(),
+    );
+    let (w2_view, b2_view) = (dev.second.0.as_view(), dev.second.1.as_view());
+    let mut one = stream.alloc_zeros::<u16>(batch * rows * c)?;
+    layers.dw_pair(
+        stream,
+        &DwPairArgs {
+            shape: MapShape {
+                batch,
+                h: rows,
+                w: 1,
+                c,
+            },
+            src: Operand {
+                data: &src_view,
+                layout,
+            },
+            first: Pointwise {
+                weight: &w1_view,
+                bias: &b1_view,
+                act: acts.0,
+            },
+            second: Pointwise {
+                weight: &w2_view,
+                bias: &b2_view,
+                act: acts.1,
+            },
+        },
+        (&mut one.as_view_mut(), layout),
+    )?;
+    Ok(stream.clone_dtoh(&one)?)
+}
+
+/// The pair's one launch against the two launches it replaces (byte for byte) and the host emulation
+/// (within one FP16 step per 200 elements).
+fn compare_pair(launch: (&Layers, &Arc<CudaStream>), case: &PairCase<'_>) -> Result<(), Error> {
+    let PairCase {
+        name,
+        rows,
+        c,
+        acts,
+        batch,
+        ..
+    } = *case;
+    let host = PairHost::new(case);
+    let dev = PairDevice::upload(launch.1, &host)?;
+    let two = two_launches(launch, case, &dev)?;
+    let one = one_launch(launch, case, &dev)?;
+    assert!(
+        one == two,
+        "[{name}, batch {batch}, {acts:?}]: the pair is not the two launches' bytes"
+    );
+    // The host's exponential is not the device's libdevice one, so a value may sit a step away.
+    let emulated = dw_pair(
+        &MapShape {
+            batch,
+            h: rows,
+            w: 1,
+            c,
+        },
+        (&host.src, Layout::dense(rows, 1, c)),
+        (&host.first.0, &host.first.1, acts.0),
+        (&host.second.0, &host.second.1, acts.1),
+    );
+    let wrong = one
+        .iter()
+        .zip(bits(&emulated))
+        .filter(|(got, want)| **got != *want)
+        .count();
+    assert!(
+        wrong * 200 <= one.len(),
+        "[{name}, batch {batch}, {acts:?}]: {wrong} of {} differ from the emulation",
+        one.len()
+    );
+    Ok(())
+}
+
 /// Plan 12 K2 (b): the pair of pointwise depthwise convolutions in one launch equals the two launches of
 /// `convmma_dw_f16` (the second reading the first's FP16 result) at batch 1, 8 and 32, for the dynamic
 /// tanh's activations and others, and stays within one FP16 step of the host emulation.
@@ -391,119 +616,17 @@ fn the_pointwise_depthwise_pair_is_the_two_launches_bit_for_bit() -> Result<(), 
         .into_iter()
         .flat_map(|acts| [1, 8, 32].map(|batch| (acts, batch)))
         {
-            let seed = 700 + i as u32;
-            let src_host = tiled16(batch * rows * c, seed, 3.0);
-            let (w1, b1) = (
-                values(c, seed + 1, -1.5, 1.5),
-                values(c, seed + 2, -0.5, 0.5),
-            );
-            let (w2, b2) = (
-                values(c, seed + 3, -1.5, 1.5),
-                values(c, seed + 4, -0.5, 0.5),
-            );
-            let src = stream.clone_htod(&bits(&src_host))?;
-            let (d_w1, d_b1) = (stream.clone_htod(&w1)?, stream.clone_htod(&b1)?);
-            let (d_w2, d_b2) = (stream.clone_htod(&w2)?, stream.clone_htod(&b2)?);
-            let (src_view, w1_view, b1_view) = (src.as_view(), d_w1.as_view(), d_b1.as_view());
-            let (w2_view, b2_view) = (d_w2.as_view(), d_b2.as_view());
-            let layout = Layout::dense(rows, 1, c);
-            let operand = Operand {
-                data: &src_view,
-                layout,
-            };
-            let shape = ConvShape {
-                batch,
-                h: rows,
-                w: 1,
-                c_in: c,
-                c_out: c,
-                k: 1,
-                stride: 1,
-                pad: 0,
-            };
-            let mut mid = stream.alloc_zeros::<u16>(batch * rows * c)?;
-            layers.depthwise(
-                stream,
-                &DwArgs {
-                    shape,
-                    src: operand,
-                    weight: &w1_view,
-                    wc: c,
-                    bias: &b1_view,
-                    act: acts.0,
-                    residual: None,
-                },
-                (&mut mid.as_view_mut(), layout),
-            )?;
-            let mut two = stream.alloc_zeros::<u16>(batch * rows * c)?;
-            let mid_view = mid.as_view();
-            layers.depthwise(
-                stream,
-                &DwArgs {
-                    shape,
-                    src: Operand {
-                        data: &mid_view,
-                        layout,
-                    },
-                    weight: &w2_view,
-                    wc: c,
-                    bias: &b2_view,
-                    act: acts.1,
-                    residual: None,
-                },
-                (&mut two.as_view_mut(), layout),
-            )?;
-            let mut one = stream.alloc_zeros::<u16>(batch * rows * c)?;
-            layers.dw_pair(
-                stream,
-                &DwPairArgs {
-                    shape: MapShape {
-                        batch,
-                        h: rows,
-                        w: 1,
-                        c,
-                    },
-                    src: operand,
-                    first: Pointwise {
-                        weight: &w1_view,
-                        bias: &b1_view,
-                        act: acts.0,
-                    },
-                    second: Pointwise {
-                        weight: &w2_view,
-                        bias: &b2_view,
-                        act: acts.1,
-                    },
-                },
-                (&mut one.as_view_mut(), layout),
-            )?;
-            let (one, two) = (stream.clone_dtoh(&one)?, stream.clone_dtoh(&two)?);
-            assert!(
-                one == two,
-                "[{name}, batch {batch}, {acts:?}]: the pair is not the two launches' bytes"
-            );
-            // The host's exponential is not the device's libdevice one, so a value may sit a step away.
-            let emulated = dw_pair(
-                &MapShape {
-                    batch,
-                    h: rows,
-                    w: 1,
+            compare_pair(
+                (&layers, stream),
+                &PairCase {
+                    name,
+                    rows,
                     c,
+                    seed: 700 + i as u32,
+                    acts,
+                    batch,
                 },
-                (&src_host, layout),
-                (&w1, &b1, acts.0),
-                (&w2, &b2, acts.1),
-            );
-            let wrong = one
-                .iter()
-                .zip(bits(&emulated))
-                .filter(|(got, want)| **got != *want)
-                .count();
-            assert!(
-                wrong * 200 <= one.len(),
-                "[{name}, batch {batch}, {acts:?}]: {wrong} of {} differ from the emulation",
-                one.len()
-            );
+            )?;
             compared += 1;
         }
     }
