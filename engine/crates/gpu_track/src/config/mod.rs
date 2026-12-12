@@ -8,20 +8,25 @@
 //! line reader; it fails closed on a key or shape it does not know.
 //!
 //! `VisualTracker` is the `NvDCF`-equivalent's group ([`VisualConfig`]; keys and defaults from the
-//! same page, "`NvDCF` Visual Tracker"). The group `TrajectoryManagement` is skipped whole. A key the
-//! file leaves out takes the documented default.
+//! same page, "`NvDCF` Visual Tracker"); `ReID` is the appearance group ([`ReidConfig`]) and
+//! `TrajectoryManagement` reads `useUniqueID` and `reidExtractionInterval`, refusing the re-association
+//! keys until that is built. A key the file leaves out takes the documented default.
 
 mod association;
 mod base;
 mod entry;
 mod estimator;
+mod reid;
 mod targets;
+mod trajectory;
 mod visual;
 
 pub use association::{DataAssociation, MatcherType};
 pub use base::BaseConfig;
 pub use estimator::StateEstimatorConfig;
+pub use reid::{ColorFormat, InputOrder, ReidConfig, ReidType};
 pub use targets::{RECOVERY_MAX_AGE, Recovery, TargetManagement};
+pub use trajectory::TrajectoryConfig;
 pub use visual::{VisualConfig, VisualTrackerType};
 
 use std::collections::BTreeSet;
@@ -115,6 +120,10 @@ pub struct TrackerConfig {
     pub estimator: StateEstimatorConfig,
     /// `VisualTracker`.
     pub visual: VisualConfig,
+    /// `ReID`.
+    pub reid: ReidConfig,
+    /// `TrajectoryManagement`.
+    pub trajectory: TrajectoryConfig,
 }
 
 impl Default for TrackerConfig {
@@ -127,6 +136,8 @@ impl Default for TrackerConfig {
             association: DataAssociation::default(),
             estimator: StateEstimatorConfig::default(),
             visual: VisualConfig::default(),
+            reid: ReidConfig::default(),
+            trajectory: TrajectoryConfig::default(),
         }
     }
 }
@@ -176,7 +187,7 @@ impl TrackerConfig {
                     return Err(syntax(line, "a key before any group"));
                 };
                 let entry = entry_of(line, content)?;
-                if !seen_keys.insert(entry.key.clone()) {
+                if !seen_keys.insert(canonical_key(&entry.key).to_owned()) {
                     return Err(ConfigError::DuplicateKey {
                         line,
                         section: name.to_owned(),
@@ -207,6 +218,7 @@ impl TrackerConfig {
             });
         }
         config.estimator.check()?;
+        config.reid.check(&config.association)?;
         Ok(config)
     }
 
@@ -248,6 +260,8 @@ impl TrackerConfig {
             min_overall: a.min_overall,
             weight_visual: a.weight_visual_similarity,
             min_visual: a.min_visual_similarity,
+            weight_reid: a.weight_reid_similarity,
+            min_reid: a.min_reid_similarity,
         }
     }
 
@@ -276,9 +290,20 @@ impl TrackerConfig {
             "DataAssociator" => self.association.apply(e),
             "StateEstimator" => self.estimator.apply(e),
             "VisualTracker" => self.visual.apply(e),
-            "TrajectoryManagement" => Ok(()),
+            "ReID" => self.reid.apply(e),
+            "TrajectoryManagement" => self.trajectory.apply(e),
             other => Err(syntax(e.line, &format!("unknown group {other}"))),
         }
+    }
+}
+
+/// The key as the file's duplicate check sees it: the one `DataAssociator` key NVIDIA spells two ways
+/// (`ReID` in its key table, `Reid` in its samples) is one key.
+fn canonical_key(key: &str) -> &str {
+    if key == "matchingScoreWeight4ReIDSimilarity" {
+        "matchingScoreWeight4ReidSimilarity"
+    } else {
+        key
     }
 }
 

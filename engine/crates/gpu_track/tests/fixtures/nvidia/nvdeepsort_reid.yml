@@ -1,0 +1,17 @@
+%YAML:1.0
+# The ReID block of NVIDIA's NvDeepSORT sample, as the Gst-nvtracker page (DeepStream 9.2, "Configuration File
+# Settings" and the sample listings) shows it: key names and values only. Written from the page, not copied from
+# the SDK's files. The model keys (batchSize, workspaceSize, networkMode) belong to the served encoder here.
+ReID:
+  reidType: 1    # need customization
+  batchSize: 100
+  workspaceSize: 1000
+  reidFeatureSize: 128
+  reidHistorySize: 100
+  inferDims: [128, 64, 3]
+  networkMode: 0
+  inputOrder: 1
+  colorFormat: 0
+  offsets: [0.0, 0.0, 0.0]
+  netScaleFactor: 1.0000
+  keepAspc: 1

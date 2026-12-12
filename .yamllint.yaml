@@ -3,6 +3,7 @@ extends: default
 ignore: |
   engine/video_engine/configs/
   engine/video_engine/tests/fixtures/configs/
+  engine/crates/gpu_track/tests/fixtures/nvidia/
   # cloud-init needs the first line to be exactly `#cloud-config`; the files are generated (render_cloud_init.py).
   deploy/cloud/user-data.yaml
   deploy/cloud/vultr/vendor-data.yaml

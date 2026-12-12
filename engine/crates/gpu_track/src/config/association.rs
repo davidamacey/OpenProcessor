@@ -28,6 +28,11 @@ pub struct DataAssociation {
     pub min_visual_similarity: f32,
     /// `matchingScoreWeight4VisualSimilarity`. As above.
     pub weight_visual_similarity: f32,
+    /// `matchingScoreWeight4ReIDSimilarity` (NVIDIA's `NvDeepSORT` key table) or
+    /// `matchingScoreWeight4ReidSimilarity` (its sample): the weight of the appearance term.
+    pub weight_reid_similarity: f32,
+    /// `minMatchingScore4ReidSimilarity`: smallest appearance similarity of a valid pair.
+    pub min_reid_similarity: f32,
     /// `matchingScoreWeight4SizeSimilarity`.
     pub weight_size_similarity: f32,
     /// `matchingScoreWeight4Iou`.
@@ -48,6 +53,8 @@ impl Default for DataAssociation {
             min_iou: 0.0,
             min_visual_similarity: 0.0,
             weight_visual_similarity: 0.0,
+            weight_reid_similarity: 0.0,
+            min_reid_similarity: 0.0,
             weight_size_similarity: 0.0,
             weight_iou: 1.0,
             tentative_detector_confidence: 0.5,
@@ -78,6 +85,10 @@ impl DataAssociation {
             "minMatchingScore4Iou" => a.min_iou = e.unit(s)?,
             "minMatchingScore4VisualSimilarity" => a.min_visual_similarity = e.unit(s)?,
             "matchingScoreWeight4VisualSimilarity" => a.weight_visual_similarity = e.weight(s)?,
+            "matchingScoreWeight4ReIDSimilarity" | "matchingScoreWeight4ReidSimilarity" => {
+                a.weight_reid_similarity = e.weight(s)?;
+            }
+            "minMatchingScore4ReidSimilarity" => a.min_reid_similarity = e.unit(s)?,
             "matchingScoreWeight4SizeSimilarity" => a.weight_size_similarity = e.weight(s)?,
             "matchingScoreWeight4Iou" => a.weight_iou = e.weight(s)?,
             "tentativeDetectorConfidence" => a.tentative_detector_confidence = e.unit(s)?,

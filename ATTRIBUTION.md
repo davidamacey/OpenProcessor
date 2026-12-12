@@ -1210,6 +1210,12 @@ documentation and papers; no DeepStream binary or source is read for it.
   plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
+- **NVIDIA Gst-nvtracker documentation, ReID** (the same page, DeepStream 9.2: "Object Re-ID", "Model Inference" and
+  "Trajectory Management" key tables, the NvDeepSORT data-associator rows and the Re-ID Feature Output section): the
+  `ReID` and `TrajectoryManagement` keys of `crates/gpu_track/src/config/reid.rs` and `trajectory.rs`, the maximum
+  cosine similarity of a target's gallery, and the per-object feature output of `sort.rs`. The three files of
+  `crates/gpu_track/tests/fixtures/nvidia/` list key names and values as the page shows them; they are written from the
+  page, not copied from the SDK's sample files.
 
 ### The visual tracker (`gpu_track::dcf`, area `track`)
 

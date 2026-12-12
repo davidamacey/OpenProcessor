@@ -56,6 +56,10 @@ pub struct ScoreRule {
     pub weight_visual: f32,
     /// Smallest visual similarity of a valid pair that has one.
     pub min_visual: f32,
+    /// Weight of the appearance-similarity term, used for a pair that has one.
+    pub weight_reid: f32,
+    /// Smallest appearance similarity of a valid pair that has one.
+    pub min_reid: f32,
 }
 
 impl ScoreRule {
@@ -70,6 +74,8 @@ impl ScoreRule {
             min_overall: 0.0,
             weight_visual: 0.0,
             min_visual: 0.0,
+            weight_reid: 0.0,
+            min_reid: 0.0,
         }
     }
 

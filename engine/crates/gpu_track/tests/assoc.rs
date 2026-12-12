@@ -40,6 +40,8 @@ fn rule() -> ScoreRule {
         min_overall: 0.6,
         weight_visual: 0.0,
         min_visual: 0.0,
+        weight_reid: 0.0,
+        min_reid: 0.0,
     }
 }
 
@@ -174,6 +176,8 @@ fn match_boxes_visual_passes_each_pairs_similarity_to_the_score() {
         min_overall: 0.0,
         weight_visual: 1.0,
         min_visual: 0.0,
+        weight_reid: 0.0,
+        min_reid: 0.0,
     };
     // Column 0 overlaps more, column 1 is the visually better pair.
     let m = gpu_track::assoc::match_boxes_visual(
