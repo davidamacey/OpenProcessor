@@ -16,7 +16,7 @@
 
 use cuda_device::{DisjointSlice, SharedArray, kernel, thread, warp};
 
-use crate::common::Act;
+use crate::common::{Act, NO_INDEX};
 
 /// Threads per block of every kernel here; the host launches exactly this many.
 pub const THREADS: usize = super::ROW_THREADS;
@@ -122,7 +122,7 @@ fn argmax<A: Act>(x: &[A], index: &mut DisjointSlice<u32>, value: &mut DisjointS
     let winner = block_max(best, warp_best);
     if tid == 0 && row < index.len() && row < value.len() {
         let (id, score) = if winner == EMPTY {
-            (u32::MAX, f32::NEG_INFINITY)
+            (NO_INDEX, f32::NEG_INFINITY)
         } else {
             let id = !(winner as u32);
             (id, x[row * d + id as usize].load())
@@ -405,7 +405,7 @@ pub fn norm_topk_select(
         if slot + 1 < capacity {
             // SAFETY: both words are in bounds and this thread owns the rank.
             unsafe {
-                *out.get_unchecked_mut(slot) = u32::MAX;
+                *out.get_unchecked_mut(slot) = NO_INDEX;
                 *out.get_unchecked_mut(slot + 1) = NEG_INF_BITS;
             }
         }

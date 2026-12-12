@@ -457,10 +457,9 @@ fn the_oriented_decode_step_equals_the_reference_in_both_angle_forms() {
     }
 }
 
-#[test]
-fn the_oriented_rows_of_the_one_to_one_head_equal_the_reference() {
-    let k = 20;
-    let program = Program {
+/// The one-to-one oriented head's decode step with `k` rows.
+fn oriented_program(k: usize) -> Program {
+    Program {
         buffers: buffers(&[
             (ANCHORS, NC),
             (ANCHORS, 5),
@@ -493,26 +492,37 @@ fn the_oriented_rows_of_the_one_to_one_head_equal_the_reference() {
         })],
         input: ProgramInput::Planes { hw: (0, 0) },
         output: BufferId(6),
-    };
-    let (boxes, cls) = crowd(51);
-    let got = run_with(
-        &program,
+    }
+}
+
+/// The rows of `program` on the host runner for `cls` and `boxes`.
+fn run_oriented(program: &Program, boxes: &[f32], cls: &[f32]) -> Vec<f32> {
+    run_with(
+        program,
         &[],
-        &arena_of(&program, BATCH),
+        &arena_of(program, BATCH),
         BATCH,
         &[],
         &[
             Feed {
                 buffer: BufferId(0),
-                data: &cls,
+                data: cls,
             },
             Feed {
                 buffer: BufferId(1),
-                data: &boxes,
+                data: boxes,
             },
         ],
     )
-    .expect("a run");
+    .expect("a run")
+}
+
+#[test]
+fn the_oriented_rows_of_the_one_to_one_head_equal_the_reference() {
+    let k = 20;
+    let program = oriented_program(k);
+    let (boxes, cls) = crowd(51);
+    let got = run_oriented(&program, &boxes, &cls);
     let first: Vec<Vec<(u32, f32)>> = cls
         .chunks(ANCHORS * NC)
         .map(|image| {
@@ -547,5 +557,50 @@ fn the_oriented_rows_of_the_one_to_one_head_equal_the_reference() {
     assert_eq!(
         plan.ops[0].entries().last().map(|e| e.1),
         Some("obb_rows_topk_f32")
+    );
+}
+
+#[test]
+fn an_image_with_no_class_score_to_select_answers_zero_rows_and_leaves_the_other_alone() {
+    // What an FP16 pass that overflowed leaves: NaN scores. A NaN is never selected, so image 0's
+    // first selection holds only the `(u32::MAX, -inf)` pad; its rows are zero, the second image's
+    // are those of the same run without the NaN.
+    let k = 20;
+    let program = oriented_program(k);
+    let (boxes, mut cls) = crowd(51);
+    let clean = run_oriented(&program, &boxes, &cls);
+    cls[..ANCHORS * NC].fill(f32::NAN);
+    let got = run_oriented(&program, &boxes, &cls);
+    let image = k * 7;
+    assert!(
+        got[..image].iter().all(|v| *v == 0.0),
+        "the image with nothing to select is zero rows"
+    );
+    assert_eq!(got[image..], clean[image..], "the other image is untouched");
+}
+
+#[test]
+fn an_image_with_fewer_class_scores_than_rows_pads_the_missing_ranks_with_zero_rows() {
+    // Only three anchors score (nine candidates for twenty rows): the other ranks are not selectable
+    // and are zero rows.
+    let k = 20;
+    let program = oriented_program(k);
+    let (boxes, mut cls) = crowd(51);
+    let live: Vec<f32> = cls[..3 * NC].to_vec();
+    cls[..ANCHORS * NC].fill(f32::NAN);
+    cls[..3 * NC].copy_from_slice(&live);
+    let got = run_oriented(&program, &boxes, &cls);
+    let rows = &got[..k * 7];
+    let kept = rows.chunks(7).filter(|r| r[4] > 0.0).count();
+    assert_eq!(
+        kept,
+        3 * NC,
+        "every class of each live anchor is a candidate"
+    );
+    assert!(
+        rows.chunks(7)
+            .skip(kept)
+            .all(|r| r.iter().all(|v| *v == 0.0)),
+        "the ranks past the last selectable score are zero rows"
     );
 }

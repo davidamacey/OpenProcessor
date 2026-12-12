@@ -8,6 +8,7 @@
 //! `upsample=True` and `crop_mask`; `PyTorch` `F.interpolate(mode="bilinear", align_corners=False)`.
 
 use super::real::Real;
+use super::select::NONE;
 use super::yolo::Ranked;
 use crate::shape::{KeypointForm, Layout, Levels, MapShape};
 
@@ -87,7 +88,7 @@ pub fn keypoints<R: Real>(
 
 /// The one-to-one rows with `e` extra columns (`yolo_rows_extra_f32`): the first six columns of
 /// `rows6` (`[batch][k][6]`) and `extra[batch][anchor][e]` of the rank's anchor; dense
-/// `[batch][k][6 + e]`.
+/// `[batch][k][6 + e]`. A rank with no candidate ([`NONE`]) has zero extras.
 pub fn rows_extra(
     (rows6, extra): (&[f32], &[f32]),
     (anchors, nc, k, e): (usize, usize, usize, usize),
@@ -96,8 +97,12 @@ pub fn rows_extra(
     let mut out = Vec::with_capacity(first.len() * k * (6 + e));
     for (n, (anchor_rank, picks)) in first.iter().zip(second).enumerate() {
         for (rank, (candidate, _)) in picks.iter().enumerate() {
-            let anchor = anchor_rank[*candidate as usize / nc].0 as usize;
             out.extend_from_slice(&rows6[(n * k + rank) * 6..(n * k + rank) * 6 + 6]);
+            if *candidate == NONE.0 {
+                out.extend(std::iter::repeat_n(0.0, e));
+                continue;
+            }
+            let anchor = anchor_rank[*candidate as usize / nc].0 as usize;
             out.extend_from_slice(
                 &extra[(n * anchors + anchor) * e..(n * anchors + anchor + 1) * e],
             );
