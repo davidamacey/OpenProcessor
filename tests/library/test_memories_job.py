@@ -70,12 +70,30 @@ def _bound(monkeypatch: pytest.MonkeyPatch) -> None:
     )  # the look model has its own tests; it needs the text tower
 
 
-def _builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _profile(monkeypatch: pytest.MonkeyPatch, **minimums: int) -> None:
+    """The library's memories profile with these minimums changed (a session and a transaction of no database)."""
+    from src.schemas.curation.memories_profile import MemoriesProfileBody
+
+    body = MemoriesProfileBody.model_validate({'minimums': minimums})
+
+    async def load(_session: Any, _project: Any) -> MemoriesProfileBody:
+        return body
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(job, 'load_profile', load)
+    monkeypatch.setattr(job, 'project_tx', tx)
+
+
+def _builds(monkeypatch: pytest.MonkeyPatch, counts: tuple[int, int, int] = (3, 1, 2)) -> list[str]:
+    """Every kind answers ``(candidates, created, rebuilt)``."""
     made: list[str] = []
 
     async def build(_project: Any, kind: str, _producer: Any, **_k: Any) -> KindResult:
         made.append(kind)
-        return KindResult(kind, 3, 1, 2)
+        return KindResult(kind, *counts)
 
     async def no_clean(*_a: Any, **_k: Any) -> Cleaned:
         return Cleaned(
@@ -136,6 +154,106 @@ def test_a_build_goes_kind_by_kind_in_the_producers_order(monkeypatch: pytest.Mo
     assert (result['created'], result['rebuilt']) == (2, 4)
 
 
+def test_a_build_that_made_memories_says_so_and_counts_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _builds(monkeypatch)
+    result = asyncio.run(job.run_memories_job(_ctx(['period', 'trip'], lambda: False)))
+    assert result['outcome'] == 'made'
+    assert (result['created'], result['rebuilt'], result['candidates']) == (2, 4, 6)
+
+
+def test_a_library_with_too_few_photos_says_so_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    # no kind found enough eligible photos to reach its minimum: nothing is made and nothing is wrong
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _profile(monkeypatch)
+    _builds(monkeypatch, (0, 0, 0))
+    result = asyncio.run(job.run_memories_job(_ctx(None, lambda: False)))
+    assert result['outcome'] == 'too_few_photos'
+    assert result['sentence'] == (
+        'Not enough photos yet: a memory needs at least 8 photos taken close together in time and place.'
+    )
+    assert (result['created'], result['rebuilt'], result['candidates']) == (0, 0, 0)
+
+
+def test_the_minimum_in_the_sentence_is_the_fewest_the_librarys_profile_asks_of_any_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _profile(
+        monkeypatch,
+        on_this_day=5,
+        trip=20,
+        event=20,
+        event_moments=6,
+        person=30,
+        group=20,
+        last_seen=9,
+    )
+    _builds(monkeypatch, (0, 0, 0))
+    result = asyncio.run(job.run_memories_job(_ctx(None, lambda: False)))
+    assert 'at least 5 photos' in result['sentence']
+
+
+def test_the_other_outcomes_are_served_with_their_own_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _builds(monkeypatch, (3, 1, 2))
+    made = asyncio.run(job.run_memories_job(_ctx(['period', 'trip'], lambda: False)))
+    assert made['sentence'] == 'Made 2 memories.'
+    _builds(monkeypatch, (3, 0, 2))
+    updated = asyncio.run(job.run_memories_job(_ctx(['trip'], lambda: False)))
+    assert updated['sentence'] == 'Updated 2 memories.'
+    _builds(monkeypatch, (3, 0, 0))
+    assert 'up to date' in asyncio.run(job.run_memories_job(_ctx(None, lambda: False)))['sentence']
+
+
+def test_a_build_that_finds_everything_already_made_is_up_to_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _builds(monkeypatch, (3, 0, 0))
+    result = asyncio.run(job.run_memories_job(_ctx(None, lambda: False)))
+    assert result['outcome'] == 'up_to_date'
+
+
+def test_a_build_reports_zero_of_n_before_its_first_kind_and_one_per_kind_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, True)
+    _bound(monkeypatch)
+    _builds(monkeypatch)
+    seen: list[tuple[int, int | None, str | None]] = []
+
+    async def progress(
+        done: int, total: int | None = None, stage: str | None = None, *_a: Any, **_k: Any
+    ) -> None:
+        seen.append((done, total, stage))
+
+    ctx = _ctx(['period', 'trip'], lambda: False)
+    ctx.progress = progress
+    asyncio.run(job.run_memories_job(ctx))
+    assert seen == [(0, 2, 'memories'), (1, 2, 'memories'), (2, 2, 'memories')]
+
+
+def test_a_job_that_starts_with_memories_off_says_so_in_its_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enabled(monkeypatch, False)
+    _bound(monkeypatch)
+    _builds(monkeypatch)
+    result = asyncio.run(job.run_memories_job(_ctx(None, lambda: False)))
+    assert result['outcome'] == 'memories_off'
+    assert result['sentence'] == 'Memories are switched off in the library settings.'
+
+
 def test_a_paused_build_stops_between_kinds(monkeypatch: pytest.MonkeyPatch) -> None:
     _enabled(monkeypatch, True)
     _bound(monkeypatch)
@@ -149,6 +267,7 @@ def test_a_paused_build_stops_between_kinds(monkeypatch: pytest.MonkeyPatch) -> 
     result = asyncio.run(job.run_memories_job(_ctx(None, after_the_first)))
     assert len(made) == 1
     assert result['kinds'] == made
+    assert result['outcome'] == 'paused'
 
 
 def _tick(
