@@ -161,3 +161,20 @@ _.lookalike_key  # src/domain/region_text.py: the look-alike search key, called 
 _.text_served  # src/domain/privacy_display.py: the text gate of the shares and the viewer, called by lanes PV2 and PV7; tests/domain/test_privacy_display.py runs it
 _.share_file_action  # src/domain/privacy_display.py: the stricter action of a file sent through a share, called by lane PV8; tests/domain/test_privacy_display.py runs it
 _.delete_memberless_alerts  # src/db/repos/following_alerts.py: called by the privacy closure (lane PV1), the following sweep (lane PV6) and the erasure runner; tests/storage/test_following_alerts_repo_offline.py runs it
+
+# The phone_uploads repository (docs/design/phone_async_ingest_plan.md section 5.2): functions whose first callers are later commits of
+# lane v8-phone-async-store or lane v8-phone-async-hooks (delete each line when its caller lands); tests/phone/test_phone_uploads_repo_offline.py runs each
+_.claim_due  # src/db/repos/phone_uploads.py: called by the drain (lane L1 commit 5)
+_.defer  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
+_.fail_members_of  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
+_.finish_stored  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
+_.has_due  # src/db/repos/phone_uploads.py: called by the drain slice check (L1 commit 5)
+_.has_open  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
+_.release_members  # src/db/repos/phone_uploads.py: called by the drain close (L1 commit 5)
+_.reset_dead_claims  # src/db/repos/phone_uploads.py: called by the drain start (L1 commit 5)
+_.delete_failed_orphans  # src/db/repos/phone_uploads.py: called by the tick (L1 commit 6)
+_.delete_failed_of_device  # src/db/repos/phone_uploads.py: called by devices.forget_device (lane v8-phone-async-hooks)
+_.device_summaries  # src/db/repos/phone_uploads.py: called by devices.list_devices and report_device (lane v8-phone-async-hooks)
+_.live_original_ids  # src/db/repos/phone_uploads.py: called by backup.check (lane v8-phone-async-hooks)
+_.lock_original  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)
+_.requeue_failed  # src/db/repos/phone_uploads.py: called by the accept step of pre-finish (lane v8-phone-async-hooks)

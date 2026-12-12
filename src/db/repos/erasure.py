@@ -337,6 +337,12 @@ WHERE s.id = f.source_id AND s.project_id = :p AND f.image_id = ANY(:wire_texts)
         """DELETE FROM job_items i USING jobs j
 WHERE j.id = i.job_id AND j.project_id = :p AND i.item_id = ANY(:wire_texts)"""
     ),
+    # a failed upload names the photo by the id the hook answered (uq_phone_uploads_original_id); a live row is the
+    # job's work and counts as a reference to its original, so only the refused ones go
+    'phone_uploads': text(
+        """DELETE FROM phone_uploads WHERE project_id = :p AND role = 'original' AND state = 'failed'
+  AND image_id = ANY(:wires)"""
+    ),
     # a duplicate verdict names its second member only by wire id (ix_claims_dup_verdict)
     'claims': text(
         """DELETE FROM claims WHERE project_id = :p AND kind = 'duplicate_verdict'

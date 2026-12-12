@@ -58,7 +58,7 @@ def test_the_revision_chains_on_0080_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD == module.revision
+    assert code_head() == HEAD  # a later revision moves the head
 
 
 def test_the_four_columns_are_added_with_constant_defaults_so_no_row_is_rewritten() -> None:

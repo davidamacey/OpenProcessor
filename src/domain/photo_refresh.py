@@ -329,7 +329,7 @@ _NA: Final = (
     'video_highlights', 'video_caption_text', 'video_playables', 'media_tracks',
     'media_track_points', 'motion_clips',
     # uploads only, and the erasure job's own row
-    'storage_tree_links', 'erasure_jobs',
+    'storage_tree_links', 'erasure_jobs', 'phone_uploads',
 )  # fmt: skip
 
 REFRESH_POLICY: Final[dict[str, RefreshDecision]] = {

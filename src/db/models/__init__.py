@@ -185,6 +185,7 @@ from src.db.models.phone import (
     PhoneSyncCheckpoint,
     PhoneSyncFloor,
     PhoneSyncMark,
+    PhoneUpload,
 )
 from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
 from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
@@ -372,6 +373,7 @@ __all__ = [
     'PhoneSyncCheckpoint',
     'PhoneSyncFloor',
     'PhoneSyncMark',
+    'PhoneUpload',
     'Photo',
     'PhotoCapture',
     'PhotoColour',

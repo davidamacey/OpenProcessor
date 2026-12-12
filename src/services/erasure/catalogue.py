@@ -224,6 +224,9 @@ CATALOGUE: tuple[Entry, ...] = (
     # chapter 17: what phones read in a photo goes with the photo, and a phone's drafted title with its memory
     Entry('phone_hints', 'photo_key', 'cascade', 'photos'),
     Entry('memory_title_drafts', 'memory_entity_key', 'cascade', 'entities'),
+    # an upload a phone handed over names its photo only by the wire id the hook answered (the photo does not exist
+    # until the job stores it); a refused upload's row goes when its photo is erased, a live one finishes
+    Entry('phone_uploads', 'image_id', 'explicit'),
 )
 
 # Files a subject owns that are not rows (15a section 8). The runner removes the first two after
