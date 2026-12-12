@@ -336,6 +336,11 @@ Checklist for every brief (corner cuts that cost us before):
 - Bits: each output element's K sum is unchanged, so exact. Tests: lowering tests (one `ConvMma` where two were); device
   bytes owed.
 - Do this lane only if S0 shows the sibling launches above 2 % of the model's time.
+- Done (lane v8-fuse-siblings, 12 Dec; the 2 % condition was waived by the owner): YOLO `C3`/`C3k` `cv1`||`cv2`, the plain
+  class tower's first 3x3 pair of each head level, and SCRFD's `reg`||`kps` (3x3, not 1x1). SCRFD's `cls` (sigmoid) is
+  left as its own launch, because a launch has one activation.
+- Follow-up (owner K2/K3): a per-channel-range activation in `convmma`'s epilogue, then SCRFD's three heads per level
+  become one launch (`Builder::conv_siblings` takes a third range).
 
 **F6 GELU with the GEMM through cuBLASLt** (Sonnet, effort medium)
 - Files: `crates/gpu_nn/src/kernels/linear.rs` (`Epilogue::GeluBias` when the step is followed by a `Gelu` on the same
@@ -408,19 +413,4 @@ back). The final bar is the plan-09 per-family choice: `auto` prefers whichever 
 - cudakit 0.3.0 (`matmul`: `Epilogue`, `matmul_plan_with`, `matmul_algo_config`; `dnn`: FP32 NCHW only): the crate source
   in the Cargo registry and https://docs.rs/cudakit/0.3.0.
 - Our code as cited per row; sizes of `libcudnn*.so.9` and `libnvrtc.so.13` measured in
-  `davidamacey/openprocessor-export:0.7.0w18` (11 Dec 2026).
-
-The inspector script this lane ran (reusable; run it in the export image with the engines mounted read-only at
-`/models`):
-
-```python
-import json, sys, tensorrt as trt
-runtime = trt.Runtime(trt.Logger(trt.Logger.ERROR))
-for pair in sys.argv[2:]:                      # model/key
-    model, key = pair.split("/")
-    with open(f"/models/{model}/1/trt/{key}/engine.plan", "rb") as f:
-        engine = runtime.deserialize_cuda_engine(f.read())
-    info = engine.create_engine_inspector().get_engine_information(trt.LayerInformationFormat.JSON)
-    with open(f"{sys.argv[1]}/{model}__{key}.json", "w") as f:
-        f.write(info)
-```
+  `davidamacey/openprocessor
