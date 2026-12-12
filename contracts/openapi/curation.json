@@ -6282,6 +6282,19 @@
             "title": "All Images",
             "type": "boolean"
           },
+          "analysis_pending": {
+            "items": {
+              "enum": [
+                "faces",
+                "ocr",
+                "signals",
+                "pose"
+              ],
+              "type": "string"
+            },
+            "title": "Analysis Pending",
+            "type": "array"
+          },
           "analysis_skipped": {
             "items": {
               "enum": [

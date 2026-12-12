@@ -32,8 +32,8 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   never writes, replaces or deletes a locked item, and a validated region set (including a
   human "no region visible") is not redone by `region`. `embed` covers locked items too,
   because vectors are derived.
-- **`pose`.** It reads only the photos whose `pose` ledger row is `pending` or was skipped because the stage was off
-  (`stage_off`); a photo whose row stopped waiting is counted `already_done`. Each person becomes an item in the class
+- **`pose`.** It reads only the photos whose `pose` ledger row is `pending` (a dataset import runs no pose model) or
+  was skipped because the stage was off (`stage_off`); a photo whose row stopped waiting is counted `already_done`. Each person becomes an item in the class
   `person` (by name), with its key points and its crop vector. A re-run replaces only the pose model's own detections:
   the detector's items and every label or box a person set stay as they are. Libraries and workspaces both run it.
 - **`faces`, `ocr` and `signals`.** They read only the photos whose analysis is still `pending` or was skipped because

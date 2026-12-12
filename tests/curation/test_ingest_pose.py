@@ -162,3 +162,28 @@ async def test_an_installed_pose_model_lets_the_choice_through(
 
     monkeypatch.setattr(pose_model, '_installed', lambda: True)
     await pose_model.require_pose_model()
+
+
+@pytest.mark.asyncio
+async def test_a_photo_a_dataset_import_stores_while_pose_is_on_waits_for_a_pose_run(
+    record_rows: Record,
+) -> None:
+    """The import path hands ``index_items`` boxes of its own and runs no pose model: the new photo's ``pose`` row is
+    ``pending``, which the ``analysis_pending`` selector of the pose reprocess finds, not absent and not ``done``."""
+    from _content_fake import offline_file
+
+    from curation.ingest_fakes import _make_service, adopted_context
+    from src.services.curation.item_doc import DetectedItem
+
+    svc, _ = _make_service(detections=[])
+    svc.recipe = _recipe('detect', 'pose', 'embed_crops')
+    item = DetectedItem((40.0, 40.0, 90.0, 90.0), 0.9, class_name='widget')
+    item.box_detector, item.box_detector_version = 'primary_end2end', '1'
+    ctx = await adopted_context(
+        svc, offline_file(_jpeg_bytes(seed=41)), '/x/i.jpg', 'import', [item]
+    )
+    assert ctx.created is True
+    outcome = await svc.index_items(ctx, [item])
+    assert outcome.result.status == 'success'
+    rows = [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose']
+    assert rows == [('pending', None)]

@@ -122,7 +122,7 @@ ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
 # What a stage turned on offers for the photos stored while it was off (one button each; previews have none).
 BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'detect': 'Find objects in the photos stored before.',
-    'pose': 'Find poses in the photos stored while poses were off.',
+    'pose': 'Find poses in the photos stored while poses were off or by an import.',
     'open_vocab': 'Run your prompt set on the photos stored while prompts were off.',
     'region': 'Propose region boxes for the objects stored before.',
     'embed_crops': 'Make vectors for the objects stored without one.',

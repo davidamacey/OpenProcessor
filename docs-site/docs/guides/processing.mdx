@@ -59,8 +59,8 @@ results stored earlier are never changed.
 After a save that turns a stage on, **Photos stored earlier** lists one step per stage with a
 **Run now** button. Each button starts the job the server suggests (a reprocess, a
 duplicate-stack run or a cluster run) and shows that job's status. Nothing runs until you press
-it. For poses the job is the `pose` reprocess scope over the photos stored while poses were off;
-for prompts it is the `open_vocab` scope over the photos the pass has not run on.
+it. For poses the job is the `pose` reprocess scope over the photos stored while poses were off or
+by a dataset import (a dataset import runs no pose model, so its photos' `pose` row waits); for prompts it is the `open_vocab` scope over the photos the pass has not run on.
 
 ## Skip stages for one run
 

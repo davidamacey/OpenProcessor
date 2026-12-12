@@ -31,7 +31,7 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
     ),
     'pose': (
         'Poses',
-        'Find the people of the photos stored while poses were off, with their key points.',
+        'Find the people of the photos stored while poses were off or by an import, with their key points.',
     ),
     'open_vocab': ('Open vocabulary', 'Re-run the open-vocabulary target prompts over the image.'),
     'region': ('Regions', 'Re-detect (or re-verify) the profile region on each selected item.'),

@@ -63,7 +63,11 @@ def _reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
             return _request(everything, 'embed', BackfillEmbed(only_missing=True, parts=['crop']))
         case 'embed_frame':
             return _request(everything, 'embed', BackfillEmbed(parts=['frame']))
-        case 'faces' | 'ocr' | 'signals' | 'pose':
+        case 'pose':
+            return _request(
+                BackfillFilter(analysis_pending=[stage], analysis_skipped=[stage]), stage
+            )
+        case 'faces' | 'ocr' | 'signals':
             return _request(BackfillFilter(analysis_skipped=[stage]), stage)
         case 'open_vocab':
             return _request(BackfillFilter(open_vocab_status=[NOT_RUN]), 'open_vocab')

@@ -295,6 +295,7 @@ class TestPut:
         assert flt == {
             'all_images': False,
             'missing_status': False,
+            'analysis_pending': [],
             'analysis_skipped': ['signals'],
             'open_vocab_status': [],
         }
@@ -640,6 +641,15 @@ class TestClone:
         )
         assert written == []
         assert fake.writes == []
+
+
+def test_the_pose_backfill_reads_the_stage_off_rows_and_the_pending_ones_an_import_left() -> None:
+    from src.services.curation.processing_backfill import backfill_steps
+
+    [step] = backfill_steps(['pose'], 'workspace')
+    assert step.suggested_reprocess is not None
+    flt = step.suggested_reprocess.targets.filter
+    assert (flt.analysis_pending, flt.analysis_skipped) == (['pose'], ['pose'])
 
 
 def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:

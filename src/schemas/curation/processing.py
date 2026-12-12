@@ -172,6 +172,7 @@ class BackfillFilter(_Wire):
 
     all_images: bool = False
     missing_status: bool = False
+    analysis_pending: list[AnalysisScope] = Field(default_factory=list)
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
     open_vocab_status: list[Literal['not_run']] = Field(default_factory=list)
 

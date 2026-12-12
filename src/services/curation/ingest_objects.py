@@ -120,9 +120,9 @@ async def main_detector_analyser(session: AsyncSession, service: CurationIngestS
     )
 
 
-async def pose_stage_off_analyser(session: AsyncSession) -> int:
-    """The analyser of the ``pose`` ledger row of a photo stored while the stage is off: the configured pose model,
-    which the row says did not run."""
+async def pose_unrun_analyser(session: AsyncSession) -> int:
+    """The analyser of the ``pose`` ledger row of a photo stored without a pose run (the stage is off, or the photo
+    came with boxes of its own): the configured pose model, which the row says did not run."""
     origin = stage_off_origin()
     return await get_or_create_analyser(
         session, kind='detector', name=origin.model, version='', params=origin.params

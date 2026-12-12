@@ -16,6 +16,7 @@ export interface BackfillEmbed {
 export interface BackfillFilter {
   all_images: boolean;
   missing_status: boolean;
+  analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose')[];
   analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose')[];
   open_vocab_status: 'not_run'[];
 }

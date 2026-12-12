@@ -1442,6 +1442,7 @@
             "filter": {
               "all_images": true,
               "missing_status": false,
+              "analysis_pending": [],
               "analysis_skipped": [],
               "open_vocab_status": []
             }
@@ -1466,6 +1467,7 @@
             "filter": {
               "all_images": false,
               "missing_status": false,
+              "analysis_pending": [],
               "analysis_skipped": ["faces"],
               "open_vocab_status": []
             }

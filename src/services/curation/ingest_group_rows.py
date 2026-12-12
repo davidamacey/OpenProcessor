@@ -16,7 +16,7 @@ from src.db.repos.results import ResultWrite
 from src.domain.photo_refresh import Geometry
 from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.services.curation.ingest_library import LibraryPhoto
-from src.services.curation.ingest_objects import Detectors, pose_stage_off_analyser
+from src.services.curation.ingest_objects import Detectors, pose_unrun_analyser
 from src.services.curation.ingest_pose_items import LEDGER_KIND as POSE_KIND
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, plan_faces
 from src.services.curation.ingest_rerun import Replaces
@@ -66,17 +66,21 @@ async def pose_ledger(
     session: AsyncSession, group: _Group, detectors: Detectors, *, pose_on: bool
 ) -> list[LedgerEntry]:
     """The ``pose`` ledger row of each photo of the group: ``done`` for a photo the pose model ran on in this call
-    (a new one, or a stored one a ``pose`` reprocess went over, which also replaces its ``stage_off`` row), and
-    ``skipped`` for ``stage_off`` for a photo stored now while the project's choice runs no ``pose``."""
+    (a new one, or a stored one a ``pose`` reprocess went over, which also replaces its waiting row); for a photo
+    stored now without a pose run, ``skipped`` for ``stage_off`` while the project's choice runs no ``pose``, and
+    ``pending`` while it does (a dataset import hands over boxes of its own), so the pose reprocess finds either."""
     ledger: list[LedgerEntry] = []
-    off: int | None = None
+    unrun: int | None = None
     for i, key in sorted(group.photo_keys.items()):
         pose = group.prepared[i].pose
         if pose is not None:
             ledger.append(LedgerEntry(key, POSE_KIND, detectors[pose.pair], 'done'))
-        elif not pose_on and i in group.inserted:
-            off = off if off is not None else await pose_stage_off_analyser(session)
-            ledger.append(LedgerEntry(key, POSE_KIND, off, 'skipped', STAGE_OFF_REASON))
+        elif i in group.inserted:
+            unrun = unrun if unrun is not None else await pose_unrun_analyser(session)
+            if pose_on:
+                ledger.append(LedgerEntry(key, POSE_KIND, unrun, 'pending'))
+            else:
+                ledger.append(LedgerEntry(key, POSE_KIND, unrun, 'skipped', STAGE_OFF_REASON))
     return ledger
 
 
