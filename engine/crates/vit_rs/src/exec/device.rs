@@ -17,10 +17,8 @@
 
 mod captured;
 mod from_device;
-mod set;
 
 pub(crate) use captured::CapturedSet;
-pub(crate) use set::ProgramSet;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -105,8 +103,10 @@ pub(crate) struct Item {
     pub weights: Vec<(String, Vec<f32>)>,
 }
 
-/// Programs on a card at FP32, each for batches of up to `max_batch` crops, in one arena allocation made
-/// when the set loads and sized for the largest plan, and one input buffer. The runner needs the
+/// Token programs (the CLIP text towers) on a card at FP32, each for batches of up to `max_batch` rows, in
+/// one arena allocation made when the set loads and sized for the largest plan, and one input buffer.
+/// They are launched step by step: a captured session takes pixels, and a row of token ids is read
+/// and checked against the vocabulary on every call. The runner needs the
 /// areas of its programs and, for the transformer steps, cuBLASLt ([`Runner::with_transformer`]).
 pub(crate) struct EagerSet {
     runner: Runner,
@@ -184,32 +184,6 @@ impl EagerSet {
     /// The bytes of the one arena allocation.
     pub(crate) fn arena_bytes(&self) -> usize {
         self.arena.bytes()
-    }
-
-    /// Runs `batch` inputs of `per_image` bytes each through the program of `key` and returns its
-    /// output buffer, `[batch][rows][c]`.
-    pub(crate) fn run(
-        &mut self,
-        key: usize,
-        (batch, per_image): (usize, usize),
-        input: &[u8],
-    ) -> Result<Vec<f32>, DeviceError> {
-        let Self {
-            runner,
-            residents,
-            input: staged,
-            max_batch,
-            ..
-        } = self;
-        let resident = resident(residents, *max_batch, key, batch)?;
-        if input.len() != batch * per_image {
-            return Err(DeviceError::Batch(format!(
-                "{} input bytes for {batch} images of {per_image} bytes",
-                input.len()
-            )));
-        }
-        runner.upload_input(input, staged)?;
-        launch(runner, resident, batch, staged)
     }
 
     /// Runs `batch` rows of token ids (`[batch][len]`) through the program of `key`, which must be

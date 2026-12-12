@@ -1,12 +1,14 @@
-//! The PE image encoder and the plate reader at FP32 replay captured graphs (card F3 of plan 12),
-//! and a replay answers the bytes of the eager runner: for every bucket and batch size, the
-//! session's output equals the same program launched step by step on the same weights and input;
-//! loading captured one graph per bucket and batch size and traffic captured none.
+//! The PE image encoder, the plate reader and the MobileCLIP image tower at FP32 replay captured
+//! graphs (card F3 of plan 12 and its MobileCLIP follow-up), and a replay answers the bytes of the
+//! eager runner: for every bucket and batch size, the session's output equals the same program
+//! launched step by step on the same weights and input; loading captured one graph per bucket and
+//! batch size and traffic captured none.
 //!
-//! Pending wave run: needs `--features kernels` (the `conv`, `yolo`, `norm`, `gelu` and `attn` areas
-//! built in the pinned builder image) and `CUDAKIT_REQUIRE_GPU=1`; without the switch every test
-//! returns at once.
-//! `CUDAKIT_REQUIRE_GPU=1 cargo test -p vit_rs --features kernels --test captured_gpu`
+//! Pending wave run, on GPU 0 or 1: needs `--features kernels` (the `conv`, `yolo`, `norm`, `gelu`,
+//! `attn` and `clip` areas built in the pinned builder image) and `CUDAKIT_REQUIRE_GPU=1`; without
+//! the switch every test returns at once. One test thread: `graphs_captured` counts the whole
+//! process, so a second test loading a session would move the count another test reads.
+//! `CUDAKIT_REQUIRE_GPU=1 cargo test -p vit_rs --features kernels --test captured_gpu -- --test-threads=1`
 
 mod cct_common;
 mod common;
@@ -15,19 +17,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cct_common::{CROPS, cct_dir, golden, tiny_cct};
-use common::{BUCKETS, Golden, tiny, tiny_dir};
+use common::{BUCKETS, Golden, fixture, image_tower, tiny, tiny_dir};
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
-use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, Runner, graphs_captured};
 use gpu_nn::net::session::arena;
+use gpu_nn::net::{Program, Step};
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
 };
 use vit_rs::arch::{Stop, lower};
 use vit_rs::cct::exec::{DeviceSession as Reader, ModelFiles as ReaderFiles};
+use vit_rs::clip::{DeviceSession as ClipSession, build as build_clip};
 use vit_rs::exec::{DeviceSession, ModelFiles, Precision};
+use vit_rs::mobileclip::{self, Stop as ImageStop};
 
 const MAX_BATCH: usize = 2;
 
@@ -74,10 +78,17 @@ fn eager(
     batch: usize,
     input: &[u8],
 ) -> Vec<f32> {
-    let runner = Runner::load(&card.runtime)
+    let mut runner = Runner::load(&card.runtime)
         .expect("a runner")
         .with_transformer_at(math)
         .expect("the transformer areas");
+    if program
+        .steps
+        .iter()
+        .any(|s| matches!(s, Step::ChannelScale(_)))
+    {
+        runner = runner.with_clip().expect("the clip area");
+    }
     let plan = arena(program, batch).expect("a plan");
     let device_arena = runner.alloc_arena(plan.total_bytes).expect("an arena");
     let mut bound = Bound::new(&runner, program, &plan, batch, &device_arena).expect("bound");
@@ -215,4 +226,86 @@ fn the_plate_reader_replays_the_bytes_of_the_eager_fp32_run() {
         at_load,
         "traffic captured nothing after the load"
     );
+}
+
+#[test]
+fn the_mobileclip_image_tower_replays_the_bytes_of_the_eager_fp32_run() {
+    let Some(card) = card() else { return };
+    let (manifest, spec, ckpt) = image_tower();
+    let folder = fixture("tiny_mci");
+    let g = Golden::open(&folder);
+    let before = graphs_captured();
+    let mut device = ClipSession::image_with_precision(
+        &card.runtime,
+        (&card.store, &ModelId::new("tiny_mci")),
+        ModelFiles {
+            folder: &folder,
+            manifest: &manifest,
+            spec: &spec,
+        },
+        (MAX_BATCH, Precision::Fp32),
+    )
+    .expect("a device session");
+    assert_eq!(device.precision(), Precision::Fp32);
+    assert_eq!(
+        device.load_counts().graphs,
+        MAX_BATCH,
+        "one graph per batch size"
+    );
+    let at_load = graphs_captured();
+    assert_eq!(at_load - before, MAX_BATCH as u64, "the load captured them");
+    let lowered = mobileclip::lower(&spec, &manifest, &ImageStop::Embedding).expect("lowers");
+    let host = build_clip(&lowered.weights, &ckpt).expect("weights");
+    let named: Vec<(String, Vec<f32>)> = lowered
+        .weights
+        .iter()
+        .zip(host)
+        .map(|(plan, values)| (format!("{:?}", plan.source), values))
+        .collect();
+    let images: Vec<Vec<u8>> = ["img0", "img1"]
+        .iter()
+        .map(|i| g.u8s(&format!("{i}.pixels")))
+        .collect();
+    for batch in 1..=MAX_BATCH {
+        let input = images[..batch].concat();
+        let want = eager(&card, (&lowered.program, &named), Math::Fp32, batch, &input);
+        let got = device.run_image(batch, &input).expect("a replay");
+        assert_eq!(
+            bits(&got),
+            bits(&want),
+            "batch {batch}: replay against the eager run"
+        );
+    }
+    assert_eq!(
+        graphs_captured(),
+        at_load,
+        "traffic captured nothing after the load"
+    );
+}
+
+#[test]
+fn the_mobileclip_image_tower_captures_one_graph_per_batch_size_at_fp16() {
+    let Some(card) = card() else { return };
+    if card.runtime.gpu().compute_capability().major < 8 {
+        eprintln!("skipping: FP16 sessions need compute capability 8.0");
+        return;
+    }
+    let (manifest, spec, _) = image_tower();
+    let folder = fixture("tiny_mci");
+    let g = Golden::open(&folder);
+    let mut device = ClipSession::image_with_precision(
+        &card.runtime,
+        (&card.store, &ModelId::new("tiny_mci_fp16")),
+        ModelFiles {
+            folder: &folder,
+            manifest: &manifest,
+            spec: &spec,
+        },
+        (MAX_BATCH, Precision::Fp16),
+    )
+    .expect("a device session");
+    assert_eq!(device.load_counts().graphs, MAX_BATCH);
+    let input = g.u8s("img0.pixels");
+    let rows = device.run_image(1, &input).expect("a replay");
+    assert!(rows.iter().all(|v| v.is_finite()), "finite embeddings");
 }

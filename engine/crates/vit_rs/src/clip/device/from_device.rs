@@ -1,10 +1,9 @@
 //! [`DeviceSession::run_image`] on pixels that are already on the card (card P2.4): the region
 //! slices a kernel of the frame engine wrote, copied device to device into the session's input.
 
-use gpu_nn::net::ProgramInput;
 use gpu_nn::net::cuda::DeviceSource;
 
-use super::{DeviceSession, KEY};
+use super::{DeviceSession, KEY, Tower};
 use crate::exec::{DeviceError, Outcome};
 
 impl DeviceSession {
@@ -32,13 +31,9 @@ impl DeviceSession {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Outcome, DeviceError> {
-        if !matches!(
-            self.set.program(KEY).map(|p| p.input),
-            Some(ProgramInput::Planes { .. })
-        ) {
-            return Err(DeviceError::Batch("pixels given to a text tower".into()));
+        match &mut self.tower {
+            Tower::Image(set) => set.run_from_device(KEY, (batch, self.per_image), parts),
+            Tower::Text(_) => Err(DeviceError::Batch("pixels given to a text tower".into())),
         }
-        self.set
-            .run_from_device(KEY, (batch, self.per_image), parts)
     }
 }
