@@ -1467,7 +1467,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 16,
       "name": "scrfd_10g_bnkps",
       "outputs": [
         {
@@ -1556,7 +1556,7 @@
           ]
         }
       ],
-      "max_batch_size": 64,
+      "max_batch_size": 16,
       "name": "scrfd_10g_bnkps_uint8",
       "outputs": [
         {
@@ -1670,7 +1670,7 @@
           ]
         }
       ],
-      "max_batch_size": 32,
+      "max_batch_size": 16,
       "name": "yolo26_small_trt",
       "outputs": [
         {
