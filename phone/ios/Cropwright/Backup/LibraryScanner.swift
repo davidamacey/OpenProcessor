@@ -19,12 +19,13 @@ enum BackupScope: Equatable, Sendable {
 }
 
 /// One asset of the library as the backup reads it: its identifier, its dates and the kinds of the
-/// resources PhotoKit holds for it.
+/// resources PhotoKit holds for it, each with the file name PhotoKit gives it (`originalFilename`).
 struct LibraryAsset: Equatable, Sendable {
   let identifier: String
   let created: Date?
   let modified: Date?
   let kinds: [ResourceKind]
+  var names: [ResourceKind: String] = [:]
 }
 
 /// An album the person may choose to back up.
@@ -146,7 +147,11 @@ struct LibraryScanner: Sendable {
     for kind in asset.kinds where !seen.contains(kind) {
       seen.append(kind)
     }
-    return seen.map { LocalResource(localRef: ref, kind: $0, modifiedMs: modified, size: nil, createdMs: created) }
+    return seen.map {
+      LocalResource(
+        localRef: ref, kind: $0, modifiedMs: modified, size: nil, createdMs: created,
+        originalName: asset.names[$0].flatMap { $0.isEmpty ? nil : $0 })
+    }
   }
 
   static func milliseconds(_ date: Date?) -> Int64 {
@@ -196,41 +201,52 @@ struct PhotoKitLibrary: LibraryReader {
     }
   }
 
+  /// What a backup reads. PhotoKit's default fetch leaves out hidden assets and every burst frame but the
+  /// picked one, so an album would list fewer files than it holds; a backup keeps them all.
+  /// https://developer.apple.com/documentation/photos/phfetchoptions/includehiddenassets
+  /// https://developer.apple.com/documentation/photos/phfetchoptions/includeallburstassets
+  static func backupFetchOptions() -> PHFetchOptions {
+    let options = PHFetchOptions()
+    options.includeHiddenAssets = true
+    options.includeAllBurstAssets = true
+    return options
+  }
+
   func assets(in scope: BackupScope) -> [LibraryAsset] {
-    collect(scope, options: nil)
+    collect(scope, options: Self.backupFetchOptions())
   }
 
   func count(in scope: BackupScope) -> Int {
     switch scope {
     case .everything:
-      return PHAsset.fetchAssets(with: nil).count
+      return PHAsset.fetchAssets(with: Self.backupFetchOptions()).count
     case .albums(let albums):
       var total = 0
       let collections = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(albums), options: nil)
       collections.enumerateObjects { collection, _, _ in
-        total += PHAsset.fetchAssets(in: collection, options: nil).count
+        total += PHAsset.fetchAssets(in: collection, options: Self.backupFetchOptions()).count
       }
       return total
     }
   }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
-    let options = PHFetchOptions()
+    let options = Self.backupFetchOptions()
     options.predicate = NSPredicate(format: "localIdentifier IN %@", Array(identifiers))
     return collect(scope, options: options)
   }
 
   func allIdentifiers() -> [String] {
     var identifiers: [String] = []
-    let options = PHFetchOptions()
-    options.includeHiddenAssets = true
-    PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in identifiers.append(asset.localIdentifier) }
+    PHAsset.fetchAssets(with: Self.backupFetchOptions()).enumerateObjects { asset, _, _ in
+      identifiers.append(asset.localIdentifier)
+    }
     return identifiers
   }
 
   func details(of identifiers: [String]) -> [AssetDetails] {
     var found: [AssetDetails] = []
-    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: Self.backupFetchOptions())
     fetched.enumerateObjects { asset, _, _ in
       var albums: [String] = []
       let containing = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
@@ -251,9 +267,9 @@ struct PhotoKitLibrary: LibraryReader {
     var found: [LibraryAlbum] = []
     let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
     collections.enumerateObjects { album, _, _ in
-      found.append(
-        LibraryAlbum(
-          id: album.localIdentifier, title: album.localizedTitle ?? "", count: max(0, album.estimatedAssetCount)))
+      // The exact count of what a backup of the album reads, not PhotoKit's estimate (which may be unknown).
+      let count = PHAsset.fetchAssets(in: album, options: Self.backupFetchOptions()).count
+      found.append(LibraryAlbum(id: album.localIdentifier, title: album.localizedTitle ?? "", count: count))
     }
     return found.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
   }
@@ -278,9 +294,16 @@ struct PhotoKitLibrary: LibraryReader {
   }
 
   static func asset(_ asset: PHAsset) -> LibraryAsset {
-    LibraryAsset(
-      identifier: asset.localIdentifier, created: asset.creationDate, modified: asset.modificationDate,
-      kinds: PHAssetResource.assetResources(for: asset).compactMap { ResourceKind(photoKit: $0.type) })
+    var kinds: [ResourceKind] = []
+    var names: [ResourceKind: String] = [:]
+    for resource in PHAssetResource.assetResources(for: asset) {
+      guard let kind = ResourceKind(photoKit: resource.type) else { continue }
+      kinds.append(kind)
+      if names[kind] == nil { names[kind] = resource.originalFilename }
+    }
+    return LibraryAsset(
+      identifier: asset.localIdentifier, created: asset.creationDate, modified: asset.modificationDate, kinds: kinds,
+      names: names)
   }
 }
 

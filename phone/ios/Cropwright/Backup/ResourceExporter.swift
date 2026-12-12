@@ -144,8 +144,7 @@ extension PhotoKitLibrary: ResourceWriter {
   /// file, so a large video is never held whole in memory.
   /// https://developer.apple.com/documentation/photos/phassetresourcemanager/writedata(for:tofile:options:completionhandler:)
   func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
-    let options = PHFetchOptions()
-    options.includeHiddenAssets = true
+    let options = Self.backupFetchOptions()
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: options).firstObject else {
       throw ExportFailure.assetGone
     }
