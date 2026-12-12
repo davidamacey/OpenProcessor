@@ -45,6 +45,14 @@ YOLO26S = SourceFile(
     '646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b',
     20_422_725,
 )
+# The pose model of the photo engine's `pose` branch: Ultralytics' YOLO26 small pose checkpoint, 17 COCO key
+# points (`kpt_shape` [17, 3]), from the same assets release as `yolo26s.pt`.
+YOLO26S_POSE = SourceFile(
+    'yolo26s-pose.pt',
+    (f'{_ULTRALYTICS_ASSETS}/v8.4.0/yolo26s-pose.pt',),
+    'a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646',
+    24_151_790,
+)
 SCRFD = scrfd_constants.SOURCE
 ARCFACE = SourceFile.from_pins(
     'arcface_w600k_r50.onnx',
@@ -188,6 +196,7 @@ def _recipes() -> tuple[Recipe, ...]:
     return (
         Recipe(('yolov11_small_trt_end2end',), (YOLO11S,), yolo(YOLO11S)),
         Recipe(('yolo26_small_trt',), (YOLO26S,), yolo(YOLO26S)),
+        Recipe(('yolo26_small_pose',), (YOLO26S_POSE,), yolo(YOLO26S_POSE)),
         Recipe(('scrfd_10g_bnkps_uint8', 'scrfd_10g_bnkps'), (SCRFD,), onnx('scrfd', SCRFD)),
         Recipe(
             ('arcface_w600k_r50_uint8', 'arcface_w600k_r50'), (ARCFACE,), onnx('arcface', ARCFACE)

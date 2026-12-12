@@ -1093,7 +1093,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | Model (repository name) | Weights source | Weight license | Redistributable? |
 |---|---|---|---|
 | YOLO11s end2end (`yolov11_small_trt_end2end`) | Ultralytics release assets | AGPL-3.0 | Yes, under AGPL |
-| YOLO26 (`yolo26_small_trt` / trainer base `yolo26s.pt`, `yolo26n.pt`) | Ultralytics | AGPL-3.0 | Yes, under AGPL |
+| YOLO26 (`yolo26_small_trt` / `yolo26_small_pose` from `yolo26s-pose.pt` / trainer base `yolo26s.pt`, `yolo26n.pt`) | Ultralytics | AGPL-3.0 | Yes, under AGPL |
 | SCRFD-10G (`scrfd_10g_bnkps`), ArcFace w600k_r50 (`arcface_w600k_r50`) | InsightFace model zoo (`buffalo_l`) | Non-commercial research only | No — user downloads them |
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |

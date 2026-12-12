@@ -8,7 +8,7 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr plate_detector plate_reader pe video engines)
+MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr plate_detector plate_reader pose pe video engines)
 
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
@@ -18,6 +18,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 # plate_reader is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
 # reader) that reads each plate cut beside PP-OCR; the owner accepts its weights as published, and
 # ATTRIBUTION.md states plainly that their licence and training data are not given by the publisher.
+
+# pose is in the default list: Ultralytics' published YOLO26 small pose checkpoint (the photo engine's `pose`
+# branch, off in every preset until a library or a file chooses it). It is never preloaded: the engine loads it
+# on first use (src/clients/model_residency.py opt_in_models), and it runs on the engine's own executor, so the
+# engines group builds no TensorRT engine of it (plan 13 section 4.6).
 
 # model_setup_faces_enabled -> 0 faces on, 1 faces off (OP_FACES_ENABLED), 2 not a boolean.
 # The same vocabulary as src/config/env.py: a malformed value is an error, never a guess.
@@ -113,6 +118,7 @@ model_setup_group_models() {
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         plate_reader) echo "plate_reader" ;;
         plate_detector) echo "plate_detector" ;;
+        pose) echo "yolo26_small_pose" ;;
         pe) echo "pe_image_encoder pe_crop_encoder pe_text_encoder" ;;
         *) echo "" ;;
     esac
@@ -133,19 +139,27 @@ model_setup_service_loaded_models() {
     echo "yolo26_small_trt"
 }
 
+# model_setup_opt_in_models -> models an install puts in the repository but never preloads: the engine loads them on
+# first use whatever OP_MODEL_ON_DEMAND says (src/clients/model_residency.py opt_in_models), so they are neither in
+# OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL).
+model_setup_opt_in_models() {
+    echo "yolo26_small_pose"
+}
+
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
 # models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
 # but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
 # the reader PP-OCR reads alone), the PE text tower stays optional, and the service-loaded models are the
-# service's own readiness.
+# service's own readiness, and the opt-in models (never preloaded, loaded on first use) are not required.
 model_setup_required_models() {
-    local g m out=() groups self_loaded
+    local g m out=() groups self_loaded opt_in
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
     self_loaded=" $(model_setup_service_loaded_models) "
+    opt_in=" $(model_setup_opt_in_models) "
     for g in $groups; do
         [[ "$g" == ocr || "$g" == plate_detector || "$g" == plate_reader ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* || "$opt_in" == *" $m "* ]] || out+=("$m")
         done
     done
     (

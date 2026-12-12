@@ -301,6 +301,7 @@ def test_groups_follow_the_tiers(bash) -> None:
         'ocr',
         'plate_detector',
         'plate_reader',
+        'pose',
         'pe',
         'engines',
     ]
@@ -322,6 +323,7 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
         'ocr',
         'plate_detector',
         'plate_reader',
+        'pose',
         'engines',
     ]
     explicit = bash(
@@ -381,6 +383,7 @@ def test_faces_off_skips_the_faces_group(bash) -> None:
         'ocr',
         'plate_detector',
         'plate_reader',
+        'pose',
         'pe',
         'engines',
     ]
@@ -480,18 +483,25 @@ def test_the_fp32_face_pair_is_never_installed_loaded_or_required(bash) -> None:
 def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
     """A model the installer installs but the engine does not preload is not loaded after the
     next restart; one it requires then keeps /health red. A model a frame-engine service loads
-    itself (the video service's object detector) is the one exception, and is never required."""
+    itself (the video service's object detector) and an opt-in model (the pose model, loaded on first use) are the
+    exceptions, and are never required."""
     preload = set(default_model_preload())
     tiers = 'core curation'
     self_loaded = set(bash(_source('model_setup_service_loaded_models')).stdout.split())
     assert self_loaded == {'yolo26_small_trt'}
-    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split()) - self_loaded
+    opt_in = set(bash(_source('model_setup_opt_in_models')).stdout.split())
+    assert opt_in == {'yolo26_small_pose'}
+    loaded = (
+        set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
+        - self_loaded
+        - opt_in
+    )
     required = set(
         bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
     )
     assert loaded <= preload, sorted(loaded - preload)
     assert required <= preload, sorted(required - preload)
-    assert not self_loaded & required
+    assert not (self_loaded | opt_in) & required
 
 
 def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
