@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Live Photo that cannot play says why in the server's own words (not "could not be played"), and pressing Live again asks
+  the server again. A contract test now sends the first playback request through the real request builder and checks it
+  against the served route, which fails while the route requires a `supported` list the empty first call cannot send.
+
 ### Added
 
 - The Processing page of a library has a Videos section: presets, a task list, a detector and
