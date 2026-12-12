@@ -75,7 +75,7 @@ pub use dual::{
     SessionOptions, SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
-pub use fused_ops::{GateConvOp, SeGateOp};
+pub use fused_ops::{DwPairOp, GateConvOp, PointwiseOp, SeGateOp};
 pub use graph::{
     BatchOutOfRange, CapturedSession, LoadCounts, PerBatch, ReadMode, graphs_captured,
 };

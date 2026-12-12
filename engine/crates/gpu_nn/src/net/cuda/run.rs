@@ -788,6 +788,7 @@ impl Bound {
                 Op::Window16(w) => fp16.window(table, w)?,
                 Op::GlobalPool16(p) => fp16.global_pool(table, p)?,
                 Op::SeGate16(g) => fp16.se_gate(table, g)?,
+                Op::DwPair16(p) => fp16.dw_pair(table, p)?,
                 Op::Scale16(s) => fp16.gate(table, s)?,
                 Op::Gelu16(g) => fp16.gelu(table, *g)?,
                 Op::LayerNorm16(n) => fp16.layer_norm(table, n)?,

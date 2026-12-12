@@ -297,3 +297,97 @@ fn another_activation_or_another_reader_of_the_pooled_vector_keeps_the_launches(
         );
     }
 }
+
+/// A first layer to a `c`-channel map of 64 rows (buffer 0) and a pair of pointwise depthwise
+/// convolutions from it into buffer 1 (the dynamic tanh of the reader's norms); `second_in` and
+/// `second_out` name the buffers the second convolution reads and writes.
+fn pair_program(second: (u32, u32), acts: (Activation, Activation), residual: bool) -> Program {
+    let dw = |src: u32, dst: u32, act, w: u32, residual: Option<View>| {
+        Step::Conv(Conv {
+            kind: ConvKind::Depthwise,
+            src: view(src, 0, 16),
+            dst: view(dst, 0, 16),
+            residual,
+            weight: WeightId(w),
+            bias: WeightId(w + 1),
+            wc: 16,
+            k: 1,
+            stride: 1,
+            pad: 0,
+            act,
+            in_hw: (64, 1),
+        })
+    };
+    Program {
+        buffers: vec![
+            BufferDesc { rows: 64, c: 16 },
+            BufferDesc { rows: 64, c: 16 },
+            BufferDesc { rows: 64, c: 16 },
+        ],
+        weights: weights(&[128, 16, 16, 16, 16, 16]),
+        steps: vec![
+            Step::First(FirstConv {
+                dst: view(0, 0, 16),
+                weight: WeightId(0),
+                bias: WeightId(1),
+                wc: 8,
+                k: 1,
+                stride: 1,
+                pad: 0,
+                act: Activation::Silu,
+                centred: false,
+                in_hw: (64, 1),
+            }),
+            dw(0, 1, acts.0, 2, None),
+            dw(
+                second.0,
+                second.1,
+                acts.1,
+                4,
+                residual.then(|| view(0, 0, 16)),
+            ),
+        ],
+        input: ProgramInput::Planes { hw: (64, 1) },
+        output: BufferId(1),
+    }
+}
+
+fn pairs(ops: &[Op]) -> usize {
+    ops.iter().filter(|o| matches!(o, Op::DwPair16(_))).count()
+}
+
+fn depthwise_launches(ops: &[Op]) -> usize {
+    ops.iter().filter(|o| matches!(o, Op::Dw16(_))).count()
+}
+
+#[test]
+fn two_pointwise_depthwise_convolutions_on_one_view_are_one_launch() {
+    let sigmoid_then_none = (Activation::Sigmoid, Activation::None);
+    for batch in [1, 8] {
+        let ops = ops_of(&pair_program((1, 1), sigmoid_then_none, false), batch);
+        assert_eq!(ops.len(), 2, "the first layer and the pair");
+        assert_eq!(pairs(&ops), 1);
+        assert_eq!(depthwise_launches(&ops), 0);
+        let Op::DwPair16(p) = ops[1] else {
+            panic!("the pair")
+        };
+        assert_eq!((p.first.act, p.second.act), sigmoid_then_none);
+    }
+}
+
+#[test]
+fn a_second_convolution_elsewhere_or_with_a_residual_keeps_the_two_launches() {
+    let acts = (Activation::Sigmoid, Activation::None);
+    let cases = [
+        // The second one writes another buffer, so the first one's result is a value somebody may read.
+        ("another destination", pair_program((1, 2), acts, false)),
+        ("a residual", pair_program((1, 1), acts, true)),
+        // The second one reads a buffer the first did not write.
+        ("another source", pair_program((0, 1), acts, false)),
+    ];
+    for (what, p) in cases {
+        let ops = ops_of(&p, 2);
+        assert_eq!(pairs(&ops), 0, "{what}");
+        assert_eq!(depthwise_launches(&ops), 2, "{what}");
+    }
+}

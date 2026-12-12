@@ -5,14 +5,14 @@
 use cudakit::cudarc::driver::{CudaSlice, CudaView};
 
 use super::face_ops::PreluOp;
-use super::fused_ops::SeGateOp;
+use super::fused_ops::{DwPairOp, SeGateOp};
 use super::lower::{AttnOp, ConvOp, FirstOp, MaxBlurOp, PoolOp};
 use super::lower16::{AttnGemmOp, CastOp, ConvMmaOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
 use crate::kernels::NnRuntime;
 use crate::kernels::convmma::{ConvArgs, ConvMma, GateConv, Geometry, Operand, SeGateArgs};
-use crate::kernels::convmma_layers::{DwArgs, Layers};
+use crate::kernels::convmma_layers::{DwArgs, DwPairArgs, Layers, Pointwise};
 use crate::net::fp16::Format;
 use crate::shape::MapShape;
 
@@ -174,6 +174,30 @@ impl Pass<'_> {
             &p.shape,
             (&mut x, p.x.layout),
             &self.wide[p.slope.0 as usize],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn dw_pair(&self, table: &mut Table, p: &DwPairOp) -> Result<(), CudaRunError> {
+        let src = table.u16_read[p.src.slot].view();
+        let mut dst = table.u16_write[p.dst.slot].view_mut();
+        let stage = |s: &super::fused_ops::PointwiseOp| Pointwise {
+            weight: &self.wide[s.weight.0 as usize],
+            bias: &self.wide[s.bias.0 as usize],
+            act: s.act,
+        };
+        self.kernels()?.layers.dw_pair(
+            self.runner.stream(),
+            &DwPairArgs {
+                shape: p.shape,
+                src: Operand {
+                    data: &src,
+                    layout: p.src.layout,
+                },
+                first: stage(&p.first),
+                second: stage(&p.second),
+            },
+            (&mut dst, p.dst.layout),
         )?;
         Ok(())
     }

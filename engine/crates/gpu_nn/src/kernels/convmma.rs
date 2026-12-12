@@ -167,6 +167,7 @@ pub const ENTRIES: &[&str] = &[
     "convmma_upsample2_f16",
     "convmma_maxblur_f16",
     "convmma_prelu_f16",
+    "convmma_dwpair_f16",
     "convmma_se_gate_f16",
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",

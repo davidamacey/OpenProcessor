@@ -494,6 +494,38 @@ pub fn dw(
         .collect()
 }
 
+/// Two pointwise depthwise convolutions in a row (`convmma_dwpair_f16`): the first one's result is the
+/// FP16 value the second one reads, so this is [`dw`] twice. The weights and biases are `(weight, bias,
+/// activation)` per convolution; dense output.
+#[must_use]
+pub fn dw_pair(
+    shape: &MapShape,
+    src: (&[f16], Layout),
+    first: (&[f32], &[f32], Activation),
+    second: (&[f32], &[f32], Activation),
+) -> Vec<f16> {
+    let MapShape { batch, h, w, c } = *shape;
+    let one = ConvShape {
+        batch,
+        h,
+        w,
+        c_in: c,
+        c_out: c,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let between = dw(&one, src, (first.0, c), first.1, first.2, None);
+    dw(
+        &one,
+        (&between, Layout::dense(h, w, c)),
+        (second.0, c),
+        second.1,
+        second.2,
+        None,
+    )
+}
+
 /// The weights of one 1 x 1 convolution of a squeeze-excite gate (see [`se_gate`]).
 #[derive(Debug, Clone, Copy)]
 pub struct GateWeights<'a> {

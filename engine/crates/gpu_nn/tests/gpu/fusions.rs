@@ -7,9 +7,9 @@
 
 use cudakit::Error;
 use gpu_nn::kernels::convmma::{ConvArgs, ConvMma, GateConv, Geometry, Operand, SeGateArgs, Tile};
-use gpu_nn::kernels::convmma_layers::Layers;
+use gpu_nn::kernels::convmma_layers::{DwArgs, DwPairArgs, Layers, Pointwise};
 use gpu_nn::kernels::ocr16::Ocr16;
-use gpu_nn::reference::convmma::{GateWeights, se_gate};
+use gpu_nn::reference::convmma::{GateWeights, dw_pair, se_gate};
 use gpu_nn::shape::{Activation, ConvShape, Layout, MapShape};
 
 use crate::common::{halves, values};
@@ -360,4 +360,154 @@ fn one_by_one<'a>(
         residual: None,
         slope: None,
     }
+}
+
+/// `(name, rows, c)`: the norms of the plate reader (512 tokens of width 112 and the reducer's 10 slots)
+/// and wider and narrower maps.
+const PAIRS: &[(&str, usize, usize)] = &[
+    ("reader tokens", 512, 112),
+    ("reader slots", 10, 112),
+    ("wide", 300, 336),
+    ("narrow", 77, 8),
+];
+
+/// Plan 12 K2 (b): the pair of pointwise depthwise convolutions in one launch equals the two launches of
+/// `convmma_dw_f16` (the second reading the first's FP16 result) at batch 1, 8 and 32, for the dynamic
+/// tanh's activations and others, and stays within one FP16 step of the host emulation.
+#[test]
+fn the_pointwise_depthwise_pair_is_the_two_launches_bit_for_bit() -> Result<(), Error> {
+    let Some(runtime) = open()? else {
+        return Ok(());
+    };
+    let layers = Layers::load(&runtime)?;
+    let stream = runtime.stream();
+    let mut compared = 0;
+    for (i, &(name, rows, c)) in PAIRS.iter().enumerate() {
+        for (acts, batch) in [
+            (Activation::Sigmoid, Activation::None),
+            (Activation::None, Activation::Silu),
+            (Activation::Relu, Activation::HardSigmoid),
+        ]
+        .into_iter()
+        .flat_map(|acts| [1, 8, 32].map(|batch| (acts, batch)))
+        {
+            let seed = 700 + i as u32;
+            let src_host = tiled16(batch * rows * c, seed, 3.0);
+            let (w1, b1) = (
+                values(c, seed + 1, -1.5, 1.5),
+                values(c, seed + 2, -0.5, 0.5),
+            );
+            let (w2, b2) = (
+                values(c, seed + 3, -1.5, 1.5),
+                values(c, seed + 4, -0.5, 0.5),
+            );
+            let src = stream.clone_htod(&bits(&src_host))?;
+            let (d_w1, d_b1) = (stream.clone_htod(&w1)?, stream.clone_htod(&b1)?);
+            let (d_w2, d_b2) = (stream.clone_htod(&w2)?, stream.clone_htod(&b2)?);
+            let (src_view, w1_view, b1_view) = (src.as_view(), d_w1.as_view(), d_b1.as_view());
+            let (w2_view, b2_view) = (d_w2.as_view(), d_b2.as_view());
+            let layout = Layout::dense(rows, 1, c);
+            let operand = Operand {
+                data: &src_view,
+                layout,
+            };
+            let shape = ConvShape {
+                batch,
+                h: rows,
+                w: 1,
+                c_in: c,
+                c_out: c,
+                k: 1,
+                stride: 1,
+                pad: 0,
+            };
+            let mut mid = stream.alloc_zeros::<u16>(batch * rows * c)?;
+            layers.depthwise(
+                stream,
+                &DwArgs {
+                    shape,
+                    src: operand,
+                    weight: &w1_view,
+                    wc: c,
+                    bias: &b1_view,
+                    act: acts.0,
+                    residual: None,
+                },
+                (&mut mid.as_view_mut(), layout),
+            )?;
+            let mut two = stream.alloc_zeros::<u16>(batch * rows * c)?;
+            let mid_view = mid.as_view();
+            layers.depthwise(
+                stream,
+                &DwArgs {
+                    shape,
+                    src: Operand {
+                        data: &mid_view,
+                        layout,
+                    },
+                    weight: &w2_view,
+                    wc: c,
+                    bias: &b2_view,
+                    act: acts.1,
+                    residual: None,
+                },
+                (&mut two.as_view_mut(), layout),
+            )?;
+            let mut one = stream.alloc_zeros::<u16>(batch * rows * c)?;
+            layers.dw_pair(
+                stream,
+                &DwPairArgs {
+                    shape: MapShape {
+                        batch,
+                        h: rows,
+                        w: 1,
+                        c,
+                    },
+                    src: operand,
+                    first: Pointwise {
+                        weight: &w1_view,
+                        bias: &b1_view,
+                        act: acts.0,
+                    },
+                    second: Pointwise {
+                        weight: &w2_view,
+                        bias: &b2_view,
+                        act: acts.1,
+                    },
+                },
+                (&mut one.as_view_mut(), layout),
+            )?;
+            let (one, two) = (stream.clone_dtoh(&one)?, stream.clone_dtoh(&two)?);
+            assert!(
+                one == two,
+                "[{name}, batch {batch}, {acts:?}]: the pair is not the two launches' bytes"
+            );
+            // The host's exponential is not the device's libdevice one, so a value may sit a step away.
+            let emulated = dw_pair(
+                &MapShape {
+                    batch,
+                    h: rows,
+                    w: 1,
+                    c,
+                },
+                (&src_host, layout),
+                (&w1, &b1, acts.0),
+                (&w2, &b2, acts.1),
+            );
+            let wrong = one
+                .iter()
+                .zip(bits(&emulated))
+                .filter(|(got, want)| **got != *want)
+                .count();
+            assert!(
+                wrong * 200 <= one.len(),
+                "[{name}, batch {batch}, {acts:?}]: {wrong} of {} differ from the emulation",
+                one.len()
+            );
+            compared += 1;
+        }
+    }
+    assert!(compared >= 36, "{compared} comparisons");
+    eprintln!("{compared} fused pairs byte-identical to the two launches");
+    Ok(())
 }

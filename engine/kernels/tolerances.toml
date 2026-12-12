@@ -460,6 +460,14 @@ max_scaled_excess = 1.0
 [kernels.convmma_prelu_f16]
 class = "exact"
 
+# Two pointwise depthwise convolutions in one launch (plan 12 K2): each one `0 + x * w`, the bias, the
+# activation and one FP16 rounding, the first one's result read back as the second one's input, so the
+# output is bit-equal to the two `convmma_dw_f16` launches' (the device test compares the bytes). Against the
+# host emulation it keeps the depthwise kernel's class, since the device's exponential is libdevice's.
+[kernels.convmma_dwpair_f16]
+class = "fused"
+max_scaled_excess = 1.0
+
 # The squeeze-excite gate in one launch (plan 12 K2): the three launches' own arithmetic in the same
 # order (the pool's group sums, the tensor-core `K` slices, the same epilogues and roundings), so the gate is
 # bit-equal to theirs (the device test compares the bytes on every tile). Its host emulation is the

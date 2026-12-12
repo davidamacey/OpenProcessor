@@ -21,13 +21,16 @@ pub(super) enum Fused {
     /// The squeeze-excite gate: a global average pool and the two 1 x 1 convolutions after it, `ReLU`
     /// then hard sigmoid, whose one-pixel results nothing else reads.
     SeGate,
+    /// Two pointwise depthwise convolutions in a row, the second reading and overwriting the first's
+    /// output (the dynamic tanh of the reader's norms), one channel per channel in both.
+    DwPair,
 }
 
 impl Fused {
     /// The steps the group takes.
     pub(super) const fn steps(self) -> usize {
         match self {
-            Self::ConvPrelu(_) => 2,
+            Self::ConvPrelu(_) | Self::DwPair => 2,
             Self::SeGate => 3,
         }
     }
@@ -36,7 +39,9 @@ impl Fused {
 /// The group that starts at step `index` of `fp`, if one does. A cast between two steps of a group
 /// would be a write the fused launch skips, so a group never spans one.
 pub(super) fn find(fp: &Fp16Program, index: usize) -> Option<Fused> {
-    let group = conv_prelu(&fp.program.steps, index).or_else(|| se_gate(fp, index))?;
+    let group = conv_prelu(&fp.program.steps, index)
+        .or_else(|| se_gate(fp, index))
+        .or_else(|| dw_pair(&fp.program.steps, index))?;
     (index + 1..index + group.steps())
         .all(|inside| fp.casts_at(inside).next().is_none())
         .then_some(group)
@@ -97,4 +102,26 @@ fn se_gate(fp: &Fp16Program, index: usize) -> Option<Fused> {
                 .all(|(_, step)| !step.buffers().contains(buf))
     });
     (chain && private).then_some(Fused::SeGate)
+}
+
+/// A depthwise convolution of one tap per pixel and one channel per channel, with no residual.
+fn pointwise_dw(c: &Conv) -> bool {
+    c.kind == ConvKind::Depthwise
+        && (c.k, c.stride, c.pad) == (1, 1, 0)
+        && c.residual.is_none()
+        && c.src.c == c.dst.c
+        && c.wc == c.dst.c
+}
+
+fn dw_pair(steps: &[Step], index: usize) -> Option<Fused> {
+    let (Step::Conv(first), Step::Conv(second)) = (steps.get(index)?, steps.get(index + 1)?) else {
+        return None;
+    };
+    // The first one's output is the second one's input and is overwritten by its output, so nothing
+    // can read the first one's result: the two write one view.
+    let one_view = [second.src, second.dst]
+        .iter()
+        .all(|view| *view == first.dst);
+    (pointwise_dw(first) && pointwise_dw(second) && first.in_hw == second.in_hw && one_view)
+        .then_some(Fused::DwPair)
 }
