@@ -16,12 +16,13 @@ export interface BackfillEmbed {
 export interface BackfillFilter {
   all_images: boolean;
   missing_status: boolean;
-  analysis_skipped: ('faces' | 'ocr' | 'signals')[];
+  analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose')[];
+  open_vocab_status: 'not_run'[];
 }
 
 export interface BackfillReprocess {
   targets: BackfillTargets;
-  scopes: ('detect' | 'region' | 'embed' | 'faces' | 'ocr' | 'signals')[];
+  scopes: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed' | 'faces' | 'ocr' | 'signals')[];
   region_mode: 'redetect' | 'reverify';
   embed: BackfillEmbed;
   dry_run: boolean;

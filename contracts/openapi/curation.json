@@ -6287,7 +6287,8 @@
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -6298,6 +6299,14 @@
             "default": false,
             "title": "Missing Status",
             "type": "boolean"
+          },
+          "open_vocab_status": {
+            "items": {
+              "const": "not_run",
+              "type": "string"
+            },
+            "title": "Open Vocab Status",
+            "type": "array"
           }
         },
         "title": "BackfillFilter",
@@ -6328,6 +6337,8 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
+                "open_vocab",
                 "region",
                 "embed",
                 "faces",
@@ -67285,7 +67296,8 @@
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -67297,7 +67309,8 @@
               "enum": [
                 "faces",
                 "ocr",
-                "signals"
+                "signals",
+                "pose"
               ],
               "type": "string"
             },
@@ -67728,7 +67741,8 @@
                 "pending",
                 "done",
                 "skipped_gate",
-                "failed"
+                "failed",
+                "not_run"
               ],
               "type": "string"
             },
@@ -68007,6 +68021,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68076,6 +68091,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68121,6 +68137,7 @@
             "items": {
               "enum": [
                 "detect",
+                "pose",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -68199,6 +68216,7 @@
           "scope": {
             "enum": [
               "detect",
+              "pose",
               "open_vocab",
               "region",
               "vlm",

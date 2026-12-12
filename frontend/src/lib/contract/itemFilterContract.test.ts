@@ -107,6 +107,7 @@ describe('item-filter body schemas', () => {
       detectors: true,
       embedding_state: true,
       exclude_class_names: true,
+      has_pose: true,
       excluded_reason: true,
       image_ids: true,
       import_id: true,

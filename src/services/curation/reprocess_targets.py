@@ -24,14 +24,15 @@ from src.db.repos.rerun_reads import (
     StoredPhoto,
     photos_by_image_ids,
     photos_in_ledger_states,
+    photos_not_run,
     photos_of_items,
     photos_of_where,
     photos_page,
     photos_stage_off,
 )
 from src.db.session import async_session_factory, project_tx
-from src.domain.open_vocab_status import ledger_states
-from src.domain.staged_analysis import LEDGER_KIND, AnalysisScope
+from src.domain.open_vocab_status import NOT_RUN, ledger_states
+from src.domain.staged_analysis import LEDGER_KIND, STAGE_OFF_REASON, AnalysisScope
 from src.services.curation.item_selection import MAX_SELECTION_SCAN
 from src.services.curation.reprocess_models import MAX_TARGET_IDS, ReprocessFilter, ReprocessTargets
 
@@ -93,6 +94,15 @@ def validate_targets(targets: ReprocessTargets) -> str:
             raise ReprocessTargetsError(f'{kind} has {len(ids)} ids; the limit is {MAX_TARGET_IDS}')
     elif targets.filter is not None and targets.filter.is_empty():
         raise ReprocessTargetsError('the filter selects nothing specific; set at least one field')
+    if (
+        targets.filter is not None
+        and NOT_RUN in targets.filter.open_vocab_status
+        and targets.filter.open_vocab_status != [NOT_RUN]
+    ):
+        raise ReprocessTargetsError(
+            f'open_vocab_status {NOT_RUN} selects the photos the pass has not run on: it cannot be combined '
+            'with a status'
+        )
     if kind != 'filter' and (targets.limit is not None or targets.sample is not None):
         raise ReprocessTargetsError('limit and sample apply to a filter, not to explicit ids')
     if targets.sample is not None and targets.limit is None:
@@ -259,7 +269,11 @@ async def photos_for_filter(f: ReprocessFilter, *, limit: int | None = None) -> 
     after = 0
     while True:
         async with async_session_factory()() as session, project_tx(session, project):
-            if f.open_vocab_status:
+            if f.open_vocab_status == [NOT_RUN]:
+                page = await photos_not_run(
+                    session, project, 'open_vocab', after=after, limit=PHOTO_PAGE
+                )
+            elif f.open_vocab_status:
                 page = await photos_in_ledger_states(
                     session,
                     project,
@@ -267,6 +281,7 @@ async def photos_for_filter(f: ReprocessFilter, *, limit: int | None = None) -> 
                     ledger_states(f.open_vocab_status),
                     after=after,
                     limit=PHOTO_PAGE,
+                    except_reason=STAGE_OFF_REASON,
                 )
             elif where is None:
                 page = await photos_page(session, project, after=after, limit=PHOTO_PAGE)

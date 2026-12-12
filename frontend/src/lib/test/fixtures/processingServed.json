@@ -1442,7 +1442,8 @@
             "filter": {
               "all_images": true,
               "missing_status": false,
-              "analysis_skipped": []
+              "analysis_skipped": [],
+              "open_vocab_status": []
             }
           },
           "scopes": ["detect"],
@@ -1465,7 +1466,8 @@
             "filter": {
               "all_images": false,
               "missing_status": false,
-              "analysis_skipped": ["faces"]
+              "analysis_skipped": ["faces"],
+              "open_vocab_status": []
             }
           },
           "scopes": ["faces"],

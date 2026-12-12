@@ -137,3 +137,23 @@ def test_the_next_page_of_stage_off_photos_reads_the_open_index(
     )
     assert 'ix_analysis_ledger_open' in plan, plan
     assert 'Seq Scan on analysis_ledger' not in plan, plan
+
+
+def test_the_photos_a_pass_has_not_run_on_are_found_by_the_ledger_key_not_a_scan(
+    planned: Planned,
+) -> None:
+    """The ``not_run`` selector of the open-vocabulary status (plan 13 card VC5): the photos in photo order and an
+    anti-join on the ledger's primary key ``(photo_key, kind)``."""
+    plan = explain(
+        planned.conn,
+        rerun_reads.NOT_RUN_PAGE,
+        {
+            'project': planned.project,
+            'kind': 'open_vocab',
+            'stage_off': STAGE_OFF_REASON,
+            'after': 0,
+            'n': 5_000,
+        },
+    )
+    assert 'analysis_ledger_pkey' in plan, plan
+    assert 'Seq Scan on analysis_ledger' not in plan, plan

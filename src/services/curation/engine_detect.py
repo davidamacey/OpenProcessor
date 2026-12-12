@@ -47,7 +47,10 @@ from src.services.curation.ingest_gpu_decode import (
 )
 from src.services.curation.ingest_items import DetectResult
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
+from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
 from src.services.detection.geometry import bbox_norm
+from src.services.engine_inference import pose_spec
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
@@ -68,6 +71,18 @@ class FileDetection(DetectResult):
     width: int = 0
     height: int = 0
     decode_route: str = ''
+
+
+@dataclass
+class FilePose:
+    """The people the pose model found in a photo, as items after the detectors' (``det_source`` 1), with the
+    model that found them, the photo's oriented size and the route its pixels took."""
+
+    items: list[DetectedItem]
+    origin: PoseOrigin
+    width: int
+    height: int
+    decode_route: str
 
 
 @dataclass(frozen=True)
@@ -165,6 +180,31 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
         height,
         answer.decode_route,
     )
+
+
+async def pose_file(service: CurationIngestService, file: PhotoFile) -> FilePose:
+    """The people of the photo ``file`` (a plan with the ``pose`` branch only), class resolved by name.
+
+    Raises:
+        EngineUnavailableError: the engine cannot take the photo now, or does not serve the pose model.
+        ValueError: the engine cannot read the photo or its pose branch failed.
+    """
+    await _ready_engine(service)
+    try:
+        spec = await pose_spec()
+    except UpstreamError as exc:
+        raise EngineUnavailableError(str(exc)) from exc
+    plan = wire.EnginePlan(branches=('pose',), pose=spec)
+    answer = await call_engine(service.frame_engine, file, plan, caller='pose_file')
+    if isinstance(answer, EngineFailure):
+        _raise_failure(answer)
+    out = answer.outputs
+    width, height = (int(v) for v in out[wire.SIZE])
+    items = pose_items(out, spec, width, height, det_source=1 + len(service.later_detectors))
+    [error] = await service.resolve_classes([items])
+    if error is not None:
+        raise error
+    return FilePose(items, pose_origin(spec), width, height, answer.decode_route)
 
 
 async def size_of_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FileSize:
@@ -310,12 +350,14 @@ async def frame_for_items(
 
 __all__ = [
     'FileDetection',
+    'FilePose',
     'FileSize',
     'detect_file',
     'frame_for_items',
     'oriented_size',
     'photo_file_for_key',
     'photo_file_for_path',
+    'pose_file',
     'reprocess_context',
     'size_of_file',
 ]

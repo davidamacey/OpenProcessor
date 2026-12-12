@@ -296,6 +296,7 @@ class TestPut:
             'all_images': False,
             'missing_status': False,
             'analysis_skipped': ['signals'],
+            'open_vocab_status': [],
         }
         assert steps['detect']['suggested_reprocess']['targets']['filter']['all_images'] is True
 
@@ -647,9 +648,7 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.reprocess_models import ReprocessRequest
 
     steps = backfill_steps(ALL, 'library')
-    assert [s.stage for s in steps] == [
-        s for s in ALL if s not in ('previews', 'pose', 'open_vocab')
-    ]
+    assert [s.stage for s in steps] == [s for s in ALL if s != 'previews']
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
         if step.suggested_reprocess is not None:

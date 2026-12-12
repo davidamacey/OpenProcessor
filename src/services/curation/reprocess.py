@@ -9,6 +9,8 @@ scope      unit     what it regenerates
 =========  =======  ==========================================================
 detect     image    the detectors' objects (``reprocess_detect``): earlier detections go,
                     new ones are attached, a person's claims find their subject again
+pose       image    the people of the pose model, with their key points (``reprocess_pose``):
+                    only the photos whose ``pose`` ledger row waits
 open_vocab image    objects from the active open-vocabulary prompt set run on
                     the whole image (``reprocess_open_vocab``)
 region     item     machine region boxes (``reprocess_region``): the result goes back to pending
@@ -46,6 +48,7 @@ from src.services.curation.item_selection import (
     SelectionError,
     resolve_selection,
 )
+from src.services.curation.pose_model import pose_installed
 from src.services.curation.reprocess_analysis import count_pending, require_library_for
 from src.services.curation.reprocess_embed_spec import EmbedSpec, plan_embed_counts
 from src.services.curation.reprocess_images import IMAGE_SCOPES, process_images
@@ -92,7 +95,7 @@ if TYPE_CHECKING:
 # Execution order: detection first, derived vectors last, so an embed pass
 # sees the items a detect pass just wrote.
 _ORDER: tuple[ReprocessScope, ...] = (
-    'detect', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals',
+    'detect', 'pose', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'ocr', 'signals',
 )  # fmt: skip
 
 ServiceFactory = Callable[[], Awaitable['CurationIngestService']]
@@ -283,6 +286,8 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
             )
     plan = ReprocessPlan(kind=kind, results=[])
     await require_library_for(scopes)
+    if 'pose' in scopes and not await pose_installed():
+        raise ReprocessTargetsError('the pose model is not installed')
     if any(s in IMAGE_SCOPES for s in scopes):
         plan.photos, plan.not_found_crops, crop_ids = await resolve_images(
             request, kind, with_items='embed' in scopes

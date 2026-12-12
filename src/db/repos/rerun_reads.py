@@ -107,17 +107,55 @@ async def photos_in_ledger_states(
     *,
     after: int,
     limit: int,
+    except_reason: str | None = None,
 ) -> list[StoredPhoto]:
     """A keyset page of the photos whose ledger row of ``kind`` is in ``states``
-    (``ix_analysis_ledger_open`` for the states other than ``done``)."""
+    (``ix_analysis_ledger_open`` for the states other than ``done``), leaving out the rows that say
+    ``except_reason`` (a row skipped for a stage that was off is not one skipped by a gate)."""
     rows = await session.execute(
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
             "JOIN photos p ON p.photo_key = l.photo_key AND p.media_kind = 'photo' "
             'WHERE l.project_id = :project AND l.kind = :kind AND l.state = ANY(:states) '
+            'AND l.reason IS DISTINCT FROM :except_reason '
             'AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
         ),
-        {'project': project_id, 'kind': kind, 'states': list(states), 'after': after, 'n': limit},
+        {
+            'project': project_id,
+            'kind': kind,
+            'states': list(states),
+            'except_reason': except_reason,
+            'after': after,
+            'n': limit,
+        },
+    )
+    return [StoredPhoto(r.photo_key, to_wire(r.image_id), r.storage_key) for r in rows]
+
+
+NOT_RUN_PAGE = text(
+    'SELECT p.photo_key, p.image_id, p.storage_key FROM photos p '
+    "WHERE p.project_id = :project AND p.media_kind = 'photo' AND p.photo_key > :after "
+    'AND NOT EXISTS (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = p.photo_key '
+    "AND l.kind = :kind AND NOT (l.state = 'skipped' AND l.reason = :stage_off)) "
+    'ORDER BY p.photo_key LIMIT :n'
+)
+
+
+async def photos_not_run(
+    session: AsyncSession, project_id: uuid.UUID, kind: str, *, after: int, limit: int
+) -> list[StoredPhoto]:
+    """A keyset page of the photos the pass ``kind`` has not run on: no ledger row of that kind at all, or one that
+    is ``skipped`` for ``stage_off`` (``ix_photos_project_photo`` in photo order, the ledger's primary key
+    ``(photo_key, kind)`` for the anti-join)."""
+    rows = await session.execute(
+        NOT_RUN_PAGE,
+        {
+            'project': project_id,
+            'kind': kind,
+            'stage_off': STAGE_OFF_REASON,
+            'after': after,
+            'n': limit,
+        },
     )
     return [StoredPhoto(r.photo_key, to_wire(r.image_id), r.storage_key) for r in rows]
 
@@ -539,6 +577,7 @@ __all__ = [
     'photo_items',
     'photos_by_image_ids',
     'photos_in_ledger_states',
+    'photos_not_run',
     'photos_of_items',
     'photos_of_where',
     'photos_page',

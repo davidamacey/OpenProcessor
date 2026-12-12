@@ -173,6 +173,7 @@ class BackfillFilter(_Wire):
     all_images: bool = False
     missing_status: bool = False
     analysis_skipped: list[AnalysisScope] = Field(default_factory=list)
+    open_vocab_status: list[Literal['not_run']] = Field(default_factory=list)
 
 
 class BackfillTargets(_Wire):
@@ -188,7 +189,9 @@ class BackfillReprocess(_Wire):
     """A reprocess request, as `POST /reprocess` takes it: send it back verbatim to run the backfill."""
 
     targets: BackfillTargets
-    scopes: list[Literal['detect', 'region', 'embed', 'faces', 'ocr', 'signals']]
+    scopes: list[
+        Literal['detect', 'pose', 'open_vocab', 'region', 'embed', 'faces', 'ocr', 'signals']
+    ]
     region_mode: Literal['redetect', 'reverify'] = 'redetect'
     embed: BackfillEmbed = Field(default_factory=BackfillEmbed)
     dry_run: bool = False

@@ -29,6 +29,10 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
         'Detection',
         'Re-run the object detector and merge its boxes with the existing ones.',
     ),
+    'pose': (
+        'Poses',
+        'Find the people of the photos stored while poses were off, with their key points.',
+    ),
     'open_vocab': ('Open vocabulary', 'Re-run the open-vocabulary target prompts over the image.'),
     'region': ('Regions', 'Re-detect (or re-verify) the profile region on each selected item.'),
     'vlm': ('VLM labels', 'Regenerate the machine VLM labels and text reads.'),

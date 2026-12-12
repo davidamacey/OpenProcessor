@@ -416,7 +416,8 @@ describe('open-vocabulary types vs the vendored contract', () => {
       'vlm_no',
       'hit_rate',
     ];
-    const statuses: T.OpenVocabStatus[] = ['pending', 'done', 'skipped_gate', 'failed'];
+    // the filter's selector also names `not_run`, which is no status an image carries
+    const statuses = ['pending', 'done', 'skipped_gate', 'failed', 'not_run'];
     const anyOfEnum = (p: unknown): string[] =>
       (p as { anyOf: { enum?: string[] }[] }).anyOf.find((a) => a.enum)!.enum!;
     expect([...dropReasons].sort()).toEqual(
