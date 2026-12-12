@@ -8,6 +8,7 @@ shell function (bash, no Mac needed) and check it against the Swift sources and 
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -74,3 +75,79 @@ def test_screens_runs_the_sweep_and_a_device_run_skips_it() -> None:
     ].split('fi', 1)[0]
     assert 'screenshot_test_args -skip-testing' in device_branch
     assert '"${skips[@]}"' in device_branch
+
+
+def _skip_document(tmp_path: Path, skipped: list[str]) -> Path:
+    """An xcresulttool ``get test-results tests`` document with these test cases skipped (and one that passed)."""
+    cases = [
+        {
+            'nodeType': 'Test Case',
+            'name': f'{name.split("/")[1]}()',
+            'nodeIdentifier': f'{name}()',
+            'result': 'Skipped',
+        }
+        for name in skipped
+    ]
+    cases.append(
+        {
+            'nodeType': 'Test Case',
+            'name': 'testOther()',
+            'nodeIdentifier': 'BackupUITests/testOther()',
+            'result': 'Passed',
+        }
+    )
+    document = {
+        'testNodes': [
+            {
+                'nodeType': 'Test Plan',
+                'children': [{'nodeType': 'UI test bundle', 'children': cases}],
+            }
+        ]
+    }
+    path = tmp_path / 'tests.json'
+    path.write_text(json.dumps(document))
+    return path
+
+
+def _unexpected_skips(tmp_path: Path, skipped: list[str], counted: int) -> int:
+    document = _skip_document(tmp_path, skipped)
+    return int(_lib(f'unexpected_skips "{document}" {counted}', tmp_path)[0])
+
+
+def _device_only_skips(tmp_path: Path) -> list[str]:
+    return _lib('printf "%s\\n" "${DEVICE_ONLY_SKIPS[@]}"', tmp_path)
+
+
+def test_the_four_device_only_skips_are_named_and_exist_in_the_swift_sources(
+    tmp_path: Path,
+) -> None:
+    named = _device_only_skips(tmp_path)
+    assert len(named) == 4
+    skipping_files = [p for p in UI_TESTS.rglob('*.swift') if 'XCTSkip' in p.read_text()]
+    declared = {
+        f'{p.stem}/{test}'
+        for p in skipping_files
+        for test in re.findall(r'func (test\w+)\(\) throws', p.read_text())
+    }
+    assert set(named) <= declared, set(named) - declared
+
+
+def test_the_named_device_only_skips_are_no_unexpected_skip_on_a_simulator(tmp_path: Path) -> None:
+    named = _device_only_skips(tmp_path)
+    assert _unexpected_skips(tmp_path, named, 4) == 0
+
+
+def test_any_other_skip_stays_a_failure(tmp_path: Path) -> None:
+    named = _device_only_skips(tmp_path)
+    assert _unexpected_skips(tmp_path, [*named, 'BackupUITests/testSomething'], 5) == 1
+    assert _unexpected_skips(tmp_path, ['BackupUITests/testSomething'], 1) == 1
+
+
+def test_a_skip_the_document_does_not_name_is_unexpected(tmp_path: Path) -> None:
+    named = _device_only_skips(tmp_path)
+    assert _unexpected_skips(tmp_path, named[:3], 4) == 1, 'one skip is counted but not named'
+
+
+def test_a_device_run_allows_no_skip(tmp_path: Path) -> None:
+    runner = (SCRIPTS / 'test.sh').read_text()
+    assert '"$([[ -n $DEVICE_UDID ]] || echo simulator)"' in runner

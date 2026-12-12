@@ -6,7 +6,9 @@
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
 # app for unused code; then the unit tests and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
 # mac_build.sh (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR, TMPDIR).
-# Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group.
+# Results: $OP_RESULTS_DIR/summary.txt (counts per group) and one JSON summary per group. A simulator run passes with
+# the four device-only skips of lib.sh (DEVICE_ONLY_SKIPS: HDR display, Live Text) and fails on any other skip; a device
+# run allows no skip.
 #   --probe       print the tools and runtimes of the host and stop
 #   --lint-only   lint, no build
 #   --dead-code-only  lint, core and project build, the Periphery scan, and stop (no tests)
@@ -115,7 +117,7 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
             -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" > "$OP_RESULTS_DIR/$label.log" 2>&1 || status=$?
     fi
     tail -15 "$OP_RESULTS_DIR/$label.log"
-    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" || status=1
+    summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" "$([[ -n $DEVICE_UDID ]] || echo simulator)" || status=1
     return "$status"
 }
 
