@@ -227,6 +227,8 @@ pub struct Needs {
     pub engines: Vec<Needed>,
     /// One sentence for each user-supplied model that has no weights, so no engine is requested.
     pub unsupplied: Vec<String>,
+    /// The models of the repository left out because no version of them is installed.
+    pub not_installed: Vec<String>,
 }
 
 /// Why `name` is left out of the list: a user-supplied model whose newest version holds no weights
@@ -249,10 +251,19 @@ fn unsupplied(root: &Path, name: &str) -> Option<String> {
     ))
 }
 
+/// Whether the repository at `root` holds a version of `name`: the seed puts the `config.pbtxt` of
+/// every model there, and an install adds the version folder of the models whose weights it installed.
+fn installed(root: &Path, name: &str) -> bool {
+    !versions(&root.join(name)).is_empty()
+}
+
 /// Every engine the models of `root` need under `settings`: the models of the start list
-/// (`OP_FRAME_ENGINE_PRELOAD`), or with `all` every model of the repository; none, and nothing
-/// read, when every family runs on `rust`. A user-supplied model without weights is named in
-/// [`Needs::unsupplied`] and asks for no engine.
+/// (`OP_FRAME_ENGINE_PRELOAD`), or with `all` every installed model of the repository; none, and
+/// nothing read, when every family runs on `rust`. A user-supplied model without weights is named
+/// in [`Needs::unsupplied`] and asks for no engine. With `all`, a model that has its config and no
+/// version folder is not installed on this machine (the faces, a second encoder or the FP32 pair
+/// no group installs): it is named in [`Needs::not_installed`] and asks for none. A model the start
+/// list names must have its files, so it stops the list.
 ///
 /// # Errors
 ///
@@ -270,6 +281,10 @@ pub fn needed(root: &Path, settings: &NativeSettings, all: bool) -> Result<Needs
     for name in &names {
         if let Some(why) = unsupplied(root, name) {
             out.unsupplied.push(why);
+            continue;
+        }
+        if all && !installed(root, name) {
+            out.not_installed.push(name.clone());
             continue;
         }
         out.engines.extend(needed_for(root, name, settings)?);

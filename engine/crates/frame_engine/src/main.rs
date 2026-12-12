@@ -111,6 +111,12 @@ fn engines(action: &EnginesAction, settings: &Settings) -> Result<(Vec<String>, 
     for why in &needs.unsupplied {
         tracing::warn!("engines: {why}");
     }
+    if !needs.not_installed.is_empty() {
+        tracing::info!(
+            "engines: no engine is requested for the models with no weights installed: {}",
+            needs.not_installed.join(", ")
+        );
+    }
     let wanted = needs.engines;
     if !check {
         return Ok((wanted.iter().map(needed::Needed::line).collect(), true));
