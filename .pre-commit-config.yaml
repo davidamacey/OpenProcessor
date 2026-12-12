@@ -248,6 +248,13 @@ repos:
         files: ^(src/.*\.py|scripts/curation/.*\.py|scripts/codegen/(check_sql_layer|_ast_scan|_baseline)\.py|scripts/codegen/baselines/sql_layer\.txt)$
         pass_filenames: false
 
+      - id: check-plan-coverage
+        name: Every SQL site of src/db is named by a plan test under tests/db
+        entry: python3 scripts/codegen/check_plan_coverage.py
+        language: system
+        files: ^(src/db/(repos|queries)/.*\.py|tests/db/.*\.py|scripts/codegen/(check_plan_coverage|_ast_scan|_baseline)\.py|scripts/codegen/baselines/plan_coverage\.txt)$
+        pass_filenames: false
+
       - id: check-cited-paths
         name: Comments and docstrings cite files that exist
         entry: python3 scripts/codegen/check_cited_paths.py

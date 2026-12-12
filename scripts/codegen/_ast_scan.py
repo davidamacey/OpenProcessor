@@ -44,3 +44,39 @@ def string_text(node: ast.expr) -> str | None:
             for part in node.values
         )
     return None
+
+
+def import_origins(tree: ast.AST, module: str = '') -> dict[str, str]:
+    """Local name -> dotted origin from the module's imports (also those under ``TYPE_CHECKING``).
+
+    ``module`` is the dotted name of the file itself, to resolve relative imports."""
+    names: dict[str, str] = {}
+    package = module.split('.')[:-1] if module else []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names[alias.asname or alias.name.split('.')[0]] = (
+                    alias.name if alias.asname else alias.name.split('.')[0]
+                )
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package[: len(package) - node.level + 1] if node.level > 1 else package
+                prefix = '.'.join([*base, *([node.module] if node.module else [])])
+            else:
+                prefix = node.module or ''
+            if not prefix:
+                continue
+            for alias in node.names:
+                names[alias.asname or alias.name] = f'{prefix}.{alias.name}'
+    return names
+
+
+def dotted(node: ast.expr, origins: dict[str, str]) -> str | None:
+    """The dotted origin of ``name`` or ``name.a.b``, ``None`` for anything else."""
+    attrs: list[str] = []
+    while isinstance(node, ast.Attribute):
+        attrs.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name) or node.id not in origins:
+        return None
+    return '.'.join([origins[node.id], *reversed(attrs)])

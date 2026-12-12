@@ -77,32 +77,6 @@ _CONNECTIONS = frozenset(
 _OFFSET = re.compile(r'\bOFFSET\s+(?:(?!0\b)\d+|[:$%{])', re.IGNORECASE)
 
 
-def _origins(tree: ast.AST) -> dict[str, str]:
-    """Local name -> dotted origin, from the module's imports (also those under ``TYPE_CHECKING``)."""
-    names: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                names[alias.asname or alias.name.split('.')[0]] = (
-                    alias.name if alias.asname else alias.name.split('.')[0]
-                )
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            for alias in node.names:
-                names[alias.asname or alias.name] = f'{node.module}.{alias.name}'
-    return names
-
-
-def _dotted(node: ast.expr, origins: dict[str, str]) -> str | None:
-    """The dotted origin of ``name`` or ``name.a.b``, ``None`` for anything else (a call, a subscript)."""
-    attrs: list[str] = []
-    while isinstance(node, ast.Attribute):
-        attrs.append(node.attr)
-        node = node.value
-    if not isinstance(node, ast.Name) or node.id not in origins:
-        return None
-    return '.'.join([origins[node.id], *reversed(attrs)])
-
-
 def _is_builder(dotted: str) -> bool:
     if not dotted.startswith('sqlalchemy.'):
         return False
@@ -124,14 +98,14 @@ def _is_zero(arg: ast.expr) -> bool:
 def _calls_into_db(arg: ast.expr, origins: dict[str, str]) -> bool:
     if not isinstance(arg, ast.Call):
         return False
-    dotted = _dotted(arg.func, origins)
+    dotted = _ast_scan.dotted(arg.func, origins)
     return dotted is not None and (dotted == 'src.db' or dotted.startswith('src.db.'))
 
 
 def count_rules(source: str, rel: str) -> dict[str, int]:
     """``{rule: sites}`` of one module's source; the rules that apply to ``rel`` only."""
     tree = ast.parse(source, filename=rel)
-    origins = _origins(tree)
+    origins = _ast_scan.import_origins(tree)
     in_db = rel.startswith(DB_LAYER)
     touches_db = any(o == m or o.startswith(f'{m}.') for o in origins.values() for m in _DB_MODULES)
     skip = _ast_scan.docstring_ids(tree)
@@ -146,7 +120,7 @@ def count_rules(source: str, rel: str) -> dict[str, int]:
                 found[RULE_OFFSET] += len(_OFFSET.findall(text))
         if not isinstance(node, ast.Call):
             continue
-        dotted = _dotted(node.func, origins)
+        dotted = _ast_scan.dotted(node.func, origins)
         attr = node.func.attr if isinstance(node.func, ast.Attribute) else None
         if attr == 'offset' and not (node.args and _is_zero(node.args[0])):
             found[RULE_OFFSET] += 1
