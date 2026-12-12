@@ -15,7 +15,7 @@ use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{EvictingGovernor, ModelId, VramBudget};
 use gpu_trt::fake::FakeTrt;
 use gpu_trt::{
-    Allocator, DeviceBlock, DeviceMemory, Library, Logger, Runtime, TrtApi, TrtError, TrtVersion,
+    Allocator, DeviceBlock, DeviceMemory, Library, Runtime, TrtApi, TrtError, TrtVersion,
 };
 
 /// Compiles the stand-in into `dir/libnvinfer.so.11` with `defines`.
@@ -155,7 +155,7 @@ fn allocator() -> Allocator {
 fn a_library_that_creates_no_runtime_fails_the_runtime_through_the_shim() {
     let (_dir, result) = open_stub(&["STUB_VERSION=110500", "STUB_BUILD=63"]);
     let lib = result.unwrap();
-    let err = Runtime::new(&lib, allocator(), Logger::new(|_, _| {})).unwrap_err();
+    let err = Runtime::new(&lib, allocator()).unwrap_err();
     assert!(
         matches!(
             err,

@@ -23,6 +23,8 @@ use frame_engine::metrics::{self, Metrics};
 use frame_engine::models::trt::needed;
 use frame_engine::photo::derived_files::DerivedStore;
 use frame_engine::pipeline::Pipeline;
+use frame_engine::refused::{self, Held};
+use frame_engine::restart::{self, Ledger};
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
 use frame_engine::stub::StubPipeline;
@@ -110,6 +112,12 @@ fn engines(action: &EnginesAction, settings: &Settings) -> Result<(Vec<String>, 
     let needs = needed::needed(&root, &settings.native, all)?;
     for why in &needs.unsupplied {
         tracing::warn!("engines: {why}");
+    }
+    if !needs.not_installed.is_empty() {
+        tracing::info!(
+            "engines: no engine is requested for the models with no weights installed: {}",
+            needs.not_installed.join(", ")
+        );
     }
     let wanted = needs.engines;
     if !check {
@@ -214,14 +222,7 @@ fn main() -> ExitCode {
                 })
             }
             (Some(Command::Engines { action }), _) => Ok(engines_exit(&action, &settings)),
-            (None, Some(PipelineChoice::Gpu)) => {
-                let metrics = Metrics::new();
-                let store = derived_store(&settings)?;
-                let pipeline =
-                    Arc::new(GpuPipeline::start(&settings, Arc::clone(&metrics), store)?);
-                let video = video::spawn(&settings, &pipeline).await?;
-                run(settings, metrics, pipeline, video).await
-            }
+            (None, Some(PipelineChoice::Gpu)) => run_gpu(settings).await,
             (None, Some(PipelineChoice::Stub) | None) => {
                 let roots = read_roots(&settings)?;
                 let metrics = Metrics::new();
@@ -239,7 +240,7 @@ fn main() -> ExitCode {
                 if args.stub_decode {
                     stub = stub.with_decode();
                 }
-                run(settings, metrics, Arc::new(stub), None).await
+                run(settings, metrics, Arc::new(stub), None, None).await
             }
         }
     });
@@ -282,13 +283,104 @@ fn derived_store(settings: &Settings) -> Result<Option<Arc<DerivedStore>>, Strin
     )
 }
 
+/// The GPU pipeline: waits out the back-off of the last failed run, starts, and serves. A start that is
+/// refused is written to the restart record with its reason (`restart.rs`) before the process exits.
+async fn run_gpu(settings: Settings) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let ledger = Ledger::at(restart::RECORD_PATH);
+    if wait_out_backoff(&settings, &ledger).await? == Held::Stopped {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let metrics = Metrics::new();
+    let store = derived_store(&settings)?;
+    let pipeline = match GpuPipeline::start(&settings, Arc::clone(&metrics), store) {
+        Ok(pipeline) => Arc::new(pipeline),
+        Err(refusal) => {
+            ledger.record(&refusal, restart::now_unix());
+            return Err(refusal.into());
+        }
+    };
+    let video = video::spawn(&settings, &pipeline).await?;
+    run(settings, metrics, pipeline, video, Some(ledger)).await
+}
+
+/// Clears the restart record once the run has stayed up for [`restart::HEALTHY_AFTER`]; the task is
+/// aborted when the run ends sooner.
+fn forget_failures_when_healthy(ledger: Option<Ledger>) -> Option<tokio::task::JoinHandle<()>> {
+    ledger.map(|ledger| {
+        tokio::spawn(async move {
+            tokio::time::sleep(restart::HEALTHY_AFTER).await;
+            ledger.clear();
+        })
+    })
+}
+
+/// Writes how the run ended to the restart record: a lost CUDA context is a failure, a stop is not.
+fn note_end(ledger: Option<&Ledger>, lost: bool) {
+    let Some(ledger) = ledger else { return };
+    if lost {
+        ledger.record("the CUDA context was lost", restart::now_unix());
+    } else {
+        ledger.clear();
+    }
+}
+
+/// What the front admits and how long it answers, from the settings.
+fn front_config(settings: &Settings) -> FrontConfig {
+    FrontConfig {
+        max_in_flight: settings.max_in_flight,
+        request_deadline_seconds: settings.request_deadline_seconds,
+    }
+}
+
+/// The gRPC server's message size and drain time, from the settings.
+fn serve_config(settings: &Settings) -> ServeConfig {
+    ServeConfig {
+        max_message_mib: settings.max_message_mib,
+        drain: Duration::from_secs_f64(settings.drain_seconds),
+    }
+}
+
+/// After a failed run, waits what is left of its back-off (`restart.rs`) before the pipeline starts,
+/// serving the refusal that says why on the engine's port meanwhile. `Stopped` when the container is
+/// being stopped.
+async fn wait_out_backoff(
+    settings: &Settings,
+    ledger: &Ledger,
+) -> Result<Held, Box<dyn std::error::Error>> {
+    let Some(failure) = ledger.last() else {
+        return Ok(Held::Elapsed);
+    };
+    let wait = failure.remaining(restart::now_unix());
+    if wait.is_zero() {
+        return Ok(Held::Elapsed);
+    }
+    tracing::warn!(
+        "failed run {} in a row ({}): waiting {} s before the next start",
+        failure.count,
+        failure.reason,
+        wait.as_secs()
+    );
+    let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
+    Ok(refused::hold(
+        listener,
+        front_config(settings),
+        serve_config(settings),
+        &failure.reason,
+        wait,
+    )
+    .await?)
+}
+
 /// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1). `video` is the video
 /// service that runs beside the photos; it drains on the same signal and the card is closed after.
+/// `ledger` keeps the restart record (`restart.rs`): a lost context is written to it, and a run that
+/// stays up for ten minutes, or stops cleanly, clears it.
 async fn run<P: Pipeline>(
     settings: Settings,
     metrics: Arc<Metrics>,
     pipeline: Arc<P>,
     video: Option<VideoTask>,
+    ledger: Option<Ledger>,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let scrape = TcpListener::bind(("0.0.0.0", settings.metrics_port)).await?;
     let listener = TcpListener::bind(("0.0.0.0", settings.port)).await?;
@@ -298,10 +390,8 @@ async fn run<P: Pipeline>(
     let metrics_server = tokio::spawn(metrics::serve(scrape, Arc::clone(&metrics), async {
         let _ = metrics_stopped.await;
     }));
-    let config = FrontConfig {
-        max_in_flight: settings.max_in_flight,
-        request_deadline_seconds: settings.request_deadline_seconds,
-    };
+    let config = front_config(&settings);
+    let healthy = forget_failures_when_healthy(ledger.clone());
     let (front, handle) = match pipeline.repository() {
         Some(repository) => Front::with_repository(
             Arc::clone(&pipeline),
@@ -334,11 +424,8 @@ async fn run<P: Pipeline>(
             ended = stopped => lost.set(ended.unwrap_or(false)),
         }
     };
-    let serve_config = ServeConfig {
-        max_message_mib: settings.max_message_mib,
-        drain: Duration::from_secs_f64(settings.drain_seconds),
-    };
-    serve(listener, front, handle, serve_config, shutdown).await?;
+    serve(listener, front, handle, serve_config(&settings), shutdown).await?;
+    healthy.iter().for_each(tokio::task::JoinHandle::abort);
     if let Some(video) = video {
         video.finished().await;
     }
@@ -347,6 +434,7 @@ async fn run<P: Pipeline>(
     let _ = tick.await;
     let _ = stop_metrics.send(());
     let _ = metrics_server.await;
+    note_end(ledger.as_ref(), lost.get());
     if lost.get() {
         tracing::error!("stopped after a lost CUDA context: exiting 1 for a restart");
         return Ok(ExitCode::FAILURE);

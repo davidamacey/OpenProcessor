@@ -237,9 +237,12 @@ _ms_export() { dc run --rm --no-deps -T -w /app model-export "$@"; }
 # weights pair at models/<name>/1/ (the sources are kept in the model cache's pytorch_models/).
 _ms_install_weights() { _ms_export python /app/export/install_weights.py --models-dir /app/models "$@"; }
 
-# _ms_engines_needed: the engines the frame engine's settings need (`op-frame-engine engines needed`, the one source
-# of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
-_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --model-dir /models; }
+# _ms_engines_needed: the engines of every model the install has put in the repository (`op-frame-engine engines
+# needed --all`, the one source of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
+# `--all` and not the start list: the start list leaves out the encoder family the install does not serve by default
+# (compose_inactive_encoder_models), and that family needs its engines for the switch to it; the engine leaves out a
+# model whose weights are not installed (the repository holds its config only).
+_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models; }
 
 # _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;
 # the builder writes each engine next to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even
@@ -252,13 +255,34 @@ _ms_engines_build_from() {
         --needed - --models-dir /app/models --prune "${rebuild[@]}" < "$1"
 }
 
-# _ms_engines_build: every needed engine, built (see the two helpers above).
+# _ms_engines_keep FILE MODEL...: FILE's request lines that are MODEL's (a line begins `{"model": "NAME", `), in
+# place. Returns 1 when none is left (every family of the models runs on the rust executor, or a text tower).
+_ms_engines_keep() {
+    local file="$1" patterns kept rc=0 m
+    shift
+    patterns="$(mktemp)" || return 2
+    kept="$(mktemp)" || return 2
+    for m in "$@"; do printf '{"model": "%s", \n' "$m"; done > "$patterns"
+    grep -F -f "$patterns" -- "$file" > "$kept" || rc=$?
+    cat -- "$kept" > "$file"
+    rm -f -- "$patterns" "$kept"
+    return "$rc"
+}
+
+# _ms_engines_build [MODEL...]: the needed engines (see the helpers above), built: every installed model's, or only
+# the named MODELs'. Nothing to build for the named models is not a failure.
 _ms_engines_build() {
     local needed rc=0
     needed="$(mktemp)" || return 1
     _ms_engines_needed > "$needed" || rc=$?
     # A dry run prints the compose line instead of running it: show it, it is not an engine list.
-    [[ "${OP_DRY_RUN:-0}" == "1" ]] && cat -- "$needed"
+    if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+        cat -- "$needed"
+    elif ((rc == 0 && $# > 0)) && ! _ms_engines_keep "$needed" "$@"; then
+        log_info "no TensorRT engine to build for: $*"
+        rm -f -- "$needed"
+        return 0
+    fi
     if ((rc == 0)); then
         _ms_engines_build_from "$needed" || rc=$?
     fi
@@ -266,9 +290,30 @@ _ms_engines_build() {
     return "$rc"
 }
 
-# model_setup_engines_check: every needed engine is current for this card and library (`engines check`
-# exits 0 only then); prints each engine's status.
-model_setup_engines_check() { dc run --rm --no-deps -T frame-engine engines check --model-dir /models; }
+# model_setup_run_group_engines GROUP: after a single group's install (`models install --only GROUP`), the engines of
+# that group's models, when the install's executor builds engines (model_setup_engines_enabled). A full install
+# builds them in its last group, `engines`, so only a single-group run needs this: without it the weights are
+# installed and the executor refuses the model for want of an engine. Returns 0 when nothing is to be built.
+model_setup_run_group_engines() {
+    local group="$1" models rc=0
+    models="$(model_setup_group_models "$group")"
+    [[ -n "$models" ]] || return 0
+    model_setup_engines_enabled || rc=$?
+    ((rc == 1)) && return 0
+    ((rc == 0)) || return 2
+    if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+        # shellcheck disable=SC2086  # a list of model names
+        _ms_dry_step "${group}_engines" _ms_engines_build $models
+        return 0
+    fi
+    log_step "engines of model group: ${group}"
+    # shellcheck disable=SC2086  # a list of model names
+    _ms_retry3 "${group}_engines" _ms_engines_build $models
+}
+
+# model_setup_engines_check: every needed engine (the list of _ms_engines_needed) is current for this card and
+# library (`engines check` exits 0 only then); prints each engine's status.
+model_setup_engines_check() { dc run --rm --no-deps -T frame-engine engines check --all --model-dir /models; }
 
 # _ms_run_group_steps GROUP RUNNER
 # Calls RUNNER STEP_NAME CMD... once per step. The installer passes a
@@ -409,6 +454,9 @@ model_setup_run_groups() {
     fi
     for g in "${groups[@]}"; do
         if model_setup_run_group "$g"; then
+            if [[ -n "$only" ]] && ! model_setup_run_group_engines "$g"; then
+                failed+=("${g}_engines")
+            fi
             continue
         else
             rc=$?

@@ -19,7 +19,7 @@ use crate::engine::{DataType, IoMode, ProfileShape, TensorFormat};
 use crate::errors::ErrorCode;
 use crate::ffi::{Callbacks, RawContext, RawEngine, RawRuntime, Shim, ShimSource};
 use crate::library::TrtVersion;
-use crate::runtime::Severity;
+use crate::runtime::{Logger, Severity};
 
 /// One IO tensor of a fake plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,11 +163,17 @@ impl std::fmt::Debug for FakeTrt {
 }
 
 impl FakeTrt {
-    /// A fake at the vendored version.
+    /// A fake at the vendored version whose messages go nowhere.
     pub fn new() -> Self {
+        Self::with_logger(Logger::new(|_, _| {}))
+    }
+
+    /// A fake at the vendored version whose one logger (the real library's: TensorRT keeps the first
+    /// logger it is given) is `logger`.
+    pub fn with_logger(logger: Logger) -> Self {
         Self {
             version: TrtVersion::vendored(),
-            shim: Arc::new(FakeShim(Mutex::default())),
+            shim: Arc::new(FakeShim(Mutex::default(), logger)),
         }
     }
 
@@ -202,7 +208,7 @@ impl TrtApi for FakeTrt {
     }
 }
 
-struct FakeShim(Mutex<State>);
+struct FakeShim(Mutex<State>, Logger);
 
 fn c(text: &str) -> CString {
     CString::new(text.replace('\0', " ")).unwrap_or_default()
@@ -280,6 +286,10 @@ impl State {
 }
 
 impl Shim for FakeShim {
+    fn logger(&self) -> Logger {
+        self.1.clone()
+    }
+
     fn runtime_create(&self, callbacks: &Callbacks) -> Option<RawRuntime> {
         let mut s = self.state();
         if let Some((code, description)) = s.failures.remove(&FakeCall::RuntimeCreate) {
@@ -291,7 +301,10 @@ impl Shim for FakeShim {
             callbacks: callbacks.clone(),
             alive: true,
         });
-        callbacks.log(severity(Severity::Info), &c("fake runtime created"));
+        // As the real shim's trampoline does: a logger that panics never unwinds into TensorRT.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.1.log(Severity::Info, "fake runtime created");
+        }));
         s.events.push(FakeEvent::RuntimeCreated(index));
         Some(RawRuntime::from_index(index))
     }
@@ -635,16 +648,6 @@ fn tensor<T>(
     let e = s.engine(raw)?;
     let name = name.to_str().ok()?;
     e.plan.tensors.iter().find(|t| t.name == name).map(f)
-}
-
-const fn severity(s: Severity) -> i32 {
-    match s {
-        Severity::InternalError => 0,
-        Severity::Error => 1,
-        Severity::Warning => 2,
-        Severity::Info => 3,
-        Severity::Verbose => 4,
-    }
 }
 
 const fn dtype_raw(d: DataType) -> i32 {

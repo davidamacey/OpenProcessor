@@ -81,12 +81,14 @@ A new card model or a TensorRT update makes the engines stale until they are bui
 commands of the engine binary say what is needed and what is current:
 
 ```bash
-op-frame-engine engines needed --model-dir /models   # one JSON request line per engine
-op-frame-engine engines check --model-dir /models    # status of each; exit 0 when all are current
+op-frame-engine engines needed --all --model-dir /models   # one JSON request line per engine
+op-frame-engine engines check --all --model-dir /models    # status of each; exit 0 when all are current
 ```
 
-`engines needed` lists the start list (`OP_FRAME_ENGINE_PRELOAD`), or every model with `--all`; an
-FP16 detector needs its FP32 engine too, which reruns an image whose FP16 output overflowed. The
+`engines needed` lists the start list (`OP_FRAME_ENGINE_PRELOAD`), or with `--all` every model whose weights
+are installed: a model that has its `config.pbtxt` in the repository and no version folder is left out, and the
+log names it. The install uses `--all`, so the encoder the engine does not serve by default (the other of PE
+and MobileCLIP) has its engines too and switching to it is not refused. An FP16 detector needs its FP32 engine too, which reruns an image whose FP16 output overflowed. The
 build reads those lines (`python export/trt/build_engines.py --needed <file>` in the export image).
 
 ## YOLO26 alongside YOLO11

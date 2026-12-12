@@ -28,7 +28,7 @@ use gpu_runtime::{
 };
 
 use crate::models::executor::{PlacedTails, TrtPlacement};
-use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Logger, Runtime, TrtVersion};
+use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Runtime, TrtVersion};
 use sha2::{Digest, Sha256};
 
 use super::detect::{DetectorTails, OpenRerun, Rerun, RerunCounts, Reruns, TrtDetect, TrunkRun};
@@ -159,7 +159,7 @@ impl TrtSessions {
             id.clone(),
             Arc::new(CardMemory(Arc::clone(device))),
         );
-        let runtime = Runtime::new(library, allocator, Logger::tracing(id.clone()))?;
+        let runtime = Runtime::new(library, allocator)?;
         let deserialized = Engine::deserialize(&runtime, &plan)?;
         let trunk = TrtTrunk::new(deserialized, &engine.record, tails.hw(), tails.roles())
             .map_err(|e| LoadError::Failed(e.to_string()))?;

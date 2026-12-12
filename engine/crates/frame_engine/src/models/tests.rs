@@ -637,6 +637,12 @@ async fn the_model_orders_its_stream_after_the_writers_event_and_the_host_waits_
     writer.complete();
     assert!(!gate.is_complete(), "the read is still queued");
     read.0.store(true, Ordering::SeqCst);
+    // the worker drops its job just after the answer is sent, so the job count that the gate also
+    // reads settles a moment after the call returns; bounded, so a gate that never opens still fails
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !gate.is_complete() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     assert!(gate.is_complete());
 }
 

@@ -61,6 +61,26 @@ project, and a project of the other size is refused until then.
 Healthy means the engine's models are loaded and the card answers. It is also on
 the metrics port (4613, `op_frame_engine_*` series, see [Monitoring](./monitoring.mdx)).
 
+## Restart back-off
+
+Docker restarts the engine whenever it exits (`restart: always`). On its own Docker waits 100 ms after the
+first exit, doubles the wait at every further exit up to one minute, and goes back to 100 ms once the
+container has run for 10 seconds ([Docker restart policies](https://docs.docker.com/reference/cli/docker/container/run/#restart)).
+That is too quick for a start that fails the same way every time (a model that is refused, a missing
+engine, a lost card). So the engine keeps its own record of how many runs in a row failed and why, in
+`/tmp/op-frame-engine-restart.json` inside the container (it survives Docker's restarts and goes with a
+re-created container), and waits before it starts again, as Kubernetes does for a crash-looping pod: 10 s
+after the first failure, doubling, at most 5 minutes
+([pod lifecycle, "Container restarts"](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#restart-policy)).
+A run that stays up for 10 minutes, or stops cleanly, clears the record, so the next failure is the first
+again. The failures that count are a start that is refused (the log names the step and the model) and a
+lost CUDA context.
+
+While it waits the engine is up but not ready: `./openprocessor status` shows it unhealthy, photos answer
+`engine_unavailable`, and the API's `/ready` says why instead of leaving a refused connection: the engine's
+answer carries `frame engine is waiting to restart after a failed run (<reason>); the next start is in <n> s`.
+A stop (`docker stop`, `./openprocessor stop`) ends the wait at once.
+
 ## What a 503 `engine_unavailable` means
 
 An ingest request answers **503** with `Retry-After` (5 seconds) and `"code": "engine_unavailable"`
@@ -148,7 +168,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 
-| `OP_FRAME_ENGINE_EXECUTOR` | `auto` | Which executor runs the models' networks: `auto` runs a current TensorRT engine and otherwise the `rust` executor, saying why; `rust` never uses TensorRT; `tensorrt` refuses a model with no current engine, naming the cause, and a refused model of the preload list stops the start (the container then restarts: read the log for the model's name). `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`family=value`, comma separated) overrides it per family. The text towers (`pe_text_encoder`, `mobileclip2_s2_text_encoder`) have no TensorRT engine and run on the `rust` executor under every value, FP32; the log says so once at each load |
+| `OP_FRAME_ENGINE_EXECUTOR` | `auto` | Which executor runs the models' networks: `auto` runs a current TensorRT engine and otherwise the `rust` executor, saying why; `rust` never uses TensorRT; `tensorrt` refuses a model with no current engine, naming the cause, and a refused model of the preload list stops the start (the container then restarts after the [back-off](#restart-back-off): read the log, or `/ready`, for the model's name). `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`family=value`, comma separated) overrides it per family. The text towers (`pe_text_encoder`, `mobileclip2_s2_text_encoder`) have no TensorRT engine and run on the `rust` executor under every value, FP32; the log says so once at each load |
 | `OP_FRAME_ENGINE_YOLO_PRECISION` | `auto` | `auto` runs the detectors in FP16 on a card of compute capability 8.0 or newer and in FP32 on an older one (for example sm_75, with a note in the log); `fp32` or `fp16` name it, and `fp16` on an older card refuses the model; an FP16 batch whose values overflow is run again in FP32 and counted (`op_frame_engine_model_fp16_fallbacks_total`) |
 | `OP_FRAME_ENGINE_FACES_PRECISION` | `auto` | `auto` runs the face models in FP16 on a card of compute capability 8.0 or newer (tensor cores) and in FP32 on an older one (for example a 7.5 card); `fp16` on an older card refuses the model |
 | `OP_FRAME_ENGINE_ENCODER_PRECISION` | `auto` | The same choice for the image encoders (PE-Core and the MobileCLIP image tower) on the TensorRT executor: `auto` runs an FP16 engine on a card of compute capability 8.0 or newer and an FP32 one below; `fp32` or `fp16` name it. The install builds the FP32 engine next to the FP16 one, and an image whose outputs hold a NaN or an infinity is run again on it and counted (`op_frame_engine_model_fp16_fallbacks_total`, `op_frame_engine_model_fp16_reruns_total`). A missing or out-of-date FP16 engine under `auto` serves the FP32 engine and says so in the log; `fp16` then refuses the model. The `rust` executor runs its own FP16 encoders under `auto` on 8.0 or newer (FP32 below) and counts the reruns in the same two series; a named `fp16` on a card below 8.0 refuses the model. The text towers stay FP32 |
@@ -193,7 +213,7 @@ the line to delete).
 | Photos or a request fail with `too_many_pings` or `GOAWAY` in the API log | The API's channels to the engine ping every 30 s, idle or not, and the engine's server accepts that (pings without calls, no more often than every 10 s): `frame_engine.front.SERVER_OPTIONS` and `src.clients.frame_engine.ENGINE_CHANNEL_OPTIONS`, kept in step by a test. A line saying `too_many_pings` means the two sides disagree again, for example an engine image older than the API's: update both. ([gRPC keepalive](https://grpc.io/docs/guides/keepalive/)) |
 | A photo fails `engine_unavailable` with `INTERNAL: Stream removed` or `frame of size 9 overflows local window` in the API log, and `fork_posix.cc ... Other threads are currently calling into gRPC, skipping fork() handlers` above it | A process of the API called `fork()` while engine calls were in flight; gRPC does not support that ([gRPC Python fork support](https://github.com/grpc/grpc/blob/master/doc/fork_support.md)). The one cause found was ExifTool's start-up (PyExifTool's `preexec_fn`); the API now starts its ExifTool processes at start-up, before it opens any engine channel, and without `preexec_fn`, so a start-up or a replacement never forks. A new `fork_posix.cc` line names a new cause: find the process that forks (`ps -ef --forest` in the API container). The call itself is also sent again, [see above](#a-photo-whose-engine-call-was-lost). |
 | The engine does not start (memory) | The card is too small for the sizes: `./openprocessor gpu plan`, lower `OP_FRAME_ENGINE_BUDGET_MIB` and `OP_FRAME_ENGINE_INPUT_MIB`, unload models you do not use, or preload fewer models with `OP_MODEL_PRELOAD` ([Ingest load profile](./ingest-load-profile.mdx)). |
-| Engine unready after a CUDA error | A lost CUDA context makes it refuse work as retryable, report not ready and exit; Docker restarts it and it is ready within seconds. Repeated restarts: check `nvidia-smi` and the driver. |
+| Engine unready after a CUDA error | A lost CUDA context makes it refuse work as retryable, report not ready and exit; Docker restarts it, and it waits 10 s before it starts again (doubling at each failure in a row, at most 5 minutes: [Restart back-off](#restart-back-off)). Repeated restarts: check `nvidia-smi` and the driver; the reason of the last failure is in `/ready` and the log. |
 | A model failed to load, `/health` or `/ready` names it | The API loads a model by unloading it first, waiting up to 30 seconds until it is no longer ready, then loading it, so that model answers unavailable for a second or two. If it stays unavailable: `./openprocessor logs frame-engine` for the reason, then `./openprocessor models repair`. The engine's own models are `pe_image_encoder`, the detector, and (for faces and text) the `uint8` SCRFD, ArcFace and PaddleOCR models. |
 | Ingest is slow | Look in this order: (1) `op_frame_engine_stage_seconds_total` per stage ([Ingest stage timing](./ingest-stage-timing.mdx)); the largest stage is the limit; (2) `op_frame_engine_overloads_total` rising means the card is full: [Ingest load profile](./ingest-load-profile.mdx); for `cause="slab"` the engine log's `slab overload` line names what held the region (the photo's own bytes and open calls, the region's bytes in use and its free blocks); (3) the database and search volumes on a spinning disk: [Storage](./storage.mdx); (4) `op_decode_route_total`: many `cpu_*` routes mean photos are not baseline JPEGs (PNG, WebP, progressive) and decode on the host inside the engine; `cpu_over_cap` means photos above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` decode reduced. |
 | Photos fail `decode_failed` | The file is not an image any decoder reads, or is above the megapixel limit. It is not retried. |

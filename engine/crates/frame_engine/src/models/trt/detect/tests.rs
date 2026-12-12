@@ -11,7 +11,7 @@ use gpu_runtime::fake::FakeProbe;
 use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeTensor, FakeTrt};
 use gpu_trt::{
-    Allocator, DataType, DeviceBlock, DeviceMemory, Engine, IoMode, Logger, ProfileShape, Runtime,
+    Allocator, DataType, DeviceBlock, DeviceMemory, Engine, IoMode, ProfileShape, Runtime,
     TensorFormat,
 };
 use yolors::arch::{Spec, Task, Template};
@@ -252,7 +252,7 @@ fn fake_engine(record: &EngineRecord, scratch: [u64; 2]) -> (FakeTrt, Engine) {
     );
     let memory = Arc::new(Memory(Mutex::new(1 << 30)));
     let allocator = Allocator::new(governor, ModelId::new("det"), memory);
-    let runtime = Runtime::new(&fake, allocator, Logger::new(|_, _| {})).expect("a runtime");
+    let runtime = Runtime::new(&fake, allocator).expect("a runtime");
     let engine = Engine::deserialize(&runtime, b"plan").expect("deserializes");
     (fake, engine)
 }

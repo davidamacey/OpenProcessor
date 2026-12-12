@@ -464,3 +464,46 @@ fn a_published_model_with_no_weights_still_stops_the_list() {
     let why = needed(repo.path(), &listed, false).expect_err("loud");
     assert!(why.contains("no version directory"), "{why}");
 }
+
+/// The repository as a real install leaves it: the seed puts the tracked `config.pbtxt` of every model there,
+/// and the install adds the version folder of the models whose weights it installed. The detector and the
+/// uint8 recogniser are installed; the FP32 recogniser (`arcface_w600k_r50`, which no group installs) has its
+/// config alone.
+fn seeded_repository() -> tempfile::TempDir {
+    let repo = repository();
+    let dir = repo.path().join("arcface_w600k_r50");
+    fs::create_dir_all(&dir).expect("the model folder");
+    fs::copy(
+        root().join("models/arcface_w600k_r50/config.pbtxt"),
+        dir.join("config.pbtxt"),
+    )
+    .expect("the tracked config");
+    repo
+}
+
+#[test]
+fn every_model_skips_a_model_with_no_version_folder_and_names_it() {
+    let repo = seeded_repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let got = needed(repo.path(), &auto, true).expect("a seeded repository lists");
+    let models: Vec<&str> = got.engines.iter().map(|n| n.model.as_str()).collect();
+    assert_eq!(
+        models,
+        [
+            "arcface_w600k_r50_uint8",
+            "arcface_w600k_r50_uint8",
+            "yolo26_small_trt",
+            "yolo26_small_trt"
+        ],
+        "the installed models only"
+    );
+    assert_eq!(got.not_installed, ["arcface_w600k_r50"]);
+}
+
+#[test]
+fn a_model_the_start_list_names_still_stops_the_list_when_it_is_not_installed() {
+    let repo = seeded_repository();
+    let listed = listing(&["yolo26_small_trt", "arcface_w600k_r50"]);
+    let why = needed(repo.path(), &listed, false).expect_err("the start list is loud");
+    assert!(why.contains("no version directory"), "{why}");
+}

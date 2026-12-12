@@ -11,7 +11,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{MIB, Mode, PLAN, fake, recording_logger, runtime};
+use common::{MIB, Mode, PLAN, fake, fake_logging, recording_logger, runtime};
 use gpu_runtime::ModelId;
 use gpu_trt::fake::{FakeCall, FakeEvent};
 use gpu_trt::{
@@ -317,7 +317,7 @@ fn failed_creation_of_runtime_engine_and_context_is_reported() {
         ModelId::new("detector"),
         Arc::clone(&memory) as Arc<dyn DeviceMemory>,
     );
-    let err = Runtime::new(&fake, allocator, gpu_trt::Logger::new(|_, _| {})).unwrap_err();
+    let err = Runtime::new(&fake, allocator).unwrap_err();
     assert!(err.to_string().contains("no CUDA"), "{err}");
 
     let (rt, _) = runtime(&fake, &memory, 64 * MIB);
@@ -339,15 +339,14 @@ fn failed_creation_of_runtime_engine_and_context_is_reported() {
 
 #[test]
 fn a_panicking_logger_never_unwinds_into_tensorrt() {
-    let fake = fake();
+    let fake = fake_logging(gpu_trt::Logger::new(|_, _| panic!("logger panics")));
     let memory = common::Memory::new(Mode::Aligned);
     let allocator = Allocator::new(
         common::governor(64 * MIB),
         ModelId::new("detector"),
         Arc::clone(&memory) as Arc<dyn DeviceMemory>,
     );
-    let logger = gpu_trt::Logger::new(|_, _| panic!("logger panics"));
-    let rt = Runtime::new(&fake, allocator, logger).unwrap();
+    let rt = Runtime::new(&fake, allocator).unwrap();
     let engine = Engine::deserialize(&rt, PLAN).unwrap();
     let mut ctx = ready(&engine);
     fake.fail_next(
@@ -373,15 +372,15 @@ fn a_panicking_allocation_fails_deserialization_with_tensorrts_null() {
 
 #[test]
 fn the_logger_receives_tensorrts_messages_and_recorded_errors() {
-    let fake = fake();
-    let memory = common::Memory::new(Mode::Aligned);
     let (logger, messages) = recording_logger();
+    let fake = fake_logging(logger);
+    let memory = common::Memory::new(Mode::Aligned);
     let allocator = Allocator::new(
         common::governor(64 * MIB),
         ModelId::new("detector"),
         Arc::clone(&memory) as Arc<dyn DeviceMemory>,
     );
-    let rt = Runtime::new(&fake, allocator, logger).unwrap();
+    let rt = Runtime::new(&fake, allocator).unwrap();
     assert!(Engine::deserialize(&rt, b"junk").is_err());
     let messages = messages.lock().unwrap();
     assert!(
@@ -393,6 +392,40 @@ fn the_logger_receives_tensorrts_messages_and_recorded_errors() {
         messages
             .iter()
             .any(|(s, m)| *s == Severity::Error && m.contains("InvalidArgument"))
+    );
+}
+
+/// TensorRT keeps the first logger it is given and warns "The logger passed into createInferRuntime differs
+/// from one already registered" for every other, once per model. Every runtime of a library therefore logs
+/// through the library's one logger (a runtime takes none of its own), and a runtime that outlives the first
+/// keeps working: the messages and the recorded errors of the second model reach the same sink, named by model.
+#[test]
+fn every_runtime_of_a_library_logs_through_its_one_logger() {
+    let (logger, messages) = recording_logger();
+    let fake = fake_logging(logger);
+    let memory = common::Memory::new(Mode::Aligned);
+    let make = |model: &str| {
+        let allocator = Allocator::new(
+            common::governor(64 * MIB),
+            ModelId::new(model),
+            Arc::clone(&memory) as Arc<dyn DeviceMemory>,
+        );
+        Runtime::new(&fake, allocator).unwrap()
+    };
+    let first = make("detector");
+    drop(first);
+    let second = make("recogniser");
+    assert!(Engine::deserialize(&second, b"junk").is_err());
+    let messages = messages.lock().unwrap();
+    let created = messages
+        .iter()
+        .filter(|(s, m)| *s == Severity::Info && m == "fake runtime created")
+        .count();
+    assert_eq!(created, 2, "{messages:?}");
+    assert!(
+        messages
+            .iter()
+            .any(|(s, m)| *s == Severity::Error && m.starts_with("recogniser: recorded "))
     );
 }
 

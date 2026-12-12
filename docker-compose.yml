@@ -128,6 +128,9 @@ services:
   frame-engine:
     image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.7.0}}
     logging: *default-logging
+    # Docker's own back-off (100 ms doubling to 1 minute, reset after 10 s up) is too quick for a start that
+    # fails every time; the engine waits 10 s doubling to 5 minutes itself and says why in /ready
+    # (docs-site operations/frame-engine.mdx, "Restart back-off").
     restart: always
     init: true
     ports:

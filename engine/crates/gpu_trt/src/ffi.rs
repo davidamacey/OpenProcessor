@@ -23,7 +23,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{self, NonNull};
 
-use crate::runtime::CallbackState;
+use crate::runtime::{CallbackState, Logger, Severity};
 
 /// `OP_TRT_MAX_DIMS`, `nvinfer1::Dims64::MAX_DIMS`.
 pub const MAX_DIMS: usize = 8;
@@ -63,10 +63,16 @@ pub type CreateRuntimeFn = unsafe extern "C" fn(*mut c_void, i32) -> *mut c_void
 #[derive(Clone, Copy)]
 pub struct OpTrtCallbacks {
     user: *mut c_void,
-    log: extern "C" fn(*mut c_void, i32, *const c_char),
     report_error: extern "C" fn(*mut c_void, i32, *const c_char) -> bool,
     allocate: extern "C" fn(*mut c_void, u64, u64, u32) -> *mut c_void,
     deallocate: extern "C" fn(*mut c_void, *mut c_void) -> bool,
+}
+
+/// `OpTrtLogSink`: the process's one logger.
+#[repr(C)]
+struct OpTrtLogSink {
+    user: *mut c_void,
+    log: extern "C" fn(*mut c_void, i32, *const c_char),
 }
 
 #[repr(C)]
@@ -90,6 +96,7 @@ unsafe extern "C" {
     fn op_trt_header_build() -> i32;
     fn op_trt_runtime_create(
         create: CreateRuntimeFn,
+        logger: *const OpTrtLogSink,
         callbacks: *const OpTrtCallbacks,
     ) -> *mut OpTrtRuntime;
     fn op_trt_runtime_destroy(runtime: *mut OpTrtRuntime);
@@ -194,6 +201,9 @@ handle_from_index!(RawContext);
 /// tests. Methods mirror `shim/op_trt_shim.h`; a failure is `None`, `false` or a negative number, and its
 /// reason went to the error recorder callback.
 pub trait Shim: Send + Sync + 'static {
+    /// The process's one logger: TensorRT messages and recorded errors go to it, whichever runtime they
+    /// come from (TensorRT keeps the first logger it is given, so a runtime has none of its own).
+    fn logger(&self) -> Logger;
     /// `op_trt_runtime_create`.
     fn runtime_create(&self, callbacks: &Callbacks) -> Option<RawRuntime>;
     /// `op_trt_runtime_destroy`.
@@ -255,6 +265,9 @@ pub trait ShimSource {
 /// The real shim: the C functions, with the `createInferRuntime_INTERNAL` of the opened library.
 pub struct CShim {
     create: CreateRuntimeFn,
+    /// Leaked: the shim hands TensorRT a pointer to it, and TensorRT may call it until the process ends
+    /// (the logger must outlive every object made through it).
+    logger: &'static Logger,
 }
 
 impl CShim {
@@ -262,8 +275,11 @@ impl CShim {
     ///
     /// `create` is `createInferRuntime_INTERNAL` of a TensorRT library whose version matches the
     /// vendored headers and that stays loaded for the life of the process.
-    pub unsafe fn new(create: CreateRuntimeFn) -> Self {
-        Self { create }
+    pub unsafe fn new(create: CreateRuntimeFn, logger: Logger) -> Self {
+        Self {
+            create,
+            logger: Box::leak(Box::new(logger)),
+        }
     }
 }
 
@@ -296,10 +312,21 @@ fn copy_c_string(text: *const c_char) -> Option<String> {
 // is a live object of the kind the shim function expects, created by this `CShim`; names are
 // NUL-terminated `CStr`s that outlive the call; `create` is valid by `CShim::new`'s contract.
 impl Shim for CShim {
+    fn logger(&self) -> Logger {
+        self.logger.clone()
+    }
+
     fn runtime_create(&self, callbacks: &Callbacks) -> Option<RawRuntime> {
+        let sink = OpTrtLogSink {
+            user: ptr::from_ref(self.logger).cast_mut().cast(),
+            log: log_trampoline,
+        };
         // SAFETY: the table's `user` points at the `CallbackState` the caller keeps alive until after
-        // `runtime_destroy` (runtime.rs); the shim copies the table.
-        let raw = unsafe { op_trt_runtime_create(self.create, &raw const callbacks.table) };
+        // `runtime_destroy` (runtime.rs); the shim copies the table. The sink's `user` is the leaked
+        // logger, valid for the process; the shim copies the sink too, and keeps only the first.
+        let raw = unsafe {
+            op_trt_runtime_create(self.create, &raw const sink, &raw const callbacks.table)
+        };
         NonNull::new(raw.cast()).map(RawRuntime)
     }
 
@@ -446,17 +473,11 @@ impl Callbacks {
         Self {
             table: OpTrtCallbacks {
                 user: ptr::from_ref(state).cast_mut().cast(),
-                log: log_trampoline,
                 report_error: report_trampoline,
                 allocate: allocate_trampoline,
                 deallocate: deallocate_trampoline,
             },
         }
-    }
-
-    /// Calls the `log` entry as TensorRT would (the fake's way in).
-    pub fn log(&self, severity: i32, message: &CStr) {
-        (self.table.log)(self.table.user, severity, message.as_ptr());
     }
 
     /// Calls the `report_error` entry as TensorRT would.
@@ -491,8 +512,10 @@ fn text(message: *const c_char) -> String {
 
 extern "C" fn log_trampoline(user: *mut c_void, severity: i32, message: *const c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(state) = state(user) {
-            state.log(severity, &text(message));
+        // SAFETY: `user` is the leaked `Logger` of the `CShim` that made the sink (`CShim::runtime_create`),
+        // valid for the rest of the process.
+        if let Some(logger) = unsafe { user.cast::<Logger>().as_ref() } {
+            logger.log(Severity::from_raw(severity), &text(message));
         }
     }));
 }

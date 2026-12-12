@@ -9,7 +9,7 @@ The engine runs on the caller's CUDA stream and reads and writes the caller's de
 | Path | What it holds |
 |---|---|
 | `include/` | TensorRT's runtime headers, tag `v11.5`, vendored unchanged below one header line (Apache-2.0, `ATTRIBUTION.md`) |
-| `shim/op_trt_shim.{h,cpp}` | 24 C functions over opaque handles, wrapping `IRuntime`, `ICudaEngine` and `IExecutionContext`. The C++ side holds the logger, error recorder and GPU allocator, which call back into Rust |
+| `shim/op_trt_shim.{h,cpp}` | 24 C functions over opaque handles, wrapping `IRuntime`, `ICudaEngine` and `IExecutionContext`. The C++ side holds one logger for the whole process (TensorRT keeps the first logger it is given, and warns of every other) and, per runtime, the error recorder and GPU allocator, which call back into Rust |
 | `shim/cuda_runtime_api.h` | The two CUDA types the headers name (`cudaStream_t`, `cudaEvent_t`), so the shim builds with no CUDA toolkit |
 | `build.rs` | Compiles the shim with `cc` (C++17, all warnings errors; the vendored headers are system includes) |
 | `src/ffi.rs` | The C declarations, the `Shim` trait over them, and the callback trampolines (`catch_unwind` at the boundary) |
