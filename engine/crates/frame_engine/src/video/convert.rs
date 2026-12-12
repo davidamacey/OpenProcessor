@@ -1,4 +1,4 @@
-//! Decoded frame to RGB: the numbers `kernels/video.cu` is given and a host reference of its
+//! Decoded frame to RGB: the numbers the conversion kernels (`gpu_nn`'s `vprep`) are given and a host reference of their
 //! arithmetic, line for line.
 //!
 //! A frame arrives as the planes NVDEC wrote: luma, then interleaved Cb Cr at half the width and
@@ -130,7 +130,7 @@ fn clamp_index(v: i64, hi: usize) -> usize {
     usize::try_from(v.clamp(0, hi as i64 - 1)).unwrap_or(0)
 }
 
-/// The RGB of one output pixel, as `video.cu` computes it.
+/// The RGB of one output pixel, as the `vprep` kernels compute it.
 fn pixel(
     planes: &[u8],
     layout: &Planes,
@@ -174,7 +174,7 @@ fn pixel(
     ]
 }
 
-/// The displayed frame of `planes` as interleaved RGB: the host reference of `video.cu`.
+/// The displayed frame of `planes` as interleaved RGB: the host reference of the `vprep` kernels.
 ///
 /// `cut` is the crop (left, top, width, height) and `turns` the clockwise quarter turns; the
 /// output is `cut.shown` wide and high.

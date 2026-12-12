@@ -43,7 +43,7 @@ pub(crate) const CRATE_DIR: &str = "crates/frame_engine_cubins";
 pub(crate) const MANIFEST: &str = "kernels/frame_cubins.toml";
 
 /// The kernel files (without `.cu`), which are the names `frame_engine` loads them under.
-pub(crate) const PROGRAMS: [&str; 8] = [
+pub(crate) const PROGRAMS: [&str; 7] = [
     "prep",
     "orient",
     "colour",
@@ -51,7 +51,6 @@ pub(crate) const PROGRAMS: [&str; 8] = [
     "planes_to_rgb",
     "ocr_warp",
     "faces_warp",
-    "video",
 ];
 
 /// The architectures with an exact cubin: Turing through Blackwell, `sm_86` (the cards the engine

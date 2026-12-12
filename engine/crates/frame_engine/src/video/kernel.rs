@@ -1,41 +1,50 @@
-//! `video.cu`'s two kernels and how they are launched: a decoded NV12 or P016 frame to the shown RGB
-//! frame, with the crop and the turn done on the way.
+//! The conversion kernels and how they are launched: a decoded NV12 or P016 frame to the shown
+//! RGB frame, with the crop and the turn done on the way. The kernels are `gpu_nn`'s `vprep` area
+//! (plan 06 K4a), on a kernel runtime of the card's own, as the tracker's are.
 //!
 //! The arithmetic (the coefficients, the source pixel of each output pixel) is
 //! [`super::convert`]'s, which holds the host reference the device leg is judged against.
+//!
+//! The launch is queued on the video's own prep stream through its cudarc view
+//! ([`Stream::cuda_stream`]: the same driver stream), so the wait on the decoder's event, the
+//! frees of pool memory and the stream's synchronize order the conversion exactly as they ordered
+//! the kernel this replaced; no event or host wait is added.
 
-use gpu_frame::{Context, DeviceRange, Kernel, KernelArg, Kernels, Stream};
+use gpu_frame::{DeviceRange, Stream};
+use gpu_nn::kernels::track::SpanMut;
+use gpu_nn::kernels::vprep::{Frame, Vprep};
+use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
+use gpu_nn::reference::vprep::{Coefficients, Cut, Format, Layout};
 use gpu_video::session::{DecodedFrame, PixelFormat};
 use std::sync::Arc;
 
-use super::convert::{Conversion, Planes, quarter_turns};
+use super::convert::{Conversion, quarter_turns};
 use super::sampling::Geometry;
 use crate::fault::GpuFault;
-use crate::kernels::orient_launch;
 
 /// The converters of the two sample formats.
 pub struct VideoKernels {
-    nv12: Kernel,
-    p016: Kernel,
+    vprep: Vprep,
+    /// Keeps the runtime (and so the loaded module's context handle) alive with the kernels.
+    _runtime: NnRuntime,
 }
 
-fn int(v: u32, what: &str) -> Result<i32, GpuFault> {
-    i32::try_from(v).map_err(|_| GpuFault::Failed(format!("{what} {v} does not fit 31 bits")))
+fn failed(e: impl std::fmt::Display) -> GpuFault {
+    GpuFault::Failed(e.to_string())
 }
 
 impl VideoKernels {
-    /// The kernels of the card `ctx` is on.
+    /// The kernels of card `ordinal`, on a runtime opened for them.
     ///
     /// # Errors
     ///
-    /// The build has no cubin for the card's architecture, the driver refuses one, or an entry
-    /// point is missing.
-    pub fn load(ctx: &Arc<Context>) -> Result<Self, GpuFault> {
-        let loader = Kernels::new(ctx)?;
-        let module = loader.load("video.cu", frame_engine_cubins::VIDEO)?;
+    /// The runtime cannot be opened, or the build has no `vprep` kernels for the card.
+    pub fn load(ordinal: usize) -> Result<Self, GpuFault> {
+        let runtime = open_runtime(ordinal, Options::default()).map_err(failed)?;
+        let vprep = Vprep::load(&runtime).map_err(failed)?;
         Ok(Self {
-            nv12: module.function("nv12_to_rgb")?,
-            p016: module.function("p016_to_rgb")?,
+            vprep,
+            _runtime: runtime,
         })
     }
 
@@ -47,7 +56,8 @@ impl VideoKernels {
     ///
     /// # Errors
     ///
-    /// `dst` is too small, a size does not fit the kernel's 32-bit arguments, or the launch fails.
+    /// `dst` is too small, a size does not fit the kernel's 32-bit arguments, the cut leaves the
+    /// coded picture, or the launch fails.
     pub fn convert(
         &self,
         stream: &Arc<Stream>,
@@ -56,43 +66,50 @@ impl VideoKernels {
         rotation_deg: i32,
         dst: &dyn DeviceRange,
     ) -> Result<(), GpuFault> {
-        let (out_w, out_h) = (geometry.shown.width, geometry.shown.height);
-        let need = out_w as usize * out_h as usize * 3;
+        let need = geometry.shown.width as usize * geometry.shown.height as usize * 3;
         let out = dst.checked_addr(0, need)?;
-        let planes = Planes {
-            format: frame.format,
+        let layout = Layout {
+            format: match frame.format {
+                PixelFormat::Nv12 => Format::Nv12,
+                PixelFormat::P016 => Format::P016,
+            },
             pitch: frame.pitch,
             coded_width: frame.coded_width,
             coded_height: frame.coded_height,
         };
-        let c = Conversion::of(frame.colour).as_args();
-        let mut args = vec![
-            KernelArg::U64(frame.luma_ptr),
-            KernelArg::I32(int(
-                u32::try_from(frame.pitch).unwrap_or(u32::MAX),
-                "frame pitch",
-            )?),
-            KernelArg::I64(
-                i64::try_from(planes.chroma_offset())
-                    .map_err(|e| GpuFault::Failed(e.to_string()))?,
-            ),
-            KernelArg::I32(int(frame.coded_width, "coded width")?),
-            KernelArg::I32(int(frame.coded_height, "coded height")?),
-            KernelArg::I32(int(geometry.left, "crop left")?),
-            KernelArg::I32(int(geometry.top, "crop top")?),
-            KernelArg::I32(int(geometry.width, "crop width")?),
-            KernelArg::I32(int(geometry.height, "crop height")?),
-            KernelArg::I32(int(quarter_turns(rotation_deg), "turns")?),
-            KernelArg::I32(int(out_w, "output width")?),
-            KernelArg::I32(int(out_h, "output height")?),
-        ];
-        args.extend(c.map(KernelArg::F32));
-        args.push(KernelArg::U64(out));
-        let kernel = match frame.format {
-            PixelFormat::Nv12 => &self.nv12,
-            PixelFormat::P016 => &self.p016,
+        let cut = Cut {
+            left: geometry.left,
+            top: geometry.top,
+            width: geometry.width,
+            height: geometry.height,
         };
-        kernel.launch(&orient_launch(out_w, out_h)?, stream, &args)?;
-        Ok(())
+        let c = Conversion::of(frame.colour);
+        let coefficients = Coefficients {
+            y_off: c.y_off,
+            y_mul: c.y_mul,
+            c_mul: c.c_mul,
+            rv: c.rv,
+            gu: c.gu,
+            gv: c.gv,
+            bu: c.bu,
+        };
+        let planes = Frame {
+            planes: frame.luma_ptr,
+            layout,
+        };
+        // SAFETY: `luma_ptr` addresses the decoder's luma rows followed by its chroma rows
+        // (`layout.bytes()` bytes at `pitch`), mapped until the sink call that handed `frame`
+        // over returns; the caller waits for `stream` before then. `out` is `need` bytes of the
+        // ring slot `dst`, checked above, which only this stream writes until the caller's fence.
+        unsafe {
+            self.vprep.convert(
+                stream.cuda_stream(),
+                &planes,
+                (&cut, quarter_turns(rotation_deg)),
+                &coefficients,
+                SpanMut::from_device(out, need),
+            )
+        }
+        .map_err(failed)
     }
 }

@@ -299,7 +299,7 @@ impl<C: VideoCalls> Card<C> {
     ) -> Result<Self, GpuFault> {
         let loader = Kernels::new(&parts.ctx)?;
         let prep = PrepKernels::load(&loader)?;
-        let video = VideoKernels::load(&parts.ctx)?;
+        let video = VideoKernels::load(parts.ctx.ordinal())?;
         Ok(Self {
             parts,
             stills: Stills::new(STILL_ENCODERS, SLOT_WAIT),

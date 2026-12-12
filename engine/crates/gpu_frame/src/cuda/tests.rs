@@ -87,3 +87,23 @@ fn a_2d_memset_writes_its_rows_only() {
         "past the range"
     );
 }
+
+/// On a card: work queued through the cudarc view of a stream runs in order with the stream's own
+/// work, so a read on the stream sees a cudarc memset with no event or host wait between them.
+#[test]
+#[ignore = "needs a card"]
+fn the_cudarc_view_queues_on_the_same_stream() {
+    use cudakit::cudarc::driver::result;
+    let ctx = Context::new(0).expect("card 0");
+    let stream = Stream::new(&ctx).expect("stream");
+    assert_eq!(stream.cuda_stream().cu_stream(), stream.raw());
+    let arena = crate::InputArena::new(&ctx, 1 << 20).expect("arena");
+    let slot = arena.slice_now(64).expect("a slot");
+    stream.memset(&slot, 0, 64, 1).expect("memset");
+    // SAFETY: the slot's 64 bytes are live device memory of this context, and the view's stream is
+    // the one the read below is queued on.
+    unsafe { result::memset_d8_async(slot.device_addr(), 5, 64, stream.cuda_stream().cu_stream()) }
+        .expect("memset through the view");
+    let bytes = stream.read_to_host(&slot).expect("read");
+    assert!(bytes.iter().all(|&b| b == 5));
+}

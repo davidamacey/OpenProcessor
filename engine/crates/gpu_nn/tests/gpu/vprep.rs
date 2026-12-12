@@ -5,8 +5,9 @@
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- vprep::`
 
 use cudakit::Error;
-use cudakit::cudarc::driver::DevicePtr;
+use cudakit::cudarc::driver::{DevicePtr, DevicePtrMut};
 use gpu_nn::kernels::NnRuntime;
+use gpu_nn::kernels::track::SpanMut;
 use gpu_nn::kernels::vprep::{Frame, Vprep};
 use gpu_nn::reference::vprep::{Coefficients, Cut, Format, Layout, convert};
 
@@ -27,19 +28,20 @@ fn on_the_device(
     let mut out = stream.alloc_zeros::<u8>(case.output_len())?;
     {
         let (address, _guard) = device.device_ptr(stream);
+        let (target, _written) = out.device_ptr_mut(stream);
         let frame = Frame {
             planes: address,
             layout,
         };
         // SAFETY: `device` holds `layout.bytes()` bytes of planes laid out as `layout` says and stays
-        // alive until the copy back below; `out` is the output's size.
+        // alive until the copy back below; `out` is the output's size and only this stream uses it.
         unsafe {
             kernel.convert(
                 stream,
                 &frame,
                 (&case.cut, case.turns),
                 &case.coefficients(),
-                &mut out.as_view_mut(),
+                SpanMut::from_device(target, case.output_len()),
             )?;
         }
     }
@@ -125,6 +127,7 @@ fn a_cut_that_leaves_the_picture_is_refused() -> Result<(), Error> {
     let device = stream.clone_htod(&vec![0u8; layout.bytes()])?;
     let mut out = stream.alloc_zeros::<u8>(10 * 8 * 3)?;
     let (address, _guard) = device.device_ptr(stream);
+    let (target, _written) = out.device_ptr_mut(stream);
     let frame = Frame {
         planes: address,
         layout,
@@ -143,7 +146,8 @@ fn a_cut_that_leaves_the_picture_is_refused() -> Result<(), Error> {
             &frame,
             (&too_wide, 0),
             &coefficients,
-            &mut out.as_view_mut(),
+            // SAFETY: the allocation holds the output's 10 x 8 x 3 bytes.
+            SpanMut::from_device(target, 10 * 8 * 3),
         )
     };
     assert!(refused.is_err());
