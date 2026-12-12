@@ -33,6 +33,7 @@ from src.db.models.accounts import user_key_column
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, check, in_list
 from src.domain.graph_model import AWAY_EVIDENCE
+from src.domain.privacy_display import ACTION_COLUMNS, ACTION_ORDER
 
 
 RULE_SUBJECT_KINDS = ('person', 'class', 'text', 'date_range', 'annual_date', 'place', 'album')
@@ -591,24 +592,33 @@ class RenderMember(Base):
     project_id: Mapped[uuid.UUID] = project_column()
 
 
-class PlateTextPolicy(Base):
-    """The privacy mode of plate text, one row per project (no row reads as ``raw``)."""
+class PrivacyPolicy(Base):
+    """The privacy settings of a project, one row per project: the plate text mode and its retention, and the display
+    action of faces and plates on each surface of the person's account (plan 15 section 4.2). No row reads as plate mode
+    ``raw`` and every action ``show``."""
 
-    __tablename__ = 'plate_text_policies'
+    __tablename__ = 'privacy_policies'
     __table_args__ = (
-        check('mode', in_list('mode', PLATE_TEXT_MODES)),
+        check('plate_mode', in_list('plate_mode', PLATE_TEXT_MODES)),
         check('raw_retention_days', 'raw_retention_days IS NULL OR raw_retention_days >= 1'),
+        *(check(column, in_list(column, ACTION_ORDER)) for column in ACTION_COLUMNS.values()),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
     )
-    mode: Mapped[str]
+    plate_mode: Mapped[str]
     raw_retention_days: Mapped[int | None] = mapped_column(Integer)
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]
     updated_by_user_key: Mapped[int | None] = user_key_column()
+    face_in_app: Mapped[str] = mapped_column(server_default='show')
+    face_shares: Mapped[str] = mapped_column(server_default='show')
+    face_exports: Mapped[str] = mapped_column(server_default='show')
+    plate_in_app: Mapped[str] = mapped_column(server_default='show')
+    plate_shares: Mapped[str] = mapped_column(server_default='show')
+    plate_exports: Mapped[str] = mapped_column(server_default='show')
 
 
 class MeaningDetail(Base):

@@ -269,8 +269,8 @@ def apply_grants(conn: Connection, settings: DatabaseSettings) -> None:
 
 # The functions of ``txt``, which ``src/db/sql/txt_search.sql`` creates and a test compares with this list:
 # seven definer functions that read or write the copies, ``near_folds`` (the two-edit search) and the pure
-# helper ``deletion_keys`` they and the writer share. The application is granted these and nothing on the two
-# tables: it reads and writes the copies through the functions only (15b section 8).
+# helpers ``deletion_keys`` and ``lookalike_key`` they and the writer share. The application is granted these and
+# nothing on the two tables: it reads and writes the copies through the functions only (15b section 8).
 TEXT_FUNCTIONS = (
     'fragment_items(text, integer)',
     'word_items(text[], integer)',
@@ -282,6 +282,7 @@ TEXT_FUNCTIONS = (
     'deletion_keys(text, integer)',
     'near_folds(text, integer, integer)',
     'box_text_count(bigint[], integer)',
+    'lookalike_key(text)',
 )
 
 

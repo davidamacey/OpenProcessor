@@ -17,6 +17,7 @@ from sqlalchemy import text
 from src.db.queries.library_filter.visibility import visibility_clause
 from src.db.repos.library_albums import LIVE_ALBUMS
 from src.db.repos.line_on_box import LINE_ON_BOX, LINE_OVERLAP
+from src.domain.client_names import CLIENT_NAME_KEY
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
 
@@ -70,7 +71,8 @@ VIDEO_ROWS_SQL = text('SELECT count(*)::bigint FROM library_videos WHERE project
 (``ix_library_videos_size``, index only: its first column is the project)."""
 
 BASE_SQL = text(
-    'SELECT p.image_id, p.content_sha256, p.imohash, p.source_identifier, p.storage_key, p.source_state, '
+    'SELECT p.image_id, p.content_sha256, p.imohash, p.source_identifier, '
+    'p.client_metadata ->> :name_key AS client_name, p.storage_key, p.source_state, '
     'p.width, p.height, p.size_bytes, p.media_kind, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
@@ -277,7 +279,9 @@ async def photo_base(
     session: AsyncSession, project_id: uuid.UUID, photo_key: int
 ) -> Mapping[str, Any] | None:
     """The photo with its read capture and its folded state: three primary-key lookups."""
-    result = await session.execute(BASE_SQL, {'key': photo_key, 'project': project_id})
+    result = await session.execute(
+        BASE_SQL, {'key': photo_key, 'project': project_id, 'name_key': CLIENT_NAME_KEY}
+    )
     return _first(result)
 
 

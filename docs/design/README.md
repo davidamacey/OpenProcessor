@@ -31,7 +31,9 @@ detector speed work, the video gate and the three-stack benchmark;
 [`06_video_gpu_pipeline_plan.md`](v080_rust/06_video_gpu_pipeline_plan.md) designs the video GPU pipeline and
 [`06a_video_lanes_and_order.md`](v080_rust/06a_video_lanes_and_order.md) orders its lanes, superseding plan 05's
 video speed steps where they overlap; [`06b_video_stages_design.md`](v080_rust/06b_video_stages_design.md) designs
-lane D1's staged per-video pipeline. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+lane D1's staged per-video pipeline; [`17_culling_and_photo_quality_plan.md`](v080_rust/17_culling_and_photo_quality_plan.md)
+plans culling and photo quality (eyes closed and smile, jump to the face, compare, why blurry, RAW+JPEG stacks, camera
+clocks, tags in exported copies, the undo list, box quality in projects). This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 

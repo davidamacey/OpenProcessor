@@ -212,6 +212,20 @@ READ_TIME_ONLY: Final = {
         "the boxes of a video's kept stills are read by a send to a labeling project and by no view rule or tile: "
         'nothing a phone shows moves when they are written'
     ),
+    'outbound_copies': (
+        'a burned copy is served only to a person outside the account, through a share, a download or a zip, '
+        'and a phone reads a shared album by its own routes: nothing a phone shows moves when a copy is written'
+    ),
+    'still_box_texts': (
+        "a plate's reading on a video's still is read by the analyst and the follow-up pass and by no view rule or "
+        'tile: nothing a phone shows moves when it is written'
+    ),
+    'following_alerts': (
+        'an alert and its sightings are read by the following routes alone and by no view rule or tile: nothing a '
+        'phone shows moves when the sweep writes them'
+    ),
+    'following_alert_sightings': 'as following_alerts: the members of an alert, read by the following routes alone',
+    'following_known': "as following_alerts: the person's own list of vehicles that never alert",
     'video_playables': (
         "the preview of a video tile: a preview turning ready sets the tile's preview url and never moves "
         'a photo into or out of the view; a phone reads it at the next page of tiles'

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from src.domain.processing_choice import STAGES
 from src.services.near_duplicates import pending
 
 
@@ -49,8 +50,11 @@ def _row(monkeypatch: pytest.MonkeyPatch, processing: dict[str, Any] | None) -> 
 
 
 def _stages(**off: bool) -> dict[str, Any]:
-    stages = dict.fromkeys(('detect', 'region', 'embed_crops', 'embed_frame', 'ocr', 'near_duplicates', 'signals', 'clustering'), True)  # fmt: skip
-    return {'preset': 'custom', 'stages': {**stages, 'previews': False, **off}}
+    """A stored custom choice with every stored stage key, as the full preset runs them: ``pose``,
+    ``open_vocab`` and ``previews`` are in no preset, so they are off. Built from ``STAGES`` so a stage
+    added later cannot leave the document short of a key (a short document is malformed and still marks)."""
+    stages = {s: s not in {'pose', 'open_vocab', 'previews'} for s in STAGES if s != 'faces'}
+    return {'preset': 'custom', 'stages': {**stages, **off}}
 
 
 @pytest.mark.asyncio

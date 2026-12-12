@@ -104,7 +104,6 @@ export class PictureWarmer {
     this.cancel();
     const limits = this.#limits();
     if (limits.inFlight === 0) return;
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local, consumed within this call
     const seen = new Set<string>();
     this.#queue = pictures
       .filter(

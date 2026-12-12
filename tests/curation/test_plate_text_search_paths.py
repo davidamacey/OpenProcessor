@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
-from src.db.repos.plate_text_policies import PolicyRow
+from src.db.repos.privacy_policies import PolicyRow
 from src.services.curation import plate_text_mode as hook, region_text_search as search
 from src.services.record import context as record_context
 

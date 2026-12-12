@@ -86,7 +86,7 @@ async def test_a_share_with_its_switch_on_serves_nothing_once_the_ceiling_is_off
     """The ceiling is read through the real mode rule (a stored row of ``raw`` does not beat it)."""
 
     async def row(*_a: Any) -> Any:
-        return SimpleNamespace(mode='raw')
+        return SimpleNamespace(plate_mode='raw')
 
     async def texts(*_a: Any) -> list[str]:
         return ['AB 12 CD']
@@ -117,7 +117,7 @@ async def test_the_ceiling_off_closes_the_typed_search_and_the_filter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def row(*_a: Any) -> Any:
-        return SimpleNamespace(mode='raw')
+        return SimpleNamespace(plate_mode='raw')
 
     monkeypatch.setattr(plate_text_mode, 'read_policy', row)
     monkeypatch.setenv(CEILING_ENV, 'off')

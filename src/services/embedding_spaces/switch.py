@@ -49,10 +49,12 @@ if TYPE_CHECKING:
     from src.services.core_encoder import CoreEncoder, CoreKey
     from src.services.embedding_spaces.capacity import SpaceCapacity
 
-TARGETS = (*spaces.DEFAULT_TARGETS, Target.VIDEO_FRAME)
-"""What the switch moves: the library's frame, item and box spaces and its video-frame space, so both encoders
-stay usable for video. A video-frame space has no pictures in the record to re-embed (the sampled frame is not
-kept): its build finds nothing, and the analysis fills it as videos are analysed again."""
+TARGETS = (*spaces.DEFAULT_TARGETS, Target.VIDEO_FRAME, Target.VIDEO_TRACK)
+"""What the switch moves: the library's frame, item and box spaces and its video-frame and video-track spaces, so both
+encoders stay usable for video. Neither has pictures in the record to re-embed (the sampled frame is not kept, and a
+track's vector cannot be made again from a stored still): their builds find nothing, and the analysis fills them as
+videos are analysed again (``ANALYSIS_TARGETS``). A track vector made by the other encoder is refused, never stored
+(``video_frames.usable_appearance``)."""
 REQUESTER = 'library_encoder'
 
 #: A job that has not ended: running or waiting (``interrupted`` is resumed by the runtime).

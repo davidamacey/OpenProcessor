@@ -6,8 +6,10 @@
 
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
-One checkpoint serves both shape buckets of the engine, the frame encoder at 336 and the crop encoder at 224
-(the crop encoder's size, ``PE_CROP_SIZE``): the file keeps PyTorch's layouts and tensors, the position embedding is
+One checkpoint serves every shape bucket of the engine: by default the pretrain size (the frame encoder at 336 for
+L14) and the crop encoder's 224 (``PE_CROP_SIZE``), or the sizes ``--buckets`` names (the L14 crop encoder at the
+smaller 168 and 112, the light variants at 256 and 224). ``--variant`` picks the checkpoint's architecture (the
+pinned ones of ``download_pe_weights.PINS``: L14-336, B16-224, S16-384, T16-384); the file keeps PyTorch's layouts and tensors, the position embedding is
 resampled and the rotary grid rebuilt per bucket at load, by the same rules as the PyTorch source
 (``_sample_abs_posemb``, ``Rope2D.update_grid``). The ``spec`` of the manifest records every attribute of the
 live ``VisionTransformer`` (width, depth, heads, MLP ratios, patch size, pooling head, rotary base, buckets).
@@ -33,6 +35,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+import download_pe_weights
 import numpy as np
 from safetensors import safe_open
 
@@ -42,10 +45,6 @@ from weights import common, pe_numpy, public_images as public_images_module, ref
 _TOOLS = ('torch', 'numpy', 'safetensors', 'einops')
 _ROPE_THETA = 10000.0  # RotaryEmbedding's default, which Rope2D uses
 _CROP_SIZE = 224  # the crop encoder's input (224 or 336)
-_CHECKPOINT_URL = (
-    'https://huggingface.co/facebook/PE-Core-L14-336/resolve/'
-    'bafb0f76541d399057e980a25947f67acec76575/PE-Core-L14-336.pt'
-)
 
 
 @dataclass(frozen=True)
@@ -57,6 +56,34 @@ class Loaded:
     source: common.SourceEntry
     scale: str
     model: Any  # the live torch VisionTransformer
+
+
+def source_url_of(variant: str) -> str:
+    """Where the pinned checkpoint of ``variant`` is published (the URL ``model.json`` records).
+
+    Raises:
+        ConversionError: The variant has no pin, so no reproducible URL.
+    """
+    pin = download_pe_weights.pin_for(variant)
+    if pin.revision is None:
+        raise common.ConversionError(
+            f'{variant} has no pinned checkpoint (download_pe_weights.PINS)'
+        )
+    return pin.url
+
+
+def parse_buckets(text: str) -> tuple[int, ...]:
+    """``'336,224'`` as ``(336, 224)``: positive, distinct sizes (each must still be a whole number of
+    patches, which ``describe_model`` checks against the model)."""
+    try:
+        sizes = tuple(int(part) for part in text.split(','))
+    except ValueError:
+        raise common.ConversionError(
+            f'buckets {text!r}: whole numbers separated by commas'
+        ) from None
+    if not sizes or any(s <= 0 for s in sizes) or len(set(sizes)) != len(sizes):
+        raise common.ConversionError(f'buckets {text!r}: positive sizes, each once')
+    return sizes
 
 
 def tool_versions() -> dict[str, str]:
@@ -171,13 +198,17 @@ def default_buckets(pretrain: int, patch: int) -> tuple[int, ...]:
 
 
 def load_checkpoint(
-    path: Path, variant: str, url: str, perception_models_path: Path | None = None
+    path: Path,
+    variant: str,
+    url: str,
+    perception_models_path: Path | None = None,
+    buckets: tuple[int, ...] | None = None,
 ) -> Loaded:
     """A PE-Core ``.pt`` (both towers in one state dict) through ``perception_models``' own loader."""
     pe = import_pe(perception_models_path)
     model = pe.VisionTransformer.from_config(variant, pretrained=True, checkpoint_path=str(path))
     source = common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
-    return from_model(model, source, variant.lower().removeprefix('pe-'))
+    return from_model(model, source, variant.lower().removeprefix('pe-'), buckets)
 
 
 # ----------------------------------------------------------------------------------- the manifest
@@ -333,15 +364,23 @@ def _parser() -> argparse.ArgumentParser:
     conv.add_argument('--out', required=True, type=Path)
     conv.add_argument('--name', required=True)
     conv.add_argument(
-        '--source-url', default=_CHECKPOINT_URL, help='where the upstream file is published'
+        '--source-url',
+        default=None,
+        help="where the upstream file is published (default: the variant's pin)",
     )
     conv.add_argument('--version', type=int, default=1)
     ver = sub.add_parser('verify', help='verify an existing folder against its source')
     ver.add_argument('folder', type=Path)
     ver.add_argument('source', type=Path)
-    ver.add_argument('--source-url', default=_CHECKPOINT_URL)
+    ver.add_argument('--source-url', default=None)
     for p in (conv, ver):
         p.add_argument('--variant', default='PE-Core-L14-336')
+        p.add_argument(
+            '--buckets',
+            type=parse_buckets,
+            default=None,
+            help='square input sizes, e.g. 336,224,168,112 (default: the pretrain size and 224)',
+        )
         p.add_argument('--perception-models-path', type=Path, default=None)
         p.add_argument('--rtol', type=float, default=reference.RTOL)
     return parser
@@ -351,7 +390,11 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         src = load_checkpoint(
-            args.source, args.variant, args.source_url, args.perception_models_path
+            args.source,
+            args.variant,
+            args.source_url or source_url_of(args.variant),
+            args.perception_models_path,
+            args.buckets,
         )
         images = public_images(tuple(src.spec['buckets']))
         if args.command == 'convert':

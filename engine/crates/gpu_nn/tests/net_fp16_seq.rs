@@ -224,6 +224,42 @@ fn a_block_lowers_each_fp16_step_to_its_op_and_keeps_the_head_fp32() {
     assert_eq!(plan.weight_bytes[10], 12 * 32 * 4);
 }
 
+fn lowered(fp: &Fp16Program) -> Vec<Op> {
+    launches_fp16(fp, &arena_of(fp, 2), 2, &Fixed)
+        .expect("lowers")
+        .ops
+}
+
+#[test]
+fn a_product_and_the_gelu_of_its_output_lower_to_one_gelu_epilogue_product_only_when_asked() {
+    let plain = lowered(&fp16(&block()));
+    let fused = lowered(&fp16(&block()).with_gelu_epilogue(true));
+    let count = |ops: &[Op], f: fn(&Op) -> bool| ops.iter().filter(|o| f(o)).count();
+    assert_eq!(count(&plain, |o| matches!(o, Op::LinearGelu16(_))), 0);
+    assert_eq!(count(&plain, |o| matches!(o, Op::Gelu16(_))), 1);
+    assert_eq!(count(&fused, |o| matches!(o, Op::LinearGelu16(_))), 1);
+    assert_eq!(count(&fused, |o| matches!(o, Op::Gelu16(_))), 0);
+    assert_eq!(count(&fused, |o| matches!(o, Op::Linear16(_))), 0);
+    assert_eq!(fused.len() + 1, plain.len(), "one launch fewer");
+    let op = fused
+        .iter()
+        .find(|o| matches!(o, Op::LinearGelu16(_)))
+        .expect("fused");
+    assert!(op.needs_linear() && op.entries().is_empty());
+}
+
+#[test]
+fn a_product_with_a_residual_is_never_fused_with_a_gelu() {
+    let mut p = block();
+    let Step::Linear(l) = &mut p.steps[6] else {
+        panic!("step 6 is the product");
+    };
+    l.residual = Some(l.dst);
+    let ops = lowered(&fp16(&p).with_gelu_epilogue(true));
+    assert!(!ops.iter().any(|o| matches!(o, Op::LinearGelu16(_))));
+    assert!(ops.iter().any(|o| matches!(o, Op::Gelu16(_))));
+}
+
 #[test]
 fn the_window_pool_and_gate_run_from_the_ocr16_area_and_the_product_from_cublaslt() {
     let fp = fp16(&block());

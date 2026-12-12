@@ -102,6 +102,17 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _YOLO_INPUT,
         EngineOutputContract(kind='end2end_boxes', shapes=[[300, 6]], dtypes=['fp32']),
     ),
+    # The pose model of the photo engine's ``pose`` branch (models/yolo26_small_pose): the detector input,
+    # one class (person), and rows of 6 + 3 x 17 key points (x, y, visibility) in letterboxed pixels.
+    Shipped(
+        'yolo26_small_pose',
+        'yolo26',
+        'pose',
+        'fp16',
+        640,
+        _YOLO_INPUT,
+        EngineOutputContract(kind='end2end_pose', shapes=[[300, 57]], dtypes=['fp32']),
+    ),
     # The plate detector (models/plate_detector): the YOLO26 head and the same input as the
     # other detectors, one class.
     Shipped(

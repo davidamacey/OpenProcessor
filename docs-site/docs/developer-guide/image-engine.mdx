@@ -100,10 +100,16 @@ background class cannot starve, and an interactive call waits for at most one lo
 (a load takes a turn) and every call runs in groups of at most `max_batch` rows. The series
 `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds` (histograms by model) show both.
 
+A model's load captures one CUDA graph per batch size. A size is run once eagerly before its capture only when its plan
+has a linear layer (cuBLASLt cannot prepare its products during a capture) or launches a kernel entry point no earlier
+size of the load launched (the driver loads a kernel's code on first use, and the CUDA guide does not say that a launch
+under capture is exempt, so the load runs a pass for it). The detectors have no linear layer, so a load runs a pass per tile
+bucket (batch 1, 2 to 8, 9 and more), not one per size; `LoadCounts::eager_passes` reports the passes run.
+
 Kernels are Rust compiled with cuda-oxide into cubins for sm_75, 80, 86, 89, 90 and 120. Convolution and attention take a
 FP16 tensor-core path on compute capability 8.0 and newer (`convmma`, `OP_FRAME_ENGINE_YOLO_PRECISION`,
 `OP_FRAME_ENGINE_FACES_PRECISION`); a card below 8.0 runs FP32. The FP16 error bounds follow the published analysis and a
-batch that overflows is rerun in FP32. The PE image encoder's linear layers run on TF32 tensor cores on 8.0 and newer
+batch that overflows is rerun in FP32. At FP16 the PE image encoder's first MLP layer runs its bias and GELU inside the cuBLASLt product (`CUBLASLT_EPILOGUE_GELU_BIAS`); cuBLASLt's GELU is the tanh approximation, not the exact erf the models use, and the PE parity bars hold with it. The OCR detector keeps the separate erf kernel because its DB boxes missed the bar with the tanh form. The FP32 rerun keeps the exact erf everywhere. The PE image encoder's linear layers run on TF32 tensor cores on 8.0 and newer
 (`OP_FRAME_ENGINE_PE_PRECISION`, cuBLASLt `CUBLAS_COMPUTE_32F_FAST_TF32`); `fp32` keeps the exact forward the parity
 runs judge. On the TensorRT executor the image encoders and the OCR networks run FP16 engines too
 (`OP_FRAME_ENGINE_ENCODER_PRECISION`, `OP_FRAME_ENGINE_OCR_PRECISION`), each next to an FP32 engine that reruns the images whose outputs
@@ -111,9 +117,39 @@ overflow. Model weights come from `export/weights/` converters (a `.pt` is read 
 restricted loader; an original YOLOv5 pickle through a short list of safe classes) and are checked against the source
 framework before the pair is placed.
 
+The FP16 lowering also launches some step sequences as one kernel: a convolution and the `PReLU` after it (the
+face recogniser's blocks), a squeeze-excite block's pool and its two 1 x 1 convolutions (the OCR detector), and the two
+pointwise depthwise convolutions of the plate reader's norms. Each fused launch stores the bytes of the separate launches it
+replaces, so a fusion changes the time, not the answer; a sequence that does not meet the conditions (an activation in
+the convolution, a residual, a result another step reads) keeps its separate launches. The program and the host runner
+keep the separate steps as the reference, and `crates/gpu_nn/src/net/cuda/fuse16.rs` holds the rules.
+
 The video path is in the engine (NVDEC decode, the resident detector and face sessions, an NvDCF-style visual tracker,
 nvJPEG stills) but the compose `video-engine-*` services still run the DeepStream engine until the native video path
 passes its gate.
+
+## Sibling convolution fusion
+
+Convolutions that read the same input with the same kernel, stride and activation, and write side by side in one
+buffer, are lowered as one `convmma` launch over weights joined along the output channels (`Fusion::Siblings`, the default
+of `yolors::arch::lower` and `faces_rs::scrfd::lower`). Every output element still sums the same products in the same
+`K` order, so the fused program answers the unfused one bit for bit. `Fusion::Off` (`lower_with`) is the reference the
+device tests compare against, and the tensor list of an architecture (`expected_tensors`) is read from it; a fused weight
+names every checkpoint tensor it joins (`WeightPlan::parts` in `yolors`, `Recipe::Join` in `faces_rs`), so the manifest
+check is unchanged.
+
+| Family | What fuses |
+|---|---|
+| YOLO `C3` and `C3k` | `cv1` and the bypass `cv2` write both halves of the concatenation buffer in one launch |
+| YOLO heads with a plain class tower (YOLOv8, YOLOv5u) | the first 3x3 convolution of the box and class branches of each level |
+| SCRFD heads | the box and keypoint convolutions of each level |
+
+The SCRFD class score stays its own launch: its sigmoid is that launch's epilogue and a launch has one activation.
+Joining all three needs a per-channel-range activation in `convmma`, planned as a follow-up in
+[plan 12](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/12_native_fusion_plan.md).
+The proof is `engine/crates/yolors/tests/sibling_fusion.rs` and `engine/crates/faces_rs/tests/scrfd_fusion.rs` (launch
+count and host bit equality) and the `device_fusion_gpu` tests of both crates (card rows at batch 1, 8 and 32 in FP32
+and FP16, on the tiny fixtures and on a real model folder the test is pointed at).
 
 ## Next: standalone Rust GPU crates
 

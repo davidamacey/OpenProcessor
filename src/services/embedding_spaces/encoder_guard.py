@@ -42,7 +42,7 @@ def served_build_for(target: Target, encoder: CoreEncoder | None) -> EncoderBuil
     """The image encoder build whose vectors fill a space of ``target``: ``encoder`` is the
     library's (:mod:`src.services.library.encoder_choice`), ``None`` for a workspace.
 
-    A library's frame, video-frame, item and box vectors come from its encoder; a workspace's from
+    A library's frame, video-frame, item, box and video-track vectors come from its encoder; a workspace's from
     PE; the face space is ArcFace for both.
     """
     if encoder is None or target is Target.FACE:

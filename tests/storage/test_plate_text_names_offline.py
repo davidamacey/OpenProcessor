@@ -12,9 +12,9 @@ import re
 
 from src.db.base import Base
 from src.db.migrations.schema_0074 import apply, changes
+from src.db.migrations.schema_0080 import privacy
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.claims import ERASURE_SUBJECT_KINDS
-from src.db.models.library_advanced import PlateTextPolicy
 from src.db.models.ops import PURGE_KINDS
 
 
@@ -52,7 +52,12 @@ TABLES = {
 
 
 def test_the_new_side_of_each_list_is_the_live_list() -> None:
-    assert changes.ANALYSER_KINDS_NEW == ANALYSER_KINDS
+    # revision 0080 appended the two kinds of the video follow-up passes; nothing else moved
+    assert (
+        *changes.ANALYSER_KINDS_NEW,
+        'video_track_places',
+        'video_object_reads',
+    ) == ANALYSER_KINDS
     assert changes.PURGE_KINDS_NEW == PURGE_KINDS
     assert changes.ERASURE_SUBJECT_KINDS_NEW == ERASURE_SUBJECT_KINDS
 
@@ -76,11 +81,12 @@ def test_the_old_side_differs_from_the_new_only_in_the_renamed_values() -> None:
         assert (old == new) or (old, new) in changes.KIND_RENAMES
 
 
-def test_the_table_and_its_objects_carry_the_names_of_the_model() -> None:
-    assert PlateTextPolicy.__tablename__ == 'plate_text_policies'
-    live = {c.name for c in Base.metadata.tables['plate_text_policies'].constraints}
-    assert {new for _, new in changes.CONSTRAINTS} == live
+def test_the_table_this_revision_made_is_the_one_0080_renames_to_the_names_of_the_model() -> None:
     assert changes.TABLE == ('identity_text_policies', 'plate_text_policies')
+    assert (changes.TABLE[1], 'privacy_policies') == privacy.TABLE
+    assert {new for _, new in changes.CONSTRAINTS} == {old for old, _ in privacy.CONSTRAINTS}
+    live = {c.name for c in Base.metadata.tables['privacy_policies'].constraints}
+    assert {new for _, new in privacy.CONSTRAINTS} <= live
 
 
 def test_the_rename_block_is_guarded_and_the_downgrade_block_is_its_mirror() -> None:

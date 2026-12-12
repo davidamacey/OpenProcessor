@@ -27,7 +27,12 @@ from src.db.session import project_tx
 from src.domain import phone_words as words
 from src.domain.list_totals import TOTAL_CAP
 from src.schemas.curation.config_common import error_body
-from src.schemas.curation.phone import PhoneDevice, PhoneDevices, PhoneScreenWords
+from src.schemas.curation.phone import (
+    PASS_STALE_AFTER_S,
+    PhoneDevice,
+    PhoneDevices,
+    PhoneScreenWords,
+)
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 
 
@@ -70,8 +75,21 @@ def not_found() -> RequestRejectedError:
     return refusal(404, 'device_not_found')
 
 
+def _live_pass(row: repo.DeviceRow, now: dt.datetime) -> tuple[str, int, int, dt.datetime | None]:
+    """``(state, in flight, total, started)`` of the phone's pass as served: a ``running`` pass of a phone that
+    has not reported for :data:`PASS_STALE_AFTER_S` seconds ended without saying so (the app was closed, the phone
+    shut down), so it is served ``idle`` with no uploads in flight."""
+    if (
+        row.pass_state == 'running'  # nosec B105 - a pass state, not a password
+        and (now - row.last_seen_at).total_seconds() > PASS_STALE_AFTER_S
+    ):
+        return 'idle', 0, 0, None
+    return row.pass_state, row.in_flight, row.pass_total, row.pass_started_at
+
+
 def as_wire(row: repo.DeviceRow, now: dt.datetime) -> PhoneDevice:
     """A device in served words: ``not seen`` beats ``failing`` beats ``waiting`` beats ``backed up``."""
+    pass_state, in_flight, pass_total, pass_started = _live_pass(row, now)
     days = (now - row.last_seen_at).days
     if days >= NOT_SEEN_AFTER_DAYS:
         state: words.DeviceState = 'not_seen'
@@ -98,18 +116,22 @@ def as_wire(row: repo.DeviceRow, now: dt.datetime) -> PhoneDevice:
         settings=dict(row.settings),
         state=state,
         state_label=label,
+        pass_state=pass_state,
+        in_flight=in_flight,
+        pass_total=pass_total,
+        pass_started_at=None if pass_started is None else pass_started.isoformat(),
     )
 
 
-def _instant(value: str | None) -> dt.datetime | None:
+def _instant(value: str | None, field: str = 'last_backup_at') -> dt.datetime | None:
     if value is None:
         return None
     try:
         parsed = dt.datetime.fromisoformat(value)
     except ValueError as exc:
-        raise RequestRejectedError(422, 'last_backup_at is not an ISO date-time') from exc
+        raise RequestRejectedError(422, f'{field} is not an ISO date-time') from exc
     if parsed.tzinfo is None:
-        raise RequestRejectedError(422, 'last_backup_at needs a time zone')
+        raise RequestRejectedError(422, f'{field} needs a time zone')
     return parsed
 
 
@@ -131,6 +153,7 @@ async def report_device(
     if caller.api_key_id is None:
         raise refusal(401, 'credential_refused')
     last_backup = _instant(report.last_backup_at)
+    pass_started = _instant(report.pass_started_at, 'pass_started_at')
     async with project_tx(session, project):
         row = await repo.upsert_device(
             session,
@@ -147,6 +170,10 @@ async def report_device(
             failed=report.failed,
             last_error=report.last_error,
             settings=report.settings,
+            in_flight=report.in_flight,
+            pass_total=report.pass_total,
+            pass_state=report.pass_state,
+            pass_started_at=pass_started,
         )
     if row is None:
         raise not_found()

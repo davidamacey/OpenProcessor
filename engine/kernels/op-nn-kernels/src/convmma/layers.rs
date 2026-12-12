@@ -15,7 +15,8 @@
 use cuda_device::{DisjointSlice, kernel, thread};
 
 use crate::common::{
-    Act, dw_entry, first_u8_entry, maxblur_entry, maxpool5_entry, prelu_entry, upsample2_entry,
+    Act, dw_entry, epilogue, f16_of, f32_of, first_u8_entry, maxblur_entry, maxpool5_entry, prelu_entry,
+    upsample2_entry,
 };
 
 first_u8_entry!(convmma_first_u8_f16, u16, u16);
@@ -77,3 +78,53 @@ macro_rules! cast_entry {
 
 cast_entry!(convmma_cast_f16_f32, u16, f32);
 cast_entry!(convmma_cast_f32_f16, f32, u16);
+
+/// Two pointwise (1 x 1, stride 1) depthwise convolutions in a row over an FP16 view, in one launch (plan
+/// 12 K2 b; the dynamic tanh of the CCT reader's norm is such a pair). Each is [`crate::common::dw_sum`]'s
+/// arithmetic for one tap (`0 + x * w`, FP32), then `+ bias`, the activation of its code ([`epilogue`]
+/// with no residual) and one rounding to FP16: the first one's result is stored as FP16 and read back as
+/// the second one's input, so the output equals the two launches' (`convmma_dw_f16` twice, the second
+/// reading the first's output) element for element. `w1`, `b1`, `w2`, `b2` are `c` FP32 values; the
+/// output may be the input's own view (an element is read before it is written, by one thread).
+/// Launch: one thread per element over a 1-D grid of `batch * pixels * c`.
+#[kernel]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a kernel's parameter list is its launch ABI, mirrored by its launcher"
+)]
+pub fn convmma_dwpair_f16(
+    src: &[u16],
+    w1: &[f32],
+    b1: &[f32],
+    w2: &[f32],
+    b2: &[f32],
+    mut dst: DisjointSlice<u16>,
+    batch: u32,
+    pixels: u32,
+    c: u32,
+    src_pix: u32,
+    src_img: u32,
+    dst_pix: u32,
+    dst_img: u32,
+    act1: u32,
+    act2: u32,
+) {
+    let i = thread::index_1d().get();
+    let (c, pixels) = (c as usize, pixels as usize);
+    if i >= batch as usize * pixels * c {
+        return;
+    }
+    let (ch, pixel, n) = (i % c, (i / c) % pixels, i / (c * pixels));
+    let mut acc = 0.0f32;
+    acc += f32_of(src[n * src_img as usize + pixel * src_pix as usize + ch]) * w1[ch];
+    let between = f32_of(f16_of(epilogue(acc + b1[ch], act1, 0.0, false)));
+    let mut acc = 0.0f32;
+    acc += between * w2[ch];
+    let value = epilogue(acc + b2[ch], act2, 0.0, false);
+    // SAFETY: the thread index is below the element count the launcher sized `dst` for; this thread owns
+    // the element `(n, pixel, ch)` of the view.
+    unsafe {
+        *dst.as_mut_ptr()
+            .add(n * dst_img as usize + pixel * dst_pix as usize + ch) = f16_of(value);
+    }
+}

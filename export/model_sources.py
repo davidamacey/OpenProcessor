@@ -10,6 +10,9 @@ Models that share one conversion share a recipe: the pair is converted once and 
 the same weights under its own name (the frame and crop encoders of PE-Core hold one checkpoint at two
 buckets; the uint8 face models read the weights of the FP32 ones).
 
+The PE-Core variants beside the default L14 encoders (the L14 crop encoder at 168 and 112, and the B16, S16 and
+T16 towers) are opt-in: no install group names them, so they are built only by ``install_weights.py <model>``.
+
 One model has no public source: the plate detector (``plate_detector``) is the project's own and is
 not published. Its recipe reads a detector the user supplies, ``<source dir>/plate_detector/
 plate_detector.pt`` (or ``.onnx``), a single-class Ultralytics detector; without one the model is
@@ -100,6 +103,16 @@ PPOCR_REC_DICTIONARY = SourceFile.from_pins(
     ),
 )
 PE_CORE = SourceFile.from_pins('PE-Core-L14-336.pt', download_pe_weights.PINS['PE-Core-L14-336'])
+# The light PE-Core variants (Meta, Apache-2.0): each its own embedding space, opt-in (plan 14, TK6a).
+PE_B16 = 'PE-Core-B16-224'
+PE_S16 = 'PE-Core-S16-384'
+PE_T16 = 'PE-Core-T16-384'
+PE_VARIANT_SOURCES: dict[str, SourceFile] = {
+    variant: SourceFile.from_pins(
+        download_pe_weights.PINS[variant].filename, download_pe_weights.PINS[variant]
+    )
+    for variant in (PE_B16, PE_S16, PE_T16)
+}
 # Apple's own checkpoint (``apple/MobileCLIP2-S2``, licence apple-amlr), the file ml-mobileclip's
 # ``mobileclip`` package reads. NOT the OpenCLIP repackaging of the same weights (``timm/MobileCLIP2-S2-OpenCLIP``).
 MOBILECLIP2_S2 = SourceFile.from_pins(
@@ -176,6 +189,16 @@ def _with_url(command: Command, url: str | None) -> Command:
     return build
 
 
+def _pe_variant(family: str, variant: str, buckets: tuple[int, ...] | None = None) -> Command:
+    """``weights.<family> convert`` of the pinned checkpoint of ``variant``, at ``buckets`` when given (the sizes
+    the repository models of the recipe serve; the converter's default is the pretrain size and 224)."""
+    source = PE_CORE if variant == 'PE-Core-L14-336' else PE_VARIANT_SOURCES[variant]
+    extras: tuple[str, ...] = ('--variant', variant)
+    if buckets is not None:
+        extras += ('--buckets', ','.join(str(b) for b in buckets))
+    return _with_url(_convert(family, extras=extras), source.urls[0])
+
+
 def _rec_command(paths: dict[str, Path], out: Path, name: str) -> list[str]:
     base = _with_url(_convert('ppocr', 'rec'), PPOCR_REC.urls[0])(paths, out, name)
     return [*base, '--dictionary', str(paths[PPOCR_REC_DICTIONARY.name])]
@@ -205,6 +228,33 @@ def _recipes() -> tuple[Recipe, ...]:
         Recipe(('paddleocr_rec_trt_uint8',), (PPOCR_REC, PPOCR_REC_DICTIONARY), _rec_command),
         Recipe(('pe_image_encoder', 'pe_crop_encoder'), (PE_CORE,), onnx('pe', PE_CORE)),
         Recipe(('pe_text_encoder',), (PE_CORE,), onnx('pe_text', PE_CORE)),
+        # The L14 crop encoder at smaller squares (fewer tokens): sibling models over the same weights, one config
+        # each, as pe_image_encoder and pe_crop_encoder are. 168 is the whole-patch size nearest the plan's 160.
+        Recipe(
+            ('pe_crop_encoder_168', 'pe_crop_encoder_112'),
+            (PE_CORE,),
+            _pe_variant('pe', 'PE-Core-L14-336', (168, 112)),
+        ),
+        Recipe(
+            ('pe_b16_crop_encoder',),
+            (PE_VARIANT_SOURCES[PE_B16],),
+            _pe_variant('pe', PE_B16, (224,)),
+        ),
+        Recipe(
+            ('pe_b16_text_encoder',),
+            (PE_VARIANT_SOURCES[PE_B16],),
+            _pe_variant('pe_text', PE_B16),
+        ),
+        Recipe(
+            ('pe_s16_crop_encoder',),
+            (PE_VARIANT_SOURCES[PE_S16],),
+            _pe_variant('pe', PE_S16, (384, 256, 224)),
+        ),
+        Recipe(
+            ('pe_t16_crop_encoder',),
+            (PE_VARIANT_SOURCES[PE_T16],),
+            _pe_variant('pe', PE_T16, (384, 256, 224)),
+        ),
         Recipe(
             ('mobileclip2_s2_image_encoder',),
             (MOBILECLIP2_S2,),

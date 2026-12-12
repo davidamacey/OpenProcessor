@@ -29,7 +29,10 @@ impl Op {
     /// Whether the op needs the cuBLASLt products [`super::Runner::with_linear`] prepares.
     #[must_use]
     pub fn needs_linear(&self) -> bool {
-        matches!(self, Self::Linear(_) | Self::Linear16(_))
+        matches!(
+            self,
+            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_)
+        )
     }
 
     /// Whether the op needs the `ocr16` area [`super::Runner::with_ocr16`] loads.
@@ -79,6 +82,8 @@ impl Op {
                 | Self::Pool16(_)
                 | Self::MaxBlur16(_)
                 | Self::Prelu16(_)
+                | Self::SeGate16(_)
+                | Self::DwPair16(_)
                 | Self::AttnFlash(_)
                 | Self::AttnGemm(_)
                 | Self::Cast(_)
@@ -121,7 +126,7 @@ impl Op {
                 (Yolo, "yolo_decode_rows_f32"),
             ],
             // cuBLASLt, not a kernel of an area.
-            Self::Linear(_) | Self::Linear16(_) => &[],
+            Self::Linear(_) | Self::Linear16(_) | Self::LinearGelu16(_) => &[],
             Self::LayerNorm(_) => &[(Norm, "norm_layernorm_f32")],
             Self::Gelu(_) => &[(Gelu, "gelu_erf_f32")],
             Self::Rope(_) => &[(Attn, "attn_rope_f32")],
@@ -161,6 +166,8 @@ impl Op {
             Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],
             Self::MaxBlur16(_) => &[(Convmma, "convmma_maxblur_f16")],
             Self::Prelu16(_) => &[(Convmma, "convmma_prelu_f16")],
+            Self::SeGate16(_) => &[(Convmma, "convmma_se_gate_f16")],
+            Self::DwPair16(_) => &[(Convmma, "convmma_dwpair_f16")],
             Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
             // The two products' tile entries are `AttnGemmOp::tiles`.
             Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],

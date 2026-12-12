@@ -1,0 +1,7 @@
+# The NvSORT-equivalent: the default profile's values with no visual tracker (`visualTrackerType: 0`).
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "sort_group.yml"
+rules = "adopted"

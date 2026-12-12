@@ -180,7 +180,9 @@ def _check_list(sql: str, table: str, name: str) -> tuple[str, ...]:
 
 
 MODEL_LISTS = {
-    ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS,
+    ('analysers', 'ck_analysers_kind'): ANALYSER_KINDS[
+        :-2
+    ],  # 0080 appends the two kinds of the video follow-up passes
     ('privacy_purges', 'ck_privacy_purges_kind'): PURGE_KINDS,
     ('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ERASURE_SUBJECT_KINDS,
     ('embedding_spaces', 'ck_embedding_spaces_target'): SPACE_TARGETS,
@@ -216,7 +218,8 @@ LATER_VALUES = {
         'plate_read',
     ),
     # 0037: a library's video-frame space
-    ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),
+    # 0078: a video track's appearance vector (0037 reads the model's list, so its render has it too)
+    ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame', 'video_track'),
 }
 
 

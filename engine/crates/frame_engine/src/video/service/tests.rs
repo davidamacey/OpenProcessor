@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpu_video::demux::{Packet, PacketSource, StreamInfo, VideoCodec};
-use gpu_video::session::{ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, Rect};
+use gpu_video::session::{
+    ColourSpec, DecodedFrame, Decoder, FrameSink, PixelFormat, ReadsDone, Rect,
+};
 use gpu_video::{Refusal as VideoRefusal, VideoError};
 use tokio_stream::StreamExt;
 use tonic::Code;
@@ -177,7 +179,8 @@ impl Decoder for StubDecoder {
             pitch: 2048,
             ready_event: 0,
             decode_surfaces: 0,
-        })
+        })?;
+        Ok(())
     }
 
     fn flush(&mut self, _sink: &mut dyn FrameSink) -> Result<(), VideoError> {
@@ -233,10 +236,10 @@ impl FrameSink for StubDecode {
         self.pending += count;
     }
 
-    fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+    fn frame(&mut self, frame: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         assert!(!self.panics, "the stub analyser's bug");
         if frame.pts_us < 0 {
-            return Ok(());
+            return Ok(None);
         }
         self.frames.fetch_add(1, Ordering::SeqCst);
         self.shown += 1;
@@ -274,7 +277,8 @@ impl FrameSink for StubDecode {
         };
         self.tx
             .send(Next::Frame { obs, still, jpeg })
-            .map_err(|_| VideoError::Sink("the track side is gone".into()))
+            .map_err(|_| VideoError::Sink("the track side is gone".into()))?;
+        Ok(None)
     }
 }
 

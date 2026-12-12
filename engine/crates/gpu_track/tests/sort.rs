@@ -6,6 +6,10 @@ use gpu_track::config::TrackerConfig;
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 
 fn config(matcher: u32, max_targets: u32) -> TrackerConfig {
+    config_with_estimator(matcher, max_targets, 1)
+}
+
+fn config_with_estimator(matcher: u32, max_targets: u32, estimator: u32) -> TrackerConfig {
     TrackerConfig::parse(&format!(
         "%YAML:1.0
 BaseConfig:
@@ -27,7 +31,7 @@ DataAssociator:
   tentativeDetectorConfidence: 0.3
   minMatchingScore4TentativeIou: 0.5
 StateEstimator:
-  stateEstimatorType: 1
+  stateEstimatorType: {estimator}
 "
     ))
     .expect("the test configuration parses")
@@ -271,4 +275,47 @@ fn a_frame_every_detector_ran_on_is_an_ordinary_step() {
         let y = b.step_classes(&[walker(f), face(f)], |_| true);
         assert_eq!(x, y);
     }
+}
+
+/// A person walking toward the camera: the box grows 6 px wide and 12 px tall a frame.
+fn approaching(frame: u32) -> Detection {
+    Detection {
+        bbox: BBox::new(
+            100.0,
+            100.0,
+            50.0 + 6.0 * frame as f32,
+            100.0 + 12.0 * frame as f32,
+        ),
+        class_id: 0,
+        confidence: 0.9,
+    }
+}
+
+fn predicted_box_after_growth(estimator: u32) -> BBox {
+    let mut t = SortTracker::new(config_with_estimator(1, 150, estimator));
+    for f in 0..8 {
+        t.step(&[approaching(f)]);
+    }
+    let r = t.step_predict_only();
+    assert_eq!(ids(&r), vec![1]);
+    r.reports[0].bbox
+}
+
+#[test]
+fn the_regular_estimator_carries_a_growing_box_forward_through_a_skipped_frame() {
+    let truth = approaching(8).bbox;
+    let simple = predicted_box_after_growth(1);
+    let regular = predicted_box_after_growth(2);
+    // A filter with no size velocity lags a growing box by a wide margin; the regular one, which
+    // has learned the growth, lands near where the box is.
+    let (simple_error, regular_error) = (
+        (truth.height - simple.height).abs(),
+        (truth.height - regular.height).abs(),
+    );
+    assert!(simple_error > 20.0, "{simple:?} against {truth:?}");
+    assert!(
+        regular_error < simple_error / 2.0,
+        "{regular:?} against {truth:?}"
+    );
+    assert!((truth.width - regular.width).abs() < (truth.width - simple.width).abs() / 2.0);
 }

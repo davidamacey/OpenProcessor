@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.db.queries.library_filter import filter_rule
 from src.db.repos.library_annotations import PhotoMarks, photo_marks
@@ -26,6 +26,7 @@ from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySele
 from src.services.accounts import AccountRefusalError
 from src.services.jobs.service import start_job
 from src.services.library import query
+from src.services.library.changes import announce_library_changed
 from src.services.record.human import (
     LIBRARY_ONE_WRITER,
     LIBRARY_WRITER,
@@ -80,6 +81,10 @@ class Tally:
                 self.photos += 1
                 self.changes.update(fields.keys())
 
+
+VISIBILITY_MOVES: Final = frozenset({'trashed', 'restored', 'locked', 'archived', 'hidden'})
+"""The claim fields that move a photo in or out of the default timeline: a chunk that wrote one announces
+``library.changed``."""
 
 _MARKS: dict[str, Callable[..., ClaimDraft]] = {
     'favourite': builders.favourite_set,
@@ -215,6 +220,8 @@ async def write_photo_chunk(
     )
     tally = Tally()
     tally.add(planned)
+    if VISIBILITY_MOVES & tally.changes.keys():
+        await announce_library_changed(session, project)
     return tally
 
 

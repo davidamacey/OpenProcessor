@@ -31,6 +31,11 @@
 //! group strides are multiples of 8 elements and its base is on a 16-byte address; a channel group
 //! that is not whole, or a view that does not allow it, takes single-`u16` stores of the same values.
 //!
+//! A per-channel `PReLU` can follow in the same epilogue (plan 12 K2, `act` = [`super::ACT_PRELU`], the
+//! slope read like the bias): the sum is rounded to FP16 first and the negative results are scaled by
+//! the channel's FP32 slope and rounded again, which is what the convolution followed by the separate
+//! `convmma_prelu_f16` layer stores, so the two forms are one byte apart nowhere. It takes no residual.
+//!
 //! Views: pixel `(y, x)` of image `n` of group `z`, channel `c` of the input is at
 //! `z * src_z + n * src_img + (y * w + x) * src_pix + c` once the slice starts at the view's
 //! first channel; the output likewise with `dst_*`. `z = blockIdx.z` is zero for a convolution
@@ -80,7 +85,7 @@ mod body {
 
     use super::Geometry;
     use crate::common::{epilogue, f16_of, f32_of};
-    use crate::convmma::BK;
+    use crate::convmma::{ACT_PRELU, BK};
 
     /// Physical half offset of segment `seg` (0..4, eight halves each) of row `row` in a
     /// `[rows][32]` tile.
@@ -109,7 +114,7 @@ mod body {
     >(
         x: &[u16],
         wt: &[u16],
-        bias: &[f32],
+        (bias, slope): (&[f32], &[f32]),
         res: &[u16],
         y: &mut cuda_device::DisjointSlice<u16>,
         g: Geometry,
@@ -294,18 +299,25 @@ mod body {
                         // Rows past `M` and channels past `N` are never stored; they hold zero.
                         let mut bits = 0u16;
                         if m < m_total && n < c_out {
-                            let residual = if g.has_res != 0 {
-                                f32_of(res[img * g.res_img as usize + rem * g.res_pix as usize + n])
+                            let sum = acc[mi][ni][half * 2 + e] * g.alpha + bias[n];
+                            if g.act == ACT_PRELU {
+                                // The stored result of the convolution, then the separate layer's
+                                // multiply of the negative ones.
+                                bits = f16_of(sum);
+                                let stored = f32_of(bits);
+                                if stored < 0.0 {
+                                    bits = f16_of(stored * slope[n]);
+                                }
                             } else {
-                                0.0
-                            };
-                            let v = epilogue(
-                                acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
-                                g.act,
-                                residual,
-                                g.has_res != 0,
-                            );
-                            bits = f16_of(v);
+                                let residual = if g.has_res != 0 {
+                                    f32_of(
+                                        res[img * g.res_img as usize + rem * g.res_pix as usize + n],
+                                    )
+                                } else {
+                                    0.0
+                                };
+                                bits = f16_of(epilogue(sum, g.act, residual, g.has_res != 0));
+                            }
                         }
                         // SAFETY: `row < BM` and `col < BN`, inside the `BM x row_halves` staging area
                         // that the assertion above fits in the stage buffers.
@@ -465,6 +477,7 @@ macro_rules! tile_entry {
             x: &[u16],
             wt: &[u16],
             bias: &[f32],
+            slope: &[f32],
             res: &[u16],
             mut y: DisjointSlice<u16>,
             batch: u32,
@@ -519,10 +532,17 @@ macro_rules! tile_entry {
                 alpha,
             };
             #[cfg(feature = "tier-sm80")]
-            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots, $stages>(x, wt, bias, res, &mut y, g);
+            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots, $stages>(
+                x,
+                wt,
+                (bias, slope),
+                res,
+                &mut y,
+                g,
+            );
             #[cfg(not(feature = "tier-sm80"))]
             {
-                let _ = (x, wt, bias, res, &mut y, g);
+                let _ = (x, wt, bias, slope, res, &mut y, g);
                 cuda_device::debug::trap();
             }
         }

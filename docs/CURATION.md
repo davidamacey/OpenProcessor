@@ -1446,7 +1446,9 @@ the suggested memories it already made (their photos follow the rules and the li
 counts the new photos that could join a saved one, leaves a dismissed one alone, and makes every memory the
 library can make, from the first build: every trip, event, holiday, birthday and calendar entry that reaches its
 minimum, best first, at most 1,000 new ones of a kind in one build (the job's result lists a kind that hit the
-bound in `bounded`, and the next night makes the rest). Making is not showing: which memories are offered on a day
+bound in `bounded`, and the next night makes the rest). The job reports `done` of the kinds asked while it runs, and
+its result carries `outcome`: `made`, `up_to_date`, `too_few_photos` (no kind found enough eligible photos), `paused` or
+`memories_off`, with `created`, `rebuilt` and `candidates` counted. Making is not showing: which memories are offered on a day
 is chosen apart from the build. Period memories are the exception: every full month with at least 80 eligible
 photos and every full year with at least 300 is made, newest first, with at most 12 waiting at once. These
 numbers are the fields of the config kind `memories_profile` (document `default`).

@@ -36,7 +36,6 @@ from src.schemas.curation.phone import (
     VerifyItem,
     VerifyRequest,
 )
-from src.services.library.scope import require_library
 from src.services.phone import backup, devices, media
 
 
@@ -171,6 +170,103 @@ def test_a_device_is_described_in_served_words(kw: dict[str, Any], state: str, l
 def test_a_phone_seen_a_day_ago_is_still_backed_up() -> None:
     served = devices.as_wire(_row(last_seen_at=NOW - dt.timedelta(days=1)), NOW)
     assert served.state == 'backed_up'
+
+
+# --- the live pass of a phone ----------------------------------------------------------------------
+
+
+def test_a_running_pass_is_served_with_its_counts() -> None:
+    started = NOW - dt.timedelta(minutes=2)
+    served = devices.as_wire(
+        _row(
+            pass_state='running',
+            in_flight=3,
+            pass_total=12,
+            pass_started_at=started,
+            last_seen_at=NOW - dt.timedelta(seconds=20),
+        ),
+        NOW,
+    )
+    assert (served.pass_state, served.in_flight, served.pass_total) == ('running', 3, 12)
+    assert served.pass_started_at == started.isoformat()
+
+
+def test_a_running_pass_of_a_phone_silent_for_ten_minutes_is_served_idle() -> None:
+    served = devices.as_wire(
+        _row(
+            pass_state='running',
+            in_flight=3,
+            pass_total=12,
+            pass_started_at=NOW - dt.timedelta(minutes=30),
+            last_seen_at=NOW - dt.timedelta(minutes=11),
+        ),
+        NOW,
+    )
+    assert (served.pass_state, served.in_flight, served.pass_total, served.pass_started_at) == (
+        'idle',
+        0,
+        0,
+        None,
+    )
+
+
+def test_a_deferred_pass_is_served_as_it_was_reported_however_long_ago() -> None:
+    served = devices.as_wire(
+        _row(pass_state='deferred', pass_total=9, last_seen_at=NOW - dt.timedelta(hours=3)), NOW
+    )
+    assert (served.pass_state, served.pass_total) == ('deferred', 9)
+
+
+def test_a_device_that_never_reported_a_pass_is_idle() -> None:
+    served = devices.as_wire(_row(), NOW)
+    assert (served.pass_state, served.in_flight, served.pass_total) == ('idle', 0, 0)
+    assert served.pass_started_at is None
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'in_flight': 5, 'pass_total': 4, 'pass_state': 'running'},
+        {'in_flight': 1, 'pass_total': 1, 'pass_state': 'idle'},
+        {'pass_state': 'idle', 'pass_total': 3},
+        {'pass_state': 'paused'},
+        {'pass_state': 'running', 'in_flight': -1},
+        {'pass_state': 'running', 'pass_total': 1_000_001},
+    ],
+)
+def test_a_report_that_contradicts_itself_or_is_out_of_bounds_is_refused(
+    bad: dict[str, Any],
+) -> None:
+    with pytest.raises(
+        ValueError, match=r'in_flight|idle|pass_state|less than|greater than|literal'
+    ):
+        _report(**bad)
+
+
+@pytest.mark.asyncio
+async def test_a_report_stores_the_pass_and_a_bad_start_time_is_refused(calls: _Calls) -> None:
+    started = '2026-12-12T20:00:00+00:00'
+    await devices.report_device(
+        SESSION,
+        PROJECT,
+        DEVICE,
+        _caller(),
+        _report(pass_state='running', in_flight=2, pass_total=5, pass_started_at=started),
+        now=NOW,
+    )
+    stored = calls.upserts[0]
+    assert (stored['pass_state'], stored['in_flight'], stored['pass_total']) == ('running', 2, 5)
+    assert stored['pass_started_at'] == dt.datetime.fromisoformat(started)
+    with pytest.raises(RequestRejectedError) as refused:
+        await devices.report_device(
+            SESSION,
+            PROJECT,
+            DEVICE,
+            _caller(),
+            _report(pass_state='running', pass_total=1, pass_started_at='2026-12-12T20:00:00'),
+            now=NOW,
+        )
+    assert refused.value.status_code == 422
 
 
 # --- register or update ----------------------------------------------------------------------------
@@ -579,6 +675,64 @@ async def test_verify_keeps_only_an_equal_sha256_with_the_file_stored(
     assert front.asked == [['store/a.jpg', 'store/b.jpg', 'store/e.jpg']]
 
 
+CLIP_SHA = bytes([7] * 32)
+
+
+@pytest.mark.asyncio
+async def test_a_live_clip_is_verified_against_its_own_bytes_under_its_stills_image_id(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    # the phone verifies a motion clip as (the still's image id, the clip's SHA-256): the still's own SHA-256
+    # answered `different` for ever, so the clip was uploaded again at every pass and never freed
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    front = _Front({'store/still.heic': True, 'store/clip.mov': True})
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(7), SHA), (_wire(7), CLIP_SHA)),
+        front,
+    )
+    assert [i.result for i in answered.items] == ['kept', 'kept']
+    assert front.asked == [['store/clip.mov', 'store/still.heic']]
+
+
+@pytest.mark.asyncio
+async def test_a_clip_that_is_not_the_stored_one_still_answers_different(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    front = _Front({})
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(7), OTHER_SHA)), front
+    )
+    assert [i.result for i in answered.items] == ['different']
+    assert front.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_stored_clip_the_store_lost_is_not_stored_so_the_phone_sends_it_again(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    held[uuid.UUID(_wire(7))] = repo.VerifyRow(
+        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+    )
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body((_wire(7), CLIP_SHA)),
+        _Front({'store/clip.mov': False}),
+    )
+    assert [i.result for i in answered.items] == ['not_stored']
+
+
 @pytest.mark.asyncio
 async def test_a_photo_in_the_trash_is_never_kept_and_the_front_is_not_asked(
     held: dict[uuid.UUID, repo.VerifyRow],
@@ -683,7 +837,7 @@ def client(world: _World) -> TestClient:
     app = FastAPI()
     app.include_router(phone_router.router)
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
-    app.dependency_overrides[require_library] = lambda: None
+    app.dependency_overrides[phone_router.require_phone_library] = lambda: None
     app.dependency_overrides[get_db] = lambda: None
     return TestClient(app)
 

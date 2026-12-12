@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from src.config.plate_text import MODES, effective_mode, plate_text_ceiling
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.config import DEFAULT_ACTOR
-from src.db.repos.plate_text_policies import (
+from src.db.repos.privacy_policies import (
     PolicyRevisionConflictError,
     PolicyRow,
     put_policy,
@@ -56,7 +56,7 @@ class PolicyRefusedError(ValueError):
 
 def _wire(row: PolicyRow | None) -> PlateTextPolicy:
     ceiling = plate_text_ceiling()
-    mode = 'raw' if row is None else row.mode
+    mode = 'raw' if row is None else row.plate_mode
     return PlateTextPolicy(
         mode=mode,
         ceiling=ceiling,
@@ -85,7 +85,7 @@ async def clone_policy(session: AsyncSession, source_id: uuid.UUID, target_id: u
         await put_policy(
             session,
             target_id,
-            mode=source.mode,
+            plate_mode=source.plate_mode,
             raw_retention_days=source.raw_retention_days,
             expected_revision=0 if current is None else current.revision,
             by=DEFAULT_ACTOR,
@@ -136,7 +136,7 @@ async def change_policy(
             row = await put_policy(
                 session,
                 project_id,
-                mode=body.mode,
+                plate_mode=body.mode,
                 raw_retention_days=body.raw_retention_days,
                 expected_revision=body.expected_revision,
                 by=DEFAULT_ACTOR,
@@ -149,7 +149,7 @@ async def change_policy(
             f'The policy changed since you read it (revision {exc.current_revision}).',
         ) from exc
     policy = _wire(row)
-    was_off = effective_mode(None if before is None else before.mode) == 'off'
+    was_off = effective_mode(None if before is None else before.plate_mode) == 'off'
     if library and policy.effective_mode == 'off' and not was_off:
         return policy.model_copy(update={'purge_job_id': await _start_purge(session, project_id)})
     return policy

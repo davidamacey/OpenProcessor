@@ -12,6 +12,8 @@
 
 use super::clip_ops::scale;
 use super::face_ops::prelu;
+use super::fuse16::{self, Fused};
+use super::fused_ops::{gate_op, pair_op};
 use super::heads::avg_pool;
 use super::lower::{
     AttnOp, ConvOp, LaunchPlan, LowerError, Op, Operand, Places, PoolOp, Pools, Roles, attn,
@@ -54,6 +56,9 @@ pub struct ConvMmaOp {
     pub wc: usize,
     /// The activation.
     pub act: Activation,
+    /// The FP32 slopes of a `PReLU` the epilogue applies to the rounded result (the convolution and
+    /// the layer after it as one launch); only with no activation and no residual.
+    pub slope: Option<WeightId>,
     /// The output view (FP16 pool).
     pub dst: Operand,
 }
@@ -127,11 +132,32 @@ pub fn launches_fp16(
     let at = Places::with_formats(program, Some(&fp.formats), plan, batch)?;
     let mut pools = Pools::default();
     let mut ops = Vec::with_capacity(program.steps.len() + fp.casts.len());
-    for (index, step) in program.steps.iter().enumerate() {
+    let mut index = 0;
+    while let Some(step) = program.steps.get(index) {
         for cast in fp.casts_at(index) {
             ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
         }
-        ops.push(lower_step16(&at, &mut pools, (fp, index, step), tiles)?);
+        if let Some(op) = linear_gelu(&at, &mut pools, fp, index) {
+            ops.push(op);
+            index += 2;
+            continue;
+        }
+        let fused = fuse16::find(fp, index);
+        ops.push(match (fused, step) {
+            (Some(Fused::ConvPrelu(slope)), Step::Conv(c)) => {
+                conv16(&at, &mut pools, (index, c, Some(slope)), tiles)?
+            }
+            (Some(Fused::DwPair), _) => Op::DwPair16(
+                pair_op(&at, &mut pools, &program.steps[index..index + 2])
+                    .ok_or_else(|| refuse(index, "a pointwise pair without its steps"))?,
+            ),
+            (Some(Fused::SeGate), _) => Op::SeGate16(
+                gate_op(&at, &mut pools, &program.steps[index..index + 3])
+                    .ok_or_else(|| refuse(index, "a squeeze-excite group without its steps"))?,
+            ),
+            _ => lower_step16(&at, &mut pools, (fp, index, step), tiles)?,
+        });
+        index += fused.map_or(1, Fused::steps);
     }
     for cast in fp.casts_at(program.steps.len()) {
         ops.push(Op::Cast(cast_op(&at, &mut pools, cast)));
@@ -157,6 +183,30 @@ pub fn launches_fp16(
         output: at.whole(program.output),
         arena_bytes: at.arena_bytes,
     })
+}
+
+/// The product at `index` and the GELU after it as one [`Op::LinearGelu16`], when the program
+/// asked for the epilogue ([`Fp16Program::gelu_epilogue`]) and the pair is exactly a product
+/// whose own output is activated in place with nothing between: an FP16 product with no residual
+/// (the epilogue would activate the sum with it), a GELU over the product's whole output view, no
+/// cast between them, and a product that lowers (else the unfused path reports why).
+fn linear_gelu(at: &Places<'_>, pools: &mut Pools, fp: &Fp16Program, index: usize) -> Option<Op> {
+    if !fp.gelu_epilogue || !fp.fp16_steps[index] || fp.casts_at(index + 1).next().is_some() {
+        return None;
+    }
+    let (Step::Linear(l), Step::Gelu(g)) = (
+        fp.program.steps.get(index)?,
+        fp.program.steps.get(index + 1)?,
+    ) else {
+        return None;
+    };
+    if l.residual.is_some() || g.x != l.dst || g.rows != l.rows {
+        return None;
+    }
+    gelu(at, Roles::f16(pools), index + 1, g).ok()?;
+    linear(at, Roles::f16(pools), index, l)
+        .ok()
+        .map(Op::LinearGelu16)
 }
 
 fn cast_op(at: &Places<'_>, pools: &mut Pools, cast: &Cast) -> CastOp {
@@ -192,7 +242,7 @@ fn lower_step16(
 ) -> Result<Op, LowerError> {
     Ok(match step {
         Step::First(f) => Op::First16(first(at, Roles::f16(pools), f)),
-        Step::Conv(c) => conv16(at, pools, (index, c), tiles)?,
+        Step::Conv(c) => conv16(at, pools, (index, c, None), tiles)?,
         Step::MaxPool5(p) => Op::Pool16(pool16(at, pools, p, false)),
         Step::Upsample2(p) => Op::Pool16(pool16(at, pools, p, true)),
         Step::MaxBlur(m) => Op::MaxBlur16(max_blur_op(at, Roles::f16(pools), m)),
@@ -247,7 +297,7 @@ fn pool16(at: &Places<'_>, pools: &mut Pools, p: &Pool, upsample: bool) -> PoolO
 fn conv16(
     at: &Places<'_>,
     pools: &mut Pools,
-    (index, c): (usize, &Conv),
+    (index, c, slope): (usize, &Conv, Option<WeightId>),
     tiles: &dyn TileChoice,
 ) -> Result<Op, LowerError> {
     let op: ConvOp = conv_op(at, Roles::f16(pools), c);
@@ -264,6 +314,7 @@ fn conv16(
         bias: op.bias,
         wc: op.wc,
         act: op.act,
+        slope,
         dst: op.dst,
     }))
 }

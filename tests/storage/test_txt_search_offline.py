@@ -23,8 +23,8 @@ from src.db.migrations.schema_0011 import txt_search
 REVISION = 'src.db.migrations.versions.0011_storage_indexes'
 READERS = ('fragment_items', 'word_items', 'fuzzy_items', 'box_text_has', 'line_text_has')
 WRITERS = ('put_box_text', 'put_line_text')
-PURE = ('deletion_keys',)
-"""The one function that touches no table: it is not a definer function and binds no project."""
+PURE = ('deletion_keys', 'lookalike_key')
+"""The functions that touch no table: they are not definer functions and bind no project."""
 DEFINERS = tuple(f.split('(')[0] for f in roles.TEXT_FUNCTIONS if not f.startswith(PURE))
 
 
@@ -69,7 +69,7 @@ def test_no_statement_binds_a_name_because_a_colon_in_a_body_is_not_a_parameter(
 
 def test_the_file_creates_the_functions_of_the_role_list_and_no_other() -> None:
     assert sorted(_functions()) == sorted(f.split('(')[0] for f in roles.TEXT_FUNCTIONS)
-    assert len(roles.TEXT_FUNCTIONS) == 10
+    assert len(roles.TEXT_FUNCTIONS) == 11
 
 
 @pytest.mark.parametrize('name', DEFINERS)

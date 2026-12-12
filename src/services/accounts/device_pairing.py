@@ -42,6 +42,7 @@ from src.services.accounts.device_connect import (
     make_device_key,
     new_code,
 )
+from src.services.library.scope import refuse_reserved_library
 from src.services.rejections import rejection
 
 
@@ -96,6 +97,7 @@ async def start(user_key: int, project_slug: str, context: audit.AuditContext) -
         rate_limits.address_key(context.ip),
         context=context,
     )
+    await refuse_reserved_library(project_slug)
     code = new_code()
     pairing = uuid.uuid4()
     expires_at = utc_now() + CODE_TTL

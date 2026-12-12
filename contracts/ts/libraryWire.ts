@@ -1152,6 +1152,10 @@ export interface DeviceReport {
   last_backup_at: string | null;
   last_error: string | null;
   settings: Record<string, boolean | number | string>;
+  in_flight: number;
+  pass_total: number;
+  pass_state: string;
+  pass_started_at: string | null;
 }
 
 export interface DeviceTokenRequest {
@@ -3104,6 +3108,10 @@ export interface PhoneDevice {
   settings: Record<string, boolean | number | string>;
   state: string;
   state_label: string;
+  pass_state: string;
+  in_flight: number;
+  pass_total: number;
+  pass_started_at: string | null;
 }
 
 export interface PhoneDevices {
@@ -3959,6 +3967,20 @@ export interface ReasonItem {
 
 export interface ReauthRequest {
   password: string;
+}
+
+export interface RedactBox {
+  kind: string;
+  style: string;
+  box: number[];
+}
+
+export interface RedactSpan {
+  kind: string;
+  style: string;
+  t0_s: number;
+  t1_s: number;
+  box: number[];
 }
 
 export interface RegionTextRereadRequest {
@@ -5746,6 +5768,13 @@ export interface VideoReanalysisLoss {
   stage: string;
   sentence: string;
   videos: number;
+}
+
+export interface VideoRedaction {
+  interval_s: number;
+  spans: RedactSpan[];
+  pending: boolean;
+  next_from_s: number | null;
 }
 
 export interface VideoRow {

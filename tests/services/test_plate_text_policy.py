@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos.plate_text_policies import PolicyRevisionConflictError, PolicyRow
+from src.db.repos.privacy_policies import PolicyRevisionConflictError, PolicyRow
 from src.schemas.curation.library_plate_text import PlateTextPolicyUpdate
 from src.services.curation import plate_text_policy as service
 from src.services.system_capabilities import PlateTextStatus
@@ -49,7 +49,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         if state.get('conflict') is not None:
             raise PolicyRevisionConflictError(state['conflict'])
         return PolicyRow(
-            kwargs['mode'], kwargs['raw_retention_days'], kwargs['expected_revision'] + 1
+            kwargs['plate_mode'], kwargs['raw_retention_days'], kwargs['expected_revision'] + 1
         )
 
     async def is_library(_session: object, _project: uuid.UUID) -> bool:
@@ -242,7 +242,7 @@ async def test_a_clone_copies_the_mode_and_the_retention_to_a_target_with_no_row
     stand_ins['rows'][SOURCE] = PolicyRow('raw', 90, 5)
     assert await service.clone_policy(None, SOURCE, TARGET) is True  # type: ignore[arg-type]
     (put,) = stand_ins['puts']
-    assert (put['project'], put['mode'], put['raw_retention_days']) == (TARGET, 'raw', 90)
+    assert (put['project'], put['plate_mode'], put['raw_retention_days']) == (TARGET, 'raw', 90)
     assert put['expected_revision'] == 0
 
 

@@ -1,4 +1,4 @@
-"""The names the plate text feature had when the released revisions ran (renamed by 0074).
+"""The names the plate text feature had when the released revisions ran (renamed by 0074, and by 0080 to the privacy row).
 
 A released revision renders the names it created: ``0020`` the table ``identity_text_policies``, ``0036`` its
 trigger, ``0019`` the erasure subject kind. The plans of the tests that check those revisions are written for the
@@ -14,12 +14,12 @@ from typing import Any
 
 
 RELEASED = {
-    'plate_text_policies': 'identity_text_policies',
-    'plate_text_policies_updated_by': 'identity_text_policies_updated_by',
-    'pk_plate_text_policies': 'pk_identity_text_policies',
-    'ck_plate_text_policies_mode': 'ck_identity_text_policies_mode',
-    'ck_plate_text_policies_raw_retention_days': 'ck_identity_text_policies_raw_retention_days',
-    'p_plate_text_policies_project': 'p_identity_text_policies_project',
+    'privacy_policies': 'identity_text_policies',
+    'privacy_policies_updated_by': 'identity_text_policies_updated_by',
+    'pk_privacy_policies': 'pk_identity_text_policies',
+    'ck_privacy_policies_plate_mode': 'ck_identity_text_policies_mode',
+    'ck_privacy_policies_raw_retention_days': 'ck_identity_text_policies_raw_retention_days',
+    'p_privacy_policies_project': 'p_identity_text_policies_project',
     'plate_text': 'identity_text',
 }
 

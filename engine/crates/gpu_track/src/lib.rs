@@ -3,13 +3,16 @@
 //! Written from NVIDIA's published Gst-nvtracker documentation and the papers it builds on (SORT,
 //! `DeepSORT`), with black-box output comparison; no `DeepStream` binary is read.
 //!
-//! - [`kalman`]: the constant-velocity bbox filter of the documentation's "simple bbox" estimator;
+//! - [`kalman`]: the constant-velocity bbox filters of the documentation's simple and regular estimators;
+//! - [`appearance`]: `ReID` features and the per-target gallery;
+//! - [`ids`]: the id counter a video's trackers share;
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
 //! - [`dcf`]: the correlation-filter visual tracker (`NvDCF`-equivalent) over the `track` kernels, on the
 //!   host or (feature `device`) on the card;
+//! - [`profile`]: the class groups of a tracker, each with its own tracker file, read from a TOML file;
 //! - [`visual`]: the seam a visual tracker plugs into;
 //! - [`sort`]: the cascaded-association tracker that ties them together, one call per frame.
 
@@ -18,12 +21,15 @@
 #![cfg_attr(not(feature = "device"), forbid(unsafe_code))]
 #![cfg_attr(feature = "device", deny(unsafe_code))]
 
+pub mod appearance;
 pub mod assoc;
 mod bbox;
 pub mod config;
 pub mod dcf;
+pub mod ids;
 pub mod kalman;
 pub mod lifecycle;
+pub mod profile;
 pub mod sort;
 pub mod visual;
 

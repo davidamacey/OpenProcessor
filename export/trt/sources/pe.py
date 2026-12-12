@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any
 
+import download_pe_weights
 import numpy as np
 from safetensors.numpy import load_file
 from weights import common, pe as pe_weights, pe_numpy
@@ -64,7 +65,6 @@ if TYPE_CHECKING:
 
 FAMILY = 'pe'
 ROLE = 'embedding'
-VARIANT = 'PE-Core-L14-336'
 OPSET = 17
 TRACE_BATCH = 2
 MEAN = (0.5, 0.5, 0.5)  # the model's own normalisation, applied by the engine's uint8 prefix
@@ -130,16 +130,31 @@ def _subgraph_free_pool(model: Any) -> Iterator[None]:
         del model._pool
 
 
-def export_onnx(checkpoint: Path, work: Path, size: int, source_url: str) -> Path:
+def variant_of(source: common.SourceEntry) -> str:
+    """The PE-Core variant a model was converted from: the pinned checkpoint file ``model.json`` names.
+
+    Raises:
+        CutError: The file is not a pinned PE-Core checkpoint.
+    """
+    variant = source.name.removesuffix('.pt')
+    pin = download_pe_weights.PINS.get(variant)
+    if pin is None or pin.filename != source.name:
+        raise CutError(
+            f'{source.name}: not a pinned PE-Core checkpoint ({sorted(download_pe_weights.PINS)})'
+        )
+    return variant
+
+
+def export_onnx(checkpoint: Path, work: Path, size: int, source: common.SourceEntry) -> Path:
     """The ONNX of the vision tower of ``checkpoint`` at ``size`` x ``size``: input ``images`` (the model's own
     normalised float input), output ``projected`` (the embedding before ``L2Norm``), dynamic batch.
 
-    ``source_url`` is where the checkpoint was published, as ``model.json`` records it: the loader keeps it in its
-    source entry, which holds a real URL and nothing else. The checkpoint itself is not downloaded here; the build
-    already checked its SHA-256 against the one ``model.json`` was converted from."""
+    ``source`` is the entry ``model.json`` records for the checkpoint: its file name picks the variant
+    (:func:`variant_of`) and its URL goes into the loader's own source entry. The checkpoint itself is not
+    downloaded here; the build already checked its SHA-256 against the one ``model.json`` was converted from."""
     import torch
 
-    loaded = pe_weights.load_checkpoint(checkpoint, VARIANT, source_url)
+    loaded = pe_weights.load_checkpoint(checkpoint, variant_of(source), source.url)
     work.mkdir(parents=True, exist_ok=True)
     path = work / 'pe.onnx'
 
@@ -193,7 +208,7 @@ def prepare(
         raise CutError(
             f'{folder}: size {size} is not a bucket of the model {manifest.spec["buckets"]}'
         )
-    full = export_onnx(checkpoint, work, size, manifest.source.url)
+    full = export_onnx(checkpoint, work, size, manifest.source)
     cut_path = work / 'cut.onnx'
     cut = single.cut_to_rows(
         full,

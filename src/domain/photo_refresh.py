@@ -295,6 +295,11 @@ _KEEP: Final = (
     # a phone's reading of a photo (chapter 17): a second opinion beside the server's values, replaced by
     # the phone's next reading of the photo (one row per photo and kind)
     'phone_hints',
+    # the person's own list of vehicles that never alert
+    'following_known',
+    # a burned copy's key holds the photo's content digest, so an edited file makes a new key and the old copy is
+    # never served again (the sweep ages it out): the rows are left as they are
+    'outbound_copies',
 )  # fmt: skip
 _REFRESH: Final = ('photos', 'library_health_findings')
 _REDERIVE: Final = (
@@ -320,6 +325,7 @@ _NA: Final = (
     # videos are refused by the path rule; a Live photo's clip is its own file
     'library_videos', 'video_frames', 'video_object_tracks', 'video_still_boxes', 'video_face_tracks',
     'video_captions',
+    'still_box_texts', 'following_alerts', 'following_alert_sightings',
     'video_highlights', 'video_caption_text', 'video_playables', 'media_tracks',
     'media_track_points', 'motion_clips',
     # uploads only, and the erasure job's own row

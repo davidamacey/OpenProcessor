@@ -364,6 +364,36 @@ fraction of FP32, as MLPerf states it.
   count to the counter (`fetch_add` on a `&[DeviceAtomicU32]` parameter), `shuffle` the base to the warp and add
   `lanemask_lt` bits below the lane (`norm_rows_above_f32`, 18 registers).
 
+## What the epilogue and pointwise fusions taught (plan 12 K2, 12 Dec, lane v8-fuse-k2)
+
+- **A fusion is a lowering choice, the program keeps its steps.** `gpu_nn::net::cuda::fuse16` recognises a step
+  sequence in the FP16 lowering (a dense convolution with no activation or residual then the `PReLU` over its
+  output; `GlobalPool` and the two 1 x 1 convolutions of a squeeze-excite gate whose two one-pixel results nothing
+  else reads; two pointwise depthwise convolutions on one view) and launches one op for it. The `Program` is also the
+  FP32 reference's and the host FP16 runner's, so it keeps the steps and the host runner stays the unfused model;
+  each condition that would make the kernel differ from the sequence (an activation, a residual, another view, an
+  intermediate someone reads, a cast between the steps) keeps the launches, and a test per condition holds that.
+- **Keep the intermediate rounding and the fused bytes are the sequence's.** The `PReLU` epilogue rounds the sum to
+  FP16 before it multiplies the negative values, the gate stores the pooled vector and the hidden one as FP16, the
+  pair reads the first result back as FP16. The device tests (`tests/gpu/fusions.rs`, GPU 1) compare the fused
+  launch with the separate launches on the real layer shapes at batch 1, 8 and 32: 144 PReLU outputs (six ArcFace
+  shapes, eight tiles), 168 gates (seven OCR detector shapes, eight tiles for the unfused side), 36 pairs.
+- **One row of an `mma` is a row.** The gate's two products have one pixel per image, so a block of eight warps fills
+  an `m16n8k16` with the one row in lanes 0 to 3 of the A fragment (the other rows zero) and reads the B fragment from
+  the weights in global memory with no shared staging: an output element of `mma` depends on its own row of A, its
+  own column of B and the accumulator only, so the bytes equal the 64-row tile's. The pool's sum order is the pool
+  kernel's, shared as the `avgpool_sum` macro (a shared-memory pointer cannot cross a function), so the group sums
+  cannot drift between the two.
+- **The emulation of an `mma` is not the instruction.** The host emulation sums the 16 products exactly and rounds
+  once; against it the device gates differ in 5 of about 31,800 elements by one FP16 step, so a kernel built on `mma`
+  keeps the `fused` tolerance class and the bytes of the launches it replaces are the proof. A kernel with no `mma`
+  (`convmma_dwpair_f16`) sits on the same class only because the device's exponential is libdevice's.
+- **Moving a loop body into a macro re-emits the area.** `ocr16_gpool_f16` and `yolo_avgpool_f32` came out with the
+  same arithmetic and group order and renumbered registers (the lane index is 32-bit now); their device tests pass.
+  Restructuring the epilogue of the tile entries shortened the PTX by a sixth and changed no output byte: the
+  digests of the 64 x 128 tile on 54 layer and batch cases (ArcFace, YOLO, OCR detector shapes, GPU 1) equal those
+  of the build before it.
+
 ## What the PE precision lane taught (10 Dec, lane v8-pe-tf32)
 
 Measured on GPU 1 (RTX 3080 Ti, sm_86), PE-Core L14 at 224 (257 tokens) and 336 (577 tokens), one image per product.

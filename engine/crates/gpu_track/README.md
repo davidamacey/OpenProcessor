@@ -7,10 +7,11 @@ backend runs the f32 emulation of the `track` kernels (`gpu_nn::reference::track
 
 | Module | What it gives |
 |---|---|
-| `kalman` | `BboxKalman`: the documentation's simple bbox filter, state `{x, y, w, h, dx, dy}`, constant velocity |
+| `kalman` | `BboxKalman`: the documentation's simple (6 states) and regular (8 states) bbox filters, the regular one optionally on the aspect ratio, constant velocity; fixed or height-proportional noise; `gating_distance` |
 | `assoc` | `iou`, `size_similarity`, `ScoreRule` (weighted score with thresholds), `greedy_match`, `match_boxes` |
 | `lifecycle` | `Lifecycle` (tentative, active, inactive in shadow tracking, terminated); `ExpiryNet`, the safety-net expiry rule ported from `engine/video_engine/src/core/track_state.cpp` |
 | `config` | `TrackerConfig::from_file` reads `tracker_nvdcf_perf.yml` (`BaseConfig`, `TargetManagement`, `DataAssociator`, `StateEstimator`) and refuses unknown keys and options the tracker does not implement |
+| `profile` | `Profile`: class groups by name, each with its own NVIDIA-format tracker file, from a TOML file (shipped in `engine/crates/frame_engine/configs/tracker/`); refuses a class in two groups, no `default` group, unknown fields and modes, classes given by index |
 | `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one; `step_with` and `step_predict_only_with` take a `Visual` |
 | `visual` | `Visual`, the seam of a visual tracker (`localize`, `learn`, `forget`); `Localization` (shift, confidence, response map); `ResponseMap::similarity_at`; `NoVisual` |
 | `dcf` | The correlation-filter visual tracker: `DcfParams` from the `VisualTracker` keys, `VisualBackend` and `Dcf`, `CpuBackend` over `gpu_nn::reference::track` on an `RgbFrame`; the device backend over `gpu_nn::kernels::track` is owed with the video engine's frame hand-off |
@@ -31,8 +32,11 @@ Each is a point for the black-box comparison on captured tracks (plan section 9.
   or tracked with confidence) are listed in the `dcf` module documentation;
 - a pair a visual tracker did not score (the target has no filter yet, or its search region left the frame) is scored on
   overlap and size alone;
-- `enableBboxUnClipping` is read and not applied; state estimators other than the simple one (type 1), the aspect-ratio
-  state and height-proportional noise are refused rather than ignored.
+- `enableBboxUnClipping` is read and not applied; the dummy (0) and simple-location (3) state estimators are refused
+  rather than ignored (no shipped NVIDIA sample sets them);
+- the height-proportional noise form (`noiseWeightVar4Loc`, `noiseWeightVar4Vel`) and the aspect-ratio state are
+  DeepSORT's, because the documentation names the keys and gives no formula; both weights are set together, above 0,
+  and `useAspectRatio` needs them and `stateEstimatorType: 2`.
 
 ## Tests
 

@@ -32,6 +32,19 @@ PLATE_DETECTOR_FLOOR: Final = 0.5022
 
 VEHICLE_CLASSES: Final = ('car', 'truck', 'bus', 'motorcycle')
 """The names the primary detector stores for a vehicle (the COCO names), compared in lower case."""
+PLATE_LOOKALIKES: Final = {
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'B': '8',
+}
+"""The letters of a folded plate that read like a digit, each mapped to that digit. Only the search key uses it
+(``lookalike_key``, ``txt.lookalike_key``): stored folds and entries never change, so two different real plates stay
+two entries. Letters to digits, and no value is a key, so the map is idempotent."""
 VEHICLES_PER_PHOTO: Final = 16
 """Largest first; a photo of a car park is not searched car by car without end."""
 BOXES_PER_VEHICLE: Final = 2

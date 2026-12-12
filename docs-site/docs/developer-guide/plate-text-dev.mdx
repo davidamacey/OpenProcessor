@@ -29,9 +29,33 @@ behavior in
 - Exact search is equality on `box_state.text_fold`; fragment and fuzzy search use the search copy
   `txt.item_box_text` with a 3-character minimum. No separate index service.
 
+### Video plates and the search keys (plan 15)
+
+- **There is no plate table.** A plate on a video is a `video_still_boxes` row of source `region`, found inside an
+  object's box (`parent_still_box_key`, deleted with its parent) on a kept still. Its readings are `still_box_texts`
+  rows (`reader` `ocr` or `line_reader`, general like `box_texts`) and the folded reading sits on the box beside the
+  generated keys (`text_fold`, `text`, `text_tier`, `text_choice`, `text_disagreement`, `text_reader`,
+  `text_conf_char_min`). A video object track carries where and when it was seen (`start_utc`, `end_utc`, three
+  positions, `path_m`), its `sample_boxes` and its `best_still_box_key`. Revision 0080 creates all of it and the
+  analyzer kinds `video_track_places` and `video_object_reads`.
+- **Look-alike characters are a search key, not a merge.** `O Q D` read as `0`, `I` as `1`, `Z` as `2`, `S` as `5`, `G`
+  as `6` and `B` as `8` (`PLATE_LOOKALIKES` in `src/config/library_plates.py`). The key of a fold is
+  `lookalike_key` in `src/domain/region_text.py`; its SQL twin is `txt.lookalike_key` (revision 0079), the same eight
+  replacements over a string the fold already produced, so the two agree on every input. Stored folds, entries and
+  the word-search document never change: two different real plates stay two entries (`ABD123` and `AB0123` are
+  two vehicles) and only a search compares keys. The video rows carry the key and its two-edit deletion keys as
+  generated columns (`text_key`, `text_del_keys`); the search copy `txt.item_box_text` holds keys instead of strict
+  folds (`_PUT_BOX_TEXT` in `src/db/repos/text_search.py` aggregates `txt.lookalike_key(text_fold)`, and 0079
+  refreshed the existing copies in chunks); `box_state` has the expression index `ix_box_state_text_key`.
+- **Row-level security and the key.** `txt.lookalike_key` is not `LEAKPROOF` (only a superuser may set it), so a
+  qual that calls it on a column is not an index condition for the application role; equality on the stored columns
+  (`text_fold`, `text_key`) is. A read that must stay narrow at scale compares the plain columns or goes through a
+  definer function, as the fragment and near searches do (`docs/performance/rls_and_query_plans.md`).
+
 ## Privacy rules a change must keep
 
-- Mode `off` or `raw` per project from the `plate_text_policies` row; no row reads as `raw`
+- Mode `off` or `raw` per project from the `privacy_policies` row (`plate_mode`; the same row holds the display
+  action of faces and plates per surface, every one `show`; `src/domain/privacy_display.py`); no row reads as `raw`
   (`effective_mode` in `src/config/plate_text.py`, the one rule: owner decision of 6 Dec 2026, text
   on an object is ordinary photo data read by default); the first `PUT` sends
   `expected_revision` 0 and creates it; a stale one is 409 `revision_conflict`; a mode above the

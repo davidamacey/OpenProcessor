@@ -10,6 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+BUSY_DETAIL = 'busy'
+"""The ``detail`` of a ``failed`` item the front's ExifTool pool refused for want of a free slot
+(``engine/crates/op_api/src/photo_path/items.rs`` ``pool_failure``)."""
+
+
 class PhotoPathCallError(RuntimeError):
     """The front answered a call in a way this client cannot use (a refused or malformed call)."""
 
@@ -35,3 +40,9 @@ class PhotoPathError:
     key: str
     kind: str
     detail: str
+
+    @property
+    def busy(self) -> bool:
+        """The front's ExifTool pool had no free slot (``pool_failure``'s ``failed`` / ``busy``): the same call
+        succeeds when a read ahead of it ends."""
+        return self.kind == 'failed' and self.detail == BUSY_DETAIL

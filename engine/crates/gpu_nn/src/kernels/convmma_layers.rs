@@ -25,6 +25,7 @@ pub const LAYER_ENTRIES: &[&str] = &[
     "convmma_upsample2_f16",
     "convmma_maxblur_f16",
     "convmma_prelu_f16",
+    "convmma_dwpair_f16",
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",
 ];
@@ -64,6 +65,12 @@ pub const ABI: &[(&str, &str)] = &[
         "x: DisjointSlice<u16>, slope: &[f32], batch: u32, pixels: u32, c: u32, pix: u32, img: u32",
     ),
     (
+        "convmma_dwpair_f16",
+        "src: &[u16], w1: &[f32], b1: &[f32], w2: &[f32], b2: &[f32], dst: DisjointSlice<u16>, \
+         batch: u32, pixels: u32, c: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32, \
+         act1: u32, act2: u32",
+    ),
+    (
         "convmma_cast_f16_f32",
         "src: &[u16], dst: DisjointSlice<f32>, flag: DisjointSlice<u32>, batch: u32, pixels: u32, \
          c: u32, src_pix: u32, src_img: u32, dst_pix: u32, dst_img: u32",
@@ -94,6 +101,31 @@ pub struct DwArgs<'a> {
     pub residual: Option<Operand<'a>>,
 }
 
+/// One pointwise depthwise convolution of a [`DwPairArgs`]: a weight and a bias per channel.
+#[derive(Debug, Clone, Copy)]
+pub struct Pointwise<'a> {
+    /// One FP32 weight per channel.
+    pub weight: &'a CudaView<'a, f32>,
+    /// One FP32 bias per channel.
+    pub bias: &'a CudaView<'a, f32>,
+    /// The activation after the bias.
+    pub act: Activation,
+}
+
+/// Two pointwise depthwise convolutions in a row over an FP16 map, the first one's FP16 result the
+/// second one's input.
+#[derive(Debug, Clone, Copy)]
+pub struct DwPairArgs<'a> {
+    /// The map: `batch` images of `h * w` pixels of `c` channels.
+    pub shape: MapShape,
+    /// The input view.
+    pub src: Operand<'a>,
+    /// The first convolution.
+    pub first: Pointwise<'a>,
+    /// The second convolution.
+    pub second: Pointwise<'a>,
+}
+
 /// The FP16 layer kernels, loaded for one device.
 #[derive(Debug)]
 pub struct Layers {
@@ -103,6 +135,7 @@ pub struct Layers {
     upsample: CudaFunction,
     max_blur: CudaFunction,
     prelu: CudaFunction,
+    dwpair: CudaFunction,
     to_f32: CudaFunction,
     to_f16: CudaFunction,
 }
@@ -180,6 +213,7 @@ impl Layers {
             upsample: kernels.function("convmma_upsample2_f16")?,
             max_blur: kernels.function("convmma_maxblur_f16")?,
             prelu: kernels.function("convmma_prelu_f16")?,
+            dwpair: kernels.function("convmma_dwpair_f16")?,
             to_f32: kernels.function("convmma_cast_f16_f32")?,
             to_f16: kernels.function("convmma_cast_f32_f16")?,
         })
@@ -305,6 +339,83 @@ impl Layers {
         }
         // SAFETY: the kernel is `convmma_dw_f16` of `ABI`: five slices then nineteen `u32` in the
         // order above; the checks put every element a thread reads or writes inside its slice.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// Two pointwise depthwise convolutions in one launch (see [`DwPairArgs`]), written through
+    /// `dst_layout`, which may be the input's own view.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map; [`Error::BufferLength`] for a short view or weights;
+    /// a launch error.
+    pub fn dw_pair(
+        &self,
+        stream: &CudaStream,
+        args: &DwPairArgs<'_>,
+        (dst, dst_layout): (&mut CudaViewMut<'_, u16>, Layout),
+    ) -> Result<(), Error> {
+        let context = "convmma_dwpair";
+        let MapShape { batch, h, w, c } = args.shape;
+        let pixels = h * w;
+        if batch == 0 || pixels == 0 || c == 0 {
+            return Err(unsupported(context, "empty map"));
+        }
+        let src = args.src;
+        check_holds(
+            context,
+            view_len(src.layout, batch, pixels, c),
+            src.data.len(),
+        )?;
+        check_holds(context, view_len(dst_layout, batch, pixels, c), dst.len())?;
+        for stage in [args.first, args.second] {
+            check_holds(context, c, stage.weight.len())?;
+            check_holds(context, c, stage.bias.len())?;
+        }
+        let v = words(
+            context,
+            &[
+                batch,
+                pixels,
+                c,
+                src.layout.pix,
+                src.layout.img,
+                dst_layout.pix,
+                dst_layout.img,
+                args.first.act.code() as usize,
+                args.second.act.code() as usize,
+            ],
+        )?;
+        let grid = elements(context, batch * pixels * c)?;
+        let lens = [
+            src.data.len() as u64,
+            args.first.weight.len() as u64,
+            args.first.bias.len() as u64,
+            args.second.weight.len() as u64,
+            args.second.bias.len() as u64,
+            dst.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.dwpair);
+        launch
+            .arg(src.data)
+            .arg(&lens[0])
+            .arg(args.first.weight)
+            .arg(&lens[1])
+            .arg(args.first.bias)
+            .arg(&lens[2])
+            .arg(args.second.weight)
+            .arg(&lens[3])
+            .arg(args.second.bias)
+            .arg(&lens[4])
+            .arg(&mut *dst)
+            .arg(&lens[5]);
+        for word in &v {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `convmma_dwpair_f16` of `ABI`: six slices (pointer, `u64` length) then
+        // nine `u32` in the order of `v`; the views and weights were checked against the shape; one
+        // thread per element, reading its own element before it writes it.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }

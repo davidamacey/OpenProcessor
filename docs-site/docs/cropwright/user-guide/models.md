@@ -16,6 +16,11 @@ latency.
 - A service the backend marks not configured renders "—" for its
   inference/latency fields, never a false 0.
 
+- A card shows an amber **accuracy warning** when the precision the model runs at
+  keeps less than 99% of the FP32 score on a measured set, and "not measured on
+  this card" when nobody measured it. See
+  [Accuracy of the served precision](../../guides/model-accuracy.mdx).
+
 ## Sharing models between projects
 
 A promoted model belongs to the project that trained it. The page also lists

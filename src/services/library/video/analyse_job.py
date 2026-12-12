@@ -74,7 +74,7 @@ from src.tasks.runtime.context import JobResult, Paused, Yield
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
-    from src.db.repos.video_frames import VideoJobFacts, WindowWrite
+    from src.db.repos.video_frames import StoredWindow, VideoJobFacts, WindowWrite
     from src.services.library.video.analyse_choice import ChoiceInputs
     from src.tasks.runtime.context import JobContext
 
@@ -128,8 +128,9 @@ class VideoDb(Protocol):
         its reset."""
         ...
 
-    async def write_window(self, photo_key: int, write: WindowWrite) -> Sequence[str]:
-        """Store the window in one transaction; the store keys of the still files its reset dropped."""
+    async def write_window(self, photo_key: int, write: WindowWrite) -> StoredWindow:
+        """Store the window in one transaction; the store keys of the still files its reset dropped and the number
+        of tracks whose appearance vector was refused."""
         ...
 
     async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None: ...
@@ -202,6 +203,8 @@ class State:
     """Events of the current stream (not kept): whether the engine had the video in flight when it failed."""
     takeovers: int = 0
     """Stale engine calls cancelled in this delivery (not kept)."""
+    tracks_without_vector: int = 0
+    """Tracks that came with an appearance vector which was not stored (no space, another model's, another width)."""
     copy_failed: bool = False
     """The copy job started this run because it could not make the analysis copy (a parameter of the job, not kept)."""
 
@@ -216,6 +219,7 @@ class State:
             'prev_segment': self.carry.prev_segment,
             'fallback': self.carry.fallback.wire(),
             'failed_stills': self.carry.failed_stills,
+            'tracks_without_vector': self.tracks_without_vector,
         }
 
     @classmethod
@@ -234,6 +238,7 @@ class State:
             int(saved.get('transient_failures', 0)),
             str(saved.get('route', VIDEO_GPU)),
             carry,
+            tracks_without_vector=int(saved.get('tracks_without_vector', 0)),
         )
 
 
@@ -354,9 +359,10 @@ async def _store(
                 sample_every_s=plan.tasks.sample_every_s,
             ),
         )
-    dropped = await ports.db.write_window(facts.photo_key, write)
+    stored = await ports.db.write_window(facts.photo_key, write)
+    state.tracks_without_vector += stored.tracks_without_vector
     # a dropped file a new still of this window took the key of is the new still
-    for key in [*assembled.to_delete, *(k for k in dropped if k not in assembled.to_write)]:
+    for key in [*assembled.to_delete, *(k for k in stored.dropped if k not in assembled.to_write)]:
         with contextlib.suppress(OSError):
             await asyncio.to_thread(ports.blobs.delete, key)
     state.windows_done += 1
@@ -375,6 +381,8 @@ async def _ended(ports: Ports, tracks: Sequence[pb.TrackEnded]) -> list[EndedTra
             [t.best_box.x1, t.best_box.y1, t.best_box.x2, t.best_box.y2],
             t.score,
             t.n_frames,
+            list(t.appearance) or None,
+            t.appearance_model or None,
         )
         for t in tracks
     ]
@@ -627,6 +635,7 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
         {
             'windows': state.windows_done,
             'failed_stills': state.carry.failed_stills,
+            'tracks_without_vector': state.tracks_without_vector,
             'poster_t_s': pick.t_s,
             'media_s': facts.duration_s or 0.0,
             'follow_ups': queued,

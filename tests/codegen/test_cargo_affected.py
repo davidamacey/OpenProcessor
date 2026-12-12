@@ -134,9 +134,26 @@ def test_an_unreadable_merge_diff_selects_the_whole_workspace(tmp_path: Path) ->
     assert 'merge' in got.reason
 
 
-def test_the_merge_diff_is_added_to_the_conflicted_files_pre_commit_passes(tmp_path: Path) -> None:
-    got = scope(tmp_path, 'engine/crates/top/a.rs', merge_files=['engine/crates/lone/src/lib.rs'])
-    assert got.packages == ['lone', 'top']
+def test_a_merge_is_scoped_by_its_diff_against_the_first_parent_alone(tmp_path: Path) -> None:
+    # pre-commit also passes every file that differs from the second parent (the mainline's own
+    # earlier changes, `git diff -m <tree> HEAD MERGE_HEAD`); those are already tested and not the merge.
+    got = scope(
+        tmp_path,
+        'engine/Cargo.lock',
+        'engine/crates/top/a.rs',
+        merge_files=['engine/crates/lone/src/lib.rs'],
+    )
+    assert got.packages == ['lone']
+
+
+def test_a_merge_that_changes_the_lock_file_selects_the_whole_workspace(tmp_path: Path) -> None:
+    got = scope(tmp_path, merge_files=['engine/crates/lone/src/lib.rs', 'engine/Cargo.lock'])
+    assert got.workspace
+
+
+def test_a_merge_of_one_crate_selects_it_and_its_dependents(tmp_path: Path) -> None:
+    got = scope(tmp_path, merge_files=['engine/crates/leaf/src/lib.rs'])
+    assert got.packages == ['buildy', 'devonly', 'leaf', 'mid', 'top']
 
 
 def test_render_formats(tmp_path: Path) -> None:

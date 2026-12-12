@@ -9,7 +9,8 @@ pub mod spec;
 pub mod tail;
 
 pub use graph::{
-    Lowered, Lowering, Map, Params, WeightLayout, WeightPlan, expected_tensors, lower,
+    Fusion, Lowered, Lowering, Map, Params, Part, WeightLayout, WeightPlan, expected_tensors,
+    lower, lower_with,
 };
 pub use live::{LiveFrom, LiveInput, LiveLayer, LiveModule, LivePost, LiveSpec};
 pub use spec::{ClassTower, Layer, Module, Spec, Task, Template};

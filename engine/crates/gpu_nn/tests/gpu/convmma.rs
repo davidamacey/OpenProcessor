@@ -272,6 +272,7 @@ fn tile_outputs(
                     data: &d_res.as_view(),
                     layout: out_layout(case),
                 }),
+                slope: None,
             },
             (&mut out.as_view_mut(), out_layout(case)),
         )?;

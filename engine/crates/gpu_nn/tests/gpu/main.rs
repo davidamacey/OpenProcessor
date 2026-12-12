@@ -33,6 +33,7 @@ mod first_cases;
 mod first_golden;
 #[path = "../common/fp16_bound.rs"]
 mod fp16_bound;
+mod fusions;
 mod gelu;
 #[path = "../common/letterbox_cases.rs"]
 mod letterbox_cases;

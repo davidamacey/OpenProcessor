@@ -62,6 +62,15 @@ CATALOGUE: tuple[Entry, ...] = (
     ),
     Entry('video_caption_text', 'caption_key', 'cascade', 'video_captions'),
     Entry('video_still_boxes', 'video_frame_key', 'cascade', 'video_frames'),
+    # plan 15: a plate's readings go with their still box; a followed vehicle's sightings with the video's track; an
+    # alert's cover box is nulled and an alert left with no sighting is deleted by the repository; a known vehicle
+    # holds only the plate text the person chose (no key to a photo, removed with the plate text); a burned copy
+    # goes with its photo and its files with the erasure entry ``outbound:<image id>``
+    Entry('still_box_texts', 'still_box_key', 'cascade', 'video_still_boxes'),
+    Entry('following_alert_sightings', 'photo_key', 'cascade', 'video_object_tracks'),
+    Entry('following_alerts', 'cover_still_box_key', 'set_null', 'video_still_boxes'),
+    Entry('following_known', 'text_fold', 'explicit'),
+    Entry('outbound_copies', 'photo_key', 'cascade', 'photos'),
     Entry('faces', 'video_frame_key', 'cascade', 'video_frames'),
     Entry('text_lines', 'video_frame_key', 'cascade', 'video_frames'),
     Entry('video_face_tracks', 'exemplar_face_key', 'cascade', 'faces'),
@@ -252,6 +261,8 @@ _PHOTO_CHAIN = frozenset(
         'media_tracks',
         'video_frames',
         'video_captions',
+        'video_object_tracks',
+        'video_still_boxes',
     }
 )
 
@@ -271,6 +282,16 @@ def video_frame_vector_delete_statement(lock_key: int, space_key: str) -> str:
     run before the photo delete: a video has thousands of frames, so the subject keys are read from
     ``video_frames`` (``uq_video_frames_time``) in the statement and never carried as a list."""
     return f'DELETE FROM {qualified(lock_key, "video_frame", space_key)} WHERE subject_key IN {_FRAME_KEYS}'  # nosec B608  validated names
+
+
+_TRACK_KEYS = '(SELECT track_key FROM video_object_tracks WHERE photo_key = ANY(:keys))'
+
+
+def video_track_vector_delete_statement(lock_key: int, space_key: str) -> str:
+    """The delete of the vectors of every object track of the videos among the photos in ``:keys``, run before the
+    photo delete: the track keys are read from ``video_object_tracks`` (``pk_video_object_tracks``, which
+    ``photo_key`` leads) in the statement and never carried as a list."""
+    return f'DELETE FROM {qualified(lock_key, "video_track", space_key)} WHERE subject_key IN {_TRACK_KEYS}'  # nosec B608  validated names
 
 
 def vector_delete_statement(lock_key: int, target: str, space_key: str) -> str:

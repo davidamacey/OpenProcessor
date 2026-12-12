@@ -23,14 +23,17 @@ import _motion_plan as motion
 import _near_dup_plan as near_dup
 import _phone2_plan as phone2
 import _phone_pairing_plan as phone_pairing
+import _phone_pass_plan as phone_pass
 import _phone_plan as phone
 import _prints_plan as prints
+import _privacy_reads_plan as privacy_reads
 import _region_text_plan as region_text
 import _research_plan as research
 import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
 import _video_still_boxes_plan as still_boxes
+import _video_track_vectors_plan as track_vectors
 import psycopg
 import pytest
 
@@ -310,6 +313,17 @@ NAMED_CHECKS |= still_boxes.NAMED_CHECKS
 POLICIES |= still_boxes.POLICIES
 UNPROTECTED |= still_boxes.UNPROTECTED
 FOREIGN_KEYS |= still_boxes.FOREIGN_KEYS
+# 0078: the key of an object track (its column is in the whole-schema column plan) and its unique index
+PLAIN_INDEXES |= track_vectors.PLAIN_INDEXES
+# 0079, 0080: the privacy row, the plate readings and places of a video, "is a vehicle following me", the burned copies
+TABLES |= privacy_reads.TABLES
+UNIQUE_CONSTRAINTS |= privacy_reads.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= privacy_reads.PARTIAL_INDEXES
+PLAIN_INDEXES |= privacy_reads.PLAIN_INDEXES
+NAMED_CHECKS |= privacy_reads.NAMED_CHECKS
+POLICIES |= privacy_reads.POLICIES
+UNPROTECTED |= privacy_reads.UNPROTECTED
+FOREIGN_KEYS |= privacy_reads.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}
@@ -419,6 +433,7 @@ FOREIGN_KEYS |= phone2.FOREIGN_KEYS
 # 0063: the pairing columns of the phone connect codes
 UNIQUE_CONSTRAINTS |= phone_pairing.UNIQUE_CONSTRAINTS
 NAMED_CHECKS |= phone_pairing.NAMED_CHECKS
+NAMED_CHECKS |= phone_pass.NAMED_CHECKS
 
 # 0051: the memories knowledge graph's relations and details, the away evidence of an event, the located-photo index
 TABLES |= graph.TABLES

@@ -16,6 +16,13 @@
 //! head      Conv 1x1 (the per-slot dense layer) -> logits [slots][classes]
 //! ```
 //!
+//! Attention heads are padded with zero channels to the width the tensor-core attention kernels take
+//! (56 to 64, 28 to 32; [`attention_head_dim`]): the fused projections have `heads x padded` channels
+//! per part, their weights carry zero rows ([`CctWeight::HeadRows`]), the output projection reads the
+//! padded context through zero columns ([`CctWeight::HeadCols`]), and the softmax scale stays the
+//! unpadded head's. The padding is exact: a zero channel adds `0.0` to every dot product and carries
+//! a zero value.
+//!
 //! No step is new except [`MaxBlur`]. A dense layer followed by `SiLU` is a
 //! 1 x 1 convolution (the convolution kernel's epilogue is `act(sum + bias) + residual`, which is
 //! the layer and the residual of an MLP in one launch; cuBLASLt has no `SiLU` epilogue). Dynamic tanh,
@@ -30,9 +37,57 @@ use gpu_nn::net::{
 };
 use gpu_nn::shape::Activation;
 
-use super::spec::CctSpec;
+use super::spec::{CctSpec, attention_head_dim};
 use crate::SpecError;
 use crate::arch::builder::{Builder, WeightPlan, channels};
+
+/// Attention heads padded with zero channels: `groups` heads of `from` channels become `groups`
+/// heads of `to` channels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadPad {
+    /// Heads, counted over every part that is laid out head after head (q, k and v of a fused
+    /// projection are `3 x heads`).
+    pub groups: usize,
+    /// Channels of a head in the checkpoint.
+    pub from: usize,
+    /// Channels of a head in the program, `from` or more.
+    pub to: usize,
+}
+
+/// The head widths the attention runs at: the blocks' and the token reducer's.
+#[derive(Debug, Clone, Copy)]
+struct Heads {
+    block: usize,
+    reducer: usize,
+}
+
+impl Heads {
+    /// Every head widened by `widen`.
+    fn new(spec: &CctSpec, widen: fn(usize) -> usize) -> Self {
+        Self {
+            block: widen(spec.head_dim()),
+            reducer: widen(spec.reducer_head_dim()),
+        }
+    }
+
+    /// The blocks' heads: `groups` of them.
+    fn block_pad(self, spec: &CctSpec, groups: usize) -> HeadPad {
+        HeadPad {
+            groups,
+            from: spec.head_dim(),
+            to: self.block,
+        }
+    }
+
+    /// The reducer's heads: `groups` of them.
+    fn reducer_pad(self, spec: &CctSpec, groups: usize) -> HeadPad {
+        HeadPad {
+            groups,
+            from: spec.reducer_head_dim(),
+            to: self.reducer,
+        }
+    }
+}
 
 /// Where a weight of the program comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,11 +133,29 @@ pub enum CctWeight {
         /// Channels.
         c: usize,
     },
+    /// A projection's output rows (or a bias, `cols` = 1) `[groups * from][cols]` as
+    /// `[groups * to][cols]`: each head's rows followed by zero rows.
+    HeadRows {
+        /// The tensor.
+        name: String,
+        /// The padding.
+        pad: HeadPad,
+        /// Values per row.
+        cols: usize,
+    },
+    /// An output projection's input columns `[rows][groups * from]` as `[rows][groups * to]`: zero
+    /// columns after each head's, so the padded channels of the context weigh nothing.
+    HeadCols {
+        /// The tensor.
+        name: String,
+        /// The padding.
+        pad: HeadPad,
+    },
     /// Zeros: a bias of nothing.
     Zeros,
-    /// The token reducer's queries through its query projection, `[slots][width]`: they do not
-    /// depend on the image.
-    ReducerQueries,
+    /// The token reducer's queries through its query projection, `[slots][groups * to]` (zero
+    /// channels after each head's): they do not depend on the image.
+    ReducerQueries(HeadPad),
 }
 
 /// Where a lowering stops, for the tests that compare an intermediate stage.
@@ -117,10 +190,30 @@ impl B {
     fn plain(&mut self, name: &str, len: usize) -> WeightId {
         self.weight(CctWeight::Plain(name.to_owned()), len)
     }
+
+    /// A weight of `pad.groups * from` rows of `cols` values, laid out as the padded heads.
+    fn head_rows(&mut self, name: &str, pad: HeadPad, cols: usize) -> WeightId {
+        let source = CctWeight::HeadRows {
+            name: name.to_owned(),
+            pad,
+            cols,
+        };
+        self.weight(source, pad.groups * pad.to * cols)
+    }
+
+    /// A weight of `rows` rows over `pad.groups * from` input channels, laid out as the padded heads.
+    fn head_cols(&mut self, name: &str, pad: HeadPad, rows: usize) -> WeightId {
+        let source = CctWeight::HeadCols {
+            name: name.to_owned(),
+            pad,
+        };
+        self.weight(source, rows * pad.groups * pad.to)
+    }
 }
 
 /// The scratch buffers of the blocks over `rows` tokens.
 struct Scratch {
+    heads: Heads,
     normed: View,
     qkv: View,
     ctx: View,
@@ -133,6 +226,13 @@ struct Scratch {
 ///
 /// [`SpecError::Spec`] for a stop after more blocks than the model has.
 pub fn lower(spec: &CctSpec, stop: Stop) -> Result<Lowered, SpecError> {
+    lower_with(spec, stop, attention_head_dim)
+}
+
+/// [`lower`] with the head widths the attention runs at chosen by `widen` (a width of at least the
+/// head's own; the unit tests lower with the heads as they are to prove the padding exact).
+fn lower_with(spec: &CctSpec, stop: Stop, widen: fn(usize) -> usize) -> Result<Lowered, SpecError> {
+    let heads = Heads::new(spec, widen);
     let past = match stop {
         Stop::Blocks(n) => n > spec.layers,
         Stop::Post(n) => n > spec.post_layers,
@@ -153,20 +253,20 @@ pub fn lower(spec: &CctSpec, stop: Stop) -> Result<Lowered, SpecError> {
         match stop {
             Stop::Embedded => x,
             Stop::Blocks(n) => {
-                blocks(&mut b, spec, x, 0..n);
+                blocks(&mut b, (spec, heads), x, 0..n);
                 x
             }
             _ => {
-                blocks(&mut b, spec, x, 0..spec.layers);
-                let reduced = reducer(&mut b, spec, x);
+                blocks(&mut b, (spec, heads), x, 0..spec.layers);
+                let reduced = reducer(&mut b, (spec, heads), x);
                 match stop {
                     Stop::Reduced => reduced,
                     Stop::Post(n) => {
-                        post(&mut b, spec, reduced, n);
+                        post(&mut b, (spec, heads), reduced, n);
                         reduced
                     }
                     _ => {
-                        post(&mut b, spec, reduced, spec.post_layers);
+                        post(&mut b, (spec, heads), reduced, spec.post_layers);
                         head(&mut b, spec, reduced)
                     }
                 }
@@ -361,22 +461,28 @@ fn dyt(b: &mut B, prefix: &str, (src, dst): (View, View), rows: usize) {
     }
 }
 
-fn scratch(b: &mut B, spec: &CctSpec, rows: usize) -> Scratch {
-    let w = spec.width;
+fn scratch(b: &mut B, (spec, heads): (&CctSpec, Heads), rows: usize) -> Scratch {
+    let attn = spec.heads * heads.block;
     Scratch {
-        normed: b.buffer(rows, w),
-        qkv: b.buffer(rows, 3 * w),
-        ctx: b.buffer(rows, w),
+        heads,
+        normed: b.buffer(rows, spec.width),
+        qkv: b.buffer(rows, 3 * attn),
+        ctx: b.buffer(rows, attn),
         hidden: b.buffer(rows, spec.mlp_width()),
     }
 }
 
 /// One pre-norm block over the stream `x` of `rows` tokens, in place.
 fn block(b: &mut B, spec: &CctSpec, (prefix, x, rows): (&str, View, usize), s: &Scratch) {
-    let (w, hd) = (spec.width, spec.head_dim());
+    let w = spec.width;
+    let (qkv, out) = (
+        s.heads.block_pad(spec, 3 * spec.heads),
+        s.heads.block_pad(spec, spec.heads),
+    );
+    let attn = spec.heads * out.to;
     dyt(b, &format!("{prefix}.norm1"), (x, s.normed), rows);
-    let weight = b.plain(&format!("{prefix}.attn.qkv.weight"), 3 * w * w);
-    let bias = b.plain(&format!("{prefix}.attn.qkv.bias"), 3 * w);
+    let weight = b.head_rows(&format!("{prefix}.attn.qkv.weight"), qkv, w);
+    let bias = b.head_rows(&format!("{prefix}.attn.qkv.bias"), qkv, 1);
     b.push(Step::Linear(Linear {
         src: s.normed,
         dst: s.qkv,
@@ -386,18 +492,18 @@ fn block(b: &mut B, spec: &CctSpec, (prefix, x, rows): (&str, View, usize), s: &
         rows,
     }));
     b.push(Step::Sdpa(Sdpa {
-        q: channels(s.qkv, 0, w),
-        k: channels(s.qkv, w, w),
-        v: channels(s.qkv, 2 * w, w),
+        q: channels(s.qkv, 0, attn),
+        k: channels(s.qkv, attn, attn),
+        v: channels(s.qkv, 2 * attn, attn),
         out: s.ctx,
         lq: rows,
         lk: rows,
         heads: spec.heads,
-        head_dim: hd,
-        scale: (hd as f32).powf(-0.5),
+        head_dim: out.to,
+        scale: (out.from as f32).powf(-0.5),
         causal: false,
     }));
-    let weight = b.plain(&format!("{prefix}.attn.out.weight"), w * w);
+    let weight = b.head_cols(&format!("{prefix}.attn.out.weight"), out, w);
     let bias = b.plain(&format!("{prefix}.attn.out.bias"), w);
     b.push(Step::Linear(Linear {
         src: s.ctx,
@@ -427,8 +533,8 @@ fn block(b: &mut B, spec: &CctSpec, (prefix, x, rows): (&str, View, usize), s: &
     );
 }
 
-fn blocks(b: &mut B, spec: &CctSpec, x: View, range: std::ops::Range<usize>) {
-    let s = scratch(b, spec, spec.tokens);
+fn blocks(b: &mut B, (spec, heads): (&CctSpec, Heads), x: View, range: std::ops::Range<usize>) {
+    let s = scratch(b, (spec, heads), spec.tokens);
     for i in range {
         block(b, spec, (&format!("blocks.{i}"), x, spec.tokens), &s);
     }
@@ -436,20 +542,26 @@ fn blocks(b: &mut B, spec: &CctSpec, x: View, range: std::ops::Range<usize>) {
 
 /// The token reducer: `slots` learned queries attend over the tokens of `x`; returns the stream
 /// of `[slots][width]` after its norm.
-fn reducer(b: &mut B, spec: &CctSpec, x: View) -> View {
-    let (w, slots, hd) = (spec.width, spec.slots, spec.reducer_head_dim());
-    let queries = b.buffer(slots, w);
-    let kv = b.buffer(spec.tokens, 2 * w);
-    let ctx = b.buffer(slots, w);
+fn reducer(b: &mut B, (spec, heads): (&CctSpec, Heads), x: View) -> View {
+    let (w, slots) = (spec.width, spec.slots);
+    let pad = heads.reducer_pad(spec, spec.reducer_heads);
+    let kv_pad = HeadPad {
+        groups: 2 * pad.groups,
+        ..pad
+    };
+    let attn = spec.reducer_heads * pad.to;
+    let queries = b.buffer(slots, attn);
+    let kv = b.buffer(spec.tokens, 2 * attn);
+    let ctx = b.buffer(slots, attn);
     let stream = b.buffer(slots, w);
-    let table = b.weight(CctWeight::ReducerQueries, slots * w);
+    let table = b.weight(CctWeight::ReducerQueries(pad), slots * attn);
     b.push(Step::SetRows(Rows {
         x: queries,
         rows: slots,
         table,
     }));
-    let weight = b.plain("reducer.attn.kv.weight", 2 * w * w);
-    let bias = b.plain("reducer.attn.kv.bias", 2 * w);
+    let weight = b.head_rows("reducer.attn.kv.weight", kv_pad, w);
+    let bias = b.head_rows("reducer.attn.kv.bias", kv_pad, 1);
     b.push(Step::Linear(Linear {
         src: x,
         dst: kv,
@@ -460,14 +572,14 @@ fn reducer(b: &mut B, spec: &CctSpec, x: View) -> View {
     }));
     b.push(Step::Sdpa(Sdpa {
         q: queries,
-        k: channels(kv, 0, w),
-        v: channels(kv, w, w),
+        k: channels(kv, 0, attn),
+        v: channels(kv, attn, attn),
         out: ctx,
         lq: slots,
         lk: spec.tokens,
         heads: spec.reducer_heads,
-        head_dim: hd,
-        scale: (hd as f32).powf(-0.5),
+        head_dim: pad.to,
+        scale: (pad.from as f32).powf(-0.5),
         causal: false,
     }));
     let raw = b.plain("reducer.query", slots * w);
@@ -476,7 +588,7 @@ fn reducer(b: &mut B, spec: &CctSpec, x: View) -> View {
         rows: slots,
         table: raw,
     }));
-    let weight = b.plain("reducer.attn.out.weight", w * w);
+    let weight = b.head_cols("reducer.attn.out.weight", pad, w);
     let bias = b.plain("reducer.attn.out.bias", w);
     b.push(Step::Linear(Linear {
         src: ctx,
@@ -491,8 +603,8 @@ fn reducer(b: &mut B, spec: &CctSpec, x: View) -> View {
     normed
 }
 
-fn post(b: &mut B, spec: &CctSpec, x: View, n: usize) {
-    let s = scratch(b, spec, spec.slots);
+fn post(b: &mut B, (spec, heads): (&CctSpec, Heads), x: View, n: usize) {
+    let s = scratch(b, (spec, heads), spec.slots);
     for i in 0..n {
         block(b, spec, (&format!("post.{i}"), x, spec.slots), &s);
     }
@@ -511,3 +623,6 @@ fn head(b: &mut B, spec: &CctSpec, x: View) -> View {
     );
     logits
 }
+
+#[cfg(test)]
+mod tests;

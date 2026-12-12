@@ -41,7 +41,7 @@ _FLOW = (
 _BIND = 'SELECT op_bind_scope(%s, %s, %s, %s)'
 SEAM_TABLES = (
     'projects', 'jobs', 'claims', 'config_documents', 'assist_loop_runs', 'assist_loop_reviews',
-    'plate_text_policies',
+    'privacy_policies',
 )  # fmt: skip
 _USER_ID_COLUMNS = (
     "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "

@@ -15,6 +15,25 @@ use crate::manifest::Manifest;
 /// Convolutions of the stem, the form the converter reads.
 pub const STEM_LAYERS: usize = 4;
 
+/// The head width the attention runs at for a head of `head_dim` channels: 32 for a head of up to
+/// 32 channels, 64 for one of 33 to 64, the head's own width above that.
+///
+/// The tensor-core attention kernels take heads of 32 and 64 channels only
+/// ([`gpu_nn::kernels::vit16::fits`]); the reader's heads of 56 and 28 are padded with zero
+/// channels to reach them. A zero channel adds an exact zero to every query-key dot product and
+/// carries a zero value, so the padded attention is the unpadded one; the output projection's
+/// zero weight columns drop the padded channels again. A head above 64 channels stays as it is,
+/// on the scalar kernel.
+#[must_use]
+pub const fn attention_head_dim(head_dim: usize) -> usize {
+    match head_dim {
+        0 => 0,
+        1..=32 => 32,
+        33..=64 => 64,
+        wide => wide,
+    }
+}
+
 /// The attributes of a plate reader (`cct-s-v2-global-model` of `fast-plate-ocr`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -170,5 +189,28 @@ impl CctSpec {
     #[must_use]
     pub fn mlp_width(&self) -> usize {
         (self.width as f64 * self.mlp_ratio) as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attention_head_dim;
+    use gpu_nn::kernels::vit16;
+
+    #[test]
+    fn a_head_pads_to_the_next_width_the_tensor_core_kernels_take() {
+        assert_eq!(attention_head_dim(56), 64);
+        assert_eq!(attention_head_dim(28), 32);
+        assert_eq!(attention_head_dim(64), 64);
+        assert_eq!(attention_head_dim(32), 32);
+        assert_eq!(attention_head_dim(1), 32);
+        assert_eq!(attention_head_dim(33), 64);
+        assert_eq!(attention_head_dim(65), 65);
+        assert_eq!(attention_head_dim(128), 128);
+        for head in 1..=64 {
+            let padded = attention_head_dim(head);
+            assert!(padded >= head, "{head} padded to {padded}");
+            assert!(vit16::fits(padded, false), "{head} padded to {padded}");
+        }
     }
 }

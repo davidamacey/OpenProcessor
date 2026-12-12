@@ -128,6 +128,10 @@ pub struct SessionOptions {
     pub math: Math,
     /// How a pass's answer is copied back.
     pub read: ReadMode,
+    /// An FP16 session runs each linear layer followed by a GELU as one product with the GELU in
+    /// its epilogue ([`Fp16Program::with_gelu_epilogue`]): the tanh approximation, for a model
+    /// whose bars hold with it.
+    pub gelu_epilogue: bool,
 }
 
 impl Default for SessionOptions {
@@ -135,6 +139,7 @@ impl Default for SessionOptions {
         Self {
             math: Math::Fp32,
             read: ReadMode::Pinned,
+            gelu_epilogue: false,
         }
     }
 }
@@ -159,6 +164,12 @@ impl SessionOptions {
                 "an FP16 session reruns in exact FP32; {:?} products are an FP32 session's",
                 self.math
             )));
+        }
+        if !fp16 && self.gelu_epilogue {
+            return Err(PrecisionError::Batch(
+                "the GELU epilogue is an FP16 session's; the FP32 forward keeps the exact erf"
+                    .into(),
+            ));
         }
         Ok(())
     }
@@ -295,7 +306,9 @@ impl PrecisionSessions {
             labels,
             weights,
         } = model;
-        let fp = fp16.then(|| Fp16Program::new(program)).transpose()?;
+        let fp = fp16
+            .then(|| Fp16Program::new(program).map(|f| f.with_gelu_epilogue(options.gelu_epilogue)))
+            .transpose()?;
         let (arenas32, arenas16) = plan::plans(program, fp.as_ref(), max_batch)?;
         let (totals32, totals16) = (
             plan::totals(&arenas32),
@@ -756,11 +769,11 @@ mod tests {
     fn an_fp32_session_takes_tf32_products_and_pageable_reads_and_an_fp16_one_takes_neither() {
         let tf32 = SessionOptions {
             math: Math::Tf32,
-            read: ReadMode::Pinned,
+            ..SessionOptions::default()
         };
         let pageable = SessionOptions {
-            math: Math::Fp32,
             read: ReadMode::Pageable,
+            ..SessionOptions::default()
         };
         for options in [SessionOptions::default(), tf32, pageable] {
             assert!(options.check(false).is_ok(), "{options:?} at FP32");
@@ -770,6 +783,17 @@ mod tests {
             let refused = options.check(true).expect_err("an FP16 session refuses");
             assert!(matches!(refused, PrecisionError::Batch(_)), "{refused}");
         }
+    }
+
+    #[test]
+    fn the_gelu_epilogue_is_an_fp16_sessions_and_an_fp32_one_refuses_it() {
+        let options = SessionOptions {
+            gelu_epilogue: true,
+            ..SessionOptions::default()
+        };
+        assert!(options.check(true).is_ok());
+        let refused = options.check(false).expect_err("FP32 keeps the exact erf");
+        assert!(matches!(refused, PrecisionError::Batch(_)), "{refused}");
     }
 
     #[test]

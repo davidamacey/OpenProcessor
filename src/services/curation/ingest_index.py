@@ -130,6 +130,7 @@ from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.events.publish import apublish_crops_created
+from src.services.library.changes import announce_library_changed
 from src.services.library.metadata.sidecar_import import import_after_commit, pending_marks
 from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content_image_id
 from src.services.near_duplicates.pending import enqueue_pending
@@ -847,6 +848,8 @@ async def _store_group(
     if images:
         await enqueue_pending(session, project, 'image', images, 'added')
     await apublish_crops_created(made, session=session)
+    if images or group.refreshed:
+        await announce_library_changed(session, project, added=len(images))
     outcomes = [group.outcomes[i] for i in range(len(prepared))]
     return outcomes, exported, stale_raw_previews(list(group.refreshed.values()))
 

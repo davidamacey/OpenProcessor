@@ -25,8 +25,8 @@
 //!   input slot;
 //! - [`convert`] and [`kernel`]: the decoded frame (NV12 or P016) to the shown RGB frame, the `vprep` kernels
 //!   and its host reference;
-//! - [`card`]: the real card side, over the photo engine's resources, and [`bands`]: the bytes of
-//!   a model input no resample writes, which alone are filled;
+//! - [`card`]: the real card side, over the photo engine's resources, and [`canvases`]: the
+//!   model inputs of a frame as canvases for one letterbox launch;
 //! - [`settings`], [`models`] and [`wiring`]: the settings, what the detectors' manifests tell, and
 //!   the start inside the engine process.
 //!
@@ -36,7 +36,7 @@
 
 pub mod analyser;
 pub mod analysers;
-pub mod bands;
+pub mod canvases;
 pub mod card;
 pub mod convert;
 pub mod device;

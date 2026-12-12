@@ -7,7 +7,7 @@
 # (pass_filenames, https://pre-commit.com/#hooks-pass_filenames). scripts/codegen/cargo_affected.py turns the
 # files into `-p crate ...` (changed crates and their reverse dependencies from `cargo metadata`) or
 # `--workspace` (Cargo.lock, the workspace Cargo.toml, a toolchain file, .cargo/, an unowned engine file,
-# a merge whose diff is unknown); nothing to run exits 0. The commands are the ones CI runs, scoped:
+# a merge whose first-parent diff is unknown); nothing to run exits 0. The commands are the ones CI runs, scoped:
 #   test    cargo test <scope> --locked
 #   clippy  cargo clippy <scope> --all-targets --locked -- -D warnings
 #   doc     RUSTDOCFLAGS='-D warnings' cargo doc <scope> --no-deps --locked

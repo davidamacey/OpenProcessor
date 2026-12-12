@@ -114,7 +114,8 @@ def _read(pg: PgDatabase, seeded: dict[str, Any]) -> dict[str, Any]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         return {
             'policy': conn.execute(
-                'SELECT mode FROM plate_text_policies WHERE project_id = %s', (seeded['project'],)
+                'SELECT plate_mode FROM privacy_policies WHERE project_id = %s',
+                (seeded['project'],),
             ).fetchall(),
             'analysers': conn.execute(
                 'SELECT analyser_id, kind, name FROM analysers WHERE analyser_id = ANY(%s) '
@@ -162,25 +163,38 @@ def test_the_upgrade_renames_the_table_the_kinds_and_the_keys_and_keeps_every_an
     assert sha == body_sha256(body)
     with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
         assert conn.execute("SELECT to_regclass('identity_text_policies')").fetchone() == (None,)
+        # at the head (0080 renamed the table again and added the six display actions)
+        assert conn.execute("SELECT to_regclass('plate_text_policies')").fetchone() == (None,)
         names = {
             r[0]
             for r in conn.execute(
-                "SELECT conname FROM pg_constraint WHERE conrelid = 'plate_text_policies'::regclass"
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'privacy_policies'::regclass"
             )
         }
         assert names == {
-            'pk_plate_text_policies',
-            'fk_plate_text_policies_project_id_projects',
-            'fk_plate_text_policies_updated_by_user_key_users',
-            'ck_plate_text_policies_mode',
-            'ck_plate_text_policies_raw_retention_days',
+            'pk_privacy_policies',
+            'fk_privacy_policies_project_id_projects',
+            'fk_privacy_policies_updated_by_user_key_users',
+            'ck_privacy_policies_plate_mode',
+            'ck_privacy_policies_raw_retention_days',
+            *(
+                f'ck_privacy_policies_{c}'
+                for c in (
+                    'face_in_app',
+                    'face_shares',
+                    'face_exports',
+                    'plate_in_app',
+                    'plate_shares',
+                    'plate_exports',
+                )
+            ),
         }
         policy = conn.execute(
-            "SELECT polname FROM pg_policy WHERE polrelid = 'plate_text_policies'::regclass"
+            "SELECT polname FROM pg_policy WHERE polrelid = 'privacy_policies'::regclass"
         ).fetchall()
-        assert policy == [('p_plate_text_policies_project',)]
+        assert policy == [('p_privacy_policies_project',)]
         forced = conn.execute(
-            "SELECT relforcerowsecurity FROM pg_class WHERE relname = 'plate_text_policies'"
+            "SELECT relforcerowsecurity FROM pg_class WHERE relname = 'privacy_policies'"
         ).fetchone()
         assert forced == (True,)
 
@@ -195,9 +209,9 @@ def test_the_policy_table_still_scopes_by_project_for_the_application_role(
     migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
     with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
         with as_app(conn, seeded['project']) as app:
-            assert app.execute('SELECT mode FROM plate_text_policies').fetchall() == [('off',)]
+            assert app.execute('SELECT plate_mode FROM privacy_policies').fetchall() == [('off',)]
         with as_app(conn, uuid.uuid4()) as app:
-            assert app.execute('SELECT mode FROM plate_text_policies').fetchall() == []
+            assert app.execute('SELECT plate_mode FROM privacy_policies').fetchall() == []
 
 
 def test_the_downgrade_restores_every_old_name(pg_own: PgDatabase) -> None:

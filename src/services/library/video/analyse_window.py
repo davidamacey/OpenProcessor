@@ -64,6 +64,10 @@ class EndedTrack:
     best_box: Sequence[float]
     score: float
     n_frames: int
+    appearance: Sequence[float] | None = None
+    """The track's appearance vector (plan 14 section 4.8), ``None`` when its group makes none."""
+    appearance_model: str | None = None
+    """The served model name that made ``appearance``."""
 
 
 @dataclass
@@ -273,7 +277,7 @@ def assemble_window(
     tracks = [
         TrackWrite(
             base + t.track_no, t.class_name, t.start_s, t.end_s, t.best_t_s, t.best_box, t.score,
-            t.n_frames,
+            t.n_frames, t.appearance, t.appearance_model,
         )
         for t in ended
     ]  # fmt: skip

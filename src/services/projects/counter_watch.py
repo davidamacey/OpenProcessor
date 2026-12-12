@@ -27,7 +27,7 @@ from src.config.database import DatabaseConfigError
 from src.db.engine import get_poll_engine
 from src.db.repos import deployment_counters as counters
 from src.db.repos.projects import PROJECTS_REVISION
-from src.db.session import sync_deployment_tx
+from src.db.session import sync_deployment_tx, system_actor
 
 
 if TYPE_CHECKING:
@@ -47,8 +47,14 @@ type Reader = Callable[[Collection[str]], dict[str, int]]
 
 
 def read_from_database(names: Collection[str]) -> dict[str, int]:
-    """The one statement, over the one-connection poll engine apart from the request pool."""
-    with Session(get_poll_engine()) as session, sync_deployment_tx(session, 'counter watch'):
+    """The one statement, over the one-connection poll engine apart from the request pool. It reads
+    deployment-wide counters and names no person, so it acts as the system: a caller reads it during API-key
+    sign-in, before any actor is bound."""
+    with (
+        system_actor('counter watch'),
+        Session(get_poll_engine()) as session,
+        sync_deployment_tx(session, 'counter watch'),
+    ):
         return counters.read_counters_sync(session, names)
 
 
