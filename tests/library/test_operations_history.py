@@ -114,3 +114,19 @@ def test_mine_needs_a_signed_in_person() -> None:
 def test_an_actor_without_a_person_is_not_mine() -> None:
     with system_actor('test'), pytest.raises(operations.NotAPersonError):
         operations._caller_key()
+
+
+def test_the_list_serves_the_kind_vocabulary_the_filter_takes() -> None:
+    from src.domain.library_operations import KIND_LABELS
+    from src.schemas.curation.library_metadata import LibraryOperations
+
+    assert LibraryOperations.model_fields['kind_options'].is_required()
+    page = LibraryOperations(
+        operations=[],
+        next_cursor=None,
+        total=0,
+        undo_note='n',
+        kind_options=[{'value': k, 'label': v} for k, v in KIND_LABELS.items()],
+    )
+    assert [o.value for o in page.kind_options] == list(LISTED_OPERATION_KINDS)
+    assert OperationsQuery(kinds=[o.value for o in page.kind_options]).kinds

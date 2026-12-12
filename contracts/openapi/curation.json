@@ -37313,6 +37313,12 @@
         "additionalProperties": false,
         "examples": [
           {
+            "kind_options": [
+              {
+                "label": "Read your libraries",
+                "value": "library.read"
+              }
+            ],
             "operations": [
               {
                 "created_at": "2026-11-20T10:00:00Z",
@@ -37330,6 +37336,14 @@
           }
         ],
         "properties": {
+          "kind_options": {
+            "description": "Every kind `kinds` takes, with the words to show for it.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -37379,7 +37393,8 @@
           "total_capped",
           "total_unknown",
           "operations",
-          "undo_note"
+          "undo_note",
+          "kind_options"
         ],
         "title": "LibraryOperations",
         "type": "object"

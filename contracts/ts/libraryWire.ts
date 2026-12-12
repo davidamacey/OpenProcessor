@@ -2082,6 +2082,7 @@ export interface LibraryOperations {
   total_unknown: boolean;
   operations: OperationRow[];
   undo_note: string;
+  kind_options: LabelledChoice[];
 }
 
 export interface LibraryRule {

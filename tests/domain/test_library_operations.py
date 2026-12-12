@@ -113,3 +113,11 @@ def test_a_quarantine_restore_is_named_by_the_files_put_back() -> None:
     line = OPERATION_SENTENCES['quarantine_restore']
     assert line({'n_photos': 3}) == 'Put 3 photos back from quarantine'
     assert line({'n_photos': 1}) == 'Put 1 photo back from quarantine'
+
+
+def test_every_listed_kind_has_its_filter_words() -> None:
+    from src.domain.library_operations import KIND_LABELS
+
+    assert set(KIND_LABELS) == set(LISTED_OPERATION_KINDS)
+    assert all(label.strip() and label.isascii() for label in KIND_LABELS.values())
+    assert len(set(KIND_LABELS.values())) == len(KIND_LABELS)

@@ -14,11 +14,16 @@
   import { onMount } from 'svelte';
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { OperationDetail, OperationRow } from '$contracts/ts/libraryWire';
+  import type {
+    LabelledChoice,
+    OperationDetail,
+    OperationRow,
+  } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -39,17 +44,26 @@
   type Who = 'all' | 'mine';
   let who = $state<Who>('all');
   let note = $state('');
+  let kindOptions = $state.raw<LabelledChoice[]>([]);
+  let kinds = $state.raw<string[]>([]);
   let undoing = $state<string | null>(null);
   let opened = $state.raw<Record<string, OperationDetail | 'loading' | 'failed'>>({});
   let morePhotos = $state<string | null>(null);
 
   const list = new CursorList<OperationRow>((cursor, signal) =>
-    getLibraryOperations({ cursor, limit: 50, mine: who === 'mine' }, signal).then(
-      (res) => {
-        note = res.undo_note;
-        return { ...res, items: res.operations };
+    getLibraryOperations(
+      {
+        cursor,
+        limit: 50,
+        mine: who === 'mine',
+        ...(kinds.length > 0 ? { kinds } : {}),
       },
-    ),
+      signal,
+    ).then((res) => {
+      note = res.undo_note;
+      kindOptions = res.kind_options;
+      return { ...res, items: res.operations };
+    }),
   );
   onMount(() => {
     void list.load();
@@ -58,6 +72,12 @@
 
   function choose(next: Who): void {
     who = next;
+    opened = {};
+    void list.load();
+  }
+
+  function toggleKind(kind: string): void {
+    kinds = kinds.includes(kind) ? kinds.filter((k) => k !== kind) : [...kinds, kind];
     opened = {};
     void list.load();
   }
@@ -120,6 +140,20 @@
       ]}
       onchange={(v) => choose(v as Who)}
     />
+    {#if kindOptions.length > 0}
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Kinds of change">
+        {#each kindOptions as option (option.value)}
+          <span data-testid="history-kind" role="presentation">
+            <Chip
+              pressed={kinds.includes(option.value)}
+              onclick={() => toggleKind(option.value)}
+            >
+              {option.label}
+            </Chip>
+          </span>
+        {/each}
+      </div>
+    {/if}
     {#if list.status === 'loading'}
       <div data-testid="history-loading"><Skeleton lines={5} /></div>
     {:else if list.status === 'failed'}

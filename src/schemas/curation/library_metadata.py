@@ -14,6 +14,7 @@ from typing import Literal, Self
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from src.domain.library_operations import LISTED_OPERATION_KINDS
+from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.library_organise import (
     MAX_SELECTION_IDS,
     CaptureWire,
@@ -581,10 +582,14 @@ class LibraryOperations(CountedPage):
     model_config = page_example(
         operations=[sample(OperationRow)],
         undo_note='Undoing an older step keeps later changes to the same photos.',
+        kind_options=[sample(LabelledChoice)],
     )
 
     operations: list[OperationRow] = Field(description='Newest first.')
     undo_note: str = Field(description='What an undo of any row leaves alone, as served.')
+    kind_options: list[LabelledChoice] = Field(
+        description='Every kind `kinds` takes, with the words to show for it.'
+    )
 
 
 class OperationDetail(OperationRow):

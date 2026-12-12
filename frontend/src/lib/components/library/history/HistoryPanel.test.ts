@@ -39,6 +39,10 @@ const page = (rows: unknown[], next: string | null = null) => ({
   total_capped: false,
   total_unknown: false,
   undo_note: NOTE,
+  kind_options: [
+    { value: 'trash', label: 'Moved to the trash' },
+    { value: 'annotate', label: 'Favorites, picks and hiding' },
+  ],
 });
 const tile = (i: number) => ({
   image_id: `img${i}`,
@@ -136,5 +140,32 @@ describe('HistoryPanel', () => {
     mountUi(HistoryPanel, { onclose: vi.fn() });
     await settle();
     expect(q('history-empty')).not.toBeNull();
+  });
+
+  it('shows a chip per served kind and asks only for the pressed kinds', async () => {
+    api.getLibraryOperations.mockResolvedValue(page([row(3)]));
+    mountUi(HistoryPanel, { onclose: vi.fn() });
+    await settle();
+    const chips = all('history-kind');
+    expect(chips.map((c) => c.textContent!.trim())).toEqual([
+      'Moved to the trash',
+      'Favorites, picks and hiding',
+    ]);
+    expect(api.getLibraryOperations.mock.calls[0]![0].kinds).toBeUndefined();
+    chips[0]!.querySelector('button')!.click();
+    await settle();
+    expect(api.getLibraryOperations.mock.calls[1]![0]).toMatchObject({
+      cursor: null,
+      kinds: ['trash'],
+    });
+    chips[1]!.querySelector('button')!.click();
+    await settle();
+    expect(api.getLibraryOperations.mock.calls[2]![0].kinds).toEqual([
+      'trash',
+      'annotate',
+    ]);
+    all('history-kind')[0]!.querySelector('button')!.click();
+    await settle();
+    expect(api.getLibraryOperations.mock.calls[3]![0].kinds).toEqual(['annotate']);
   });
 });

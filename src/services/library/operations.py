@@ -26,6 +26,7 @@ from src.domain.library_operations import (
     AUTOMATION_RUN,
     EXCLUSION_RULE_DELETE,
     FACE_DRAW,
+    KIND_LABELS,
     LIBRARY_IMPORT,
     LIBRARY_OPERATION_KINDS,
     LISTED_OPERATION_KINDS,
@@ -37,6 +38,7 @@ from src.domain.library_operations import (
     photo_count,
 )
 from src.domain.wire_ids import parse_dashed
+from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.library_metadata import (
     LibraryOperations,
     MetadataOpResponse,
@@ -159,6 +161,9 @@ async def list_operations(
         ),
         total=total,
         undo_note=UNDO_NOTE,
+        kind_options=[
+            LabelledChoice(value=k, label=KIND_LABELS[k]) for k in LISTED_OPERATION_KINDS
+        ],
     )
 
 

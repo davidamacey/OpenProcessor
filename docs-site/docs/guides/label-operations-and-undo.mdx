@@ -92,7 +92,8 @@ change, a clean-up merge. The **History** button in the library's top bar opens 
 - **Undo** is on every row, not only the newest. Undoing an older step withdraws only that step's own
   changes, so a later change to the same photos stays; the panel says so under the list.
 - A row opens to the photos it touched, as thumbnails, a page at a time.
-- **Mine** keeps the operations you made; **Everyone** lists all of them. The kind filter is in the API only (`kinds`).
+- One chip per kind of change narrows the list; press several to see all of them. The kinds and their words come from the server (`kind_options` in the list answer).
+- **Mine** keeps the operations you made; **Everyone** lists all of them. An operation that wrote no change of its own is nobody's, so **Mine** never shows it.
 
 ```bash
 curl -s "$API/curation/projects/holiday/library/operations?limit=20&kinds=trash&kinds=annotate"
