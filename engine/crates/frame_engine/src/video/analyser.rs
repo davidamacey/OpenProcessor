@@ -158,6 +158,10 @@ pub trait TrackCard: Send + 'static {
     /// 4.9). A backend whose calls complete before they return answers with a fence that is
     /// complete already.
     ///
+    /// The card's fence is a new event per step: one create, one record and, once the slot is
+    /// written again, one destroy, about 1 to 2 microseconds in all; a pool of events is possible
+    /// if the video round counts show that it matters.
+    ///
     /// # Errors
     ///
     /// [`AnalyseError`] when the fence cannot be recorded; the backend's work has then been waited
