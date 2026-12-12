@@ -45,7 +45,13 @@ from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.jobs.service import SYSTEM_REQUESTER
 from src.services.library import settings as library_settings
 from src.services.library.encoder_choice import chosen_key
-from src.services.library.video import analyse_stills, job_common, lifecycle, storyboard_job
+from src.services.library.video import (
+    analyse_stills,
+    job_common,
+    lifecycle,
+    prompts_job,
+    storyboard_job,
+)
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, choice_inputs
 from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
@@ -71,7 +77,9 @@ FOLLOW_UP_KINDS: Final = (
     'library_video_transcript',
     storyboard_job.KIND,
 )
-"""The jobs that follow an analysed video, by the names their lanes register; one not registered is said in the result."""
+"""The jobs that follow an analysed video, by the names their lanes register; one not registered is said in the result.
+The prompt job follows it too, but only when the video's choice has the stage ``open_vocab`` (:data:`PROMPT_KIND`)."""
+PROMPT_KIND: Final = prompts_job.KIND
 REFUSED_FOLLOW_UP_KINDS: Final = ('library_video_captions',)
 """The jobs that follow a video the analysis refused: the ones that read the file and not the analysis. A video the
 engine cannot read still plays, so the subtitle streams inside it are still read."""
@@ -365,15 +373,26 @@ async def _class_names(names: Sequence[str]) -> dict[str, str]:
 
 
 async def _follow_ups(
-    project: uuid.UUID, image_id: uuid.UUID, run: uuid.UUID, *, analysed: bool = True
+    project: uuid.UUID,
+    image_id: uuid.UUID,
+    run: uuid.UUID,
+    *,
+    analysed: bool = True,
+    prompts: bool = False,
 ) -> dict[str, list[str]]:
     """Queue the jobs that follow an analysed video (a refused one: :data:`REFUSED_FOLLOW_UP_KINDS`), by their
-    registered kind names; a kind no lane registered yet is not queued and is named in the answer, and one whose
-    exclusive group is live is named as busy."""
+    registered kind names, and the prompt job when the choice runs ``open_vocab`` (``prompts``); a kind no lane
+    registered yet is not queued and is named in the answer, and one whose exclusive group is live is named as
+    busy."""
     queued: list[str] = []
     busy: list[str] = []
     missing: list[str] = []
-    for kind in FOLLOW_UP_KINDS if analysed else REFUSED_FOLLOW_UP_KINDS:
+    kinds = (
+        (*FOLLOW_UP_KINDS, *((PROMPT_KIND,) if prompts else ()))
+        if analysed
+        else REFUSED_FOLLOW_UP_KINDS
+    )
+    for kind in kinds:
         if kind not in KINDS:
             missing.append(kind)
             continue
@@ -455,7 +474,9 @@ def open_ports(
         blobs=_Blobs(store),
         analyse_still=analyser.analyse,
         poster_call=poster,
-        follow_ups=lambda analysed: _follow_ups(project, image_id, ctx.job_id, analysed=analysed),
+        follow_ups=lambda analysed: _follow_ups(
+            project, image_id, ctx.job_id, analysed=analysed, prompts=plan.choice.runs('open_vocab')
+        ),
         class_names=_class_names,
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),

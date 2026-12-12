@@ -51,6 +51,13 @@ _POSE_FACTS = VideoFacts(
     pose_installed=True,
     segmenter_configured=False,
 )
+_SEGMENTER_FACTS = VideoFacts(
+    default_detector=DEFAULT,
+    detectors=FACTS.detectors,
+    not_detect=FACTS.not_detect,
+    pose_installed=False,
+    segmenter_configured=True,
+)
 FULL: frozenset[VideoStage] = frozenset({'detect', 'faces', 'embed_frame', 'ocr'})
 
 
@@ -88,7 +95,7 @@ def _stored(stages: dict[str, bool] | None = None, **extra) -> dict:
 class TestFamily:
     def test_the_vocabulary_and_the_built_stages(self) -> None:
         assert VIDEO_STAGES == ('detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab')
-        assert VIDEO.built == FULL | {'pose'}
+        assert VIDEO.built == FULL | {'pose', 'open_vocab'}
         assert VIDEO.allowed == frozenset(VIDEO_STAGES)
 
     def test_label_objects_is_a_preset_of_detect_alone(self) -> None:
@@ -144,9 +151,14 @@ class TestResolve:
     def test_custom_is_not_a_preset_to_pick(self) -> None:
         assert _refusal(preset='custom') == ('preset_not_supported', 'custom')
 
-    def test_an_unknown_stage_is_refused_by_name_and_prompts_are_not_built(self) -> None:
+    def test_an_unknown_stage_is_refused_by_name(self) -> None:
         assert _refusal(stages=['detect', 'zzz']) == ('stage_not_supported', 'zzz')
-        assert _refusal(stages=['ocr', 'open_vocab']) == ('stage_not_built', 'open_vocab')
+
+    def test_prompts_need_the_stills_kept_and_a_segmenter(self) -> None:
+        assert _refusal(stages=['ocr', 'open_vocab']) == ('missing_dependency', 'keep_stills')
+        assert _refusal(stages=['open_vocab'], keep_stills=True) == ('model_missing', 'open_vocab')
+        choice = _resolve(stages=['open_vocab'], keep_stills=True, facts=_SEGMENTER_FACTS)
+        assert (choice.stages, choice.keep_stills) == (frozenset({'open_vocab'}), True)
 
     def test_label_objects_is_detect_with_the_stills_kept_and_the_preset_sets_them(self) -> None:
         choice = _resolve(preset='label_objects')
@@ -234,16 +246,19 @@ class TestUnrunnable:
     def test_each_stage_says_why_this_server_cannot_run_it(self) -> None:
         assert unrunnable(FACTS, detector=None, faces_allowed=True) == {
             'pose': 'model_missing',
-            'open_vocab': 'stage_not_built',
+            'open_vocab': 'model_missing',
         }
         assert unrunnable(FACTS, detector='nothing_here', faces_allowed=False) == {
             'detect': 'model_missing',
             'faces': 'faces_disabled',
             'pose': 'model_missing',
-            'open_vocab': 'stage_not_built',
+            'open_vocab': 'model_missing',
         }
         assert unrunnable(_POSE_FACTS, detector=None, faces_allowed=True) == {
-            'open_vocab': 'stage_not_built'
+            'open_vocab': 'model_missing'
+        }
+        assert unrunnable(_SEGMENTER_FACTS, detector=None, faces_allowed=True) == {
+            'pose': 'model_missing'
         }
 
 
@@ -339,17 +354,13 @@ class TestStored:
             stored_video_choice(document, library_faces=True, faces_allowed=True)
         assert err.value.reason == 'stored_malformed'
 
-    def test_a_stage_the_vocabulary_lacks_a_stage_not_built_and_a_bad_interval_are_named(
+    def test_a_stage_the_vocabulary_lacks_and_a_bad_interval_are_named(
         self,
     ) -> None:
         bad = _stored({**_stored()['stages'], 'warp': True})
         with pytest.raises(ChoiceError) as err:
             stored_video_choice(bad, library_faces=True, faces_allowed=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'warp')
-        prompts = _stored({**_stored()['stages'], 'open_vocab': True}, keep_stills=True)
-        with pytest.raises(ChoiceError) as err:
-            stored_video_choice(prompts, library_faces=True, faces_allowed=True)
-        assert (err.value.reason, err.value.stage) == ('stage_not_built', 'open_vocab')
         with pytest.raises(ChoiceError) as err:
             stored_video_choice(_stored(sample_every_s=3.0), library_faces=True, faces_allowed=True)
         assert err.value.reason == 'bad_interval'

@@ -67,12 +67,11 @@ VIDEO: Final[StageFamily[VideoStage, VideoPresetName]] = StageFamily(
     feature_needs=FEATURE_NEEDS,
     faces_stage='faces',
     allowed=frozenset(VIDEO_STAGES),
-    built=frozenset({'detect', 'faces', 'embed_frame', 'ocr', 'pose'}),
+    built=frozenset(VIDEO_STAGES),
     default='full',
     custom='custom',
 )
-"""The video stages. ``open_vocab`` is in the vocabulary and refused as ``stage_not_built`` until its runner
-exists."""
+"""The video stages; every one is built. ``open_vocab`` runs as a follow-up job on the kept stills."""
 
 LABEL_OBJECTS: Final = 'label_objects'
 KEEP_STILLS: Final = 'keep_stills'

@@ -447,6 +447,7 @@ async def _window_end(
         end_s=end.end_s,
         still_key=ports.still_key,
         keep_stills=ports.plan.choice.keep_stills,
+        keep_every_still=ports.plan.choice.runs('open_vocab'),
     )
     await _store(ports, facts, state, assembled, first=first)
 

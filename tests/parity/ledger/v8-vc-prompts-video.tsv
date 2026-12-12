@@ -1,0 +1,3 @@
+# Lane v8-vc-prompts-video (plan 13, VC8): open_vocab is a built video stage, so a stage is no longer refused as not built; each test is renamed for what it now proves.
+tests/test_video_choice.py::TestResolve::test_an_unknown_stage_is_refused_by_name_and_prompts_are_not_built	python: tests/test_video_choice.py::TestResolve::test_an_unknown_stage_is_refused_by_name
+tests/test_video_choice.py::TestStored::test_a_stage_the_vocabulary_lacks_a_stage_not_built_and_a_bad_interval_are_named	python: tests/test_video_choice.py::TestStored::test_a_stage_the_vocabulary_lacks_and_a_bad_interval_are_named

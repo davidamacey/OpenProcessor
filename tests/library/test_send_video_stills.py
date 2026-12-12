@@ -286,3 +286,24 @@ async def test_a_job_that_loses_its_lease_in_the_still_phase_ends_without_a_resu
     _job_world(monkeypatch, [], stills)
 
     assert await job.run_send_job(FakeJobContext(_params(), project_slug='lib')) is None
+
+
+def test_a_prompt_hit_of_a_still_becomes_an_item_with_its_class_its_set_as_finder_and_its_mask() -> (
+    None
+):
+    """Plan 13 section 4.10 (card VC8): the send takes ``open_vocab`` boxes as it takes the objects' and the
+    people's, so a SAM 3 hit on a video's still is labeled in the target project like a photo's."""
+    from src.db.repos.video_still_reads import SENT_SOURCES, StillBoxRow, StillRow
+    from src.services.library.video import send_stills
+
+    assert 'open_vocab' in SENT_SOURCES
+    box = StillBoxRow(
+        'open_vocab', 0, None, 'Forklift', 9, 'warehouse', '3',
+        (0.1, 0.2, 0.5, 0.6), 0.8, None, (0.1, 0.2, 0.5, 0.2, 0.5, 0.6),
+    )  # fmt: skip
+    row = StillRow(100, 7, uuid.UUID(int=1), 4.0, 'k', 'ab' * 32, (box,))
+    (item,) = send_stills._items(row, {'forklift': (5, 'Forklift')}, 1000, 500)
+    assert (item.class_name, item.class_id) == ('Forklift', 5)
+    assert (item.box_detector, item.box_detector_version) == ('warehouse', '3')
+    assert item.extra_fields['mask_polygon'] == [[0.1, 0.2], [0.5, 0.2], [0.5, 0.6]]
+    assert item.bbox_pixel == (100.0, 100.0, 500.0, 300.0)
