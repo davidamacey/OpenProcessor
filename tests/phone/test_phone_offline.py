@@ -36,7 +36,6 @@ from src.schemas.curation.phone import (
     VerifyItem,
     VerifyRequest,
 )
-from src.services.library.scope import require_library
 from src.services.phone import backup, devices, media
 
 
@@ -741,7 +740,7 @@ def client(world: _World) -> TestClient:
     app = FastAPI()
     app.include_router(phone_router.router)
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
-    app.dependency_overrides[require_library] = lambda: None
+    app.dependency_overrides[phone_router.require_phone_library] = lambda: None
     app.dependency_overrides[get_db] = lambda: None
     return TestClient(app)
 

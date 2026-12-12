@@ -72,7 +72,7 @@ from src.schemas.curation.phone import (
 )
 from src.schemas.curation.phone_titles import TitleDraftAnswer, TitleDraftBatch, TitleRequests
 from src.services.curation.list_cursor import CursorError
-from src.services.library.scope import require_library
+from src.services.library.scope import require_library, require_unreserved_library
 from src.services.phone import (
     acks,
     backup,
@@ -86,7 +86,14 @@ from src.services.phone import (
 
 
 TAG = 'Phone'
-LIBRARY = [Depends(require_library)]
+
+
+def require_phone_library(_library: Annotated[None, Depends(require_library)] = None) -> None:
+    """The dependency of every phone route: a library, and not the reserved built-in one."""
+    require_unreserved_library()
+
+
+LIBRARY = [Depends(require_phone_library)]
 MAX_PAGE = 100
 DEFAULT_PAGE = 50
 
