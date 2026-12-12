@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { stubSentinels } from '$lib/test/sentinel';
+import { ApiError } from '$lib/api_errors';
 import { toastStore } from '$stores/toast.svelte';
 import type { PhoneDevice, PhoneScreenWords } from '$contracts/ts/libraryWire';
 
@@ -155,6 +156,31 @@ describe('the Phones page', () => {
     click(root.querySelector('[data-testid="error-state"] button'));
     await settle();
     expect(root.querySelectorAll('[data-testid="phone-row"]')).toHaveLength(1);
+  });
+
+  it('shows the served refusal of the built-in library with no Retry and no way to connect', async () => {
+    getPhoneDevices.mockRejectedValue(
+      new ApiError(
+        409,
+        'library/phone/devices',
+        {
+          detail: {
+            error: 'project_reserved',
+            message: "'core' is the built-in library and cannot be paired with a phone",
+          },
+        },
+        'refused',
+      ),
+    );
+    const root = mountUi(PhonesPage);
+    await settle();
+    expect(
+      root.querySelector('[data-testid="error-state-message"]')?.textContent,
+    ).toContain('built-in library');
+    expect(root.querySelector('[data-testid="error-state"] button')).toBeNull();
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-testid="phones-connect"]')?.disabled,
+    ).toBe(true);
   });
 
   it('shows the served feed sentence when the feed is held back', async () => {
@@ -480,6 +506,7 @@ describe('ConnectPhoneEntry', () => {
       pin: null,
     });
     mountUi(ConnectPhoneEntry, {});
+    await settle();
     expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
     click(document.querySelector('[data-testid="connect-phone-open"]'));
     await settle();
@@ -487,14 +514,38 @@ describe('ConnectPhoneEntry', () => {
     expect(document.body.textContent).toContain(words.connect_help);
   });
 
-  it('says so when the words did not load', async () => {
-    getPhoneDevices.mockRejectedValue(new Error('down'));
-    const error = vi.spyOn(toastStore, 'error');
-    mountUi(ConnectPhoneEntry, {});
-    click(document.querySelector('[data-testid="connect-phone-open"]'));
+  it('offers no pairing where the server refuses it, and shows the served refusal', async () => {
+    getPhoneDevices.mockRejectedValue(
+      new ApiError(
+        409,
+        'library/phone/devices',
+        {
+          detail: {
+            error: 'project_reserved',
+            message: "'core' is the built-in library and cannot be paired with a phone",
+          },
+        },
+        'refused',
+      ),
+    );
+    const root = mountUi(ConnectPhoneEntry, {});
     await settle();
-    expect(error).toHaveBeenCalled();
-    expect(document.querySelector('[data-testid="connect-phone-dialog"]')).toBeNull();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).toBeNull();
+    expect(
+      root.querySelector('[data-testid="error-state-message"]')?.textContent,
+    ).toContain('built-in library');
+    expect(root.querySelector('[data-testid="error-state"] button')).toBeNull();
+  });
+
+  it('shows a read that failed with a retry that reads again', async () => {
+    getPhoneDevices.mockRejectedValueOnce(new Error('down'));
+    const root = mountUi(ConnectPhoneEntry, {});
+    await settle();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).toBeNull();
+    getPhoneDevices.mockResolvedValue(devices([]));
+    click(root.querySelector('[data-testid="error-state"] button'));
+    await settle();
+    expect(root.querySelector('[data-testid="connect-phone-open"]')).not.toBeNull();
   });
 });
 

@@ -86,6 +86,30 @@ def test_a_failed_read_shows_the_error_and_retry_reads_again(stub, page, app_url
     _no_sideways_scroll(page)
 
 
+def test_the_built_in_library_shows_the_served_refusal_and_no_way_to_connect(stub, page, app_url):
+    serve_phones(stub)
+    stub.on(
+        'GET',
+        r'/library/phone/devices(\?|$)',
+        (
+            409,
+            {
+                'detail': {
+                    'error': 'project_reserved',
+                    'message': "'core' is the built-in library and cannot be paired with a phone",
+                }
+            },
+        ),
+    )
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{URL}')
+    expect(page.get_by_test_id('error-state-message')).to_contain_text(
+        'built-in library', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('error-state').get_by_role('button')).to_have_count(0)
+    expect(page.get_by_test_id('phones-connect')).to_be_disabled()
+
+
 def test_forgetting_a_phone_asks_once_and_the_row_leaves(stub, page, app_url):
     data = serve_phones(stub)
     _open(page, app_url)

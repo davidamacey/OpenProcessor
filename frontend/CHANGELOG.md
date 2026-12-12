@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default when it is a library, else the only library, else the one this tab used last, else the project list. A person with
   no library on an install that serves the library alone is led to **Create your library** (`/projects?create=library`).
 
+- The built-in library offers no phone pairing: its Phones page and the empty library's **Connect a phone** show the server's
+  `project_reserved` refusal (no Retry, no Connect button) instead of a QR code that cannot work. A read that failed for another
+  reason keeps its Retry.
+
 ### Added
 
 - The library follows itself: every timeline (Photos, an album, a person, Recently added) reads again when the server says

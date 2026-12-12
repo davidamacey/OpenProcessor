@@ -12,7 +12,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PhoneDevice } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
+  import { ApiError, apiErrorText } from '$lib/api_errors';
   import ConnectPhoneDialog from '$lib/components/library/phones/ConnectPhoneDialog.svelte';
   import ForgetPhoneDialog from '$lib/components/library/phones/ForgetPhoneDialog.svelte';
   import PhoneList from '$lib/components/library/phones/PhoneList.svelte';
@@ -21,6 +21,13 @@
 
   const phones = new PhoneDevicesController();
   let connecting = $state(false);
+  // A refusal (a 4xx, such as `project_reserved` on the built-in library) names what the server will
+  // not do: it is shown as served, with no Retry and no way to pair a phone.
+  const refused = $derived(
+    phones.error instanceof ApiError &&
+      phones.error.status >= 400 &&
+      phones.error.status < 500,
+  );
   let forgetting = $state<PhoneDevice | null>(null);
 
   function forgot(device: PhoneDevice): void {
@@ -48,7 +55,7 @@
         variant="primary"
         icon="qr-code"
         data-testid="phones-connect"
-        disabled={!phones.page}
+        disabled={!phones.page || phones.status === 'failed'}
         onclick={() => (connecting = true)}
       >
         Connect a phone
@@ -60,9 +67,11 @@
     <div data-testid="phones-loading"><Skeleton lines={4} /></div>
   {:else if phones.status === 'failed'}
     <ErrorState
-      title="The phones did not load"
+      title={refused
+        ? 'Phones cannot back up into this library'
+        : 'The phones did not load'}
       error={phones.error}
-      onretry={() => void phones.load()}
+      onretry={refused ? undefined : () => void phones.load()}
     />
   {:else}
     {#if phones.page?.feed_sentence}
