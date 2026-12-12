@@ -24,7 +24,8 @@ pub struct ShareTargetRequest {
 /// One landed photo as `uploaded` lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UploadedPhoto {
-    /// Its position among the request's photos.
+    /// Its send index: its place in the client's form. A photo refused before the hand over
+    /// leaves a gap, so the indexes rise but need not run from 0.
     pub index: usize,
     /// The landing key, `landing/<project key>/<sha256>.<upload id>.<index>`.
     pub key: String,
@@ -53,7 +54,7 @@ pub struct UploadedRequest {
     pub source: String,
     /// The tag of the call, recorded as the ingest run id.
     pub run_id: Option<String>,
-    /// The photos, in index order.
+    /// The photos kept, in rising send-index order.
     pub photos: Vec<UploadedPhoto>,
     /// The stages this run skips (a curation upload's form field `stages`); left out when the
     /// form had none.

@@ -136,6 +136,13 @@ def test_the_clients_ids_follow_the_photos_index_and_blank_means_none() -> None:
     assert adapter.client_ids(request) == ['mine', None, None]
 
 
+def test_the_clients_ids_follow_the_send_index_when_a_file_before_was_refused() -> None:
+    request = _request(['first', 'refused', 'third'])
+    request.photos.pop(1)
+    assert [p.index for p in request.photos] == [0, 2]
+    assert adapter.client_ids(request) == ['first', 'third']
+
+
 class _Session:
     async def __aenter__(self) -> _Session:
         return self

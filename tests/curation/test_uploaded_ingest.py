@@ -39,9 +39,17 @@ def request(*photos: dict[str, Any], project: int = 12) -> UploadedRequest:
 
 
 class TestRequestRules:
-    def test_photos_must_come_in_index_order_from_zero(self) -> None:
-        with pytest.raises(ValidationError, match='index order'):
-            request(photo(1, 'a'))
+    def test_a_photo_refused_before_the_hand_over_leaves_a_gap_in_the_send_indexes(self) -> None:
+        # the front refuses the second file (say, an unsupported extension) and hands over the
+        # other two under the indexes the client sent them with
+        kept = request(photo(0, 'a'), photo(2, 'b'))
+        assert [p.index for p in kept.photos] == [0, 2]
+        assert request(photo(1, 'a')).photos[0].index == 1
+
+    @pytest.mark.parametrize('order', [(1, 0), (0, 0), (2, 1, 3)])
+    def test_photos_must_come_in_index_order_from_zero(self, order: tuple[int, ...]) -> None:
+        with pytest.raises(ValidationError, match='rising index order'):
+            request(*[photo(i, 'a') for i in order])
 
     def test_a_landing_key_of_another_project_is_refused(self) -> None:
         with pytest.raises(ValidationError, match='landing key of project 12'):
