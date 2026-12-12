@@ -2,6 +2,39 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "about %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "about %@"
+          }
+        }
+      }
+    },
+    "at least %@, size unknown for some": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "at least %@, size unknown for some"
+          }
+        }
+      }
+    },
+    "Back up this choice?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up this choice?"
+          }
+        }
+      }
+    },
     "Backing up %lld of %lld": {
       "extractionState": "manual",
       "localizations": {
@@ -552,6 +585,29 @@
         }
       }
     },
+    "%lld items": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld item"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "New photos and videos on this iPhone are backed up as they arrive.": {
       "extractionState": "manual",
       "localizations": {
@@ -607,6 +663,28 @@
         }
       }
     },
+    "Nothing is sent until you start the backup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is sent until you start the backup."
+          }
+        }
+      }
+    },
+    "Nothing to back up in this choice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to back up in this choice"
+          }
+        }
+      }
+    },
     "Nothing to back up yet": {
       "extractionState": "manual",
       "localizations": {
@@ -636,6 +714,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Photos"
+          }
+        }
+      }
+    },
+    "Photos and videos already on your server are skipped. They are sent over the networks you allowed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos and videos already on your server are skipped. They are sent over the networks you allowed."
+          }
+        }
+      }
+    },
+    "Photos and videos already on your server are skipped. They are sent over Wi-Fi only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos and videos already on your server are skipped. They are sent over Wi-Fi only."
           }
         }
       }
@@ -680,6 +780,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reading this iPhone's photos"
+          }
+        }
+      }
+    },
+    "Review and start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review and start"
           }
         }
       }
@@ -812,6 +923,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sign out of this library?"
+          }
+        }
+      }
+    },
+    "size unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "size unknown"
+          }
+        }
+      }
+    },
+    "Start backup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start backup"
           }
         }
       }

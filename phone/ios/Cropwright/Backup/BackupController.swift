@@ -52,7 +52,6 @@ final class BackupController {
   var reported: Int64 = 0
   /// The running pass's token, so a pause stops it between steps.
   private var running: CancelToken?
-  private var choice: Task<Void, Never>?
   /// The person chose other albums while a pass ran: another pass lists the new scope when it ends.
   private var rescopedDuringPass = false
   private var uploading = false
@@ -78,28 +77,27 @@ final class BackupController {
     }
   }
 
-  /// The person chose what to back up: the next pass lists the whole new scope, and one starts once the choosing
-  /// has paused (a person ticks several albums in a row).
+  /// The person confirmed what to back up (the picker asks first, with the count and size): the next pass lists the
+  /// whole new scope, and one starts. Nothing starts before this call, so choosing is never sending.
   func choose(_ scope: BackupScope) {
     guard scope != self.scope else { return }
     self.scope = scope
     parts.scopeStore.save(scope)
     parts.history.forget()
-    choice?.cancel()
-    choice = Task { [weak self] in
-      guard let delay = self?.parts.choiceDelay else { return }
-      try? await Task.sleep(for: delay)
-      guard !Task.isCancelled, let self else { return }
-      if phase == .running {
-        rescopedDuringPass = true
-      } else {
-        parts.start(self)
-      }
+    if phase == .running {
+      rescopedDuringPass = true
+    } else {
+      parts.start(self)
     }
   }
 
   /// What the status card says the backup is doing, when it is doing something.
   var activity: BackupActivity? { .of(stage: stage, transfers: transfers) }
+
+  /// What a backup of this scope would send: how many and how big, for the question asked before it starts.
+  func estimate(in scope: BackupScope) async -> ScopeEstimate {
+    await parts.scanner.estimate(in: scope)
+  }
 
   /// The person's albums, for the picker.
   func albums() async -> [LibraryAlbum] {

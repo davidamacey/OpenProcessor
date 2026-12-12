@@ -54,6 +54,20 @@ import Testing
     #expect(!built.allowsConstrainedNetworkAccess)
   }
 
+  @Test func aFileNameThatIsNotAsciiIsLeftOffTheSessionsHeaders() {
+    let url = URL(fileURLWithPath: "/")
+    func name(_ value: String) -> String? {
+      let request = UploadRequest(
+        url: "https://photos.example.org:4617/phone/v1/uploads/", method: "POST",
+        headers: [HttpHeader(name: "OP-Name", value: value), HttpHeader(name: "OP-Role", value: "original")])
+      let built = UploadSession.urlRequest(url, request, policy(wifiOnly: true, cellular: false))
+      #expect(built.value(forHTTPHeaderField: "OP-Role") == "original")
+      return built.value(forHTTPHeaderField: "OP-Name")
+    }
+    #expect(name("IMG_1234.HEIC") == "IMG_1234.HEIC")
+    #expect(name("Straße.HEIC") == nil, "the library names it from the capture date instead")
+  }
+
   @Test func aPassHandsTheCoresDueUploadsToTheSessionOriginalsFirst() async throws {
     let rig = try BackupRig([.live("L/L0/001")])
     await rig.controller.run(.appOpen)

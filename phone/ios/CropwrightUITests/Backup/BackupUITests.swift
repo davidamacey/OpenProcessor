@@ -91,6 +91,11 @@ final class BackupUITests: CropwrightUITestCase {
     trips.tap()
     XCTAssertTrue(trips.isSelected, "the chosen album is marked")
     XCTAssertFalse(element(app, "album.all").isSelected)
+    element(app, "album.review").tap()
+    let start = element(app, "album.start")
+    XCTAssertTrue(start.waitForExistence(timeout: 10), "the question before the choice is kept")
+    start.tap()
+    XCTAssertTrue(element(app, "album.review").waitForExistence(timeout: 10))
     app.terminate()
 
     app = openBackup(Self.full, reset: false)

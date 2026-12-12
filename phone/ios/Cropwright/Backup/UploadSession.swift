@@ -223,10 +223,13 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     task.resume()
   }
 
+  /// The headers are the core's. A file name that is not ASCII is left off: how a header carries other characters is
+  /// not defined, the server refuses a name that is not valid UTF-8, and the library names the photo from its capture
+  /// date when it has no name.
   static func urlRequest(_ url: URL, _ request: UploadRequest, _ policy: NetworkPolicy) -> URLRequest {
     var urlRequest = URLRequest(url: url)
     urlRequest.httpMethod = request.method
-    for header in request.headers {
+    for header in request.headers where header.name != "OP-Name" || header.value.allSatisfy(\.isASCII) {
       urlRequest.setValue(header.value, forHTTPHeaderField: header.name)
     }
     urlRequest.allowsCellularAccess = policy.cellularAllowed

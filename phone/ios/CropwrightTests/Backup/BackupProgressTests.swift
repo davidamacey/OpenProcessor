@@ -20,16 +20,21 @@ import Testing
       now: Int64(Date().timeIntervalSince1970))
   }
 
-  @Test func choosingAlbumsStartsAPassOnceTheChoosingPaused() async throws {
+  @Test func nothingStartsUntilTheChoiceIsConfirmedAndTheConfirmedChoiceStartsOnePass() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
     rig.library.putInAlbum("trips", ["B/L0/001"])
     rig.library.putInAlbum("garden", ["A/L0/001"])
+    #expect(rig.starts.count == 0, "a rig that only reads the estimate sends nothing")
+    _ = await rig.controller.estimate(in: .albums(["trips"]))
+    #expect(rig.starts.count == 0, "asking how big a choice is starts nothing")
+    #expect(rig.controller.scope == .everything, "and keeps the old choice")
+
     rig.controller.choose(.albums(["trips"]))
-    rig.controller.choose(.albums(["trips", "garden"]))
-    #expect(await eventually { rig.starts.count == 1 }, "one pass for two choices in a row")
-    rig.controller.choose(.albums(["trips", "garden"]))
-    try await Task.sleep(for: .milliseconds(150))
+    #expect(rig.starts.count == 1)
+    rig.controller.choose(.albums(["trips"]))
     #expect(rig.starts.count == 1, "the same choice again starts nothing")
+    rig.controller.choose(.albums(["trips", "garden"]))
+    #expect(rig.starts.count == 2)
   }
 
   @Test func transfersInFlightAreCountedAndNeverReadAsWaitingForIOS() async throws {
