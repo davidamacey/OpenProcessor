@@ -6,10 +6,12 @@ builder of :mod:`src.services.library.query`, never a second walk). Photos named
 whatever their visibility, so the trashed ones are left out here and counted; a hidden photo named
 on purpose is sent. It then leaves out the photos a block- or hide-level exclusion rule covers (the
 created clauses, failing closed on photos not yet checked for faces while a person rule exists) and
-counts them. :func:`count_send` reads, set by set, what the combine copy path
-(:mod:`src.services.projects.combine`) will do with those photos: the photos whose bytes the target
-does not hold yet, the objects on them and their classes by NAME. The job copies through the
-combine's page step with provenance ``combine``, so one copy path serves both; nothing here writes.
+counts them. A video among the keys is split out: the combine's page step copies photos only, and a
+video's kept stills are sent by the still phase of the same job
+(:mod:`src.services.library.video.send_stills`). :func:`count_send` reads, set by set, what the copy
+will do: the photos whose bytes the target does not hold yet, the objects on them and their classes by
+NAME, and the kept stills of the videos with the boxes on them. The job copies through the combine's
+page step with provenance ``combine``, so one copy path serves both; nothing here writes.
 """
 
 from __future__ import annotations
@@ -17,12 +19,13 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos import combine_reads, library_trash
 from src.db.repos.fold_load import load_registry
 from src.db.repos.photos import load_photos, photos_by_sha256
+from src.db.repos.video_still_reads import StillCount, count_stills, video_keys_among
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_organise import ObjectCount
 from src.schemas.curation.library_people import (
@@ -71,9 +74,12 @@ class PhotosToSend:
     exclusion rules left out of the send."""
 
     keys: tuple[int, ...]
+    """The photos (never a video)."""
     n_left_out_by_rules: int = 0
     n_left_out_trashed: int = 0
     """Photos in the selection that are in the trash: never sent, whether named or matched."""
+    video_keys: tuple[int, ...] = ()
+    """The videos of the selection that may leave the library: their kept stills are what is sent."""
 
 
 @dataclass(frozen=True)
@@ -84,6 +90,10 @@ class SendCounts:
     new_keys: tuple[int, ...]
     n_items: int
     classes: dict[str, int]
+    video_keys: tuple[int, ...] = ()
+    """The videos whose kept stills are sent (empty when none of them holds a still with a box)."""
+    stills: StillCount = field(default_factory=lambda: StillCount(0, 0, {}))
+    """The kept stills with boxes of those videos, the boxes on them and their classes by name."""
 
 
 def _refuse(
@@ -123,10 +133,12 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
         # a trashed photo is counted as trashed, not again as left out by a rule
         sendable = [k for k in named if k not in trashed]
         eligible = await created_photo_keys(session, scope, sendable)
+        videos = set(await video_keys_among(session, eligible))
     return PhotosToSend(
-        tuple(eligible),
+        tuple(k for k in eligible if k not in videos),
         n_left_out_by_rules=len(sendable) - len(eligible),
         n_left_out_trashed=len(trashed),
+        video_keys=tuple(sorted(videos)),
     )
 
 
@@ -159,10 +171,16 @@ async def run_library_send(ctx: JobContext) -> dict[str, Any] | None:
 
 
 async def count_send(
-    library: uuid.UUID, target: uuid.UUID | None, keys: Sequence[int], *, include_items: bool
+    library: uuid.UUID,
+    target: uuid.UUID | None,
+    keys: Sequence[int],
+    *,
+    include_items: bool,
+    video_keys: Sequence[int] = (),
 ) -> SendCounts:
-    """The dry run of a send of library photos ``keys``: ``target`` is the project's id, or ``None``
-    for a project the send will create (it holds nothing).
+    """The dry run of a send of library photos ``keys`` and the kept stills of the library videos
+    ``video_keys``: ``target`` is the project's id, or ``None`` for a project the send will create (it
+    holds nothing).
 
     Raises:
         RequestRejectedError: 422 ``photo_unhashed`` for a photo with no content hash: the target holds one photo per content.
@@ -185,7 +203,21 @@ async def count_send(
                     n_items += 1
                     if state.class_id is not None and state.class_id in names:
                         classes[names[state.class_id]] += 1
-    return SendCounts(tuple(new), n_items, dict(classes))
+    stills = StillCount(0, 0, {})
+    if video_keys:
+        async with async_session_factory()() as session, project_tx(session, library):
+            stills = await count_stills(session, video_keys)
+        if not include_items:
+            stills = StillCount(
+                stills.stills, 0, {}
+            )  # bare photos: no box becomes an item, no class is made
+    return SendCounts(
+        tuple(new),
+        n_items,
+        dict(classes),
+        tuple(video_keys) if stills.stills else (),
+        stills,
+    )
 
 
 async def _not_held(library: uuid.UUID, target: uuid.UUID | None, keys: Sequence[int]) -> list[int]:
@@ -246,16 +278,24 @@ async def send_to_project(
         target_id = None
     resolved = await resolve_photos_to_send(project, request.selection)
     counts = await count_send(
-        project, target_id, resolved.keys, include_items=request.include_items
+        project,
+        target_id,
+        resolved.keys,
+        include_items=request.include_items,
+        video_keys=resolved.video_keys,
     )
     job_id = None
-    if not request.dry_run and counts.new_keys:
+    if not request.dry_run and (counts.new_keys or counts.stills.stills):
         job_id = await _start_send(project, request, resolved, counts)
+    shown = Counter(counts.classes)
+    shown.update(counts.stills.classes)
     return SendToProjectResponse(
         dry_run=request.dry_run,
         n_photos=len(counts.new_keys),
         n_items=counts.n_items,
-        classes=object_counts(counts.classes),
+        n_video_stills=counts.stills.stills,
+        n_still_boxes=counts.stills.boxes,
+        classes=object_counts(dict(shown)),
         n_left_out_by_rules=resolved.n_left_out_by_rules,
         n_left_out_trashed=resolved.n_left_out_trashed,
         job_id=job_id,
@@ -326,6 +366,7 @@ async def plan_send(
         raise rejection(422, 'validation_failed', 'the classes cannot cross by name')
     selection = SendSelection(
         photo_keys=counts.new_keys,
+        video_keys=counts.video_keys,
         include_items=request.include_items,
         existing_target=not claimed,
         n_left_out_by_rules=resolved.n_left_out_by_rules,

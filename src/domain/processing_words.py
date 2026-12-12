@@ -156,17 +156,24 @@ VIDEO_STAGE_DESCRIPTIONS: Final[Mapping[VideoStage, str]] = {
     'faces': 'Faces are found in the frames of new videos and grouped into people.',
     'embed_frame': 'Each sampled frame of a new video gets one vector, which search by meaning uses.',
     'ocr': 'Text in the frames of new videos is read so it can be searched.',
-    'pose': 'Key points of the people in sampled frames are found.',
+    'pose': (
+        'Key points of the people in sampled frames are found, on the stills kept for labeling.'
+    ),
     'open_vocab': 'Your prompt set is run on the stills kept from new videos.',
 }
 VIDEO_PRESET_LABELS: Final[Mapping[VideoPresetName, str]] = {
     'full': 'Everything',
     'find_in_videos': 'Find in videos',
+    'label_objects': 'Label objects',
     'custom': 'Custom',
 }
 VIDEO_PRESET_DESCRIPTIONS: Final[Mapping[VideoPresetName, str]] = {
     'full': 'Every task this server can run on a video.',
     'find_in_videos': 'Search by meaning, people and text in videos. No object detector.',
+    'label_objects': (
+        'Find objects in videos and keep the stills they are in, so they can be sent to a project '
+        'and labeled there.'
+    ),
     'custom': 'Pick the tasks one by one.',
 }
 VIDEO_FEATURE_LABELS: Final[Mapping[str, str]] = {
@@ -235,6 +242,9 @@ VIDEO: Final[FamilyWords[VideoStage, VideoPresetName]] = FamilyWords(
     VIDEO_FEATURE_OFF_SENTENCES,
 )
 
+# The switches of a video choice a refusal can name beside its stages.
+SWITCH_LABELS: Final[Mapping[str, str]] = {'keep_stills': 'Keeping stills for labeling'}
+
 MODEL_UNREADABLE: Final = 'The manifest of the model {model} cannot be read.'
 
 
@@ -243,5 +253,7 @@ def refusal(
 ) -> str:
     """The sentence of a refused choice. A stage that has no label (a preset name, an unknown key
     of a hand-edited document) is quoted as it is."""
-    label = words.stage_labels.get(stage, stage) if stage else 'This stage'
+    label = (
+        words.stage_labels.get(stage, SWITCH_LABELS.get(stage, stage)) if stage else 'This stage'
+    )
     return REFUSAL_SENTENCES[reason].format(stage=label)

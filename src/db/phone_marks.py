@@ -208,6 +208,10 @@ READ_TIME_ONLY: Final = {
         'rule that hides the video by them reaches a phone at the daily reconcile (chapter 14, lane L-VOB); '
         'open (coordinator): a trigger here would need a migration, which no lane of the chapter owns'
     ),
+    'video_still_boxes': (
+        "the boxes of a video's kept stills are read by a send to a labeling project and by no view rule or tile: "
+        'nothing a phone shows moves when they are written'
+    ),
     'video_playables': (
         "the preview of a video tile: a preview turning ready sets the tile's preview url and never moves "
         'a photo into or out of the view; a phone reads it at the next page of tiles'

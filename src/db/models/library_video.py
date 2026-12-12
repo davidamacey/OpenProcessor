@@ -34,6 +34,9 @@ from src.db.types import NOW, check, in_list
 CAPTION_SOURCES = ('embedded', 'sidecar', 'speech')
 """Where a caption track came from: a subtitle stream of the file, a ``.srt`` or ``.vtt`` beside it, or speech."""
 
+STILL_BOX_SOURCES = ('object', 'pose', 'open_vocab')
+"""What found the box of a kept still: the video engine's object detector, the pose model, the SAM 3 prompt pass."""
+
 
 def _photo_key(*, primary_key: bool = False) -> Mapped[int]:
     return mapped_column(
@@ -66,6 +69,49 @@ class VideoFrame(Base):
     has_text: Mapped[bool] = mapped_column(server_default=text('false'))
     still_key: Mapped[str | None]
     """The derived key of the kept still of the frame (a face tile is cut from it); ``NULL``: not kept."""
+    still_sha256: Mapped[str | None]
+    """The SHA-256 (lower-case hex) of the kept still's bytes: what its landing in a labeling project is checked
+    against (revision 0077 adds the column last); ``NULL`` for a still kept before it, and for a frame with none."""
+
+
+class VideoStillBox(Base):
+    """One box found in a kept still of a video. A send to a labeling project makes one item of each."""
+
+    __tablename__ = 'video_still_boxes'
+    __table_args__ = (
+        UniqueConstraint(
+            'video_frame_key', 'source', 'ordinal', name='uq_video_still_boxes_frame_source'
+        ),
+        # the cascade of a deleted video, and the stills of a video in frame order
+        Index('ix_video_still_boxes_photo_frame', 'photo_key', 'video_frame_key'),
+        fk_index('video_still_boxes', 'project_id'),
+        check('source', in_list('source', STILL_BOX_SOURCES)),
+        check('box', 'cardinality(box) = 4'),
+        check('keypoints', 'keypoints IS NULL OR cardinality(keypoints) % 3 = 0'),
+        check('mask_polygon', 'mask_polygon IS NULL OR cardinality(mask_polygon) % 2 = 0'),
+    )
+
+    still_box_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    photo_key: Mapped[int] = _photo_key()
+    video_frame_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('video_frames.video_frame_key', ondelete='CASCADE')
+    )
+    source: Mapped[str]
+    ordinal: Mapped[int] = mapped_column(SmallInteger)
+    """The box's place among the boxes of its source in the still's answer."""
+    track_no: Mapped[int | None] = mapped_column(Integer)
+    """The ``video_object_tracks`` number of the box's track; ``NULL``: no track."""
+    class_name: Mapped[str]
+    """The class as the project's registry spells it (the identity of a class is its name)."""
+    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    box: Mapped[list[float]] = mapped_column(RealArray)
+    """``[x1, y1, x2, y2]`` normalised to the displayed frame."""
+    score: Mapped[float] = mapped_column(REAL)
+    keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
+    """A pose box's key points: flat ``x, y, visibility`` triples in the model's order."""
+    mask_polygon: Mapped[list[float] | None] = mapped_column(RealArray)
+    """A prompt hit's mask outline: flat ``x, y`` pairs."""
 
 
 class VideoFaceTrack(Base):

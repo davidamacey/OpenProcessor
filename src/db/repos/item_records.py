@@ -446,7 +446,10 @@ async def _sources(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int
             found.combine = [
                 *(found.combine or ()),
                 CombineSource(
-                    row['origin_project_slug'], row['origin_image_id'], row['dataset_split']
+                    row['origin_project_slug'],
+                    row['origin_image_id'],
+                    row['dataset_split'],
+                    row['origin_t_s'],
                 ),
             ]
     return out

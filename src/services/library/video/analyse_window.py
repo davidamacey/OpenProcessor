@@ -12,17 +12,23 @@ A poster candidate is never next to a scene cut: a cut lies between two sampled 
 the second), and the two stills on either side of it can show a dissolve, a fade or half of a flash. The candidate
 is held as ``pending`` until the next still shows whether a cut follows it. When every candidate is next to a cut
 the fallback is the poster.
+
+While the choice keeps stills for labeling (``keep_stills``) a still that holds a box is kept as well, and its boxes
+(the objects of the video engine, the people of the pose model) are written with its frame; a boxed pick that a
+better still replaces keeps its file. With ``keep_stills`` off no box is written and no still is kept for one.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.video_frames import FaceWrite, FrameWrite, TrackWrite, WindowWrite
+from src.db.repos.video_still_boxes import StillBoxWrite
 from src.domain.video_analysis import StillShape, still_shapes
 from src.domain.video_track_join import TrackedFace, join_faces
-from src.services.library.video.analyse_stills import StillAnalysis, StillFailure
+from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 
 
 if TYPE_CHECKING:
@@ -41,6 +47,9 @@ class EngineStill:
     jpeg: bytes
     faces: Sequence[TrackedFace]
     analysis: StillAnalysis | StillFailure
+    boxes: Sequence[StillBox] = ()
+    """The still's objects and people with the class as the registry spells it (the job fills it only while the choice
+    keeps stills)."""
 
 
 @dataclass(frozen=True)
@@ -66,25 +75,39 @@ class Pick:
     key: str | None = None
     face: bool = False
     """The still is also kept for a face, so it is never deleted when a better candidate replaces it."""
+    boxed: bool = False
+    """The still is also kept for its boxes (labeling), so it is never deleted either."""
 
     def beats(self, quality: float) -> bool:
         return self.t_s is None or quality > self.quality
 
-    def take(self, t_s: float, quality: float, key: str, *, face: bool) -> None:
-        self.t_s, self.quality, self.key, self.face = t_s, quality, key, face
+    def take(self, t_s: float, quality: float, key: str, *, face: bool, boxed: bool) -> None:
+        self.t_s, self.quality, self.key, self.face, self.boxed = t_s, quality, key, face, boxed
 
     def wire(self) -> dict[str, object] | None:
         """``None`` for no still yet: its quality is -inf, which JSON (and jsonb) cannot hold."""
         if self.t_s is None:
             return None
-        return {'t_s': self.t_s, 'quality': self.quality, 'key': self.key, 'face': self.face}
+        return {
+            't_s': self.t_s,
+            'quality': self.quality,
+            'key': self.key,
+            'face': self.face,
+            'boxed': self.boxed,
+        }
 
     @classmethod
     def load(cls, saved: Mapping[str, Any] | None) -> Pick:
+        """A checkpoint of a run before boxes were kept holds no ``boxed``: no still of it was boxed, so ``False`` is
+        its true value."""
         if not saved or saved.get('key') is None:
             return cls()
         return cls(
-            float(saved['t_s']), float(saved['quality']), str(saved['key']), bool(saved['face'])
+            float(saved['t_s']),
+            float(saved['quality']),
+            str(saved['key']),
+            bool(saved['face']),
+            bool(saved.get('boxed', False)),
         )
 
 
@@ -111,9 +134,9 @@ class Carry:
         return self.poster if self.poster.key is not None else self.fallback
 
     def deletable(self, gone: Pick) -> list[str]:
-        """The key of a pick that lost its place, unless a face keeps it or another pick still holds it."""
+        """The key of a pick that lost its place, unless a face or a box keeps it or another pick still holds it."""
         held = {self.poster.key, self.fallback.key, self.pending.key}
-        if gone.key is None or gone.face or gone.key in held:
+        if gone.key is None or gone.face or gone.boxed or gone.key in held:
             return []
         return [gone.key]
 
@@ -126,8 +149,10 @@ class Carry:
         self.pending = Pick()
         if cut_follows or not self.poster.beats(waiting.quality):
             return self.deletable(waiting)
-        replaced = Pick(self.poster.t_s, self.poster.quality, self.poster.key, self.poster.face)
-        self.poster.take(waiting.t_s, waiting.quality, waiting.key, face=waiting.face)
+        replaced = replace(self.poster)
+        self.poster.take(
+            waiting.t_s, waiting.quality, waiting.key, face=waiting.face, boxed=waiting.boxed
+        )
         return self.deletable(replaced)
 
     def settle(self) -> list[str]:
@@ -156,6 +181,23 @@ def _faces_with_tracks(still: EngineStill, base: int) -> list[FaceWrite]:
     ]
 
 
+def _box_writes(boxes: Sequence[StillBox], base: int) -> tuple[StillBoxWrite, ...]:
+    """The rows of a still's boxes: each source numbers its own from zero, and the engine's track numbers take the
+    run's offset so they join ``video_object_tracks`` (``0``, the engine's no track, is none)."""
+    placed: dict[str, int] = {}
+    out: list[StillBoxWrite] = []
+    for b in boxes:
+        ordinal = placed.get(b.source, 0)
+        placed[b.source] = ordinal + 1
+        track = base + b.track_no if b.track_no else None
+        out.append(
+            StillBoxWrite(
+                b.source, ordinal, track, b.class_name, b.box, b.score, keypoints=b.keypoints
+            )
+        )
+    return tuple(out)
+
+
 def assemble_window(
     stills: Sequence[EngineStill],
     ended: Sequence[EndedTrack],
@@ -165,10 +207,12 @@ def assemble_window(
     duration_s: float,
     end_s: float,
     still_key: Callable[[float], str],
+    keep_stills: bool = False,
 ) -> Assembled:
     """The rows of a window and the stills it keeps; ``carry`` is updated for the next window.
 
     ``base`` offsets the engine's track numbers (``0`` for a first run, the stored maximum for a resume).
+    ``keep_stills``: the choice keeps stills for labeling, so every boxed still is kept and its boxes are written.
     """
     vectors = [
         s.analysis.vector
@@ -195,7 +239,10 @@ def assemble_window(
         if analysis.vector is not None:
             carry.last_vector = analysis.vector
         faces = _faces_with_tracks(still, base)
-        key = _keep(still, analysis, faces, cut_before, carry, duration_s, still_key, to_delete)
+        boxes = _box_writes(still.boxes, base) if keep_stills else ()
+        key = _keep(
+            still, analysis, (faces, boxes), cut_before, carry, duration_s, still_key, to_delete
+        )
         if key is not None:
             to_write[key] = still.jpeg
         frames.append(
@@ -208,6 +255,8 @@ def assemble_window(
                 analysis.vector,
                 faces,
                 analysis.text_lines,
+                None if key is None else hashlib.sha256(still.jpeg).hexdigest(),
+                boxes if key is not None else (),
             )
         )
     tracks = [
@@ -223,7 +272,7 @@ def assemble_window(
 def _keep(
     still: EngineStill,
     analysis: StillAnalysis,
-    faces: Sequence[FaceWrite],
+    found: tuple[Sequence[FaceWrite], Sequence[StillBoxWrite]],
     cut_before: bool,
     carry: Carry,
     duration_s: float,
@@ -232,12 +281,14 @@ def _keep(
 ) -> str | None:
     """The key to keep this still under, or ``None``.
 
-    A still is kept for a face, as the best usable still of the first third so far with no cut before it (the
-    poster candidate, held as ``pending`` until the next still shows that no cut follows), or as the best still
-    so far anywhere (the fallback: a dark or near-uniform still has a quality of zero or less, so it is only ever
-    the fallback). A pick it replaces is deleted after the commit unless it was kept for a face too or another
+    A still is kept for a face, or (``found`` holds the still's faces and, while stills are kept for labeling, its
+    boxes) for a box, as the best usable still of the first third so far with no cut before it (the poster
+    candidate, held as ``pending`` until the next still shows that no cut follows), or as the best still so far
+    anywhere (the fallback: a dark or near-uniform still has a quality of zero or less, so it is only ever the
+    fallback). A pick it replaces is deleted after the commit unless it was kept for a face or a box too or another
     pick still holds it.
     """
+    faces, boxes = found
     quality = analysis.quality
     candidate = (
         quality is not None
@@ -247,16 +298,14 @@ def _keep(
         and carry.poster.beats(quality)
     )
     fallback = quality is not None and carry.fallback.beats(quality)
-    if not faces and not candidate and not fallback:
+    if not faces and not boxes and not candidate and not fallback:
         return None
     key = still_key(still.t_s)
     if quality is not None:
-        replaced = Pick(
-            carry.fallback.t_s, carry.fallback.quality, carry.fallback.key, carry.fallback.face
-        )
+        replaced = replace(carry.fallback)
         if candidate:
-            carry.pending.take(still.t_s, quality, key, face=bool(faces))
+            carry.pending.take(still.t_s, quality, key, face=bool(faces), boxed=bool(boxes))
         if fallback:
-            carry.fallback.take(still.t_s, quality, key, face=bool(faces))
+            carry.fallback.take(still.t_s, quality, key, face=bool(faces), boxed=bool(boxes))
             to_delete.extend(k for k in carry.deletable(replaced) if k not in to_delete)
     return key

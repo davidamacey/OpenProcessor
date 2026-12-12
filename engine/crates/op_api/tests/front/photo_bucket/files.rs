@@ -115,26 +115,33 @@ async fn a_missing_stored_original_is_not_found_and_one_that_does_not_match_its_
     .await;
 }
 
-/// A kept video still is read from a local store only: on a bucket the key is refused, whether or
-/// not the object is there, and nothing is fetched into the landing folder.
+/// A kept video still on a bucket is copied into the landing folder for the call, like a stored
+/// original, and the copy is gone when the call ends. Its key does not name its bytes, so the
+/// answer is the hash of what is stored (the caller compares it with the one written with the
+/// still). A key that is not a still (a poster rendition) stays `bad_key` and nothing is fetched
+/// for it; a still that is not there is `not_found`.
 #[tokio::test]
-async fn a_video_still_on_a_bucket_is_a_bad_key_and_nothing_is_fetched() {
-    bounded("bucket_still_refused", async {
+async fn a_video_still_on_a_bucket_is_fetched_for_the_call_and_other_derived_keys_are_refused() {
+    bounded("bucket_still_fetched", async {
         let b = Bucketed::new().await;
         let video = "0123456789abcdef0123456789abcdef";
         let still = format!("projects/{PROJECT}/derived/video/{video}/stills/000012500.jpg");
+        let absent = format!("projects/{PROJECT}/derived/video/{video}/stills/000099000.jpg");
         let poster = format!("projects/{PROJECT}/derived/thumbs/{video}/grid_360.jpg");
-        b.put(&still, &host_image("jpeg_baseline_420_small.jpg"))
-            .await;
+        let jpeg = host_image("jpeg_baseline_420_small.jpg");
+        b.put(&still, &jpeg).await;
+        b.put(&poster, &jpeg).await;
 
         let got = results(
-            &b.post("fingerprint", json!({"keys": [still, poster]}))
+            &b.post("fingerprint", json!({"keys": [still, absent, poster]}))
                 .await,
         );
 
-        for entry in &got {
-            assert_eq!(error_kind(entry), "bad_key", "{entry}");
-        }
+        assert!(got[0].get("error").is_none(), "{}", got[0]);
+        assert_eq!(got[0]["sha256"], sha_hex(&jpeg), "{}", got[0]);
+        assert_eq!(got[0]["size"], jpeg.len(), "{}", got[0]);
+        assert_eq!(error_kind(&got[1]), "not_found", "{}", got[1]);
+        assert_eq!(error_kind(&got[2]), "bad_key", "{}", got[2]);
         assert_eq!(b.landing_files(), Vec::<PathBuf>::new());
         b.stop().await;
     })

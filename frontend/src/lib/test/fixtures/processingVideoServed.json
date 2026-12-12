@@ -70,10 +70,10 @@
       {
         "stage": "pose",
         "label": "Poses",
-        "description": "Key points of the people in sampled frames are found.",
+        "description": "Key points of the people in sampled frames are found, on the stills kept for labeling.",
         "on": false,
         "available": false,
-        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "unavailable_reason": "The model that Poses needs is not installed.",
         "needs": [],
         "needs_any": [],
         "needed_by": [],
@@ -119,6 +119,21 @@
           "faces": true,
           "embed_frame": true,
           "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "label_objects",
+        "label": "Label objects",
+        "description": "Find objects in videos and keep the stills they are in, so they can be sent to a project and labeled there.",
+        "stages": {
+          "detect": true,
+          "faces": false,
+          "embed_frame": false,
+          "ocr": false,
           "pose": false,
           "open_vocab": false
         },
@@ -268,10 +283,10 @@
       {
         "stage": "pose",
         "label": "Poses",
-        "description": "Key points of the people in sampled frames are found.",
+        "description": "Key points of the people in sampled frames are found, on the stills kept for labeling.",
         "on": false,
         "available": false,
-        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "unavailable_reason": "The model that Poses needs is not installed.",
         "needs": [],
         "needs_any": [],
         "needed_by": [],
@@ -317,6 +332,21 @@
           "faces": true,
           "embed_frame": true,
           "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "label_objects",
+        "label": "Label objects",
+        "description": "Find objects in videos and keep the stills they are in, so they can be sent to a project and labeled there.",
+        "stages": {
+          "detect": true,
+          "faces": false,
+          "embed_frame": false,
+          "ocr": false,
           "pose": false,
           "open_vocab": false
         },
@@ -466,10 +496,10 @@
       {
         "stage": "pose",
         "label": "Poses",
-        "description": "Key points of the people in sampled frames are found.",
+        "description": "Key points of the people in sampled frames are found, on the stills kept for labeling.",
         "on": false,
         "available": false,
-        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "unavailable_reason": "The model that Poses needs is not installed.",
         "needs": [],
         "needs_any": [],
         "needed_by": [],
@@ -515,6 +545,21 @@
           "faces": false,
           "embed_frame": true,
           "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "label_objects",
+        "label": "Label objects",
+        "description": "Find objects in videos and keep the stills they are in, so they can be sent to a project and labeled there.",
+        "stages": {
+          "detect": true,
+          "faces": false,
+          "embed_frame": false,
+          "ocr": false,
           "pose": false,
           "open_vocab": false
         },
@@ -667,10 +712,10 @@
       {
         "stage": "pose",
         "label": "Poses",
-        "description": "Key points of the people in sampled frames are found.",
+        "description": "Key points of the people in sampled frames are found, on the stills kept for labeling.",
         "on": false,
         "available": false,
-        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "unavailable_reason": "The model that Poses needs is not installed.",
         "needs": [],
         "needs_any": [],
         "needed_by": [],
@@ -716,6 +761,21 @@
           "faces": true,
           "embed_frame": true,
           "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "label_objects",
+        "label": "Label objects",
+        "description": "Find objects in videos and keep the stills they are in, so they can be sent to a project and labeled there.",
+        "stages": {
+          "detect": true,
+          "faces": false,
+          "embed_frame": false,
+          "ocr": false,
           "pose": false,
           "open_vocab": false
         },

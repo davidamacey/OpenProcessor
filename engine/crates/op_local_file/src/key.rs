@@ -250,6 +250,20 @@ pub fn check_stored_source(key: &str) -> Result<i64, KeyError> {
         })
 }
 
+/// Check that `key` is the kept still of a video frame,
+/// `projects/<project>/derived/video/<32 hex>/stills/<9 digits>.jpg`, and answer its project key
+/// (the project that owns the video). The one shape of [`check_stored_source`] that a copy into
+/// another library may read besides a kept original: no poster rendition, no other derived file.
+///
+/// # Errors
+///
+/// [`KeyError::NotAStoredSource`] for any other key.
+pub fn check_video_still(key: &str) -> Result<i64, KeyError> {
+    video_still_project(key).ok_or_else(|| KeyError::NotAStoredSource {
+        key: key.to_owned(),
+    })
+}
+
 fn video_still_project(key: &str) -> Option<i64> {
     let mut parts = key.split('/');
     let ("projects", project, "derived", "video", video, "stills", file, None) = (
@@ -515,6 +529,32 @@ mod tests {
                     Err(KeyError::NotAStoredSource { .. })
                 ),
                 "{bad:?} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn a_video_still_check_takes_only_the_kept_still_of_a_frame() {
+        assert_eq!(
+            check_video_still(&format!(
+                "projects/12/derived/video/{VIDEO}/stills/000012500.jpg"
+            ))
+            .unwrap(),
+            12
+        );
+        for key in [
+            format!("projects/1/originals/ab/{HASH}"),
+            format!("projects/1/derived/thumbs/{VIDEO}/grid_360.jpg"),
+            format!("projects/1/derived/video/{VIDEO}/stills/12500.jpg"),
+            format!("projects/1/derived/video/{VIDEO}/analysis/000012500.jpg"),
+            format!("projects/01/derived/video/{VIDEO}/stills/000012500.jpg"),
+        ] {
+            assert!(
+                matches!(
+                    check_video_still(&key),
+                    Err(KeyError::NotAStoredSource { .. })
+                ),
+                "{key}"
             );
         }
     }

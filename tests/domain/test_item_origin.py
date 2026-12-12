@@ -69,3 +69,13 @@ def test_a_withdrawn_carried_claim_still_names_where_the_item_came_from() -> Non
     origin = item_origin([A, B], [gone])
     assert origin is not None
     assert origin.project == 'cars-b'
+
+
+def test_the_time_of_a_copied_still_goes_with_the_row_that_names_it() -> None:
+    still = CombineSource('cars-a', uuid.UUID(int=3), None, 12.5)
+    origin = item_origin([A, still], [carried('cars-a')])
+    assert origin is not None
+    assert origin.t_s is None  # the first row of the carried source is the photo's own
+    only = item_origin([still], [])
+    assert only is not None
+    assert (only.image_id, only.t_s) == (uuid.UUID(int=3), 12.5)

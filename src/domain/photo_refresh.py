@@ -318,7 +318,8 @@ _FOLLOW: Final = (
 )  # fmt: skip
 _NA: Final = (
     # videos are refused by the path rule; a Live photo's clip is its own file
-    'library_videos', 'video_frames', 'video_object_tracks', 'video_face_tracks', 'video_captions',
+    'library_videos', 'video_frames', 'video_object_tracks', 'video_still_boxes', 'video_face_tracks',
+    'video_captions',
     'video_highlights', 'video_caption_text', 'video_playables', 'media_tracks',
     'media_track_points', 'motion_clips',
     # uploads only, and the erasure job's own row

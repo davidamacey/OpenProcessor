@@ -98,6 +98,8 @@ class Detection(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     # A pose item's key points: flat ``x, y, visibility`` triples (revision 0076 adds the column last).
     keypoints: Mapped[list[float] | None] = mapped_column(RealArray)
+    # The track of the still box this detection was made from (``video_object_tracks``); revision 0077 adds the column.
+    track_no: Mapped[int | None] = mapped_column(Integer)
 
 
 Index(

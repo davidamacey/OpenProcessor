@@ -199,8 +199,9 @@ class LandedObject:
 
 @dataclass(frozen=True)
 class CopyItem:
-    """One photo to copy into another library's landing folder: ``key`` is a source file or a kept original
-    (the Python key of its ``storage_key``), ``sha256`` the hash its record holds."""
+    """One photo to copy into another library's landing folder: ``key`` is a source file, a kept original (the
+    Python key of its ``storage_key``) or the kept still of a video frame (``video_frames.still_key``), ``sha256``
+    the hash its record holds."""
 
     key: str
     sha256: str
@@ -640,7 +641,7 @@ class PhotoPathClient:
     async def land_copy(
         self, project_key: int, items: Sequence[CopyItem]
     ) -> list[LandedCopy | PhotoPathError]:
-        """Stream source files and kept originals into the landing folder of library ``project_key``.
+        """Stream source files, kept originals and kept video stills into the landing folder of library ``project_key``.
 
         The front reads each file without following a symbolic link and refuses one whose SHA-256 is not
         the item's (``digest_mismatch``); an answer is one entry per item, in input order.

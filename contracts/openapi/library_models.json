@@ -39061,7 +39061,10 @@
             "n_classes_copied": 3,
             "n_items_copied": 180,
             "n_left_out_by_rules": 0,
-            "n_photos_copied": 120
+            "n_photos_copied": 120,
+            "n_still_items_copied": 31,
+            "n_video_stills_copied": 14,
+            "n_video_stills_failed": 0
           }
         ],
         "properties": {
@@ -39074,11 +39077,30 @@
             "type": "integer"
           },
           "n_left_out_by_rules": {
+            "description": "Photos and videos the library rules left out when their page was copied.",
             "title": "N Left Out By Rules",
             "type": "integer"
           },
           "n_photos_copied": {
             "title": "N Photos Copied",
+            "type": "integer"
+          },
+          "n_still_items_copied": {
+            "default": 0,
+            "description": "Items made from the boxes of those stills.",
+            "title": "N Still Items Copied",
+            "type": "integer"
+          },
+          "n_video_stills_copied": {
+            "default": 0,
+            "description": "Kept stills of videos now in the target with their boxes as items.",
+            "title": "N Video Stills Copied",
+            "type": "integer"
+          },
+          "n_video_stills_failed": {
+            "default": 0,
+            "description": "Stills that could not be landed, ingested or indexed (each is in the log with its reason).",
+            "title": "N Video Stills Failed",
             "type": "integer"
           }
         },
@@ -39086,7 +39108,10 @@
           "n_photos_copied",
           "n_items_copied",
           "n_classes_copied",
-          "n_left_out_by_rules"
+          "n_left_out_by_rules",
+          "n_video_stills_copied",
+          "n_still_items_copied",
+          "n_video_stills_failed"
         ],
         "title": "SendToProjectJobResult",
         "type": "object"
@@ -39158,11 +39183,14 @@
             "n_items": 180,
             "n_left_out_by_rules": 0,
             "n_left_out_trashed": 0,
-            "n_photos": 120
+            "n_photos": 120,
+            "n_still_boxes": 31,
+            "n_video_stills": 14
           }
         ],
         "properties": {
           "classes": {
+            "description": "Classes by name of the items the copy brings: the photos objects and the stills boxes.",
             "items": {
               "$ref": "#/components/schemas/ObjectCount"
             },
@@ -39202,7 +39230,20 @@
             "type": "integer"
           },
           "n_photos": {
+            "description": "Photos the target does not hold yet (a video is never one).",
             "title": "N Photos",
+            "type": "integer"
+          },
+          "n_still_boxes": {
+            "default": 0,
+            "description": "Boxes on those stills: each becomes an item in the target.",
+            "title": "N Still Boxes",
+            "type": "integer"
+          },
+          "n_video_stills": {
+            "default": 0,
+            "description": "Kept stills of the selected videos that hold boxes: each is sent as a photo.",
+            "title": "N Video Stills",
             "type": "integer"
           }
         },
@@ -39210,6 +39251,8 @@
           "dry_run",
           "n_photos",
           "n_items",
+          "n_video_stills",
+          "n_still_boxes",
           "classes",
           "n_left_out_by_rules",
           "n_left_out_trashed",
@@ -51612,10 +51655,17 @@
             "title": "Detector"
           },
           "keep_stills": {
-            "default": false,
-            "description": "Keep boxed stills of the videos for labeling.",
-            "title": "Keep Stills",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keep boxed stills of the videos for labeling. Left out: off, except for the preset `label_objects`, which keeps them. `false` with `label_objects` is refused (`missing_dependency` on `keep_stills`).",
+            "title": "Keep Stills"
           },
           "preset": {
             "anyOf": [
@@ -51623,6 +51673,7 @@
                 "enum": [
                   "full",
                   "find_in_videos",
+                  "label_objects",
                   "custom"
                 ],
                 "type": "string"

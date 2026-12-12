@@ -96,6 +96,13 @@ def _upload(root: Path, project_slug: str, rest: str) -> tuple[str, Path]:
     return f'source/project_state/{project_slug}/uploads/{rest}', path
 
 
+def _execute(pg: Any, sql: str, params: tuple[Any, ...]) -> None:
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(sql, params)
+
+
 def _erase(pg: Any, library: uuid.UUID) -> runner.ErasureResult:
     async def go() -> runner.ErasureResult:
         subject = runner.TrashedBefore(dt.datetime.now(dt.UTC))
@@ -201,6 +208,35 @@ def test_a_photo_sent_to_a_workspace_goes_with_the_library_photo_and_the_dry_run
         (same_file,),
     ) == [('some-other-library', ids[1])]
     assert keys
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_a_still_sent_from_a_video_goes_with_the_video_it_is_a_combine_copy_like_a_photo(
+    pg: Any,
+) -> None:
+    """A kept still a send landed in a workspace names its video as origin with the still's time (provenance kind
+    ``combine``, the send's run as the photo's run tag), so the walk of the copies finds and erases it as it does a
+    photo's copy, unless a model saw it."""
+
+    async def seed() -> tuple[uuid.UUID, list[int], list[uuid.UUID]]:
+        library, keys, ids = await library_world(pg, 1)
+        await trash(library, keys)
+        return library, keys, ids
+
+    library, keys, ids = asyncio.run(seed())
+    lib = slug_of(pg, library)
+    _execute(pg, "UPDATE photos SET media_kind = 'video' WHERE photo_key = %s", (keys[0],))
+    workspace_id = workspace(pg, 'train')
+    run = combine_run(pg, workspace_id)
+    still = add_copy(
+        pg, workspace_id, uuid.uuid4(), (lib, ids[0]), run_tag=str(run), combine_job=run
+    )
+    _execute(pg, 'UPDATE photo_provenance SET origin_t_s = 12.5 WHERE photo_key = %s', (still,))
+
+    _erase(pg, library)
+
+    assert rows(pg, 'SELECT count(*) FROM photos WHERE photo_key = %s', (still,)) == [(0,)]
 
 
 @pytest.mark.db

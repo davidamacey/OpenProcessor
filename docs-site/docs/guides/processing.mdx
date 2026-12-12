@@ -48,7 +48,11 @@ reason and stays off. Besides the tasks you can:
 - pick the **Detector** for videos from the installed detectors, and keep only some of its classes
   (none chosen keeps every class);
 - pick how often a still is taken, from the intervals the server offers;
-- turn on **Keep stills for labeling**.
+- turn on **Keep stills for labeling**: the analysis then keeps every still that holds a box (an object
+  the detector found, a person the pose model found) and stores the boxes with it, so the stills can be
+  [sent to a project](./send-to-project.mdx) and labeled there. The **Objects for labeling** preset is
+  the object detector with the stills kept. Poses and prompts work only on kept stills, so turning one
+  of them on while the stills are not kept is refused: turn **Keep stills for labeling** on first.
 
 Lines such as "Videos read text although new photos do not" tell you where the video choice
 differs from the photo choice. A task that is on but that no video engine here runs shows a note

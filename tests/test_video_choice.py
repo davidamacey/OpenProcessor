@@ -44,6 +44,13 @@ FACTS = VideoFacts(
     pose_installed=False,
     segmenter_configured=False,
 )
+_POSE_FACTS = VideoFacts(
+    default_detector=DEFAULT,
+    detectors=FACTS.detectors,
+    not_detect=FACTS.not_detect,
+    pose_installed=True,
+    segmenter_configured=False,
+)
 FULL: frozenset[VideoStage] = frozenset({'detect', 'faces', 'embed_frame', 'ocr'})
 
 
@@ -81,12 +88,18 @@ def _stored(stages: dict[str, bool] | None = None, **extra) -> dict:
 class TestFamily:
     def test_the_vocabulary_and_the_built_stages(self) -> None:
         assert VIDEO_STAGES == ('detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab')
-        assert VIDEO.built == FULL
+        assert VIDEO.built == FULL | {'pose'}
         assert VIDEO.allowed == frozenset(VIDEO_STAGES)
 
-    def test_label_objects_is_not_a_preset_until_its_stills_exist(self) -> None:
-        assert set(VIDEO.presets) == {'full', 'find_in_videos'}
-        assert set(get_args(VideoPresetName)) == {'full', 'find_in_videos', 'custom'}
+    def test_label_objects_is_a_preset_of_detect_alone(self) -> None:
+        assert set(VIDEO.presets) == {'full', 'find_in_videos', 'label_objects'}
+        assert set(get_args(VideoPresetName)) == {
+            'full',
+            'find_in_videos',
+            'label_objects',
+            'custom',
+        }
+        assert VIDEO.presets['label_objects'] == frozenset({'detect'})
 
     def test_every_stage_preset_feature_and_refusal_has_its_words(self) -> None:
         for stage in VIDEO_STAGES:
@@ -128,14 +141,47 @@ class TestResolve:
     def test_an_empty_set_is_allowed(self) -> None:
         assert _resolve(stages=[]).stages == frozenset()
 
-    def test_custom_and_label_objects_are_not_presets_to_pick(self) -> None:
+    def test_custom_is_not_a_preset_to_pick(self) -> None:
         assert _refusal(preset='custom') == ('preset_not_supported', 'custom')
-        assert _refusal(preset='label_objects') == ('preset_not_supported', 'label_objects')
 
-    def test_an_unknown_stage_is_refused_by_name_and_pose_and_prompts_are_not_built(self) -> None:
+    def test_an_unknown_stage_is_refused_by_name_and_prompts_are_not_built(self) -> None:
         assert _refusal(stages=['detect', 'zzz']) == ('stage_not_supported', 'zzz')
-        assert _refusal(stages=['pose']) == ('stage_not_built', 'pose')
         assert _refusal(stages=['ocr', 'open_vocab']) == ('stage_not_built', 'open_vocab')
+
+    def test_label_objects_is_detect_with_the_stills_kept_and_the_preset_sets_them(self) -> None:
+        choice = _resolve(preset='label_objects')
+        assert (choice.preset, choice.stages, choice.keep_stills) == (
+            'label_objects',
+            frozenset({'detect'}),
+            True,
+        )
+        # the same set asked as a set, with the stills kept, is the same preset
+        assert _resolve(stages=['detect'], keep_stills=True).preset == 'label_objects'
+
+    def test_label_objects_with_the_stills_stated_off_is_refused_never_switched_on(self) -> None:
+        assert _refusal(preset='label_objects', keep_stills=False) == (
+            'missing_dependency',
+            'keep_stills',
+        )
+        assert _resolve(preset='label_objects', keep_stills=True).keep_stills is True
+        assert _resolve(preset='full', keep_stills=False).keep_stills is False
+
+    def test_detect_alone_with_the_stills_off_is_custom_never_label_objects(self) -> None:
+        choice = _resolve(stages=['detect'])
+        assert (choice.preset, choice.keep_stills) == ('custom', False)
+
+    def test_pose_keeps_stills_and_a_set_with_it_and_the_stills_off_is_refused(self) -> None:
+        assert _refusal(stages=['pose']) == ('missing_dependency', 'keep_stills')
+        assert _refusal(stages=['detect', 'pose']) == ('missing_dependency', 'keep_stills')
+        choice = _resolve(stages=['detect', 'pose'], keep_stills=True, facts=_POSE_FACTS)
+        assert (choice.preset, choice.keep_stills) == ('custom', True)
+
+    def test_the_refusal_for_the_stills_says_what_to_turn_on(self) -> None:
+        sentence = words.refusal('missing_dependency', 'keep_stills', words.VIDEO)
+        assert sentence == 'Keeping stills for labeling must be on first.'
+
+    def test_pose_needs_its_model_after_the_stills_rule(self) -> None:
+        assert _refusal(stages=['pose'], keep_stills=True) == ('model_missing', 'pose')
 
     @pytest.mark.parametrize('interval', [0.0, 3.0, -1.0, 2.5, 60.0])
     def test_an_interval_that_is_not_offered_is_refused(self, interval: float) -> None:
@@ -187,14 +233,17 @@ class TestResolve:
 class TestUnrunnable:
     def test_each_stage_says_why_this_server_cannot_run_it(self) -> None:
         assert unrunnable(FACTS, detector=None, faces_allowed=True) == {
-            'pose': 'stage_not_built',
+            'pose': 'model_missing',
             'open_vocab': 'stage_not_built',
         }
         assert unrunnable(FACTS, detector='nothing_here', faces_allowed=False) == {
             'detect': 'model_missing',
             'faces': 'faces_disabled',
-            'pose': 'stage_not_built',
+            'pose': 'model_missing',
             'open_vocab': 'stage_not_built',
+        }
+        assert unrunnable(_POSE_FACTS, detector=None, faces_allowed=True) == {
+            'open_vocab': 'stage_not_built'
         }
 
 
@@ -297,13 +346,39 @@ class TestStored:
         with pytest.raises(ChoiceError) as err:
             stored_video_choice(bad, library_faces=True, faces_allowed=True)
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'warp')
-        pose = _stored({**_stored()['stages'], 'pose': True})
+        prompts = _stored({**_stored()['stages'], 'open_vocab': True}, keep_stills=True)
         with pytest.raises(ChoiceError) as err:
-            stored_video_choice(pose, library_faces=True, faces_allowed=True)
-        assert (err.value.reason, err.value.stage) == ('stage_not_built', 'pose')
+            stored_video_choice(prompts, library_faces=True, faces_allowed=True)
+        assert (err.value.reason, err.value.stage) == ('stage_not_built', 'open_vocab')
         with pytest.raises(ChoiceError) as err:
             stored_video_choice(_stored(sample_every_s=3.0), library_faces=True, faces_allowed=True)
         assert err.value.reason == 'bad_interval'
+
+    def test_a_stored_pose_set_with_the_stills_off_is_refused_and_with_them_on_it_reads(
+        self,
+    ) -> None:
+        pose = {**_stored()['stages'], 'pose': True}
+        with pytest.raises(ChoiceError) as err:
+            stored_video_choice(_stored(pose), library_faces=True, faces_allowed=True)
+        assert (err.value.reason, err.value.stage) == ('missing_dependency', 'keep_stills')
+        read = stored_video_choice(
+            _stored(pose, keep_stills=True), library_faces=True, faces_allowed=True
+        )
+        assert 'pose' in read.stages
+
+    def test_a_stored_label_objects_reads_as_the_preset_only_with_the_stills_kept(self) -> None:
+        only = {
+            'detect': True,
+            'embed_frame': False,
+            'ocr': False,
+            'pose': False,
+            'open_vocab': False,
+        }
+        on = stored_video_choice(
+            _stored(only, keep_stills=True), library_faces=False, faces_allowed=True
+        )
+        off = stored_video_choice(_stored(only), library_faces=False, faces_allowed=True)
+        assert (on.preset, off.preset) == ('label_objects', 'custom')
 
     def test_a_stored_choice_whose_model_is_gone_still_reads(self) -> None:
         gone = _stored(detector='removed_model')
@@ -326,6 +401,15 @@ class TestNarrow:
         with pytest.raises(ChoiceError) as err:
             narrow_video(off, {'zzz': False}, faces_allowed=True)
         assert err.value.reason == 'stage_not_supported'
+
+    def test_narrowing_to_detect_alone_names_label_objects_only_while_the_stills_are_kept(
+        self,
+    ) -> None:
+        kept = _resolve(preset='full', keep_stills=True)
+        loose = _resolve(preset='full')
+        drop = {'faces': False, 'embed_frame': False, 'ocr': False}
+        assert narrow_video(kept, drop, faces_allowed=True).preset == 'label_objects'
+        assert narrow_video(loose, drop, faces_allowed=True).preset == 'custom'
 
     def test_dropping_detect_drops_the_detector_and_the_classes(self) -> None:
         library = _resolve(preset='full', detector='plate_det', classes=['plate'])
@@ -378,6 +462,11 @@ class TestWhatTheEngineAndTheStillsAreTold:
         assert still_branches(_resolve(stages=[])) == ('signals',)
         assert still_branches(_resolve(stages=['ocr'])) == ('ocr', 'signals')
 
+    def test_pose_is_a_branch_of_the_still_and_label_objects_runs_only_the_signals(self) -> None:
+        pose = _resolve(stages=['pose'], keep_stills=True, facts=_POSE_FACTS)
+        assert still_branches(pose) == ('pose', 'signals')
+        assert still_branches(_resolve(preset='label_objects')) == ('signals',)
+
     def test_faces_off_leaves_the_face_branches_and_the_face_task_out(self) -> None:
         choice = _resolve(preset='full', faces_allowed=False)
         assert 'faces' not in still_branches(choice)
@@ -393,6 +482,35 @@ def _kinds(losses) -> list[tuple[str, str]]:
 
 
 class TestReanalysis:
+    def test_a_run_that_would_run_pose_with_the_stills_off_is_refused_not_switched_on(self) -> None:
+        with pytest.raises(ChoiceError) as err:
+            reanalysis_plan(
+                _asked('ocr'),
+                FULL | {'pose'},
+                None,
+                faces_allowed=True,
+                facts=_POSE_FACTS,
+            )
+        assert (err.value.reason, err.value.stage) == ('missing_dependency', 'keep_stills')
+        run, _ = reanalysis_plan(
+            _asked('ocr', keep_stills=True),
+            FULL | {'pose'},
+            None,
+            faces_allowed=True,
+            facts=_POSE_FACTS,
+        )
+        assert 'pose' in run.stages
+        assert run.keep_stills
+
+    def test_a_reanalysis_that_ends_as_detect_alone_is_label_objects_only_with_the_stills_on(
+        self,
+    ) -> None:
+        only, _ = reanalysis_plan(
+            _asked('detect', keep_stills=True), None, None, faces_allowed=True, facts=FACTS
+        )
+        bare, _ = reanalysis_plan(_asked('detect'), None, None, faces_allowed=True, facts=FACTS)
+        assert (only.preset, bare.preset) == ('label_objects', 'custom')
+
     def test_ocr_asked_after_a_full_analysis_runs_all_four_stages_and_loses_nothing(self) -> None:
         run, losses = reanalysis_plan(_asked('ocr'), FULL, None, faces_allowed=True, facts=FACTS)
         assert run.stages == FULL
@@ -663,6 +781,17 @@ class TestWhatARunIsToldAndRecords:
             ('plate',),
             10.0,
         )
+
+    def test_a_run_record_reads_back_as_label_objects_only_with_the_stills_kept(self) -> None:
+        for keep, name in ((True, 'label_objects'), (False, 'custom')):
+            choice = _resolve(stages=['detect'], keep_stills=keep)
+            record = analysed_form(choice, engine_tasks(choice, default_detector=DEFAULT))
+            assert analysed_video_choice(['detect'], record, 2.0, faces_allowed=True).preset == name
+
+    def test_a_run_record_with_pose_and_the_stills_off_is_not_a_choice(self) -> None:
+        with pytest.raises(ChoiceError) as raised:
+            analysed_video_choice(['pose'], {'keep_stills': False}, 2.0, faces_allowed=True)
+        assert (raised.value.reason, raised.value.stage) == ('missing_dependency', 'keep_stills')
 
     def test_a_run_that_stored_nothing_runs_the_default_choice(self) -> None:
         back = analysed_video_choice(None, None, None, faces_allowed=True)

@@ -111,11 +111,14 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
         async def __aexit__(self, *_a: object) -> None:
             return None
 
+    async def open_boxes(*_a: Any, **_k: Any) -> None:
+        return None
+
     async def open_db(*_a: Any, **_k: Any) -> tuple[object, Any]:
-        return object(), SimpleNamespace(trashed=False)
+        return SimpleNamespace(open_boxes=open_boxes), SimpleNamespace(trashed=False)
 
     async def resolve_run(*_a: Any, **_k: Any) -> object:
-        return object()
+        return SimpleNamespace(choice=SimpleNamespace(runs=lambda _stage: False))
 
     def open_ports(*_a: Any, **_k: Any) -> object:
         return object()
@@ -177,6 +180,52 @@ async def test_the_factory_opens_a_pool_that_follows_the_serving_profile(
 
     assert isinstance(await job_pool.open_triton_pool(), _Pool)
     assert opened == [{'pool_size': 2, 'max_concurrent': 8}]
+
+
+@pytest.mark.asyncio
+async def test_a_choice_with_pose_gives_the_ports_and_the_boxes_the_pose_model_of_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_VIDEO_ANALYSE', 'on')
+    spec = SimpleNamespace(model='pose_model')
+    given: dict[str, Any] = {}
+
+    class _Bound:
+        async def __aenter__(self) -> str:
+            return 'project'
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+    async def open_boxes(plan: Any, pose: Any) -> None:
+        given['boxes'] = pose
+
+    async def open_db(*_a: Any, **_k: Any) -> tuple[object, Any]:
+        return SimpleNamespace(open_boxes=open_boxes), SimpleNamespace(trashed=False)
+
+    async def resolve_run(*_a: Any, **_k: Any) -> object:
+        return SimpleNamespace(choice=SimpleNamespace(runs=lambda stage: stage == 'pose'))
+
+    async def pose_spec() -> Any:
+        return spec
+
+    def open_ports(*args: Any, **_k: Any) -> object:
+        given['ports'] = args[-1]
+        return object()
+
+    async def analyse(*_a: Any, **_k: Any) -> str:
+        return 'done'
+
+    monkeypatch.setattr(analyse_run, 'bound_job_project', lambda _ctx: _Bound())
+    monkeypatch.setattr(analyse_run, 'open_db', open_db)
+    monkeypatch.setattr(analyse_run, 'resolve_run', resolve_run)
+    monkeypatch.setattr(analyse_run, 'open_ports', open_ports)
+    monkeypatch.setattr(analyse_run, 'analyse', analyse)
+    monkeypatch.setattr(analyse_run.engine_inference, 'pose_spec', pose_spec)
+
+    await analyse_run.run_job(_Ctx())  # type: ignore[arg-type]
+
+    assert given == {'boxes': spec, 'ports': spec}
 
 
 def test_both_workers_register_the_triton_client() -> None:

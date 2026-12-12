@@ -90,6 +90,9 @@ export async function sendParts(
     n_items_copied: 0,
     n_classes_copied: 0,
     n_left_out_by_rules: 0,
+    n_video_stills_copied: 0,
+    n_still_items_copied: 0,
+    n_video_stills_failed: 0,
   };
   try {
     const jobs: string[] = [];

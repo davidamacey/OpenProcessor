@@ -193,12 +193,15 @@ def test_the_send_answer_carries_n_left_out_by_rules_as_an_integer_defaulting_to
     assert SendToProjectResponse.model_fields['classes'].annotation == list[ObjectCount]
 
 
-def test_the_send_job_result_has_the_four_counts() -> None:
+def test_the_send_job_result_has_the_counts_of_the_photos_and_of_the_video_stills() -> None:
     assert set(SendToProjectJobResult.model_fields) == {
         'n_photos_copied',
         'n_items_copied',
         'n_classes_copied',
         'n_left_out_by_rules',
+        'n_video_stills_copied',
+        'n_still_items_copied',
+        'n_video_stills_failed',
     }
     assert all(f.annotation is int for f in SendToProjectJobResult.model_fields.values())
 

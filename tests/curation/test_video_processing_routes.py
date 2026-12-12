@@ -158,6 +158,7 @@ class TestGet:
         assert {p['name']: p['available'] for p in body['presets']} == {
             'full': True,
             'find_in_videos': True,
+            'label_objects': True,
             'custom': True,
         }
         presets = {p['name']: p for p in body['presets']}
@@ -336,6 +337,8 @@ class TestPut:
         )
         assert response.status_code == 200, response.text
         body = response.json()
+        # detect alone with the stills kept is stored as the preset label_objects; the library's faces are on, so the
+        # view reads the set it runs (detect and faces) as custom
         assert (body['preset'], body['detector'], body['classes'], body['sample_every_s']) == (
             'custom',
             'plate_det',
@@ -344,7 +347,7 @@ class TestPut:
         )
         written = fake.writes[0]['video_processing']
         assert written == {
-            'preset': 'custom',
+            'preset': 'label_objects',
             'stages': {
                 'detect': True,
                 'embed_frame': False,
@@ -358,6 +361,22 @@ class TestPut:
             'keep_stills': True,
         }
         assert library.get(URL).json()['classes'] == ['plate']
+
+    def test_detect_alone_with_the_stills_off_is_custom_and_the_preset_sets_the_stills(
+        self, library: TestClient, fake: FakeSettings
+    ) -> None:
+        only = {
+            **dict.fromkeys(['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab'], False),
+            'detect': True,
+        }
+        off = library.put(URL, json={'stages': only, 'expected_revision': 0})
+        assert off.status_code == 200, off.text
+        assert (off.json()['preset'], off.json()['keep_stills']) == ('custom', False)
+        picked = library.put(URL, json={'preset': 'label_objects', 'expected_revision': 1})
+        assert picked.status_code == 200, picked.text
+        assert picked.json()['keep_stills'] is True
+        stored = fake.writes[-1]['video_processing']
+        assert (stored['preset'], stored['keep_stills']) == ('label_objects', True)
 
     def test_turning_stages_on_serves_a_step_for_each_stage_the_write_turned_on(
         self, library: TestClient, fake: FakeSettings
@@ -503,7 +522,13 @@ class TestPut:
     @pytest.mark.parametrize(
         ('body', 'reason', 'stage'),
         [
-            ({'stages': {'pose': True}}, 'stage_not_built', 'pose'),
+            ({'stages': {'pose': True}}, 'missing_dependency', 'keep_stills'),
+            (
+                {'preset': 'label_objects', 'keep_stills': False},
+                'missing_dependency',
+                'keep_stills',
+            ),
+            ({'stages': {'pose': True}, 'keep_stills': True}, 'model_missing', 'pose'),
             ({'stages': {'open_vocab': True}}, 'stage_not_built', 'open_vocab'),
             ({'preset': 'custom'}, 'preset_not_supported', 'custom'),
             ({'preset': 'full', 'sample_every_s': 3.0}, 'bad_interval', '3.0'),

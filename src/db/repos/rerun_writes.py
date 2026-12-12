@@ -58,6 +58,7 @@ _BY_PAIRS = text(
     """
 )
 _BY_NAME = text('SELECT analyser_id FROM analysers WHERE kind = :kind AND name = :name')
+_BY_KIND = text('SELECT analyser_id FROM analysers WHERE kind = :kind')
 
 
 async def analyser_ids_of_pairs(
@@ -78,6 +79,13 @@ async def analyser_ids_named(session: AsyncSession, kind: str, name: str) -> lis
     """Every analyser of ``kind`` called ``name``, of any version: an open-vocabulary set at each
     of its revisions."""
     rows = await session.execute(_BY_NAME, {'kind': kind, 'name': name})
+    return sorted(int(r.analyser_id) for r in rows)
+
+
+async def analyser_ids_of_kind(session: AsyncSession, kind: str) -> list[int]:
+    """Every analyser of ``kind``, whatever its name, version or configuration (the objects the video engine found,
+    by any detector model)."""
+    rows = await session.execute(_BY_KIND, {'kind': kind})
     return sorted(int(r.analyser_id) for r in rows)
 
 

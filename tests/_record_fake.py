@@ -486,6 +486,9 @@ class Record:
     async def analyser_ids_named(self, _s: Any, kind: str, name: str) -> list[int]:
         return sorted(v for (k, n, _v), v in self.analysers.items() if k == kind and n == name)
 
+    async def analyser_ids_of_kind(self, _s: Any, kind: str) -> list[int]:
+        return sorted(v for (k, _n, _v), v in self.analysers.items() if k == kind)
+
     async def delete_detections(
         self,
         _s: Any,
@@ -605,6 +608,7 @@ class Record:
             'delete_vectors',
             'analyser_ids_of_pairs',
             'analyser_ids_named',
+            'analyser_ids_of_kind',
             'delete_detections',
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))

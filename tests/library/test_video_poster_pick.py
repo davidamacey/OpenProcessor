@@ -144,7 +144,7 @@ def test_the_stills_that_are_not_the_poster_are_deleted_and_the_poster_is_stored
 
 def test_the_pending_still_and_the_last_segment_survive_a_checkpoint() -> None:
     carry, _, _ = _run([(0.0, 20.0, 0.1, 0.0, 0), (2.0, 90.0, 0.1, 0.0, 0)], per_window=2)
-    carry.pending.take(2.0, 90.0, 'k2.0', face=False)
+    carry.pending.take(2.0, 90.0, 'k2.0', face=False, boxed=False)
     state = State(carry=carry)
     again = State.load(json.loads(json.dumps(state.wire()))).carry
     assert again.pending == carry.pending

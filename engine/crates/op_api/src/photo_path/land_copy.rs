@@ -7,9 +7,10 @@
 //! recorded ones, gives the landed file its content name and answers the landing key with both
 //! hashes, in the shape of `land`'s answer. The landed file is then committed as any upload is.
 //!
-//! Only two kinds of key are read: `source/...` and the key of a kept original
-//! (`projects/<key>/originals/<xx>/<sha256>`). A landing key, a derived file or any other root is
-//! refused, and the file is opened without following a symbolic link (`O_NOFOLLOW`), so a link
+//! Only three kinds of key are read: `source/...`, the key of a kept original
+//! (`projects/<key>/originals/<xx>/<sha256>`) and the kept still of a video frame
+//! (`projects/<key>/derived/video/<id>/stills/<ms>.jpg`, which a send of a video to a labeling project
+//! lands). A landing key, any other derived file or any other root is refused, and the file is opened without following a symbolic link (`O_NOFOLLOW`), so a link
 //! put in a source folder after the key was resolved cannot lead the read out of it.
 //!
 //! Items are keys with more than a key to carry, so this call does its own item loop like
@@ -29,7 +30,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use futures_util::stream::FuturesOrdered;
-use op_local_file::check_original;
+use op_local_file::{check_original, check_video_still};
 use op_storage::keys::{ProjectId, Root, StorageKey};
 use op_storage::landing::{LandedPart, Landing};
 use rustix::fs::{Mode, OFlags};
@@ -183,16 +184,19 @@ where
     pending.collect().await
 }
 
-/// The key of a copy: a source file or a kept original, nothing else.
+/// The key of a copy: a source file, a kept original or the kept still of a video frame, nothing
+/// else.
 ///
 /// # Errors
 ///
 /// [`ErrorKind::NotAllowed`] for a landing key or a key of any other root, [`ErrorKind::BadKey`]
-/// for a key under `projects/` that is not the key of a kept original.
+/// for a key under `projects/` that is neither the key of a kept original nor that of a kept video
+/// still.
 fn check_copyable(key: &StorageKey) -> Result<(), ItemError> {
     match key.root() {
         Root::Source => Ok(()),
         Root::Projects => check_original(key.as_str())
+            .or_else(|original_error| check_video_still(key.as_str()).map_err(|_| original_error))
             .map(|_| ())
             .map_err(ItemError::from),
         _ => Err(ItemError::new(
@@ -390,13 +394,16 @@ mod tests {
         (0..len).map(|i| (i % 251) as u8).collect()
     }
 
+    const STILL: &str =
+        "projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/000012500.jpg";
     const ORIGINAL: &str =
         "projects/7/originals/ba/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     #[test]
-    fn only_a_source_file_or_a_kept_original_is_copyable() {
+    fn only_a_source_file_a_kept_original_or_a_kept_video_still_is_copyable() {
         assert!(check_copyable(&key("source/photos/a.jpg")).is_ok());
         assert!(check_copyable(&key(ORIGINAL)).is_ok());
+        assert!(check_copyable(&key(STILL)).is_ok());
         let sha = "e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361";
         let landing = format!("landing/7/{sha}.4e7b8c1a-0d3f-4b5e-9a62-1c0b7d9f2e44.0");
         assert_eq!(
@@ -409,13 +416,19 @@ mod tests {
                 .kind,
             ErrorKind::NotAllowed
         );
-        // under projects/, but a derived file and not an original
-        assert_eq!(
-            check_copyable(&key("projects/7/derived/crops/x/y_a.jpg"))
-                .unwrap_err()
-                .kind,
-            ErrorKind::BadKey
-        );
+        // under projects/, but a derived file that is neither an original nor a video still
+        for derived in [
+            "projects/7/derived/crops/x/y_a.jpg",
+            "projects/7/derived/thumbs/0123456789abcdef0123456789abcdef/grid_360.jpg",
+            "projects/7/derived/video/0123456789abcdef0123456789abcdef/stills/12500.jpg",
+            "projects/7/derived/video/0123456789abcdef0123456789abcdef/storyboard/0.jpg",
+        ] {
+            assert_eq!(
+                check_copyable(&key(derived)).unwrap_err().kind,
+                ErrorKind::BadKey,
+                "{derived}"
+            );
+        }
         assert_eq!(
             check_copyable(&key("projects/7/originals/ba/short"))
                 .unwrap_err()

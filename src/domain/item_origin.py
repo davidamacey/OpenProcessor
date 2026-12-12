@@ -27,6 +27,8 @@ class CombineSource:
     project: str
     image_id: uuid.UUID | None
     split: str | None
+    t_s: float | None = None
+    """Where in the origin video the copied still was taken (a still sent from a video), in seconds."""
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class ItemOrigin:
     split: str | None
     conflict_origins: tuple[str, ...]
     merged_origins: tuple[str, ...]
+    t_s: float | None = None
 
 
 def _carried_source(claim: CombineClaim) -> str | None:
@@ -79,6 +82,7 @@ def item_origin(
         split=row.split if row else None,
         conflict_origins=_union(claims, 'origins'),
         merged_origins=_union(claims, 'merged_origins'),
+        t_s=row.t_s if row else None,
     )
 
 
