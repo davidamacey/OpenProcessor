@@ -1,0 +1,2 @@
+# Lane v8-hint-privacy: the title drafts default changed, so a test was renamed.
+tests/phone/test_hints_offline.py::test_title_drafts_are_off_unless_the_setting_is_on	gone: renamed test_title_drafts_are_refused_while_the_setting_is_off in the same file; OP_PHONE_TITLE_DRAFTS is on by default now, so the test sets it off instead of unsetting it (lane v8-hint-privacy)

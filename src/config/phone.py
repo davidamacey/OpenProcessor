@@ -75,8 +75,9 @@ def hints_enabled() -> bool:
 
 
 def title_drafts_enabled() -> bool:
-    """Whether the server takes title drafts from phones (default off)."""
-    return env_bool(TITLE_DRAFTS_VAR, False)
+    """Whether the server takes title drafts from phones (default on; a draft is only a suggestion until a
+    person uses it)."""
+    return env_bool(TITLE_DRAFTS_VAR, True)
 
 
 def local_ca_pin() -> str | None:

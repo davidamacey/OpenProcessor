@@ -100,7 +100,7 @@ and the photos deleted on one side only.
   plate text is off its text readings are not (they may hold a plate). Turning the setting off and running the
   faces, text or plate-text removal also removes what the phone had already sent.
 - **Memory title drafts.** "Suggest memory titles on this iPhone" uses Apple's on-device model (iOS 26 or
-  later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (off by default) and your library
+  later); the server takes drafts only while `OP_PHONE_TITLE_DRAFTS` is `true` (on by default) and your library
   uses one only when you choose it.
 
 ### The Phones page

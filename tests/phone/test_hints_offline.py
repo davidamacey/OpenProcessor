@@ -168,10 +168,10 @@ def test_hints_off_refuses_and_stores_nothing(
     assert wired['upserts'] == []
 
 
-def test_title_drafts_are_off_unless_the_setting_is_on(
+def test_title_drafts_are_refused_while_the_setting_is_off(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS')
+    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
     memory = str(uuid.uuid4())
     body = TitleDraftBatch(
         device_id=DEVICE, items=[TitleDraftItem(memory_id=memory, facts_revision=1, draft='x')]
