@@ -16,19 +16,25 @@ import Testing
     let rig = try BackupRig([.live("L/L0/001")])
     await rig.runWithoutUploading()
     #expect(rig.controller.phase == .finished)
-    let plans = try plans(rig, of: "L/L0/001")
-    #expect(Set(plans.map(\.role)) == [.original, .motion])
-    let original = plans.first { $0.role == .original }
-    #expect(plans.first { $0.role == .motion }?.ofImageId == original?.imageId)
+    var plans = try plans(rig, of: "L/L0/001")
+    #expect(plans.map(\.role) == [.original], "the clip waits for the server to accept its still")
+    let original = try #require(plans.first)
+    try rig.accept(ResourceKey(localRef: original.localRef, kind: original.kind))
+    plans = try self.plans(rig, of: "L/L0/001")
+    #expect(plans.map(\.role) == [.motion])
+    #expect(plans.first?.ofImageId == original.imageId)
   }
 
   @Test func anEditedPhotoYieldsAnOriginalAnEditedAndARecipeMember() async throws {
     let rig = try BackupRig([.edited("E/L0/001")])
     await rig.runWithoutUploading()
-    let plans = try plans(rig, of: "E/L0/001")
-    #expect(Set(plans.map(\.role)) == [.original, .edited, .recipe])
-    #expect(Set(plans.map(\.kind)) == [.photo, .fullSizePhoto, .adjustmentData])
-    #expect(plans.allSatisfy { rig.exporter.holds(ResourceKey(localRef: $0.localRef, kind: $0.kind)) })
+    var plans = try plans(rig, of: "E/L0/001")
+    #expect(plans.map(\.role) == [.original], "the edit waits for the server to accept the original")
+    let original = try #require(plans.first)
+    try rig.accept(ResourceKey(localRef: original.localRef, kind: original.kind))
+    plans = try self.plans(rig, of: "E/L0/001")
+    #expect(Set(plans.map(\.role)) == [.edited, .recipe])
+    #expect(Set(plans.map(\.kind)) == [.fullSizePhoto, .adjustmentData])
   }
 
   @Test func aResourceTheCoreKnowsIsNeverReadAgain() async throws {

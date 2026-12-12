@@ -37,4 +37,8 @@ struct BackupParts {
   let device: DeviceFacts
   var clock: @Sendable () -> Date = { Date() }
   var lowPower: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
+  /// Starts a pass for what the person chose (the app: Back up now, with the system's progress); a test records it.
+  var start: @MainActor @Sendable (BackupController) -> Void = { _ in }
+  /// How long the choosing must pause before the pass starts.
+  var choiceDelay: Duration = .milliseconds(700)
 }

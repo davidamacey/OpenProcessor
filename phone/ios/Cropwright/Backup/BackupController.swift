@@ -27,24 +27,38 @@ final class BackupController {
   private(set) var status: BackupStatus?
   /// What is left to back up and its size, from the local queue (the same offline).
   private(set) var left: WaitingTotals?
-  private(set) var lastFinished: Date?
+  var lastFinished: Date?
   /// What the status card shows, kept across launches.
   let tracker: StatusTracker
   private(set) var scope: BackupScope
   /// The first page of resources that keep failing, and the cursor of the next.
   private(set) var failures: [BackupFailure] = []
   private(set) var moreFailures: String?
+  /// (Written here and in `BackupController+Round.swift`.) Where the pass is, and the uploads the system's session carries for it: the status card's "Backing up N
+  /// of M" reads them, and they outlive the pass that handed the files over.
+  var stage: BackupActivity.Stage = .idle
+  var transfers = Transfers()
+  /// Counts up when the server may hold new photos (a pass ended, an upload was accepted): the Photos tab reads
+  /// its feed again each time.
+  var libraryTick = 0
 
   let parts: BackupParts
   /// Which asset each reference stands for, from this pass's listings (the core keeps only references).
   private var identifiers: [String: String] = [:]
   private var wholeLibraryRead = false
   /// The assets the change history listed in this pass (their description may have changed).
-  private var changedThisPass: Set<String> = []
+  var changedThisPass: Set<String> = []
   private var progress: ((Int64) -> Void)?
-  private var reported: Int64 = 0
+  var reported: Int64 = 0
   /// The running pass's token, so a pause stops it between steps.
   private var running: CancelToken?
+  private var choice: Task<Void, Never>?
+  /// The person chose other albums while a pass ran: another pass lists the new scope when it ends.
+  private var rescopedDuringPass = false
+  private var uploading = false
+  private var uploadAgain = false
+  var settling = false
+  var automaticPass = false
 
   init(parts: BackupParts) {
     self.parts = parts
@@ -59,13 +73,28 @@ final class BackupController {
     }
   }
 
-  /// The person chose what to back up; the next pass lists the whole new scope.
+  /// The person chose what to back up: the next pass lists the whole new scope, and one starts once the choosing
+  /// has paused (a person ticks several albums in a row).
   func choose(_ scope: BackupScope) {
     guard scope != self.scope else { return }
     self.scope = scope
     parts.scopeStore.save(scope)
     parts.history.forget()
+    choice?.cancel()
+    choice = Task { [weak self] in
+      guard let delay = self?.parts.choiceDelay else { return }
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled, let self else { return }
+      if phase == .running {
+        rescopedDuringPass = true
+      } else {
+        parts.start(self)
+      }
+    }
   }
+
+  /// What the status card says the backup is doing, when it is doing something.
+  var activity: BackupActivity? { .of(stage: stage, transfers: transfers) }
 
   /// The person's albums, for the picker.
   func albums() async -> [LibraryAlbum] {
@@ -105,38 +134,55 @@ final class BackupController {
       phase = .idle
       return
     }
-    phase = .running
-    running = cancel
+    await begin(trigger, cancel: cancel, progress: progress)
     defer { running = nil }
-    identifiers = [:]
-    wholeLibraryRead = false
-    changedThisPass = []
-    self.progress = progress
-    reported = 0
     do {
       try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read())
       advance(to: 10)
       try await exportAndCheck(cancel)
       try stopIfCancelled(cancel)
       advance(to: 60)
+      stage = .sending
       if !(trigger.isAutomatic && parts.lowPower()) { try await upload(cancel) }
       try stopIfCancelled(cancel)
       advance(to: 75)
+      stage = .processing
       try await describe(cancel)
       _ = try await parts.backup.verify(cancel: cancel)
       try stopIfCancelled(cancel)
       advance(to: 90)
-      lastFinished = parts.clock()
       phase = .finished
-      tracker.finished(at: parts.clock())
+      markFinished()
     } catch {
       phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
       if case .failed(let sentence) = phase { tracker.failed(sentence) }
     }
+    stage = .idle
     refreshStatus()
+    libraryTick += 1
     if !cancel.isCancelled() { await report(cancel) }
     advance(to: 100)
     self.progress = nil
+    if rescopedDuringPass {
+      rescopedDuringPass = false
+      parts.start(self)
+    }
+  }
+
+  /// A pass starts: its state, and a new round when none is under way (the files the session still carries from
+  /// an earlier launch belong to the round).
+  private func begin(_ trigger: BackupTrigger, cancel: CancelToken, progress: ((Int64) -> Void)?) async {
+    phase = .running
+    stage = .preparing
+    running = cancel
+    automaticPass = trigger.isAutomatic
+    if transfers.pending == 0 { transfers = Transfers() }
+    transfers.adopt(held: await parts.uploader.inFlight().count)
+    identifiers = [:]
+    wholeLibraryRead = false
+    changedThisPass = []
+    self.progress = progress
+    reported = 0
   }
 
   /// The steps stop between calls too, not only inside the core's.
@@ -144,7 +190,7 @@ final class BackupController {
     if cancel.isCancelled() { throw PhoneError.Cancelled }
   }
 
-  private func advance(to share: Int64) {
+  func advance(to share: Int64) {
     guard share > reported else { return }
     reported = share
     progress?(share)
@@ -221,68 +267,8 @@ final class BackupController {
     try await Self.offMain { _ = try backup.list(resources: resources) }
   }
 
-  // MARK: Export and check
-
-  /// Exports what the core asks for in batches, has the core hash each file and ask the library which
-  /// it holds; files of resources the library holds are removed at once. Stops when nothing is left to
-  /// export, when the files waiting for upload reach the budget, or when cancelled.
-  private func exportAndCheck(_ cancel: CancelToken) async throws {
-    let backup = parts.backup
-    let network = NetworkPolicy(settings: parts.settings).mayFetchFromICloud(on: parts.network.current)
-    var seen = Set<ResourceKey>()
-    while !cancel.isCancelled() && !parts.exporter.overBudget {
-      let batch = try backup.toExport(now: nowSeconds, limit: ResourceExporter.batch).map {
-        ResourceKey(localRef: $0.localRef, kind: $0.kind)
-      }
-      // A resource handed out twice in one pass made no progress: the next pass tries again.
-      guard !batch.isEmpty, !seen.isSuperset(of: batch) else { break }
-      seen.formUnion(batch)
-      var exported: [ResourceKey] = []
-      for key in batch where !cancel.isCancelled() {
-        if try await export(key, network: network) { exported.append(key) }
-      }
-      _ = try await backup.check(cancel: cancel)
-      let queued = Set(
-        try backup.dueUploads(now: Int64.max, limit: ResourceExporter.queueWindow).map {
-          ResourceKey(localRef: $0.localRef, kind: $0.kind)
-        })
-      for key in exported where !queued.contains(key) { parts.exporter.remove(key) }
-      advance(to: min(55, reported + 5))
-    }
-  }
-
-  /// Exports one resource and has the core hash it; a failure is recorded in the core (which waits
-  /// before handing the resource out again) and the pass goes on.
-  private func export(_ key: ResourceKey, network: Bool) async throws -> Bool {
-    let backup = parts.backup
-    guard let identifier = await identifier(of: key.localRef) else {
-      if access == .full {
-        _ = try backup.phoneDeleted(localRefs: [key.localRef], nowMs: LibraryScanner.milliseconds(parts.clock()))
-      } else {
-        try record(.assetGone, for: key)
-      }
-      return false
-    }
-    do {
-      let file = try await parts.exporter.export(key, identifier: identifier, network: network)
-      _ = try await backup.hash(localRef: key.localRef, kind: key.kind, filePath: file.path)
-      return true
-    } catch let failure as ExportFailure {
-      try record(failure, for: key)
-    } catch {
-      parts.exporter.remove(key)
-      try record(.failed, for: key)
-    }
-    return false
-  }
-
-  private func record(_ failure: ExportFailure, for key: ResourceKey) throws {
-    _ = try parts.backup.exportFailed(
-      localRef: key.localRef, kind: key.kind, now: nowSeconds, code: failure.code, sentence: failure.sentence)
-  }
-
   /// The asset of a reference: from this pass's listings, else from one read of the whole library.
-  private func identifier(of localRef: String) async -> String? {
+  func identifier(of localRef: String) async -> String? {
     if let known = identifiers[localRef] { return known }
     guard !wholeLibraryRead else { return nil }
     wholeLibraryRead = true
@@ -295,7 +281,21 @@ final class BackupController {
   /// Hands the core's due uploads to the uploader while the path and the switches allow it. A file the
   /// system removed from Caches is exported again; the core already knows its hashes, and a file that
   /// changed is refused by the server and goes back to be hashed again.
-  private func upload(_ cancel: CancelToken) async throws {
+  func upload(_ cancel: CancelToken) async throws {
+    // One round at a time: a call that comes while another runs makes it look again before it ends.
+    guard !uploading else {
+      uploadAgain = true
+      return
+    }
+    uploading = true
+    defer { uploading = false }
+    repeat {
+      uploadAgain = false
+      try await uploadDue(cancel)
+    } while uploadAgain && !cancel.isCancelled()
+  }
+
+  private func uploadDue(_ cancel: CancelToken) async throws {
     let policy = NetworkPolicy(settings: parts.settings)
     let path = parts.network.current
     guard policy.mayUpload(on: path) else { return }
@@ -319,52 +319,17 @@ final class BackupController {
       }
       let request = try await backup.uploadRequest(localRef: key.localRef, kind: key.kind, cancel: cancel)
       try parts.uploader.enqueue(key, request: request, policy: policy)
+      transfers.hand()
     }
   }
 
   /// The most uploads one pass hands to the system's session.
   static let uploadWindow: UInt32 = 200
 
-  private var nowSeconds: Int64 { Int64(parts.clock().timeIntervalSince1970) }
+  var nowSeconds: Int64 { Int64(parts.clock().timeIntervalSince1970) }
 
   /// Runs a synchronous core call (a store transaction over many rows) away from the main actor.
   @concurrent nonisolated static func offMain(_ work: @escaping @Sendable () throws -> Void) async throws {
     try work()
-  }
-}
-
-// MARK: Describe and report
-
-extension BackupController {
-  /// The most assets PhotoKit is asked about at once for their descriptions.
-  static let describeBatch = 200
-
-  /// Sends what PhotoKit knows of the assets whose files the server accepted since the last pass and of
-  /// the assets that changed in this one (the core skips those whose original is not on the server yet,
-  /// and the server keeps every field the person changed there).
-  fileprivate func describe(_ cancel: CancelToken) async throws {
-    let refs = Array(parts.describeQueue.pending().union(changedThisPass))
-    for start in stride(from: 0, to: refs.count, by: Self.describeBatch) where !cancel.isCancelled() {
-      let batch = Array(refs[start..<min(start + Self.describeBatch, refs.count)])
-      var assets: [String: String] = [:]
-      for ref in batch {
-        if let identifier = await identifier(of: ref) { assets[identifier] = ref }
-      }
-      let descriptions = await parts.scanner.describe(assets)
-      if !descriptions.isEmpty { _ = try await parts.backup.describe(descriptions: descriptions, cancel: cancel) }
-      parts.describeQueue.remove(batch)
-    }
-  }
-
-  /// The device report after every pass and from the heartbeat: the switches, the last finished backup and the
-  /// last error (the core adds its counts). A report that does not arrive is sent again after the next pass or
-  /// by the heartbeat; one that does is kept for the status card.
-  func report(_ cancel: CancelToken) async {
-    let info = DeviceInfo(
-      name: parts.device.name, platform: .ios, osVersion: parts.device.osVersion, appVersion: parts.device.appVersion,
-      lastBackupAt: lastFinished?.formatted(.iso8601), lastError: tracker.lastError.map { String($0.prefix(500)) },
-      settings: parts.settings.reported())
-    guard let device = try? await parts.backup.reportDevice(info: info, cancel: cancel) else { return }
-    tracker.reported(device, at: parts.clock())
   }
 }

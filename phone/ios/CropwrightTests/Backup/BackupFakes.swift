@@ -201,6 +201,15 @@ final class FakeUploader: Uploader {
   func forceQuit() { sent.withLock { $0.removeAll() } }
 }
 
+/// A count a part raises from any thread and a test reads.
+final class Tally: Sendable {
+  private let value = Mutex(0)
+
+  var count: Int { value.withLock { $0 } }
+
+  func add() { value.withLock { $0 += 1 } }
+}
+
 /// A switch a test flips and a part reads from any thread.
 final class Flag: Sendable {
   private let value = Mutex(false)
@@ -240,6 +249,8 @@ final class BackupRig {
   let exporter: ResourceExporter
   let uploader: FakeUploader
   let lowPower = Flag()
+  /// How many times the controller asked for a pass because the person chose what to back up.
+  let starts = Tally()
   let describeQueue: DescribeQueue
   let controller: BackupController
   private let suite: String
@@ -258,7 +269,8 @@ final class BackupRig {
         network: path, settings: DeviceSettings(defaults: defaults), uploader: uploader,
         describeQueue: describeQueue, scopeStore: ScopeStore(folder: stub.folder.appendingPathComponent("data")),
         device: DeviceFacts(name: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0"),
-        lowPower: { [lowPower] in lowPower.isOn }))
+        lowPower: { [lowPower] in lowPower.isOn }, start: { [starts] _ in starts.add() },
+        choiceDelay: .milliseconds(40)))
   }
 
   deinit {
@@ -285,10 +297,18 @@ final class BackupRig {
     try backup.toExport(now: Int64(Date().timeIntervalSince1970), limit: 500)
   }
 
-  /// Every resource the core holds on its way to the server: still to export, or queued for upload.
+  /// Every resource the core holds on its way to the server: still to export, queued for upload, or (a Live
+  /// Photo's clip, an edit) waiting for its original to be accepted.
   func listed() throws -> Set<ResourceKey> {
     let waiting = try toExport().map { ResourceKey(localRef: $0.localRef, kind: $0.kind) }
-    let queued = try queued().map { ResourceKey(localRef: $0.localRef, kind: $0.kind) }
-    return Set(waiting + queued)
+    let held = try backup.waiting(after: nil, limit: 500).items
+      .map { ResourceKey(localRef: $0.localRef, kind: $0.kind) }
+    return Set(waiting + held)
+  }
+
+  /// The server accepted this upload (a 201), as the session's answer would be recorded.
+  func accept(_ key: ResourceKey) throws {
+    _ = try CoreLedger(backup: backup).answered(
+      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 1)
   }
 }

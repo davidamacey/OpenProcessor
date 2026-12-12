@@ -2,6 +2,17 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "Backing up %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up %lld of %lld"
+          }
+        }
+      }
+    },
     "%lld days": {
       "extractionState": "manual",
       "localizations": {
@@ -163,17 +174,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Backed-up photos older than this are offered for removal from this iPhone."
-          }
-        }
-      }
-    },
-    "Backing up": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Backing up"
           }
         }
       }
@@ -647,6 +647,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Picture cache"
+          }
+        }
+      }
+    },
+    "Preparing to back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing to back up"
+          }
+        }
+      }
+    },
+    "Processing on the server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processing on the server"
           }
         }
       }

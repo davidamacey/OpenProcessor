@@ -60,6 +60,18 @@ cancels the uploads under way, keeps everything waiting in the queue and stops "
 passes and the scheduled work until you resume; Resume carries on from where it stopped. The switch survives
 closing the app and a restart. The status says "Paused".
 
+**Choosing what to back up.** Choosing albums (or "All photos") starts a pass a moment after the last tick; no extra tap
+is needed. The empty state ("Nothing to back up yet") has "Back up now" too. A Live Photo's clip is sent only after the
+server accepted its photo, and an iPhone file goes up under its own name (`IMG_1234.HEIC`, the tus field `OP-Name`, at
+most 255 bytes of UTF-8), which the library shows as the photo's file name.
+
+**While it runs.** The status card says what is going on: "Preparing to back up", "Backing up 3 of 28" (counted over the
+background session's transfers, also after the app was left), "Processing on the server", then "Last backup" with its
+time. "Waiting for iOS to run backup" appears only when nothing is in flight and iOS has deferred the work. A file the
+server refuses counts as failed, shows its served sentence under "Failed" and is tried again after 30 s, then 60 s and
+so on, up to an hour. The Photos tab reads the library again when the app comes to the foreground, when a pass ends,
+when an upload is accepted and on pull-to-refresh.
+
 **Status and lists.** The Backup tab always shows, from the phone's own queue and with no server needed, how many
 photos and videos are left to back up and how big they are, how many are backed up and how many failed, and the
 last backup. When backup is not sending it says why: "Paused", "No network", "Waiting for Wi-Fi", "Cellular data

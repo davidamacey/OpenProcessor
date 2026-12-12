@@ -57,14 +57,21 @@ import Testing
   @Test func aPassHandsTheCoresDueUploadsToTheSessionOriginalsFirst() async throws {
     let rig = try BackupRig([.live("L/L0/001")])
     await rig.controller.run(.appOpen)
-    #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
+    // The clip waits until the server accepted its still.
+    #expect(rig.uploader.keys.map(\.kind) == [.photo])
     let request = try #require(rig.uploader.sent.withLock { $0.first?.request })
     #expect(request.method == "POST")
     #expect(request.headers.contains { $0.name == "OP-Role" && $0.value == "original" })
     // Started uploads leave the queue; a second pass hands nothing over twice.
-    #expect(try rig.queued().isEmpty)
     await rig.controller.run(.appOpen)
-    #expect(rig.uploader.keys.count == 2)
+    #expect(rig.uploader.keys.count == 1)
+    let still = try #require(rig.uploader.keys.first)
+    _ = try CoreLedger(backup: rig.backup).answered(
+      still, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: 1)
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
+    let clip = try #require(rig.uploader.sent.withLock { $0.last?.request })
+    #expect(clip.headers.contains { $0.name == "OP-Role" && $0.value == "motion" })
   }
 
   @Test func aForceQuitLeavesNoUploadStuckInFlight() async throws {

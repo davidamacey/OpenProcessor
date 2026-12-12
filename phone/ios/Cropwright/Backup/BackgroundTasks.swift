@@ -200,29 +200,24 @@ final class BackupCenter {
       writer: reader,
       folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
         .appendingPathComponent(library, isDirectory: true))
-    let uploader: any Uploader
-    let network: any NetworkWatch
-    if environment.stub != nil {
-      uploader = StubUploader(
-        ledger: CoreLedger(backup: backup), exporter: exporter, onAccepted: { describeQueue.add($0.localRef) })
-      network = FixedPath(current: PathSnapshot(satisfied: true, constrained: false, expensive: false))
-    } else {
-      let session = UploadSession(
-        ledger: CoreLedger(backup: backup), exporter: exporter, trust: environment.trust,
-        onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } },
-        onAccepted: { describeQueue.add($0.localRef) })
-      session.connect()
-      self.session = session
-      uploader = session
-      network = path
+    let ended: @Sendable (ResourceKey, UploadEnd) -> Void = { key, end in
+      if end == .accepted { describeQueue.add(key.localRef) }
+      Task { @MainActor in BackupCenter.shared.controller?.uploadEnded(end) }
+    }
+    let (uploader, network) = uploading(backup: backup, exporter: exporter, environment: environment, ended: ended)
+    let scopeStore = ScopeStore(folder: data)
+    // Stub mode: `-stub-scope <album id>` starts with that album chosen.
+    if environment.stub != nil, let album = StubLaunch.value(of: "-stub-scope", in: ProcessInfo.processInfo.arguments) {
+      scopeStore.save(.albums([album]))
     }
     let backupController = BackupController(
       parts: BackupParts(
         backup: backup, scanner: LibraryScanner(reader: reader), history: ChangeHistory(history: reader, folder: data),
         exporter: exporter, network: network, settings: settings, uploader: uploader, describeQueue: describeQueue,
-        scopeStore: ScopeStore(folder: data),
+        scopeStore: scopeStore,
         device: DeviceFacts(
-          name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion)))
+          name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion),
+        start: { BackUpNow.start($0) }))
     controller = backupController
     attachSpace(core: core, library: library, environment: environment, settings: settings, reader: reader)
     startHeartbeat(backupController)
@@ -231,6 +226,29 @@ final class BackupCenter {
     defaults = environment.defaults
     watchForeground()
     if environment.stub == nil { BackgroundScheduler.schedule() }
+  }
+
+  /// What sends the files and what watches the path: the background session and the path monitor in the app; in stub
+  /// mode a stand-in server that answers at once, after `-stub-upload-hold` seconds, or (`-stub-upload refusing`)
+  /// with a refusal, and a path that never changes.
+  private func uploading(
+    backup: Backup, exporter: ResourceExporter, environment: AppEnvironment,
+    ended: @escaping @Sendable (ResourceKey, UploadEnd) -> Void
+  ) -> (any Uploader, any NetworkWatch) {
+    if environment.stub != nil {
+      let arguments = ProcessInfo.processInfo.arguments
+      let stand = StubUploader(
+        ledger: CoreLedger(backup: backup), exporter: exporter, onEnded: ended,
+        hold: StubLaunch.value(of: "-stub-upload-hold", in: arguments).flatMap(TimeInterval.init) ?? 0,
+        refusing: StubLaunch.value(of: "-stub-upload", in: arguments) == "refusing")
+      return (stand, FixedPath(current: PathSnapshot(satisfied: true, constrained: false, expensive: false)))
+    }
+    let session = UploadSession(
+      ledger: CoreLedger(backup: backup), exporter: exporter, trust: environment.trust,
+      onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } }, onEnded: ended)
+    session.connect()
+    self.session = session
+    return (session, path)
   }
 
   private static func library(

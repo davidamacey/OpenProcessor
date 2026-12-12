@@ -140,7 +140,7 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   private let exporter: ResourceExporter
   private let clock: @Sendable () -> Date
   private let onEventsFinished: @Sendable () -> Void
-  private let onAccepted: @Sendable (ResourceKey) -> Void
+  private let onEnded: @Sendable (ResourceKey, UploadEnd) -> Void
   private let session = Mutex<URLSession?>(nil)
   private let bodies = Mutex<[Int: Data]>([:])
 
@@ -148,14 +148,14 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     ledger: any UploadLedger, exporter: ResourceExporter, trust: ServerTrust = ServerTrust(),
     clock: @escaping @Sendable () -> Date = { Date() },
     onEventsFinished: @escaping @Sendable () -> Void = {},
-    onAccepted: @escaping @Sendable (ResourceKey) -> Void = { _ in }
+    onEnded: @escaping @Sendable (ResourceKey, UploadEnd) -> Void = { _, _ in }
   ) {
     self.ledger = ledger
     self.trust = trust
     self.exporter = exporter
     self.clock = clock
     self.onEventsFinished = onEventsFinished
-    self.onAccepted = onAccepted
+    self.onEnded = onEnded
   }
 
   /// The session's configuration, the same at every launch (Apple: configure a recreated session as
@@ -283,16 +283,22 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   /// One upload ended: an answer is handed to the core as it came, then its file is removed; a broken
   /// connection is recorded as a failure and keeps the file (and its resume data) for the retry. A task
   /// the app cancelled (pause, sign-out) is no failure: its file stays and the core returns it to the queue.
+  /// `onEnded` hears how each one ended, so the status card counts them while the app is awake.
   func finished(task: Int, description: String?, response: HTTPURLResponse?, error: (any Error)?) {
     let body = bodies.withLock { $0.removeValue(forKey: task) } ?? Data()
     guard let key = Self.key(of: description) else { return }
-    if (error as? URLError)?.code == .cancelled { return }
+    if (error as? URLError)?.code == .cancelled {
+      onEnded(key, .cancelled)
+      return
+    }
     let now = Int64(clock().timeIntervalSince1970)
     if error == nil, let response {
       let headers = response.allHeaderFields.map { HttpHeader(name: "\($0.key)", value: "\($0.value)") }
       let status = UInt16(clamping: response.statusCode)
       if case .accepted? = try? ledger.answered(key, status: status, headers: headers, body: body, now: now) {
-        onAccepted(key)
+        onEnded(key, .accepted)
+      } else {
+        onEnded(key, .failed)
       }
       exporter.remove(key)
       return
@@ -301,14 +307,22 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
       try? resume.write(to: exporter.resumeFile(for: key), options: [.atomic])
     }
     _ = try? ledger.failed(key, now: now, error: error?.localizedDescription ?? "no answer")
+    onEnded(key, .failed)
   }
 }
 
-/// Stub mode's uploads: the stubbed server takes each file at once, through the same ledger.
+/// Stub mode's uploads: the stubbed server answers each file through the same ledger, at once or after `hold`
+/// seconds (so a screen can be looked at while files are in flight), with a 201 or, in the refusing mode, the
+/// refusal the server serves for a photo withheld from phones.
 struct StubUploader: Uploader {
   let ledger: any UploadLedger
   let exporter: ResourceExporter
-  let onAccepted: @Sendable (ResourceKey) -> Void
+  let onEnded: @Sendable (ResourceKey, UploadEnd) -> Void
+  var hold: TimeInterval = 0
+  var refusing = false
+
+  static let refusal = Data(
+    #"{"detail":{"error":"photo_withheld","message":"This photo is not available to phones."}}"#.utf8)
 
   func inFlight() async -> Set<ResourceKey> { [] }
 
@@ -316,11 +330,21 @@ struct StubUploader: Uploader {
 
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
     try ledger.started(key)
-    let answer = try ledger.answered(
-      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(),
-      now: Int64(Date().timeIntervalSince1970))
-    if case .accepted = answer { onAccepted(key) }
-    exporter.remove(key)
+    let ledger = ledger
+    let exporter = exporter
+    let onEnded = onEnded
+    let (hold, refusing) = (hold, refusing)
+    Task {
+      if hold > 0 { try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000)) }
+      let now = Int64(Date().timeIntervalSince1970)
+      let answer =
+        refusing
+        ? try? ledger.answered(key, status: 409, headers: [], body: Self.refusal, now: now)
+        : try? ledger.answered(
+          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(), now: now)
+      exporter.remove(key)
+      if case .accepted? = answer { onEnded(key, .accepted) } else { onEnded(key, .failed) }
+    }
   }
 }
 
