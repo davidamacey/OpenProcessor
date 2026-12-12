@@ -313,3 +313,33 @@ Reproduce (from the repo root; the research venv holds mediapipe 1.3.0 and numpy
 python -m scripts.research.photo_quality.eyes_refit extract --model face_landmarker.task --root CEW_DIR --out ROWS.json
 python -m scripts.research.photo_quality.eyes_refit refit --rows ROWS.json
 ```
+
+### Q3 and QB: the product path and the blink bursts (registered 12 December 2026, numbers pending)
+
+Registered before any scoring in the culling and photo-quality plan (`docs/design/v080_rust/17_culling_and_photo_quality_plan.md`, section 3.3, 12 December 2026); the rows are copied word for word. Q3 checks **pipeline equivalence** (SCRFD, our crop and our runtime, with the cut frozen at `EYES_CLOSED_CUT` 0.3456573486328125 and `SMILE_CUT` 0.3236); it is not a test of the cut on new data. QB is the new data.
+
+| Row | Compared | Bar |
+|---|---|---|
+| A-R3 (rung 3) | native FP32 against the LiteRT FP32 reference, captured uint8 crops | landmarks max abs at most 1e-3 crop px; blendshape scores max abs at most 1e-4; BI-1 (two runs, batch 1 against 8, bit-identical) |
+| A-R4 (rung 4) | native FP16 against native FP32 on CEW and `genki4k` faces | `eyes_closed`, `smile` max abs at most 0.01; the decision at each cut identical on at least 0.995 of judged faces |
+| A-C1 crop parity | on every CEW image both find: MediaPipe's own Face Landmarker (`mediapipe` 1.3.0, CPU, its own detector and crop) against our path (SCRFD, `landmark_crop`, native FP32 models); the 478 landmarks mapped back into image coordinates | landmark error normalised by the inter-ocular distance: median at most 0.02 and 95th percentile at most 0.05 [P]; the `eyes_closed` decision at the frozen cut identical on at least 0.98 of faces [P] |
+| Q3 eyes, pipeline equivalence | each CEW image centred at native size on a 320 x 320 mid-grey canvas, then SCRFD, our crop, the native models and the frozen `EYES_CLOSED_CUT` | SCRFD not-found at most 0.10, counted separately; precision at least 0.90 and recall at least 0.80 over the faces found, on each of the 10 scoring halves of Q0's splits (no fitting; the halves hold fewer faces than Q0's when SCRFD misses some, and the counts are reported) |
+| Q3 eyes, face-size sweep | the same path with each CEW face resized to a side of 64, 128 and 256 px, centred on a mid-grey canvas of 320, 320 and 640 px | the Q3 eyes bar at each size, unchanged |
+| Q3 smile | the same path on `genki4k`, faces of at least 64 px and yaw at most 0.35 rad (`src/domain/face_geometry.py` `yaw_deg`) | agreement at least 0.85 on each scoring half with the frozen `SMILE_CUT` |
+| QB frames (Eyeblink8) | every annotated frame of the 8 Eyeblink8 videos through the product path, sampled at every 3rd frame (10 frames/s, a burst rate); truth: **closed** when both eyes' fully-closed flags are `C`, **open** when the frame is in no blink (blink id `-1`); half-closed blink frames and frames with an eye not visible are left out | precision at least 0.90 and recall at least 0.80 over the pooled frames, with Wilson intervals; per video reported. SCRFD not-found at most 0.10 |
+| QB bursts (Eyeblink8) | each annotated blink as a burst: its frames plus 0.5 s before and after, at 10 frames/s; the `eyes_open` tier then `face_sharpness` pick a top frame | the top frame is truly open (blink id `-1`) in at least 0.95 of bursts [P] |
+
+Results: pending the wave-1 sweep (the rows need lanes CQ2 and CQ3 merged and the engine on a GPU). The coordinator fills them in, numbers only:
+
+| Row | Result | Meets the bar |
+|---|---|---|
+| A-R3 | pending | pending |
+| A-R4 | pending | pending |
+| A-C1 crop parity | pending | pending |
+| Q3 eyes, pipeline equivalence | pending | pending |
+| Q3 eyes, face-size sweep (64, 128, 256 px) | pending | pending |
+| Q3 smile | pending | pending |
+| QB frames (Eyeblink8) | pending | pending |
+| QB bursts (Eyeblink8) | pending | pending |
+
+Reproduce: `scripts/research/photo_quality/product_path.py` collects each set through the frame engine (`collect cew|genki|eyeblink8|mesh`) and scores each row against the bars above (`score q3-eyes|q3-sweep|q3-smile|qb-frames|qb-bursts|a-c1 ROWS.json --eyes-cut 0.3456573486328125 --smile-cut 0.3236`, with `--q0-rows` for Q3 eyes). A-R3 and A-R4 are parity rows of `scripts/bench/parity_gates.json` (profile `expressions`, lane CQ2).

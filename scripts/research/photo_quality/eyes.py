@@ -147,9 +147,12 @@ class Landmarker:
     def close(self) -> None:
         self._lm.close()
 
-    def detect(self, rgb: np.ndarray, scale: float = 1.0) -> list[dict[str, Any]]:
+    def detect(
+        self, rgb: np.ndarray, scale: float = 1.0, *, points: bool = False
+    ) -> list[dict[str, Any]]:
         """One record per face: the box side in pixels (``scale`` maps this array to the photo),
-        the frontal test, the 52 scores and the two scores of the rule."""
+        the frontal test, the 52 scores and the two scores of the rule; with ``points`` also the 478
+        landmarks in pixels of this array."""
         h, w = rgb.shape[:2]
         image = self._mp.Image(
             image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)
@@ -169,6 +172,7 @@ class Landmarker:
                     'ear': eye_aspect_ratio(xy),
                     'smile': smile_score(scores),
                     'scores': scores,
+                    **({'points': xy} if points else {}),
                 }
             )
         faces.sort(key=lambda f: -f['side_px'])

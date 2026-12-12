@@ -130,6 +130,9 @@ export = [
     "einops==0.8.2",
     "open-clip-torch==4.2.2",
     "timm==1.0.31",
+    "ai-edge-litert==2.4.1",
+    "flatbuffers==25.12.19",
+    "backports.strenum==1.2.8",
 ]
 # The CUDA machine-learning set: image-only (requirements-ml.txt), installed under the runtime set
 # into the ml-base layer that the ml, export and trainer images share.

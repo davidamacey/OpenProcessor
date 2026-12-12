@@ -103,6 +103,13 @@ def test_every_source_names_a_commit_or_a_release_tag_and_a_checksum(
         hub = re.fullmatch(r'https://huggingface\.co/[^/]+/[^/]+/resolve/([^/]+)/.+', url)
         if hub:
             assert COMMIT.fullmatch(hub.group(1)), url
+        elif url.startswith('https://storage.googleapis.com/mediapipe-models/'):
+            # Google's MediaPipe model storage: <task>/<model>/<precision>/<version>/<file>, a numbered
+            # version (never `latest`)
+            assert re.fullmatch(
+                r'https://storage\.googleapis\.com/mediapipe-models/[^/]+/[^/]+/[a-z0-9]+/[0-9]+/[^/]+',
+                url,
+            ), url
         else:
             assert re.fullmatch(
                 r'https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/[^/]+', url

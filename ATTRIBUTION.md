@@ -1355,6 +1355,36 @@ driver, which the crate opens at run time (`libloading`) and never links or ship
 
 ---
 
+## MediaPipe Face Landmarker (FaceMesh V2 and Blendshape V2, eyes closed and smile)
+
+### Repository Information
+
+- **Bundle (Google's own storage, never a mirror):** https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task (3,758,596 bytes, SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`, pinned in `export/weights/face_landmarker.py`)
+- **Members read:** `face_landmarks_detector.tflite` (SHA-256 `c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5`) and `face_blendshapes.tflite` (SHA-256 `4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082`); the bundle's BlazeFace detector is not used
+- **Model cards:** "MediaPipe Face Mesh V2", https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf (SHA-256 `c6add060f4ebfb37b2690136b6c711c7e5fcb7038baa2649ae3338b83979565a`), and "Blendshape V2", https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf (SHA-256 `c8e9cf60a39998f4b341740623917590e050d1c97004e2de4568d84e026445ae`)
+- **License:** both cards state "LICENSED UNDER Apache License, Version 2.0" (Apache-2.0). The litert-community card (https://huggingface.co/litert-community/MediaPipe-FaceLandmarker) cites the same PDFs.
+- **Names and landmark subset:** the 52 blendshape names and the 146-point input subset are copied from MediaPipe's `mediapipe/tasks/cc/vision/face_landmarker/face_blendshapes_graph.cc` at tag v1.3.0 (commit `dd1d0716a979cc3c94803df6c65c0cde3c53726e`, Apache-2.0)
+- **Limits (model cards):** not for human life-critical decisions; the blendshapes provide no facial recognition or identification and store no unique face representation; faces turned more than 80 degrees away, less than half visible, or too small for the 256 x 256 crop are outside the model's range
+
+### Usage in This Project
+
+- `export/weights/face_landmarker.py` downloads the bundle at install time (it is not republished), checks the pins, and converts the two members to `facemesh_v2` and `blendshape_v2` (FP32 safetensors plus `model.json`), verified against the LiteRT interpreter. Only expression scores are used; face identity stays with ArcFace, under the same faces switch.
+
+---
+
+## LiteRT and FlatBuffers (Python packages of the export image)
+
+### Repository Information
+
+- **Packages (exact pins, `requirements-export.txt`, `requirements-test.txt` and the `export` extra of `pyproject.toml`):** `ai-edge-litert` 2.4.1 (https://pypi.org/project/ai-edge-litert/, https://github.com/google-ai-edge/LiteRT) and `flatbuffers` 25.12.19 (https://github.com/google/flatbuffers)
+- **Licenses:** both Apache-2.0.
+
+### Usage in This Project
+
+- `export/weights/tflite_graph.py` reads a `.tflite` model through LiteRT's generated reader of the TFLite schema (`ai_edge_litert.schema_py_generated`); `export/weights/face_landmarker.py` uses `ai_edge_litert.interpreter.Interpreter` as the numeric reference of the conversion. Export image and tests only; neither package is vendored, modified or shipped in a serving image.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:

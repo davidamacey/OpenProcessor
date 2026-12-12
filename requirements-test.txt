@@ -108,6 +108,10 @@ types-protobuf==7.35.1.20261122
 onnx==1.21.0
 # tests/test_trt_utils.py runs the real FP16 graph rewrite (skipped without it)
 onnxconverter-common==1.16.0
+# tests/export/test_face_landmarker.py: LiteRT's TFLite schema reader and interpreter (the export image's
+# requirements-export.txt pins the same releases); the stand-in models are packed with flatbuffers' Builder.
+ai-edge-litert==2.4.1
+flatbuffers==25.12.19
 
 # Lazy-imported by src/, but exercised by tests that are not marked live.
 faiss-cpu==1.16.0
