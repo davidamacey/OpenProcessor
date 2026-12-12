@@ -706,7 +706,7 @@ def test_the_feature_sentences_are_served_words() -> None:
         'title_drafts_off',
         'title_facts_changed',
     }
-    assert set(phone_words.HINT_WORDS) == {'hint_photo_not_in_view'}
+    assert set(phone_words.HINT_WORDS) == {'hint_photo_not_in_view', 'hint_kind_not_kept'}
     for sentence in [*phone_words.FEATURE_REFUSAL_WORDS.values(), *phone_words.HINT_WORDS.values()]:
         assert sentence.strip().endswith('.')
 

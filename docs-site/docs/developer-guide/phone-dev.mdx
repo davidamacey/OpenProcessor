@@ -38,7 +38,7 @@ no built-in cancellation. Only `op_local_file` is a dependency of the core.
 | Marks, floors, checkpoints | `phone_sync_marks`, `phone_sync_floors`, `phone_sync_checkpoints`; `marks_job.py`, `prune.py`, `restore.py` | A restore settles marks to the restored database (`post_restore`) |
 | Upload | `phone-upload` (tusd), `upload_hooks.py`, `upload_access.py`, `upload_admission.py`, `upload_finish.py`, route `/internal/phone/v1/upload_hooks` | tusd stores nothing of ours: blocking hooks admit the upload, and at pre-finish the file moves (a rename on the store volume) into landing and is ingested before tusd answers |
 | Backup status | `src/services/phone/backup.py`; `.../phone/backup/check`, `.../phone/backup/verify` | Whether each local photo is held and verified on the server |
-| Hints and titles | `hints.py`, `titles.py`, `title_facts.py`; `.../phone/hints`, `.../phone/title_drafts`, `.../phone/title_requests` | Readings (places, motion) and title drafts the phone offers |
+| Hints and titles | `hints.py`, `titles.py`, `title_facts.py`; `.../phone/hints`, `.../phone/title_drafts`, `.../phone/title_requests` | Readings (places, motion) and title drafts the phone offers. `quality` follows the library's faces switch (`src/domain/phone_hint_kinds.py`; `hints.kept_kinds` is the one reader, for the store and the photo detail) and the faces purge deletes it; `text`, `labels` and `aesthetics` follow no switch, and the text purge deletes every text hint |
 | Media | `media.py`; `.../phone/photos/{image_id}/thumbnail`, `preview`, `original`, `members/{role}` and the shared variants | Reads gated by the same view rule |
 
 ## Build and test (one recipe per app)

@@ -13,14 +13,16 @@ import datetime as dt
 import uuid
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_hints as repo
 from src.schemas.curation.phone import HintBatch, HintItem
-from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload
+from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload, TextHintPayload
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
+from src.services.library import settings as library_settings
 from src.services.phone import hints, title_facts, titles
 
 
@@ -95,6 +97,13 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen['upserts'].append((device, rows))
 
     monkeypatch.setattr(repo, 'upsert_hints', upsert)
+
+    async def values(_s: Any, _p: Any) -> library_settings.LibraryValues:
+        return library_settings.LibraryValues(faces_enabled=seen.get('library_faces', True))
+
+    monkeypatch.setattr(library_settings, 'read_values', values)
+
+    monkeypatch.setenv('OP_FACES_ENABLED', '1')
     monkeypatch.setenv('OP_PHONE_HINTS', '1')
     monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
     return seen
@@ -155,10 +164,10 @@ def test_hints_off_refuses_and_stores_nothing(
     assert wired['upserts'] == []
 
 
-def test_title_drafts_are_off_unless_the_setting_is_on(
+def test_title_drafts_are_refused_while_the_setting_is_off(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS')
+    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
     memory = str(uuid.uuid4())
     body = TitleDraftBatch(
         device_id=DEVICE, items=[TitleDraftItem(memory_id=memory, facts_revision=1, draft='x')]
@@ -274,3 +283,135 @@ def test_the_statements_are_the_shapes_the_plan_tests_explain() -> None:
     assert 'OFFSET' not in repo.MEMORIES_WANTING_DRAFTS
     assert 'LIMIT :limit' in repo.MEMORIES_WANTING_DRAFTS
     assert 'WHERE memory_entity_key = :memory' in repo.DRAFT_OF_MEMORY
+
+
+def _quality(image: str) -> HintItem:
+    return HintItem(
+        image_id=image,
+        kind='quality',
+        model='Vision, iOS 26.1',
+        payload=ScoreHintPayload(name='faceCaptureQuality', value=0.5),
+    )
+
+
+def _text(image: str) -> HintItem:
+    return HintItem(
+        image_id=image,
+        kind='text',
+        model='Vision, iOS 26.1',
+        payload=TextHintPayload.model_validate(
+            {'lines': [{'text': 'AB 12 CD', 'box': [0.1, 0.4, 0.4, 0.5], 'confidence': 0.9}]}
+        ),
+    )
+
+
+def _stored_kinds(wired: dict[str, Any]) -> list[str]:
+    return [r['kind'] for _device, rows in wired['upserts'] for r in rows]
+
+
+def test_a_face_quality_hint_is_dropped_while_the_library_has_faces_off(
+    wired: dict[str, Any],
+) -> None:
+    wired['library_faces'] = False
+    body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A)])
+    answer = _run(hints.store(PROJECT, body, None))
+    assert _stored_kinds(wired) == ['labels']
+    assert (answer.stored, answer.dropped) == (1, 1)
+    assert answer.dropped_sentence
+
+
+def test_a_face_quality_hint_is_dropped_while_the_deployment_has_faces_off(
+    wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_quality(IMAGE_A)]), None))
+    assert _stored_kinds(wired) == []
+
+
+def test_an_unreadable_face_switch_keeps_no_face_quality_hint(
+    wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'maybe')
+    body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A)])
+    _run(hints.store(PROJECT, body, None))
+    assert _stored_kinds(wired) == ['labels']
+
+
+def test_a_text_hint_is_kept_with_plate_text_off_or_on(wired: dict[str, Any]) -> None:
+    body = HintBatch(device_id=DEVICE, items=[_text(IMAGE_A), _quality(IMAGE_A)])
+    answer = _run(hints.store(PROJECT, body, None))
+    assert sorted(_stored_kinds(wired)) == ['quality', 'text']
+    assert (answer.stored, answer.dropped, answer.dropped_sentence) == (2, 0, None)
+
+
+def test_every_kind_is_kept_while_faces_are_on(wired: dict[str, Any]) -> None:
+    body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A), _text(IMAGE_A)])
+    answer = _run(hints.store(PROJECT, body, None))
+    assert sorted(_stored_kinds(wired)) == ['labels', 'quality', 'text']
+    assert (answer.dropped, answer.dropped_sentence) == (0, None)
+
+
+def test_a_batch_with_a_kind_off_and_a_photo_out_of_view_says_both(wired: dict[str, Any]) -> None:
+    wired['library_faces'] = False
+    wired['hidden'] = 2
+    body = HintBatch(
+        device_id=DEVICE, items=[_labels(IMAGE_A), _labels(IMAGE_B), _quality(IMAGE_A)]
+    )
+    answer = _run(hints.store(PROJECT, body, None))
+    assert (answer.stored, answer.dropped) == (1, 2)
+    assert answer.dropped_sentence is not None
+    assert answer.dropped_sentence.count('.') == 2
+
+
+def _held(kinds: list[str]) -> list[repo.Hint]:
+    payloads = {
+        'labels': {'labels': [{'label': 'beach', 'confidence': 0.9}]},
+        'quality': {'name': 'faceCaptureQuality', 'value': 0.5},
+        'aesthetics': {'name': 'overallScore', 'value': 0.2},
+        'text': {'lines': [{'text': 'AB 12 CD', 'box': [0.1, 0.4, 0.4, 0.5], 'confidence': 0.9}]},
+    }
+    at = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+    return [repo.Hint(1, k, 7, 'Vision, iOS 26.1', payloads[k], at) for k in kinds]
+
+
+@pytest.fixture
+def stored_all(wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    async def hints_of(_s: Any, _keys: Any) -> list[repo.Hint]:
+        return _held(['aesthetics', 'labels', 'quality', 'text'])
+
+    async def names(_s: Any, _keys: Any) -> dict[int, str]:
+        return {7: "Anna's iPhone"}
+
+    monkeypatch.setattr(repo, 'hints_of', hints_of)
+    monkeypatch.setattr(repo, 'device_names', names)
+    return wired
+
+
+def _served(wired: dict[str, Any]) -> list[str]:
+    return [h.kind for h in _run(hints.served_hints(MagicMock(), PROJECT, 1))]
+
+
+def test_every_stored_kind_is_served_while_faces_are_on(
+    stored_all: dict[str, Any],
+) -> None:
+    assert _served(stored_all) == ['aesthetics', 'labels', 'quality', 'text']
+
+
+def test_a_stored_face_quality_hint_is_not_served_while_faces_are_off(
+    stored_all: dict[str, Any],
+) -> None:
+    stored_all['library_faces'] = False
+    assert _served(stored_all) == ['aesthetics', 'labels', 'text']
+
+
+def test_a_stored_text_hint_is_served_with_plate_text_off_or_on(
+    stored_all: dict[str, Any],
+) -> None:
+    assert _served(stored_all) == ['aesthetics', 'labels', 'quality', 'text']
+
+
+def test_an_unreadable_face_switch_serves_no_face_quality_hint(
+    stored_all: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'maybe')
+    assert _served(stored_all) == ['aesthetics', 'labels', 'text']
