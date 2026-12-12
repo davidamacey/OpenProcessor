@@ -49,7 +49,13 @@ class UploadedPhoto(BaseModel):
 
     model_config = ConfigDict(extra='forbid')
 
-    index: int = Field(ge=0)
+    index: int = Field(
+        ge=0,
+        description=(
+            "The photo's send index: its place in the client's form. A photo refused before the hand over "
+            'leaves a gap, so the indexes rise but need not run 0..n-1.'
+        ),
+    )
     key: str = Field(min_length=1)
     identifier: str = Field(min_length=1)
     extension: str
@@ -101,12 +107,15 @@ class UploadedRequest(BaseModel):
     @model_validator(mode='after')
     def _photos_are_this_project_in_order(self) -> UploadedRequest:
         prefix = f'landing/{self.project_key}/'
+        previous = -1
         for position, photo in enumerate(self.photos):
-            if photo.index != position:
+            if photo.index <= previous:
                 msg = (
-                    f'photos[{position}] has index {photo.index}; photos come in index order from 0'
+                    f'photos[{position}] has index {photo.index} after {previous}; '
+                    'photos come in rising index order'
                 )
                 raise ValueError(msg)
+            previous = photo.index
             if not photo.key.startswith(prefix):
                 msg = f'photos[{position}].key {photo.key!r} is not a landing key of project {self.project_key}'
                 raise ValueError(msg)
