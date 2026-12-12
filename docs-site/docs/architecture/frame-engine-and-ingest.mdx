@@ -86,6 +86,35 @@ takes. A file that is gone, changed since the claim, above `OP_FRAME_ENGINE_MAX_
 unreadable answers the photo status `missing`, `changed`, `too_large` or `unreadable`; the contract
 is `read_by_key` in `contracts/json/frame_engine_v1.json`.
 
+## Video frames on the card
+
+A video is analysed on two threads (`engine/crates/frame_engine/src/video/analyser.rs`): the
+decode side turns each decoded frame into a model input, the track side settles the answers. The decode side
+never waits for the card for a convert.
+
+1. **Convert.** NVDEC hands each shown frame to the sink as mapped device NV12 (P016 for 10 bit). The sink queues the
+   convert kernel (`vprep`, crop and turn included) on the video's own stream into a slot of the video's ring, records
+   an event after it and returns that event to the decoder (`FrameSink::frame` answers `Option<Box<dyn ReadsDone>>`).
+   `gpu_video` keeps up to `MAPPED_FRAMES` (2) pictures mapped (`ulNumOutputSurfaces`) and unmaps the oldest only once
+   its event completed: `cuEventQuery` before the next map, `cuEventSynchronize` only when both output surfaces are
+   held, at the end of the stream, before the decoder is rebuilt on a new sequence and when the decoder is dropped. A
+   sink that finished its reads before returning answers `None` and the picture is unmapped at once.
+   The second output surface costs one more surface of the decoder (3.1 MB at 1080p NV12, 12.4 MB at 4K).
+2. **Readers of the converted slot.** The detector inputs are written on the same stream (stream order). The still
+   encoder's stream waits for the convert's event on the card (`cuStreamWaitEvent`). The visual tracker runs on a stream
+   of its own that this crate cannot order on the card, so the track thread waits for the event on the host before a
+   step (`TrackCard::await_convert`; free once the event is over). A step of the decode side that fails after the
+   convert waits for the event itself before it returns the error, because the decoder unmaps as it returns.
+3. **Inputs.** Every canvas of every call of the frame (the object detector's letterbox, the face detector's whole-frame
+   pass) is written by one `vprep_letterbox_u8` launch (`VideoKernels::write_inputs`, eight canvases to a launch): the
+   window gets the frame resampled with the cached weight sets, every other byte the fill. The bytes equal the photo
+   path's fill and two resample passes (`tests/video_letterbox_device.rs`). An input that is not whole canvases of
+   its resamples is refused, never written the old way. The launch's descriptor words are a block of their own,
+   allocated, copied and freed in order on the stream, so no later frame refills a block an earlier launch reads.
+
+The count of host waits for the card per thread is `blocking_calls` of the stage clock; the decode thread's is the number
+of stills, and the track thread's one wait for each detector frame's answers and one per tracker step.
+
 ## The API side
 
 `src/clients/frame_engine.py` is the client (one request per photo through the shared model-server pool

@@ -60,7 +60,7 @@ use gpu_track::BBox;
 use gpu_track::dcf::Dcf;
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_video::VideoError;
-use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory};
+use gpu_video::session::{DecodedFrame, FrameSink, NvdecFactory, ReadsDone};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use video_rig::coco::coco_rows;
@@ -456,7 +456,10 @@ fn feed(
         each: &'a mut dyn FnMut(&DecodedFrame, &frame_engine::video::sampling::Geometry),
     }
     impl FrameSink for Sink<'_> {
-        fn frame(&mut self, frame: &DecodedFrame) -> Result<(), VideoError> {
+        fn frame(
+            &mut self,
+            frame: &DecodedFrame,
+        ) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
             let d = frame.display;
             let g = frame_geometry(
                 (d.left, d.top, d.right, d.bottom),
@@ -464,7 +467,7 @@ fn feed(
                 self.rotation,
             );
             (self.each)(frame, &g);
-            Ok(())
+            Ok(None)
         }
     }
     let info = source.info().clone();

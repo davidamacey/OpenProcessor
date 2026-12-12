@@ -15,7 +15,7 @@ use std::time::Instant;
 use cudakit::cudarc::driver::{CudaContext, result, sys};
 use gpu_video::VideoError;
 use gpu_video::demux::{Mp4Demuxer, PacketSource};
-use gpu_video::session::{DecodedFrame, Decoder, FrameSink, NvdecFactory, PixelFormat};
+use gpu_video::session::{DecodedFrame, Decoder, FrameSink, NvdecFactory, PixelFormat, ReadsDone};
 
 fn root() -> PathBuf {
     std::env::var_os("OP_VIDEO_SET_V")
@@ -60,7 +60,7 @@ struct Counting {
 }
 
 impl FrameSink for Counting {
-    fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         assert_ne!(f.luma_ptr, 0);
         let bytes = if f.format == PixelFormat::P016 { 2 } else { 1 };
         assert!(f.pitch >= f.coded_width as usize * bytes, "{f:?}");
@@ -89,7 +89,7 @@ impl FrameSink for Counting {
             std::fs::write(path, &luma).expect("dump");
         }
         self.frames += 1;
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -274,7 +274,7 @@ struct Reader {
 }
 
 impl FrameSink for Reader {
-    fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         let bytes = f.pitch * f.coded_height as usize;
         assert!(bytes <= self.staging_bytes, "{f:?}");
         if self.settle {
@@ -302,7 +302,7 @@ impl FrameSink for Reader {
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
         });
         self.hashes.push(hash);
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -512,7 +512,7 @@ fn an_interlaced_clip_decodes_to_one_deinterlaced_frame_each() {
 struct Recording(Vec<(i64, u64)>);
 
 impl FrameSink for Recording {
-    fn frame(&mut self, f: &DecodedFrame) -> Result<(), VideoError> {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         use std::hash::{Hash, Hasher};
         let mut luma = vec![0_u8; f.pitch * f.coded_height as usize];
         wait_ready(f);
@@ -521,7 +521,7 @@ impl FrameSink for Recording {
         let mut hasher = std::hash::DefaultHasher::new();
         luma.hash(&mut hasher);
         self.0.push((f.pts_us, hasher.finish()));
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -588,5 +588,172 @@ fn decode_rate_and_decoder_memory_at_delay_0_and_2() {
             held >> 20
         );
         assert!(sink.frames > 0);
+    }
+}
+
+/// What a frame holds (both planes), hashed on the host (FNV-1a).
+fn plane_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Both planes of a frame in bytes: the luma rows, then the interleaved chroma rows.
+fn frame_bytes(f: &DecodedFrame) -> usize {
+    f.chroma_offset() + f.pitch * (f.coded_height as usize).div_ceil(2)
+}
+
+/// Every frame's planes read on the host before the sink returns: the reference.
+#[derive(Default)]
+struct Settled(Vec<(i64, u64)>);
+
+impl FrameSink for Settled {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
+        wait_ready(f);
+        let mut planes = vec![0_u8; frame_bytes(f)];
+        // SAFETY: the mapped planes hold `frame_bytes` bytes until this call returns.
+        unsafe { result::memcpy_dtoh_sync(&mut planes, f.luma_ptr) }.expect("copy planes");
+        self.0.push((f.pts_us, plane_hash(&planes)));
+        Ok(None)
+    }
+}
+
+/// A sink that queues its read (a copy of both planes into a buffer of its own, on a stream of its
+/// own after the decoder's event) and returns an event for it: the decoder keeps each frame mapped
+/// until that event completes. The copies are hashed after the decode.
+struct Deferred {
+    stream: sys::CUstream,
+    copies: Vec<(i64, sys::CUdeviceptr, usize)>,
+    flood: Option<(sys::CUdeviceptr, usize)>,
+}
+
+/// The event a `Deferred` frame returns.
+#[derive(Debug)]
+struct CopyDone(sys::CUevent);
+
+// SAFETY: a CUevent is a driver handle usable from any thread of the process.
+unsafe impl Send for CopyDone {}
+
+impl ReadsDone for CopyDone {
+    fn is_done(&self) -> Result<bool, VideoError> {
+        // SAFETY: the event was made by the sink and lives until `Drop`.
+        match unsafe { result::event::query(self.0) } {
+            Ok(()) => Ok(true),
+            Err(e) if e.0 == sys::cudaError_enum::CUDA_ERROR_NOT_READY => Ok(false),
+            Err(e) => Err(VideoError::Sink(e.to_string())),
+        }
+    }
+
+    fn wait(&self) -> Result<(), VideoError> {
+        // SAFETY: as above.
+        unsafe { result::event::synchronize(self.0) }.map_err(|e| VideoError::Sink(e.to_string()))
+    }
+}
+
+impl Drop for CopyDone {
+    fn drop(&mut self) {
+        // SAFETY: made by the sink, destroyed once; the driver frees it when its work completes.
+        let _ = unsafe { result::event::destroy(self.0) };
+    }
+}
+
+impl FrameSink for Deferred {
+    fn frame(&mut self, f: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
+        let bytes = frame_bytes(f);
+        if let Some((ptr, len)) = self.flood {
+            // keeps the sink's own stream busy, so its copy of this frame finishes long after the
+            // decoder has gone on to the next pictures: an unmap before the event would let NVDEC
+            // write over a surface the copy has not read yet
+            for value in 0..8_u8 {
+                // SAFETY: `ptr` is `len` bytes of this context, used by this stream only.
+                unsafe { result::memset_d8_async(ptr, value, len, self.stream) }.expect("flood");
+            }
+        }
+        // SAFETY: the allocation is freed by the test after the stream is idle; the event is the
+        // session's, live for this call, and the stream waits for it on the card before the copy;
+        // the new event is recorded after the copy and owned by the returned value.
+        let done = unsafe {
+            let copy = result::malloc_sync(bytes).expect("a copy buffer");
+            result::stream::wait_event(
+                self.stream,
+                f.ready_event as sys::CUevent,
+                sys::CUevent_wait_flags::CU_EVENT_WAIT_DEFAULT,
+            )
+            .expect("wait for the frame");
+            result::memcpy_dtod_async(copy, f.luma_ptr, bytes, self.stream).expect("copy planes");
+            let event = result::event::create(sys::CUevent_flags::CU_EVENT_DISABLE_TIMING)
+                .expect("an event");
+            result::event::record(event, self.stream).expect("record");
+            self.copies.push((f.pts_us, copy, bytes));
+            event
+        };
+        Ok(Some(Box::new(CopyDone(done))))
+    }
+}
+
+/// Frames the decoder keeps mapped while their reads run come out as the frames it unmaps at once
+/// do: the same pixels at the same times, with the sink's stream kept busy so its reads are still
+/// queued when the next pictures are mapped. 8-bit, 10-bit, B frames, an interlaced
+/// clip and a mid-stream sequence change (the decoder is rebuilt with frames held).
+#[test]
+fn frames_held_mapped_for_a_deferred_read_equal_the_settled_reads() {
+    let (factory, ctx) = setup();
+    ctx.bind_to_thread().expect("bind");
+    let flood_bytes = 1 << 30;
+    // SAFETY: plain allocations of this context, freed below.
+    let flood = unsafe { result::malloc_sync(flood_bytes).expect("flood buffer") };
+    let stream = result::stream::create(result::stream::StreamKind::NonBlocking).expect("a stream");
+    for name in [
+        "bf2_30fps.mp4",
+        "seq_a.mp4",
+        "seq_b.mp4",
+        "card_hevc.mkv",
+        "card_hevc10.mp4",
+        "interlaced_h264.mp4",
+    ] {
+        let run = |sink: &mut dyn FrameSink| {
+            let mut source =
+                gpu_video::demux::open(&fixture(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut decoder = factory.decoder(source.info().codec).expect("decoder");
+            while let Some(p) = source.next_packet().expect("packet") {
+                decoder.decode(&p, sink).expect("decode");
+            }
+            decoder.flush(sink).expect("flush");
+        };
+        let mut reference = Settled::default();
+        run(&mut reference);
+        let mut deferred = Deferred {
+            stream,
+            copies: Vec::new(),
+            flood: Some((flood, flood_bytes)),
+        };
+        run(&mut deferred);
+        ctx.bind_to_thread().expect("bind");
+        result::ctx::synchronize().expect("sync");
+        let got: Vec<(i64, u64)> = deferred
+            .copies
+            .iter()
+            .map(|&(pts, ptr, bytes)| {
+                let mut planes = vec![0_u8; bytes];
+                // SAFETY: `ptr` holds `bytes` bytes, written by the stream that is idle now.
+                unsafe { result::memcpy_dtoh_sync(&mut planes, ptr) }.expect("read copy");
+                // SAFETY: allocated in the sink, read once.
+                unsafe { result::free_sync(ptr) }.expect("free");
+                (pts, plane_hash(&planes))
+            })
+            .collect();
+        assert!(!reference.0.is_empty(), "{name}");
+        assert_eq!(got.len(), reference.0.len(), "{name}: frame count");
+        let differ = got.iter().zip(&reference.0).filter(|(a, b)| a != b).count();
+        println!("{name}: {} frames, {differ} differ", got.len());
+        assert_eq!(
+            differ, 0,
+            "{name}: frames read after the decoder reused them"
+        );
+    }
+    // SAFETY: allocated above, no work left on them.
+    unsafe {
+        result::stream::destroy(stream).expect("stream");
+        result::free_sync(flood).expect("free");
     }
 }

@@ -56,9 +56,13 @@ impl Shown {
         let mut writing = ring
             .take(geometry.shown, Duration::from_secs(30), &halt)
             .map_err(|e| e.to_string())?;
-        pixels
+        // the harness reads the frame (and frees its planes) on the host's schedule: it waits
+        let done = pixels
             .convert(frame, geometry, writing.buf_mut())
             .map_err(|e| e.to_string())?;
+        if let Some(done) = done {
+            done.wait().map_err(|e| e.to_string())?;
+        }
         self.held = Some(writing.shown());
         Ok(())
     }
