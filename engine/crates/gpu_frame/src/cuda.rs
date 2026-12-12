@@ -28,9 +28,11 @@ use cudakit::cudarc::driver::{CudaContext, CudaStream, result, sys};
 use crate::kernels::{KernelArg, LaunchConfig};
 
 mod error;
+mod event;
 
 use error::driver;
 pub use error::{CUresult, CudaError, Fault, STICKY, fault_of};
+pub use event::Event;
 
 /// One device's primary context, retained for the life of this value, and whether it was lost.
 ///
@@ -280,20 +282,7 @@ impl Stream {
     ///
     /// [`CudaError::Driver`] when the context cannot be bound or the driver refuses the event.
     pub fn record(&self) -> Result<Event, CudaError> {
-        self.ctx.bind()?;
-        let raw = self.ctx.check(
-            "cuEventCreate",
-            result::event::create(sys::CUevent_flags::CU_EVENT_DISABLE_TIMING),
-        )?;
-        let event = Event {
-            ctx: self.ctx.clone(),
-            raw,
-        };
-        // SAFETY: the event was just created and the stream is live (owned by this value).
-        self.ctx.check("cuEventRecord", unsafe {
-            result::event::record(event.raw, self.raw)
-        })?;
-        Ok(event)
+        Event::record_raw(&self.ctx, self.raw)
     }
 
     /// Make this stream wait, on the device, for the work `event` recorded; the host does not
@@ -576,76 +565,6 @@ impl Drop for Stream {
             // SAFETY: the stream is live and dropped once; work still queued completes before
             // the driver releases it (cuStreamDestroy).
             let _ = unsafe { result::stream::destroy(self.raw) };
-        }
-    }
-}
-
-/// A device event on the context, recorded on a stream: the writer's side of a hand-off (card P2.4).
-///
-/// Another stream makes itself wait for it on the device ([`Stream::wait_event`]) and the host can
-/// ask whether its work is done without waiting ([`Event::is_complete`]). It is created without
-/// timing, the cheaper kind (`CU_EVENT_DISABLE_TIMING`).
-pub struct Event {
-    ctx: Arc<Context>,
-    raw: sys::CUevent,
-}
-
-// SAFETY: a CUevent is a driver handle the driver API accepts from any thread of the process; this
-// type adds no state and destroys the handle once, on drop.
-unsafe impl Send for Event {}
-// SAFETY: as above; recording once and then querying, waiting on or synchronising an event from
-// several threads is allowed by the driver.
-unsafe impl Sync for Event {}
-
-impl fmt::Debug for Event {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Event")
-            .field("raw", &self.raw)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Event {
-    /// The handle as an integer, for a stage in another crate that makes its own stream wait on it.
-    /// Valid while this value lives.
-    pub fn as_usize(&self) -> usize {
-        self.raw as usize
-    }
-
-    /// Whether every command recorded before the event has completed, asked without waiting. An
-    /// error other than "not ready" counts as complete: a lost context frees nothing to protect.
-    pub fn is_complete(&self) -> bool {
-        if self.ctx.bind().is_err() {
-            return true;
-        }
-        // SAFETY: the event is live (owned by this value).
-        match unsafe { result::event::query(self.raw) } {
-            Ok(()) => true,
-            Err(e) => e.0 != sys::cudaError_enum::CUDA_ERROR_NOT_READY,
-        }
-    }
-
-    /// Block until the event completes (the host-side wait of a consumer that cannot wait on the
-    /// device).
-    ///
-    /// # Errors
-    ///
-    /// [`CudaError::Driver`] when the context cannot be bound or the wait fails.
-    pub fn synchronize(&self) -> Result<(), CudaError> {
-        self.ctx.bind()?;
-        // SAFETY: the event is live (owned by this value).
-        self.ctx.check("cuEventSynchronize", unsafe {
-            result::event::synchronize(self.raw)
-        })
-    }
-}
-
-impl Drop for Event {
-    fn drop(&mut self) {
-        if self.ctx.bind().is_ok() {
-            // SAFETY: the event is live and destroyed once; the driver releases it when the work it
-            // marks completes, without blocking.
-            let _ = unsafe { result::event::destroy(self.raw) };
         }
     }
 }

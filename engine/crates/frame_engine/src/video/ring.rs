@@ -13,8 +13,11 @@
 //! Rules (each a test): a slot is written only after every `After` fence of its last release went
 //! to `order_writer_after`; the slots of the current size never exceed the target, except the
 //! first slot of a new size; a retired slot never returns; no call of the memory runs under the
-//! ring's lock; at teardown every remaining fence is ordered before the buffers are dropped.
+//! ring's lock; at teardown every remaining fence is ordered before the buffers are dropped; a
+//! buffer is never freed ahead of readers the card could neither be ordered after nor the host wait
+//! for: it is leaked.
 
+use std::mem::ManuallyDrop;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,6 +41,14 @@ impl SlotId {
 pub trait Fence: Send + Sync + 'static {
     /// Whether the reader's work is complete.
     fn is_complete(&self) -> bool;
+
+    /// Blocks the host until the reader's work is complete: the way to keep a free behind the
+    /// reads when the card refused to order it ([`SlotMemory::order_writer_after`]).
+    ///
+    /// # Errors
+    ///
+    /// [`RingError::Device`] when the wait fails (a lost context).
+    fn wait_host(&self) -> Result<(), RingError>;
 }
 
 /// The memory side of the ring: the card in production, host buffers and simulated streams in tests.
@@ -82,7 +93,8 @@ pub trait SlotMemory: Send + Sync + 'static {
 #[derive(Debug)]
 pub enum Release<F> {
     /// The reader waited for its own stream before its call returned; the variant names that
-    /// contract.
+    /// contract. The visual tracker does not use it: it never waits, and releases with the event
+    /// of its stream ([`Release::After`]).
     HostComplete(HostContract),
     /// The reader's stream recorded `F` after its last read of the slot.
     After(F),
@@ -91,9 +103,6 @@ pub enum Release<F> {
 /// The documented waits a [`Release::HostComplete`] relies on, each pinned by a test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostContract {
-    /// The visual tracker's backend ends every call with a wait for its stream (lane A2's
-    /// `finish`, which lane E1 removes).
-    TrackerStepReturned,
     /// `Encoder::encode` returns after its stream was waited for.
     StillEncodeReturned,
 }
@@ -217,14 +226,38 @@ impl<M: SlotMemory> Shared<M> {
         self.freed.notify_all();
     }
 
-    /// Frees a buffer once its fences are ordered before the free (outside the lock).
-    fn retire(&self, buf: M::Buf, fences: &[M::Fence]) {
-        if !fences.is_empty()
-            && let Err(e) = self.memory.order_writer_after(fences)
-        {
-            tracing::error!("a retired frame's readers could not be ordered before its free: {e}");
+    /// Whether a free may follow the reads of `fences`: they are ordered before it on the card, or,
+    /// when the card refuses that, waited for on the host. When neither works (a lost context) the
+    /// answer is no, and the buffer must not be freed: a stream-ordered free runs ahead of reads on
+    /// another stream unless an event orders them first (CUDA Programming Guide 13.x, "Stream
+    /// Ordered Memory Allocator").
+    fn free_is_safe(&self, fences: &[M::Fence], what: &str) -> bool {
+        if fences.is_empty() {
+            return true;
         }
-        drop(buf);
+        let Err(ordering) = self.memory.order_writer_after(fences) else {
+            return true;
+        };
+        tracing::error!("{what}: the readers could not be ordered before the free: {ordering}");
+        match fences.iter().try_for_each(Fence::wait_host) {
+            Ok(()) => true,
+            Err(waiting) => {
+                tracing::error!(
+                    "{what}: nor waited for on the host, the memory is leaked: {waiting}"
+                );
+                false
+            }
+        }
+    }
+
+    /// Frees a buffer once its fences are ordered before the free (outside the lock), else leaks
+    /// it (see [`Shared::free_is_safe`]).
+    fn retire(&self, buf: M::Buf, fences: &[M::Fence]) {
+        if self.free_is_safe(fences, "a retired frame") {
+            drop(buf);
+        } else {
+            let _leaked = ManuallyDrop::new(buf);
+        }
     }
 
     fn give_back(&self, id: SlotId, buf: M::Buf, size: FrameSize, fences: Vec<M::Fence>) {
@@ -265,12 +298,11 @@ impl<M: SlotMemory> Drop for Shared<M> {
             fences.extend(f);
             bufs.push(buf);
         }
-        if !fences.is_empty()
-            && let Err(e) = self.memory.order_writer_after(&fences)
-        {
-            tracing::error!("the ring's readers could not be ordered before its teardown: {e}");
+        if self.free_is_safe(&fences, "the ring's teardown") {
+            drop(bufs);
+        } else {
+            let _leaked = ManuallyDrop::new(bufs);
         }
-        drop(bufs);
     }
 }
 
@@ -413,8 +445,7 @@ impl<M: SlotMemory> Ring<M> {
                         // the slot's readers are not ordered: never write it again
                         self.shared.lock().slots[id.index()] = Slot::Retired;
                         self.shared.lock().bytes -= self.shared.memory.slot_bytes(size);
-                        drop(fences);
-                        self.shared.retire(buf, &[]);
+                        self.shared.retire(buf, &fences);
                         return Err(e);
                     }
                     return Ok(self.writing(id, size, buf));

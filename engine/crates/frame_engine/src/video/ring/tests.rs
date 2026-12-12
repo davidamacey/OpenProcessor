@@ -78,6 +78,11 @@ impl Fence for SimEvent {
     fn is_complete(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        self.wait();
+        Ok(())
+    }
 }
 
 impl SimEvent {
@@ -191,10 +196,10 @@ fn torn_reads(frames: u64, drop_fences: bool, reader: Reader) -> u64 {
                     Reader::Fenced => lease.add_reader(Release::After(trk.record())),
                     Reader::HostWaits => {
                         trk.synchronize();
-                        lease.add_reader(Release::HostComplete(HostContract::TrackerStepReturned));
+                        lease.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
                     }
                     Reader::HostReturnsEarly => {
-                        lease.add_reader(Release::HostComplete(HostContract::TrackerStepReturned));
+                        lease.add_reader(Release::HostComplete(HostContract::StillEncodeReturned));
                     }
                 }
                 lease.release();
@@ -240,16 +245,31 @@ fn the_race_test_sees_a_ring_that_drops_its_fences_or_a_reader_that_returns_earl
 
 // -- the model test ------------------------------------------------------------------------------
 
-/// A fence the test completes by hand.
+/// The order of the calls that matter to a free, written by the mock, its buffers and its fences.
+type Calls = Arc<Mutex<Vec<&'static str>>>;
+
+/// A fence the test completes by hand; with `host`, its host wait is logged and may fail.
 #[derive(Clone)]
 struct HandFence {
     id: u64,
     done: Arc<AtomicBool>,
+    host: Option<(Calls, bool)>,
 }
 
 impl Fence for HandFence {
     fn is_complete(&self) -> bool {
         self.done.load(Ordering::SeqCst)
+    }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        let Some((calls, fails)) = &self.host else {
+            return Ok(());
+        };
+        calls.lock().expect("calls").push("wait");
+        if *fails {
+            return Err(RingError::Device("the wait failed".into()));
+        }
+        Ok(())
     }
 }
 
@@ -257,10 +277,12 @@ impl Fence for HandFence {
 struct MockBuf {
     id: u64,
     live: Arc<AtomicUsize>,
+    calls: Calls,
 }
 
 impl Drop for MockBuf {
     fn drop(&mut self) {
+        self.calls.lock().expect("calls").push("free");
         self.live.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -275,6 +297,9 @@ struct Mock {
     ordered: Mutex<BTreeSet<u64>>,
     ring: Mutex<Weak<Shared<Self>>>,
     under_lock: AtomicBool,
+    /// Refuse to order the writer after any fence.
+    refuse_order: AtomicBool,
+    calls: Calls,
 }
 
 impl Mock {
@@ -287,6 +312,8 @@ impl Mock {
             ordered: Mutex::new(BTreeSet::new()),
             ring: Mutex::new(Weak::new()),
             under_lock: AtomicBool::new(false),
+            refuse_order: AtomicBool::new(false),
+            calls: Calls::default(),
         })
     }
 
@@ -317,6 +344,7 @@ impl SlotMemory for Mock {
         Ok(MockBuf {
             id: self.next.fetch_add(1, Ordering::SeqCst),
             live: Arc::clone(&self.live),
+            calls: Arc::clone(&self.calls),
         })
     }
 
@@ -334,6 +362,10 @@ impl SlotMemory for Mock {
 
     fn order_writer_after(&self, fences: &[HandFence]) -> Result<(), RingError> {
         self.check_unlocked();
+        if self.refuse_order.load(Ordering::SeqCst) {
+            self.calls.lock().expect("calls").push("order refused");
+            return Err(RingError::Device("the card refused the wait".into()));
+        }
         self.ordered
             .lock()
             .expect("mock")
@@ -429,7 +461,7 @@ proptest! {
                         let n = leases.len();
                         let lease = &mut leases[i % n];
                         if fenced {
-                            let f = HandFence { id: next_fence, done: Arc::new(AtomicBool::new(false)) };
+                            let f = HandFence { id: next_fence, done: Arc::new(AtomicBool::new(false)), host: None };
                             next_fence += 1;
                             all_fences.insert(f.id);
                             fences.push(f.clone());
@@ -630,4 +662,94 @@ fn a_ring_of_one_slot_waits_for_a_stalled_reader_and_shows_every_frame_in_order(
     });
     assert_eq!(order, (0..20).collect::<Vec<_>>());
     assert_eq!(mock.held.load(Ordering::SeqCst), 1, "one buffer ever");
+}
+
+// -- a free the card could not order ---------------------------------------------------------------
+
+/// A ring of one slot of `SIZE` whose slot came back with one fence, whose host wait `host_wait_fails`
+/// makes fail: free, to be taken again or retired.
+fn ring_with_a_fenced_free_slot(
+    mock: &Arc<Mock>,
+    host_wait_fails: bool,
+) -> (Ring<Mock>, Releaser<Mock>) {
+    let (ring, releaser) =
+        Ring::new(Arc::clone(mock), 1, SIZE, Arc::new(Progress::default())).expect("ring");
+    let halt = Halt::new(Box::new(|| None));
+    let mut lease = ring
+        .take(SIZE, Duration::ZERO, &halt)
+        .expect("a slot")
+        .shown();
+    lease.add_reader(Release::After(HandFence {
+        id: 1,
+        done: Arc::new(AtomicBool::new(false)),
+        host: Some((Arc::clone(&mock.calls), host_wait_fails)),
+    }));
+    lease.release();
+    (ring, releaser)
+}
+
+fn calls_of(mock: &Mock) -> Vec<&'static str> {
+    mock.calls.lock().expect("calls").clone()
+}
+
+#[test]
+fn a_slot_whose_readers_the_card_cannot_order_is_freed_only_after_the_host_waited_for_them() {
+    let mock = Mock::new(rgb_bytes(SIZE) * 4);
+    let (ring, _releaser) = ring_with_a_fenced_free_slot(&mock, false);
+    mock.refuse_order.store(true, Ordering::SeqCst);
+    let halt = Halt::new(Box::new(|| None));
+    assert!(matches!(
+        ring.take(SIZE, Duration::ZERO, &halt),
+        Err(RingError::Device(_))
+    ));
+    assert_eq!(
+        calls_of(&mock),
+        ["order refused", "order refused", "wait", "free"]
+    );
+}
+
+#[test]
+fn a_slot_whose_readers_cannot_be_ordered_or_waited_for_is_leaked_not_freed() {
+    let mock = Mock::new(rgb_bytes(SIZE) * 4);
+    let (ring, releaser) = ring_with_a_fenced_free_slot(&mock, true);
+    mock.refuse_order.store(true, Ordering::SeqCst);
+    let halt = Halt::new(Box::new(|| None));
+    assert!(ring.take(SIZE, Duration::ZERO, &halt).is_err());
+    drop((ring, releaser));
+    assert_eq!(
+        calls_of(&mock),
+        ["order refused", "order refused", "wait"],
+        "no free"
+    );
+    assert_eq!(mock.live.load(Ordering::SeqCst), 1, "the buffer is kept");
+}
+
+#[test]
+fn a_retired_slot_the_card_cannot_order_is_freed_only_after_the_host_waited_for_it() {
+    let mock = Mock::new(rgb_bytes(SIZE) * 8);
+    let (ring, _releaser) = ring_with_a_fenced_free_slot(&mock, false);
+    mock.refuse_order.store(true, Ordering::SeqCst);
+    let halt = Halt::new(Box::new(|| None));
+    let bigger = FrameSize {
+        width: 16,
+        height: 8,
+    };
+    ring.take(bigger, Duration::ZERO, &halt)
+        .expect("a slot of the new size; the old one retires");
+    assert_eq!(calls_of(&mock), ["order refused", "wait", "free"]);
+}
+
+#[test]
+fn a_teardown_the_card_cannot_order_frees_after_the_host_waited_and_leaks_when_it_cannot() {
+    for (host_wait_fails, want, live) in [
+        (false, vec!["order refused", "wait", "free"], 0),
+        (true, vec!["order refused", "wait"], 1),
+    ] {
+        let mock = Mock::new(rgb_bytes(SIZE) * 4);
+        let (ring, releaser) = ring_with_a_fenced_free_slot(&mock, host_wait_fails);
+        mock.refuse_order.store(true, Ordering::SeqCst);
+        drop((ring, releaser));
+        assert_eq!(calls_of(&mock), want, "host wait fails: {host_wait_fails}");
+        assert_eq!(mock.live.load(Ordering::SeqCst), live);
+    }
 }

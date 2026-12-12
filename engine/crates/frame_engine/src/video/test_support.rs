@@ -2,6 +2,7 @@
 //! detectors' output tensors.
 
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
@@ -9,7 +10,7 @@ use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
 
 use super::analyser::TrackCard;
-use super::ring::{Fence, HostContract, Lease, Release, RingError, SlotMemory, rgb_bytes};
+use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::FrameSize;
 use super::service::AnalyseError;
 
@@ -23,6 +24,8 @@ pub struct HostSlots {
     pub peak: Arc<AtomicUsize>,
     /// The cap slots and charges share.
     pub cap: Arc<HostCap>,
+    /// The fences the writer was ordered after.
+    pub fences: FenceLog,
 }
 
 impl Default for HostSlots {
@@ -42,7 +45,61 @@ impl HostSlots {
                 limit,
                 in_use: AtomicUsize::new(0),
             }),
+            fences: FenceLog::default(),
         }
+    }
+
+    /// Host slots whose ordering of the writer is written to `fences`.
+    #[must_use]
+    pub fn observed(fences: &FenceLog) -> Self {
+        Self {
+            fences: fences.clone(),
+            ..Self::default()
+        }
+    }
+}
+
+/// The fences a host track side issued and the writer of the ring was ordered after, by number, so a
+/// test sees a fence lost between the two: the host's reads are complete when they return, so
+/// nothing else would show it.
+#[derive(Debug, Default, Clone)]
+pub struct FenceLog {
+    issued: Arc<Mutex<Vec<u64>>>,
+    ordered: Arc<Mutex<Vec<u64>>>,
+}
+
+impl FenceLog {
+    /// A new fence, numbered by the order of issue.
+    ///
+    /// # Panics
+    ///
+    /// When another test thread panicked holding the log.
+    #[must_use]
+    pub fn issue(&self) -> HostFence {
+        let mut issued = self.issued.lock().expect("log");
+        let id = issued.len() as u64;
+        issued.push(id);
+        HostFence(id)
+    }
+
+    /// The numbers of the fences issued, in order.
+    ///
+    /// # Panics
+    ///
+    /// When another test thread panicked holding the log.
+    #[must_use]
+    pub fn issued(&self) -> Vec<u64> {
+        self.issued.lock().expect("log").clone()
+    }
+
+    /// The numbers of the fences the writer was ordered after, in order.
+    ///
+    /// # Panics
+    ///
+    /// When another test thread panicked holding the log.
+    #[must_use]
+    pub fn ordered(&self) -> Vec<u64> {
+        self.ordered.lock().expect("log").clone()
     }
 }
 
@@ -113,17 +170,21 @@ impl Drop for HostBuf {
 
 /// The fence of a host reader: complete when it exists.
 #[derive(Debug)]
-pub struct Done;
+pub struct HostFence(u64);
 
-impl Fence for Done {
+impl Fence for HostFence {
     fn is_complete(&self) -> bool {
         true
+    }
+
+    fn wait_host(&self) -> Result<(), RingError> {
+        Ok(())
     }
 }
 
 impl SlotMemory for HostSlots {
     type Buf = HostBuf;
-    type Fence = Done;
+    type Fence = HostFence;
     type Charge = HostCharge;
 
     fn alloc(&self, size: FrameSize) -> Result<HostBuf, RingError> {
@@ -155,7 +216,12 @@ impl SlotMemory for HostSlots {
         })
     }
 
-    fn order_writer_after(&self, _fences: &[Done]) -> Result<(), RingError> {
+    fn order_writer_after(&self, fences: &[HostFence]) -> Result<(), RingError> {
+        self.fences
+            .ordered
+            .lock()
+            .expect("log")
+            .extend(fences.iter().map(|f| f.0));
         Ok(())
     }
 }
@@ -170,9 +236,22 @@ pub fn held(slot: &Lease<HostSlots>) -> &RgbFrame {
     slot.buf().frame.as_ref().expect("a converted slot")
 }
 
-/// The track side's card on the host: the correlation filter's host backend over host slots.
+/// The track side's card on the host: the correlation filter's host backend over host slots. Each
+/// step releases its slot with a numbered fence, as the card's does with its event.
 #[derive(Debug, Default)]
-pub struct HostTrack;
+pub struct HostTrack {
+    fences: FenceLog,
+}
+
+impl HostTrack {
+    /// A host track side whose fences are numbered in `fences`.
+    #[must_use]
+    pub fn observed(fences: &FenceLog) -> Self {
+        Self {
+            fences: fences.clone(),
+        }
+    }
+}
 
 impl TrackCard for HostTrack {
     type Memory = HostSlots;
@@ -190,8 +269,8 @@ impl TrackCard for HostTrack {
         step(held(slot))
     }
 
-    fn release_of_step(&self) -> Release<Done> {
-        Release::HostComplete(HostContract::TrackerStepReturned)
+    fn release_of_step(&self, _backend: &CpuBackend) -> Result<Release<HostFence>, AnalyseError> {
+        Ok(Release::After(self.fences.issue()))
     }
 }
 
