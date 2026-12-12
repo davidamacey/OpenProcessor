@@ -5,10 +5,10 @@
    * served reason and stays off. Turning one off is only a request: the screen shows the
    * answer of the preview.
    */
-  import type { StageRow as Row } from '$contracts/ts/curationWire';
+  import type { StageRowShape } from '$lib/processing/stageShapes';
 
   interface Props {
-    row: Row;
+    row: StageRowShape;
     checked: boolean;
     disabled?: boolean;
     /** Stage key to its served label, to name the stages in `needs` and `needed_by`. */

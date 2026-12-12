@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
    * What the chosen stages cost, as the server's own sentences: one warning per feature that
-   * does not work for new photos. Photos stored earlier keep their data; the sentences speak of
-   * new photos. Nothing is derived here, and with no warning the list is not drawn.
+   * does not work for what is added next (new photos, or videos analyzed from now on). What is
+   * stored earlier keeps its data; the sentences say so. Nothing is derived here, and with no warning the list is not drawn.
    */
   import Icon from '$components/ui/Icon.svelte';
-  import type { FeatureEffect } from '$contracts/ts/curationWire';
+  import type { EffectShape } from '$lib/processing/stageShapes';
 
-  let { effects }: { effects: FeatureEffect[] } = $props();
+  let { effects }: { effects: EffectShape[] } = $props();
   const warnings = $derived(effects.filter((e) => !e.available && !!e.sentence));
 </script>
 

@@ -5,10 +5,10 @@
    * preset the server marks unavailable shows the served reason and cannot be picked.
    */
   import Card from '$components/ui/Card.svelte';
-  import type { PresetOption } from '$contracts/ts/curationWire';
+  import type { PresetShape } from '$lib/processing/stageShapes';
 
   interface Props {
-    preset: PresetOption;
+    preset: PresetShape;
     /** Stage key to its served label. */
     labels: Record<string, string>;
     selected: boolean;
@@ -19,7 +19,7 @@
 
   const runs = $derived(
     preset.stages
-      ? Object.entries(preset.stages)
+      ? (Object.entries(preset.stages) as [string, boolean][])
           .filter(([, on]) => on)
           .map(([stage]) => labels[stage] ?? stage)
       : [],
