@@ -1192,7 +1192,7 @@ documentation and papers; no DeepStream binary or source is read for it.
 
 - **NVIDIA Gst-nvtracker documentation** (DeepStream 9.2 developer guide, https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html):
   the behaviour NvSORT and NvDCF are specified by (state estimator, cascaded data association, target management) and
-  the configuration keys `crates/gpu_track/src/config.rs` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
+  the configuration keys `crates/gpu_track/src/config/` reads. The shipped `tracker_nvdcf_perf.yml` is adapted from
   NVIDIA's sample file (Apache-2.0, header kept, see "Video engine" above).
 - **SORT** (Bewley, Ge, Ott, Ramos and Upcroft, "Simple Online and Realtime Tracking", ICIP 2016, https://arxiv.org/abs/1602.00763)
   and **DeepSORT** (Wojke, Bewley and Paulus, "Simple Online and Realtime Tracking with a Deep Association Metric",
