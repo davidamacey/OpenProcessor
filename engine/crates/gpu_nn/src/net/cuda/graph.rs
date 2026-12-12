@@ -21,6 +21,7 @@
 
 mod device_input;
 mod eager;
+mod launch;
 mod timing;
 
 use std::any::Any;
@@ -37,6 +38,8 @@ use super::run::{
 use super::views::{Alias, alias_buffers};
 
 pub use eager::EagerRule;
+use launch::Blocks;
+pub use launch::Launched;
 
 /// One value per batch size `1..=max`, made in size order exactly once.
 #[derive(Debug)]
@@ -143,7 +146,7 @@ pub struct CapturedSession {
     // (and with it the device) last.
     graphs: PerBatch<(Graph, Bound)>,
     input: DeviceInput,
-    readback: Readback,
+    blocks: Blocks,
     rows: Option<RowsRead>,
     // The session's own aliases of the weight buffers, before the owners that keep them alive.
     _aliases: Vec<Alias<u8>>,
@@ -165,8 +168,10 @@ impl CapturedSession {
     /// Captures the pass of every size of `bounds` (index `batch - 1`), running a size once eagerly
     /// first when [`EagerRule::needs_eager`] says so.
     ///
-    /// `readback` is the session's one pinned block, large enough for the largest read of `bounds`
+    /// `readback` is the session's first pinned block, large enough for the largest read of `bounds`
     /// when `read` is [`ReadMode::Pinned`]; a [`ReadMode::Pageable`] session never reads through it.
+    /// A second block of the same size is taken when a batch is launched while the first is held
+    /// ([`Self::launch_from_device`]).
     ///
     /// `keep` holds whatever owns `weights` (the weight store's tensors), kept alive for the
     /// graphs' life. The session replays on aliases of `weights` made on the runner's stream, so a
@@ -236,10 +241,11 @@ impl CapturedSession {
             Ok::<_, CudaRunError>((graph, bound))
         })?;
         drop(views);
+        let blocks = Blocks::new(readback, runner.stream())?;
         Ok(Self {
             graphs,
             input,
-            readback,
+            blocks,
             rows: None,
             _aliases: aliases,
             _weights: keep,
@@ -301,10 +307,10 @@ impl CapturedSession {
             .map(|(_, bound)| bound.compact_bytes(&rows))
             .max()
             .unwrap_or(0);
-        if need > self.readback.bytes() {
+        if need > self.blocks.bytes() {
             return Err(CudaRunError::Operands(format!(
                 "a pinned block of {} bytes for compact reads of {need}",
-                self.readback.bytes()
+                self.blocks.bytes()
             )));
         }
         self.rows = Some(rows);
@@ -345,7 +351,7 @@ impl CapturedSession {
             .get(batch)
             .map_err(|e| CudaRunError::Operands(e.to_string()))?;
         graph.launch()?;
-        bound.read_compact(&self.runner, &mut self.readback, rows)
+        bound.read_compact(&self.runner, self.blocks.idle(self.runner.stream())?, rows)
     }
 
     /// The bytes of the input of `batch` images.
@@ -380,7 +386,7 @@ impl CapturedSession {
             .map_err(|e| CudaRunError::Operands(e.to_string()))?;
         graph.launch()?;
         match self.read {
-            ReadMode::Pinned => bound.read(&self.runner, &mut self.readback),
+            ReadMode::Pinned => bound.read(&self.runner, self.blocks.idle(self.runner.stream())?),
             ReadMode::Pageable => Ok(Read {
                 rows: bound.read_output(&self.runner)?,
                 flagged: Vec::new(),
@@ -407,9 +413,17 @@ impl CapturedSession {
     }
 
     /// What an FP32 rerun of the staged images needs: the runner, the input of the last upload
-    /// (the images it reads again) and the session's pinned block.
-    pub fn rerun_parts(&mut self) -> (&Runner, &DeviceInput, &mut Readback) {
-        (&self.runner, &self.input, &mut self.readback)
+    /// (the images it reads again) and a pinned block of the session no launched batch holds.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaRunError::Operands`] when every block is held by a launched batch.
+    pub fn rerun_parts(&mut self) -> Result<(&Runner, &DeviceInput, &mut Readback), CudaRunError> {
+        Ok((
+            &self.runner,
+            &self.input,
+            self.blocks.idle(self.runner.stream())?,
+        ))
     }
 
     /// Uploads `input` as the session's input without running it.

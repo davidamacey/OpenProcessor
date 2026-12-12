@@ -7,23 +7,25 @@
 //! [`Forward`] here only names, shapes and types what the session's rows already hold, so the
 //! numbers are the session's: the crates prove them against their references.
 
-use faces_rs::scrfd::{Heads, ScrfdSpec};
 use gpu_nn::net::cuda::{DeviceSource, ImageRows};
 use gpu_runtime::Fault;
 use ppocr_rs::decode::unshuffle_map;
 use vit_rs::cct::decode::read;
 
-use super::floors::FloorGuard;
 use super::job::{InferJob, Outputs};
-use super::wired::{Forward, dim, fault, first_input_hw, first_inputs, fp32, int32, split_rows};
-use crate::branches::faces::cells::{self, CellImage};
-use crate::branches::faces::scrfd::order_rows;
+use super::wired::{
+    Forward, Launch, Pending, dim, fault, first_inputs, fp32, int32, not_queued, split_rows,
+};
 
-/// The strides of the SCRFD heads, as the tracked config names its outputs (`score_8` ...).
-const STRIDES: [usize; 3] = [8, 16, 32];
+mod scrfd;
+
+pub use scrfd::ScrfdForward;
 
 /// Each output row's best index and value, `[batch][rows]` each ([`RowsRun::best_rows`]).
 pub type BestRows = (Vec<u32>, Vec<f32>);
+
+/// A compact read's floor and each image's rows ([`RowsRun::compact_rows`]).
+pub type CompactRows = (f32, Vec<ImageRows>);
 
 /// A session that answers `batch` images read from device ranges as one buffer of `f32` rows.
 pub trait RowsRun: Send + 'static {
@@ -72,6 +74,57 @@ pub trait RowsRun: Send + 'static {
     ) -> Result<Option<BestRows>, Fault> {
         Ok(None)
     }
+
+    /// [`Self::rows`] split in two: the batch is queued on the card ([`Launch::Queued`]) and
+    /// [`Self::finish_rows`] answers it. The default answers at once ([`Launch::Done`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::rows`].
+    fn launch_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Launch<Vec<f32>>, Fault> {
+        self.rows(trailing, batch, parts).map(Launch::Done)
+    }
+
+    /// The output buffer of a batch [`Self::launch_rows`] queued.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure; [`Fault::Failed`] for a batch this session did not queue (the
+    /// default: a session that queues nothing).
+    fn finish_rows(&mut self, pending: Pending) -> Result<Vec<f32>, Fault> {
+        let _ = pending;
+        Err(not_queued())
+    }
+
+    /// [`Self::compact_rows`] split in two, as [`Self::launch_rows`]; `None` when the session has
+    /// no compact read (nothing was run).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::compact_rows`].
+    fn launch_compact(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<Launch<CompactRows>>, Fault> {
+        Ok(self.compact_rows(trailing, batch, parts)?.map(Launch::Done))
+    }
+
+    /// The compact answer of a batch [`Self::launch_compact`] queued.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::finish_rows`].
+    fn finish_compact(&mut self, pending: Pending) -> Result<CompactRows, Fault> {
+        let _ = pending;
+        Err(not_queued())
+    }
 }
 
 impl RowsRun for Box<dyn RowsRun> {
@@ -101,6 +154,32 @@ impl RowsRun for Box<dyn RowsRun> {
     ) -> Result<Option<BestRows>, Fault> {
         (**self).best_rows(trailing, batch, parts)
     }
+
+    fn launch_rows(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Launch<Vec<f32>>, Fault> {
+        (**self).launch_rows(trailing, batch, parts)
+    }
+
+    fn finish_rows(&mut self, pending: Pending) -> Result<Vec<f32>, Fault> {
+        (**self).finish_rows(pending)
+    }
+
+    fn launch_compact(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        parts: &[DeviceSource],
+    ) -> Result<Option<Launch<CompactRows>>, Fault> {
+        (**self).launch_compact(trailing, batch, parts)
+    }
+
+    fn finish_compact(&mut self, pending: Pending) -> Result<CompactRows, Fault> {
+        (**self).finish_compact(pending)
+    }
 }
 
 /// What a batch of calls produced: each call's rows and their width.
@@ -115,13 +194,40 @@ fn run_batch<'a>(
     jobs: &[&InferJob],
     buffer: &'a mut Vec<f32>,
 ) -> Result<Cut<'a>, Fault> {
-    let (parts, rows) = first_inputs(jobs)?;
+    let batched = Batched::of(jobs)?;
+    *buffer = run.rows(batched.trailing, batched.batch, &batched.parts)?;
+    cut(buffer, &batched.rows)
+}
+
+/// The calls of a batch as one session batch: their device ranges, rows per call, total rows and
+/// the input shape after the batch dimension.
+struct Batched<'a> {
+    parts: Vec<DeviceSource>,
+    rows: Vec<usize>,
+    batch: usize,
+    trailing: &'a [i64],
+}
+
+impl<'a> Batched<'a> {
+    fn of(jobs: &[&'a InferJob]) -> Result<Self, Fault> {
+        let (parts, rows) = first_inputs(jobs)?;
+        let batch: usize = rows.iter().sum();
+        let first = jobs
+            .first()
+            .and_then(|j| j.inputs.first())
+            .ok_or_else(|| Fault::Failed("a batch of no calls".into()))?;
+        Ok(Self {
+            parts,
+            rows,
+            batch,
+            trailing: first.shape.get(1..).unwrap_or(&[]),
+        })
+    }
+}
+
+/// `buffer`, the output of calls of `rows` rows each, cut back per call.
+fn cut<'a>(buffer: &'a [f32], rows: &[usize]) -> Result<Cut<'a>, Fault> {
     let batch: usize = rows.iter().sum();
-    let first = jobs
-        .first()
-        .and_then(|j| j.inputs.first())
-        .ok_or_else(|| Fault::Failed("a batch of no calls".into()))?;
-    *buffer = run.rows(first.shape.get(1..).unwrap_or(&[]), batch, &parts)?;
     if batch == 0 || buffer.is_empty() || !buffer.len().is_multiple_of(batch) {
         return Err(Fault::Failed(format!(
             "{} output values for {batch} images",
@@ -129,9 +235,9 @@ fn run_batch<'a>(
         )));
     }
     let row_len = buffer.len() / batch;
-    let cut = split_rows(buffer, &rows, row_len)?;
+    let pieces = split_rows(buffer, rows, row_len)?;
     Ok(Cut {
-        per_job: rows.into_iter().zip(cut).collect(),
+        per_job: rows.iter().copied().zip(pieces).collect(),
         row_len,
     })
 }
@@ -196,132 +302,6 @@ impl<R: RowsRun> Forward for PlateForward<R> {
                 ])
             })
             .collect()
-    }
-}
-
-/// SCRFD: the nine head tensors of the shipped graph, split from the session's cell rows, or, for
-/// a call that asks for [`cells::NAMES`], the cells at or above the session's floor. The anchor grid
-/// is the batch's own input shape, one of the shapes the session was built for.
-///
-/// A call that asks for cells is always answered: by the session's compact read when it has one and
-/// every call of the batch asks for cells, else from the full read as images that hold every cell.
-pub struct ScrfdForward<R: RowsRun> {
-    run: R,
-    spec: ScrfdSpec,
-    // lives as long as the session: the engine's floor table forgets the floor when it is dropped
-    _offer: Option<FloorGuard>,
-}
-
-impl<R: RowsRun> ScrfdForward<R> {
-    /// The forward pass over `run`, a detector of `spec`.
-    pub fn new(run: R, spec: ScrfdSpec) -> Self {
-        Self {
-            run,
-            spec,
-            _offer: None,
-        }
-    }
-
-    /// This forward pass, the floor it offers callers kept in the engine's table while it lives.
-    #[must_use]
-    pub fn offering(self, offer: FloorGuard) -> Self {
-        Self {
-            _offer: Some(offer),
-            ..self
-        }
-    }
-
-    /// The compact read of every call of `jobs`, answered per call; `None` when the session has
-    /// none.
-    fn compact(&mut self, jobs: &[&InferJob]) -> Result<Option<Vec<Outputs>>, Fault> {
-        let (parts, rows) = first_inputs(jobs)?;
-        let batch: usize = rows.iter().sum();
-        let trailing = jobs
-            .first()
-            .and_then(|j| j.inputs.first())
-            .and_then(|i| i.shape.get(1..))
-            .unwrap_or(&[]);
-        let Some((floor, images)) = self.run.compact_rows(trailing, batch, &parts)? else {
-            return Ok(None);
-        };
-        if images.len() != batch {
-            return Err(Fault::Failed(format!(
-                "{} images read for {batch}",
-                images.len()
-            )));
-        }
-        let mut images = images.into_iter();
-        let mut answers = Vec::with_capacity(rows.len());
-        for n in rows {
-            let cells = images
-                .by_ref()
-                .take(n)
-                .map(|image| match image {
-                    ImageRows::Kept(kept) => order_rows(&kept.ids, &kept.values)
-                        .map(|(ids, values)| CellImage { floor, ids, values })
-                        .map_err(|e| Fault::Failed(format!("a compact read: {e}"))),
-                    ImageRows::Whole(rows) => Ok(CellImage::whole(rows)),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            answers.push(cells::tensors(&cells));
-        }
-        Ok(Some(answers))
-    }
-
-    /// The nine head tensors of `n` images of `rows`.
-    fn heads(&self, input_hw: (usize, usize), n: usize, rows: &[f32]) -> Outputs {
-        let heads = Heads::split(&self.spec, input_hw, rows, n);
-        let mut out = Vec::with_capacity(9);
-        for (what, width) in [("score", 1usize), ("bbox", 4), ("kps", 10)] {
-            for (level, stride) in STRIDES.iter().enumerate() {
-                let anchors = heads[0].levels[level].scores.len();
-                let mut values = Vec::with_capacity(n * anchors * width);
-                for image in &heads {
-                    let l = &image.levels[level];
-                    values.extend_from_slice(match what {
-                        "score" => &l.scores,
-                        "bbox" => &l.boxes,
-                        _ => &l.points,
-                    });
-                }
-                out.push(fp32(
-                    &format!("{what}_{stride}"),
-                    vec![dim(n), dim(anchors), dim(width)],
-                    &values,
-                ));
-            }
-        }
-        out
-    }
-}
-
-impl<R: RowsRun> Forward for ScrfdForward<R> {
-    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
-        let input_hw = first_input_hw(jobs)?;
-        let asks: Vec<bool> = jobs.iter().map(|j| cells::asked(&j.outputs)).collect();
-        if asks.iter().all(|a| *a)
-            && let Some(answers) = self.compact(jobs)?
-        {
-            return Ok(answers);
-        }
-        let mut buffer = Vec::new();
-        let cut = run_batch(&mut self.run, jobs, &mut buffer)?;
-        Ok(cut
-            .per_job
-            .iter()
-            .zip(&asks)
-            .map(|(&(n, rows), &cells_asked)| {
-                if cells_asked {
-                    let whole: Vec<CellImage> = rows
-                        .chunks(cut.row_len)
-                        .map(|image| CellImage::whole(image.to_vec()))
-                        .collect();
-                    cells::tensors(&whole)
-                } else {
-                    self.heads(input_hw, n, rows)
-                }
-            })
-            .collect())
     }
 }
 
@@ -454,7 +434,9 @@ impl<R: RowsRun> Forward for OcrRecForward<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::branches::faces::cells::{self, CellImage};
     use crate::models::wired::test_support::{job_of, rows_of_run};
+    use faces_rs::scrfd::ScrfdSpec;
 
     #[test]
     fn embeddings_are_cut_per_call_in_call_order() {

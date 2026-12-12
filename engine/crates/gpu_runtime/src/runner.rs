@@ -20,6 +20,13 @@
 //!   (ignoring the delay), and waits for the thread with a timeout; a runner that does not stop in
 //!   time is reported, never killed.
 //!
+//! - **Batches in flight.** An [`Executor`] splits a batch in two: [`Executor::launch`] queues it
+//!   on the card and [`Executor::complete_oldest`] waits for its outputs and answers its jobs. The
+//!   thread launches the next due batch before it waits for the current one, so the card has
+//!   queued work while the host reads and answers, and never has more than [`MAX_IN_FLIGHT`]
+//!   launched batches waiting. Answers come in launch order. With nothing due the thread completes
+//!   what is in flight before it sleeps, and a shutdown completes it before the thread ends.
+//!
 //! A panicking executor loses its batch (its jobs' reply channels close, which their owners see as
 //! a failure) but does not stop the runner.
 
@@ -37,6 +44,44 @@ use crate::model::{Job, JobError, LoadError};
 
 /// The longest the thread sleeps without looking at its batcher again.
 const MAX_IDLE_WAIT: Duration = Duration::from_secs(1);
+
+/// The most batches launched on the card and not yet waited for, per model. Two keep the card
+/// busy through the host's read-and-answer of one batch; a third would only hold more of the
+/// session's readback blocks and the callers' input slots for no gain.
+pub const MAX_IN_FLIGHT: usize = 2;
+
+/// What the thread of a model runs: a batch is launched, then completed later, so the next batch
+/// can be launched in between. A step that panics has dropped the batch it held, so the thread
+/// can go on with the others.
+pub trait Executor<J, K>: Send + 'static {
+    /// Queue `batch` on the card. It returns without waiting for the outputs when it can; the
+    /// batch is then in flight until [`Self::complete_oldest`] reaches it. An error answers the
+    /// batch's own jobs, never the ones in flight.
+    fn launch(&mut self, batch: Batch<J, K>);
+
+    /// Wait for the oldest batch in flight and answer its jobs; nothing when none is.
+    fn complete_oldest(&mut self);
+
+    /// The batches launched and not completed.
+    fn in_flight(&self) -> usize;
+}
+
+/// A closure is an executor that runs each batch to its answers inside [`Executor::launch`]:
+/// nothing is ever in flight.
+impl<J, K, F> Executor<J, K> for F
+where
+    F: FnMut(Batch<J, K>) + Send + 'static,
+{
+    fn launch(&mut self, batch: Batch<J, K>) {
+        self(batch);
+    }
+
+    fn complete_oldest(&mut self) {}
+
+    fn in_flight(&self) -> usize {
+        0
+    }
+}
 
 /// Why a submission was not queued. Each carries the item back.
 pub enum SubmitError<T> {
@@ -196,8 +241,8 @@ impl<J, K> std::fmt::Debug for ModelRunner<J, K> {
 
 impl<J: Job, K: Clone + Eq + Hash + Send + 'static> ModelRunner<J, K> {
     /// Start the thread of `model`. `setup` runs on it first and builds the executor (the load
-    /// and the warm-up happen there); `exec` then runs each batch, owns its jobs and answers each
-    /// through [`Job::finish`]. The call returns once the setup has finished.
+    /// and the warm-up happen there); the executor then runs each batch, owns its jobs and answers
+    /// each through [`Job::finish`]. The call returns once the setup has finished.
     ///
     /// # Errors
     ///
@@ -211,7 +256,7 @@ impl<J: Job, K: Clone + Eq + Hash + Send + 'static> ModelRunner<J, K> {
         setup: impl FnOnce() -> Result<E, LoadError> + Send + 'static,
     ) -> Result<Self, RunnerError>
     where
-        E: FnMut(Batch<J, K>) + Send + 'static,
+        E: Executor<J, K>,
     {
         let shared = Arc::new(Shared {
             model: model.clone(),
@@ -314,8 +359,10 @@ impl<J, K> Drop for ModelRunner<J, K> {
 }
 
 /// The thread's loop: dispatch what is due, sleep until the next deadline or a submission.
-fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, mut exec: impl FnMut(Batch<J, K>)) {
+fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, mut exec: impl Executor<J, K>) {
     let mut st = shared.lock();
+    // What the executor spent on the batch it last finished, launch and wait together.
+    let mut spent = Duration::ZERO;
     loop {
         let now = shared.clock.now();
         let Polled { expired, next } = if st.closing {
@@ -333,12 +380,24 @@ fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, mut exec: impl FnMut
         let wait = match next {
             Poll::Ready(batch) => {
                 drop(st);
-                let started = Instant::now();
-                if catch_unwind(AssertUnwindSafe(|| exec(batch))).is_err() {
-                    tracing::error!(model = %shared.model, "a model executor panicked; its batch is lost");
+                let before = exec.in_flight();
+                spent += timed(shared, || exec.launch(batch));
+                // The card has this batch queued; the one before it is waited for only now.
+                if exec.in_flight() >= MAX_IN_FLIGHT {
+                    spent += timed(shared, || exec.complete_oldest());
                 }
                 st = shared.lock();
-                st.core.record_exec(started.elapsed());
+                if exec.in_flight() <= before {
+                    st.core.record_exec(std::mem::take(&mut spent));
+                }
+                continue;
+            }
+            // Nothing is due: answer what is in flight before sleeping or ending.
+            Poll::Empty | Poll::WaitUntil(_) if exec.in_flight() > 0 => {
+                drop(st);
+                spent += timed(shared, || exec.complete_oldest());
+                st = shared.lock();
+                st.core.record_exec(std::mem::take(&mut spent));
                 continue;
             }
             Poll::Empty if st.closing => return,
@@ -350,4 +409,14 @@ fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, mut exec: impl FnMut
             .wait_timeout(st, wait)
             .map_or_else(|e| e.into_inner().0, |(guard, _)| guard);
     }
+}
+
+/// Run one executor step and say how long it took; a panic loses what the step held (its jobs'
+/// reply channels close) and the thread carries on.
+fn timed<J, K>(shared: &Shared<J, K>, step: impl FnOnce()) -> Duration {
+    let started = Instant::now();
+    if catch_unwind(AssertUnwindSafe(step)).is_err() {
+        tracing::error!(model = %shared.model, "a model executor panicked; its batch is lost");
+    }
+    started.elapsed()
 }
