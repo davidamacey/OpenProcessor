@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from src.clients import frame_engine
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_inference
 
 
@@ -17,12 +17,12 @@ W, H = 800, 400
 def _engine(boxes: list[list[float]]) -> engine_inference.Engine:
     n = len(boxes)
     outputs = {
-        wire.FACE_BOXES: np.array(boxes, np.float32).reshape(n, 4),
-        wire.FACE_LANDMARKS: np.full((n, 10), 100.0, np.float32),
-        wire.FACE_SCORES: np.linspace(0.9, 0.5, n, dtype=np.float32),
-        wire.FACE_BLUR_SUMS: np.zeros((n, 3), np.int64),
-        wire.FACE_EMBEDDINGS: np.eye(n, 512, dtype=np.float32),
-        wire.FACE_EMBEDDED: np.ones(n, np.bool_),
+        engine_out.FACE_BOXES: np.array(boxes, np.float32).reshape(n, 4),
+        engine_out.FACE_LANDMARKS: np.full((n, 10), 100.0, np.float32),
+        engine_out.FACE_SCORES: np.linspace(0.9, 0.5, n, dtype=np.float32),
+        engine_out.FACE_BLUR_SUMS: np.zeros((n, 3), np.int64),
+        engine_out.FACE_EMBEDDINGS: np.eye(n, 512, dtype=np.float32),
+        engine_out.FACE_EMBEDDED: np.ones(n, np.bool_),
     }
     answer = frame_engine.EngineAnswer(wire.STATUS_OK, 'test', {}, outputs)
     return engine_inference.Engine(answer, W, H)

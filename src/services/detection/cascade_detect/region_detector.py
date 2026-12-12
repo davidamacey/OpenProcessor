@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.suppression import SuppressionSettings
 from src.services.curation.ingest_gpu_decode import EngineFailure, call_engine, engine_failure_kind
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
@@ -122,9 +122,9 @@ class RegionDetector:
         return found
 
     def _candidates(self, outputs: dict[str, object], n_boxes: int) -> list[list[RegionCandidate]]:
-        counts = np.asarray(outputs[wire.REGION_COUNTS]).reshape(-1)
-        found = np.asarray(outputs[wire.REGION_BOXES], np.float64).reshape(-1, 4)
-        scores = np.asarray(outputs[wire.REGION_SCORES], np.float64).reshape(-1)
+        counts = np.asarray(outputs[engine_out.REGION_COUNTS]).reshape(-1)
+        found = np.asarray(outputs[engine_out.REGION_BOXES], np.float64).reshape(-1, 4)
+        scores = np.asarray(outputs[engine_out.REGION_SCORES], np.float64).reshape(-1)
         if len(counts) != n_boxes or int(counts.sum()) != len(found) or len(scores) != len(found):
             logger.warning('region_infer_wrong_rows: boxes=%d counts=%s', n_boxes, counts.tolist())
             return []

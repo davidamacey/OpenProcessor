@@ -34,7 +34,7 @@ can, as before.
 
 The engine answers per photo and per branch; `engine_inference.py` maps its tensors to the route's
 answer (letterbox boxes to normalized corners, face landmarks, OCR quads to boxes and texts) with the
-`BRANCH_OUTPUTS` table of `src/domain/frame_engine_wire.py`.
+`BRANCH_OUTPUTS` table of `src/domain/frame_engine_outputs.py`.
 
 Text is the one thing the API encodes itself: `src/services/inference.py` and
 `src/services/clip_text_encoder.py` turn query text into a vector in the deployment's encoder family

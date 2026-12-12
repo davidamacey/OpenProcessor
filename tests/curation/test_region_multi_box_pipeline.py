@@ -231,7 +231,7 @@ class TestPerBoxEmbeddings:
 
         import scripts.curation.worker.region_embed_stage as region_embed_stage_mod
         from scripts.curation.worker import bulk_writer as bulk_writer_mod
-        from src.domain import frame_engine_wire as wire
+        from src.domain import frame_engine_outputs as engine_out
 
         # Which source-frame boxes the embed stage asked the engine to embed.
         crop_calls: list[Any] = []
@@ -239,7 +239,7 @@ class TestPerBoxEmbeddings:
         async def _engine(_pool: Any, _photo: Any, _plan: Any, rows: Any, *, caller: str) -> Any:
             crop_calls.extend(tuple(float(v) for v in r) for r in rows)
             vectors = np.tile(np.array([0.0, 1.0, 0.0], dtype=np.float32), (len(rows), 1))
-            return type('Answer', (), {'outputs': {wire.CROP_EMBEDDINGS: vectors}})()
+            return type('Answer', (), {'outputs': {engine_out.CROP_EMBEDDINGS: vectors}})()
 
         async def _photo(path: str) -> str:
             return path

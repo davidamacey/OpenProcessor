@@ -46,6 +46,7 @@ SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
+    'src/domain/frame_engine_outputs.py',
     'src/domain/frame_engine_derived.py',
     'src/domain/frame_engine_detectors.py',
     'src/domain/frame_engine_suppression.py',
@@ -340,7 +341,12 @@ def _tensors(datatypes: Mapping[str, str]) -> list[dict[str, Any]]:
 
 def render_protocol() -> dict[str, Any]:
     from src.clients import frame_engine as client
-    from src.domain import decode_route, derived_keys, frame_engine_wire as wire
+    from src.domain import (
+        decode_route,
+        derived_keys,
+        frame_engine_outputs as engine_out,
+        frame_engine_wire as wire,
+    )
     from src.domain.image_geometry import CROP_FILL
     from src.domain.processing_plan import CONDITIONAL
     from src.domain.suppression import MAX_DET
@@ -360,9 +366,13 @@ def render_protocol() -> dict[str, Any]:
             'engine_error_prefix': wire.ENGINE_ERROR_PREFIX,
         },
         'inputs': input_tensors,
-        'outputs': _tensors(wire.OUTPUT_DATATYPES),
-        'always_present_outputs': [wire.STATUS, wire.DECODE_ROUTE, wire.BRANCH_STATUS],
-        'size_output': wire.SIZE,
+        'outputs': _tensors(engine_out.OUTPUT_DATATYPES),
+        'always_present_outputs': [
+            engine_out.STATUS,
+            engine_out.DECODE_ROUTE,
+            engine_out.BRANCH_STATUS,
+        ],
+        'size_output': engine_out.SIZE,
         'outputs_filter': {'applies_to_every_output': True, 'empty_request_means_all': True},
         'implemented_calls': sorted(
             ['ServerLive', 'ServerReady', 'ModelReady', 'ModelMetadata', 'ModelInfer']
@@ -403,12 +413,12 @@ def render_protocol() -> dict[str, Any]:
         ],
         'branches': list(wire.ENGINE_BRANCHES),
         'built_branches': sorted(wire.BUILT_BRANCHES),
-        'branch_outputs': {name: list(names) for name, names in wire.BRANCH_OUTPUTS.items()},
-        'boxes_crops_outputs': list(wire.BOXES_CROPS_OUTPUTS),
-        'crops_inline_outputs': list(wire.CROPS_OUTPUTS),
+        'branch_outputs': {name: list(names) for name, names in engine_out.BRANCH_OUTPUTS.items()},
+        'boxes_crops_outputs': list(engine_out.BOXES_CROPS_OUTPUTS),
+        'crops_inline_outputs': list(engine_out.CROPS_OUTPUTS),
         'derivatives': {
             'field': wire.DERIVATIVES,
-            'output': wire.DERIVATIVE_JPEGS,
+            'output': engine_out.DERIVATIVE_JPEGS,
             'formats': list(wire.RENDITION_FORMATS),
             'side_range': list(wire.RENDITION_SIDE_RANGE),
             'default_quality': wire.DEFAULT_RENDITION_QUALITY,

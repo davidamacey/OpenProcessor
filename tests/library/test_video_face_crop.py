@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from src.clients import frame_engine, photo_path_errors
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_people_reads as reads
-from src.domain import frame_engine_wire as wire, video_keys
+from src.domain import frame_engine_outputs as engine_out, video_keys
 from src.domain.content_ref import ContentRef
 from src.routers.curation import library_people
 from src.schemas.curation.library_people import FaceThumbnailQuery
@@ -212,7 +212,7 @@ async def test_a_video_face_is_rendered_from_the_still_key_the_native_front_and_
         sent['source'] = source
         sent['derived'] = kwargs['derived']
         name = derived_files.CropCut(BOX, max_side=160).name
-        return type('Answer', (), {'outputs': {wire.DERIVED_NAMES: [name.encode()]}})()
+        return type('Answer', (), {'outputs': {engine_out.DERIVED_NAMES: [name.encode()]}})()
 
     @contextlib.asynccontextmanager
     async def pool() -> Any:

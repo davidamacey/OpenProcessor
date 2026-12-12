@@ -1,7 +1,7 @@
 """The photo's sharpness and exposure, reduced from the engine's integer sums.
 
 The engine's ``signals`` branch answers five sums of one picture (``quality_sums``, see
-:data:`src.domain.frame_engine_wire.QUALITY_SUMS`); its ``faces`` branch answers three sums per
+:data:`src.domain.frame_engine_outputs.QUALITY_SUMS`); its ``faces`` branch answers three sums per
 face box (``face_blur_sums``: pixels, Laplacian sum, Laplacian sum of squares). The definitions are
 run R5's (``docs/research/photo_quality_eval.md``, ``scripts/research/photo_quality/signals.py``):
 sharpness is the variance of the 4-neighbour Laplacian, ``(n * squares - sum^2) / n^2``, and a

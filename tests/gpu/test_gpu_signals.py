@@ -23,7 +23,11 @@ from PIL import Image
 
 from scripts.codegen import frame_engine_colour_goldens as colour_twin
 from scripts.codegen.frame_engine_signals_goldens import pattern, r5, sums
-from src.domain import colours as colour_domain, frame_engine_wire as wire
+from src.domain import (
+    colours as colour_domain,
+    frame_engine_outputs as engine_out,
+    frame_engine_wire as wire,
+)
 
 
 pytestmark = pytest.mark.gpu
@@ -66,7 +70,11 @@ def _ask(
     r = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
     status = bytes(r.as_numpy('status')[0]).decode()
     branches = json.loads(r.as_numpy('branch_status')[0])
-    return status, branches, r.as_numpy(wire.COLOUR_COUNTS if colours else wire.QUALITY_SUMS)
+    return (
+        status,
+        branches,
+        r.as_numpy(engine_out.COLOUR_COUNTS if colours else engine_out.QUALITY_SUMS),
+    )
 
 
 def _png(rgb: np.ndarray) -> bytes:

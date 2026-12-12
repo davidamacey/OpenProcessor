@@ -10,7 +10,7 @@ from PIL import Image
 
 from src.clients import photo_path_keys
 from src.clients.frame_engine import EngineAnswer
-from src.domain import derived_keys, frame_engine_wire as wire
+from src.domain import derived_keys, frame_engine_outputs as engine_out, frame_engine_wire as wire
 
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ class FakeDerivedEngine:
         for rendition in derived.renditions:
             self._write('thumbs', derived_keys.rendition_file_name(rendition), derived)
         shown = [] if self.skip_writes else [n.encode() for n in names]
-        return EngineAnswer(wire.STATUS_OK, 'gpu', {}, {wire.DERIVED_NAMES: shown})
+        return EngineAnswer(wire.STATUS_OK, 'gpu', {}, {engine_out.DERIVED_NAMES: shown})
 
     def _write(self, kind: str, name: str, derived: wire.DerivedSpec) -> None:
         if not self.skip_writes:

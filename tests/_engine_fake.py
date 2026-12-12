@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients import frame_engine
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.suppression import SuppressionSettings
 from src.services import engine_inference
 
@@ -32,11 +32,13 @@ def letterbox_box(nx1: float, ny1: float, nx2: float, ny2: float) -> list[float]
 
 def detect_outputs(boxes: list[list[float]], scores: list[float], classes: list[int]) -> dict:
     return {
-        wire.DET_BOXES: np.array([letterbox_box(*b) for b in boxes], np.float32).reshape(-1, 4),
-        wire.DET_SCORES: np.array(scores, np.float32),
-        wire.DET_CLASSES: np.array(classes, np.int32),
-        wire.LETTERBOX: np.array([SCALE, PAD_W, PAD_H]),
-        wire.BLUR_SUMS: np.zeros((len(boxes) + 1, 3), np.int64),
+        engine_out.DET_BOXES: np.array([letterbox_box(*b) for b in boxes], np.float32).reshape(
+            -1, 4
+        ),
+        engine_out.DET_SCORES: np.array(scores, np.float32),
+        engine_out.DET_CLASSES: np.array(classes, np.int32),
+        engine_out.LETTERBOX: np.array([SCALE, PAD_W, PAD_H]),
+        engine_out.BLUR_SUMS: np.zeros((len(boxes) + 1, 3), np.int64),
     }
 
 
@@ -48,25 +50,27 @@ def unit(width: int, rows: int = 1, seed: int = 0) -> np.ndarray:
 def face_outputs(n: int) -> dict:
     boxes = np.array([[20, 10, 60, 50]] * n, np.float32)
     return {
-        wire.FACE_BOXES: boxes,
-        wire.FACE_SCORES: np.full(n, 0.9, np.float32),
-        wire.FACE_LANDMARKS: np.tile(np.arange(10, dtype=np.float32) + 10, (n, 1)),
-        wire.FACE_BLUR_SUMS: np.zeros((n, 3), np.int64),
-        wire.FACE_OVERFLOW: np.zeros(1, np.int32),
-        wire.FACE_EMBEDDINGS: unit(512, n, seed=3),
-        wire.FACE_EMBEDDED: np.ones(n, np.bool_),
+        engine_out.FACE_BOXES: boxes,
+        engine_out.FACE_SCORES: np.full(n, 0.9, np.float32),
+        engine_out.FACE_LANDMARKS: np.tile(np.arange(10, dtype=np.float32) + 10, (n, 1)),
+        engine_out.FACE_BLUR_SUMS: np.zeros((n, 3), np.int64),
+        engine_out.FACE_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.FACE_EMBEDDINGS: unit(512, n, seed=3),
+        engine_out.FACE_EMBEDDED: np.ones(n, np.bool_),
     }
 
 
 def ocr_outputs(texts: list[str], det: float = 0.9, rec: float = 0.95) -> dict:
     n = len(texts)
     return {
-        wire.OCR_QUADS: np.tile(np.array([10, 10, 50, 10, 50, 20, 10, 20], np.float32), (n, 1)),
-        wire.OCR_TEXTS: np.array([t.encode() for t in texts], dtype=object),
-        wire.OCR_SCORES: np.full(n, rec, np.float32),
-        wire.OCR_CHAR_MIN: np.full(n, rec, np.float32),
-        wire.OCR_DET_SCORES: np.full(n, det, np.float32),
-        wire.OCR_OVERFLOW: np.zeros(1, np.int32),
+        engine_out.OCR_QUADS: np.tile(
+            np.array([10, 10, 50, 10, 50, 20, 10, 20], np.float32), (n, 1)
+        ),
+        engine_out.OCR_TEXTS: np.array([t.encode() for t in texts], dtype=object),
+        engine_out.OCR_SCORES: np.full(n, rec, np.float32),
+        engine_out.OCR_CHAR_MIN: np.full(n, rec, np.float32),
+        engine_out.OCR_DET_SCORES: np.full(n, det, np.float32),
+        engine_out.OCR_OVERFLOW: np.zeros(1, np.int32),
     }
 
 
@@ -98,7 +102,7 @@ class FakeEngine:
             plan.reported(), ('ok', '')
         )
         branches.update(self.branch_states)
-        out = {wire.SIZE: np.array([WIDTH, HEIGHT], np.int32), **self.outputs}
+        out = {engine_out.SIZE: np.array([WIDTH, HEIGHT], np.int32), **self.outputs}
         return frame_engine.EngineAnswer(self.status, wire.GPU, branches, out)
 
 

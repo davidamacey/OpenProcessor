@@ -21,7 +21,7 @@ import numpy as np
 
 from src.clients.pe_encoder import _l2_normalize
 from src.core.exceptions import EngineUnavailableError
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.decode_route import GPU
 from src.services.curation.ingest_gpu_decode import (
     EngineFailure,
@@ -135,11 +135,13 @@ async def embed_on_gpu(
             raise EngineUnavailableError(answer.detail)
         return None
     whole = (
-        _l2_normalize(answer.outputs[wire.WHOLE_EMBEDDING].astype(np.float32)) if frame else None
+        _l2_normalize(answer.outputs[engine_out.WHOLE_EMBEDDING].astype(np.float32))
+        if frame
+        else None
     )
     vectors = np.zeros((0, 0), np.float32)
     if len(rows):
-        vectors = _l2_normalize(answer.outputs[wire.CROP_EMBEDDINGS].astype(np.float32))
+        vectors = _l2_normalize(answer.outputs[engine_out.CROP_EMBEDDINGS].astype(np.float32))
         if vectors.ndim != 2 or vectors.shape[0] != rows.shape[0]:
             msg = f'the engine answered {vectors.shape} embeddings for {rows.shape[0]} boxes'
             raise ValueError(msg)

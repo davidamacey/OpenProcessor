@@ -1,5 +1,5 @@
 //! The tensor groups of the branches: names, datatypes and shapes are
-//! `frame_engine_wire.OUTPUT_DATATYPES`, `BRANCH_OUTPUTS` and the contract's shapes.
+//! `frame_engine_outputs.OUTPUT_DATATYPES`, `BRANCH_OUTPUTS` and the contract's shapes.
 
 use serde::Deserialize;
 

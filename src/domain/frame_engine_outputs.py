@@ -1,0 +1,172 @@
+"""Frame engine protocol, version 1: the output tensors, their KServe datatypes and the outputs of
+each branch, shared by the engine and the API.
+
+The plan and its parser are :mod:`src.domain.frame_engine_wire`; this module holds only the names
+an answer carries, so a reader of the answer needs no plan code. Pure constants, standard library
+only, so the engine image carries this module without the API.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+# Outputs
+STATUS = 'status'
+DECODE_ROUTE = 'decode_route'
+FRAME = 'frame'
+BRANCH_STATUS = 'branch_status'
+SIZE = 'size'
+DET_BOXES = 'det_boxes'
+DET_SCORES = 'det_scores'
+DET_CLASSES = 'det_classes'
+#: Per kept box, the index of the detector that gave it (0 is the main one).
+DET_SOURCE = 'det_source'
+LETTERBOX = 'letterbox'
+#: One ``[scale, pad_w, pad_h]`` row per detector of the plan, in plan order (row 0 equals
+#: ``letterbox``); a detector that failed has a zero row.
+DET_LETTERBOX = 'det_letterbox'
+#: A JSON list ``[{"detector": 2, "error": "<text>"}]`` of the later detectors that failed; ``[]``
+#: when none did.
+DETECTOR_ERRORS = 'detector_errors'
+WHOLE_EMBEDDING = 'whole_embedding'
+CROP_EMBEDDINGS = 'crop_embeddings'
+CROP_EMBEDDED = 'crop_embedded'
+BLUR_SUMS = 'blur_sums'
+CROP_JPEGS = 'crop_jpegs'
+FACE_BOXES = 'face_boxes'
+FACE_SCORES = 'face_scores'
+FACE_LANDMARKS = 'face_landmarks'
+FACE_BLUR_SUMS = 'face_blur_sums'
+FACE_OVERFLOW = 'face_overflow'
+FACE_EMBEDDINGS = 'face_embeddings'
+FACE_EMBEDDED = 'face_embedded'
+OCR_QUADS = 'ocr_quads'
+OCR_TEXTS = 'ocr_texts'
+OCR_SCORES = 'ocr_scores'
+OCR_CHAR_MIN = 'ocr_char_min'
+OCR_DET_SCORES = 'ocr_det_scores'
+OCR_OVERFLOW = 'ocr_overflow'
+REGION_BOXES = 'region_boxes'
+REGION_SCORES = 'region_scores'
+REGION_CLASSES = 'region_classes'
+REGION_COUNTS = 'region_counts'
+DERIVATIVE_JPEGS = 'derivative_jpegs'
+DERIVED_NAMES = 'derived_names'
+#: One element: the photo's ThumbHash placeholder (at most 100 bytes), made from the frame the
+#: engine holds and answered only with ``derived``; left out when the photo cannot give one.
+THUMBHASH = 'thumbhash'
+#: INT64 ``[1, 5]`` of the branch ``signals``: pixels, Laplacian sum, Laplacian sum of squares, dark
+#: count (grey <= 5) and bright count (grey >= 250) of the photo's picture at a long edge of at
+#: most 1024 px (run R5's definitions, the grey of ``lap_sums``). The reader reduces it: sharpness =
+#: ``(n * squares - sum^2) / n^2`` (0.0 under 2 pixels on a side, as R5's ``laplacian_variance``);
+#: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
+#: "exposure bad".
+QUALITY_SUMS = 'quality_sums'
+#: INT64 ``[2, 12]`` of the branch ``signals``: the pixels of the same picture in each class, the eleven
+#: basic colours in :data:`src.domain.colours.PALETTE` order and then unnamed; row 0 is the whole picture,
+#: row 1 its centre box. The reader keeps up to three colours (``pick_colours``).
+COLOUR_COUNTS = 'colour_counts'
+#: FP32 ``[n, 4]`` of the branch ``pose``: each person box as ``x1, y1, x2, y2``, normalized to the
+#: displayed photo (after orientation), each value clamped to 0 to 1.
+POSE_BOXES = 'pose_boxes'
+#: FP32 ``[n, K * 3]`` of the branch ``pose``: the ``K`` key points of each box in the model's order
+#: (``K`` is the model's ``kpt_shape[0]``), as ``x, y, visibility`` triples; ``x`` and ``y`` are
+#: normalized to the displayed photo and clamped to 0 to 1, visibility is the model's, 0 to 1.
+POSE_KEYPOINTS = 'pose_keypoints'
+#: FP32 ``[n]`` of the branch ``pose``: each box's score.
+POSE_SCORES = 'pose_scores'
+#: INT32 ``[n]`` of the branch ``pose``: each box's class id in the pose model's own classes.
+POSE_CLASSES = 'pose_classes'
+
+OUTPUT_DATATYPES: Mapping[str, str] = {
+    STATUS: 'BYTES',
+    DECODE_ROUTE: 'BYTES',
+    BRANCH_STATUS: 'BYTES',
+    SIZE: 'INT32',
+    FRAME: 'INT32',
+    DET_BOXES: 'FP32',
+    DET_SCORES: 'FP32',
+    DET_CLASSES: 'INT32',
+    DET_SOURCE: 'INT32',
+    LETTERBOX: 'FP64',
+    DET_LETTERBOX: 'FP64',
+    DETECTOR_ERRORS: 'BYTES',
+    WHOLE_EMBEDDING: 'FP32',
+    CROP_EMBEDDINGS: 'FP32',
+    CROP_EMBEDDED: 'BOOL',
+    BLUR_SUMS: 'INT64',
+    CROP_JPEGS: 'BYTES',
+    FACE_BOXES: 'FP32',
+    FACE_SCORES: 'FP32',
+    FACE_LANDMARKS: 'FP32',
+    FACE_BLUR_SUMS: 'INT64',
+    FACE_OVERFLOW: 'INT32',
+    FACE_EMBEDDINGS: 'FP32',
+    FACE_EMBEDDED: 'BOOL',
+    OCR_QUADS: 'FP32',
+    OCR_TEXTS: 'BYTES',
+    OCR_SCORES: 'FP32',
+    OCR_CHAR_MIN: 'FP32',
+    OCR_DET_SCORES: 'FP32',
+    OCR_OVERFLOW: 'INT32',
+    REGION_BOXES: 'FP64',
+    REGION_SCORES: 'FP64',
+    REGION_CLASSES: 'INT32',
+    REGION_COUNTS: 'INT32',
+    DERIVATIVE_JPEGS: 'BYTES',
+    DERIVED_NAMES: 'BYTES',
+    THUMBHASH: 'BYTES',
+    QUALITY_SUMS: 'INT64',
+    COLOUR_COUNTS: 'INT64',
+    POSE_BOXES: 'FP32',
+    POSE_KEYPOINTS: 'FP32',
+    POSE_SCORES: 'FP32',
+    POSE_CLASSES: 'INT32',
+}
+
+BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
+    # boxes of every detector, the main one's first, each in the letterboxed input pixels of its own
+    # detector (``det_source`` names it, ``det_letterbox`` has its letterbox); ``detector_errors``
+    # names the later detectors that failed. A one-detector plan answers them too.
+    'detect': (
+        DET_BOXES,
+        DET_SCORES,
+        DET_CLASSES,
+        LETTERBOX,
+        BLUR_SUMS,
+        DET_SOURCE,
+        DET_LETTERBOX,
+        DETECTOR_ERRORS,
+    ),
+    # the pose model's boxes of the whole photo; with ``embed_crops`` or ``crops: inline`` the
+    # crop list is the detector's boxes and then these, in this order (``crop_embeddings`` and
+    # ``crop_jpegs`` rows follow it)
+    'pose': (POSE_BOXES, POSE_KEYPOINTS, POSE_SCORES, POSE_CLASSES),
+    'embed_frame': (WHOLE_EMBEDDING,),
+    'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
+    # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
+    # score first; blur sums [n, 3] as ``blur_sums``; overflow [1]: faces past ``max_faces``
+    'faces': (FACE_BOXES, FACE_SCORES, FACE_LANDMARKS, FACE_BLUR_SUMS, FACE_OVERFLOW),
+    # vectors [m, dim] of the faces marked in ``face_embedded`` [n] (a degenerate landmark set is not)
+    'face_embed': (FACE_EMBEDDINGS, FACE_EMBEDDED),
+    # One row per text line, in reading order: ``ocr_quads`` [n, 8] (x, y of the top-left,
+    # top-right, bottom-right, bottom-left corner, pixels of the oriented frame), ``ocr_texts`` [n],
+    # ``ocr_scores`` [n] (mean probability of the decoded characters), ``ocr_char_min`` [n] (the
+    # lowest), ``ocr_det_scores`` [n] (the detector's mean map value in the box); ``ocr_overflow``
+    # [1]: lines past ``max_lines`` that were detected and dropped (the lowest detector scores).
+    'ocr': (OCR_QUADS, OCR_TEXTS, OCR_SCORES, OCR_CHAR_MIN, OCR_DET_SCORES, OCR_OVERFLOW),
+    # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
+    # the given box, a score and a class each, and how many rows each given box has
+    'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
+    # the quality picture's five sums, then its colour counts, one row each
+    'signals': (QUALITY_SUMS, COLOUR_COUNTS),
+}
+CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
+#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
+#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
+#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
+BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)

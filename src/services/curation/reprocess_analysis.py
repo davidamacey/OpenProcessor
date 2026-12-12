@@ -37,7 +37,7 @@ from src.db.repos.pending_analysis import waiting_among
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import faces_of_photos
 from src.db.session import async_session_factory, project_tx
-from src.domain import frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.staged_analysis import (
     FACES_KEPT_REASON,
     LEDGER_KIND,
@@ -158,7 +158,7 @@ async def _read(
         return answer.reason
     if scope == 'faces' and (outage := await face_outage(answer)) is not None:
         raise EngineUnavailableError(outage.detail)
-    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    width, height = (int(v) for v in answer.outputs[engine_out.SIZE])
     return LibraryPhoto(
         photo.photo_key,
         photo.image_id,

@@ -36,17 +36,17 @@ def _paths(list_path: Path) -> list[Path]:
     return [Path(line) for line in lines if line and not line.startswith('#')]
 
 
-def summarise(answer: Any, wire: Any) -> dict[str, Any]:
+def summarise(answer: Any, engine_out: Any) -> dict[str, Any]:
     """What the Python client read (an ``EngineAnswer``) as the fields the Rust parser is held to:
     the status, the route, the branch states, and each output's datatype, shape and bytes."""
     outputs: dict[str, Any] = {}
     for name, value in answer.outputs.items():
-        if wire.OUTPUT_DATATYPES[name] == 'BYTES':
+        if engine_out.OUTPUT_DATATYPES[name] == 'BYTES':
             items = [bytes(v) for v in (value if isinstance(value, list) else value.reshape(-1))]
             outputs[name] = {'items_hex': [i.hex() for i in items]}
         else:
             outputs[name] = {
-                'datatype': wire.OUTPUT_DATATYPES[name],
+                'datatype': engine_out.OUTPUT_DATATYPES[name],
                 'shape': list(value.shape),
                 'hex': value.tobytes().hex(),
             }
@@ -64,7 +64,7 @@ async def run(args: argparse.Namespace) -> int:
     os.environ['OP_FRAME_ENGINE_URL'] = args.url
     from src.clients import frame_engine
     from src.config import DetectionProfile
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out
     from src.services.curation import ingest_gpu_decode
     from src.services.curation.ingest_policy import IngestPolicy
 
@@ -96,7 +96,9 @@ async def run(args: argparse.Namespace) -> int:
                 failed += 1
                 out.write(json.dumps({'path': str(path), 'error': str(exc)}) + '\n')
                 continue
-            out.write(json.dumps({'path': str(path), 'expected': summarise(answer, wire)}) + '\n')
+            out.write(
+                json.dumps({'path': str(path), 'expected': summarise(answer, engine_out)}) + '\n'
+            )
     await pool.close()
     sys.stdout.write(f'{failed} photos without an answer; wrote {args.out}\n')
     return 1 if failed else 0
