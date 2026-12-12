@@ -98,7 +98,16 @@ class BatchSender(Protocol):
     """Sends one batch of paths through the ingest route and returns its
     ``BatchIngestResponse`` body."""
 
-    async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]: ...
+    async def post_batch(
+        self,
+        paths: list[str],
+        *,
+        source: str,
+        run_id: str,
+        stages: Mapping[str, bool] | None = None,
+    ) -> dict[str, Any]:
+        """Send one batch. ``stages`` are the stages these files skip on top of the run's (the batch holds one set)."""
+        ...
 
     async def stage_seconds(self) -> dict[str, float] | None:
         """Cumulative pipeline seconds per stage over all API workers; ``None`` when the
@@ -128,20 +137,35 @@ class HttpBatchSender:
         self._metrics_url = metrics_url or default_metrics_url()
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/batch'
 
-    def _request_body(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
+    def _request_body(
+        self,
+        paths: list[str],
+        source: str,
+        run_id: str,
+        stages: Mapping[str, bool] | None = None,
+    ) -> dict[str, Any]:
         return {
             'items': [{'path': p, 'source': source} for p in paths],
             'ingest_run_id': run_id,
-            **self._stages_field(),
+            **self._stages_field(stages),
         }
 
-    def _stages_field(self) -> dict[str, Any]:
-        return {'stages': self._stages} if self._stages else {}
+    def _stages_field(self, batch: Mapping[str, bool] | None) -> dict[str, Any]:
+        """The run's skipped stages and the batch's own: both only skip, so their union is the batch's set."""
+        skipped = {**(batch or {}), **self._stages}
+        return {'stages': skipped} if skipped else {}
 
     def _answer(self, body: dict[str, Any], paths: list[str]) -> dict[str, Any]:  # noqa: ARG002  # interface method; this implementation does not need the argument
         return body
 
-    async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]:
+    async def post_batch(
+        self,
+        paths: list[str],
+        *,
+        source: str,
+        run_id: str,
+        stages: Mapping[str, bool] | None = None,
+    ) -> dict[str, Any]:
         interrupted = 0
 
         def retryable(exc: BaseException) -> bool:
@@ -159,14 +183,16 @@ class HttpBatchSender:
             reraise=True,
         ):
             with attempt:
-                return await self._post_once(paths, source, run_id)
+                return await self._post_once(paths, source, run_id, stages)
         raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
 
-    async def _post_once(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
+    async def _post_once(
+        self, paths: list[str], source: str, run_id: str, stages: Mapping[str, bool] | None
+    ) -> dict[str, Any]:
         try:
             resp = await self._client.post(
                 self._batch_url,
-                json=self._request_body(paths, source, run_id),
+                json=self._request_body(paths, source, run_id, stages),
                 timeout=BATCH_REQUEST_TIMEOUT_S,
             )
         except _NOT_CONNECTED as exc:
@@ -229,7 +255,13 @@ class ObjectBatchSender(HttpBatchSender):
         )
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/objects'
 
-    def _request_body(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
+    def _request_body(
+        self,
+        paths: list[str],
+        source: str,
+        run_id: str,
+        stages: Mapping[str, bool] | None = None,
+    ) -> dict[str, Any]:
         items = []
         for uri in paths:
             ref = ObjectRef.parse(uri)
@@ -237,7 +269,12 @@ class ObjectBatchSender(HttpBatchSender):
             if ref.version_id:
                 item['version_id'] = ref.version_id
             items.append(item)
-        return {'items': items, 'source': source, 'ingest_run_id': run_id, **self._stages_field()}
+        return {
+            'items': items,
+            'source': source,
+            'ingest_run_id': run_id,
+            **self._stages_field(stages),
+        }
 
     def _answer(self, body: dict[str, Any], paths: list[str]) -> dict[str, Any]:
         sent: dict[tuple[str, str], list[ObjectRef]] = {}

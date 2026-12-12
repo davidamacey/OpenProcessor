@@ -2,7 +2,7 @@
 
 use axum::body::Body;
 use axum::http::StatusCode;
-use op_ingest::upload::router;
+use op_ingest::upload::{FileChoice, router};
 
 use crate::common::{answer, form, landing_files, multipart_request, pattern, rig};
 
@@ -194,8 +194,50 @@ async fn stages_by_file_reaches_the_sink_as_each_files_stages_keyed_by_send_inde
     assert_eq!(
         end.stages_by_file,
         std::collections::BTreeMap::from([
-            (0, serde_json::json!({"ocr": false})),
-            (2, serde_json::json!({"faces": false})),
+            (0, stages_only(serde_json::json!({"ocr": false}))),
+            (2, stages_only(serde_json::json!({"faces": false}))),
+        ])
+    );
+}
+
+fn stages_only(stages: serde_json::Value) -> FileChoice {
+    FileChoice {
+        stages: Some(stages),
+        video: None,
+    }
+}
+
+#[tokio::test]
+async fn a_files_video_choice_reaches_the_sink_beside_or_instead_of_its_stages() {
+    let rig = rig(&[]);
+    let (a, b) = (pattern(26, 700), pattern(27, 700));
+    let (content_type, body) = form(&[
+        ("images", Some("a.mov"), &a),
+        ("images", Some("b.jpg"), &b),
+        (
+            "stages_by_file",
+            None,
+            br#"{"0": {"video": {"preset": "full"}}, "1": {"stages": {"ocr": false}}}"#,
+        ),
+    ]);
+    let got = answer(
+        &rig.app,
+        multipart_request(&content_type, None, Body::from(body)),
+    )
+    .await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let end = rig.sink.ends.lock().unwrap()[0].clone();
+    assert_eq!(
+        end.stages_by_file,
+        std::collections::BTreeMap::from([
+            (
+                0,
+                FileChoice {
+                    stages: None,
+                    video: Some(serde_json::json!({"preset": "full"})),
+                }
+            ),
+            (1, stages_only(serde_json::json!({"ocr": false}))),
         ])
     );
 }
@@ -231,8 +273,8 @@ async fn a_bad_stages_by_file_is_a_422_and_nothing_stays_stored() {
         br#"{"1": {"stages": {}}}"#,
         br#"{"0": []}"#,
         br#"{"0": {"stages": []}}"#,
-        br#"{"0": {"stages": {}, "video": {}}}"#,
-        br#"{"0": {"video": {}}}"#,
+        br#"{"0": {"video": []}}"#,
+        br#"{"0": {"stages": {}, "other": {}}}"#,
     ];
     for text in bad {
         let rig = rig(&[]);

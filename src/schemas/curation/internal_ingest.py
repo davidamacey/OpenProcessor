@@ -9,12 +9,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.curation.processing import StageOverride
+from src.domain.accepted_formats import extensions_of_kind
+from src.schemas.curation.processing import StageOverride, VideoChoiceBody
 
 
 #: The front's per-call limit of items; ``src.clients.photo_path.MAX_ITEMS`` is the same number.
 MAX_UPLOADED_PHOTOS = 512
 
+_VIDEO_EXTENSIONS = frozenset(extensions_of_kind('video'))
 _IMOHASH = re.compile(r'[0-9a-f]{32}')
 _SHA256 = re.compile(r'[0-9a-f]{64}')
 
@@ -66,9 +68,27 @@ class UploadedPhoto(BaseModel):
         default=None,
         description=(
             "The stages this photo skips (`false` each), narrowing the request's set, which narrows the "
-            "project's choice; the front fills it from the form's `stages_by_file`."
+            "project's choice; the front fills it from the form's `stages_by_file`. A photo only."
         ),
     )
+    video: VideoChoiceBody | None = Field(
+        default=None,
+        description=(
+            "The choice this video asks for, narrowing the library's video choice (it never widens it); the front "
+            "fills it from the form's `stages_by_file`. A video only."
+        ),
+    )
+
+    @model_validator(mode='after')
+    def _a_set_matches_the_kind_of_file(self) -> UploadedPhoto:
+        is_video = self.extension.lower() in _VIDEO_EXTENSIONS
+        if self.video is not None and not is_video:
+            msg = f'photo {self.index} is not a video: it has no per-file video choice'
+            raise ValueError(msg)
+        if self.stages is not None and is_video:
+            msg = f'video {self.index} has no per-file photo stage set: send its `video` choice'
+            raise ValueError(msg)
+        return self
 
 
 class CoreOptions(BaseModel):
@@ -124,7 +144,9 @@ class UploadedRequest(BaseModel):
         ):
             msg = 'options.image_ids has no entry for a photo'
             raise ValueError(msg)
-        if self.options is not None and any(photo.stages is not None for photo in self.photos):
+        if self.options is not None and any(
+            photo.stages is not None or photo.video is not None for photo in self.photos
+        ):
             msg = 'a core upload carries its switches in options; it has no per-photo stage sets'
             raise ValueError(msg)
         return self

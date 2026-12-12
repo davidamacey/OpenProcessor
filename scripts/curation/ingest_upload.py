@@ -32,11 +32,13 @@ photos keep the identifier the other path would send (``--path-map`` applies), `
 sent with the finish, and the ``/ingest/path_lookup`` pre-filter applies. Against any other server
 the tool uses ``/ingest/upload`` as before.
 
-Per-file task sets: ``--file-stages FILE`` names a JSON Lines file, one object per photo that should run
-fewer tasks than the rest: ``{"path": "/media/archive/scans/a.tif", "stages": {"faces": false}}``. The path is
-the local path the walk finds; ``stages`` has only the stages that file skips (``false`` each), narrowing
-``--skip``, which narrows the project's choice. Photos of one batch may differ (the upload form's
-``stages_by_file``); a file that is not listed runs the run's set. Direct upload keeps the run's set, so
+Per-file task sets: ``--file-stages FILE`` names a JSON Lines file, one object per file that should run
+fewer tasks than the rest: ``{"path": "/media/archive/scans/a.tif", "stages": {"faces": false}}`` for a photo,
+``{"path": "/media/archive/clips/a.mov", "video": {"preset": "find_in_videos"}}`` for a video. The path is
+the local path the walk finds; ``stages`` has only the stages that photo skips (``false`` each), narrowing
+``--skip``, which narrows the project's choice; ``video`` is a video choice (the body of ``PUT
+.../processing/video``) that narrows the library's, never widens it. Files of one batch may differ (the upload
+form's ``stages_by_file``); a file that is not listed runs the run's set. Direct upload keeps the run's set, so
 ``--file-stages`` and a direct-upload server together are refused.
 
 Resume: re-run the same command. Two mechanisms, cheapest first:
@@ -128,8 +130,9 @@ class UploadConfig:
     api_headers: dict[str, str] = field(default_factory=dict, repr=False)
     # The stages this run skips (`false` each); sent with every upload.
     stages: dict[str, bool] = field(default_factory=dict)
-    # The stages single photos skip on top of that, by the identifier the photo is uploaded under.
-    file_stages: dict[str, dict[str, bool]] = field(default_factory=dict)
+    # What single files ask for on top of that, by the identifier the file is uploaded under: the form's
+    # `stages_by_file` entry of the file (`stages` for a photo, `video` for a video).
+    file_choices: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -236,18 +239,18 @@ def parse_path_map(spec: str) -> tuple[str, str]:
     return local.rstrip('/') or '/', remote
 
 
-def load_file_stages(
-    manifest: Path, path_map: tuple[str, str] | None
-) -> dict[str, dict[str, bool]]:
-    """The per-file stage sets of a JSON Lines file (``{"path": ..., "stages": {stage: false}}`` per line),
+def load_file_stages(manifest: Path, path_map: tuple[str, str] | None) -> dict[str, dict[str, Any]]:
+    """The per-file choices of a JSON Lines file (``{"path": ..., "stages": {stage: false}}`` for a photo,
+    ``{"path": ..., "video": {...}}`` for a video, per line), as the form's ``stages_by_file`` entry of each path,
     by the identifier each path is uploaded under. Blank lines are skipped.
 
     Raises:
         ValueError: a line that is not an object with a ``path`` and a ``stages`` object of known
-            stages set to ``false``, or a path listed twice; the message names the line.
+            stages set to ``false`` or a ``video`` object (not both), or a path listed twice; the message
+            names the line. What a ``video`` object may hold is the server's to judge.
     """
     known = set(STAGES)
-    out: dict[str, dict[str, bool]] = {}
+    out: dict[str, dict[str, Any]] = {}
     with manifest.open(encoding='utf-8') as fh:
         for number, line in enumerate(fh, start=1):
             if not line.strip():
@@ -257,31 +260,40 @@ def load_file_stages(
             except ValueError as exc:
                 msg = f'{manifest}:{number}: not JSON ({exc})'
                 raise ValueError(msg) from None
-            path = entry.get('path') if isinstance(entry, dict) else None
-            stages = entry.get('stages') if isinstance(entry, dict) else None
-            if not isinstance(path, str) or not path or not isinstance(stages, dict):
-                msg = f'{manifest}:{number}: a line needs a "path" and a "stages" object'
+            entry = entry if isinstance(entry, dict) else {}
+            path, stages, video = entry.get('path'), entry.get('stages'), entry.get('video')
+            if (
+                not isinstance(path, str)
+                or not path
+                or (isinstance(stages, dict) == isinstance(video, dict))
+                or (stages is not None and not isinstance(stages, dict))
+                or (video is not None and not isinstance(video, dict))
+            ):
+                msg = (
+                    f'{manifest}:{number}: a line needs a "path" and one "stages" or "video" object'
+                )
                 raise ValueError(msg)
-            unknown = sorted(set(stages) - known)
-            if unknown or any(wanted is not False for wanted in stages.values()):
-                msg = f'{manifest}:{number}: "stages" holds only known stages set to false (got {stages})'
-                raise ValueError(msg)
+            if stages is not None:
+                unknown = sorted(set(stages) - known)
+                if unknown or any(wanted is not False for wanted in stages.values()):
+                    msg = f'{manifest}:{number}: "stages" holds only known stages set to false (got {stages})'
+                    raise ValueError(msg)
             identifier = map_identifier(Path(path), path_map)
             if identifier in out:
                 msg = f'{manifest}:{number}: {path} is listed twice'
                 raise ValueError(msg)
-            out[identifier] = dict(stages)
+            out[identifier] = {'stages': dict(stages)} if stages is not None else {'video': video}
     return out
 
 
 def stages_by_file(
-    batch_identifiers: Iterable[str], file_stages: dict[str, dict[str, bool]]
-) -> dict[str, dict[str, dict[str, bool]]]:
-    """The form's ``stages_by_file`` of one batch: each listed photo's set under its send index."""
+    batch_identifiers: Iterable[str], file_choices: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """The form's ``stages_by_file`` of one batch: each listed file's entry under its send index."""
     return {
-        str(index): {'stages': file_stages[identifier]}
+        str(index): file_choices[identifier]
         for index, identifier in enumerate(batch_identifiers)
-        if identifier in file_stages
+        if identifier in file_choices
     }
 
 
@@ -377,7 +389,7 @@ class UploadRunner:
         form = {'image_paths': json.dumps([ident for ident, _ in batch]), 'source': self.cfg.source}
         if self.cfg.stages:
             form['stages'] = json.dumps(self.cfg.stages)
-        by_file = stages_by_file((ident for ident, _ in batch), self.cfg.file_stages)
+        by_file = stages_by_file((ident for ident, _ in batch), self.cfg.file_choices)
         if by_file:
             form['stages_by_file'] = json.dumps(by_file)
         resp = await self._send(
@@ -714,7 +726,7 @@ async def _async_main(args: argparse.Namespace) -> int:
     )
     if args.file_stages is not None:
         try:
-            cfg.file_stages = load_file_stages(args.file_stages, args.path_map)
+            cfg.file_choices = load_file_stages(args.file_stages, args.path_map)
         except (OSError, ValueError) as exc:
             logger.error('cannot read --file-stages: %s', exc)
             return 1
@@ -725,7 +737,7 @@ async def _async_main(args: argparse.Namespace) -> int:
         except httpx.HTTPError as exc:
             logger.error('cannot read the server upload settings: %s', type(exc).__name__)
             return 1
-        if cfg.direct and cfg.file_stages:
+        if cfg.direct and cfg.file_choices:
             logger.error(
                 'the server takes direct uploads, which keep the run set for every file: '
                 'drop --file-stages or upload to a server without direct upload'

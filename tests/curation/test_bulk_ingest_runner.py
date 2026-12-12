@@ -204,7 +204,9 @@ class FakeSender:
         self.run_ids: set[str] = set()
         self.stage_calls = 0
 
-    async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]:
+    async def post_batch(
+        self, paths: list[str], *, source: str, run_id: str, stages: Any = None
+    ) -> dict[str, Any]:
         self.calls.append(list(paths))
         self.run_ids.add(run_id)
         assert source == 'tag'

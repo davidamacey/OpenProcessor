@@ -211,7 +211,9 @@ class Sender:
         self.failing = failing
         self.closed = False
 
-    async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]:
+    async def post_batch(
+        self, paths: list[str], *, source: str, run_id: str, stages: Any = None
+    ) -> dict[str, Any]:
         assert source == pr.SOURCE_TAG
         self.batches.append(list(paths))
         results = [

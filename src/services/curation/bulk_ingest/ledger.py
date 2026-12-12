@@ -8,7 +8,7 @@ from src.db.repos import ingest_sources as repo, jobs as jobs_repo
 from src.db.repos.embedding_spaces import get_primary_space
 from src.domain.embedding_spaces import Target
 from src.services.curation.bulk_ingest.runner import ClaimedPath, OwnPhoto, RetryWait
-from src.services.curation.bulk_ingest.source_queue import failure_row, path_of
+from src.services.curation.bulk_ingest.source_queue import failure_row, path_of, stages_of
 
 
 if TYPE_CHECKING:
@@ -51,7 +51,9 @@ class DbLedger:
             claimed = await session.run_sync(
                 lambda sync: repo.claim(sync, self._source, self._job, limit)
             )
-        return [ClaimedPath(c.file_key, path_of(c.file_key)) for c in claimed]
+        return [
+            ClaimedPath(c.file_key, path_of(c.file_key), stages_of(c.file_key)) for c in claimed
+        ]
 
     async def settle(
         self,

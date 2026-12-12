@@ -74,7 +74,7 @@ pub use form::{
 };
 pub use grant::UploadGrant;
 pub use refusal::{QUOTA_EXCEEDED_CODE, QUOTA_EXCEEDED_MESSAGE, RETRY_AFTER_SECONDS, Refusal};
-pub use sink::{PartSink, ReceivedPart, SinkError, UploadEnd};
+pub use sink::{FileChoice, PartSink, ReceivedPart, SinkError, UploadEnd};
 pub use wire::{
     BatchResponse, BatchStatus, BatchSummary, DetectorError, ImageStatus, IngestImageResponse,
     SinkBatch, merge,

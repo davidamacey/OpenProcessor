@@ -9,13 +9,15 @@ they do for photos.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import kept_location
 from src.config.project_context import current_project_key
+from src.db.repos import video_frames
 from src.db.session import async_session_factory, project_tx
 from src.domain.accepted_formats import extensions_of_kind
 from src.domain.video_words import REFUSAL_WORDS
@@ -32,11 +34,18 @@ from src.services.curation.location_policy_store import get_location_policy
 from src.services.library.erased_originals import readd
 from src.services.library.metadata.scan import VideoRead, read_videos, video_row
 from src.services.library.metadata.tracks import FileSegments, store_files
-from src.services.library.video.register import UNREADABLE, VideoToRegister, register_videos
+from src.services.library.video.register import (
+    UNREADABLE,
+    Registered,
+    VideoToRegister,
+    register_videos,
+)
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.content_ref import ContentRef
 
@@ -51,6 +60,9 @@ class LandedVideo:
     key: str
     identifier: str | None
     content: ContentRef
+    requested_choice: Mapping[str, Any] | None = None
+    """The choice the file asked for at upload, resolved against the library's
+    (:func:`~src.services.library.video.upload_choice.file_choice_document`); stored as the video's own."""
 
 
 def is_video(extension: str) -> bool:
@@ -110,6 +122,9 @@ async def register_landed_videos(
             ],
             policy,
         )
+        await _store_requested_choices(
+            session, [(v, a) for (v, _r, _read), a in zip(ready, registered, strict=True)]
+        )
     for (video, _r, _read), answer in zip(ready, registered, strict=True):
         path = kept_location(video.key)
         if answer.outcome == 'registered':
@@ -133,6 +148,25 @@ async def register_landed_videos(
             error = REFUSAL_WORDS[UNREADABLE] if answer.reason == UNREADABLE else 'not stored'
             results[video.key] = _failed(video, ERROR_KIND_DECODE_FAILED, error)
     return [results[v.key] for v in videos]
+
+
+async def _store_requested_choices(
+    session: AsyncSession, registered: Sequence[tuple[LandedVideo, Registered]]
+) -> None:
+    """Store each newly registered video's own choice, one write per distinct document (a video that was a
+    duplicate keeps the choice of the video it duplicates)."""
+    groups: dict[str, list[int]] = {}
+    for video, answer in registered:
+        if (
+            video.requested_choice is not None
+            and answer.outcome == 'registered'
+            and answer.photo_key is not None
+        ):
+            groups.setdefault(json.dumps(video.requested_choice, sort_keys=True), []).append(
+                answer.photo_key
+            )
+    for document, keys in groups.items():
+        await video_frames.set_requested_choice(session, keys, json.loads(document))
 
 
 def with_results(

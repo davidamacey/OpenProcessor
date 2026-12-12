@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use unicode_general_category::{GeneralCategory, get_general_category};
 
 use super::refusal::Refusal;
+use super::sink::FileChoice;
 
 /// `ERROR_KIND_EMPTY` in `src/services/curation/ingest_models.py`.
 pub const ERROR_KIND_EMPTY: &str = "empty";
@@ -71,8 +72,9 @@ pub fn parse_stages(raw: &str) -> Result<Value, Refusal> {
 }
 
 /// The `stages_by_file` field of a curation upload: a JSON object from a file's 0-based send index
-/// to `{"stages": {...}}`, the stages that file skips, narrowing the request's `stages`. Returns
-/// the `stages` object of each file that names one. Like [`parse_stages`] it checks the shape only:
+/// to `{"stages": {...}}` (the stages that photo skips, narrowing the request's `stages`) or
+/// `{"video": {...}}` (the choice that video asks for, narrowing the library's video choice), or
+/// both keys. Returns each file's [`FileChoice`]; a file whose entry is empty is left out. Like [`parse_stages`] it checks the shape only:
 /// the Python API owns the stage names and answers 422 `processing_invalid` for one it does not
 /// know or may not turn on.
 ///
@@ -80,9 +82,13 @@ pub fn parse_stages(raw: &str) -> Result<Value, Refusal> {
 ///
 /// [`Refusal::Validation`] (422, FastAPI's list shape) for text that is not a JSON object, a key
 /// that is not the canonical decimal index of one of the `files` files, a value that is not an
-/// object, a key of a value other than `stages` (the `video` key is not accepted yet), or a
-/// `stages` that is not an object.
-pub fn parse_stages_by_file(raw: &str, files: usize) -> Result<BTreeMap<usize, Value>, Refusal> {
+/// object, a key of a value other than `stages` and `video`, or a `stages` or `video` that is not an
+/// object. Whether the file is a photo or a video is the Python API's to judge: it refuses a
+/// `video` on a photo and a `stages` on a video.
+pub fn parse_stages_by_file(
+    raw: &str,
+    files: usize,
+) -> Result<BTreeMap<usize, FileChoice>, Refusal> {
     let invalid = |kind: &str, msg: String, key: Option<&str>| {
         let mut loc = vec![json!("body"), json!("stages_by_file")];
         loc.extend(key.map(|k| json!(k)));
@@ -131,14 +137,19 @@ pub fn parse_stages_by_file(raw: &str, files: usize) -> Result<BTreeMap<usize, V
                 Some(&key),
             ));
         };
+        let mut choice = FileChoice::default();
         for (name, value) in entry {
-            if name != "stages" {
-                return Err(invalid(
-                    "extra_forbidden",
-                    "Extra inputs are not permitted".into(),
-                    Some(&key),
-                ));
-            }
+            let slot = match name.as_str() {
+                "stages" => &mut choice.stages,
+                "video" => &mut choice.video,
+                _ => {
+                    return Err(invalid(
+                        "extra_forbidden",
+                        "Extra inputs are not permitted".into(),
+                        Some(&key),
+                    ));
+                }
+            };
             if !value.is_object() {
                 return Err(invalid(
                     "dict_type",
@@ -146,7 +157,10 @@ pub fn parse_stages_by_file(raw: &str, files: usize) -> Result<BTreeMap<usize, V
                     Some(&key),
                 ));
             }
-            by_file.insert(index, value);
+            *slot = Some(value);
+        }
+        if choice != FileChoice::default() {
+            by_file.insert(index, choice);
         }
     }
     Ok(by_file)

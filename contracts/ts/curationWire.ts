@@ -616,6 +616,7 @@ export interface VideoChoiceView {
   detectors: DetectorOption[];
   intervals: number[];
   not_followed: string[];
+  waiting: VideoWaiting[];
   backfill: VideoBackfillStep[];
 }
 
@@ -646,6 +647,7 @@ export interface VideoStageRow {
   needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
   note: string | null;
+  engine_note: string | null;
 }
 
 export interface VideoStages {
@@ -655,4 +657,10 @@ export interface VideoStages {
   ocr: boolean;
   pose: boolean;
   open_vocab: boolean;
+}
+
+export interface VideoWaiting {
+  reason: string;
+  sentence: string;
+  videos: number;
 }

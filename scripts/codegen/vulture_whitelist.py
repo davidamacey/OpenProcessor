@@ -79,7 +79,6 @@ _.TABLE_USE  # src/db/table_use.py (plan 02d section 0.1); read by tests/db/test
 # Planned callers that do not exist yet; each names the plan that owns the caller.
 _.cascade_tables  # src/services/erasure/catalogue.py; read by tests/storage/test_erasure_catalogue.py: the catalogue must match the cascade the schema defines (vulture scans without tests)
 _.RANK_NEUTRAL_TABLES  # src/db/repos/results.py; read by tests/storage/test_apply_offline.py: with RANK_CHANGING_TABLES it must cover every result table, so a new table cannot go unclassified
-_.narrow_video  # src/domain/video_choice.py; read by tests/test_video_choice.py: a file's own choice at upload narrows the library's (plan 13, the per-file video card)
 
 # Registered or read by a framework through a name, a decorator or a protocol
 _._on_worker_init  # src/tasks/app.py; connected to Celery's worker_init signal by decorator

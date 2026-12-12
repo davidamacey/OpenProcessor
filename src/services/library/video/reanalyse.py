@@ -40,12 +40,12 @@ from src.schemas.curation.library_video import (
     VideoAnalyseStarted,
     VideoReanalysisLoss,
 )
-from src.services.curation import processing_store, video_processing_facts
-from src.services.curation.ingest_detector import IngestProfileUnresolvedError
+from src.services.curation import processing_store
 from src.services.jobs.service import start_job
 from src.services.library import annotations as photo_acts, query
 from src.services.library.video import analyse_choice as choice_rules
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
+from src.services.library.video.upload_choice import choice_inputs_or_refuse
 
 
 if TYPE_CHECKING:
@@ -154,26 +154,6 @@ def loss_rows(losses: Counter[tuple[LossKind, VideoStage]]) -> list[VideoReanaly
     ]
 
 
-async def _inputs(session: AsyncSession, project: uuid.UUID) -> choice_rules.ChoiceInputs:
-    try:
-        return await choice_rules.choice_inputs(session, project)
-    except processing_store.StoredChoiceInvalidError as err:
-        raise processing_store.refused(err.error, 409, family=processing_words.VIDEO) from err
-    except video_processing_facts.ModelUnreadableError as err:
-        raise RequestRejectedError(
-            409,
-            {
-                'error': 'model_manifest_unreadable',
-                'message': processing_words.MODEL_UNREADABLE.format(model=err.model),
-                'model': err.model,
-            },
-        ) from err
-    except IngestProfileUnresolvedError as err:
-        raise RequestRejectedError(
-            409, {'error': 'detection_profile_unresolved', 'message': str(err)}
-        ) from err
-
-
 def _asked(
     body: VideoAnalyseRequest, inputs: choice_rules.ChoiceInputs
 ) -> tuple[VideoChoice | None, bool]:
@@ -238,7 +218,7 @@ async def _candidates(
 async def _opening(
     session: AsyncSession, project: uuid.UUID, body: VideoAnalyseRequest
 ) -> tuple[Opening, VideoChoice | None, bool]:
-    inputs = await _inputs(session, project)
+    inputs = await choice_inputs_or_refuse(session, project)
     asked, replaces = _asked(body, inputs)
     videos, more = await _candidates(session, project, body)
     opening = plan_opening(inputs, videos, asked=asked, confirm=body.confirm_losses)
