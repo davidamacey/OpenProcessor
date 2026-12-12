@@ -269,11 +269,11 @@ async fn a_tensor_that_is_not_the_models_is_refused_with_the_contracts_message()
 
     // the batch is checked before the bytes: no tensor is built for a batch the model refuses
     let mut r = valid(model("yolo26_small_trt"), 1);
-    r.inputs[0].shape[0] = 33;
+    r.inputs[0].shape[0] = 17;
     r.raw_input_contents[0] = Bytes::new();
     assert_eq!(
         refusal(&front, r).await,
-        "inference request batch-size must be from 1 to 32 for 'yolo26_small_trt'"
+        "inference request batch-size must be from 1 to 16 for 'yolo26_small_trt'"
     );
 
     let mut r = valid(model("paddleocr_det_trt_uint8"), 1);

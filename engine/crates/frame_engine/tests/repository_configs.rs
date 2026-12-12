@@ -67,10 +67,10 @@ const GOLDEN: &[Golden] = &[
     g("pe_crop_encoder", 32, &[4, 8, 16, 32], 2000, 4096, 1),
     g("pe_image_encoder", 32, &[4, 8, 16, 32], 2000, 4096, 1),
     g("pe_text_encoder", 32, &[4, 8, 16, 32], 2000, 4096, 1),
-    g("scrfd_10g_bnkps", 64, &[8, 16, 32], 5000, 4096, 1),
-    g("scrfd_10g_bnkps_uint8", 64, &[8, 16, 32], 5000, 4096, 1),
+    g("scrfd_10g_bnkps", 16, &[4, 8, 16], 5000, 4096, 1),
+    g("scrfd_10g_bnkps_uint8", 16, &[4, 8, 16], 5000, 4096, 1),
     g("yolo26_small_pose", 8, &[8], 5000, 4096, 1),
-    g("yolo26_small_trt", 32, &[8, 16, 32], 5000, 4096, 2),
+    g("yolo26_small_trt", 16, &[4, 8, 16], 5000, 4096, 2),
     g(
         "yolov11_small_trt_end2end",
         64,
@@ -133,4 +133,25 @@ fn every_tracked_model_config_parses_inside_the_subset_to_its_golden_batcher() {
         found, table,
         "the golden table lists exactly the tracked configs"
     );
+}
+
+/// The video service loads these two models by name from the same repository, so their configs are
+/// the video sessions' sizes: an arena is planned at the largest batch, linear in it, and a graph is
+/// captured for every size up to it (plan 16, card V5). A video call is at most about 4 rows.
+#[test]
+fn the_video_detectors_are_planned_for_at_most_16_rows() {
+    for name in ["yolo26_small_trt", "scrfd_10g_bnkps_uint8"] {
+        let text = std::fs::read_to_string(models_dir().join(name).join("config.pbtxt"))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let b = parse(&text)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .batcher()
+            .expect("a batcher");
+        assert_eq!(b.max_batch, 16, "{name}: max batch");
+        assert!(
+            b.preferred_batch_sizes.iter().all(|p| *p <= 16),
+            "{name}: preferred sizes {:?}",
+            b.preferred_batch_sizes
+        );
+    }
 }
