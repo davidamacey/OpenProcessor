@@ -149,6 +149,7 @@ export interface ModelInfo {
    *  can run without — the region profile's detector when a segmenter is
    *  configured. Pairs with status `not_installed`. */
   optional: boolean;
+  accuracy?: ModelAccuracy;
   /** Present (with job_id/version) only for models promoted through this pipeline. */
   job_id?: string | null;
   promoted_at?: string | null;
@@ -179,6 +180,25 @@ export interface ModelInfo {
   /** Served on a VLM row: the endpoint's model id as the server resolves
    *  it (the row's `name` is the endpoint name). */
   model?: string | null;
+}
+
+/** Served: what the model's served precision costs in accuracy (`ModelAccuracy` of the status route). Absent when
+ *  the engine's metrics could not be read, so the page shows nothing rather than a false "not measured". */
+export interface ModelAccuracy {
+  /** False: this precision on this card has no measurement, which is neither a pass nor a warning. */
+  measured: boolean;
+  /** The engine's verdict: the placed precision keeps less than 99% of the same executor's FP32 score. */
+  warning: boolean;
+  executor: string;
+  precision: string;
+  /** The sentence to show, served. */
+  text: string;
+  metric?: string | null;
+  dataset?: string | null;
+  ratio?: number | null;
+  /** Served minus FP32 in points, negative for a loss on every metric. */
+  delta_points?: number | null;
+  measured_on?: string | null;
 }
 
 export interface ModelsStatus {
