@@ -72,7 +72,7 @@ class PlateTextPolicy(LibraryResponse):
         description='What the project asked for; `raw` while the project has no policy row (read by default).'
     )
     ceiling: PlateTextMode = Field(
-        description='The deployment ceiling (`OP_IDENTITY_TEXT_MAX_MODE`); no project goes above it.'
+        description='The deployment ceiling (`OP_PLATE_TEXT_MAX_MODE`); no project goes above it.'
     )
     effective_mode: PlateTextMode = Field(
         description='The lower of `mode` and `ceiling`: nothing is read, stored, shown, searched or exported while it is `off`.'

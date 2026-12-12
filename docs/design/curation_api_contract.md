@@ -3243,7 +3243,7 @@ that are unknown or ineligible. The matched cuts and the blurred fill are encode
 The models are in `src/schemas/curation/library_plate_text.py`; the routes are workspace routes under
 `/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET plate_text/groups` and `GET plate_text/words` are built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
-mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
+mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
 
 | Route | Request | Answer |
 |---|---|---|

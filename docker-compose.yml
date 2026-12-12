@@ -453,7 +453,7 @@ services:
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
-      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
       # a page only reads what the sweep found, so it needs the address and user, never the password.
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
@@ -1521,7 +1521,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
-      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
@@ -1611,7 +1611,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
-      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
@@ -2294,7 +2294,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
-      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;

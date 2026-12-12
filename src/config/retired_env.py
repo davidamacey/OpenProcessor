@@ -204,6 +204,7 @@ RETIRED_ENV: dict[str, str] = {
         'with the installer'
     ),
     # The identity text feature is plate text (owner decision of 11 Dec 2026); the profile flag is renamed with it.
+    'OP_IDENTITY_TEXT_MAX_MODE': 'OP_PLATE_TEXT_MAX_MODE',
     'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
     'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.

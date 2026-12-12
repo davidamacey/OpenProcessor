@@ -587,7 +587,7 @@ A region profile with `plate_text` set marks its regions as plate text (a regist
 mark, a serial number). The text is ordinary data of the person's own photos and is read by default.
 The project's mode decides what happens to a reading: `raw` stores it as text, and `off` reads,
 stores, shows and searches no text. A project gets the lower of its own setting and the deployment
-ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off` everywhere; a value other than
+ceiling `OP_PLATE_TEXT_MAX_MODE` (default `raw`; `off` forces `off` everywhere; a value other than
 `off` or `raw` refuses startup), and a project with no setting of its own gets `raw`. A profile that
 does not set `plate_text` is not affected. In a library the text read on a photo's objects is part
 of the photo's word-search document, so the library's word search finds a plate; no share, link, guest
@@ -620,7 +620,7 @@ stage; an item with one newer reading stays whole. A workspace whose active regi
 The purge above, which removes everything at once, is unchanged.
 
 A library purges itself when it is set to `off`. To count what is stored, or to purge a workspace, set the project to `off` and run
-`./openprocessor identity-text purge --project <slug> --dry-run` (counts every place that holds a
+`./openprocessor plate-text purge --project <slug> --dry-run` (counts every place that holds a
 reading), then `--yes`. The purge is the job `plate_text_purge` of the library workers: for the
 objects the active region profile marks as plate text (its `parent_classes`, every item when empty;
 in a library every item, since a library's region text is always plate text) it removes the readings, the text of the claims that hold a typed reading or a drawn box's text (each

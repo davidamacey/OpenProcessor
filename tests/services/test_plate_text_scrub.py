@@ -130,7 +130,7 @@ async def test_a_library_never_scrubs_its_lines_whatever_its_row_or_ceiling(
     with bound_library(monkeypatch, PROJECT) as state:
         state['row'] = row
         assert await scrub.scrub_marked_lines(None, PROJECT, [2, 1]) == 0  # type: ignore[arg-type]
-        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         assert await scrub.scrub_marked_lines(None, PROJECT, [3]) == 0  # type: ignore[arg-type]
     assert world['dropped'] == []
     assert world['refreshed'] == []

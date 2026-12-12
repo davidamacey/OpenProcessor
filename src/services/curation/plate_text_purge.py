@@ -90,7 +90,7 @@ class PlateTextPurgeRefusedError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             'the purge of plate text runs only while the effective mode is off: '
-            'set the library to off (or the deployment ceiling OP_IDENTITY_TEXT_MAX_MODE to off) first'
+            'set the library to off (or the deployment ceiling OP_PLATE_TEXT_MAX_MODE to off) first'
         )
 
 

@@ -261,7 +261,7 @@ A reading of plate text (a registration plate, a serial number) can identify a p
 is also plain data in the person's own photos. A project reads it by default: a region profile with
 `plate_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
 reading as text, and `off` reads, stores, shows and searches no text. A project gets the lower of its
-own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
+own mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
 everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
 people the project already serves see and search the text; what leaves the owner's hands is a choice:
 a share, link, guest answer or share zip carries it only when that share's own "include plate
@@ -301,7 +301,7 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   daily check (02:50, server time) starts the purge job for each project with the setting and a reading run older
   than it, and the job removes the readings of every item whose readings are all older than that many days.
   With no setting nothing is removed by age.
-- **Remove it by hand.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
+- **Remove it by hand.** `./openprocessor plate-text purge --project SLUG --dry-run` prints the counts of
   every place that holds a reading (the readings, the box state, the claims, the crop and photo lines,
   the fragment copy `txt` and the search documents `photo_search`); `--yes` removes them for the objects the active region profile
   marks as plate text (its `parent_classes`; every item when it names none, an item counting by its

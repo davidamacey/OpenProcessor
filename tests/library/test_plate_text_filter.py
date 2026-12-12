@@ -191,7 +191,7 @@ async def test_a_plate_filter_is_400_plate_text_off_while_the_mode_is_off(
     if how == 'row':
         library['row'] = 'off'
     else:
-        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     detail = await _refusal(served.resolve(None, PROJECT, 'ABC123', 'exact'))  # type: ignore[arg-type]
     assert detail['error'] == 'plate_text_off'
     assert library['seen'] == []

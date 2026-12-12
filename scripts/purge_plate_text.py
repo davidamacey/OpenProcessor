@@ -9,12 +9,12 @@ claims and of a drawn box's creation claim (the claims keep their ids), the crop
 whole-photo lines on a box. The removal is the job ``plate_text_purge`` (chunked, resumable,
 exclusive with a re-read or a vote, the region stage paused while it runs, audited with counts only);
 the queue's workers must be running. It refuses unless the project's effective mode is ``off`` and, in a
-workspace, an active region profile marks plate text. It runs through ``./openprocessor identity-text purge``;
+workspace, an active region profile marks plate text. It runs through ``./openprocessor plate-text purge``;
 there is no API route, because the API has no authentication.
 
-    python -m scripts.purge_identity_text --project SLUG --dry-run   # counts, changes nothing
-    python -m scripts.purge_identity_text --project SLUG             # counts, then refuses
-    python -m scripts.purge_identity_text --project SLUG --yes       # remove
+    python -m scripts.purge_plate_text --project SLUG --dry-run   # counts, changes nothing
+    python -m scripts.purge_plate_text --project SLUG             # counts, then refuses
+    python -m scripts.purge_plate_text --project SLUG --yes       # remove
 
 Exit codes: 0 done (or dry run), 1 the purge failed or something is left, 2 refused.
 """
@@ -81,7 +81,7 @@ async def _run(args: argparse.Namespace, project: uuid.UUID) -> int:
     if mode != 'off':
         print(
             'refusing: the effective mode of plate text is not off; set the library to off '
-            '(or OP_IDENTITY_TEXT_MAX_MODE=off and restart) first',
+            '(or OP_PLATE_TEXT_MAX_MODE=off and restart) first',
             file=sys.stderr,
         )
         return 2
@@ -119,9 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     record = bind_script_project(args.project)
     if record.id is None:
         raise SystemExit(f"project '{args.project}' has no id; refusing to run against it")
-    return asyncio.run(
-        run_with_engine(_run(args, record.id), 'op-purge-identity-text', one_shot=True)
-    )
+    return asyncio.run(run_with_engine(_run(args, record.id), 'op-purge-plate-text', one_shot=True))
 
 
 if __name__ == '__main__':

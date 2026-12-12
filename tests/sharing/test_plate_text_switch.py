@@ -183,7 +183,7 @@ async def test_a_share_with_the_switch_on_serves_no_reading_while_the_library_is
             (world['project'],),
         )
     else:
-        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     async with album_scope(s) as scope:
         detail = await views.photo_detail(scope, s.ids([0])[0], base=BASE)
     assert detail.plate_text == []

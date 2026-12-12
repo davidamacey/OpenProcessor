@@ -2,7 +2,7 @@
 
 A project with no row reads as ``raw`` (plate text is read by default); the first ``PUT``
 (``expected_revision`` 0) creates the row and later ones carry the revision they read. The mode a project asks for may not be above the
-deployment ceiling (``OP_IDENTITY_TEXT_MAX_MODE``); the mode it gets is the lower of the two
+deployment ceiling (``OP_PLATE_TEXT_MAX_MODE``); the mode it gets is the lower of the two
 (:func:`src.config.plate_text.effective_mode`). A mode change deletes nothing here: a library that turns to
 ``off`` through :func:`change_policy` has the purge job (``plate_text_purge``) queued in the same request; a
 library that turns ``off`` any other way (the deployment ceiling) is found by the periodic check

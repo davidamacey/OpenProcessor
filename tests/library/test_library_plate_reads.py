@@ -146,7 +146,7 @@ async def test_every_route_is_400_plate_text_off_while_the_mode_is_off(
         if how == 'row':
             library['row'] = 'off'
         else:
-            monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+            monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         sess: Any = SimpleNamespace()
         calls = [
             routes.get_photo_plate_text(IMAGE_ID, sess),

@@ -511,9 +511,9 @@ main() {
             load_cli_transcribe_lib
             cmd_transcribe "$@"
             ;;
-        identity-text)
+        plate-text)
             load_cli_core_lib
-            cmd_identity_text "$@"
+            cmd_plate_text "$@"
             ;;
         backup)
             load_cli_backup_lib

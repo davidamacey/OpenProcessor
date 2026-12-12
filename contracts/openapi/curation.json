@@ -54173,7 +54173,7 @@
         ],
         "properties": {
           "ceiling": {
-            "description": "The deployment ceiling (`OP_IDENTITY_TEXT_MAX_MODE`); no project goes above it.",
+            "description": "The deployment ceiling (`OP_PLATE_TEXT_MAX_MODE`); no project goes above it.",
             "enum": [
               "off",
               "raw"

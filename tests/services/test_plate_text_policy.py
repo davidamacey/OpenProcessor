@@ -85,7 +85,7 @@ def update(mode: str, revision: int = 0) -> PlateTextPolicyUpdate:
 
 @pytest.mark.asyncio
 async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
     assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
     assert policy.modes_offered == ['off', 'raw']
@@ -95,7 +95,7 @@ async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatc
 async def test_a_project_with_no_row_under_an_off_ceiling_is_effectively_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
     assert (policy.mode, policy.effective_mode, policy.revision) == ('raw', 'off', 0)
 
@@ -112,7 +112,7 @@ async def test_the_effective_mode_is_the_lower_of_mode_and_ceiling(
     mode: str,
     effective: str,
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', ceiling)
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'] = PolicyRow(mode, None, 4)
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
     assert (policy.mode, policy.ceiling, policy.effective_mode) == (mode, ceiling, effective)
@@ -122,7 +122,7 @@ async def test_the_effective_mode_is_the_lower_of_mode_and_ceiling(
 async def test_a_stored_raw_under_an_off_ceiling_is_effectively_off(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     stand_ins['row'] = PolicyRow('raw', None, 2)
     policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
     assert policy.mode == 'raw'
@@ -133,7 +133,7 @@ async def test_a_stored_raw_under_an_off_ceiling_is_effectively_off(
 async def test_a_mode_above_the_ceiling_is_refused_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     with pytest.raises(service.PolicyRefusedError) as raised:
         await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
     assert (raised.value.status, raised.value.code) == (422, 'plate_text_mode_above_ceiling')
@@ -144,7 +144,7 @@ async def test_a_mode_above_the_ceiling_is_refused_and_writes_nothing(
 async def test_raw_to_off_is_one_write_that_carries_the_revision(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.change_policy(None, PROJECT, update('off', revision=3))  # type: ignore[arg-type]
     assert policy.mode == 'off'
     assert policy.revision == 4
@@ -155,7 +155,7 @@ async def test_raw_to_off_is_one_write_that_carries_the_revision(
 async def test_a_stale_revision_is_a_409_naming_the_current_one(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['conflict'] = 7
     with pytest.raises(service.PolicyRefusedError) as raised:
         await service.change_policy(None, PROJECT, update('raw', revision=2))  # type: ignore[arg-type]
@@ -168,7 +168,7 @@ async def test_a_stale_revision_is_a_409_naming_the_current_one(
 async def test_a_library_turned_off_queues_its_purge_and_names_the_job(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any], before: PolicyRow | None
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = before
     policy = await service.change_policy(
         None,  # type: ignore[arg-type]
@@ -201,7 +201,7 @@ async def test_nothing_is_queued_unless_a_library_turns_to_off(
     mode: str,
     library: bool,
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', ceiling)
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'], stand_ins['library'] = before, library
     policy = await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
     assert stand_ins['starts'] == []
@@ -212,7 +212,7 @@ async def test_nothing_is_queued_unless_a_library_turns_to_off(
 async def test_a_busy_text_job_leaves_the_write_in_place_and_no_job_named(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['busy'] = True
     policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
     assert policy.mode == 'off'
@@ -225,7 +225,7 @@ async def test_a_busy_text_job_leaves_the_write_in_place_and_no_job_named(
 async def test_a_refused_write_queues_nothing(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['conflict'] = 7
     with pytest.raises(service.PolicyRefusedError):
         await service.change_policy(None, PROJECT, update('off', revision=2))  # type: ignore[arg-type]
@@ -274,7 +274,7 @@ def test_any_other_mode_value_is_a_422_of_the_wire_model(mode: str) -> None:
 async def test_a_library_cannot_turn_plate_reading_on_without_the_detector(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['available'] = False
     with pytest.raises(service.PolicyRefusedError) as raised:
         await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
@@ -287,7 +287,7 @@ async def test_a_library_cannot_turn_plate_reading_on_without_the_detector(
 async def test_turning_plate_reading_off_never_needs_the_detector(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['available'] = False
     policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
     assert policy.mode == 'off'
@@ -298,7 +298,7 @@ async def test_turning_plate_reading_off_never_needs_the_detector(
 async def test_a_workspace_brings_its_own_detector_so_it_is_not_refused(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins.update(available=False, library=False)
     policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
     assert policy.mode == 'raw'
@@ -309,7 +309,7 @@ async def test_a_workspace_brings_its_own_detector_so_it_is_not_refused(
 async def test_a_library_may_turn_it_on_when_the_detector_is_installed(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'raw')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
     assert policy.mode == 'raw'
     assert stand_ins['status_reads'] == 1

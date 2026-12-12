@@ -1,4 +1,4 @@
-"""`./openprocessor identity-text purge`: it forwards the project and the flag it was given; the
+"""`./openprocessor plate-text purge`: it forwards the project and the flag it was given; the
 library's own mode decides whether the purge runs, not a deployment-wide setting."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ inst = test_cli_project.inst
 
 def _ceiling(inst: Path, mode: str) -> None:
     with (inst / '.env').open('a') as fh:
-        fh.write(f'\nOP_IDENTITY_TEXT_MAX_MODE={mode}\n')
+        fh.write(f'\nOP_PLATE_TEXT_MAX_MODE={mode}\n')
 
 
 def _run_lines(shimmed: Shimmed) -> list[str]:
@@ -29,17 +29,17 @@ def _run_lines(shimmed: Shimmed) -> list[str]:
 
 def test_the_project_is_forwarded_and_no_flag_is_added(shimmed: Shimmed, inst: Path) -> None:
     shimmed.flag('allow_mutations')
-    done = cli(shimmed, inst, 'identity-text', 'purge', '--project', 'lot')
+    done = cli(shimmed, inst, 'plate-text', 'purge', '--project', 'lot')
     assert done.returncode == 0, done.stderr
     runs = _run_lines(shimmed)
     assert runs, shimmed.mutating_docker_calls()
-    assert 'scripts.purge_identity_text' in runs[-1]
+    assert 'scripts.purge_plate_text' in runs[-1]
     assert runs[-1].rstrip().endswith('--project lot')
 
 
 def test_dry_run_is_forwarded(shimmed: Shimmed, inst: Path) -> None:
     shimmed.flag('allow_mutations')
-    done = cli(shimmed, inst, 'identity-text', 'purge', '--dry-run', '--project', 'lot')
+    done = cli(shimmed, inst, 'plate-text', 'purge', '--dry-run', '--project', 'lot')
     assert done.returncode == 0, done.stderr
     assert _run_lines(shimmed)[-1].rstrip().endswith('--project lot --dry-run')
 
@@ -53,7 +53,7 @@ def test_yes_needs_no_deployment_ceiling_the_library_mode_decides(
     shimmed.flag('allow_mutations')
     if ceiling is not None:
         _ceiling(inst, ceiling)
-    done = cli(shimmed, inst, 'identity-text', 'purge', '--project', 'lot', '--yes')
+    done = cli(shimmed, inst, 'plate-text', 'purge', '--project', 'lot', '--yes')
     assert done.returncode == 0, done.stderr
     assert _run_lines(shimmed)[-1].rstrip().endswith('--project lot --yes')
 
@@ -74,6 +74,6 @@ def test_unknown_usage_exits_2_without_running(
 ) -> None:
     shimmed.flag('allow_mutations')
     _ceiling(inst, 'off')
-    done = cli(shimmed, inst, 'identity-text', *args)
+    done = cli(shimmed, inst, 'plate-text', *args)
     assert done.returncode == 2
     assert _run_lines(shimmed) == []

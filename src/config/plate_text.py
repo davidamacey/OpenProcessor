@@ -1,4 +1,4 @@
-"""The deployment ceiling of plate text (``OP_IDENTITY_TEXT_MAX_MODE``).
+"""The deployment ceiling of plate text (``OP_PLATE_TEXT_MAX_MODE``).
 
 A project asks for a mode through its policy row; the mode it gets is the lower of that and this
 ceiling. ``off`` reads, stores, shows, searches and exports no plate text; ``raw`` stores the
@@ -19,7 +19,7 @@ PlateTextMode = Literal['off', 'raw']
 
 #: Weakest first: the index of a mode is its rank.
 MODES: tuple[PlateTextMode, ...] = ('off', 'raw')
-CEILING_ENV = 'OP_IDENTITY_TEXT_MAX_MODE'
+CEILING_ENV = 'OP_PLATE_TEXT_MAX_MODE'
 DEFAULT_CEILING: PlateTextMode = 'raw'
 
 PLATE_DETECTOR_MODEL = 'plate_detector'

@@ -73,11 +73,11 @@ can read. Command-line purges empty them; there is no purge route:
 ./openprocessor faces purge --yes         # needs OP_FACES_ENABLED=false first
 ./openprocessor ocr purge --dry-run
 ./openprocessor ocr purge --yes
-./openprocessor identity-text purge --project SLUG --dry-run
-./openprocessor identity-text purge --project SLUG --yes   # needs that library's mode off first
+./openprocessor plate-text purge --project SLUG --dry-run
+./openprocessor plate-text purge --project SLUG --yes   # needs that library's mode off first
 ```
 
-`ocr purge` empties the core text index. `identity-text purge` removes the readings of text on
+`ocr purge` empties the core text index. `plate-text purge` removes the readings of text on
 objects (plates and the like) of one project that a library in `raw` mode stored; a library set to `off`
 runs it by itself, so the command is for the dry-run count and for a workspace. All write a
 counts-only record to the `privacy_purges` table. They do not reach backups you

@@ -126,6 +126,10 @@
       "was": "renamed to OP_HOME_ENGINE_MEM_RESERVATION"
     },
     {
+      "name": "OP_IDENTITY_TEXT_MAX_MODE",
+      "was": "renamed to OP_PLATE_TEXT_MAX_MODE"
+    },
+    {
       "name": "OP_INGEST_GPU_DECODE",
       "was": "removed: the frame engine decodes every photo; the API has no host stage to fall back to"
     },

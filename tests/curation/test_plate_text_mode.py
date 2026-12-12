@@ -23,7 +23,7 @@ MARKED = dataclasses.replace(NEUTRAL_REGION_PROFILE, plate_text=True)
 
 @pytest.fixture(autouse=True)
 def _ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_IDENTITY_TEXT_MAX_MODE', raising=False)
+    monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
 
 
 def _policy(monkeypatch: pytest.MonkeyPatch, mode: str | None) -> None:
@@ -48,7 +48,7 @@ async def test_the_ceiling_off_forces_off_with_a_raw_row_or_none(
     monkeypatch: pytest.MonkeyPatch, row: str | None
 ) -> None:
     _policy(monkeypatch, row)
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     assert await hook.project_mode(object(), PROJECT) == 'off'  # type: ignore[arg-type]
 
 

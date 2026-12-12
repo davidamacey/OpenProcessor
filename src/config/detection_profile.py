@@ -161,7 +161,7 @@ class DetectionProfile:
     # the shown text.
     text_confusables: dict[str, str] = field(default_factory=dict)
     # Plate text: the profile's regions carry plate text, so the library's mode
-    # (``OP_IDENTITY_TEXT_MAX_MODE`` and the project's policy) decides whether a reading is read,
+    # (``OP_PLATE_TEXT_MAX_MODE`` and the project's policy) decides whether a reading is read,
     # stored and shown. ``text_confident_char_min`` is the per-character minimum probability from
     # which a reading is ``confident``; 0.0 means the profile has no confident tier.
     plate_text: bool = False

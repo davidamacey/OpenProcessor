@@ -3,7 +3,7 @@ answer of 6 December 2026).
 
 The text is ordinary data of the person's own photos: the library shows, searches and filters it. The
 boundaries that remain are sharing (a share serves none unless its owner turned the share's switch on), the
-deployment ceiling ``OP_IDENTITY_TEXT_MAX_MODE=off`` (nothing is shown, searched or shared), erasure (a
+deployment ceiling ``OP_PLATE_TEXT_MAX_MODE=off`` (nothing is shown, searched or shared), erasure (a
 photo's delete takes its readings) and the exports that never carried one (sidecars, the zip, prints,
 send to a project). These tests are offline; the ones that need the database stay in
 ``tests/db/test_plate_text_canary.py`` and ``tests/erasure/test_erasure_leaves_nothing.py`` (pending

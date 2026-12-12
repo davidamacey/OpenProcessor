@@ -10,7 +10,7 @@ from src.config.plate_text import MODES, effective_mode, lower_mode, plate_text_
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_IDENTITY_TEXT_MAX_MODE', raising=False)
+    monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
 
 
 def test_the_ceiling_defaults_to_raw() -> None:
@@ -18,13 +18,13 @@ def test_the_ceiling_defaults_to_raw() -> None:
 
 
 def test_a_blank_value_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', '  ')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', '  ')
     assert plate_text_ceiling() == 'raw'
 
 
 @pytest.mark.parametrize('value', ['off', 'raw'])
 def test_a_set_value_is_read_live(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', value)
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', value)
     assert plate_text_ceiling() == value
 
 
@@ -32,8 +32,8 @@ def test_a_set_value_is_read_live(monkeypatch: pytest.MonkeyPatch, value: str) -
 def test_a_malformed_value_refuses_naming_the_variable(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', value)
-    with pytest.raises(EnvError, match='OP_IDENTITY_TEXT_MAX_MODE'):
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', value)
+    with pytest.raises(EnvError, match='OP_PLATE_TEXT_MAX_MODE'):
         plate_text_ceiling()
 
 
@@ -57,7 +57,7 @@ def test_the_lower_of_two_modes_wins() -> None:
 def test_the_effective_mode_is_the_lower_of_the_row_and_the_ceiling(
     monkeypatch: pytest.MonkeyPatch, row: str | None, ceiling: str, expected: str
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', ceiling)
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     assert effective_mode(row) == expected
 
 
@@ -77,6 +77,6 @@ def test_startup_refuses_a_malformed_ceiling(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(
         'src.services.detection.profile_registry.ensure_env_region_profile', lambda: None
     )
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'keyed')
-    with pytest.raises(EnvError, match='OP_IDENTITY_TEXT_MAX_MODE'):
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'keyed')
+    with pytest.raises(EnvError, match='OP_PLATE_TEXT_MAX_MODE'):
         lifespan._preflight()

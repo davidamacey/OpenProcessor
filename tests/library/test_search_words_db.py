@@ -92,7 +92,7 @@ async def _scoped_found(session: object, project: object, words: str) -> list[in
 def test_a_library_finds_a_plate_by_its_words_only_while_plate_reading_is_on(
     w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, mode: str | None, finds: bool
 ) -> None:
-    monkeypatch.delenv('OP_IDENTITY_TEXT_MAX_MODE', raising=False)
+    monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     if mode is not None:
@@ -107,6 +107,6 @@ def test_the_deployment_ceiling_off_hides_plate_text_whatever_the_library_asks(
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     asyncio.run(set_mode(w.project, 'raw'))
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     assert w.run(lambda s: _scoped_found(s, w.project, PLATE)) == []
     assert w.run(lambda s: _scoped_found(s, w.project, 'harbour')) == [key]

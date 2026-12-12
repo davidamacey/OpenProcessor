@@ -2,7 +2,7 @@
 
 A library's mode turns ``off`` in two ways. The policy route queues the purge in the same request
 (:func:`src.services.curation.plate_text_policy.change_policy`). A flip of the deployment ceiling
-(``OP_IDENTITY_TEXT_MAX_MODE``) followed by an API restart has no request, so this tick finds the libraries
+(``OP_PLATE_TEXT_MAX_MODE``) followed by an API restart has no request, so this tick finds the libraries
 whose effective mode is ``off`` and that still hold readings and starts the same ``plate_text_purge`` job for
 each (:func:`~src.services.periodic.runner.start_job_or_busy`), at most :data:`MAX_STARTS_PER_TICK` per tick.
 It also starts the purge for a library whose route start answered ``job_busy`` (a re-read or a vote was running).

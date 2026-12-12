@@ -3,7 +3,7 @@
 ``GET {P}/plate_text/policy`` answers the mode, the deployment ceiling and the effective mode;
 ``PUT {P}/plate_text/policy`` changes the mode; both are open to a library (Settings, Privacy). A library that turns to `off` has its stored
 readings removed by the purge job the request queues (`purge_job_id`); a workspace keeps what is
-stored until ``./openprocessor identity-text purge``.
+stored until ``./openprocessor plate-text purge``.
 """
 
 from __future__ import annotations

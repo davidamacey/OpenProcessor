@@ -1,4 +1,4 @@
-"""``scripts/purge_identity_text.py``: its refusals, its job and its exit codes, offline.
+"""``scripts/purge_plate_text.py``: its refusals, its job and its exit codes, offline.
 
 The session factory, the job start and the wait are replaced by recorders; the counts come from a
 scripted list. Exit codes: 0 done or dry run, 1 the purge failed or left something, 2 refused.
@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from scripts import purge_identity_text as script
+from scripts import purge_plate_text as script
 from src.core.exceptions import RequestRejectedError
 from src.services.erasure.purge_jobs import PurgeFailedError
 

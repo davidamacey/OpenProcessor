@@ -322,7 +322,7 @@ def test_the_ceiling_off_wins_over_the_row_and_names_itself_as_the_reason(
     project = uuid.uuid4()
     with bound_library(monkeypatch, project) as state:
         state['row'] = 'raw'
-        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         got = asyncio.run(settings._plate_reading(None, project, _AVAILABLE))  # type: ignore[arg-type]
     assert got['plate_text_mode'] == 'off'
     assert got['plate_text_available'] is False

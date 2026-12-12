@@ -358,14 +358,14 @@ cmd_places() {
     model_setup_places "${flags[@]}"
 }
 
-# identity-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
-# purge script, which removes every stored reading of text on objects (plates and the like) of that
+# plate-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
+# purge script, which removes every stored reading of plate text (plates and the like) of that
 # project through the job plate_text_purge (the library workers must be running). The project's own
 # mode decides: the script and the job refuse unless the project's effective mode is off (its policy row
 # is in the database, so every container sees a change at once) and an active region profile marks
 # plate text. No deployment-wide setting is needed: one project can be purged while others stay raw.
-cmd_identity_text() {
-    local usage="usage: openprocessor identity-text purge --project SLUG [--dry-run | --yes]"
+cmd_plate_text() {
+    local usage="usage: openprocessor plate-text purge --project SLUG [--dry-run | --yes]"
     local sub="${1:-}" project="" flag="" arg
     if [[ "$sub" != purge ]]; then
         log_error "$usage"
@@ -403,7 +403,7 @@ cmd_identity_text() {
     fi
     local -a flags=(--project "$project")
     [[ -n "$flag" ]] && flags+=("$flag")
-    dc_py_run "$PROJECT_DIR" -- python -m scripts.purge_identity_text "${flags[@]}"
+    dc_py_run "$PROJECT_DIR" -- python -m scripts.purge_plate_text "${flags[@]}"
 }
 
 # cmd_download [all|essential|ocr|<model>]: download the publishers' pinned source files into
@@ -606,10 +606,10 @@ Place names (the library's places and map):
                       Fetch the GeoNames place names (CC BY 4.0) and load them; a loaded data
                       set is left alone unless --force. The installer runs this once.
 
-Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
-  identity-text purge --project SLUG [--dry-run | --yes]
+Plate text (OP_PLATE_TEXT_MAX_MODE):
+  plate-text purge --project SLUG [--dry-run | --yes]
                       Report (default, or --dry-run) or remove (--yes) every stored reading of
-                      text on objects of one project; --yes needs that project's mode off and,
+                      plate text of one project; --yes needs that project's mode off and,
                       in a workspace, an active region profile that marks plate text (the
                       library workers must be running; other projects keep their own mode)
 

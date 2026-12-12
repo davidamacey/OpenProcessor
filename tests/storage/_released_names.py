@@ -9,6 +9,7 @@ the old names (the final scan of the rename lists them).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 
@@ -38,3 +39,14 @@ def as_released(value: Any) -> Any:
 def as_head(value: str) -> str:
     """The head's name for a released one (the inverse of :func:`as_released` on a single name)."""
     return {old: new for new, old in RELEASED.items()}.get(value, value)
+
+
+VERSIONS = Path(__file__).resolve().parents[2] / 'src' / 'db' / 'migrations' / 'versions'
+
+
+def revision_named(number: str) -> str:
+    """The id of the one revision whose file starts with ``number`` (``0059``), so a test of the revision after it
+    need not spell an id that carries a name 0074 retired."""
+    found = sorted(path.stem for path in VERSIONS.glob(f'{number}_*.py'))
+    assert len(found) == 1, (number, found)
+    return found[0]

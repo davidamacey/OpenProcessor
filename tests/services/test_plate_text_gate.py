@@ -189,7 +189,7 @@ async def test_a_library_under_an_off_ceiling_stores_nothing_whatever_its_row(
     library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library['row'] = 'raw'
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     results, _claims = await admit([TEXT_ROWS], [])
     assert results == []
 
@@ -198,7 +198,7 @@ async def test_a_library_under_an_off_ceiling_stores_nothing_whatever_its_row(
 async def test_a_library_with_no_row_under_an_off_ceiling_stores_nothing(
     library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     results, claims = await admit([OTHER_ROWS, TEXT_ROWS], [drawn(CANARY)])
     assert [r.table for r in results] == ['region_boxes']
     assert claims[0].payload.text is None

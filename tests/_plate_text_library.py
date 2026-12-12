@@ -36,7 +36,7 @@ def bound_library(monkeypatch: pytest.MonkeyPatch, project: uuid.UUID) -> Iterat
     async def no_profile(_session: object, _project: uuid.UUID) -> None:
         state['profile_reads'] += 1
 
-    monkeypatch.delenv('OP_IDENTITY_TEXT_MAX_MODE', raising=False)
+    monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
     monkeypatch.setattr('src.services.curation.plate_text_mode.read_policy', read_policy)
     monkeypatch.setattr('src.services.record.context.active_region_profile', no_profile)
     record = dataclasses.replace(

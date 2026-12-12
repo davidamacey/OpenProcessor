@@ -137,7 +137,7 @@ async def test_a_library_never_hides_lines_whatever_its_row_or_ceiling(
     with bound_library(monkeypatch, library) as state:
         state['row'] = row
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
-        monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+        monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
     assert fake.asked == [(11, False), (12, False)]
     assert state['profile_reads'] == 0

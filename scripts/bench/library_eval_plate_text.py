@@ -626,9 +626,7 @@ class ReadRefusedError(RuntimeError):
 
 class PolicyRefusedError(Exception):
     def __init__(self, status: int) -> None:
-        super().__init__(
-            f'the policy PUT answered {status}: OP_IDENTITY_TEXT_MAX_MODE must allow raw'
-        )
+        super().__init__(f'the policy PUT answered {status}: OP_PLATE_TEXT_MAX_MODE must allow raw')
         self.status = status
 
 

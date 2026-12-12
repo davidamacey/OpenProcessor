@@ -50,7 +50,7 @@ def _preflight() -> None:
 
     faces_enabled()
 
-    # Likewise a malformed OP_IDENTITY_TEXT_MAX_MODE: an unreadable ceiling must not read as `raw`.
+    # Likewise a malformed OP_PLATE_TEXT_MAX_MODE: an unreadable ceiling must not read as `raw`.
     from src.config.plate_text import plate_text_ceiling
 
     plate_text_ceiling()
