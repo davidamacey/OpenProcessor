@@ -2081,6 +2081,8 @@ export interface LibraryOperations {
   total_capped: boolean;
   total_unknown: boolean;
   operations: OperationRow[];
+  undo_note: string;
+  kind_options: LabelledChoice[];
 }
 
 export interface LibraryRule {
@@ -2805,6 +2807,17 @@ export interface OpSample {
   after: Record<string, string | number | boolean | null>;
 }
 
+export interface OperationDetail {
+  op_id: string;
+  kind: string;
+  label: string;
+  created_at: string;
+  n_media: number;
+  undone: boolean;
+  photos: PhotoTile[];
+  next_cursor: string | null;
+}
+
 export interface OperationRow {
   op_id: string;
   kind: string;
@@ -2812,6 +2825,13 @@ export interface OperationRow {
   created_at: string;
   n_media: number;
   undone: boolean;
+}
+
+export interface OperationsQuery {
+  cursor: string | null;
+  limit: number;
+  kinds: string[] | null;
+  mine: boolean;
 }
 
 export interface Outbound {

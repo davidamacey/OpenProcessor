@@ -18668,6 +18668,12 @@
         "additionalProperties": false,
         "examples": [
           {
+            "kind_options": [
+              {
+                "label": "Read your libraries",
+                "value": "library.read"
+              }
+            ],
             "next_cursor": null,
             "operations": [
               {
@@ -18681,10 +18687,19 @@
             ],
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "undo_note": "Undoing an older step keeps later changes to the same photos."
           }
         ],
         "properties": {
+          "kind_options": {
+            "description": "Every kind `kinds` takes, with the words to show for it.",
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Kind Options",
+            "type": "array"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -18721,6 +18736,11 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "undo_note": {
+            "description": "What an undo of any row leaves alone, as served.",
+            "title": "Undo Note",
+            "type": "string"
           }
         },
         "required": [
@@ -18728,7 +18748,9 @@
           "total",
           "total_capped",
           "total_unknown",
-          "operations"
+          "operations",
+          "undo_note",
+          "kind_options"
         ],
         "title": "LibraryOperations",
         "type": "object"
@@ -25766,6 +25788,105 @@
         "title": "OpSample",
         "type": "object"
       },
+      "OperationDetail": {
+        "additionalProperties": false,
+        "description": "One operation with a page of the photos it touched.",
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "kind": "capture_edit",
+            "label": "Shifted capture time by 60 minutes",
+            "n_media": 40,
+            "next_cursor": null,
+            "op_id": "op-7",
+            "photos": [
+              {
+                "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
+                "analysis_words": null,
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "duration_s": null,
+                "duration_words": null,
+                "favourite": false,
+                "image_id": "3fa85f6457174562b3fc2c963f66afa6",
+                "media_kind": "photo",
+                "motion_url": null,
+                "panorama": null,
+                "pick": "none",
+                "preview_url": null,
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
+              }
+            ],
+            "undone": false
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The operation kind, as recorded.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "photos": {
+            "description": "A page of the photos the operation touched, by photo key, each as a grid tile; a photo erased since is left out. The detail serves no face score.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "kind",
+          "label",
+          "created_at",
+          "n_media",
+          "undone",
+          "photos",
+          "next_cursor"
+        ],
+        "title": "OperationDetail",
+        "type": "object"
+      },
       "OperationRow": {
         "additionalProperties": false,
         "examples": [
@@ -25815,6 +25936,67 @@
           "undone"
         ],
         "title": "OperationRow",
+        "type": "object"
+      },
+      "OperationsQuery": {
+        "additionalProperties": false,
+        "description": "`GET {L}/operations`: the page query and what narrows the list.",
+        "examples": [
+          {
+            "cursor": null,
+            "kinds": [
+              "trash",
+              "annotate"
+            ],
+            "limit": 100,
+            "mine": false
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only these operation kinds (repeat the parameter); every listed kind when absent. An unknown kind is refused (422).",
+            "title": "Kinds"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "mine": {
+            "default": false,
+            "description": "Only the operations the caller wrote a change for; refused (400) for a caller that is not a signed-in person.",
+            "title": "Mine",
+            "type": "boolean"
+          }
+        },
+        "title": "OperationsQuery",
         "type": "object"
       },
       "Outbound": {

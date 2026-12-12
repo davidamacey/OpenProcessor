@@ -66,6 +66,47 @@ photos (chapter 13, INTERFACE section 10)."""
 LISTED_OPERATION_KINDS = tuple(k for k in LIBRARY_OPERATION_KINDS if k != LOCKED_MOVE)
 """The kinds the Activity list and its count serve."""
 
+KIND_LABELS: dict[str, str] = {
+    'capture_edit': 'Date corrections',
+    'location_edit': 'Place changes',
+    'text_edit': 'Title and caption edits',
+    'keyword_edit': 'Keyword edits',
+    'keyword_tag': 'Keyword changes on photos',
+    'gpx_geotag': 'GPS track placements',
+    'sidecar_import': 'XMP sidecar imports',
+    'annotate': 'Favorites, picks and hiding',
+    'trash': 'Moved to the trash',
+    'restore': 'Restored from the trash',
+    'album_edit': 'Album edits',
+    'album_add': 'Added to albums',
+    'album_remove': 'Removed from albums',
+    'person_edit': 'Person edits',
+    'person_merge': 'Merged people',
+    'person_split': 'Split people',
+    'face_confirm': 'Confirmed faces',
+    'media_trash': 'Videos and tracks moved to the trash',
+    'media_restore': 'Videos and tracks restored',
+    'exclusion_rule_delete': 'Deleted exclusion rules',
+    'exclusion_decide': 'Exclusion decisions',
+    'memory_timeline_edit': 'Slideshow edits',
+    'stack_edit': 'Stack edits',
+    'memory_edit': 'Memory edits',
+    'memory_photos_remove': 'Photos removed from memories',
+    'memory_photos_add': 'Photos added to memories',
+    'entity_note': 'Notes',
+    'smart_album_take_out': 'Photos taken out of smart albums',
+    'quarantine_restore': 'Restored moved-aside files',
+    'cleanup_merge': 'Clean-up merges',
+    'face_draw': 'Faces added by hand',
+    'library_import': 'Imports',
+    'automation_run': 'Automation runs',
+    'video_trim': 'Video trims',
+}
+"""The words that name each listed kind in the History filter, one entry per listed kind."""
+
+UNDO_NOTE = 'Undoing an older step keeps later changes to the same photos.'
+"""What the History panel says under its list: an undo withdraws only the operation's own claims."""
+
 LIBRARY_IMPORT = 'library_import'
 """One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in
 one transaction, undone by the gallery's claim walk and then by forgetting what the batch remembered

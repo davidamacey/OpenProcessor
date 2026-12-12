@@ -57,6 +57,7 @@ import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 import Scan from '@lucide/svelte/icons/scan';
 import Search from '@lucide/svelte/icons/search';
 import Settings from '@lucide/svelte/icons/settings';
+import History from '@lucide/svelte/icons/history';
 import Square from '@lucide/svelte/icons/square';
 import SquareDashed from '@lucide/svelte/icons/square-dashed';
 import Trash from '@lucide/svelte/icons/trash';
@@ -192,6 +193,7 @@ export const ICONS = {
   'refresh-cw': RefreshCw,
   'rotate-ccw': RotateCcw,
   scan: Scan,
+  history: History,
   search: Search,
   settings: Settings,
   square: Square,
