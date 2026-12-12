@@ -13,7 +13,8 @@ No database session is held across a call to an engine: each write opens its own
 reason) except ``video_codec`` and ``video_unreadable`` of the original, which ask for the analysis copy (an H.264
 transcode the engine reads) and wait for it, as the engine's own words for a file it cannot read are not proof that
 no decoder can; an engine that is down or
-draining, or a window that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a call the
+draining, one that does not hold the detector the request names, or a window that does not arrive in time, is
+retried with a backoff of 1, 5 and 15 minutes; a call the
 engine still holds for the video from an earlier attempt (this job owns the video's one analysis, so it is stale)
 is cancelled and the video started again within seconds, not counted as a failure; a video in
 flight when the engine fails twice is sent ``solo`` the next time and refused ``video_engine_failed`` the third.
@@ -237,11 +238,19 @@ def pick_replica(statuses: Sequence[engine_client.ReplicaStatus]) -> tuple[str, 
 
 
 def build_request(
-    facts: VideoJobFacts, state: State, *, path: str, priority: str, faces: bool
+    facts: VideoJobFacts,
+    state: State,
+    *,
+    path: str,
+    priority: str,
+    faces: bool,
+    tasks_version: int,
 ) -> pb.AnalyseRequest:
     """The ``Analyse`` request for the next stream: from the resume point, the registered facts, alone after
-    two engine failures."""
-    return pb.AnalyseRequest(
+    two engine failures. An engine that takes a task statement (``tasks_version`` 2) is told today's tasks, the
+    deployment's object detector and the faces switch; one that runs a fixed set (version 0) is told nothing
+    more, as it would run the same."""
+    request = pb.AnalyseRequest(
         video_ref=to_wire(facts.image_id),
         path=path,
         start_s=facts.analysed_to_s or 0.0,
@@ -255,6 +264,9 @@ def build_request(
         priority=pb.PRIORITY_FRESH if priority == 'fresh' else pb.PRIORITY_BACKLOG,
         solo=state.in_flight_failures >= SOLO_AFTER,
     )
+    if tasks_version >= engine_client.TASKS_VERSION:
+        engine_client.state_default_tasks(request)
+    return request
 
 
 def _event_wait_s(status: pb.EngineStatus) -> float:
@@ -406,7 +418,12 @@ async def _attempt(
     url, status = pick_replica(await ports.engine.statuses())
     async with ports.media_path(state.route) as path:
         request = build_request(
-            facts, state, path=str(path), priority=priority, faces=ports.face_analysis
+            facts,
+            state,
+            path=str(path),
+            priority=priority,
+            faces=ports.face_analysis,
+            tasks_version=status.tasks_version,
         )
         try:
             return await _read_stream(ctx, ports, facts, state, url, request, _event_wait_s(status))
@@ -536,6 +553,7 @@ async def analyse(
             raise JobFailedError('video_engine_rejected', str(exc)) from None
         except (
             engine_client.VideoEngineUnavailableError,
+            engine_client.VideoEngineModelNotLoadedError,
             engine_client.VideoEngineTimeoutError,
             PhotoEngineDownError,
         ) as exc:

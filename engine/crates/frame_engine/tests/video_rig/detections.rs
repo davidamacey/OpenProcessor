@@ -62,7 +62,10 @@ pub fn native_detections(
     config: &AnalyserConfig,
     shown: FrameSize,
 ) -> Vec<(i32, f32, [f64; 4])> {
-    let model = &config.objects;
+    let model = config
+        .objects
+        .as_ref()
+        .expect("the default object detector");
     let mut canvas = object_canvas(model, config.inputs.objects, shown).expect("canvas");
     if let Some(f) = filter_override("OP_GATE_OBJECT_FILTER") {
         canvas.resample.filter = f;

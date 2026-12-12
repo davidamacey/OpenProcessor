@@ -258,7 +258,16 @@ struct ScriptAnalysers {
     ends: Arc<Ends>,
 }
 
+#[tonic::async_trait]
 impl Analysers for ScriptAnalysers {
+    fn check_tasks(&self, _request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        Ok(())
+    }
+
+    async fn load_model(&self, _name: &str) -> Result<bool, TaskRefusal> {
+        Ok(false)
+    }
+
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
         let pair = stages(
             ScriptFront(Arc::clone(&self.script)),
@@ -286,11 +295,11 @@ impl Analysers for ScriptAnalysers {
         })
     }
 
-    fn labels(&self) -> &[String] {
-        &self.config.labels
+    fn labels(&self, _request: &AnalyseRequest) -> Vec<String> {
+        self.config.labels.clone()
     }
 
-    fn max_shadow_tracking_age(&self) -> u32 {
+    fn max_shadow_tracking_age(&self, _request: &AnalyseRequest) -> u32 {
         51
     }
 }
@@ -302,12 +311,12 @@ fn analyser_config(visual: bool) -> AnalyserConfig {
     .expect("settings");
     let (tracker, dcf) = tracker_config(&settings).expect("tracker");
     AnalyserConfig {
-        objects: ObjectModel {
+        objects: Some(ObjectModel {
             name: "yolo".into(),
             input_size: 640,
             fill: 114,
             threshold: 0.25,
-        },
+        }),
         faces: FaceModel {
             spec: FaceSpec {
                 detector: "scrfd".into(),
@@ -352,6 +361,7 @@ fn run_with(
         sources: Arc::new(StubSources {
             files: [(VIDEO.to_owned(), clip(30, 160, 120))].into(),
             seeks: Arc::default(),
+            opens: Arc::default(),
         }),
         decoders: Arc::new(StubDecoders::default()),
         analysers: Arc::new(ScriptAnalysers {

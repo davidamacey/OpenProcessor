@@ -20,6 +20,9 @@ AnalyseMode = Literal['on', 'off']
 
 DEFAULT_ANALYSE: AnalyseMode = 'on'
 DEFAULT_URLS: tuple[str, ...] = ('video-engine-0:50051',)
+#: The object detector a video runs when nothing else is chosen: the same literal as the Rust engine's own default
+#: (``DEFAULT_OBJECT_MODEL`` in ``engine/crates/frame_engine/src/video/settings.rs``, pinned equal by a test).
+DEFAULT_OBJECT_MODEL = 'yolo26_small_trt'
 _ADDRESS = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]*:[0-9]{1,5}')
 
 
@@ -61,3 +64,10 @@ def analysis_enabled() -> bool:
     words read, so a wrong engine address never fails a page."""
     mode: AnalyseMode = env_choice('OP_VIDEO_ANALYSE', get_args(AnalyseMode), DEFAULT_ANALYSE)
     return mode == 'on'
+
+
+def video_object_model() -> str:
+    """The object detector a video's analysis runs by default (``OP_VIDEO_OBJECT_MODEL``, the variable the engine
+    reads too, so the request and the engine's own default never differ): the job states it in every request to
+    an engine that takes a task statement."""
+    return env_str('OP_VIDEO_OBJECT_MODEL', DEFAULT_OBJECT_MODEL)

@@ -242,12 +242,12 @@ fn config_with(interval: u32, faces_interval: u32) -> Arc<AnalyserConfig> {
     let mut tracker = TrackerConfig::default();
     tracker.targets.probation_age = 1;
     Arc::new(AnalyserConfig {
-        objects: ObjectModel {
+        objects: Some(ObjectModel {
             name: "yolo".into(),
             input_size: 640,
             fill: 114,
             threshold: 0.25,
-        },
+        }),
         faces: FaceModel {
             spec: FaceSpec {
                 detector: "scrfd".into(),
@@ -848,6 +848,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
 mod golden;
 mod inputs;
 mod lookahead;
+mod tasks;
 
 /// A card whose convert fails from the second frame on; it counts every convert.
 struct FailsFromSecond {

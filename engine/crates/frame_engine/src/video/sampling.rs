@@ -146,13 +146,16 @@ pub fn normalise_box(left: f32, top: f32, width: f32, height: f32, frame: FrameS
 
 /// When a still is taken: on the first inferred frame at or after each `sample_every_s` mark of
 /// media time, at most `max_stills` per request. Only inferred frames qualify, so every box a still
-/// carries is a detection of that frame, not a box the tracker carried over between detections.
+/// carries is a detection of that frame, not a box the tracker carried over between detections. A
+/// video that runs no detector has no inferred frame and no box: its schedule takes the first shown
+/// frame at or after each mark ([`StillSchedule::at_any_frame`]).
 #[derive(Debug, Clone)]
 pub struct StillSchedule {
     every_s: f64,
     max_stills: u32,
     next_mark_s: f64,
     count: u32,
+    any_frame: bool,
 }
 
 impl StillSchedule {
@@ -164,13 +167,23 @@ impl StillSchedule {
             max_stills,
             next_mark_s: 0.0,
             count: 0,
+            any_frame: false,
+        }
+    }
+
+    /// As [`StillSchedule::new`], for a video with no detector: any shown frame qualifies.
+    #[must_use]
+    pub fn at_any_frame(every_s: f64, max_stills: u32) -> Self {
+        Self {
+            any_frame: true,
+            ..Self::new(every_s, max_stills)
         }
     }
 
     /// Whether a still is due on a frame at `t_s`.
     #[must_use]
     pub fn due(&self, t_s: f64, inferred: bool) -> bool {
-        if !inferred || self.every_s <= 0.0 {
+        if !(inferred || self.any_frame) || self.every_s <= 0.0 {
             return false;
         }
         if self.max_stills != 0 && self.count >= self.max_stills {

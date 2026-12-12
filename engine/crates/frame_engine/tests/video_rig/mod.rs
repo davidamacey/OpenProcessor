@@ -34,6 +34,7 @@ use frame_engine::repository::ModelRepository;
 use frame_engine::video::analyser::AnalyserConfig;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::metrics::{RunSink, RunTotals, log_sink};
+use frame_engine::video::proto::AnalyseRequest;
 use frame_engine::video::settings::{DetectorInputs, VideoSettings};
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{Options, open_runtime};
@@ -174,6 +175,17 @@ pub fn rig_for(models: &Path, slots: usize) -> Rig {
     // the lanes' nvJPEG state lives as long as the encoders it made
     std::mem::forget(lanes);
     Rig { native, parts }
+}
+
+/// A request that states the default tasks: the object detector `video` names, run on every
+/// video, the way the Python client states them to an engine of `tasks_version` 2.
+pub fn default_tasks(video: &VideoSettings) -> AnalyseRequest {
+    AnalyseRequest {
+        tasks_version: frame_engine::video::service::TASKS_VERSION,
+        run_objects: true,
+        object_model: video.object_model.clone(),
+        ..AnalyseRequest::default()
+    }
 }
 
 pub fn load_models(rt: &tokio::runtime::Runtime, rig: &Rig, settings: &VideoSettings) {

@@ -209,6 +209,7 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
     let video = settings(path.ancestors().nth(2).expect("a folder two levels up"));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
+    let tasks = video_rig::default_tasks(&video);
     let task = start(
         video,
         listener,
@@ -255,7 +256,7 @@ async fn the_service_streams_stills_and_tracks_for_a_clip() {
             sample_every_s: 1.0,
             max_stills: 20,
             want_faces: true,
-            ..AnalyseRequest::default()
+            ..tasks
         })
         .await
         .expect("analyse")

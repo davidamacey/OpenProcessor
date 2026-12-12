@@ -1,6 +1,7 @@
 //! The service's calls: request checks, status, cancel, admission, drain, a real connection.
 
 use super::*;
+use crate::video::proto::LoadModelRequest;
 
 // -- the call -----------------------------------------------------------------------------------
 
@@ -276,4 +277,166 @@ async fn the_service_answers_over_a_real_connection() {
     assert!(status.ready);
     let _ = stop.send(());
     server.await.expect("joined").expect("served");
+}
+
+// -- the tasks a request states ------------------------------------------------------------------
+
+#[test]
+fn a_request_that_does_not_state_its_tasks_is_invalid() {
+    assert!(
+        is_refused(&|r| r.tasks_version = 0),
+        "the old fixed set is not run"
+    );
+    assert!(is_refused(&|r| r.tasks_version = 1));
+    assert!(is_refused(&|r| r.tasks_version = TASKS_VERSION + 1));
+    assert!(
+        is_refused(&|r| {
+            r.object_model.clear();
+        }),
+        "run_objects with no model"
+    );
+    assert!(
+        is_refused(&|r| r.run_objects = false),
+        "a model with no run_objects"
+    );
+    assert!(
+        !is_refused(&|r| {
+            r.run_objects = false;
+            r.object_model.clear();
+        }),
+        "a video with no detector"
+    );
+}
+
+async fn refused_call(rig: &Rig, edit: &dyn Fn(&mut AnalyseRequest)) -> Status {
+    let mut r = request(VIDEO);
+    r.video_ref = "refused".into();
+    edit(&mut r);
+    VideoEngine::analyse(&rig.service, Request::new(r))
+        .await
+        .map(|_| ())
+        .expect_err("refused")
+}
+
+#[tokio::test]
+async fn a_model_that_cannot_run_is_refused_before_a_slot_while_another_video_runs_on() {
+    // a client that does not read holds the first video at its bounded queue
+    let rig = rig_with(
+        &[(VIDEO, clip(200, 1920, 1080))],
+        StubDecoders::default(),
+        2,
+        1,
+    );
+    let mut stream = VideoEngine::analyse(&rig.service, Request::new(request(VIDEO)))
+        .await
+        .expect("call")
+        .into_inner();
+    let first = stream.next().await.expect("an event").expect("ok");
+    assert!(first.event.is_some());
+    let busy = rig.service.shared.admission.snapshot();
+    assert_eq!(busy.running, 1);
+    let opened = rig.opens.load(Ordering::SeqCst);
+
+    let not_detect = refused_call(&rig, &|r| r.object_model = NOT_DETECT.into()).await;
+    assert_eq!(not_detect.code(), Code::InvalidArgument);
+    assert!(
+        not_detect.message().starts_with("object_model_not_detect"),
+        "{not_detect}"
+    );
+    let not_loaded = refused_call(&rig, &|r| r.object_model = "absent".into()).await;
+    assert_eq!(not_loaded.code(), Code::FailedPrecondition);
+    assert!(
+        not_loaded.message().starts_with("model_not_loaded"),
+        "{not_loaded}"
+    );
+    let unstated = refused_call(&rig, &|r| r.tasks_version = 0).await;
+    assert_eq!(unstated.code(), Code::InvalidArgument);
+
+    let after = rig.service.shared.admission.snapshot();
+    assert_eq!(
+        (after.running, after.waiting),
+        (1, 0),
+        "no slot was taken or waited for"
+    );
+    assert_eq!(
+        rig.opens.load(Ordering::SeqCst),
+        opened,
+        "no file was opened"
+    );
+    // the video that was running did not notice
+    let mut events = vec![first];
+    while let Some(item) = stream.next().await {
+        events.push(item.expect("the first video's stream goes on"));
+    }
+    assert!(windows(&events).last().expect("a window").done);
+}
+
+#[tokio::test]
+async fn a_video_with_no_detector_or_a_loaded_one_is_admitted() {
+    let rig = rig(&[(VIDEO, clip(2, 1920, 1080))]);
+    let mut none = request(VIDEO);
+    none.run_objects = false;
+    none.object_model.clear();
+    assert!(collect(&rig, none).await.is_ok(), "nothing to check");
+    assert_eq!(
+        refused_call(&rig, &|r| r.object_model = "second".into())
+            .await
+            .code(),
+        Code::FailedPrecondition
+    );
+    let loaded = VideoEngine::load_model(
+        &rig.service,
+        Request::new(LoadModelRequest {
+            name: "second".into(),
+        }),
+    )
+    .await
+    .expect("loads")
+    .into_inner();
+    assert!(loaded.loaded);
+    let mut second = request(VIDEO);
+    second.object_model = "second".into();
+    assert!(
+        collect(&rig, second).await.is_ok(),
+        "a loaded detector runs"
+    );
+}
+
+#[tokio::test]
+async fn load_model_loads_a_detect_model_once_and_refuses_a_non_detect_one_and_a_ninth_name() {
+    let rig = rig(&[]);
+    let load = |name: String| {
+        let service = rig.service.clone();
+        async move {
+            VideoEngine::load_model(&service, Request::new(LoadModelRequest { name }))
+                .await
+                .map(|r| r.into_inner().loaded)
+        }
+    };
+    assert!(load("one".into()).await.expect("first"));
+    assert!(!load("one".into()).await.expect("again"), "already loaded");
+    assert!(!load(DETECTOR.into()).await.expect("the default"));
+    let refused = load(NOT_DETECT.into()).await.expect_err("not a detector");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    // the default and `one` are two; six more make eight
+    for i in 0..6 {
+        assert!(load(format!("more{i}")).await.expect("fits"));
+    }
+    let ninth = load("ninth".into()).await.expect_err("past the bound");
+    assert_eq!(ninth.code(), Code::FailedPrecondition);
+    assert!(ninth.message().starts_with("too_many_detectors"), "{ninth}");
+    assert!(!load("one".into()).await.expect("still loaded"));
+    rig.service.begin_drain();
+    let draining = load("one".into()).await.expect_err("draining");
+    assert_eq!(draining.code(), Code::Unavailable);
+}
+
+#[tokio::test]
+async fn status_reports_the_version_of_the_task_statement_it_runs() {
+    let rig = rig(&[]);
+    let s = VideoEngine::status(&rig.service, Request::new(StatusRequest {}))
+        .await
+        .expect("status")
+        .into_inner();
+    assert_eq!(s.tasks_version, 2);
 }

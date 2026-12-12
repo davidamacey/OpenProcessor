@@ -99,6 +99,7 @@ class FakeEngine:
         self.requests: list[pb.AnalyseRequest] = []
         self.urls: list[str] = []
         self.cancelled: list[str] = []
+        self.loaded: list[str] = []
         self.event_waits: list[float] = []
         self._status = pb.EngineStatus(ready=ready, slots_total=16, slots_free=slots_free)
 
@@ -119,6 +120,10 @@ class FakeEngine:
             yield event
         if script.then is not None:
             raise script.then
+
+    async def load_model(self, url: str, name: str) -> bool:
+        self.loaded.append(name)
+        return True
 
     async def cancel(self, url: str, video_ref: str) -> None:
         self.cancelled.append(video_ref)

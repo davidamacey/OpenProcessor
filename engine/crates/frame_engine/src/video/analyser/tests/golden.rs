@@ -28,13 +28,14 @@ use crate::kernels::Resample;
 use crate::video::analyser::{
     AnalyserConfig, DeviceCall, FaceModel, FrontCard, ObjectModel, StageSetup, stages,
 };
-use crate::video::analysers::{EngineAnalysers, PixelsFactory};
+use crate::video::analysers::{Detectors, EngineAnalysers, PixelsFactory};
+use crate::video::models::{DetectorFacts, ModelFactsError};
 use crate::video::proto::AnalyseRequest;
 use crate::video::proto::video_engine_server::VideoEngine;
 use crate::video::ring::Lease;
 use crate::video::sampling::{FrameSize, Geometry};
 use crate::video::service::{
-    AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, VideoService,
+    AnalyseError, Decoders, Deps, Facts, ServiceConfig, Sources, TASKS_VERSION, VideoService,
 };
 use crate::video::settings::VideoSettings;
 use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
@@ -519,6 +520,26 @@ impl PixelsFactory for GoldenFactory {
     }
 }
 
+/// The detectors of the golden's stub card: the one object detector its config names.
+pub struct GoldenDetectors;
+
+#[tonic::async_trait]
+impl Detectors for GoldenDetectors {
+    fn is_ready(&self, name: &str) -> bool {
+        name == "yolo"
+    }
+
+    fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
+        Err(ModelFactsError::Missing(format!(
+            "{name}: the golden holds one detector"
+        )))
+    }
+
+    async fn load(&self, _name: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
 /// The settings of a clip: the shipped tracker with the service's rules, stub detector names.
 pub fn config(clip: &Clip) -> AnalyserConfig {
     let settings = VideoSettings::read(&|name| {
@@ -527,12 +548,12 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
     .expect("settings");
     let (tracker, dcf) = tracker_config(&settings).expect("tracker");
     AnalyserConfig {
-        objects: ObjectModel {
+        objects: Some(ObjectModel {
             name: "yolo".into(),
             input_size: 640,
             fill: 114,
             threshold: 0.25,
-        },
+        }),
         faces: FaceModel {
             spec: FaceSpec {
                 detector: "scrfd".into(),
@@ -740,6 +761,9 @@ pub fn request(clip: &Clip) -> AnalyseRequest {
         sample_every_s: clip.sample_every_s,
         max_stills: clip.max_stills,
         want_faces: clip.want_faces,
+        tasks_version: TASKS_VERSION,
+        run_objects: true,
+        object_model: "yolo".into(),
         ..AnalyseRequest::default()
     }
 }
@@ -756,7 +780,11 @@ pub fn service_with(clip: &Clip, on_run_end: crate::video::metrics::RunSink) -> 
             [(format!("{ROOT}/{}.mp4", clip.name), clip.clone())].into(),
         )),
         decoders: Arc::new(ClipDecoders(clip.clone())),
-        analysers: Arc::new(EngineAnalysers::new(GoldenFactory, config(clip))),
+        analysers: Arc::new(EngineAnalysers::new(
+            GoldenFactory,
+            config(clip),
+            Arc::new(GoldenDetectors),
+        )),
     };
     VideoService::new(
         ServiceConfig {

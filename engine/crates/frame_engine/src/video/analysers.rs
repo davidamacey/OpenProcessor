@@ -1,12 +1,27 @@
 //! The service's [`Analysers`]: the two stages of a request's analysis over a factory of card
-//! sides, and the settings every analysis shares.
+//! sides, the settings every analysis shares, and the object detectors a request may name.
+//!
+//! Each request states its own tasks ([`AnalyseRequest::run_objects`], `object_model`,
+//! `want_faces`): [`EngineAnalysers::create`] builds that video's [`AnalyserConfig`] from the
+//! shared settings and the facts of the detector it named, so a video runs, and calls, only the
+//! models it chose. A request that names a detector the engine cannot run is refused by
+//! [`Analysers::check_tasks`] in the handler, before the video takes a slot.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use super::analyser::{AnalyserConfig, FrontCard, StageSetup, TrackCard, stages};
+use super::analyser::{AnalyserConfig, FrontCard, ObjectModel, StageSetup, TrackCard, stages};
+use super::models::{DetectorFacts, ModelFactsError};
 use super::proto::AnalyseRequest;
-use super::service::{AnalyseError, Analysers, RunContext};
+use super::service::{AnalyseError, Analysers, RunContext, TaskRefusal};
+use super::settings::OBJECT_THRESHOLD;
 use super::stage::{StageError, StagePair};
+
+/// The most object detectors one engine runs (the default and those loaded through `LoadModel`).
+pub const MAX_VIDEO_DETECTORS: usize = 8;
+
+/// The letterbox padding value of every object detector (the value it was trained with).
+pub const OBJECT_FILL: u32 = 114;
 
 /// Makes the two card sides of a video.
 pub trait PixelsFactory: Send + Sync {
@@ -23,25 +38,188 @@ pub trait PixelsFactory: Send + Sync {
     fn open(&self, rotation_deg: i32) -> Result<(Self::Front, Self::Track), AnalyseError>;
 }
 
+/// What the engine knows of its detect models: whether one serves, what its manifest says, and
+/// how one is loaded.
+#[tonic::async_trait]
+pub trait Detectors: Send + Sync {
+    /// Whether `name` serves calls now.
+    fn is_ready(&self, name: &str) -> bool;
+
+    /// The facts of the detect model `name` from its manifest.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelFactsError`]: no manifest, not a detector, not a name.
+    fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError>;
+
+    /// Loads `name` unless it already serves; true when this call loaded it.
+    ///
+    /// # Errors
+    ///
+    /// The text of the refusal of the load.
+    async fn load(&self, name: &str) -> Result<bool, String>;
+}
+
+/// An object detector this engine has read the manifest of.
+struct Known {
+    model: ObjectModel,
+    labels: Vec<String>,
+}
+
+/// The object detectors a request may name: the default and those loaded since, each read from
+/// its manifest once, at most [`MAX_VIDEO_DETECTORS`].
+struct DetectorBook {
+    /// The settings every video shares, with no object detector.
+    shared: Arc<AnalyserConfig>,
+    detectors: Arc<dyn Detectors>,
+    known: Mutex<HashMap<String, Arc<Known>>>,
+}
+
+impl DetectorBook {
+    /// `default` is the configuration of the default request: the settings every video shares, and
+    /// the object detector it names, which is known from the start.
+    fn new(default: AnalyserConfig, detectors: Arc<dyn Detectors>) -> Self {
+        let mut known = HashMap::new();
+        if let Some(model) = default.objects.clone() {
+            known.insert(
+                model.name.clone(),
+                Arc::new(Known {
+                    model,
+                    labels: default.labels.clone(),
+                }),
+            );
+        }
+        Self {
+            shared: Arc::new(AnalyserConfig {
+                objects: None,
+                labels: Vec::new(),
+                ..default
+            }),
+            detectors,
+            known: Mutex::new(known),
+        }
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Known>>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn too_many(name: &str) -> TaskRefusal {
+        TaskRefusal::Precondition(format!(
+            "too_many_detectors: {name} would be detector {}",
+            MAX_VIDEO_DETECTORS + 1
+        ))
+    }
+
+    /// The detector `name` as this engine knows it: from the map, else read from its manifest.
+    fn known(&self, name: &str) -> Result<Arc<Known>, TaskRefusal> {
+        {
+            let held = self.held();
+            if let Some(known) = held.get(name) {
+                return Ok(Arc::clone(known));
+            }
+            if held.len() >= MAX_VIDEO_DETECTORS {
+                return Err(Self::too_many(name));
+            }
+        }
+        let facts = self.detectors.facts(name).map_err(|e| match e {
+            ModelFactsError::NotDetect(why) => {
+                TaskRefusal::Invalid(format!("object_model_not_detect: {why}"))
+            }
+            other => TaskRefusal::Invalid(format!("object_model_unreadable: {other}")),
+        })?;
+        let known = Arc::new(Known {
+            model: ObjectModel {
+                name: name.to_owned(),
+                input_size: facts.input_size,
+                fill: OBJECT_FILL,
+                threshold: OBJECT_THRESHOLD,
+            },
+            labels: facts.labels,
+        });
+        let mut held = self.held();
+        if held.len() >= MAX_VIDEO_DETECTORS && !held.contains_key(name) {
+            return Err(Self::too_many(name));
+        }
+        Ok(Arc::clone(held.entry(name.to_owned()).or_insert(known)))
+    }
+
+    /// The detector a request runs, `None` when it runs none (or none that was checked).
+    fn objects_of(&self, request: &AnalyseRequest) -> Option<Arc<Known>> {
+        if !request.run_objects {
+            return None;
+        }
+        self.held().get(&request.object_model).cloned()
+    }
+
+    fn check(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        if !request.run_objects {
+            return Ok(());
+        }
+        let name = &request.object_model;
+        if !self.detectors.is_ready(name) {
+            return Err(TaskRefusal::Precondition(format!(
+                "model_not_loaded: {name}"
+            )));
+        }
+        self.known(name).map(drop)
+    }
+
+    /// The configuration of the video `request` asks for.
+    fn config_for(&self, request: &AnalyseRequest) -> Result<Arc<AnalyserConfig>, StageError> {
+        if !request.run_objects {
+            return Ok(Arc::clone(&self.shared));
+        }
+        let known = self.objects_of(request).ok_or_else(|| {
+            StageError::Fault(format!(
+                "the detector {} was not checked before the video started",
+                request.object_model
+            ))
+        })?;
+        Ok(Arc::new(AnalyserConfig {
+            objects: Some(known.model.clone()),
+            labels: known.labels.clone(),
+            ..(*self.shared).clone()
+        }))
+    }
+
+    async fn load(&self, name: &str) -> Result<bool, TaskRefusal> {
+        // the manifest first: it says the name is a model of the repository and a detector
+        self.known(name)?;
+        self.detectors
+            .load(name)
+            .await
+            .map_err(TaskRefusal::Internal)
+    }
+}
+
 /// [`Analysers`] over a factory.
 pub struct EngineAnalysers<F: PixelsFactory> {
     factory: F,
-    config: Arc<AnalyserConfig>,
+    book: DetectorBook,
 }
 
 impl<F: PixelsFactory> EngineAnalysers<F> {
-    /// Analysers with `config` over `factory`.
+    /// Analysers over `factory`. `default` is the configuration of the default request: the
+    /// settings every video shares, and the object detector it names, which is known from the
+    /// start.
     #[must_use]
-    pub fn new(factory: F, config: AnalyserConfig) -> Self {
+    pub fn new(factory: F, default: AnalyserConfig, detectors: Arc<dyn Detectors>) -> Self {
         Self {
             factory,
-            config: Arc::new(config),
+            book: DetectorBook::new(default, detectors),
         }
     }
 }
 
+#[tonic::async_trait]
 impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
+    fn check_tasks(&self, request: &AnalyseRequest) -> Result<(), TaskRefusal> {
+        self.book.check(request)
+    }
+
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
+        let config = self.book.config_for(request)?;
         let (front, track) = self
             .factory
             .open(request.rotation_deg)
@@ -50,7 +228,7 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
             front,
             track,
             StageSetup {
-                config: Arc::clone(&self.config),
+                config,
                 request: request.clone(),
                 container: run.container,
                 halt: run.halt,
@@ -60,21 +238,31 @@ impl<F: PixelsFactory> Analysers for EngineAnalysers<F> {
         )
     }
 
-    fn labels(&self) -> &[String] {
-        &self.config.labels
+    fn labels(&self, request: &AnalyseRequest) -> Vec<String> {
+        self.book
+            .objects_of(request)
+            .map_or_else(Vec::new, |known| known.labels.clone())
     }
 
-    fn max_shadow_tracking_age(&self) -> u32 {
-        counted_shadow_age(&self.config)
+    fn max_shadow_tracking_age(&self, request: &AnalyseRequest) -> u32 {
+        counted_shadow_age(&self.book.shared, request.run_objects, request.want_faces)
+    }
+
+    async fn load_model(&self, name: &str) -> Result<bool, TaskRefusal> {
+        self.book.load(name).await
     }
 }
 
 /// The tracker's `maxShadowTrackingAge` in the frames the window builder counts (frames any
 /// detector ran on). A target ages only on its own detector's frames, so when one detector runs
 /// every `slow + 1`-th frame and the other every `fast + 1`-th, a target of the slower one is held
-/// for up to `(max_shadow + 1) * ceil((slow + 1) / (fast + 1))` counted frames.
-fn counted_shadow_age(config: &AnalyserConfig) -> u32 {
+/// for up to `(max_shadow + 1) * ceil((slow + 1) / (fast + 1))` counted frames. A video that runs
+/// one detector counts that detector's frames, which is the tracker's own age.
+fn counted_shadow_age(config: &AnalyserConfig, objects: bool, faces: bool) -> u32 {
     let shadow = config.tracker.targets.max_shadow_tracking_age;
+    if !(objects && faces) {
+        return shadow;
+    }
     let (a, b) = (config.interval + 1, config.faces_interval + 1);
     let (slow, fast) = (a.max(b), a.min(b));
     if slow == fast {
@@ -85,22 +273,28 @@ fn counted_shadow_age(config: &AnalyserConfig) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use gpu_track::config::TrackerConfig;
 
-    use super::counted_shadow_age;
+    use super::{DetectorBook, Detectors, MAX_VIDEO_DETECTORS, TaskRefusal, counted_shadow_age};
     use crate::video::analyser::{AnalyserConfig, FaceModel, ObjectModel};
+    use crate::video::models::{DetectorFacts, ModelFactsError};
+    use crate::video::proto::AnalyseRequest;
     use crate::wire::plan::FaceSpec;
 
     fn config(interval: u32, faces_interval: u32) -> AnalyserConfig {
         let mut tracker = TrackerConfig::default();
         tracker.targets.max_shadow_tracking_age = 51;
         AnalyserConfig {
-            objects: ObjectModel {
+            objects: Some(ObjectModel {
                 name: "objects".into(),
                 input_size: 640,
                 fill: 114,
                 threshold: 0.25,
-            },
+            }),
             faces: FaceModel {
                 spec: FaceSpec {
                     detector: "faces".into(),
@@ -128,15 +322,196 @@ mod tests {
     #[test]
     fn both_detectors_on_the_same_frames_count_the_trackers_own_shadow_age() {
         for interval in 0..=4 {
-            assert_eq!(counted_shadow_age(&config(interval, interval)), 51);
+            assert_eq!(
+                counted_shadow_age(&config(interval, interval), true, true),
+                51
+            );
         }
     }
 
     #[test]
     fn a_detector_slower_than_the_other_holds_its_targets_for_more_counted_frames() {
-        assert_eq!(counted_shadow_age(&config(1, 0)), 104);
-        assert_eq!(counted_shadow_age(&config(2, 0)), 156);
-        assert_eq!(counted_shadow_age(&config(4, 1)), 156);
-        assert_eq!(counted_shadow_age(&config(0, 4)), 260);
+        assert_eq!(counted_shadow_age(&config(1, 0), true, true), 104);
+        assert_eq!(counted_shadow_age(&config(2, 0), true, true), 156);
+        assert_eq!(counted_shadow_age(&config(4, 1), true, true), 156);
+        assert_eq!(counted_shadow_age(&config(0, 4), true, true), 260);
+    }
+
+    #[test]
+    fn a_video_with_one_detector_counts_that_detectors_own_frames() {
+        // the faster detector of an uneven pair does not stretch the slower one's shadow age
+        for (objects, faces) in [(true, false), (false, true), (false, false)] {
+            assert_eq!(counted_shadow_age(&config(4, 0), objects, faces), 51);
+            assert_eq!(counted_shadow_age(&config(0, 4), objects, faces), 51);
+        }
+    }
+
+    /// The repository of the tests: models that serve, and the manifests they have; it counts
+    /// the manifests read and the loads made.
+    #[derive(Default)]
+    struct Repository {
+        serving: Mutex<Vec<String>>,
+        manifests: HashMap<String, Result<DetectorFacts, ModelFactsError>>,
+        reads: AtomicUsize,
+        loads: Mutex<Vec<String>>,
+    }
+
+    #[tonic::async_trait]
+    impl Detectors for Repository {
+        fn is_ready(&self, name: &str) -> bool {
+            self.serving
+                .lock()
+                .expect("serving")
+                .iter()
+                .any(|n| n == name)
+        }
+
+        fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.manifests
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| Err(ModelFactsError::Missing(format!("{name}: no folder"))))
+        }
+
+        async fn load(&self, name: &str) -> Result<bool, String> {
+            self.loads.lock().expect("loads").push(name.to_owned());
+            let mut serving = self.serving.lock().expect("serving");
+            if serving.iter().any(|n| n == name) {
+                return Ok(false);
+            }
+            serving.push(name.to_owned());
+            Ok(true)
+        }
+    }
+
+    fn detector(classes: &[&str]) -> DetectorFacts {
+        DetectorFacts {
+            input_size: 320,
+            labels: classes.iter().map(|c| (*c).to_owned()).collect(),
+        }
+    }
+
+    fn book(repository: Arc<Repository>) -> DetectorBook {
+        let mut default = config(0, 0);
+        default.labels = vec!["person".into()];
+        DetectorBook::new(default, repository)
+    }
+
+    fn request(model: &str) -> AnalyseRequest {
+        AnalyseRequest {
+            run_objects: !model.is_empty(),
+            object_model: model.into(),
+            ..AnalyseRequest::default()
+        }
+    }
+
+    use std::sync::Arc;
+
+    #[test]
+    fn the_default_detector_and_a_video_with_no_detector_need_no_manifest() {
+        let repository = Arc::new(Repository::default());
+        repository
+            .serving
+            .lock()
+            .expect("serving")
+            .push("objects".into());
+        let book = book(Arc::clone(&repository));
+        assert_eq!(book.check(&request("objects")), Ok(()));
+        assert_eq!(book.check(&request("")), Ok(()));
+        assert_eq!(repository.reads.load(Ordering::SeqCst), 0);
+        let none = book
+            .config_for(&request(""))
+            .expect("a video with no detector");
+        assert!(none.objects.is_none() && none.labels.is_empty());
+        let default = book.config_for(&request("objects")).expect("the default");
+        assert_eq!(default.labels, ["person"]);
+        assert_eq!(default.objects.as_ref().map(|m| m.input_size), Some(640));
+    }
+
+    #[test]
+    fn a_model_that_is_not_loaded_or_not_a_detector_is_refused_with_its_reason() {
+        let repository = Arc::new(Repository {
+            manifests: HashMap::from([
+                (
+                    "pose".to_owned(),
+                    Err(ModelFactsError::NotDetect("pose is a pose model".into())),
+                ),
+                ("other".to_owned(), Ok(detector(&["car"]))),
+            ]),
+            serving: Mutex::new(vec!["pose".into()]),
+            ..Repository::default()
+        });
+        let book = book(repository);
+        assert_eq!(
+            book.check(&request("other")),
+            Err(TaskRefusal::Precondition("model_not_loaded: other".into())),
+            "a model that was not asked to load is not a detector to run"
+        );
+        let refused = book.check(&request("pose")).expect_err("a pose model");
+        assert!(
+            matches!(&refused, TaskRefusal::Invalid(why) if why.starts_with("object_model_not_detect")),
+            "{refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_loaded_detector_is_read_once_and_a_ninth_detector_is_refused() {
+        let mut manifests = HashMap::new();
+        for i in 0..=MAX_VIDEO_DETECTORS {
+            manifests.insert(format!("d{i}"), Ok(detector(&["car", "bus"])));
+        }
+        let repository = Arc::new(Repository {
+            manifests,
+            ..Repository::default()
+        });
+        let book = book(Arc::clone(&repository));
+        // the default is detector 1: seven more fit
+        for i in 0..MAX_VIDEO_DETECTORS - 1 {
+            assert_eq!(book.load(&format!("d{i}")).await, Ok(true));
+        }
+        assert_eq!(book.load("d0").await, Ok(false), "loaded already");
+        assert_eq!(
+            repository.reads.load(Ordering::SeqCst),
+            MAX_VIDEO_DETECTORS - 1,
+            "the manifest of a name is read once"
+        );
+        let refused = book
+            .load(&format!("d{}", MAX_VIDEO_DETECTORS - 1))
+            .await
+            .expect_err("the ninth");
+        assert!(
+            matches!(&refused, TaskRefusal::Precondition(why) if why.starts_with("too_many_detectors")),
+            "{refused:?}"
+        );
+        assert_eq!(
+            book.check(&request("d0")),
+            Ok(()),
+            "a loaded one still runs"
+        );
+        let config = book.config_for(&request("d3")).expect("a loaded detector");
+        assert_eq!(config.labels, ["car", "bus"]);
+        assert_eq!(config.objects.as_ref().map(|m| m.input_size), Some(320));
+    }
+
+    #[tokio::test]
+    async fn a_model_that_is_not_a_detector_is_never_loaded() {
+        let repository = Arc::new(Repository {
+            manifests: HashMap::from([(
+                "seg".to_owned(),
+                Err(ModelFactsError::NotDetect("seg is a segment model".into())),
+            )]),
+            ..Repository::default()
+        });
+        let book = book(Arc::clone(&repository));
+        assert!(matches!(
+            book.load("seg").await,
+            Err(TaskRefusal::Invalid(_))
+        ));
+        assert!(matches!(
+            book.load("absent").await,
+            Err(TaskRefusal::Invalid(_))
+        ));
+        assert!(repository.loads.lock().expect("loads").is_empty());
     }
 }

@@ -37,6 +37,11 @@ class Script:
     abort_detail: str = 'the engine is draining'
     #: Hang after this many events until the client cancels (``None``: never).
     stall_after: int | None = None
+    #: What ``LoadModel`` answers (``loaded``); ``load_abort_code`` aborts it instead when set.
+    load_reply: bool = True
+    load_abort_code: grpc.StatusCode | None = None
+    load_abort_detail: str = 'model_not_loaded'
+    load_requests: list[str] = field(default_factory=list)
     status: pb.EngineStatus = field(
         default_factory=lambda: pb.EngineStatus(ready=True, slots_total=16, slots_free=3)
     )
@@ -76,6 +81,12 @@ class _Servicer(VideoEngineServicer):
 
     async def Status(self, request: pb.StatusRequest, context: Any) -> pb.EngineStatus:
         return self._script.status
+
+    async def LoadModel(self, request: pb.LoadModelRequest, context: Any) -> pb.LoadModelReply:
+        self._script.load_requests.append(request.name)
+        if self._script.load_abort_code is not None:
+            await context.abort(self._script.load_abort_code, self._script.load_abort_detail)
+        return pb.LoadModelReply(loaded=self._script.load_reply)
 
     async def Cancel(self, request: pb.CancelRequest, context: Any) -> pb.CancelReply:
         self._script.cancel_calls.append(request.video_ref)

@@ -12,9 +12,14 @@ server accepts (its pings every 30 s, clients' pings no closer than 20 s).
 
 What goes wrong is a small closed set (:class:`VideoEngineError` and its subclasses): the engine is
 unavailable or draining (transient; a drain says where to resume), its waiting line is full
-(transient, not a failed attempt), it still holds an earlier call for the video (cancel it, ask again), a window did not arrive in time (transient), or the engine
+(transient, not a failed attempt), it still holds an earlier call for the video (cancel it, ask again), a window did not arrive in time (transient), the
+detector the request names is not loaded in that engine (transient: ``load_model`` loads it), or the engine
 refused the request itself (final). A video the engine refuses is not an error: it arrives as a
 ``Refusal`` event.
+
+Engines differ in what they run (``EngineStatus.tasks_version``): the Rust engine takes each request's own tasks
+(version 2, :func:`state_default_tasks`) and refuses a request that does not state them; the C++ engine answers 0
+and runs one fixed set, so it is sent no statement.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from grpc import aio
 
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients._video_engine_pb.video_engine_v1_pb2_grpc import VideoEngineStub
+from src.config.video_engine import video_object_model
 
 
 if TYPE_CHECKING:
@@ -39,6 +45,11 @@ MIB = 1024 * 1024
 MAX_MESSAGE_BYTES = 16 * MIB
 STATUS_TIMEOUT_S = 3.0
 CANCEL_TIMEOUT_S = 5.0
+#: A model load captures graphs for seconds on a busy card.
+LOAD_TIMEOUT_S = 120.0
+#: The task statement this client writes (``AnalyseRequest.tasks_version``); an engine runs it when its
+#: ``EngineStatus.tasks_version`` is at least this.
+TASKS_VERSION = 2
 CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.keepalive_time_ms', 30_000),
     ('grpc.keepalive_timeout_ms', 10_000),
@@ -50,6 +61,7 @@ CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.min_reconnect_backoff_ms', 250),
     ('grpc.max_reconnect_backoff_ms', 3000),
 )
+_NOT_LOADED = 'model_not_loaded'
 _RESUME_AT = re.compile(r'resume at ([0-9]+(?:\.[0-9]+)?) s')
 
 
@@ -81,6 +93,11 @@ class VideoEngineTimeoutError(VideoEngineError):
     """No event arrived within the caller's wait bound; the call was cancelled."""
 
 
+class VideoEngineModelNotLoadedError(VideoEngineError):
+    """The detector the request names is not loaded in the engine (``FAILED_PRECONDITION``,
+    ``model_not_loaded: <name>``); an idle unload can take it between ``Status`` and the call. Load it and ask again."""
+
+
 class VideoEngineRejectedError(VideoEngineError):
     """The engine refused the request itself (a bad path, rotation or time): retrying cannot help."""
 
@@ -99,6 +116,11 @@ class ReplicaStatus:
     def usable(self) -> bool:
         return self.status is not None and self.status.ready
 
+    @property
+    def tasks_version(self) -> int:
+        """The task statement version the engine runs; 0 for one that did not answer or runs a fixed set."""
+        return self.status.tasks_version if self.status is not None else 0
+
 
 class EngineApi(Protocol):
     """What the analysis job and the dispatcher use of the engines (the fake in tests has the same shape)."""
@@ -109,9 +131,21 @@ class EngineApi(Protocol):
         self, url: str, request: pb.AnalyseRequest, *, event_wait_s: float
     ) -> AsyncGenerator[pb.AnalyseEvent, None]: ...
 
+    async def load_model(self, url: str, name: str) -> bool: ...
+
     async def cancel(self, url: str, video_ref: str) -> None: ...
 
     async def close(self) -> None: ...
+
+
+def state_default_tasks(request: pb.AnalyseRequest) -> None:
+    """Writes today's tasks into ``request``: the object detector the deployment names, run on the video
+    (``want_faces`` is the caller's). An engine of ``tasks_version`` 2 runs only what a request states."""
+    request.MergeFrom(
+        pb.AnalyseRequest(
+            tasks_version=TASKS_VERSION, run_objects=True, object_model=video_object_model()
+        )
+    )
 
 
 def _translate(error: aio.AioRpcError) -> VideoEngineError:
@@ -120,6 +154,8 @@ def _translate(error: aio.AioRpcError) -> VideoEngineError:
         return VideoEngineBusyError(detail)
     if code == grpc.StatusCode.ALREADY_EXISTS:
         return VideoEngineAlreadyRunningError(detail)
+    if code == grpc.StatusCode.FAILED_PRECONDITION and detail.startswith(_NOT_LOADED):
+        return VideoEngineModelNotLoadedError(detail)
     if code in (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.FAILED_PRECONDITION):
         return VideoEngineRejectedError(detail)
     resume = _RESUME_AT.search(detail)
@@ -173,6 +209,22 @@ class VideoEngineClient:
                 yield event
         finally:
             call.cancel()
+
+    async def load_model(self, url: str, name: str) -> bool:
+        """Ask the engine to load the detect model ``name`` for later requests; whether this call loaded it
+        (``False``: it already was). Only an engine of ``tasks_version`` 2 has the call.
+
+        Raises:
+            VideoEngineRejectedError: not a detect model, or past the engine's bound of detectors.
+            VideoEngineUnavailableError: the engine is down, draining or does not answer.
+        """
+        try:
+            reply = await self._stubs[url].LoadModel(
+                pb.LoadModelRequest(name=name), timeout=LOAD_TIMEOUT_S
+            )
+        except aio.AioRpcError as error:
+            raise _translate(error) from None
+        return bool(reply.loaded)
 
     async def cancel(self, url: str, video_ref: str) -> None:
         """Ask the engine to stop a video's call. An unknown video (finished) and an engine that

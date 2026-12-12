@@ -42,6 +42,10 @@ class VideoEngineStub:
     """
     Status: _grpc.UnaryUnaryMultiCallable[_video_engine_v1_pb2.StatusRequest, _video_engine_v1_pb2.EngineStatus]
     Cancel: _grpc.UnaryUnaryMultiCallable[_video_engine_v1_pb2.CancelRequest, _video_engine_v1_pb2.CancelReply]
+    LoadModel: _grpc.UnaryUnaryMultiCallable[_video_engine_v1_pb2.LoadModelRequest, _video_engine_v1_pb2.LoadModelReply]
+    """Loads a detect model into this engine's repository for later Analyse calls. Runs outside any
+    video's slot; an engine that does not implement it answers UNIMPLEMENTED (the C++ engine).
+    """
 
 @_typing.type_check_only
 class VideoEngineAsyncStub(VideoEngineStub):
@@ -52,6 +56,10 @@ class VideoEngineAsyncStub(VideoEngineStub):
     """
     Status: _aio.UnaryUnaryMultiCallable[_video_engine_v1_pb2.StatusRequest, _video_engine_v1_pb2.EngineStatus]  # type: ignore[assignment]
     Cancel: _aio.UnaryUnaryMultiCallable[_video_engine_v1_pb2.CancelRequest, _video_engine_v1_pb2.CancelReply]  # type: ignore[assignment]
+    LoadModel: _aio.UnaryUnaryMultiCallable[_video_engine_v1_pb2.LoadModelRequest, _video_engine_v1_pb2.LoadModelReply]  # type: ignore[assignment]
+    """Loads a detect model into this engine's repository for later Analyse calls. Runs outside any
+    video's slot; an engine that does not implement it answers UNIMPLEMENTED (the C++ engine).
+    """
 
 class VideoEngineServicer(metaclass=_abc_1.ABCMeta):
     @_abc_1.abstractmethod
@@ -77,5 +85,15 @@ class VideoEngineServicer(metaclass=_abc_1.ABCMeta):
         request: _video_engine_v1_pb2.CancelRequest,
         context: _ServicerContext,
     ) -> _typing.Union[_video_engine_v1_pb2.CancelReply, _abc.Awaitable[_video_engine_v1_pb2.CancelReply]]: ...
+
+    @_abc_1.abstractmethod
+    def LoadModel(
+        self,
+        request: _video_engine_v1_pb2.LoadModelRequest,
+        context: _ServicerContext,
+    ) -> _typing.Union[_video_engine_v1_pb2.LoadModelReply, _abc.Awaitable[_video_engine_v1_pb2.LoadModelReply]]:
+        """Loads a detect model into this engine's repository for later Analyse calls. Runs outside any
+        video's slot; an engine that does not implement it answers UNIMPLEMENTED (the C++ engine).
+        """
 
 def add_VideoEngineServicer_to_server(servicer: VideoEngineServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...
