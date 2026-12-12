@@ -69,38 +69,68 @@ def stage_off_origin() -> PoseOrigin:
     )
 
 
+@dataclass(frozen=True)
+class PoseRow:
+    """One person of the pose answer: the model's own class label, the box normalized to the displayed frame, the
+    score and the flat ``x, y, visibility`` key points in the model's order."""
+
+    label: str
+    box: tuple[float, float, float, float]
+    score: float
+    keypoints: tuple[float, ...]
+
+
+def pose_rows(outputs: Mapping[str, Any], spec: wire.PoseSpec) -> list[PoseRow]:
+    """The rows of the pose answer, in the answer's order. The one reader of the answer: a photo's items
+    (:func:`pose_items`) and the boxes of a video's still are made from it."""
+    boxes = np.asarray(outputs[wire.POSE_BOXES], np.float64).reshape(-1, 4)
+    scores = np.asarray(outputs[wire.POSE_SCORES]).reshape(-1)
+    classes = np.asarray(outputs[wire.POSE_CLASSES]).reshape(-1)
+    points = np.asarray(outputs[wire.POSE_KEYPOINTS], np.float32).reshape(len(boxes), -1)
+    return [
+        PoseRow(
+            resolve_class_name(spec.model, int(class_id)),
+            (float(box[0]), float(box[1]), float(box[2]), float(box[3])),
+            float(score),
+            tuple(float(v) for v in flat),
+        )
+        for box, score, class_id, flat in zip(boxes, scores, classes, points, strict=True)
+    ]
+
+
 def pose_items(
     outputs: Mapping[str, Any], spec: wire.PoseSpec, width: int, height: int, *, det_source: int
 ) -> list[DetectedItem]:
     """One item per row of the pose answer, in the answer's order (the order of the crop rows after the
     detectors'). ``det_source`` is the item's index among the plan's detectors, after the last one."""
-    boxes = np.asarray(outputs[wire.POSE_BOXES], np.float64).reshape(-1, 4)
-    scores = np.asarray(outputs[wire.POSE_SCORES]).reshape(-1)
-    classes = np.asarray(outputs[wire.POSE_CLASSES]).reshape(-1)
-    points = np.asarray(outputs[wire.POSE_KEYPOINTS], np.float32).reshape(len(boxes), -1)
-    items = []
-    for box, score, class_id, flat in zip(boxes, scores, classes, points, strict=True):
-        label = resolve_class_name(spec.model, int(class_id))
-        items.append(
-            DetectedItem(
-                bbox_pixel=(
-                    float(box[0]) * width,
-                    float(box[1]) * height,
-                    float(box[2]) * width,
-                    float(box[3]) * height,
-                ),
-                score=float(score),
-                class_source=f'{spec.model}_proposal',
-                proposal_name=label,
-                detector_class_name=normalize_class_name(label) or None,
-                detector_confidence=float(score),
-                class_detector=spec.model,
-                box_detector=spec.model,
-                det_source=det_source,
-                extra_fields={'keypoints': [float(v) for v in flat]},
-            )
+    return [
+        DetectedItem(
+            bbox_pixel=(
+                row.box[0] * width,
+                row.box[1] * height,
+                row.box[2] * width,
+                row.box[3] * height,
+            ),
+            score=row.score,
+            class_source=f'{spec.model}_proposal',
+            proposal_name=row.label,
+            detector_class_name=normalize_class_name(row.label) or None,
+            detector_confidence=row.score,
+            class_detector=spec.model,
+            box_detector=spec.model,
+            det_source=det_source,
+            extra_fields={'keypoints': list(row.keypoints)},
         )
-    return items
+        for row in pose_rows(outputs, spec)
+    ]
 
 
-__all__ = ['LEDGER_KIND', 'PoseOrigin', 'pose_items', 'pose_origin', 'stage_off_origin']
+__all__ = [
+    'LEDGER_KIND',
+    'PoseOrigin',
+    'PoseRow',
+    'pose_items',
+    'pose_origin',
+    'pose_rows',
+    'stage_off_origin',
+]

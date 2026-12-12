@@ -56,6 +56,7 @@ from src.services.library.video.analyse_stills import (
     PhotoEngineDownError,
     PosterResult,
     StillAnalysis,
+    StillBox,
     StillFailure,
     raise_if_down,
 )
@@ -383,16 +384,44 @@ def _tracked_faces(still: pb.Still) -> list[TrackedFace]:
     return [TrackedFace(f.track_no, (f.box.x1, f.box.y1, f.box.x2, f.box.y2)) for f in still.faces]
 
 
+def _objects(still: pb.Still) -> list[StillBox]:
+    return [
+        StillBox(
+            'object',
+            o.class_name,
+            (o.box.x1, o.box.y1, o.box.x2, o.box.y2),
+            o.score,
+            track_no=o.track_no,
+        )
+        for o in still.objects
+    ]
+
+
 class _Window:
     """The stills of the window being read, analysed as they arrive."""
 
-    def __init__(self, ports: Ports) -> None:
+    def __init__(self, ports: Ports, names: dict[str, str]) -> None:
         self._ports = ports
+        self._names = names
+        """The registry's spelling of each class name met in this stream, so a name is asked for once."""
         self.stills: list[EngineStill] = []
+
+    async def _registry_boxes(self, found: Sequence[StillBox]) -> list[StillBox]:
+        """``found`` with each class as the registry spells it (a class the registry does not know yet is created
+        under the detector group, as the tracks' are)."""
+        new = sorted({b.class_name for b in found} - self._names.keys())
+        if new:
+            self._names.update(await self._ports.class_names(new))
+        return [dataclasses.replace(b, class_name=self._names[b.class_name]) for b in found]
 
     async def add(self, still: pb.Still) -> None:
         analysis = await self._ports.analyse_still(still.jpeg, still.t_s)
-        self.stills.append(EngineStill(still.t_s, still.jpeg, _tracked_faces(still), analysis))
+        boxes: list[StillBox] = []
+        if self._ports.plan.choice.keep_stills and isinstance(analysis, StillAnalysis):
+            boxes = await self._registry_boxes([*_objects(still), *analysis.pose])
+        self.stills.append(
+            EngineStill(still.t_s, still.jpeg, _tracked_faces(still), analysis, boxes)
+        )
 
     def check(self) -> None:
         raise_if_down([s.analysis for s in self.stills])
@@ -417,6 +446,7 @@ async def _window_end(
         duration_s=facts.duration_s or 0.0,
         end_s=end.end_s,
         still_key=ports.still_key,
+        keep_stills=ports.plan.choice.keep_stills,
     )
     await _store(ports, facts, state, assembled, first=first)
 
@@ -444,7 +474,8 @@ async def _read_stream(
     """Read one ``Analyse`` stream to its end, a refusal or a boundary that stops it."""
     first = starts_from_zero(facts)
     base, state.carry.segment_no = await ports.db.resume(facts.photo_key, from_zero=first)
-    window = _Window(ports)
+    names: dict[str, str] = {}
+    window = _Window(ports, names)
     state.seen_events = 0
     async with contextlib.aclosing(
         ports.engine.analyse(url, request, event_wait_s=wait_s)
@@ -466,7 +497,7 @@ async def _read_stream(
                 end = event.window_end
                 await _window_end(ports, facts, state, window, end, base, first=first)
                 first = False
-                window = _Window(ports)
+                window = _Window(ports, names)
                 await ctx.checkpoint(state.wire())
                 await _progress(ctx, facts, end)
                 if end.done:

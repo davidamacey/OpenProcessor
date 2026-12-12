@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 from src.app.resources import job_triton_pool
 from src.config.video_engine import VideoEngineSettings
 from src.domain.video_analysis import COPY_FAILED, COPY_FAILED_PARAM
+from src.services import engine_inference
 from src.services.jobs.bound import bound_job_project
 from src.services.library.video.analyse_choice import Refusal, resolve_run
 from src.services.library.video.analyse_job import ENGINE_CLIENT, analyse, refuse_choice
@@ -45,6 +46,8 @@ async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
             plan = await resolve_run(db, facts)
             if isinstance(plan, Refusal):
                 return await refuse_choice(db, facts, plan.code)
+            pose = await engine_inference.pose_spec() if plan.choice.runs('pose') else None
+            await db.open_boxes(plan, pose)
             ports = open_ports(
                 ctx,
                 project,
@@ -53,6 +56,7 @@ async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
                 db,
                 facts,
                 plan,
+                pose,
             )
             return await analyse(
                 ctx,

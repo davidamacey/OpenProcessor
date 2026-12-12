@@ -25,9 +25,15 @@ def test_an_empty_pick_round_trips_as_empty() -> None:
 
 def test_a_taken_pick_round_trips() -> None:
     pick = Pick()
-    pick.take(3.5, 0.8, 'k', face=True)
+    pick.take(3.5, 0.8, 'k', face=True, boxed=True)
     again = Pick.load(json.loads(json.dumps(pick.wire(), allow_nan=False)))
-    assert (again.t_s, again.quality, again.key, again.face) == (3.5, 0.8, 'k', True)
+    assert (again.t_s, again.quality, again.key, again.face, again.boxed) == (
+        3.5,
+        0.8,
+        'k',
+        True,
+        True,
+    )
 
 
 def test_the_jobs_repo_refuses_a_non_finite_number_before_the_database_does() -> None:

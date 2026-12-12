@@ -14,7 +14,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from src.clients import frame_engine
 from src.clients.photo_path import get_photo_path_client
@@ -34,6 +34,7 @@ from src.services.curation.ingest_library import (
     library_answer,
     library_rows,
 )
+from src.services.curation.ingest_pose_items import pose_rows
 from src.services.library.encoder_choice import chosen_key
 from src.utils.upstream_errors import UpstreamError
 
@@ -58,13 +59,15 @@ class PhotoEngineDownError(RuntimeError):
     """Every still of a window failed because the photo engine did not answer: a retry can fix it."""
 
 
-def still_plan(choice: VideoChoice, values: LibraryValues) -> wire.EnginePlan:
+def still_plan(
+    choice: VideoChoice, values: LibraryValues, *, pose: wire.PoseSpec | None = None
+) -> wire.EnginePlan:
     """The plan of a still: the branches of the video's choice (``still_branches``: the whole-frame vector, the
-    text, the faces with their vectors) and the quality signals the poster pick reads, with the encoder the library
-    chose. No object detector: the objects come from the video engine's tracker. A video's text and vectors follow
-    its own choice, not the library's photo choice."""
+    text, the faces with their vectors, the people's key points with ``pose`` the model's spec) and the quality
+    signals the poster pick reads, with the encoder the library chose. No object detector: the objects come from the
+    video engine's tracker. A video's text and vectors follow its own choice, not the library's photo choice."""
     return engine_inference.engine_plan(
-        list(still_branches(choice)), encoder=encoder_of(chosen_key(values))
+        list(still_branches(choice)), encoder=encoder_of(chosen_key(values)), pose=pose
     )
 
 
@@ -113,6 +116,20 @@ def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:
 
 
 @dataclass(frozen=True)
+class StillBox:
+    """A box found in a still, normalized to the displayed frame: an object of the video engine's tracker
+    (``track_no`` is the engine's own number, ``0`` for none) or a person of the pose model (with its key points).
+    ``class_name`` is as the finder spelled it until the job gives the registry's."""
+
+    source: Literal['object', 'pose']
+    class_name: str
+    box: tuple[float, float, float, float]
+    score: float
+    track_no: int = 0
+    keypoints: tuple[float, ...] | None = None
+
+
+@dataclass(frozen=True)
 class StillAnalysis:
     """What the photo engine found in one still."""
 
@@ -122,6 +139,8 @@ class StillAnalysis:
     faces: Sequence[FaceWrite]
     face_boxes: Sequence[Box]
     text_lines: Sequence[dict[str, object]]
+    pose: Sequence[StillBox] = ()
+    """The people the pose model found; empty while the video's choice has ``pose`` off."""
 
 
 @dataclass(frozen=True)
@@ -145,9 +164,11 @@ class StillAnalyser:
         photo_key: int,
         face_analyser: int,
         text_analyser: int,
+        pose: wire.PoseSpec | None = None,
     ) -> None:
         self._pool = pool
-        self._plan = still_plan(choice, values)
+        self._plan = still_plan(choice, values, pose=pose)
+        self._pose = pose
         self._encoder = encoder_of(chosen_key(values))
         self._faces_on = choice.runs('faces')
         self._text_on = choice.runs('ocr')
@@ -197,7 +218,16 @@ class StillAnalyser:
             faces=[FaceWrite(row, None, rows.vectors[row['face_id']]) for row in rows.faces],
             face_boxes=boxes,
             text_lines=rows.text.get(self._photo_key, []),
+            pose=self._people(eng),
         )
+
+    def _people(self, eng: engine_inference.Engine) -> list[StillBox]:
+        if self._pose is None:
+            return []
+        return [
+            StillBox('pose', row.label, row.box, row.score, keypoints=row.keypoints)
+            for row in pose_rows(eng.outputs, self._pose)
+        ]
 
 
 @dataclass(frozen=True)

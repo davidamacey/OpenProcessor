@@ -193,6 +193,22 @@ async def signals_analyser(session: AsyncSession) -> int:
     )
 
 
+VIDEO_OBJECTS_TRACKER = 'video_engine'
+
+
+async def video_object_analyser(session: AsyncSession, model: str) -> int:
+    """The analyser of the objects the video engine finds in a video's stills (``video_still_boxes.analyser_id``,
+    kind ``video_objects``): the detector model is its name, and the tracker that numbers the boxes is the parameter.
+    The row is deployment-wide, so a labeling project that receives the stills names the same row."""
+    return await get_or_create_analyser(
+        session,
+        kind='video_objects',
+        name=model,
+        version='',
+        params={'tracker': VIDEO_OBJECTS_TRACKER},
+    )
+
+
 async def face_detector_analyser(session: AsyncSession, spec: FaceSpec) -> int:
     """The analyser of the engine's ``faces`` and ``face_embed`` branches (``faces.analyser_id``, the
     ``face_detector`` ledger row). The engine's protocol version is its version and the detector,

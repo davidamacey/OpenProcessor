@@ -21,14 +21,17 @@ from src.db.repos.analysers import (
     face_detector_analyser,
     face_grouping_analyser,
     forget_ledger,
+    get_or_create_analyser,
     photo_text_analyser,
     record_ledger,
     renditions_analyser,
     signals_analyser,
+    video_object_analyser,
 )
 from src.db.repos.video_dispatch_reads import WAITING_FOR_COPY
+from src.db.repos.video_still_boxes import BoxAnalysers
 from src.db.session import async_session_factory
-from src.domain import video_keys
+from src.domain import frame_engine_wire as wire, video_keys
 from src.domain.decode_route import VIDEO_PREPARED
 from src.domain.embedding_spaces import Target
 from src.domain.job_failure import JobFailedError
@@ -126,6 +129,7 @@ class _Db:
         self.frame_space: SpaceRow | None = None
         self.text_analyser = 0
         self.face_analyser = 0
+        self.box_analysers: BoxAnalysers | None = None
         self.values = library_settings.LibraryValues()
 
     async def open(self) -> None:
@@ -146,6 +150,21 @@ class _Db:
         self.frame_space = primary.get(Target.FRAME)
         # the face space is always there: a run's reset drops the face vectors of the frames it replaces
         self.spaces = repo.WindowSpaces(video_space, primary.get(Target.FACE))
+
+    async def open_boxes(self, plan: RunChoice, pose: wire.PoseSpec | None) -> None:
+        """The analyser of each source whose boxes this run writes: the objects of the detector the engine runs
+        and the people of the pose model, only while the choice keeps stills for labeling."""
+        if not plan.choice.keep_stills:
+            return
+        by_source: dict[str, int] = {}
+        async with self._ctx.session() as session:
+            if plan.tasks.object_model is not None:
+                by_source['object'] = await video_object_analyser(session, plan.tasks.object_model)
+            if pose is not None:
+                by_source['pose'] = await get_or_create_analyser(
+                    session, kind='detector', name=pose.model, version='', params=pose.to_json()
+                )
+        self.box_analysers = BoxAnalysers(by_source)
 
     async def facts(self) -> repo.VideoJobFacts | None:
         async with self._ctx.session() as session:
@@ -175,6 +194,7 @@ class _Db:
                 write,
                 self.spaces,
                 text_analyser=self.text_analyser,
+                box_analysers=self.box_analysers,
             )
             if write.start is not None and write.start.reset:
                 await record_ledger(
@@ -392,8 +412,10 @@ def open_ports(
     db: _Db,
     facts: repo.VideoJobFacts,
     plan: RunChoice,
+    pose: wire.PoseSpec | None = None,
 ) -> Ports:
-    """The ports of this delivery's video for the tasks of ``plan`` (its stills go to ``photo_engine``)."""
+    """The ports of this delivery's video for the tasks of ``plan`` (its stills go to ``photo_engine``, with the pose
+    model ``pose`` when the choice runs it)."""
     image_id = facts.image_id
     project_key = current_project_key()
     store = db.store
@@ -405,6 +427,7 @@ def open_ports(
         photo_key=facts.photo_key,
         face_analyser=db.face_analyser,
         text_analyser=db.text_analyser,
+        pose=pose,
     )
 
     @contextlib.asynccontextmanager
