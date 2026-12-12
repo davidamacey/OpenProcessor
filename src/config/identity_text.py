@@ -22,9 +22,9 @@ MODES: tuple[IdentityTextMode, ...] = ('off', 'raw')
 CEILING_ENV = 'OP_IDENTITY_TEXT_MAX_MODE'
 DEFAULT_CEILING: IdentityTextMode = 'raw'
 
-TEXT_DETECTOR_MODEL = 'identity_text_detector'
+PLATE_DETECTOR_MODEL = 'plate_detector'
 """The Triton model that finds the plates; plate reading is unavailable without it."""
-TEXT_READER_MODEL = 'identity_text_reader'
+PLATE_READER_MODEL = 'plate_reader'
 """The line reader the pair reads beside PP-OCR; without it PP-OCR reads alone (``ocr_only``)."""
 
 

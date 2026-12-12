@@ -1,19 +1,19 @@
 """The frame engine's line reader on a real GPU: parity with run R7's script and throughput against
 today's region text path (card T1, "Owed").
 
-Run (GPU tier; needs the frame engine image and its Triton with ``identity_text_reader``,
+Run (GPU tier; needs the frame engine image and its Triton with ``plate_reader``,
 ``paddleocr_det_trt_uint8`` and ``paddleocr_rec_trt_uint8`` loaded, see docker/test/README.md
-"GPU tier"; install the reader with ``./openprocessor models install --only identity_text``):
+"GPU tier"; install the reader with ``./openprocessor models install --only plate_reader``):
 
     OP_TEST_FRAME_ENGINE_GRPC=<engine host:port> \\
     OP_TEST_OPENALPR_ROOT=<the OpenALPR benchmark checkout R7 read> \\
-    OP_TEST_IDENTITY_TEXT_PREDS=<artifacts_local/research/R7/dry/preds_openalpr_cct-s-v2-global-model.jsonl> \\
+    OP_TEST_PLATE_PREDS=<artifacts_local/research/R7/dry/preds_openalpr_cct-s-v2-global-model.jsonl> \\
         .venv/bin/python -m pytest tests/gpu/test_gpu_line_reader.py -q --no-cov -m gpu
 
 An unreachable engine or a missing input FAILS these tests; they are never skipped. Readings are
 text of a person's data: nothing here prints or stores one, a failure message names counts only.
 
-Pass rules (docs/research/identity_text_eval.md, rule 5 and the T1 card):
+Pass rules (docs/research/plate_reading_eval.md, rule 5 and the T1 card):
 
 - parity: on the 200 evenly spaced public check crops at least 98% of the engine's readings equal the
   research script's (the resize filters differ: the engine's resampler, not OpenCV's);
@@ -36,8 +36,8 @@ import cv2
 import numpy as np
 import pytest
 
-from scripts.research.identity_text import product
-from scripts.research.identity_text.read_plates import Item, load_openalpr
+from scripts.research.plates import product
+from scripts.research.plates.read_plates import Item, load_openalpr
 from src.domain import frame_engine_wire as wire
 from src.services import engine_inference
 
@@ -129,8 +129,7 @@ def _read_all(engine: Any, items: list[Item], *, line_reader: bool) -> list[str]
 
 def _research_readings() -> dict[str, str]:
     rows = [
-        json.loads(line)
-        for line in Path(_need_env('OP_TEST_IDENTITY_TEXT_PREDS')).read_text().splitlines()
+        json.loads(line) for line in Path(_need_env('OP_TEST_PLATE_PREDS')).read_text().splitlines()
     ]
     return {r['id']: product.normalize(r['text']) for r in rows}
 

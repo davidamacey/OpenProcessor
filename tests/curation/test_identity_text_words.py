@@ -70,7 +70,7 @@ def test_the_agreement_of_two_readers_is_said_in_the_owners_words() -> None:
     assert agreements['disagree'].label == 'The readers disagree: check it'
     assert agreements['single'].label == 'Read by PP-OCR alone'
     assert agreements['single_line_reader'].label == 'Read by the line reader alone'
-    assert './openprocessor models install --only identity_text' in agreements['single'].help
+    assert './openprocessor models install --only plate_reader' in agreements['single'].help
 
 
 def test_the_two_sentences_of_an_empty_screen_are_served() -> None:
@@ -87,7 +87,8 @@ def test_the_words_of_text_on_any_object_do_not_say_plate() -> None:
     words = identity_text_words().model_dump()
     neutral = {k: words[k] for k in ('modes', 'matches', 'tiers', 'agreements')}
     neutral['sentences'] = [words['off_sentence'], words['no_photos_sentence']]
-    assert 'plate' not in json.dumps(neutral).lower()
+    # the install group of the reader is the one place the command names it
+    assert 'plate' not in json.dumps(neutral).lower().replace('--only plate_reader', '')
 
 
 @pytest.fixture

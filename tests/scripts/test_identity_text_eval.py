@@ -13,7 +13,7 @@ from PIL import Image
 from scipy.stats import binomtest
 
 from scripts.bench import library_eval_identity_text as ev
-from scripts.research.identity_text import score
+from scripts.research.plates import score
 
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def _dataset(root: Path) -> None:
 def _profile(path: Path, *, offers_line_reader: bool = False) -> Path:
     body: dict[str, Any] = {'name': 'example', 'region_class_name': CLASS, '_comment': 'x'}
     if offers_line_reader:
-        body['text_line_reader_model'] = 'identity_text_reader'
+        body['text_line_reader_model'] = 'plate_reader'
         body['text_line_reader_version'] = '1'
     path.write_text(json.dumps(body))
     return path
@@ -403,7 +403,7 @@ def test_two_readers_give_a_paired_difference(tmp_path: Path, data: Path) -> Non
     assert pair['mcnemar_p'] == score.mcnemar_exact(0, 2)
     # one profile revision per reader: today's recogniser saved, then the line reader's as a revision of it
     assert [p['text_recognizer'] for p in api.profiles] == ['ocr', ev.LINE_READER]
-    assert api.profiles[1]['text_line_reader_model'] == 'identity_text_reader'
+    assert api.profiles[1]['text_line_reader_model'] == 'plate_reader'
     assert api.posted['expected_revision'] == 1
     assert api.calls.count(('PUT', f'/region_profiles/{SAVED}')) == 1
     assert len(api.rereads) == 2

@@ -22,7 +22,7 @@ DIGEST_HOME = 'src/utils/http_download.py'
 RUNNER_HOME = 'scripts/lib/ffmpeg_run.py'
 #: Files that run alone inside an image that has no ``src`` package: they cannot import the shared digest.
 ISOLATED = {
-    'scripts/research/identity_text/train_plate_detector.py': 'mounted alone into the trainer image',
+    'scripts/research/plates/train_plate_detector.py': 'mounted alone into the trainer image',
 }
 #: ``export/`` and ``docker/`` run in images that do not ship ``src/utils``.
 ISOLATED_TREES = ('export/', 'docker/')

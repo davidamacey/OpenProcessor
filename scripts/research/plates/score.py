@@ -1,6 +1,6 @@
 """Metrics, tiers, intervals, splits and the no-plate-string guard of run R7.
 
-Pure functions (offline unit tests in ``tests/research_scripts/test_identity_text.py``); the run's driver is
+Pure functions (offline unit tests in ``tests/research_scripts/test_plates.py``); the run's driver is
 ``evaluate.py``. Intervals: Wilson and Clopper-Pearson from ``scipy.stats.binomtest(...).proportion_ci``
 (https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binomtest.html), the paired bootstrap is
 10,000 resamples by plate or group.

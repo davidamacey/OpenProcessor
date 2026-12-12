@@ -27,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.research.identity_text import score, setp_inputs
+from scripts.research.plates import score, setp_inputs
 from src.domain.region_text import VoteReading, best_single_frame, confidence_weighted_vote
 
 

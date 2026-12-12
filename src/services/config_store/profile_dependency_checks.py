@@ -218,7 +218,7 @@ async def _check_ocr_models(
                     'reader_missing',
                     'warning',
                     f'{reader!r} is not installed; the profile reads with PP-OCR alone '
-                    '(./openprocessor models install --only identity_text)',
+                    '(./openprocessor models install --only plate_reader)',
                     field='text_line_reader_model',
                 )
             )

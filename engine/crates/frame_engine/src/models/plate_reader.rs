@@ -1,8 +1,8 @@
-//! The identity text line reader (the plate reader of card P3.2, `cct-s-v2-global-model`) as a
+//! The plate line reader (the plate reader of card P3.2, `cct-s-v2-global-model`) as a
 //! family of the in-process path (wired by P2.4): behind the existing
 //! [`gpu_runtime::ModelBuilder`] trait.
 //!
-//! [`IdentityTextBuilder`] reads a converted model's manifest, checks its spec and lowers it for the
+//! [`PlateReaderBuilder`] reads a converted model's manifest, checks its spec and lowers it for the
 //! memory plan of the session's arena. The wired session is [`vit_rs::cct::exec::DeviceSession`];
 //! [`super::rows::PlateForward`] reads each slot's best class and answers `indices` and `scores`
 //! as the model server's graph did.
@@ -17,9 +17,9 @@ use super::wired::{SessionPlan, WiredBuilder, Wiring, largest_arena};
 /// Why the reader is not served natively.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
-pub enum IdentityTextError {
+pub enum PlateReaderError {
     /// The manifest or its spec is not a reader this build knows.
-    #[error("identity text reader manifest: {0}")]
+    #[error("plate reader manifest: {0}")]
     Spec(#[from] vit_rs::SpecError),
 }
 
@@ -45,16 +45,16 @@ impl SessionPlan for ReaderPlan {
     }
 }
 
-/// Builds the identity text line reader.
-pub type IdentityTextBuilder<D> = WiredBuilder<D, ReaderPlan>;
+/// Builds the plate line reader.
+pub type PlateReaderBuilder<D> = WiredBuilder<D, ReaderPlan>;
 
-impl<D: DeviceBackend> IdentityTextBuilder<D> {
+impl<D: DeviceBackend> PlateReaderBuilder<D> {
     /// A builder of the reader `manifest` describes.
     ///
     /// # Errors
     ///
-    /// [`IdentityTextError::Spec`] when the manifest is not a plate reader of this build.
-    pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, IdentityTextError> {
+    /// [`PlateReaderError::Spec`] when the manifest is not a plate reader of this build.
+    pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, PlateReaderError> {
         let spec = CctSpec::from_manifest(manifest)?;
         let program = lower(&spec, Stop::Logits)?.program;
         let plan = ReaderPlan {

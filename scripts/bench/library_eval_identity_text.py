@@ -10,7 +10,7 @@ The project must be a workspace (default ``identity-text-eval``): the text route
 API runs in a container, the import reads the COCO file and the photos by their container paths, so give
 ``--ingest-root`` and ``--data-api-root`` (the same shape as the other library evaluation scripts).
 
-Run R7 (``docs/research/identity_text_eval.md``) measured two readers on the public OpenALPR end-to-end set
+Run R7 (``docs/research/plate_reading_eval.md``) measured two readers on the public OpenALPR end-to-end set
 (444 photos, one text file each). This script measures the same set again through the product: it sets the
 library's text mode to ``raw``, saves and activates the given region profile with ``identity_text`` on and
 the recogniser of one reader (a profile revision per reader), pauses the project's region stage (so a profile
@@ -59,8 +59,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench._eval_api import HttpApi, paged, refuse, wait_job
 from scripts.lib import api_auth
-from scripts.research.identity_text import score
-from scripts.research.identity_text.read_plates import photo_path
+from scripts.research.plates import score
+from scripts.research.plates.read_plates import photo_path
 from src.domain.region_text import normalize
 
 
@@ -96,7 +96,7 @@ IMAGE_PAGE_LIMIT = 200  # the images list serves at most 200 a page
 JOB_DONE = frozenset({'completed', 'completed_with_errors'})
 
 # R7's rows: (exact, n) on all 444 photos and per region (results table and "By region" of
-# docs/research/identity_text_eval.md; region counts are the reported rates times the region sizes).
+# docs/research/plate_reading_eval.md; region counts are the reported rates times the region sizes).
 R7_ROWS: dict[str, dict[str, tuple[int, int]]] = {
     TODAYS: {ALL: (338, 444), 'us': (146, 222), 'eu': (86, 108), 'br': (106, 114)},
     'cct-s-v2-global-model': {

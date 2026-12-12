@@ -4,8 +4,8 @@
     .venv/bin/python engine/crates/vit_rs/tests/fixtures/make_cct_fixtures.py
 
 The model is a tiny graph with the node names and layouts of the Keras export of ``cct-s-v2-global-model`` (``tests/
-export/identity_text_tiny.py``: random weights, never a real checkpoint): 16 x 32 input, tokens of 24 channels in 2
-heads of 12, a token reducer of 4 heads of 6. The converter (``export/weights/identity_text.py``) writes
+export/plate_reader_tiny.py``: random weights, never a real checkpoint): 16 x 32 input, tokens of 24 channels in 2
+heads of 12, a token reducer of 4 heads of 6. The converter (``export/weights/plate_reader.py``) writes
 ``tiny_cct/`` (``model.safetensors``, ``model.json``, verified at 1e-4 against ONNX Runtime and for identical decoded
 text); ``golden.safetensors`` holds ONNX Runtime's tensors on six synthetic plate crops (every stage, the
 probabilities and the per-slot indices) and single-op cases (a ``conv + SiLU``, the max-blur pool, dynamic tanh).
@@ -31,8 +31,8 @@ ROOT = HERE.parents[4]
 for _dir in (ROOT / 'export', ROOT, ROOT / 'tests' / 'export'):
     sys.path.insert(0, str(_dir))
 
-import identity_text_tiny as tiny
-from weights import common, identity_text
+import plate_reader_tiny as tiny
+from weights import common, plate_reader
 
 
 SEED = 20261208
@@ -132,10 +132,10 @@ def main() -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model, str(path))
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    source = identity_text.from_model(
+    source = plate_reader.from_model(
         model, (tiny.ALPHABET, tiny.PAD), path, 'https://example.invalid/tiny-cct'
     )
-    source = identity_text.Loaded(
+    source = plate_reader.Loaded(
         source.spec,
         source.tensors,
         common.SourceEntry(
@@ -147,14 +147,14 @@ def main() -> int:
         source.alphabet,
         source.cuts,
     )
-    images = identity_text.synthetic_plates(source.spec['input_height'], source.spec['input_width'])
+    images = plate_reader.synthetic_plates(source.spec['input_height'], source.spec['input_width'])
     out = HERE / 'tiny_cct'
-    identity_text.convert(source, out, 'tiny-reader', 1)
-    done = identity_text.verify(out, source, 'tiny-reader', 1, images)
+    plate_reader.convert(source, out, 'tiny-reader', 1)
+    done = plate_reader.verify(out, source, 'tiny-reader', 1, images)
     worst = max([*done.verification.modules.values(), *done.verification.outputs.values()])
     print(f'verified: worst {worst:.3g}')
     golden: dict[str, np.ndarray] = op_goldens()
-    for key, stages in identity_text._ort_stages(source, images).items():
+    for key, stages in plate_reader._ort_stages(source, images).items():
         golden[f'{key}/image'] = images[key]
         for stage, value in stages.items():
             golden[f'{key}/{stage}'] = np.ascontiguousarray(value, dtype=np.float32)

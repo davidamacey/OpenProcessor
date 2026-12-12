@@ -20,7 +20,7 @@ from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import HOME_FOOTPRINTS, footprint, value
-from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
+from src.config.identity_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.video_engine import VideoEngineSettings
 from src.db.repos import gpu_devices, serving_reports
@@ -253,15 +253,15 @@ def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
     """The plate detector and PP-OCR are needed; the plate reader is not (PP-OCR reads alone, and the
     screen says so)."""
     models = get_settings().models
-    reader: Literal['pair', 'ocr_only'] = 'pair' if TEXT_READER_MODEL in built else 'ocr_only'
-    if TEXT_DETECTOR_MODEL not in built:
+    reader: Literal['pair', 'ocr_only'] = 'pair' if PLATE_READER_MODEL in built else 'ocr_only'
+    if PLATE_DETECTOR_MODEL not in built:
         return IdentityTextStatus(
             False,
             'model_not_built',
-            f'Plate reading needs the plate detector ({TEXT_DETECTOR_MODEL}), which is not published and '
+            f'Plate reading needs the plate detector ({PLATE_DETECTOR_MODEL}), which is not published and '
             'which this server does not have. Put a one-class detector (a .pt or an ONNX export) at '
-            f'pytorch_models/{TEXT_DETECTOR_MODEL}/{TEXT_DETECTOR_MODEL}.pt in the model cache, then run: '
-            f'./openprocessor models install --only {TEXT_DETECTOR_MODEL}',
+            f'pytorch_models/{PLATE_DETECTOR_MODEL}/{PLATE_DETECTOR_MODEL}.pt in the model cache, then run: '
+            f'./openprocessor models install --only {PLATE_DETECTOR_MODEL}',
             reader,
         )
     missing = [m for m in (models.OCR_DET_MODEL, models.OCR_REC_MODEL) if m not in built]
@@ -277,7 +277,7 @@ def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
         'Plates are found and read by two readers that check each other.'
         if reader == 'pair'
         else 'Plates are found and read by PP-OCR alone: the plate reader is not installed '
-        '(./openprocessor models install --only identity_text).'
+        '(./openprocessor models install --only plate_reader).'
     )
     return IdentityTextStatus(True, None, words, reader)
 

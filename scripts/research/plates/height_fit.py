@@ -2,7 +2,7 @@
 
 Pure functions (offline tests in ``tests/research_scripts/test_plate_detector.py``). A plate photo is downscaled so
 its hand box has each ladder height; a reader's exact rate per height is then fitted against its G-1 bar. The rule
-is registered in ``docs/research/identity_text_detector_eval.md``.
+is registered in ``docs/research/plate_detector_eval.md``.
 """
 
 from __future__ import annotations

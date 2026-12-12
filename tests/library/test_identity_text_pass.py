@@ -44,9 +44,7 @@ def _small(photo: int, item: int, bbox: tuple[float, float, float, float]) -> Ve
 
 
 def _plate(score: float, box: tuple[float, float, float, float] = (0.2, 0.7, 0.5, 0.8)) -> Any:
-    return RegionCandidate(
-        bbox_norm=box, score=score, source='identity_text_detector', rectangularity=None
-    )
+    return RegionCandidate(bbox_norm=box, score=score, source='plate_detector', rectangularity=None)
 
 
 def test_a_vehicle_is_cut_out_and_searched_from_the_fitted_long_side_up() -> None:
@@ -83,7 +81,7 @@ def test_a_found_plate_is_stored_in_the_photos_frame_as_an_accepted_machine_box(
     )
 
     assert box.bbox == pytest.approx((0.3, 0.4, 0.5, 0.5))
-    assert (box.state, box.detector, box.texts) == ('accepted', 'identity_text_detector', ())
+    assert (box.state, box.detector, box.texts) == ('accepted', 'plate_detector', ())
 
 
 def test_the_box_analyser_changes_with_the_detector_floor_and_the_vehicle_floor_only() -> None:

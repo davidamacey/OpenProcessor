@@ -537,7 +537,7 @@ export function vocabularyFixture(): ConfigVocabulary {
       available: true,
       det_models: [model('ocr_det_v1', { configured: true }), model('ocr_det_v2')],
       rec_models: [model('ocr_rec_v1', { configured: true })],
-      line_reader_models: [model('identity_text_reader', { configured: true })],
+      line_reader_models: [model('plate_reader', { configured: true })],
     },
     model_choices: [],
     text_reader_modes: [

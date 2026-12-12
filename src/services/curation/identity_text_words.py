@@ -55,7 +55,7 @@ AGREEMENT_WORDS: Final = {
         label='Read by PP-OCR alone',
         help=(
             'The line reader gave no usable text or is not installed. '
-            'Install it with ./openprocessor models install --only identity_text.'
+            'Install it with ./openprocessor models install --only plate_reader.'
         ),
     ),
     AGREEMENT_SINGLE_LINE_READER: IdentityTextWord(

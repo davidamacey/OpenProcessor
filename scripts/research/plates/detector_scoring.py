@@ -1,7 +1,7 @@
 """Scoring of the shippable plate detector (run R-DET): IoU match, floor fit, corrected precision.
 
 Pure functions (offline tests in ``tests/research_scripts/test_plate_detector.py``); the registered protocol is in
-``docs/research/identity_text_detector_eval.md``. Intervals come from ``score.wilson``.
+``docs/research/plate_detector_eval.md``. Intervals come from ``score.wilson``.
 
 A prediction is matched greedily by descending confidence to the unmatched truth box it overlaps best (IoU at least
 0.5). Matching a truth box that is too small to read marks the prediction ``ignored``. Because matching goes from the
@@ -16,7 +16,7 @@ import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from scripts.research.identity_text import score
+from scripts.research.plates import score
 
 
 if TYPE_CHECKING:

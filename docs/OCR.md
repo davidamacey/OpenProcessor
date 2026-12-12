@@ -278,11 +278,11 @@ today's 960 size finds 10% of the 12-pixel text and 44% of the 16-pixel text. Ti
 
 ## The plate detector
 
-`identity_text_detector` finds licence plates on a photo or on the cut of one vehicle; the readers below read the characters inside the box it finds. It is OpenProcessor's own YOLO26n, trained on public Open Images photos (AGPL-3.0, training images credited in an attribution file released with the weights, model card included). It is in the default install (`./openprocessor models install --only identity_text_detector` builds it alone); its ONNX is fetched from the release assets, see [Plate model groups](../INSTALLATION.md#plate-model-groups). Measured results and the fitted readable floors (a plate 32 px high, a vehicle 534 px wide) are in [the research note](research/identity_text_detector_eval.md). Intended use: reading plates in your own photos; not surveillance and not owner lookup.
+`plate_detector` finds licence plates on a photo or on the cut of one vehicle; the readers below read the characters inside the box it finds. It is OpenProcessor's own YOLO26n, trained on public Open Images photos (AGPL-3.0, training images credited in an attribution file released with the weights, model card included). It is in the default install (`./openprocessor models install --only plate_detector` builds it alone); its ONNX is fetched from the release assets, see [Plate model groups](../INSTALLATION.md#plate-model-groups). Measured results and the fitted readable floors (a plate 32 px high, a vehicle 534 px wide) are in [the research note](research/plate_detector_eval.md). Intended use: reading plates in your own photos; not surveillance and not owner lookup.
 
 ## The opt-in line reader
 
-A region profile can read each region cut with one dedicated model instead of the detector and the recogniser above. The model reads the whole cut as one line of at most 10 characters (`identity_text_reader`: `cct-s-v2-global-model` of `fast-plate-ocr` 1.1.0, whose code is MIT; its weights' training data are not stated by the publisher, see [ATTRIBUTION.md](../ATTRIBUTION.md)). It is part of the default install (the plate reader that reads each plate cut beside PP-OCR); this builds it again alone:
+A region profile can read each region cut with one dedicated model instead of the detector and the recogniser above. The model reads the whole cut as one line of at most 10 characters (`plate_reader`: `cct-s-v2-global-model` of `fast-plate-ocr` 1.1.0, whose code is MIT; its weights' training data are not stated by the publisher, see [ATTRIBUTION.md](../ATTRIBUTION.md)). It is part of the default install (the plate reader that reads each plate cut beside PP-OCR); this builds it again alone:
 
 ```bash
 ./openprocessor models install --only identity_text
@@ -305,7 +305,7 @@ The tier comes from the agreement, never from a character probability, so `text_
 
 Unlike `line_reader`, a `pair` profile activates when the line reader is not installed: validation answers the warning `reader_missing` (never an error), and a run that asks `line_reader_installed` first reads with PP-OCR alone. Every other missing model, PP-OCR's included, still refuses the profile.
 
-In the engine the plan carries `ocr.line_reader` (model, input height and width, the characters of the model's classes and the pad character). With it the `ocr` branch makes no detector call: the whole frame is stretched to the reader's input by the same resampler, the reader answers the best class and its probability for each of its character slots, and the answer is one row of the same six `ocr_*` tensors. Empty slots (the pad class) are dropped wherever they are; `ocr_scores` is the mean and `ocr_char_min` the lowest probability of the kept slots; the box is the whole picture and `ocr_det_scores` is 1.0, because no detector scored it. A picture whose slots are all empty has no row. The model is built by `export/export_identity_text_reader.py` (uint8 input, the arg-max over the classes in the graph) and its tracked `models/identity_text_reader/config.pbtxt` batches concurrent calls (`max_batch_size: 32`).
+In the engine the plan carries `ocr.line_reader` (model, input height and width, the characters of the model's classes and the pad character). With it the `ocr` branch makes no detector call: the whole frame is stretched to the reader's input by the same resampler, the reader answers the best class and its probability for each of its character slots, and the answer is one row of the same six `ocr_*` tensors. Empty slots (the pad class) are dropped wherever they are; `ocr_scores` is the mean and `ocr_char_min` the lowest probability of the kept slots; the box is the whole picture and `ocr_det_scores` is 1.0, because no detector scored it. A picture whose slots are all empty has no row. The model is built by `export/export_plate_reader.py` (uint8 input, the arg-max over the classes in the graph) and its tracked `models/plate_reader/config.pbtxt` batches concurrent calls (`max_batch_size: 32`).
 
 ---
 
@@ -377,8 +377,8 @@ models/
 ├── paddleocr_rec_trt_uint8/      # the engine's recogniser
 │   ├── model.safetensors, model.json
 │   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
-├── identity_text_reader/         # the plate reader, a line reader (model.safetensors, model.json)
-└── identity_text_detector/       # the plate detector of the default install (model.safetensors, model.json, labels.txt)
+├── plate_reader/         # the plate reader, a line reader (model.safetensors, model.json)
+└── plate_detector/       # the plate detector of the default install (model.safetensors, model.json, labels.txt)
 ```
 
 ### Source Files

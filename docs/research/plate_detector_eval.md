@@ -11,7 +11,7 @@ commit: set in "Setup" when the run starts. Hardware: one RTX A6000 (GPU 0 or 2;
 
 Can we ship a small plate detector trained only on public data with permissive terms (Open Images V7, images
 listed as CC BY 2.0), good enough that a person only corrects its misses? A photo library reads plate text in two
-steps: this detector finds plates on vehicle cuts, then the readers of [identity_text_eval.md](identity_text_eval.md)
+steps: this detector finds plates on vehicle cuts, then the readers of [plate_reading_eval.md](plate_reading_eval.md)
 read them. The owner's private detector (used for set P in run R7) never ships and is never mounted into this
 training.
 

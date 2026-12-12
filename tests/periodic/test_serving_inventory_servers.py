@@ -20,7 +20,7 @@ from src.services.periodic import serving_inventory
 
 
 INDEX = [
-    {'name': 'identity_text_detector', 'version': '1', 'state': 'READY'},
+    {'name': 'plate_detector', 'version': '1', 'state': 'READY'},
     {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
 ]
 
@@ -109,7 +109,7 @@ async def test_no_active_profile_reports_the_default_server(
     }
     assert seen == ['engine-x:8001 index', 'engine-x:8002/metrics']
     assert _upserted(writes) == [
-        (DEFAULT_SERVER, 'identity_text_detector', 'ready'),
+        (DEFAULT_SERVER, 'plate_detector', 'ready'),
         (DEFAULT_SERVER, 'paddleocr_rec_trt_uint8', 'ready'),
     ]
     assert _kept_servers(writes) == [[DEFAULT_SERVER]]
@@ -166,7 +166,7 @@ async def test_a_model_with_no_weights_on_disk_is_not_reported_as_serving_or_loa
         'index',
         lambda self: _async(
             [
-                {'name': 'identity_text_detector', 'version': '', 'state': 'UNAVAILABLE'},
+                {'name': 'plate_detector', 'version': '', 'state': 'UNAVAILABLE'},
                 {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
             ]
         ),

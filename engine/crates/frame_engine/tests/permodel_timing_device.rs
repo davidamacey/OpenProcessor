@@ -784,12 +784,12 @@ fn yolo26_detector_native_only() {
 
 #[test]
 #[ignore = "needs a card, TensorRT and the built engines"]
-fn identity_text_detector() {
+fn plate_detector() {
     let plan = Plan {
         batches: &[1, 8],
         ..ONE
     };
-    table(&yolo("identity_text_detector"), &plan);
+    table(&yolo("plate_detector"), &plan);
 }
 
 /// SCRFD is read whole (`rows`) on both executors: the native session of this test is built
@@ -838,9 +838,9 @@ fn pe_crop_224() {
 
 #[test]
 #[ignore = "needs a card, TensorRT and the built engines"]
-fn identity_text_reader() {
+fn plate_reader() {
     let model = rows(
-        "identity_text_reader",
+        "plate_reader",
         Family::Plate,
         Rows::Slots,
         Call::Rows,

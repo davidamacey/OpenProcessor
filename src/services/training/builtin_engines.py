@@ -102,10 +102,10 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _YOLO_INPUT,
         EngineOutputContract(kind='end2end_boxes', shapes=[[300, 6]], dtypes=['fp32']),
     ),
-    # The plate detector (models/identity_text_detector): the YOLO26 head and the same input as the
+    # The plate detector (models/plate_detector): the YOLO26 head and the same input as the
     # other detectors, one class.
     Shipped(
-        'identity_text_detector',
+        'plate_detector',
         'yolo26',
         'detect',
         'fp16',
@@ -306,13 +306,13 @@ SHIPPED: tuple[Shipped, ...] = (
         ),
         EngineOutputContract(kind='ctc_argmax', shapes=[[-1], [-1]], dtypes=['int32', 'fp32']),
     ),
-    # The identity text line reader: a fixed grid of character slots, not a CTC sequence (the pad
+    # The plate line reader: a fixed grid of character slots, not a CTC sequence (the pad
     # class marks an empty slot), so its outputs are of their own kind.
     Shipped(
-        'identity_text_reader',
-        'identity_text',
+        'plate_reader',
+        'plate_reader',
         'line_read',
-        'fp32',  # export_identity_text_reader.py sets no FP16 flag on the builder
+        'fp32',  # export_plate_reader.py sets no FP16 flag on the builder
         64,
         EngineInputContract(
             dtype='uint8',

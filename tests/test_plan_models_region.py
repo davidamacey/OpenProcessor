@@ -11,7 +11,7 @@ from src.domain import frame_engine_wire as wire
 from src.services import engine_inference
 
 
-def _region_plan(model: str = 'identity_text_detector') -> wire.EnginePlan:
+def _region_plan(model: str = 'plate_detector') -> wire.EnginePlan:
     spec = wire.RegionDetectorSpec(
         model=model, input_size=640, letterbox_fill=114, confidence_floor=0.5
     )
@@ -19,7 +19,7 @@ def _region_plan(model: str = 'identity_text_detector') -> wire.EnginePlan:
 
 
 def test_a_region_plan_names_its_detector() -> None:
-    assert engine_inference.plan_models(_region_plan()) == ('identity_text_detector',)
+    assert engine_inference.plan_models(_region_plan()) == ('plate_detector',)
 
 
 def test_a_plan_with_a_region_and_other_branches_lists_each_model_once() -> None:

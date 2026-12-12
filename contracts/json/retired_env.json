@@ -167,7 +167,7 @@
     },
     {
       "name": "OP_ONNX_ASSET_SOURCE",
-      "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
+      "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
     },
     {
       "name": "OP_OPEN_VOCAB_STALE_S",

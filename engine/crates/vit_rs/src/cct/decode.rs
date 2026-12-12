@@ -2,7 +2,7 @@
 //! they spell.
 //!
 //! The graph the engine served before ended in `softmax` and `argmax` over the classes of each
-//! slot (`export/export_identity_text_reader.py`, `ocr_graph.add_argmax_outputs`): `indices` is the
+//! slot (`export/export_plate_reader.py`, `ocr_graph.add_argmax_outputs`): `indices` is the
 //! first maximum, as `numpy.argmax`, and `scores` its probability. The softmax is monotonic, so the
 //! class is the logits' first maximum; the probability is `1 / sum(exp(logit - max))`. A slot of the
 //! pad character is empty and dropped wherever it stands (`frame_engine::branches::ocr::slots`).

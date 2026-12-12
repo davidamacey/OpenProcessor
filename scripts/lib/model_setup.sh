@@ -139,7 +139,7 @@ permanent_hint() {
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
         permanent:not_supplied)
-            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt, then run ./openprocessor models install --only identity_text_detector; plate finding stays off until then"
+            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only plate_detector; plate finding stays off until then"
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"
@@ -285,7 +285,7 @@ _ms_run_group_steps() {
                 'PROJECT_DIR=/app; source /app/scripts/lib/config.sh && generate_all_configs "$1" 0' \
                 _ "${GPU_PROFILE:-standard}" || return 1
             ;;
-        yolo | mobileclip | faces | ocr | identity_text | identity_text_detector | pe)
+        yolo | mobileclip | faces | ocr | plate_reader | plate_detector | pe)
             models="$(model_setup_group_models "$group")"
             # shellcheck disable=SC2086  # a list of model names
             "$runner" "${group}_weights" _ms_install_weights $models || return 1
@@ -374,7 +374,7 @@ model_setup_run_group() {
     log_step "model group: ${group}"
     if ! _ms_run_group_steps "$group" _ms_retry3; then
         if _ms_model_unsupplied "$group"; then
-            log_warn "group ${group}: its model is not published and none was supplied; it is skipped and the install goes on. The plate detector goes at <model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt, then run ./openprocessor models install --only ${group}"
+            log_warn "group ${group}: its model is not published and none was supplied; it is skipped and the install goes on. The plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only ${group}"
             _ms_record "$group" unavailable $((SECONDS - started))
             return 5
         fi

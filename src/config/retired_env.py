@@ -189,7 +189,7 @@ RETIRED_ENV: dict[str, str] = {
     'OP_ONNX_ASSET_SOURCE': (
         f'{_REMOVED} every model is its publisher file, downloaded and converted on the machine; '
         'the plate detector, which is not published, is supplied as '
-        'pytorch_models/identity_text_detector/identity_text_detector.pt'
+        'pytorch_models/plate_detector/plate_detector.pt'
     ),
     # The home layout runs the app's processes in one combined container: one memory limit, one stop grace.
     'OP_STOP_GRACE_HOME': (

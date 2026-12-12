@@ -3,7 +3,7 @@ two VLM evidence readers (vLLM's OpenAI-compatible ``/v1/chat/completions``,
 https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html).
 
 Today's reader is the product's path: ``POST /ocr/predict`` (``src/routers/ocr.py``) returns every text line
-of the crop, and the product's dominant-text selection (``scripts/research/identity_text/product.py`` loads
+of the crop, and the product's dominant-text selection (``scripts/research/plates/product.py`` loads
 it) picks the plate text with the plate region profile's settings. The route reports one score per line (the
 mean probability of its characters), not the character minimum the engine computes, so today's reader has
 a line score only (``conf_kind`` = ``line_score``). The dedicated reader is ``fast-plate-ocr`` on ONNX Runtime
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import httpx
 
-from scripts.research.identity_text import product
+from scripts.research.plates import product
 
 
 if TYPE_CHECKING:

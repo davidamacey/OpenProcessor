@@ -572,7 +572,7 @@ def needed_document() -> dict[str, Any]:
             }
         ),
         'accepted_plate_fp16': json.dumps(
-            {**good, 'model': 'identity_text_reader', 'family': 'plate', 'shapes': [[64, 128]]}
+            {**good, 'model': 'plate_reader', 'family': 'plate', 'shapes': [[64, 128]]}
         ),
         'not_json': '{no',
         'duplicate_key': _swap(

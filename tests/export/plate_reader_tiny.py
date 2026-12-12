@@ -1,6 +1,6 @@
 """A tiny synthetic stand-in for the identity text reader's ONNX graph: random weights, never a real
 checkpoint, built with the node names, operator order and layouts of the Keras export of
-``cct-s-v2-global-model`` so that ``weights.identity_text`` reads it exactly as it reads the real file.
+``cct-s-v2-global-model`` so that ``weights.plate_reader`` reads it exactly as it reads the real file.
 
 Only the structure is the real model's (stem with max-blur pool, one-hot patch unfolding and dense,
 position embedding, pre-norm blocks with dynamic tanh, token reducer, post-reduce blocks, per-slot dense

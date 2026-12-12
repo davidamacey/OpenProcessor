@@ -1,9 +1,9 @@
 """What the library's plate pass reads and with which numbers (``library_identity_text``).
 
 A library has no region stage and no stored region profile: it reads the plates of the vehicles of its photos
-with this built-in profile (the detector's own serving numbers, ``models/identity_text_detector/config.pbtxt``,
+with this built-in profile (the detector's own serving numbers, ``models/plate_detector/config.pbtxt``,
 and the text rules of a plate). The floors are the fitted values of research run R-DET
-(``docs/research/identity_text_detector_eval.md``): the confidence floor fitted once on the validation cuts,
+(``docs/research/plate_detector_eval.md``): the confidence floor fitted once on the validation cuts,
 the plate height the readers read at their bars, and the vehicle width a plate of that height needs (a plate is
 about 6% of a car's width). A new fit is a new value here, which is a new analyser, so the work is done again.
 """
@@ -13,10 +13,8 @@ from __future__ import annotations
 from typing import Final
 
 from src.config.detection_profile import DetectionProfile
+from src.config.identity_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 
-
-IDENTITY_TEXT_DETECTOR: Final = 'identity_text_detector'
-LINE_READER: Final = 'identity_text_reader'
 
 IDENTITY_TEXT_READ_MIN_PX: Final = 32
 """A plate box at least this high, in native pixels, is read; a smaller one stays a box with no reading."""
@@ -42,7 +40,7 @@ BOXES_READ_PER_PHOTO: Final = 16
 
 LIBRARY_PLATE_PROFILE: Final = DetectionProfile(
     name='library_plates',
-    detector_model=IDENTITY_TEXT_DETECTOR,
+    detector_model=PLATE_DETECTOR_MODEL,
     detector_version='1',
     input_size=640,
     confidence_floor=IDENTITY_TEXT_DETECTOR_FLOOR,
@@ -50,7 +48,7 @@ LIBRARY_PLATE_PROFILE: Final = DetectionProfile(
     letterbox_fill=(114, 114, 114),
     text_reader='ocr',
     text_recognizer='pair',
-    text_line_reader_model=LINE_READER,
+    text_line_reader_model=PLATE_READER_MODEL,
     text_line_reader_version='1',
     text_crop_margin=0.0,
     text_crop_min_height=56,

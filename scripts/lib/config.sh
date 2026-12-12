@@ -71,7 +71,7 @@ generate_model_config() {
         mobileclip2_s2_text_encoder)
             generate_mobileclip_text_config "$config_file" "$profile" "$gpu_id"
             ;;
-        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | identity_text_detector | identity_text_reader)
+        paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | plate_detector | plate_reader)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
         *)
@@ -97,7 +97,7 @@ generate_model_config() {
 # (a seed that lowers the number alone would never reach an upgrade).
 model_instance_cap() {
     case "$1" in
-        identity_text_detector | identity_text_reader | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | mobileclip2_s2_text_encoder)
+        plate_detector | plate_reader | paddleocr_det_trt_uint8 | paddleocr_rec_trt_uint8 | mobileclip2_s2_text_encoder)
             echo 1
             ;;
         *) ;;
@@ -244,8 +244,8 @@ generate_all_configs() {
         "mobileclip2_s2_text_encoder"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
-        "identity_text_detector"
-        "identity_text_reader"
+        "plate_detector"
+        "plate_reader"
     )
 
     local failed=0

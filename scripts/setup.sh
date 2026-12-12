@@ -266,7 +266,7 @@ install_models_step() {
         log_info "Setup will continue with the models that installed. Retry: ./openprocessor models install"
     fi
     if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
-        log_warn "No model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS} (the plate detector goes at pytorch_models/identity_text_detector/identity_text_detector.pt)"
+        log_warn "No model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS} (the plate detector goes at pytorch_models/plate_detector/plate_detector.pt)"
     fi
 }
 

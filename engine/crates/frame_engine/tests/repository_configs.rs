@@ -44,8 +44,8 @@ const GOLDEN: &[Golden] = &[
         4096,
         1,
     ),
-    g("identity_text_detector", 8, &[8], 5000, 4096, 1),
-    g("identity_text_reader", 32, &[], 2000, 4096, 1),
+    g("plate_detector", 8, &[8], 5000, 4096, 1),
+    g("plate_reader", 32, &[], 2000, 4096, 1),
     g(
         "mobileclip2_s2_image_encoder",
         64,

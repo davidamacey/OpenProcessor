@@ -27,7 +27,7 @@ from tests._engine_fake import HEIGHT, WIDTH, FakeEngine, install
 
 
 PICTURE = b'a stored region file'
-READER = 'identity_text_reader'
+READER = 'plate_reader'
 LINE_READER_PROFILE = dataclasses.replace(
     NEUTRAL_REGION_PROFILE,
     text_recognizer='line_reader',
@@ -153,7 +153,7 @@ def test_the_export_script_expects_what_the_plan_carries() -> None:
     export_dir = str(Path(__file__).resolve().parents[2] / 'export')
     sys.path.insert(0, export_dir)
     try:
-        exp: Any = importlib.import_module('identity_text_source')
+        exp: Any = importlib.import_module('plate_reader_source')
     finally:
         sys.path.remove(export_dir)
     spec = engine_inference.line_reader_spec(engine_inference.LINE_READER_MODEL)

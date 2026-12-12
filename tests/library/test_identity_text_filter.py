@@ -68,7 +68,7 @@ def test_the_plates_to_check_are_the_photos_with_a_live_box_the_readers_disagree
     assert 'bx.text_disagreement' in sql
     assert "bx.state <> 'rejected'" in sql
     assert 'bx.detector = :' in sql
-    assert 'identity_text_detector' in built.params.values()
+    assert 'plate_detector' in built.params.values()
     assert PROJECT in built.params.values()
 
 

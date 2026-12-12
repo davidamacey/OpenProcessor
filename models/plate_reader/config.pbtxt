@@ -1,4 +1,4 @@
-# Identity text line reader (TensorRT), the frame engine's build
+# Plate line reader (TensorRT), the frame engine's build
 #
 # Input:
 #   - x: [B, 3, 64, 128] uint8 RGB planes, the picture stretched to the input;
@@ -9,7 +9,7 @@
 #   - indices: [B, 10] INT32, best class per slot (the pad class marks an empty slot)
 #   - scores:  [B, 10] FP32, its probability
 
-name: "identity_text_reader"
+name: "plate_reader"
 platform: "tensorrt_plan"
 max_batch_size: 32
 

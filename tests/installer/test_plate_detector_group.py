@@ -17,8 +17,8 @@ ms = importlib.import_module('model_sources')
 
 
 LIB = 'scripts/lib/model_setup.sh'
-GROUP = 'identity_text_detector'
-MODEL = 'identity_text_detector'
+GROUP = 'plate_detector'
+MODEL = 'plate_detector'
 
 
 def _source(extra: str) -> str:
@@ -61,7 +61,7 @@ def test_the_group_converts_a_detector_the_user_supplies() -> None:
     recipe = ms.recipe_of(MODEL)
     assert recipe is not None
     assert recipe.sources == (), 'no public file: the detector is not published'
-    assert recipe.supplied == ('identity_text_detector.pt', 'identity_text_detector.onnx')
+    assert recipe.supplied == ('plate_detector.pt', 'plate_detector.onnx')
 
 
 def test_the_standard_footprint_loads_the_detector_at_start_and_the_home_ones_on_demand(

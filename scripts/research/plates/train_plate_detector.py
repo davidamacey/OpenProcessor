@@ -3,7 +3,7 @@
 Runs inside the trainer image (``docker/trainer``): it builds a run spec, validates it with the trainer's
 ``parse_and_validate_spec`` and calls ``trainer.run_training``, so the arguments handed to Ultralytics
 (``build_train_kwargs``), the CUDA out-of-memory back-off, the ONNX export and the test-split evaluation are the
-product's. The recipe is registered in ``docs/research/identity_text_detector_eval.md`` and is the repo's ``nano``
+product's. The recipe is registered in ``docs/research/plate_detector_eval.md`` and is the repo's ``nano``
 profile with 100 epochs; a test ties ``RECIPE`` to the profile table.
 
     docker run --rm --gpus device=0 --shm-size 8g --entrypoint python -w /app -e PYTHONPATH=/app \\
@@ -32,7 +32,7 @@ WEIGHTS_SHA256 = (
     '9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef'  # yolo26n.pt, assets v8.4.0
 )
 FORBIDDEN_GPU = 1
-RUN_NAME = 'identity_text_detector'
+RUN_NAME = 'plate_detector'
 
 # The `nano` profile of src/services/training/profiles.py with epochs 100 and patience 20 (registered).
 RECIPE: dict[str, Any] = {

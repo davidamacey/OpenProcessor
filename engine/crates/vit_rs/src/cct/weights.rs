@@ -1,5 +1,5 @@
 //! The program's weights from the checkpoint's tensors: the kernels' layouts and the constants
-//! made at load. The checkpoint stays as the converter wrote it (`export/weights/identity_text.py`).
+//! made at load. The checkpoint stays as the converter wrote it (`export/weights/plate_reader.py`).
 
 use super::graph::CctWeight;
 use super::spec::CctSpec;

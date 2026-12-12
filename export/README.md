@@ -19,7 +19,7 @@ The scripts here do two jobs.
   `source_fetch.py` resumes a stopped transfer and never keeps a wrong file), converts it with the family's
   converter on this machine, and places the pair only when it passes the converter's own check and records the
   pinned source. A second run changes nothing. The plate detector is the one model with no public source: you
-  supply it (`pytorch_models/identity_text_detector/identity_text_detector.pt` or `.onnx`).
+  supply it (`pytorch_models/plate_detector/plate_detector.pt` or `.onnx`).
 
 ## Where these scripts run
 
@@ -40,7 +40,7 @@ with `PYTHONPATH=/app`.
 | `weights/mobileclip.py` | MobileCLIP2-S2 image and text towers |
 | `weights/pe.py`, `weights/pe_text.py` | PE-Core image tower (frame and crop sizes) and text tower |
 | `weights/ppocr.py` | PP-OCRv6 detector and recogniser |
-| `weights/identity_text.py` | The identity text line reader (its published source: `identity_text_source.py`) |
+| `weights/plate_reader.py` | The plate line reader (its published source: `plate_reader_source.py`) |
 | `weights/common.py` | The manifest schema (`contracts/json/model_manifest_v1.json`), the checks, `require_loadable` |
 | `weights/public_photos/` | The two public photos of the numerical checks, with their licence notice |
 | `install_weights.py`, `model_sources.py`, `source_fetch.py` | Install every default model: the pinned publisher files, their download, and the conversion |

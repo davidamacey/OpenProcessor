@@ -22,7 +22,7 @@ from src.services.periodic import model_idle_unload
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-PLATES = 'identity_text_detector'
+PLATES = 'plate_detector'
 OCR = 'paddleocr_rec_trt_uint8'
 NOW = 2_000_000.0
 
@@ -85,7 +85,7 @@ def _profiles(monkeypatch: pytest.MonkeyPatch, **by_project: str) -> None:
 
 
 def test_the_plate_detector_and_the_line_reader_are_on_the_allow_list() -> None:
-    assert {PLATES, 'identity_text_reader'} <= rules.BASE_MODELS
+    assert {PLATES, 'plate_reader'} <= rules.BASE_MODELS
 
 
 @pytest.mark.asyncio

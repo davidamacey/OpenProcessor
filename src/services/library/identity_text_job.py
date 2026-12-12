@@ -23,7 +23,8 @@ import uuid
 from typing import TYPE_CHECKING, Any, Final
 
 from src.app.resources import job_frame_engine_pool, job_triton_pool
-from src.config.library_identity_text import IDENTITY_TEXT_DETECTOR, LIBRARY_PLATE_PROFILE
+from src.config.identity_text import PLATE_DETECTOR_MODEL
+from src.config.library_identity_text import LIBRARY_PLATE_PROFILE
 from src.config.project_context import current_project
 from src.db.repos.analysers import photos_needing
 from src.db.repos.region_text import finish_run, open_run
@@ -134,7 +135,7 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
                 return {'skipped': 1, 'off': 1}
             if not await processing_store.runs_stage(session, project, 'library', 'detect'):
                 return {'skipped': 1, 'detect_off': 1}
-        if not await model_installed(IDENTITY_TEXT_DETECTOR):
+        if not await model_installed(PLATE_DETECTOR_MODEL):
             return {'skipped': 1, 'detector_missing': 1}
         async with ctx.session() as session:
             plan = await passes.make_plan(session)
@@ -166,7 +167,7 @@ async def wants_run(project: uuid.UUID) -> bool:
         if not await processing_store.runs_stage(session, project, 'library', 'detect'):
             return False
         try:
-            if not await model_installed(IDENTITY_TEXT_DETECTOR):
+            if not await model_installed(PLATE_DETECTOR_MODEL):
                 return False
             plan = await passes.make_plan(session, LIBRARY_PLATE_PROFILE)
         except OcrUnavailableError:

@@ -218,7 +218,7 @@ pub fn every_model(root: &Path) -> Vec<String> {
 /// install without one has the model's config and no weights. Plate finding then stays off
 /// (`system_capabilities.identity_text_status_of`); no other model may be missing its weights
 /// without stopping the list.
-pub const USER_SUPPLIED: [&str; 1] = ["identity_text_detector"];
+pub const USER_SUPPLIED: [&str; 1] = ["plate_detector"];
 
 /// What the engines of a repository need, and the supplied models left out.
 #[derive(Debug, Default)]

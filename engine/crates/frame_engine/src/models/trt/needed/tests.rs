@@ -226,7 +226,7 @@ fn encoder_repository() -> tempfile::TempDir {
         ("pe_crop_encoder", "pe"),
         ("mobileclip2_s2_image_encoder", "mobileclip"),
         ("mobileclip2_s2_text_encoder", "clip_text"),
-        ("identity_text_reader", "cct"),
+        ("plate_reader", "cct"),
         ("paddleocr_det_trt_uint8", "ppocr_det"),
         ("paddleocr_rec_trt_uint8", "ppocr_rec"),
     ] {
@@ -262,7 +262,7 @@ fn an_encoder_or_ocr_network_needs_an_fp16_and_an_fp32_engine_at_the_input_its_c
             Family::Clip,
             vec![(256, 256)],
         ),
-        ("identity_text_reader", Family::Plate, vec![(64, 128)]),
+        ("plate_reader", Family::Plate, vec![(64, 128)]),
     ] {
         let got = engines_of(repo.path(), model, &auto);
         let precisions: Vec<Precision> = got.iter().map(|n| n.precision).collect();
@@ -303,7 +303,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
     let ocr = [
         "paddleocr_det_trt_uint8",
         "paddleocr_rec_trt_uint8",
-        "identity_text_reader",
+        "plate_reader",
     ];
     let counts = |s: &NativeSettings| {
         (
@@ -390,15 +390,15 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
     );
 }
 
-/// The repository with the plate detector (`identity_text_detector`, the project's own model the
+/// The repository with the plate detector (`plate_detector`, the project's own model the
 /// user supplies) beside the detector of `repository()`: its config always, its version folder and
 /// manifest only with `installed`, its weights file only with `weights`.
 fn repository_with_the_plate_detector(installed: bool, weights: bool) -> tempfile::TempDir {
     let repo = repository();
-    let dir = repo.path().join("identity_text_detector");
+    let dir = repo.path().join("plate_detector");
     fs::create_dir_all(&dir).expect("the model folder");
     fs::copy(
-        root().join("models/identity_text_detector/config.pbtxt"),
+        root().join("models/plate_detector/config.pbtxt"),
         dir.join("config.pbtxt"),
     )
     .expect("the tracked config");
@@ -425,7 +425,7 @@ fn listing(names: &[&str]) -> NativeSettings {
 
 #[test]
 fn a_supplied_model_with_no_weights_is_never_requested_and_the_reason_is_given() {
-    let names = ["yolo26_small_trt", "identity_text_detector"];
+    let names = ["yolo26_small_trt", "plate_detector"];
     // no version folder at all (a fresh install), and a folder without the weights file
     for (installed, weights) in [(false, false), (true, false)] {
         let repo = repository_with_the_plate_detector(installed, weights);
@@ -436,9 +436,9 @@ fn a_supplied_model_with_no_weights_is_never_requested_and_the_reason_is_given()
         assert_eq!(got.unsupplied.len(), 1, "{:?}", got.unsupplied);
         let why = &got.unsupplied[0];
         for part in [
-            "identity_text_detector",
+            "plate_detector",
             "not published",
-            "pytorch_models/identity_text_detector/identity_text_detector.pt",
+            "pytorch_models/plate_detector/plate_detector.pt",
             "plate finding stays off",
         ] {
             assert!(why.contains(part), "{part}: {why}");
@@ -449,15 +449,11 @@ fn a_supplied_model_with_no_weights_is_never_requested_and_the_reason_is_given()
 #[test]
 fn a_supplied_model_with_weights_is_requested_like_any_detector() {
     let repo = repository_with_the_plate_detector(true, true);
-    let got = needed(repo.path(), &listing(&["identity_text_detector"]), false).expect("reads");
+    let got = needed(repo.path(), &listing(&["plate_detector"]), false).expect("reads");
     assert!(got.unsupplied.is_empty(), "{:?}", got.unsupplied);
     let precisions: Vec<Precision> = got.engines.iter().map(|n| n.precision).collect();
     assert_eq!(precisions, [Precision::Fp16, Precision::Fp32]);
-    assert!(
-        got.engines
-            .iter()
-            .all(|n| n.model == "identity_text_detector")
-    );
+    assert!(got.engines.iter().all(|n| n.model == "plate_detector"));
 }
 
 #[test]

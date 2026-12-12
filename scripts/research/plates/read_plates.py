@@ -34,7 +34,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
-from scripts.research.identity_text import product, readers, score
+from scripts.research.plates import product, readers, score
 
 
 if TYPE_CHECKING:

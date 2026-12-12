@@ -19,11 +19,8 @@ from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
-from src.config.library_identity_text import (
-    IDENTITY_TEXT_DETECTOR,
-    IDENTITY_TEXT_READ_MIN_PX,
-    VEHICLE_CLASSES,
-)
+from src.config.identity_text import PLATE_DETECTOR_MODEL
+from src.config.library_identity_text import IDENTITY_TEXT_READ_MIN_PX, VEHICLE_CLASSES
 from src.db.repos.library_text_box_reads import TEXT_BOXES_SQL, VEHICLES_SQL
 from src.db.repos.region_text_reread import TYPED_SOURCES
 
@@ -55,7 +52,7 @@ def planner(pg: Any) -> Any:
             conn.execute(
                 'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, score, '
                 "ordinal, box_key) SELECT i.project_id, i.item_key, 'b' || o, '{0.1,0.1,0.2,0.2}'::real[], "
-                "'accepted', 'identity_text_detector', 0.9 - o / 10.0, o, o FROM items i "
+                "'accepted', 'plate_detector', 0.9 - o / 10.0, o, o FROM items i "
                 'CROSS JOIN generate_series(0, 1) o WHERE i.project_id = %s',
                 (owner,),
             )
@@ -95,7 +92,7 @@ def test_the_stored_plate_boxes_of_a_page_are_read_by_the_photo_and_box_indexes(
     plan = _plan(
         planner,
         TEXT_BOXES_SQL,
-        {'detector': IDENTITY_TEXT_DETECTOR, 'typed': list(TYPED_SOURCES), 'min_px': min_px},
+        {'detector': PLATE_DETECTOR_MODEL, 'typed': list(TYPED_SOURCES), 'min_px': min_px},
     )
 
     assert 'ix_item_state_photo_rank' in plan, plan

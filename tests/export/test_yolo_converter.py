@@ -564,7 +564,7 @@ def test_an_image_the_source_finds_nothing_on_is_compared_as_empty_not_refused()
 def test_rows_under_the_detection_floor_are_not_compared_one_by_one() -> None:
     """A one-class plate model on a photo of faces: the top-k filler scores 1e-4 to 1e-3 and the float noise of the
     NumPy forward is 1.2e-4 of those scores. They are no detections, so the image is compared as empty (the real
-    ``identity_text_detector`` stopped the whole conversion at ``faces.scores`` 1.24e-4 against 1e-4)."""
+    ``plate_detector`` stopped the whole conversion at ``faces.scores`` 1.24e-4 against 1e-4)."""
     head = {'type': 'Detect', 'attrs': {}}
     filler = [4.2e-4, 3.9e-4, 3.4e-4, 3.0e-4, 2.9e-4]
     noisy = [v * 1.000124 for v in filler]

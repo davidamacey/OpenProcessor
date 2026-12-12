@@ -31,7 +31,7 @@ for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 
-import identity_text_tiny as reader_tiny
+import plate_reader_tiny as reader_tiny
 import ppocr_tiny
 from trt import build_engines as be, calibration, engine_key as ek, onnx_cut, uint8_input
 from trt.sources import (
@@ -41,7 +41,7 @@ from trt.sources import (
     ppocr as ppocr_source,
     single,
 )
-from weights import common, identity_text, ppocr as ppocr_weights, public_images
+from weights import common, plate_reader, ppocr as ppocr_weights, public_images
 
 
 URL = 'https://example.test/tiny.onnx'
@@ -222,17 +222,17 @@ def reader() -> onnx.ModelProto:
 def reader_folder(reader: onnx.ModelProto, tmp_path: Path) -> tuple[Path, Path]:
     onnx_path = tmp_path / 'tiny_reader.onnx'
     onnx.save(reader, str(onnx_path))
-    loaded = identity_text.from_model(
+    loaded = plate_reader.from_model(
         reader, (reader_tiny.ALPHABET, reader_tiny.PAD), onnx_path, URL
     )
     folder = tmp_path / 'folder'
-    identity_text.convert(loaded, folder, 'tiny-reader', 1)
-    identity_text.verify(
+    plate_reader.convert(loaded, folder, 'tiny-reader', 1)
+    plate_reader.verify(
         folder,
         loaded,
         'tiny-reader',
         1,
-        identity_text.synthetic_plates(loaded.spec['input_height'], loaded.spec['input_width']),
+        plate_reader.synthetic_plates(loaded.spec['input_height'], loaded.spec['input_width']),
     )
     return folder, onnx_path
 

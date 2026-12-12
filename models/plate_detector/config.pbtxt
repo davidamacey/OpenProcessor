@@ -1,4 +1,4 @@
-name: "identity_text_detector"
+name: "plate_detector"
 platform: "tensorrt_plan"
 max_batch_size: 8
 

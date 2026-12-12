@@ -1,4 +1,4 @@
-"""A NumPy forward of the identity text line reader (``cct-s-v2-global-model`` of ``fast-plate-ocr``),
+"""A NumPy forward of the plate line reader (``cct-s-v2-global-model`` of ``fast-plate-ocr``),
 built only from ``model.json``'s ``spec`` and the safetensors tensors (plan section 6.6).
 
 This is the converter's check that the file alone reproduces the source framework: nothing here imports
@@ -23,7 +23,7 @@ float32 source graph is compared against. The Rust ``reference`` module of ``vit
 these functions op by op.
 
 Sources: ``fast-plate-ocr`` 1.1.0 (``train/model/models/cct.py`` and ``layer_blocks.py`` as exported:
-``cct_s_v2_global.onnx``, read by ``weights.identity_text``); Dynamic Tanh, Zhu et al., "Transformers
+``cct_s_v2_global.onnx``, read by ``weights.plate_reader``); Dynamic Tanh, Zhu et al., "Transformers
 without Normalization" (CVPR 2025).
 """
 

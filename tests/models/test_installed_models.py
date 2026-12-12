@@ -16,19 +16,19 @@ def _entry(name: str, version: str, state: str, reason: str = '') -> dict[str, s
 
 
 def test_a_config_only_model_is_not_installed() -> None:
-    index = [_entry('identity_text_detector', '', 'UNAVAILABLE', 'unloaded')]
+    index = [_entry('plate_detector', '', 'UNAVAILABLE', 'unloaded')]
     assert installed_models(index) == frozenset()
 
 
 def test_a_model_with_a_version_that_is_unloaded_is_installed() -> None:
-    index = [_entry('identity_text_detector', '1', 'UNAVAILABLE', 'unloaded')]
-    assert installed_models(index) == {'identity_text_detector'}
+    index = [_entry('plate_detector', '1', 'UNAVAILABLE', 'unloaded')]
+    assert installed_models(index) == {'plate_detector'}
 
 
 def test_a_ready_model_is_installed_and_the_others_are_judged_one_by_one() -> None:
     index = [
         _entry('pe_image_encoder', '1', 'READY'),
-        _entry('identity_text_detector', '', 'UNAVAILABLE', 'unloaded'),
+        _entry('plate_detector', '', 'UNAVAILABLE', 'unloaded'),
         _entry('broken', '1', 'UNAVAILABLE', 'load failed: bad tensor'),
     ]
     assert installed_models(index) == {'pe_image_encoder'}

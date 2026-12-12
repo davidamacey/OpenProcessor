@@ -8,14 +8,14 @@
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
 
-MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr identity_text_detector identity_text pe video engines)
+MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr plate_detector plate_reader pe video engines)
 
 # shellcheck source=bind_dirs.sh
 source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
 
-# identity_text_detector is in the default list, but its model is the project's own and is not published: the
+# plate_detector is in the default list, but its model is the project's own and is not published: the
 # group converts a detector the user supplies (export/model_sources.py) and is reported unavailable without one.
-# identity_text is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
+# plate_reader is in the default list too (owner, 5 Dec 2026): the plate reader (fast-plate-ocr's line
 # reader) that reads each plate cut beside PP-OCR; the owner accepts its weights as published, and
 # ATTRIBUTION.md states plainly that their licence and training data are not given by the publisher.
 
@@ -111,8 +111,8 @@ model_setup_group_models() {
         mobileclip) echo "mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder" ;;
         faces) echo "scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
         ocr) echo "paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
-        identity_text) echo "identity_text_reader" ;;
-        identity_text_detector) echo "identity_text_detector" ;;
+        plate_reader) echo "plate_reader" ;;
+        plate_detector) echo "plate_detector" ;;
         pe) echo "pe_image_encoder pe_crop_encoder pe_text_encoder" ;;
         *) echo "" ;;
     esac
@@ -143,7 +143,7 @@ model_setup_required_models() {
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
     self_loaded=" $(model_setup_service_loaded_models) "
     for g in $groups; do
-        [[ "$g" == ocr || "$g" == identity_text_detector || "$g" == identity_text ]] && continue
+        [[ "$g" == ocr || "$g" == plate_detector || "$g" == plate_reader ]] && continue
         for m in $(model_setup_group_models "$g"); do
             [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* ]] || out+=("$m")
         done

@@ -133,7 +133,7 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     'src/db/queries/item_filter/scope.py': {'region_text': 1},
     # Research run R7 loads the product module ``src.services.detection.region_text`` by its dotted
     # name (a module path, not the retired item-level scalar).
-    'scripts/research/identity_text/product.py': {'region_text': 1},
+    'scripts/research/plates/product.py': {'region_text': 1},
     # The model-choices row id for the profile's detector model (a wire id of
     # `GET /models/choices`, not the retired item-level scalar).
     'src/services/curation/model_choices.py': {'region_detector': 1},

@@ -20,8 +20,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 ONE_INSTANCE = (
-    'identity_text_detector',
-    'identity_text_reader',
+    'plate_detector',
+    'plate_reader',
     'paddleocr_det_trt_uint8',
     'paddleocr_rec_trt_uint8',
     'mobileclip2_s2_text_encoder',

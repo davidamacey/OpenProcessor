@@ -1,15 +1,15 @@
-"""Convert the identity text line reader to verified FP32 safetensors plus ``model.json``.
+"""Convert the plate line reader to verified FP32 safetensors plus ``model.json``.
 
-    cd export && python -m weights.identity_text convert cct_s_v2_global.onnx \\
-        --config cct_s_v2_global_plate_config.yaml --out models/identity_text_reader/1 \\
-        --name identity_text_reader [--source-url URL]
-    cd export && python -m weights.identity_text verify models/identity_text_reader/1 cct_s_v2_global.onnx \\
+    cd export && python -m weights.plate_reader convert cct_s_v2_global.onnx \\
+        --config cct_s_v2_global_plate_config.yaml --out models/plate_reader/1 \\
+        --name plate_reader [--source-url URL]
+    cd export && python -m weights.plate_reader verify models/plate_reader/1 cct_s_v2_global.onnx \\
         --config cct_s_v2_global_plate_config.yaml
 
 Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export image sets it to ``/app``).
 
 The reader is ``cct-s-v2-global-model`` of ``fast-plate-ocr`` 1.1.0, published as an ONNX graph
-(``identity_text_source.py`` pins and downloads it). Its weights are the graph's initialisers, read by
+(``plate_reader_source.py`` pins and downloads it). Its weights are the graph's initialisers, read by
 the names of the nodes that use them. The file keeps the layers' own values with three exact re-layouts: the
 dense layers' ``[in, out]`` matrices are written ``[out, in]`` (``F.linear``'s layout, as ``pe`` does), the
 query, key and value projections of a block are one fused ``qkv`` (rows concatenated), and the source's
@@ -20,7 +20,7 @@ the manifest records the architecture; the class names are the alphabet, a chara
 its character and never its index.
 
 The written folder is verified: structure against the architecture the source defines, then a NumPy forward
-built only from the safetensors (``identity_text_numpy``) against ONNX Runtime on the source graph at every
+built only from the safetensors (``plate_reader_numpy``) against ONNX Runtime on the source graph at every
 stage (stem, embedding, each block, the token reducer, each post-reduce block, the per-slot probabilities)
 on synthetic plate crops, at 1e-4 relative, and the decoded text of every crop must be identical. Anything off
 leaves ``verification.passed`` false and exits non-zero. Plan: ``docs/design/v080_rust/00_plan.md`` section 6.6.
@@ -40,13 +40,13 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import identity_text_source as shipped
 import numpy as np
 import onnx
+import plate_reader_source as shipped
 from onnx import numpy_helper
 from safetensors import safe_open
 
-from weights import common, identity_text_numpy, reference
+from weights import common, plate_reader_numpy, reference
 
 
 _TOOLS = ('onnx', 'onnxruntime', 'numpy', 'safetensors', 'pillow')
@@ -428,14 +428,14 @@ def model_spec(src: Loaded, name: str, version: int) -> common.ModelSpec:
         input_shape=(3, src.spec['input_height'], src.spec['input_width']),
         class_names=tuple(src.alphabet),
         num_classes=src.spec['classes'],
-        tensor_shapes=identity_text_numpy.expected_shapes(src.spec),
+        tensor_shapes=plate_reader_numpy.expected_shapes(src.spec),
         spec=src.spec,
     )
 
 
 def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.ModelManifest:
     """Write the folder (unverified); ``verify`` sets the verdict."""
-    converter = common.ConverterEntry(name='identity_text', version='1', tools=tool_versions())
+    converter = common.ConverterEntry(name='plate_reader', version='1', tools=tool_versions())
     return common.write_model(
         out_dir, src.tensors, model_spec(src, name, version), src.source, converter
     )
@@ -509,7 +509,7 @@ def numeric_checks(
     source graph, and ``ReferenceMismatchError`` when any crop's decoded text differs."""
     with safe_open(str(folder / common.MODEL_FILE), framework='np') as f:
         tensors = {k: f.get_tensor(k) for k in list(f.keys())}
-    net = identity_text_numpy.CctNumpy(src.spec, tensors)
+    net = plate_reader_numpy.CctNumpy(src.spec, tensors)
     ref = _ort_stages(src, images)
     modules: dict[str, float] = {}
     outputs: dict[str, float] = {}

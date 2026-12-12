@@ -237,7 +237,7 @@ async def test_a_box_carries_its_reading_only_when_the_export_asks_for_it(
         conn.execute(
             'UPDATE box_state SET text = %s, text_tier = %s, text_reader = %s, text_choice = %s '
             "WHERE project_id = %s AND state = 'accepted'",
-            (marker, 'confident', 'identity_text_reader', 'readers_agree', project),
+            (marker, 'confident', 'plate_reader', 'readers_agree', project),
         )
     try:
         await _write(project, tmp_path / 'off.jsonl', ratio=0.0)
@@ -250,7 +250,7 @@ async def test_a_box_carries_its_reading_only_when_the_export_asks_for_it(
                 {
                     'text': marker,
                     'tier': 'confident',
-                    'reader': 'identity_text_reader',
+                    'reader': 'plate_reader',
                     'agreement': 'agree',
                 }
             ]

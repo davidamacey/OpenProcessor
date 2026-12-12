@@ -1,4 +1,4 @@
-//! The tensors the reader needs, by the converter's names (`export/weights/identity_text_numpy.py`
+//! The tensors the reader needs, by the converter's names (`export/weights/plate_reader_numpy.py`
 //! `expected_shapes` is the same table): the names and shapes a manifest and a weight file are held to.
 
 use super::spec::CctSpec;

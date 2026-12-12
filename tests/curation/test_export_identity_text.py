@@ -38,7 +38,7 @@ def _reading(text: str | None = MARK, **fields: Any) -> dict[str, Any]:
     return {
         'text': text,
         'tier': 'confident',
-        'reader': 'identity_text_reader',
+        'reader': 'plate_reader',
         'agreement': 'agree',
         **fields,
     }
@@ -181,7 +181,7 @@ def _box(text: str | None) -> BoxRecord:
         ordinal=0,
         detected_at=None,
         text_tier='confident',
-        text_reader='identity_text_reader',
+        text_reader='plate_reader',
     )
 
 
@@ -221,7 +221,7 @@ def test_canary_the_manifest_line_of_a_box_holds_no_reading_unless_asked() -> No
     assert json.loads(on)['boxes'][0]['reading'] == {
         'text': MARK,
         'tier': 'confident',
-        'reader': 'identity_text_reader',
+        'reader': 'plate_reader',
         'agreement': 'agree',
     }
 
@@ -249,7 +249,7 @@ async def test_the_option_writes_one_line_per_exported_box_next_to_the_labels(
     by_box = {line['box_id']: line for line in lines}
     assert by_box['b0-0']['text'] == MARK
     assert by_box['b0-0']['tier'] == 'confident'
-    assert by_box['b0-0']['reader'] == 'identity_text_reader'
+    assert by_box['b0-0']['reader'] == 'plate_reader'
     assert by_box['b0-0']['agreement'] == 'agree'
     assert by_box['b0-1']['text'] == OTHER
     assert by_box['b0-1']['agreement'] == 'disagree'

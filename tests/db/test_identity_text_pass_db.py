@@ -137,7 +137,7 @@ def test_the_box_pass_stores_the_plates_in_the_photos_frame_and_settles_the_ledg
     counts = asyncio.run(_find(project, photo_key))
 
     boxes = asyncio.run(_boxes(project, item_key))
-    assert [(b.state, b.detector) for b in boxes] == [('accepted', 'identity_text_detector')] * 2
+    assert [(b.state, b.detector) for b in boxes] == [('accepted', 'plate_detector')] * 2
     assert counts['boxes_found'] == 2
 
     async def waiting() -> list[int]:
@@ -204,7 +204,7 @@ def test_the_reading_pass_is_offered_the_plates_and_not_a_box_a_person_typed_on(
                 session,
                 project,
                 [photo_key],
-                detector='identity_text_detector',
+                detector='plate_detector',
                 min_height_px=32,
                 per_photo=16,
             )

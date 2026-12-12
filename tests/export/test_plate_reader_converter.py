@@ -1,12 +1,12 @@
-"""export/weights/identity_text.py: the identity text line reader converts to verified FP32 safetensors.
+"""export/weights/plate_reader.py: the identity text line reader converts to verified FP32 safetensors.
 
-The model is a tiny synthetic graph with the Keras export's node names and layouts (``identity_text_tiny``:
+The model is a tiny synthetic graph with the Keras export's node names and layouts (``plate_reader_tiny``:
 random weights, never the real checkpoint). What is checked: the architecture and tensors are read from the
 graph by node name, the NumPy forward built only from the written file reproduces ONNX Runtime at every
 stage and the decoded text of every crop is identical, the verifier fails closed on a planted wrong tensor,
 a wrong shape and a missing or an extra tensor, a form of the graph the engine does not build is refused
 by name, and the one-hot patch unfolding is folded exactly. The real ``cct_s_v2_global.onnx`` is also
-converted when it is on this machine (``IDENTITY_TEXT_ONNX`` or the export cache); without it that test skips.
+converted when it is on this machine (``PLATE_READER_ONNX`` or the export cache); without it that test skips.
 """
 
 # ruff: noqa: E402
@@ -29,32 +29,32 @@ for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 
-import identity_text_tiny as tiny
-from weights import common, identity_text, identity_text_numpy, reference
+import plate_reader_tiny as tiny
+from weights import common, plate_reader, plate_reader_numpy, reference
 
 
 SCHEMA = ROOT / 'contracts' / 'json' / 'model_manifest_v1.json'
 URL = 'https://example.test/tiny.onnx'
 REAL = Path(
     os.environ.get(
-        'IDENTITY_TEXT_ONNX',
+        'PLATE_READER_ONNX',
         ROOT
-        / 'artifacts_local/models/model-cache/pytorch_models/identity_text/cct_s_v2_global.onnx',
+        / 'artifacts_local/models/model-cache/pytorch_models/plate_reader/cct_s_v2_global.onnx',
     )
 )
 CONFIG = Path(
-    os.environ.get('IDENTITY_TEXT_CONFIG', REAL.with_name('cct_s_v2_global_plate_config.yaml'))
+    os.environ.get('PLATE_READER_CONFIG', REAL.with_name('cct_s_v2_global_plate_config.yaml'))
 )
 
 
-def _source(model: onnx.ModelProto, tmp: Path) -> identity_text.Loaded:
+def _source(model: onnx.ModelProto, tmp: Path) -> plate_reader.Loaded:
     path = tmp / 'tiny.onnx'
     onnx.save(model, str(path))
-    return identity_text.from_model(model, (tiny.ALPHABET, tiny.PAD), path, URL)
+    return plate_reader.from_model(model, (tiny.ALPHABET, tiny.PAD), path, URL)
 
 
-def _images(src: identity_text.Loaded) -> dict[str, np.ndarray]:
-    return identity_text.synthetic_plates(src.spec['input_height'], src.spec['input_width'])
+def _images(src: plate_reader.Loaded) -> dict[str, np.ndarray]:
+    return plate_reader.synthetic_plates(src.spec['input_height'], src.spec['input_width'])
 
 
 @pytest.fixture(scope='module')
@@ -63,16 +63,16 @@ def model() -> onnx.ModelProto:
 
 
 @pytest.fixture
-def src(model: onnx.ModelProto, tmp_path: Path) -> identity_text.Loaded:
+def src(model: onnx.ModelProto, tmp_path: Path) -> plate_reader.Loaded:
     return _source(model, tmp_path)
 
 
-def _convert_and_verify(loaded: identity_text.Loaded, folder: Path) -> common.ModelManifest:
-    identity_text.convert(loaded, folder, 'tiny-reader', 1)
-    return identity_text.verify(folder, loaded, 'tiny-reader', 1, _images(loaded))
+def _convert_and_verify(loaded: plate_reader.Loaded, folder: Path) -> common.ModelManifest:
+    plate_reader.convert(loaded, folder, 'tiny-reader', 1)
+    return plate_reader.verify(folder, loaded, 'tiny-reader', 1, _images(loaded))
 
 
-def test_converts_and_verifies(src: identity_text.Loaded, tmp_path: Path) -> None:
+def test_converts_and_verifies(src: plate_reader.Loaded, tmp_path: Path) -> None:
     folder = tmp_path / 'out'
     done = _convert_and_verify(src, folder)
     assert done.verification.passed
@@ -81,14 +81,14 @@ def test_converts_and_verifies(src: identity_text.Loaded, tmp_path: Path) -> Non
     assert done.input_shape == [3, 16, 32]
     assert (done.spec['width'], done.spec['heads'], done.spec['reducer_heads']) == (24, 2, 4)
     assert (done.spec['layers'], done.spec['post_layers'], done.spec['tokens']) == (2, 1, 32)
-    assert set(done.tensors) == set(identity_text_numpy.expected_shapes(done.spec))
+    assert set(done.tensors) == set(plate_reader_numpy.expected_shapes(done.spec))
     assert common.require_loadable(folder) == done
     # stem, embedded, 2 blocks, reduced, 1 post block.
     assert len(done.verification.modules) == 6
     assert len(done.verification.outputs) == 6
 
 
-def test_manifest_matches_the_schema(src: identity_text.Loaded, tmp_path: Path) -> None:
+def test_manifest_matches_the_schema(src: plate_reader.Loaded, tmp_path: Path) -> None:
     _convert_and_verify(src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
     jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
@@ -97,17 +97,17 @@ def test_manifest_matches_the_schema(src: identity_text.Loaded, tmp_path: Path) 
 
 
 def test_numpy_forward_reproduces_onnx_runtime_per_stage(
-    src: identity_text.Loaded, tmp_path: Path
+    src: plate_reader.Loaded, tmp_path: Path
 ) -> None:
-    identity_text.convert(src, tmp_path, 'tiny-reader', 1)
-    modules, outputs = identity_text.numeric_checks(tmp_path, src, _images(src))
+    plate_reader.convert(src, tmp_path, 'tiny-reader', 1)
+    modules, outputs = plate_reader.numeric_checks(tmp_path, src, _images(src))
     assert max([*modules.values(), *outputs.values()]) < reference.RTOL
 
 
 def test_the_patch_unfolding_is_folded_into_the_dense_layer_exactly(
-    src: identity_text.Loaded,
+    src: plate_reader.Loaded,
 ) -> None:
-    graph = identity_text._Graph(tiny.build())
+    graph = plate_reader._Graph(tiny.build())
     dense = graph.input_of('mlp_1/dense_1/MatMul', 1)  # [4 * c, dim], the source's layout
     folded = src.tensors['embed.weight']  # [dim, c, 2, 2]
     c = folded.shape[1]
@@ -128,7 +128,7 @@ def test_the_patch_unfolding_is_folded_into_the_dense_layer_exactly(
     ],
 )
 def test_planted_wrong_tensor_fails_the_numeric_check(
-    src: identity_text.Loaded, tmp_path: Path, name: str
+    src: plate_reader.Loaded, tmp_path: Path, name: str
 ) -> None:
     bad = {**src.tensors, name: src.tensors[name] * np.float32(1.5)}
     # Either the stage errors exceed rtol or, first, a crop reads another text: both fail closed.
@@ -141,7 +141,7 @@ def test_planted_wrong_tensor_fails_the_numeric_check(
 
 
 def test_planted_wrong_shape_fails_the_structure_check(
-    src: identity_text.Loaded, tmp_path: Path
+    src: plate_reader.Loaded, tmp_path: Path
 ) -> None:
     bad = {**src.tensors, 'head.weight': src.tensors['head.weight'][:-1].copy()}
     with pytest.raises(common.VerificationError, match=r'tensor head\.weight: shape'):
@@ -149,7 +149,7 @@ def test_planted_wrong_shape_fails_the_structure_check(
 
 
 def test_missing_and_extra_tensors_fail_the_structure_check(
-    src: identity_text.Loaded, tmp_path: Path
+    src: plate_reader.Loaded, tmp_path: Path
 ) -> None:
     fewer = {k: v for k, v in src.tensors.items() if k != 'pos_embed'}
     with pytest.raises(common.VerificationError, match=r'tensor pos_embed: missing from the file'):
@@ -162,9 +162,9 @@ def test_missing_and_extra_tensors_fail_the_structure_check(
 def test_a_different_text_is_a_failure_even_inside_rtol() -> None:
     probabilities = np.zeros((4, 8))
     probabilities[np.arange(4), [0, 1, 7, 2]] = 1.0
-    assert identity_text.decode_text(probabilities, tiny.ALPHABET, tiny.PAD) == '012'
+    assert plate_reader.decode_text(probabilities, tiny.ALPHABET, tiny.PAD) == '012'
     probabilities[2, 7], probabilities[2, 3] = 0.0, 1.0
-    assert identity_text.decode_text(probabilities, tiny.ALPHABET, tiny.PAD) == '0132'
+    assert plate_reader.decode_text(probabilities, tiny.ALPHABET, tiny.PAD) == '0132'
 
 
 def _edit(model: onnx.ModelProto, node: str, **attrs: object) -> onnx.ModelProto:
@@ -225,12 +225,12 @@ def test_an_alphabet_that_is_not_the_head_is_refused(
     model: onnx.ModelProto, tmp_path: Path
 ) -> None:
     with pytest.raises(common.ConversionError, match='classes'):
-        identity_text.from_model(model, ('012', '_'), tmp_path / 'x.onnx', URL)
+        plate_reader.from_model(model, ('012', '_'), tmp_path / 'x.onnx', URL)
 
 
 def test_synthetic_crops_are_deterministic_planes() -> None:
-    a = identity_text.synthetic_plates(64, 128)
-    b = identity_text.synthetic_plates(64, 128)
+    a = plate_reader.synthetic_plates(64, 128)
+    b = plate_reader.synthetic_plates(64, 128)
     assert list(a) == list(b)
     assert len(a) >= 2
     for name, image in a.items():
@@ -244,7 +244,7 @@ def test_synthetic_crops_are_deterministic_planes() -> None:
     not (REAL.is_file() and CONFIG.is_file()), reason='the real reader graph is not on this machine'
 )
 def test_the_real_reader_converts_and_reads_identical_text(tmp_path: Path) -> None:
-    real = identity_text.load_source(REAL, CONFIG, URL)
+    real = plate_reader.load_source(REAL, CONFIG, URL)
     done = _convert_and_verify(real, tmp_path)
     assert done.verification.passed
     assert len(done.tensors) == 136

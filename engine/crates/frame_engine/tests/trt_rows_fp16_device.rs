@@ -29,7 +29,7 @@
 //!
 //! The models default to the repository's names (`pe_crop_encoder`,
 //! `mobileclip2_s2_image_encoder`, `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`,
-//! `identity_text_reader`); `OP_TRT_TEST_PE`, `..._CLIP`, `..._OCR_DET`, `..._OCR_REC` and
+//! `plate_reader`); `OP_TRT_TEST_PE`, `..._CLIP`, `..._OCR_DET`, `..._OCR_REC` and
 //! `..._PLATE` name others. `OP_TRT_LIB_DIR` is where `libnvinfer.so.11` is opened (default
 //! `/opt/nvidia/lib`).
 #![cfg(feature = "gpu-tests")]
@@ -285,7 +285,7 @@ fn the_ocr_recognisers_fp16_engine_reads_the_same_text() {
 #[ignore = "needs a card, TensorRT and the built engines"]
 fn the_plate_readers_fp16_engine_reads_the_same_text() {
     let rig = rig();
-    let name = model_name("OP_TRT_TEST_PLATE", "identity_text_reader");
+    let name = model_name("OP_TRT_TEST_PLATE", "plate_reader");
     let (mut fp16, mut fp32) = pair(&rig, Family::Plate, &name, Rows::Slots);
     let hw = fp16.shapes[0];
     for (i, photo) in photos().iter().enumerate() {

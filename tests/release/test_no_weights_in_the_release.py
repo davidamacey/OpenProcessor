@@ -96,4 +96,4 @@ def test_a_leftover_value_stops_the_process_and_names_what_to_do(
     monkeypatch.setenv(NAME, '/some/folder')
     with pytest.raises(RuntimeError, match=NAME) as raised:
         reject_retired_env()
-    assert 'identity_text_detector.pt' in str(raised.value)
+    assert 'plate_detector.pt' in str(raised.value)

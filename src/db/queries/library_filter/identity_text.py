@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.library_identity_text import IDENTITY_TEXT_DETECTOR
+from src.config.identity_text import PLATE_DETECTOR_MODEL
 from src.db.queries.item_filter.boxes import box_text_predicate
 from src.db.queries.library_filter.objects import LibraryScope
 
@@ -46,7 +46,7 @@ def to_check(project: uuid.UUID, b: Binder) -> str:
     """``s.photo_key IN (...)``: the photos holding a live plate box the two readers read differently.
     Read through ``ix_box_state_detector`` (the plate detector's boxes of the project), never per photo."""
     owner = b.bind(project, cast='uuid')
-    detector = b.bind(IDENTITY_TEXT_DETECTOR)
+    detector = b.bind(PLATE_DETECTOR_MODEL)
     return (
         's.photo_key IN (SELECT i.photo_key FROM items i JOIN box_state bx ON bx.item_key = i.item_key '  # nosec B608  constant fragments; values are bound
         f'WHERE i.project_id = {owner} AND bx.project_id = {owner} AND bx.detector = {detector} '

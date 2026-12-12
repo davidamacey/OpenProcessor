@@ -203,8 +203,8 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         return [
             {'name': name, 'state': 'READY', 'version': '1'}
             for name in (
-                'identity_text_detector',
-                'identity_text_reader',
+                'plate_detector',
+                'plate_reader',
                 'paddleocr_det_trt_uint8',
                 'paddleocr_rec_trt_uint8',
             )

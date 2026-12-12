@@ -6,7 +6,7 @@
 Each photo is downscaled (never up) so its hand-box plate has each height of ``height_fit.LADDER``; the plate is cut
 from the hand box and read by the product's path (``read_plates.make_reader``). ``aggregates_ladder.json`` holds the
 exact rate per level and reader, the fitted height of each reader against its G-1 bar and the two floors
-(``IDENTITY_TEXT_READ_MIN_PX``, ``IDENTITY_TEXT_VEHICLE_MIN_PX``). Rule: ``docs/research/identity_text_detector_eval.md``.
+(``IDENTITY_TEXT_READ_MIN_PX``, ``IDENTITY_TEXT_VEHICLE_MIN_PX``). Rule: ``docs/research/plate_detector_eval.md``.
 ``todays`` is PP-OCR, any other reader name is the plate reader. No plate string is written.
 """
 
@@ -25,7 +25,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
-from scripts.research.identity_text import height_fit, product, read_plates, score
+from scripts.research.plates import height_fit, product, read_plates, score
 
 
 def ladder_items(root: Path, level: int) -> list[read_plates.Item]:
@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument('root', help='OpenALPR dataset root (holds endtoend/)')
-    ap.add_argument('out', help='output folder (artifacts_local/research/identity_text_detector)')
+    ap.add_argument('out', help='output folder (artifacts_local/research/plate_detector)')
     ap.add_argument('--readers', default=f'{read_plates.TODAYS},cct-s-v2-global-model')
     ap.add_argument('--stack', default=None, help="API base URL for today's reader")
     api_auth.add_api_key_argument(ap)

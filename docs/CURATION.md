@@ -647,8 +647,8 @@ them: the boxes then keep a stored row and a re-read reads them.
 Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
 is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped plate example
 profile (`examples/region_profiles/license_plate.json`) finds plates with the shipped detector
-`identity_text_detector` (the segmenter prompt stays as an optional second leg) and reads each plate cut with
-both readers, PP-OCR and the plate reader `identity_text_reader` (`text_recognizer: pair`, with
+`plate_detector` (the segmenter prompt stays as an optional second leg) and reads each plate cut with
+both readers, PP-OCR and the plate reader `plate_reader` (`text_recognizer: pair`, with
 `text_reader: ocr`, because a VLM has no place in the pair). Agreement of the two readers marks a
 reading `confident`; the cut stays 0 and has no effect under `pair`. With the plate reader not installed
 (`./openprocessor models install --only identity_text`) the profile still activates and PP-OCR reads
@@ -663,7 +663,7 @@ and empty-screen sentences the screens show for the modes, match kinds and tiers
 
 Photos of one object taken in a burst can agree on one reading. The profile's `text_vote_method`
 (`off`, `best_frame`, `aligned_vote`) says how; the default is `off`, because the run that measured
-text on objects did not measure a gain from the vote (`docs/research/identity_text_eval.md`), and
+text on objects did not measure a gain from the vote (`docs/research/plate_reading_eval.md`), and
 every photo then keeps its own reading. `text_vote_basis` says which photos are frames of one object:
 `near_dup` (a group of the current near-duplicate run of the items) or `capture_window` (that group
 cut where two photos were taken more than `text_vote_window_s` seconds apart); a group needs

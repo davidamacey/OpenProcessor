@@ -1,4 +1,4 @@
-"""The identity text reader's source (``export/identity_text_source.py``): the pins and the config check (the download is ``source_fetch.py``)."""
+"""The identity text reader's source (``export/plate_reader_source.py``): the pins and the config check (the download is ``source_fetch.py``)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'export'))
 
-exp = importlib.import_module('identity_text_source')
+exp = importlib.import_module('plate_reader_source')
 
 
 def _model_config(**over: Any) -> dict[str, Any]:

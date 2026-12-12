@@ -32,7 +32,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.research.identity_text import product, read_plates, score
+from scripts.research.plates import product, read_plates, score
 
 
 if TYPE_CHECKING:

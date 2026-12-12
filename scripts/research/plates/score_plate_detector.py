@@ -7,7 +7,7 @@
 frames and the OpenALPR photos, writes ``aggregates.json`` (numbers and identifiers only) and, for the false-positive
 check, the seeded sample of test-cut false positives as sheets under ``<dir>/fp_check/`` (``fp_sample.json`` lists them). ``correct`` adds the
 corrected precision once the two hosted-model passes are tallied. Protocol and bars:
-``docs/research/identity_text_detector_eval.md``. Predictions run through Ultralytics
+``docs/research/plate_detector_eval.md``. Predictions run through Ultralytics
 (https://docs.ultralytics.com/modes/predict/). ``aggregates.json`` holds numbers and identifiers only; the sample
 of image ids is a separate file.
 """
@@ -25,7 +25,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.research.identity_text import detector_scoring as ds, score
+from scripts.research.plates import detector_scoring as ds, score
 
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def openalpr_recall(
     root: Path, floor: float, predict: Callable[[Sequence[Path]], dict[Path, list[ds.Pred]]]
 ) -> dict[str, Any]:
     """Recall of the hand boxes of the OpenALPR photos at the floor (the registered 16 px eligibility)."""
-    from scripts.research.identity_text import read_plates
+    from scripts.research.plates import read_plates
 
     rows: list[tuple[Path, ds.Truth]] = []
     for region in read_plates.REGIONS:
