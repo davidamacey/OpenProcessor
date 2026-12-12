@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from src.domain.video_analysis import (
-    MIN_SPAN_S,
     SAMPLE_EVERY_S,
     SEGMENT_COSINE_DISTANCE,
     cosine_distance,
+    gap_s,
     shown_span,
     still_shapes,
     window_wait_bound_s,
@@ -61,7 +61,16 @@ def test_the_wait_bound_is_the_window_over_half_the_4k_bar_per_slot_plus_two_min
 
 
 def test_a_served_span_is_at_least_one_sample_interval_long_and_a_longer_one_is_kept() -> None:
-    assert MIN_SPAN_S == SAMPLE_EVERY_S
-    assert shown_span(12.0, 12.0) == (12.0, 12.0 + SAMPLE_EVERY_S)
-    assert shown_span(12.0, 12.5) == (12.0, 12.0 + SAMPLE_EVERY_S)
-    assert shown_span(12.0, 20.0) == (12.0, 20.0)
+    assert shown_span(12.0, 12.0, SAMPLE_EVERY_S) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 12.5, SAMPLE_EVERY_S) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 20.0, SAMPLE_EVERY_S) == (12.0, 20.0)
+
+
+def test_a_span_is_at_least_the_videos_own_step_and_frames_join_within_one_and_a_half_steps() -> (
+    None
+):
+    assert shown_span(12.0, 12.0, 10.0) == (12.0, 22.0)
+    assert shown_span(12.0, 15.0, 10.0) == (12.0, 22.0)
+    assert shown_span(12.0, 40.0, 10.0) == (12.0, 40.0)
+    assert gap_s(SAMPLE_EVERY_S) == 3.0
+    assert gap_s(10.0) == 15.0

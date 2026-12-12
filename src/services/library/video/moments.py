@@ -36,7 +36,7 @@ from src.db.repos import (
     video_object_reads as object_reads,
 )
 from src.domain.embedding_spaces import Target
-from src.domain.video_analysis import SAMPLE_EVERY_S, shown_span
+from src.domain.video_analysis import gap_s, shown_span
 from src.domain.video_words import MOMENT_WHY_WORDS, format_duration
 from src.schemas.curation.library_moment import FrameTile
 from src.schemas.curation.library_video_analysis import MAX_SPANS_PER_VIDEO, VideoMoment
@@ -68,9 +68,6 @@ WORDS_ARMS: Final = ('text', 'caption')
 """The arms that read the request's own words: a span of these says where the words are."""
 OBJECT_DEPTH: Final = 500
 """How many videos the object arm lists, as many as a photo list of the search reads (``SEARCH_DEPTH``)."""
-GAP_S: Final = SAMPLE_EVERY_S * 1.5
-"""Two matching frames this far apart or less are one span: consecutive samples, with the room one missed
-sample leaves."""
 
 
 @dataclass(frozen=True)
@@ -100,38 +97,44 @@ class Arm:
     """The factor of the list's reciprocal ranks in the fusion (:data:`EXACT_WORD_WEIGHT` for exact words)."""
 
 
-def spans_of_frames(frames: Iterable[tuple[float, float]], why: str) -> list[Span]:
-    """The spans of matching frames ``(t_s, strength)``: runs of frames at most :data:`GAP_S` apart. A run's
-    span runs from its first frame to its last (one frame stands for the sample interval after it); its
+def spans_of_frames(frames: Iterable[tuple[float, float]], why: str, step_s: float) -> list[Span]:
+    """The spans of matching frames ``(t_s, strength)`` of a video sampled every ``step_s`` seconds: runs of
+    frames at most ``gap_s(step_s)`` apart. A run's span runs from its first frame to its last (one frame stands
+    for the sample step after it); its
     ``t_s`` is the frame of the highest strength (the earliest on a tie) and its strength that frame's."""
     ordered = sorted(frames)
     runs: list[list[tuple[float, float]]] = []
     for frame in ordered:
-        if runs and frame[0] - runs[-1][-1][0] <= GAP_S:
+        if runs and frame[0] - runs[-1][-1][0] <= gap_s(step_s):
             runs[-1].append(frame)
         else:
             runs.append([frame])
     spans = []
     for run in runs:
         best = max(run, key=lambda f: (f[1], -f[0]))
-        start, end = shown_span(run[0][0], run[-1][0])
+        start, end = shown_span(run[0][0], run[-1][0], step_s)
         spans.append(Span(why, best[0], start, end, best[1]))
     return spans
 
 
-def _by_video(rows: Iterable[tuple[int, float, float]]) -> dict[int, list[tuple[float, float]]]:
-    grouped: dict[int, list[tuple[float, float]]] = {}
-    for photo_key, t_s, strength in rows:
-        grouped.setdefault(photo_key, []).append((t_s, strength))
+def _by_video(
+    rows: Iterable[tuple[int, float, float, float]],
+) -> dict[int, tuple[float, list[tuple[float, float]]]]:
+    """Each video's sample step and its frames ``(t_s, strength)`` from rows ``(photo_key, t_s, strength, step_s)``."""
+    grouped: dict[int, tuple[float, list[tuple[float, float]]]] = {}
+    for photo_key, t_s, strength, step_s in rows:
+        grouped.setdefault(photo_key, (step_s, []))[1].append((t_s, strength))
     return grouped
 
 
-def _arm_of_frames(why: str, rows: Iterable[tuple[int, float, float]], *, bounded: bool) -> Arm:
+def _arm_of_frames(
+    why: str, rows: Iterable[tuple[int, float, float, float]], *, bounded: bool
+) -> Arm:
     """Videos best first by their best span (strength, then newest key), the best span of each; the cosine of
     a picture arm is the strength of the best span."""
     best: dict[int, Span] = {}
-    for key, frames in _by_video(rows).items():
-        best[key] = max(spans_of_frames(frames, why), key=lambda s: (s.strength, -s.t_s))
+    for key, (step_s, frames) in _by_video(rows).items():
+        best[key] = max(spans_of_frames(frames, why, step_s), key=lambda s: (s.strength, -s.t_s))
     keys = sorted(best, key=lambda k: (-best[k].strength, -k))
     return Arm(why, keys, best, bounded=bounded)
 
@@ -152,7 +155,9 @@ async def picture_arm(
     hits = floor(found.hits, space)
     at = await reads.frames_by_key(session, project_id, [h.item_key for h in hits])
     rows = [
-        (at[h.item_key].photo_key, at[h.item_key].t_s, h.score) for h in hits if h.item_key in at
+        (at[h.item_key].photo_key, at[h.item_key].t_s, h.score, at[h.item_key].step_s)
+        for h in hits
+        if h.item_key in at
     ]
     arm = _arm_of_frames('picture', rows, bounded=len(found.hits) >= FRAME_DEPTH)
     arm.cosines = {key: span.strength for key, span in arm.spans.items()}
@@ -169,14 +174,14 @@ async def text_arm(
     """The videos with a sampled frame whose read text matches ``words``, newest first (every frame counts the
     same, so the arm has no order of its own beyond the key); the span is the earliest run."""
     frames = await reads.frames_matching(session, project_id, words, where, params, cap=WORDS_DEPTH)
-    rows = [(f.photo_key, f.t_s, 1.0) for f in frames]
+    rows = [(f.photo_key, f.t_s, 1.0, f.step_s) for f in frames]
     arm = _arm_of_frames('text', rows, bounded=len(frames) >= WORDS_DEPTH)
     arm.weight = EXACT_WORD_WEIGHT
     return arm
 
 
 def _cue_span(cue: reads.CueAt) -> Span:
-    start_s, end_s = shown_span(cue.start_s, cue.end_s)
+    start_s, end_s = shown_span(cue.start_s, cue.end_s, cue.step_s)
     return Span('caption', cue.start_s, start_s, end_s, cue.rank)
 
 
@@ -291,7 +296,7 @@ async def object_spans(
 
 
 def _object_span(track: object_reads.ObjectTrack) -> Span:
-    start_s, end_s = shown_span(track.start_s, track.end_s)
+    start_s, end_s = shown_span(track.start_s, track.end_s, track.step_s)
     return Span('object', track.best_t_s, start_s, end_s, track.score)
 
 
@@ -398,9 +403,14 @@ async def moments_in_video(
         hits = floor(found.hits, space)
         at = await reads.frames_by_key(session, project_id, [h.item_key for h in hits])
         frames = [(at[h.item_key].t_s, h.score) for h in hits if h.item_key in at]
-        spans += sorted(spans_of_frames(frames, 'picture'), key=lambda s: (-s.strength, s.t_s))
+        step_s = next((at[h.item_key].step_s for h in hits if h.item_key in at), None)
+        if step_s is not None:
+            spans += sorted(
+                spans_of_frames(frames, 'picture', step_s), key=lambda s: (-s.strength, s.t_s)
+            )
     seen = await reads.frames_with_words(session, project_id, photo_key, words, cap=WORDS_DEPTH)
-    spans += spans_of_frames([(f.t_s, 1.0) for f in seen], 'text')
+    if seen:
+        spans += spans_of_frames([(f.t_s, 1.0) for f in seen], 'text', seen[0].step_s)
     cues = await reads.cues_with_words(session, project_id, photo_key, words, cap=WORDS_DEPTH)
     spans += sorted(
         (_cue_span(c) for c in cues),

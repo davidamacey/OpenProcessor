@@ -451,8 +451,8 @@ def _stub_a_page(monkeypatch: pytest.MonkeyPatch, keys: list[int]) -> None:
     ) -> list[object_reads.ObjectTrack]:
         assert sorted(names) == ['dog', 'puppy']
         return [
-            object_reads.ObjectTrack(7, 1, 'dog', 3.0, 5.0, 4.0, 0.5),
-            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8),
+            object_reads.ObjectTrack(7, 1, 'dog', 3.0, 5.0, 4.0, 0.5, 2.0),
+            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8, 2.0),
         ]
 
     async def family_names_of(_s: Any, _p: Any, words: str) -> tuple[str, ...]:
@@ -496,8 +496,8 @@ def _class_evidence(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]) -> No
         seen['names'] = list(names)
         seen['tracks_where'] = list(where)
         return [
-            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8),
-            object_reads.ObjectTrack(9, 1, 'dog', 1.0, 2.0, 1.5, 0.3),
+            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8, 2.0),
+            object_reads.ObjectTrack(9, 1, 'dog', 1.0, 2.0, 1.5, 0.3, 2.0),
         ], False
 
     async def storyboards(*_a: Any) -> dict:

@@ -28,8 +28,10 @@ from src.services.library.video.objects import objects_of
 PROJECT = uuid.uuid4()
 
 
-def _track(no: int, name: str, start: float, end: float) -> ObjectTrack:
-    return ObjectTrack(501, no, name, start, end, start, 0.9)
+def _track(
+    no: int, name: str, start: float, end: float, step: float = SAMPLE_EVERY_S
+) -> ObjectTrack:
+    return ObjectTrack(501, no, name, start, end, start, 0.9, step)
 
 
 # --- the words and the field -------------------------------------------------------------------------
@@ -63,6 +65,13 @@ def test_a_track_seen_in_one_frame_still_serves_a_span_that_ends_after_it_starts
     (only,) = objects_of([_track(1, 'dog', 20.0, 20.0)])
     assert only.spans[0].end_s > only.spans[0].start_s
     assert (only.spans[0].start_s, only.spans[0].end_s) == (20.0, 20.0 + SAMPLE_EVERY_S)
+
+
+def test_a_track_of_a_video_sampled_every_ten_seconds_is_shown_for_ten_seconds() -> None:
+    (only,) = objects_of([_track(1, 'dog', 20.0, 20.0, 10.0)])
+    assert (only.spans[0].start_s, only.spans[0].end_s) == (20.0, 30.0)
+    (longer,) = objects_of([_track(1, 'dog', 20.0, 24.0, 10.0)])
+    assert (longer.spans[0].start_s, longer.spans[0].end_s) == (20.0, 30.0)
 
 
 def test_the_field_is_bounded_to_fifty_classes_and_two_hundred_spans() -> None:

@@ -61,7 +61,7 @@ def _tile(image_id: str, kind: str) -> PhotoTile:
 def _track(
     key: int, t_s: float, start_s: float = 1.0, end_s: float = 3.0, quality: float = 0.5
 ) -> Any:
-    return people_reads.PersonTrack(key, start_s, end_s, t_s, quality)
+    return people_reads.PersonTrack(key, start_s, end_s, t_s, quality, 2.0)
 
 
 @pytest.mark.asyncio
@@ -216,6 +216,18 @@ def test_the_moment_is_laid_on_the_video_tiles_of_a_page_only() -> None:
     assert shown[0].moment is not None
     assert shown[0].moment.frame is None, 'a video with no storyboard shows its poster'
     assert shown[1].moment is None
+
+
+@pytest.mark.asyncio
+async def test_a_person_of_a_ten_second_video_is_shown_for_ten_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def person_tracks(*args: Any, **kwargs: Any) -> list[Any]:
+        return [people_reads.PersonTrack(7, 30.0, 30.0, 30.0, 0.5, 10.0)]
+
+    monkeypatch.setattr(people_reads, 'person_tracks_in', person_tracks)
+    found = await list_moments.person_spans(SESSION, PROJECT, [7], [41])
+    assert (found[7].start_s, found[7].end_s) == (30.0, 40.0)
 
 
 def _route(path: str) -> Any:

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import ARRAY, BigInteger, Text, TextClause, bindparam, text
 
-from src.db.repos.video_moment_reads import keeps
+from src.db.repos.video_moment_reads import keeps, step_of
 from src.utils.class_names import normalize_class_name
 
 
@@ -44,14 +44,18 @@ class ObjectTrack:
     end_s: float
     best_t_s: float
     score: float
+    step_s: float
+    """The sample step of the video: a track seen in one sample is shown for one."""
 
 
 TRACKS_SQL = text(
-    'SELECT photo_key, track_no, class_name, start_s, end_s, best_t_s, score FROM video_object_tracks '
+    f'SELECT photo_key, track_no, class_name, start_s, end_s, best_t_s, score, {step_of("video_object_tracks.photo_key")} '  # nosec B608  constant fragment
+    'FROM video_object_tracks '
     'WHERE photo_key = :photo AND project_id = :project ORDER BY track_no LIMIT :cap'
 )
 SPANS_SQL = text(
-    'SELECT photo_key, track_no, class_name, start_s, end_s, best_t_s, score FROM video_object_tracks '
+    f'SELECT photo_key, track_no, class_name, start_s, end_s, best_t_s, score, {step_of("video_object_tracks.photo_key")} '  # nosec B608  constant fragment
+    'FROM video_object_tracks '
     'WHERE project_id = :project AND class_name = ANY(:names) AND photo_key = ANY(:keys) '
     'ORDER BY photo_key DESC, start_s, track_no LIMIT :cap'
 ).bindparams(bindparam('names', type_=ARRAY(Text)), bindparam('keys', type_=ARRAY(BigInteger)))
@@ -74,7 +78,7 @@ def best_tracks_sql(where: Sequence[str]) -> str:
         'b AS (SELECT DISTINCT ON (photo_key) photo_key, track_no, class_name, start_s, end_s, best_t_s, score '
         'FROM t ORDER BY photo_key DESC, score DESC, start_s, track_no) '
         'SELECT b.photo_key, b.track_no, b.class_name, b.start_s, b.end_s, b.best_t_s, b.score, '
-        '(SELECT count(*) FROM t) AS n_read '
+        f'{step_of("b.photo_key")} AS step_s, (SELECT count(*) FROM t) AS n_read '
         f'FROM b WHERE {keeps("b.photo_key", where)} '
         'ORDER BY b.score DESC, b.photo_key DESC LIMIT :object_cap'
     )
@@ -110,8 +114,8 @@ async def best_tracks(
             },
         )
     ).all()
-    read = int(rows[0][7]) if rows else 0
-    return [ObjectTrack(*r[:7]) for r in rows], len(rows) >= cap or read >= BEST_READ_MAX
+    read = int(rows[0][8]) if rows else 0
+    return [ObjectTrack(*r[:8]) for r in rows], len(rows) >= cap or read >= BEST_READ_MAX
 
 
 FAMILY_MAX: Final = 200
