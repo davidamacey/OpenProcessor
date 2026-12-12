@@ -450,3 +450,105 @@ async def test_a_caller_with_its_own_recipe_or_service_cannot_also_ask_for_per_p
             service_factory=own_service,
         )
     assert fakes['ingested'] == []
+
+
+# --- per-file video choice -----------------------------------------------------------------------------
+
+
+def _clip(index: int, sha: str, video: dict[str, Any] | None) -> dict[str, Any]:
+    return {
+        **photo(index, sha, ident=f'clip{index}.mov'),
+        'extension': '.mov',
+        **({} if video is None else {'video': video}),
+    }
+
+
+def test_a_photo_cannot_carry_a_video_choice_and_a_video_cannot_carry_a_photo_set() -> None:
+    with pytest.raises(ValidationError, match='not a video'):
+        request({**photo(0, 'a'), 'video': {'preset': 'full'}})
+    with pytest.raises(ValidationError, match='no per-file photo stage set'):
+        request({**_clip(0, 'a', None), 'stages': {'ocr': False}})
+    with pytest.raises(ValidationError, match='per-photo'):
+        UploadedRequest.model_validate(
+            {
+                'project_key': 12,
+                'photos': [_clip(0, 'a', {'preset': 'full'})],
+                'options': {'image_ids': ['x']},
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_video_with_a_choice_is_registered_with_its_resolved_choice(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registered: list[Any] = []
+    asked: list[Any] = []
+
+    async def documents(_project: Any, bodies: list[Any]) -> list[Any]:
+        asked.extend(bodies)
+        return [{'resolved': i} for i, _ in enumerate(bodies)]
+
+    async def register(videos: list[Any], *, source: str) -> list[IngestResult]:
+        registered.extend(videos)
+        return [
+            IngestResult(status='success', image_id='f' * 32, source_identifier=v.identifier)
+            for v in videos
+        ]
+
+    monkeypatch.setattr(uploaded_ingest, 'requested_documents', documents)
+    monkeypatch.setattr(uploaded_ingest, 'register_landed_videos', register)
+    own = {
+        'stages': {
+            'detect': True,
+            'faces': False,
+            'embed_frame': False,
+            'ocr': False,
+            'pose': False,
+            'open_vocab': False,
+        }
+    }
+    await ingest_uploaded(
+        request(_clip(0, 'a', None), _clip(1, 'b', own), photo(2, 'c')), registry=None
+    )
+
+    assert len(asked) == 1, 'only the video that asked is resolved'
+    assert [(v.identifier, v.requested_choice) for v in registered] == [
+        ('clip0.mov', None),
+        ('clip1.mov', {'resolved': 0}),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_video_choice_that_widens_the_librarys_is_a_422_before_anything_is_kept(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.domain.stage_choice import ChoiceError
+    from src.services.curation import processing_store
+
+    async def documents(_project: Any, _bodies: list[Any]) -> list[Any]:
+        raise processing_store.refused(ChoiceError('stage_not_in_choice', 'ocr'))
+
+    async def register(*_a: Any, **_k: Any) -> list[IngestResult]:
+        raise AssertionError('nothing is registered')
+
+    monkeypatch.setattr(uploaded_ingest, 'requested_documents', documents)
+    monkeypatch.setattr(uploaded_ingest, 'register_landed_videos', register)
+    kept: list[list[str]] = []
+    real_keep = uploaded_ingest._keep
+
+    async def keep(req: Any, photos: Any) -> Any:
+        kept.append([p.key for p in photos])
+        return await real_keep(req, photos)
+
+    monkeypatch.setattr(uploaded_ingest, '_keep', keep)
+
+    with pytest.raises(RequestRejectedError) as refused:
+        await ingest_uploaded(
+            request(photo(0, 'a'), _clip(1, 'b', {'preset': 'full'})), registry=None
+        )
+    assert refused.value.status_code == 422
+    assert refused.value.detail['reason'] == 'stage_not_in_choice'
+    assert kept == []
+    assert fakes['ingested'] == []

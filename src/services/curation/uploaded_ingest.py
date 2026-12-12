@@ -28,6 +28,7 @@ from src.services.curation.ingest_library_settings import project_recipe, projec
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.upload_ingest import ingest_landed
+from src.services.library.video.upload_choice import requested_documents
 from src.services.library.video.uploads import (
     LandedVideo,
     is_video,
@@ -208,6 +209,26 @@ async def _ingest_kept(
     return _join_batches(list(groups.values()), batches)
 
 
+async def _video_choices(
+    request: UploadedRequest, refused: Mapping[int, IngestResult]
+) -> dict[int, dict[str, Any]]:
+    """The own choice of each video that asked for one, by position, resolved against the library's before any photo
+    is kept (422 ``processing_invalid`` for a choice that breaks the rules or widens the library's)."""
+    asking = {
+        position: photo.video
+        for position, photo in enumerate(request.photos)
+        if photo.video is not None and position not in refused
+    }
+    if not asking:
+        return {}
+    documents = await requested_documents(current_project_id(), list(asking.values()))
+    return {
+        position: document
+        for position, document in zip(asking, documents, strict=True)
+        if document is not None
+    }
+
+
 async def ingest_uploaded(
     request: UploadedRequest,
     *,
@@ -249,6 +270,7 @@ async def ingest_uploaded(
     ):
         recipe = await project_recipe(request.stages)
     refused = refused or {}
+    own_choices = await _video_choices(request, refused)
     live = [p for position, p in enumerate(request.photos) if position not in refused]
     if live:
         await quota.precheck_project(current_project_id(), sum(p.size for p in live))
@@ -273,6 +295,7 @@ async def ingest_uploaded(
                 outcome.key,
                 photo.identifier if identifiers_of is None else identifiers_of[position],
                 ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
+                own_choices.get(position),
             )
             continue
         kept_at[position] = len(files)
