@@ -150,7 +150,7 @@ def _detector_clauses(f: ItemFilter, b: Binder) -> list[str]:
         exists = f'EXISTS ({_ON_PROPOSAL_DETECTION})'
         out.append(exists if f.proposed_by_import else f'NOT {exists}')
     if f.has_pose is not None:
-        # an item the pose model found: one of its detections carries key points (``uq_detections_item_analyser``)
+        # one of the item's detections carries key points: the pose model's, whether it made the item or joined it
         posed = f'EXISTS ({_ON_POSE_DETECTION})'
         out.append(posed if f.has_pose else f'NOT {posed}')
     return out

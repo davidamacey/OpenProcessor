@@ -87,7 +87,7 @@ def crop_browse(
     has_pose: Annotated[
         bool | None,
         Query(
-            description='true = items with key points (the pose model found them); false = the rest.'
+            description='true = items with key points (the pose model found or joined them); false = the rest.'
         ),
     ] = None,
     source: Annotated[str | None, Query(description='Ingest source tag (wire `source`).')] = None,

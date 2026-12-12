@@ -104231,7 +104231,7 @@
             }
           },
           {
-            "description": "true = items with key points (the pose model found them); false = the rest.",
+            "description": "true = items with key points (the pose model found or joined them); false = the rest.",
             "in": "query",
             "name": "has_pose",
             "required": false,
@@ -104244,7 +104244,7 @@
                   "type": "null"
                 }
               ],
-              "description": "true = items with key points (the pose model found them); false = the rest.",
+              "description": "true = items with key points (the pose model found or joined them); false = the rest.",
               "title": "Has Pose"
             }
           },
@@ -105693,7 +105693,7 @@
             }
           },
           {
-            "description": "true = items with key points (the pose model found them); false = the rest.",
+            "description": "true = items with key points (the pose model found or joined them); false = the rest.",
             "in": "query",
             "name": "has_pose",
             "required": false,
@@ -105706,7 +105706,7 @@
                   "type": "null"
                 }
               ],
-              "description": "true = items with key points (the pose model found them); false = the rest.",
+              "description": "true = items with key points (the pose model found or joined them); false = the rest.",
               "title": "Has Pose"
             }
           },
