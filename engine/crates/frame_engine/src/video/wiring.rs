@@ -14,6 +14,7 @@ use gpu_nn::kernels::{Options, open_runtime};
 use gpu_track::config::{TrackerConfig, VisualTrackerType};
 use gpu_track::dcf::DcfParams;
 use gpu_track::dcf::device::DcfKernels;
+use gpu_video::VideoError;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -25,7 +26,7 @@ use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
 use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
-use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
+use super::service::{Decoders, Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
     DRAIN, EVENT_QUEUE, FACE_THRESHOLD, FaceInput, IDLE, OBJECT_THRESHOLD, TrackerKind,
     TrackingRules, VideoSettings,
@@ -273,6 +274,18 @@ async fn load_models(repository: &dyn ModelRepository, s: &VideoSettings) -> Opt
     None
 }
 
+/// The decoders of the card, opened with `video`'s decode-ahead (`OP_VIDEO_DECODE_AHEAD`) as the
+/// NVDEC parser's display delay, `ulMaxDisplayDelay` (NVIDIA Video Codec SDK 13.0, NVDEC Video
+/// Decoder API Programming Guide 4.1.1). `open` is the NVDEC factory's opener in the engine.
+fn open_decoders<D: Decoders + 'static>(
+    video: &VideoSettings,
+    open: impl FnOnce(u32) -> Result<D, VideoError>,
+) -> Result<Arc<dyn Decoders>, String> {
+    open(video.decode_ahead)
+        .map(|decoders| Arc::new(decoders) as Arc<dyn Decoders>)
+        .map_err(|e| format!("NVDEC: {e}"))
+}
+
 /// What the engine lends the service: the card and its models.
 pub struct Resources<C: VideoCalls> {
     /// The photo engine's card resources and model calls.
@@ -320,9 +333,10 @@ pub fn start<C: VideoCalls>(
     };
     let deps = Deps {
         sources: Arc::new(FileSources),
-        decoders: Arc::new(NvdecDecoders(
-            gpu_video::session::NvdecFactory::open(CARD).map_err(|e| format!("NVDEC: {e}"))?,
-        )),
+        decoders: open_decoders(&video, |delay| {
+            gpu_video::session::NvdecFactory::open_with_display_delay(CARD, delay)
+                .map(NvdecDecoders)
+        })?,
         analysers: Arc::new(EngineAnalysers::new(
             GpuPixelsFactory(Arc::new(card)),
             config,
@@ -425,10 +439,15 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
-    use super::{MAX_FACES, RepositoryDetectors, facts, tracker_config};
+    use gpu_video::VideoError;
+    use gpu_video::demux::StreamInfo;
+    use gpu_video::session::Decoder;
+
+    use super::{MAX_FACES, RepositoryDetectors, facts, open_decoders, tracker_config};
     use crate::proto::{ModelConfig, ModelStatistics};
     use crate::repository::{IndexEntry, ModelRepository, RepositoryError};
     use crate::video::analysers::Detectors;
+    use crate::video::service::Decoders;
     use crate::video::settings::VideoSettings;
     use crate::wire::contract::TensorModel;
 
@@ -566,6 +585,39 @@ mod tests {
                 .map(|(_, v)| (*v).to_owned())
         })
         .expect("settings")
+    }
+
+    /// A decoder factory that makes nothing: only the delay the opener was given matters.
+    struct NoDecoders;
+
+    impl Decoders for NoDecoders {
+        fn create(&self, _info: &StreamInfo) -> Result<Box<dyn Decoder>, VideoError> {
+            Err(VideoError::Sink("a stub makes no decoder".into()))
+        }
+    }
+
+    #[test]
+    fn the_decode_ahead_setting_is_the_display_delay_the_decoders_are_opened_with() {
+        for (vars, want) in [
+            (&[][..], 0),
+            (&[("OP_VIDEO_DECODE_AHEAD", "2")][..], 2),
+            (&[("OP_VIDEO_DECODE_AHEAD", "4")][..], 4),
+        ] {
+            let seen = std::cell::Cell::new(u32::MAX);
+            open_decoders(&settings(vars), |delay| {
+                seen.set(delay);
+                Ok(NoDecoders)
+            })
+            .expect("opened");
+            assert_eq!(seen.get(), want, "{vars:?}");
+        }
+        let refused = open_decoders(&settings(&[]), |_| {
+            Err::<NoDecoders, _>(VideoError::Sink("no libnvcuvid".into()))
+        });
+        assert!(
+            refused.is_err_and(|e| e.starts_with("NVDEC: ") && e.contains("no libnvcuvid")),
+            "an opener's refusal names NVDEC"
+        );
     }
 
     #[test]
