@@ -244,3 +244,201 @@ async def test_a_kept_video_is_registered_as_an_item_and_never_reaches_the_photo
     assert [r.image_id for r in got.results][1] == 'f' * 32
     assert [v.identifier for v in registered] == ['clip.mov']
     assert got.summary.successful == 3
+
+
+# --- per-file stage sets -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def library_choice(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A bound library whose stored choice is ``full``, read with no database; counts the reads."""
+    import dataclasses
+
+    from src.config import CurationConfig
+    from src.config.project_context import bind_project
+    from src.config.projects import new_project_record
+    from src.services.curation import ingest_library_settings
+    from tests.curation.ingest_fakes import project_has_no_stored_choice
+
+    project_has_no_stored_choice(monkeypatch)
+    reads: list[int] = []
+    real_read = ingest_library_settings.processing_store.read
+
+    async def counted(*args: Any) -> Any:
+        reads.append(1)
+        return await real_read(*args)
+
+    monkeypatch.setattr(ingest_library_settings.processing_store, 'read', counted)
+    record = dataclasses.replace(
+        new_project_record('lib', CurationConfig()), kind='library', id=uuid.uuid4(), lock_key=12
+    )
+    with bind_project(record):
+        yield reads
+
+
+def _record_recipes(fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Make the flow's service the recipe it was built with, and record each ingest call as
+    ``(recipe, identifiers)``: the engine plan a photo's call carried is the recipe's."""
+    calls: list[Any] = []
+
+    async def service(_registry: Any, recipe: Any = None) -> Any:
+        return recipe
+
+    async def ingest_landed(recipe: Any, files: Any, **kw: Any) -> BatchIngestResult:
+        calls.append((recipe, list(kw['identifiers'])))
+        results = [
+            IngestResult(status='success', image_path=p, source_identifier=i)
+            for p, i in zip(kw['image_paths'], kw['identifiers'], strict=True)
+        ]
+        return BatchIngestResult(
+            status='success',
+            summary=IngestSummary(successful=len(results), decode_routes={'gpu': len(results)}),
+            results=results,
+        )
+
+    monkeypatch.setattr(uploaded_ingest, 'get_ingest_service', service)
+    monkeypatch.setattr(uploaded_ingest, 'ingest_landed', ingest_landed)
+    return calls
+
+
+def _with_stages(index: int, sha: str, stages: dict[str, bool] | None) -> dict[str, Any]:
+    return {**photo(index, sha), **({} if stages is None else {'stages': stages})}
+
+
+@pytest.mark.asyncio
+async def test_each_photo_is_ingested_with_the_engine_plan_of_its_own_stage_set(
+    fakes: dict[str, Any], library_choice: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_recipes(fakes, monkeypatch)
+    got = await ingest_uploaded(
+        request(
+            _with_stages(0, 'a', {'ocr': False}),
+            _with_stages(1, 'b', {'faces': False}),
+            _with_stages(2, 'c', None),
+            _with_stages(3, 'd', {'ocr': False}),
+        ),
+        registry=None,
+    )
+
+    by_identifier = {
+        identifier: recipe.plan.branches for recipe, ids in calls for identifier in ids
+    }
+    assert 'ocr' not in by_identifier['IMG_0.jpg']
+    assert 'faces' in by_identifier['IMG_0.jpg']
+    assert 'faces' not in by_identifier['IMG_1.jpg']
+    assert 'ocr' in by_identifier['IMG_1.jpg']
+    assert {'ocr', 'faces'} <= set(by_identifier['IMG_2.jpg'])
+    assert by_identifier['IMG_3.jpg'] == by_identifier['IMG_0.jpg']
+    assert len(calls) == 3, 'photos with one effective set share one ingest call'
+    assert [r.source_identifier for r in got.results] == [f'IMG_{i}.jpg' for i in range(4)]
+    assert got.summary.successful == 4
+    assert got.summary.decode_routes == {'gpu': 4}
+    assert library_choice == [1], 'the stored choice is read once per request'
+
+
+@pytest.mark.asyncio
+async def test_a_files_set_narrows_the_runs_set_and_equal_effective_sets_share_a_call(
+    fakes: dict[str, Any], library_choice: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_recipes(fakes, monkeypatch)
+    body = {
+        'project_key': 12,
+        'stages': {'faces': False},
+        'photos': [_with_stages(0, 'a', {'ocr': False}), _with_stages(1, 'b', {'ocr': False})],
+    }
+    await ingest_uploaded(UploadedRequest.model_validate(body), registry=None)
+
+    ((recipe, identifiers),) = calls
+    assert identifiers == ['IMG_0.jpg', 'IMG_1.jpg']
+    assert 'faces' not in recipe.plan.branches
+    assert 'ocr' not in recipe.plan.branches
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_turns_on_a_stage_past_the_runs_set_is_a_422_before_anything_is_kept(
+    fakes: dict[str, Any], library_choice: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    calls = _record_recipes(fakes, monkeypatch)
+    body = {
+        'project_key': 12,
+        'stages': {'faces': False},
+        'photos': [photo(0, 'a'), _with_stages(1, 'b', {'faces': True})],
+    }
+    with pytest.raises(RequestRejectedError) as refused:
+        await ingest_uploaded(UploadedRequest.model_validate(body), registry=None)
+
+    assert refused.value.status_code == 422
+    detail = refused.value.detail
+    assert (detail['error'], detail['reason'], detail['stage']) == (
+        'processing_invalid',
+        'stage_not_in_choice',
+        'faces',
+    )
+    assert calls == []
+    assert fakes['ingested'] == []
+
+
+_NINE_SKIPS = [
+    'region',
+    'embed_crops',
+    'embed_frame',
+    'faces',
+    'ocr',
+    'near_duplicates',
+    'signals',
+    'clustering',
+    'previews',
+]
+
+
+@pytest.mark.asyncio
+async def test_more_than_eight_distinct_sets_in_one_request_are_a_422(
+    fakes: dict[str, Any], library_choice: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    calls = _record_recipes(fakes, monkeypatch)
+    eight = [_with_stages(i, 'a', {stage: False}) for i, stage in enumerate(_NINE_SKIPS[:8])]
+    await ingest_uploaded(request(*eight), registry=None)
+    assert len(calls) == 8
+
+    calls.clear()
+    nine = [_with_stages(i, 'a', {stage: False}) for i, stage in enumerate(_NINE_SKIPS)]
+    with pytest.raises(RequestRejectedError) as refused:
+        await ingest_uploaded(request(*nine), registry=None)
+    assert refused.value.status_code == 422
+    assert refused.value.detail['error'] == 'too_many_stage_sets'
+    assert calls == []
+
+
+def test_a_core_upload_carries_no_per_photo_set_and_the_photo_wire_refuses_a_stage_it_does_not_know() -> (
+    None
+):
+    with pytest.raises(ValidationError, match='sharpen'):
+        request(_with_stages(0, 'a', {'sharpen': False}))
+    with pytest.raises(ValidationError, match='per-photo'):
+        UploadedRequest.model_validate(
+            {
+                'project_key': 12,
+                'photos': [_with_stages(0, 'a', {'ocr': False})],
+                'options': {'image_ids': ['x']},
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_caller_with_its_own_recipe_or_service_cannot_also_ask_for_per_photo_sets(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def own_service() -> Any:
+        raise AssertionError('refused before any service is built')
+
+    with pytest.raises(ValueError, match='per-photo'):
+        await ingest_uploaded(
+            request(_with_stages(0, 'a', {'ocr': False})),
+            registry=None,
+            service_factory=own_service,
+        )
+    assert fakes['ingested'] == []

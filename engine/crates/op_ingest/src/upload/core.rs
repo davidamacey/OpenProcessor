@@ -12,6 +12,11 @@ use serde_json::{Map, Value, json};
 use super::refusal::Refusal;
 use super::wire::IngestImageResponse;
 
+/// The curation form's field of per-file task sets: a JSON object from a file's send index to
+/// what that file narrows ([`parse_stages_by_file`](super::form::parse_stages_by_file)). The core
+/// dialects do not take it.
+pub const STAGES_BY_FILE: &str = "stages_by_file";
+
 /// The most images one `/ingest/batch` request takes.
 pub const MAX_BATCH_IMAGES: usize = 64;
 
@@ -71,7 +76,7 @@ impl Dialect {
     #[must_use]
     pub fn text_fields(self) -> &'static [&'static str] {
         match self {
-            Self::Curation => &["image_paths", "source", "run_id", "stages"],
+            Self::Curation => &["image_paths", "source", "run_id", "stages", STAGES_BY_FILE],
             Self::CoreSingle => &SINGLE_FIELDS,
             Self::CoreBatch => &BATCH_FIELDS,
         }

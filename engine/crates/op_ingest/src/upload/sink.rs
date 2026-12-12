@@ -25,6 +25,7 @@
 //! is aborted, so a sink that forgets leaves nothing behind either; removing a file that is
 //! already gone is not an error.
 
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use axum::body::Bytes;
@@ -74,6 +75,10 @@ pub struct UploadEnd {
     /// Python API as it was sent; `None` when the form had none (and always `None` for a core
     /// upload, whose switches are in `options`).
     pub stages: Option<serde_json::Value>,
+    /// The curation form's `stages_by_file`: for each photo that names its own set, the `stages`
+    /// object (what that photo skips, narrowing `stages`), keyed by the photo's send index. Empty
+    /// when the form had none (and always empty for a core upload).
+    pub stages_by_file: BTreeMap<usize, serde_json::Value>,
     /// The core routes' form fields; `None` for a curation upload.
     pub options: Option<CoreOptions>,
     /// What the caller was granted before the body was read (the fields to forward on the commit).

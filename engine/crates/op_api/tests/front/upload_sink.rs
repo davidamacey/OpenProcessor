@@ -75,6 +75,7 @@ impl Rig {
             source: "upload".to_owned(),
             run_id: None,
             stages: None,
+            stages_by_file: std::collections::BTreeMap::new(),
             options: None,
             grant: UploadGrant::default(),
         }

@@ -217,6 +217,16 @@ pub fn missing_entry(field: &str) -> Value {
     json!({ "type": "missing", "loc": ["body", field], "msg": "Field required", "input": null })
 }
 
+/// FastAPI's entry for a form field the route does not take.
+#[must_use]
+pub fn extra_forbidden(field: &str) -> Value {
+    json!({
+        "type": "extra_forbidden",
+        "loc": ["body", field],
+        "msg": "Extra inputs are not permitted",
+    })
+}
+
 /// FastAPI's entry for a part named `images` that is text: `ordinal` counts every `images`
 /// value of the request, files and text alike.
 #[must_use]

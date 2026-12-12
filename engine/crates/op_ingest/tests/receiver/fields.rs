@@ -169,3 +169,100 @@ async fn stages_that_are_not_a_json_object_are_a_422_and_nothing_is_handed_on() 
         assert!(rig.sink.ends.lock().unwrap().is_empty());
     }
 }
+
+#[tokio::test]
+async fn stages_by_file_reaches_the_sink_as_each_files_stages_keyed_by_send_index() {
+    let rig = rig(&[]);
+    let (a, b, c) = (pattern(21, 700), pattern(22, 700), pattern(23, 700));
+    let (content_type, body) = form(&[
+        ("images", Some("a.jpg"), &a),
+        ("images", Some("b.jpg"), &b),
+        (
+            "stages_by_file",
+            None,
+            br#"{"0": {"stages": {"ocr": false}}, "2": {"stages": {"faces": false}}}"#,
+        ),
+        ("images", Some("c.jpg"), &c),
+    ]);
+    let got = answer(
+        &rig.app,
+        multipart_request(&content_type, None, Body::from(body)),
+    )
+    .await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+    let end = rig.sink.ends.lock().unwrap()[0].clone();
+    assert_eq!(
+        end.stages_by_file,
+        std::collections::BTreeMap::from([
+            (0, serde_json::json!({"ocr": false})),
+            (2, serde_json::json!({"faces": false})),
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_form_without_stages_by_file_sends_none_and_a_blank_one_counts_as_none() {
+    for fields in [vec![], vec![("stages_by_file", None, b"  ".as_slice())]] {
+        let rig = rig(&[]);
+        let a = pattern(24, 700);
+        let mut parts = vec![("images", Some("a.jpg"), a.as_slice())];
+        parts.extend(fields);
+        let (content_type, body) = form(&parts);
+        let got = answer(
+            &rig.app,
+            multipart_request(&content_type, None, Body::from(body)),
+        )
+        .await;
+        assert_eq!(got.status, StatusCode::OK, "{}", got.body);
+        assert!(rig.sink.ends.lock().unwrap()[0].stages_by_file.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_bad_stages_by_file_is_a_422_and_nothing_stays_stored() {
+    let bad: [&[u8]; 12] = [
+        b"[]",
+        b"true",
+        b"{not json",
+        br#"{"x": {"stages": {}}}"#,
+        br#"{"01": {"stages": {}}}"#,
+        br#"{"+1": {"stages": {}}}"#,
+        br#"{"-1": {"stages": {}}}"#,
+        br#"{"1": {"stages": {}}}"#,
+        br#"{"0": []}"#,
+        br#"{"0": {"stages": []}}"#,
+        br#"{"0": {"stages": {}, "video": {}}}"#,
+        br#"{"0": {"video": {}}}"#,
+    ];
+    for text in bad {
+        let rig = rig(&[]);
+        let a = pattern(25, 700);
+        let (content_type, body) = form(&[
+            ("images", Some("a.jpg"), &a),
+            ("stages_by_file", None, text),
+        ]);
+        let got = answer(
+            &rig.app,
+            multipart_request(&content_type, None, Body::from(body)),
+        )
+        .await;
+        let shown = String::from_utf8_lossy(text);
+        assert_eq!(
+            got.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{shown}: {}",
+            got.body
+        );
+        let loc = &got.body["detail"][0]["loc"];
+        assert_eq!(
+            (&loc[0], &loc[1]),
+            (
+                &serde_json::json!("body"),
+                &serde_json::json!("stages_by_file")
+            ),
+            "{shown}"
+        );
+        assert!(rig.sink.ends.lock().unwrap().is_empty(), "{shown}");
+        assert!(landing_files(&rig.landing_root).is_empty(), "{shown}");
+    }
+}

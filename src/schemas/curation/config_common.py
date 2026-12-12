@@ -48,6 +48,8 @@ ErrorCode = Literal[
     'in_use',
     # a processing choice (preset or stage set) the server cannot run exactly as written
     'processing_invalid',
+    # an upload that names more different task sets for its files than one request may carry
+    'too_many_stage_sets',
     # a face drawn where the photo already holds one
     'face_exists',
     # A trained model of the project was trained on these photos: delete the model first.

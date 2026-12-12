@@ -32,6 +32,13 @@ photos keep the identifier the other path would send (``--path-map`` applies), `
 sent with the finish, and the ``/ingest/path_lookup`` pre-filter applies. Against any other server
 the tool uses ``/ingest/upload`` as before.
 
+Per-file task sets: ``--file-stages FILE`` names a JSON Lines file, one object per photo that should run
+fewer tasks than the rest: ``{"path": "/media/archive/scans/a.tif", "stages": {"faces": false}}``. The path is
+the local path the walk finds; ``stages`` has only the stages that file skips (``false`` each), narrowing
+``--skip``, which narrows the project's choice. Photos of one batch may differ (the upload form's
+``stages_by_file``); a file that is not listed runs the run's set. Direct upload keeps the run's set, so
+``--file-stages`` and a direct-upload server together are refused.
+
 Resume: re-run the same command. Two mechanisms, cheapest first:
 
 1. ``/ingest/path_lookup`` drops identifiers the images index already
@@ -83,6 +90,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.lib import api_auth
 from scripts.lib.skip_stages import add_skip_argument, skipped_stages
 from src.config import get_curation_config
+from src.domain.processing_choice import STAGES
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
 from src.services.projects.script_binding import add_project_argument, bind_script_project
@@ -120,6 +128,8 @@ class UploadConfig:
     api_headers: dict[str, str] = field(default_factory=dict, repr=False)
     # The stages this run skips (`false` each); sent with every upload.
     stages: dict[str, bool] = field(default_factory=dict)
+    # The stages single photos skip on top of that, by the identifier the photo is uploaded under.
+    file_stages: dict[str, dict[str, bool]] = field(default_factory=dict)
 
 
 @dataclass
@@ -226,6 +236,55 @@ def parse_path_map(spec: str) -> tuple[str, str]:
     return local.rstrip('/') or '/', remote
 
 
+def load_file_stages(
+    manifest: Path, path_map: tuple[str, str] | None
+) -> dict[str, dict[str, bool]]:
+    """The per-file stage sets of a JSON Lines file (``{"path": ..., "stages": {stage: false}}`` per line),
+    by the identifier each path is uploaded under. Blank lines are skipped.
+
+    Raises:
+        ValueError: a line that is not an object with a ``path`` and a ``stages`` object of known
+            stages set to ``false``, or a path listed twice; the message names the line.
+    """
+    known = set(STAGES)
+    out: dict[str, dict[str, bool]] = {}
+    with manifest.open(encoding='utf-8') as fh:
+        for number, line in enumerate(fh, start=1):
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError as exc:
+                msg = f'{manifest}:{number}: not JSON ({exc})'
+                raise ValueError(msg) from None
+            path = entry.get('path') if isinstance(entry, dict) else None
+            stages = entry.get('stages') if isinstance(entry, dict) else None
+            if not isinstance(path, str) or not path or not isinstance(stages, dict):
+                msg = f'{manifest}:{number}: a line needs a "path" and a "stages" object'
+                raise ValueError(msg)
+            unknown = sorted(set(stages) - known)
+            if unknown or any(wanted is not False for wanted in stages.values()):
+                msg = f'{manifest}:{number}: "stages" holds only known stages set to false (got {stages})'
+                raise ValueError(msg)
+            identifier = map_identifier(Path(path), path_map)
+            if identifier in out:
+                msg = f'{manifest}:{number}: {path} is listed twice'
+                raise ValueError(msg)
+            out[identifier] = dict(stages)
+    return out
+
+
+def stages_by_file(
+    batch_identifiers: Iterable[str], file_stages: dict[str, dict[str, bool]]
+) -> dict[str, dict[str, dict[str, bool]]]:
+    """The form's ``stages_by_file`` of one batch: each listed photo's set under its send index."""
+    return {
+        str(index): {'stages': file_stages[identifier]}
+        for index, identifier in enumerate(batch_identifiers)
+        if identifier in file_stages
+    }
+
+
 def _take(paths: Iterator[Path], n: int) -> list[Path]:
     return list(itertools.islice(paths, n))
 
@@ -318,6 +377,9 @@ class UploadRunner:
         form = {'image_paths': json.dumps([ident for ident, _ in batch]), 'source': self.cfg.source}
         if self.cfg.stages:
             form['stages'] = json.dumps(self.cfg.stages)
+        by_file = stages_by_file((ident for ident, _ in batch), self.cfg.file_stages)
+        if by_file:
+            form['stages_by_file'] = json.dumps(by_file)
         resp = await self._send(
             'upload',
             functools.partial(
@@ -614,6 +676,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--failed-log', type=Path, default=None, help='JSONL of failed images')
     p.add_argument('--limit', type=int, default=None, help='Stop after N walked files')
     add_skip_argument(p)
+    p.add_argument(
+        '--file-stages',
+        type=Path,
+        default=None,
+        metavar='JSONL',
+        help='JSON Lines of per-file task sets: {"path": ..., "stages": {"faces": false}} per photo '
+        'that skips more than the run (see the module help). Not with a direct-upload server.',
+    )
     add_project_argument(p)
     return p
 
@@ -642,12 +712,24 @@ async def _async_main(args: argparse.Namespace) -> int:
         api_headers=api_auth.headers_for(args.api_base, args),
         stages=skipped_stages(args),
     )
+    if args.file_stages is not None:
+        try:
+            cfg.file_stages = load_file_stages(args.file_stages, args.path_map)
+        except (OSError, ValueError) as exc:
+            logger.error('cannot read --file-stages: %s', exc)
+            return 1
     paths = iter_image_paths(args.root, extensions, workers=args.walk_workers)
     async with httpx.AsyncClient() as client:
         try:
             cfg.direct = await direct_upload_served(client, cfg.api_base, cfg.api_headers)
         except httpx.HTTPError as exc:
             logger.error('cannot read the server upload settings: %s', type(exc).__name__)
+            return 1
+        if cfg.direct and cfg.file_stages:
+            logger.error(
+                'the server takes direct uploads, which keep the run set for every file: '
+                'drop --file-stages or upload to a server without direct upload'
+            )
             return 1
         if cfg.direct:
             logger.info('direct upload: files go straight to the bucket')

@@ -105,6 +105,7 @@ impl PartSink for UploadSink {
                 size: part.photo.size,
                 imohash,
                 sha256: part.photo.sha256.to_string(),
+                stages: None,
             },
             landed: part.photo,
             _permit: part.permit,
@@ -134,6 +135,10 @@ impl PartSink for UploadSink {
             )));
         };
         staged.sort_by_key(|s| s.photo.index);
+        let mut stages_by_file = end.stages_by_file;
+        for held in &mut staged {
+            held.photo.stages = stages_by_file.remove(&held.photo.index);
+        }
         let request = UploadedRequest {
             project_key: end.project.0,
             source: end.source,
