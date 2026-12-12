@@ -55,6 +55,18 @@ again. It runs on the engine's own executor under every executor setting: its he
 detector tail does not read, so the install builds no TensorRT engine of it and the gauge
 `op_frame_engine_model_executor` says `pose_head`.
 
+At ingest the `pose` stage of the choice (off in every preset) adds the branch and the pose spec to the plan
+(`ingest_gpu_decode.ingest_engine_plan(..., pose=)`, the spec read from the served model config by
+`engine_inference.pose_spec`). A project whose choice runs `pose` while the model is not installed is refused at
+ingest (409 `processing_invalid`, reason `model_missing`). The engine's crop list is the detector's boxes followed
+by the pose boxes, so a person gets its crop, its crop vector and its blur sums in the photo's one decode
+(`ingest_pose_items.py`). Each person is an item of its own with the pose model as its box origin (an analyser of
+the kind `detector`, so a re-detect never replaces it), a class by name (`person`, resolved through the registry like a
+detector's label, never from the model's index) and its key points in `detections.keypoints`. The photo's `pose`
+ledger row says `done`, or `skipped` for `stage_off` when the stage was off; the reprocess scope `pose` fills the
+photos stored while it was off. Without the `detect` branch the engine cuts no crops, so a pose item has no crop or
+vector until `detect` runs. A failed pose branch fails the photo (`detector_infer`), as a failed detector does.
+
 **Readiness and reconnect.** Ready means the engine's models are loaded and the card answers
 (`health.rs`, `front/`). A failed
 call asks for a health probe; readiness follows the probe, not the failed call. A lost CUDA
@@ -96,6 +108,9 @@ choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` w
 - A plan with `detect` off needs no detector and no letterbox fill, and asks for no crops or crop vectors.
 - A plan with `embed_frame` off makes no whole-photo vector (it is neither computed nor stored).
 - A plan may name no branch at all: the photo is stored with its thumbnail and metadata only.
+- `pose` is a branch of its own (see the pose model above). `open_vocab` is no branch: with the stage on and an active
+  set, the ingest marks each new photo `pending` in the ledger and queues the `open_vocab_drain` job (with the stage
+  off the photo is marked `skipped` for `stage_off`).
 - `previews` adds the large preview to the derived files the engine writes.
 - The stages that gate Python steps are read with `recipe.stage(...)`: `region` (the region stage is seeded for new
   objects), `clustering` (new objects are placed in the serving partition), `near_duplicates` (the writers of

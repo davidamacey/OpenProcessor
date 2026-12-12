@@ -18,6 +18,7 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   | Scope | Unit | What it regenerates |
   |---|---|---|
   | `detect` | image | Machine items from the ingest detectors; new proposals merge with existing items |
+  | `pose` | image | The people of the pose model with their key points, of the photos stored while the stage `pose` was off (the model must be installed) |
   | `open_vocab` | image | Items from the active open-vocabulary prompt set ([Open vocabulary](./open-vocabulary.mdx)) |
   | `region` | item | Machine region boxes |
   | `vlm` | item | The VLM's class answer: the VLM worker selects the item again |
@@ -31,6 +32,10 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   never writes, replaces or deletes a locked item, and a validated region set (including a
   human "no region visible") is not redone by `region`. `embed` covers locked items too,
   because vectors are derived.
+- **`pose`.** It reads only the photos whose `pose` ledger row is `pending` or was skipped because the stage was off
+  (`stage_off`); a photo whose row stopped waiting is counted `already_done`. Each person becomes an item in the class
+  `person` (by name), with its key points and its crop vector. A re-run replaces only the pose model's own detections:
+  the detector's items and every label or box a person set stay as they are. Libraries and workspaces both run it.
 - **`faces`, `ocr` and `signals`.** They read only the photos whose analysis is still `pending` or was skipped because
   the project's processing choice had the stage off (ledger reason `stage_off`), so a photo that already has
   its faces or text is left alone (counted `already_done`). They run in a library, and `faces` only while face
@@ -41,7 +46,7 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   `proposed` and queues `pending_verification`; a `detected` set cannot be re-verified.
 - **Targets.** Exactly one of `crop_ids`, `image_ids` or `filter`, up to 5000 ids. An empty
   filter is refused.
-- **Sync or job.** `region` and `vlm` run inside the call. `detect`, `embed`, `faces` and `ocr` run inside the
+- **Sync or job.** `region` and `vlm` run inside the call. `detect`, `pose`, `embed`, `faces` and `ocr` run inside the
   call for up to `OP_REPROCESS_SYNC_MAX` images (default 20) and as a background job above
   that (202 with `job`). One live job per project; the job is a PostgreSQL row, visible to
   every worker.
@@ -70,9 +75,9 @@ At least one field must be set.
 | `import_id` | Items from one dataset import |
 | `source`, `class_id`, `dataset_split` | Narrow by source, class or split |
 | `all_images` | Every stored image, including those with no item yet (image scopes only) |
-| `open_vocab_status` | Images whose open-vocabulary state is `pending`, `done`, `skipped_gate` or `failed` (same restrictions as `all_images`) |
+| `open_vocab_status` | Images whose open-vocabulary state is `pending`, `done`, `skipped_gate` or `failed`, or `not_run`: the images the pass has not run on (no ledger row, or one written while the stage was off). `not_run` stands alone. Same restrictions as `all_images` |
 | `analysis_pending` | Images whose `faces` or `ocr` analysis is `pending` (same restrictions as `all_images`; `targets.limit` takes the first photos of a backlog) |
-| `analysis_skipped` | Images whose `faces`, `ocr` or `signals` ledger row is `skipped` for the reason `stage_off`: the stage was off in the processing choice when they were stored. A row skipped for any other reason is never selected. The `faces` backfill is refused while face recognition is off |
+| `analysis_skipped` | Images whose `faces`, `ocr`, `signals` or `pose` ledger row is `skipped` for the reason `stage_off`: the stage was off in the processing choice when they were stored. A row skipped for any other reason is never selected. The `faces` backfill is refused while face recognition is off |
 
 The `region` scope needs `region_status`, `missing_status` or a profile selector. A profile
 selector alone selects `detection_failed`, `verify_rejected`, `no_region_box` and

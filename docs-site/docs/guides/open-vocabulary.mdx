@@ -26,7 +26,7 @@ objects. It needs the segmenter service (`OP_SEGMENTER_URL`). Examples assume
   also keeps the outline; `parent_classes` limits the target to images already holding an item
   of one of those classes. A target named like a detector class is a warning, not an error.
 - **Set options.** `image_max_side` (image scaled down to this long side, never up),
-  `dedup_iou`, `run_on_ingest` (off by default), `max_enabled_targets` (default 8, at most
+  `dedup_iou`, `max_enabled_targets` (default 8, at most
   32); cost is linear in enabled targets.
 - **Provenance.** Every hit carries `class_detector: sam3`, `source_prompt`, `open_vocab_set`,
   `open_vocab_revision` and, with `mask`, a `mask_polygon`. A target with a `class_name` writes
@@ -87,11 +87,14 @@ image, carrying every enabled prompt of the set (the segmenter encodes the image
 by what this API process has measured of the segmenter so far. Over `OP_REPROCESS_SYNC_MAX`
 images it is a background job whose `images_done` advances after every image.
 
-**At ingest.** Set `run_on_ingest: true` in the active set. New images are stamped
+**At ingest.** Turn on the stage **Prompts (SAM 3)** in Settings, Processing (see
+[Choose the processing stages](./processing.mdx)); a set no longer has an option of its own for this, and a set body
+that names the old one is refused. With the stage on and a set active, new images are stamped
 `open_vocab_status: pending` and processed by a background task, never inside the ingest
 request. A sweeper (`open-vocab-worker` on a beat tick, `OP_OPEN_VOCAB_SWEEP_S`, default 120,
 `0` turns it off) picks up `pending` images older than a few minutes; you can also run the scope
-with `{"filter": {"open_vocab_status": ["pending"]}}`. Other states: `done`, `skipped_gate` (no
+with `{"filter": {"open_vocab_status": ["pending"]}}`. New images stored while the stage is off get no run;
+`{"filter": {"open_vocab_status": ["not_run"]}}` selects them, and every image the pass never reached. Other states: `done`, `skipped_gate` (no
 call spent), `failed`.
 
 A run is idempotent (ids are deterministic in image and box, so a re-run upserts). Output a

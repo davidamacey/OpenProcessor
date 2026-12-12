@@ -13,7 +13,7 @@ Photos stored earlier keep what they have.
 
 | Preset | What new photos get |
 |---|---|
-| Everything | Every stage the project can run, except large previews |
+| Everything | Every stage the project can run, except poses, prompts and large previews |
 | Detect and label | Objects and region boxes, nothing else |
 | Detect, cluster and label | Objects, vectors for objects, and clusters |
 | Like Immich | Whole-photo vectors, faces, text, duplicates and large previews, no object detection (libraries only) |
@@ -23,6 +23,18 @@ what needs it, and warns what stops working when a stage is off (for example, te
 without text reading). A choice the server refuses shows the reason and Save stays off. If the
 server has face recognition off, a preset means every stage the server can run and faces are
 never shown as on.
+
+Two stages are in no preset, so you turn them on yourself:
+
+- **Poses.** The pose model finds each person in a new photo and keeps the key points of the body.
+  Each person becomes an item of its own, in the class `person`, with a crop and a vector like any
+  detected object, so people reach the clusters and the labeling screens. The item view draws the
+  key points. The stage needs the pose model installed (`OP_POSE_MODEL`, the install group `pose`);
+  with the model missing the page shows the reason and an ingest that names the stage is refused
+  with `model_missing`. With **Find objects** off, a pose item has no crop and no vector yet.
+- **Prompts (SAM 3).** The active [open-vocabulary set](./open-vocabulary.mdx) is run on each new
+  photo, after the photo is stored. This stage replaces the set's old run-on-ingest option, which no
+  longer exists: a set that ran on ingest before the upgrade left the stage on for its project.
 
 Save asks you to confirm and lists the effects.
 
@@ -47,7 +59,8 @@ results stored earlier are never changed.
 After a save that turns a stage on, **Photos stored earlier** lists one step per stage with a
 **Run now** button. Each button starts the job the server suggests (a reprocess, a
 duplicate-stack run or a cluster run) and shows that job's status. Nothing runs until you press
-it.
+it. For poses the job is the `pose` reprocess scope over the photos stored while poses were off;
+for prompts it is the `open_vocab` scope over the photos the pass has not run on.
 
 ## Skip stages for one run
 
