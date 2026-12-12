@@ -26,6 +26,7 @@ use super::metrics::{Metered, ModelMetrics};
 use super::ocr::OcrBuilder;
 use super::pe::{self, PeBuilder};
 use super::plate_reader::PlateReaderBuilder;
+use super::reid::{self, ReidManifest};
 use super::rows::{
     EmbedForward, OcrDetForward, OcrRecForward, PlateForward, RowsRun, ScrfdForward,
 };
@@ -51,21 +52,24 @@ pub enum Family {
     Faces,
     /// The PP-OCR detector and recogniser.
     Ocr,
+    /// A dedicated `ReID` network served from its ONNX file on the TensorRT executor only.
+    Reid,
 }
 
 impl Family {
     /// Every family, in the order of [`Self::name`]'s settings list.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Yolo,
         Self::Faces,
         Self::Pe,
         Self::Clip,
         Self::Ocr,
         Self::Plate,
+        Self::Reid,
     ];
 
     /// The family's name in the settings and in `engine.json`: `yolo`, `faces`, `pe`, `clip`,
-    /// `ocr`, `plate`.
+    /// `ocr`, `plate`, `reid`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -75,6 +79,7 @@ impl Family {
             Self::Clip => "clip",
             Self::Ocr => "ocr",
             Self::Plate => "plate",
+            Self::Reid => "reid",
         }
     }
 
@@ -94,6 +99,7 @@ impl Family {
             "cct" => Some(Self::Plate),
             "scrfd" | "iresnet" => Some(Self::Faces),
             "ppocr_det" | "ppocr_rec" => Some(Self::Ocr),
+            "reid" => Some(Self::Reid),
             _ => None,
         }
     }
@@ -542,6 +548,54 @@ impl<D: DeviceBackend> Job<'_, D> {
         self.finish(builder)
     }
 
+    /// A dedicated `ReID` network: only a current TensorRT engine serves it (there is no `rust`
+    /// form of an arbitrary graph), so a load without one is refused.
+    fn reid(self) -> Result<(), FamilyError> {
+        let manifest = ReidManifest::parse(&self.text).map_err(|e| refused(self.name, e))?;
+        let placement = self.rows_placement(Family::Reid, &[])?;
+        let Some(trt) = placement.trt.clone() else {
+            return Err(refused(
+                self.name,
+                "a reid model runs on the TensorRT executor only and has no current engine",
+            ));
+        };
+        let (h, w) = manifest.input_hw();
+        if let Some(wrong) = self
+            .config
+            .proto()
+            .input
+            .first()
+            .filter(|i| i.dims != [3, h as i64, w as i64])
+        {
+            return Err(refused(
+                self.name,
+                format!(
+                    "config.pbtxt names an input of {:?}, the manifest says [3, {h}, {w}]",
+                    wrong.dims
+                ),
+            ));
+        }
+        self.expect_channels(&placement, manifest.output_dim())?;
+        let (sessions, at, placed) = (
+            Arc::clone(&self.sessions),
+            self.at.clone(),
+            placement.clone(),
+        );
+        let open = open(move |ctx| {
+            let run = sessions.trt_rows(ctx, &at, &trt)?;
+            sessions.record_rows(ctx.id, &placed);
+            Ok(Box::new(EmbedForward::new(run, reid::OUTPUT)))
+        });
+        let wiring = self.wiring(open);
+        let lease = placement
+            .lease()
+            .ok_or_else(|| refused(self.name, "the engine plans no lease"))?;
+        self.finish(Ok::<_, String>(WiredBuilder::with_plan(
+            FixedLease(lease),
+            wiring,
+        )))
+    }
+
     fn clip(self) -> Result<(), FamilyError> {
         let manifest = self.vit()?;
         let (sessions, at, m) = (
@@ -773,6 +827,7 @@ where
             Family::Plate => job.plate(),
             Family::Faces => job.faces(),
             Family::Ocr => job.ocr(&self.ocr_shapes),
+            Family::Reid => job.reid(),
         }
     }
 }

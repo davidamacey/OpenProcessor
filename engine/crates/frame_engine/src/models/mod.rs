@@ -21,6 +21,7 @@ pub mod metrics;
 pub mod ocr;
 pub mod pe;
 pub mod plate_reader;
+pub mod reid;
 pub mod rows;
 pub mod rows_precision;
 pub mod stub;

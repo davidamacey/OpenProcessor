@@ -268,6 +268,7 @@ fn load_native(rig: &Rig, model: &Model, home: &Home, setting: Setting) -> Runne
             )
         }
         (Family::Clip, _) => refused(&"MobileCLIP is not in the repository"),
+        (Family::Reid, _) => refused(&"a reid model has no rust executor"),
     }
 }
 
