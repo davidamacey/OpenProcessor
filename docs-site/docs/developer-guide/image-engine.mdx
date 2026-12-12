@@ -100,6 +100,12 @@ background class cannot starve, and an interactive call waits for at most one lo
 (a load takes a turn) and every call runs in groups of at most `max_batch` rows. The series
 `op_frame_engine_model_batch_rows` and `op_frame_engine_model_queue_wait_seconds` (histograms by model) show both.
 
+A model's load captures one CUDA graph per batch size. A size is run once eagerly before its capture only when its plan
+has a linear layer (cuBLASLt cannot prepare its products during a capture) or launches a kernel entry point no earlier
+size of the load launched (the driver loads a kernel's code on first use, and the CUDA guide does not say that a launch
+under capture is exempt, so the load runs a pass for it). The detectors have no linear layer, so a load runs a pass per tile
+bucket (batch 1, 2 to 8, 9 and more), not one per size; `LoadCounts::eager_passes` reports the passes run.
+
 Kernels are Rust compiled with cuda-oxide into cubins for sm_75, 80, 86, 89, 90 and 120. Convolution and attention take a
 FP16 tensor-core path on compute capability 8.0 and newer (`convmma`, `OP_FRAME_ENGINE_YOLO_PRECISION`,
 `OP_FRAME_ENGINE_FACES_PRECISION`); a card below 8.0 runs FP32. The FP16 error bounds follow the published analysis and a

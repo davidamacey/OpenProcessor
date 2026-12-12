@@ -326,9 +326,10 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
         "the load captured one graph per batch size, none for FP32"
     );
     let before = fp16.load_report();
-    // One eager pass and one graph per formable size, none for FP32.
+    // One graph per formable size, none for FP32; a pass only for the sizes of a new kernel set
+    // (the chain has no linear layer): the tile bucket of size 1 and the one of sizes 2 to 8.
     assert_eq!(before.counts.graphs, MAX_BATCH);
-    assert_eq!(before.counts.eager_passes, MAX_BATCH);
+    assert!((1..=2).contains(&before.counts.eager_passes));
     assert_eq!(before.shape.captured, MAX_BATCH);
     assert_eq!(before.shape.precision, Precision::Fp16);
     assert_eq!(
@@ -359,7 +360,10 @@ fn an_fp16_session_captures_its_own_precision_only_and_nothing_after_load() {
     let fp32 = open(&card, "captures32", false, SCALE);
     let report = fp32.load_report();
     assert_eq!(report.counts.graphs, MAX_BATCH);
-    assert_eq!(report.counts.eager_passes, MAX_BATCH);
+    assert_eq!(
+        report.counts.eager_passes, 1,
+        "every size launches the same kernels"
+    );
     assert_eq!(report.shape.precision, Precision::Fp32);
     assert_eq!(report.shape.rerun_max, 0);
 }
