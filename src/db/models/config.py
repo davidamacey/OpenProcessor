@@ -233,6 +233,8 @@ class ProjectSettings(Base):
     updated_by_user_key: Mapped[int | None] = user_key_column()
     library: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     processing: Mapped[Any | None] = mapped_column(JSONB)
+    # A library's choice of the tasks that run on its videos (plan 13); NULL reads as the preset ``full``.
+    video_processing: Mapped[Any | None] = mapped_column(JSONB)
 
 
 class ProjectKeymap(Base):

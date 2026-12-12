@@ -205,7 +205,9 @@ def test_the_ledger_reasons_move_for_photos_and_a_videos_faces_row_keeps_its_own
         'text_reader': ('skipped', 'stage_off'),
         'face_detector': ('skipped', 'stage_off'),
     }
-    assert _ledger(pg_own, video) == {'face_detector': ('skipped', 'faces_disabled')}
+    # 0072 leaves a video's row alone (it keeps its own reason here); the upgrade to head also runs 0075, which
+    # moves it to the reason a photo's row has
+    assert _ledger(pg_own, video) == {'face_detector': ('skipped', 'stage_off')}
     assert _ledger(pg_own, failed) == {
         'text_reader': ('failed', 'engine'),
         'face_detector': ('skipped', 'staged'),

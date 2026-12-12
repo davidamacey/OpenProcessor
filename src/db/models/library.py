@@ -18,11 +18,12 @@ from sqlalchemy import (
     Index,
     Integer,
     SmallInteger,
+    Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
@@ -196,6 +197,16 @@ class LibraryVideo(VideoFactColumns, Base):
     """The storyboard's interval, tile size and sheet keys; ``NULL``: none written."""
     analysed_to_s: Mapped[float | None] = mapped_column(REAL)
     """The resume point of the analysis: the media time its last committed window reached."""
+    requested_choice: Mapped[Any | None] = mapped_column(JSONB)
+    """The video choice this video asked for; ``NULL``: it follows the library's."""
+    analysed_choice: Mapped[Any | None] = mapped_column(JSONB)
+    """The choice and the models its stored frames were made with; ``NULL``: analysed before choices were recorded."""
+    analysed_stages: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    """The stages its stored frames were made with; ``NULL``: never analysed."""
+    sample_every_s: Mapped[float | None] = mapped_column(REAL)
+    """The interval of its stored frames; ``NULL`` reads as 2 s."""
+    reanalyse_from_zero: Mapped[bool] = mapped_column(server_default=text('false'))
+    """A re-analysis is open: the job starts at 0 s and drops the stored outputs in its first window."""
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())

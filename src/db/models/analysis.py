@@ -72,3 +72,15 @@ Index(
     AnalysisLedger.photo_key,
     postgresql_where=text("state <> 'done'"),
 )
+# The nightly pass that re-opens the refusals of a video's analysis (plan 13 section 4.2); the reasons are the frozen
+# list of ``0075_video_processing``.
+Index(
+    'ix_analysis_ledger_reopen',
+    AnalysisLedger.project_id,
+    AnalysisLedger.kind,
+    AnalysisLedger.photo_key,
+    postgresql_where=text(
+        "state IN ('failed', 'skipped') AND reason IN ('video_choice_invalid', 'model_missing', "
+        "'video_engine_lacks_tasks', 'video_tasks_rejected', 'would_drop_outputs')"
+    ),
+)

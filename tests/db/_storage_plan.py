@@ -27,6 +27,7 @@ import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
 import _video_plan as video14
+import _video_processing_plan as video_processing
 import _video_start_offset_plan as video_start_offset
 
 
@@ -408,6 +409,8 @@ ADDED_COLUMNS_0051 = graph.ADDED_COLUMNS
 ADDED_COLUMNS_0056 = playable_attempts.ADDED_COLUMNS
 # revision 0061: where a video's presentation starts on its container's timeline
 ADDED_COLUMNS_0061 = video_start_offset.ADDED_COLUMNS
+# revision 0075: a video's own choice and what its stored frames were made with
+ADDED_COLUMNS_0075 = video_processing.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -425,6 +428,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0051.get(table, ()),  # 0051
         *ADDED_COLUMNS_0056.get(table, ()),  # 0056
         *ADDED_COLUMNS_0061.get(table, ()),  # 0061
+        *ADDED_COLUMNS_0075.get(table, ()),  # 0075
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

@@ -49,7 +49,7 @@ VERSIONS = Path('src/db/migrations/versions')
 
 
 #: Columns a revision after this chapter appended to these tables (0071 stores the processing choice).
-LATER_COLUMNS = {'project_settings': ('processing',)}
+LATER_COLUMNS = {'project_settings': ('processing', 'video_processing')}
 
 
 def _render(module_name: str, name: str) -> str:

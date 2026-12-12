@@ -44,6 +44,7 @@ SETTINGS_COLUMNS = (
     'training_set',
     'library',
     'processing',
+    'video_processing',
 )
 
 
@@ -63,6 +64,7 @@ class SettingsRow:
     updated_at: dt.datetime
     updated_by: str
     updated_by_user_key: int | None = None
+    video_processing: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,7 @@ def _settings_row(row: ProjectSettings) -> SettingsRow:
         row.updated_at,
         row.updated_by,
         row.updated_by_user_key,
+        row.video_processing,
     )
 
 
