@@ -79,6 +79,8 @@ def test_an_unknown_field_fails() -> None:
 def test_output_contract_needs_one_dtype_per_output() -> None:
     ok = {'kind': 'end2end_boxes', 'shapes': [[-1, 300, 6]], 'dtypes': ['fp32']}
     assert EngineOutputContract.model_validate(ok).kind == 'end2end_boxes'
+    pose = {'kind': 'end2end_pose', 'shapes': [[300, 57]], 'dtypes': ['fp32']}
+    assert EngineOutputContract.model_validate(pose).kind == 'end2end_pose'
     with pytest.raises(ValidationError, match='same outputs'):
         EngineOutputContract.model_validate({**ok, 'dtypes': ['fp32', 'int32']})
     with pytest.raises(ValidationError, match='kind'):
