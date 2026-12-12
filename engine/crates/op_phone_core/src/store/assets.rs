@@ -410,10 +410,10 @@ pub const TO_EXPORT_SQL: &str = concat!(
             original_name",
     " FROM local_assets
       WHERE state = 'new' AND local_deleted_ms IS NULL AND export_due_at <= ?1
-      ORDER BY created_ms, local_ref, resource_kind LIMIT ?2"
+      ORDER BY created_ms DESC, local_ref DESC, resource_kind DESC LIMIT ?2"
 );
 
-/// Up to `limit` resources to export at `now`, oldest asset first. A resource whose last export
+/// Up to `limit` resources to export at `now`, newest capture first (the order the uploads go in). A resource whose last export
 /// failed waits out its back-off ([`export_failed`]).
 ///
 /// # Errors

@@ -215,10 +215,11 @@ pub const DUE_SQL: &str =
            AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
                 OR o.state IN ('present', 'uploaded', 'verified'))
          ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),
-                  a.created_ms, a.local_ref, a.resource_kind
+                  a.created_ms DESC, a.local_ref DESC, a.resource_kind DESC
          LIMIT ?2";
 
-/// The queued uploads that are due at `now`, originals before members, oldest asset first. A
+/// The queued uploads that are due at `now`, originals before members, newest capture first (as Google Photos and
+/// Immich do: what was just taken is backed up first). A
 /// member (a Live Photo's clip, an edit) is listed only once the server holds its original: the
 /// original's upload finished with a 201 (`uploaded`, `verified`), or the library already had it
 /// (`present`). A hashed original has an image id too, but a member sent before the server

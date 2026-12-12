@@ -525,7 +525,11 @@ fn a_failed_export_is_not_handed_out_again_before_its_time_and_is_after_it() {
         &mut store,
         &[("a", AssetState::New), ("b", AssetState::New)],
     );
-    assert_eq!(exported(&store, 1000), ["a", "b"]);
+    assert_eq!(
+        exported(&store, 1000),
+        ["b", "a"],
+        "the newest capture first"
+    );
 
     let first = export_failed(
         &mut store,
@@ -541,7 +545,7 @@ fn a_failed_export_is_not_handed_out_again_before_its_time_and_is_after_it() {
     );
     assert_eq!(exported(&store, 1000), ["b"]);
     assert_eq!(exported(&store, first - 1), ["b"]);
-    assert_eq!(exported(&store, first), ["a", "b"]);
+    assert_eq!(exported(&store, first), ["b", "a"]);
 
     let second = export_failed(&mut store, "a", first, "icloud", None);
     assert_eq!(second, first + uploads::backoff_secs(2));

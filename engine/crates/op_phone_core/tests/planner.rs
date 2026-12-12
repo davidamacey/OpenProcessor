@@ -136,7 +136,54 @@ fn a_present_item_is_never_planned_and_an_absent_one_is() {
 }
 
 #[test]
-fn originals_come_before_members_and_oldest_first() {
+fn the_newest_capture_is_exported_and_uploaded_first() {
+    let mut store = Store::open_in_memory().unwrap();
+    let listed = [
+        asset("MID", ResourceKind::Photo, 500),
+        asset("OLD", ResourceKind::Photo, 100),
+        asset("NEW", ResourceKind::Photo, 900),
+    ];
+    list_assets(&mut store, &listed).unwrap();
+    let refs = |rows: Vec<assets::AssetRow>| -> Vec<String> {
+        rows.into_iter().map(|row| row.key.local_ref).collect()
+    };
+    assert_eq!(
+        refs(needs_hashing(&store, 0, 10).unwrap()),
+        ["NEW", "MID", "OLD"],
+        "the shell exports the newest capture first"
+    );
+    queued(&mut store, &listed, &[]);
+    let plan = plan_uploads(&store, 0, 10).unwrap();
+    assert_eq!(
+        plan.iter()
+            .map(|u| u.key.local_ref.as_str())
+            .collect::<Vec<_>>(),
+        ["NEW", "MID", "OLD"],
+        "and sends it first"
+    );
+    // A failed one keeps its back-off: it is not planned until it passes, then it is in date order again.
+    record_failure(
+        &mut store,
+        &key("NEW", ResourceKind::Photo),
+        1_000,
+        "offline",
+        None,
+    )
+    .unwrap();
+    let later = plan_uploads(&store, 1_000, 10).unwrap();
+    assert_eq!(
+        later
+            .iter()
+            .map(|u| u.key.local_ref.as_str())
+            .collect::<Vec<_>>(),
+        ["MID", "OLD"]
+    );
+    let after = plan_uploads(&store, 1_000 + backoff_secs(1), 10).unwrap();
+    assert_eq!(after[0].key.local_ref, "NEW");
+}
+
+#[test]
+fn originals_come_before_members_and_newest_first() {
     let mut store = Store::open_in_memory().unwrap();
     queued(
         &mut store,
@@ -150,7 +197,7 @@ fn originals_come_before_members_and_oldest_first() {
         ],
         &[],
     );
-    // Before any original is on the server only the originals are due, oldest first.
+    // Before any original is on the server only the originals are due, newest capture first.
     let plan = plan_uploads(&store, 0, 10).unwrap();
     let order: Vec<(&str, UploadRole)> = plan
         .iter()
@@ -159,9 +206,9 @@ fn originals_come_before_members_and_oldest_first() {
     assert_eq!(
         order,
         [
-            ("OLD", UploadRole::Original),
+            ("NEW", UploadRole::Original),
             ("MID", UploadRole::Original),
-            ("NEW", UploadRole::Original)
+            ("OLD", UploadRole::Original)
         ]
     );
     // The server accepted OLD's original: its members are due now, with OP-Of.
@@ -171,7 +218,7 @@ fn originals_come_before_members_and_oldest_first() {
         plan.iter()
             .map(|u| (u.key.local_ref.as_str(), u.role == UploadRole::Original))
             .collect::<Vec<_>>()[..2],
-        [("MID", true), ("NEW", true)]
+        [("NEW", true), ("MID", true)]
     );
     assert!(
         plan[2..]
@@ -572,7 +619,11 @@ fn after_a_force_quit_the_uploads_the_session_lost_are_planned_again() {
         .into_iter()
         .map(|d| d.key)
         .collect();
-    assert_eq!(due, vec![one.clone(), three.clone()]);
+    assert_eq!(
+        due,
+        vec![three.clone(), one.clone()],
+        "the newest capture first"
+    );
     // Not a failure: no attempt is counted and nothing waits.
     let row = uploads::get(store.conn(), &one).unwrap().unwrap();
     assert_eq!((row.attempts, row.next_attempt_at), (0, 0));
