@@ -24,7 +24,8 @@ use yolors::{Answer, AnswerShape, SpecError};
 
 use super::job::{InferJob, Outputs};
 use super::wired::{
-    Forward, SessionPlan, WiredBuilder, Wiring, dim, first_input_hw, first_inputs, fp32,
+    Forward, Launch, Pending, SessionPlan, WiredBuilder, Wiring, dim, first_input_hw, first_inputs,
+    fp32, not_queued,
 };
 
 /// Rows the detector's `output0` carries per image (`dims: [300, 6]` of the tracked configs).
@@ -251,6 +252,33 @@ pub trait DetectRun: Send + 'static {
         parts: &[DeviceSource],
         suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault>;
+
+    /// [`Self::detect`] split in two: the batch is queued on the card ([`Launch::Queued`]) and
+    /// [`Self::finish`] answers it. The default answers at once ([`Launch::Done`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::detect`].
+    fn launch(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[DeviceSource],
+        suppression: Option<&[SuppressParams]>,
+    ) -> Result<Launch<Vec<Answer>>, Fault> {
+        self.detect(hw, batch, parts, suppression).map(Launch::Done)
+    }
+
+    /// Each image's answer to a batch [`Self::launch`] queued.
+    ///
+    /// # Errors
+    ///
+    /// The session's failure; [`Fault::Failed`] for a batch this session did not queue (the
+    /// default: a session that queues nothing).
+    fn finish(&mut self, pending: Pending) -> Result<Vec<Answer>, Fault> {
+        let _ = pending;
+        Err(not_queued())
+    }
 }
 
 impl DetectRun for Box<dyn DetectRun> {
@@ -269,6 +297,20 @@ impl DetectRun for Box<dyn DetectRun> {
         suppression: Option<&[SuppressParams]>,
     ) -> Result<Vec<Answer>, Fault> {
         (**self).detect(hw, batch, parts, suppression)
+    }
+
+    fn launch(
+        &mut self,
+        hw: (usize, usize),
+        batch: usize,
+        parts: &[DeviceSource],
+        suppression: Option<&[SuppressParams]>,
+    ) -> Result<Launch<Vec<Answer>>, Fault> {
+        (**self).launch(hw, batch, parts, suppression)
+    }
+
+    fn finish(&mut self, pending: Pending) -> Result<Vec<Answer>, Fault> {
+        (**self).finish(pending)
     }
 }
 
@@ -379,24 +421,64 @@ fn no_suppression_field(ask: &CallSuppression) -> Option<&'static str> {
     }
 }
 
-impl<R: DetectRun> Forward for YoloForward<R> {
-    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+/// What a detector batch is before the card runs it: its device ranges, shape, rows per call and
+/// the suppression its calls asked for.
+struct Prepared {
+    parts: Vec<DeviceSource>,
+    hw: (usize, usize),
+    rows: Vec<usize>,
+    batch: usize,
+    setting: Setting,
+}
+
+impl Prepared {
+    /// The suppression rows the session writes, one per image; `None` for the model's own.
+    fn device(&self) -> Option<&[SuppressParams]> {
+        match &self.setting {
+            Setting::Device(rows) => Some(rows.as_slice()),
+            _ => None,
+        }
+    }
+}
+
+/// A batch [`YoloForward::launch`] queued: the session's record of it and what its answer is cut
+/// by.
+struct QueuedDetect {
+    pending: Pending,
+    rows: Vec<usize>,
+    batch: usize,
+    setting: Setting,
+}
+
+impl<R: DetectRun> YoloForward<R> {
+    fn prepare(&mut self, jobs: &[&InferJob]) -> Result<Prepared, Fault> {
         let (parts, rows) = first_inputs(jobs)?;
         let hw = first_input_hw(jobs)?;
         let batch: usize = rows.iter().sum();
         let setting = self.setting(hw, jobs, &rows)?;
-        let device = match &setting {
-            Setting::Device(rows) => Some(rows.as_slice()),
-            _ => None,
-        };
-        let mut answers = self.run.detect(hw, batch, &parts, device)?;
+        Ok(Prepared {
+            parts,
+            hw,
+            rows,
+            batch,
+            setting,
+        })
+    }
+
+    /// Each call's `output0` from the session's `answers` to a batch of `batch` images, `rows`
+    /// per call, narrowed by `setting` where the session could not suppress.
+    fn answer(
+        &self,
+        (batch, rows, setting): (usize, &[usize], &Setting),
+        mut answers: Vec<Answer>,
+    ) -> Result<Vec<Outputs>, Fault> {
         if answers.len() != batch {
             return Err(Fault::Failed(format!(
                 "a detector answered {} images of {batch}",
                 answers.len()
             )));
         }
-        if let Setting::Narrow(asks) = &setting {
+        if let Setting::Narrow(asks) = setting {
             answers = answers
                 .into_iter()
                 .zip(asks)
@@ -415,6 +497,35 @@ impl<R: DetectRun> Forward for YoloForward<R> {
                 )])
             })
             .collect()
+    }
+}
+
+impl<R: DetectRun> Forward for YoloForward<R> {
+    fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+        let p = self.prepare(jobs)?;
+        let answers = self.run.detect(p.hw, p.batch, &p.parts, p.device())?;
+        self.answer((p.batch, &p.rows, &p.setting), answers)
+    }
+
+    fn launch(&mut self, jobs: &[&InferJob]) -> Result<Launch, Fault> {
+        let p = self.prepare(jobs)?;
+        match self.run.launch(p.hw, p.batch, &p.parts, p.device())? {
+            Launch::Done(answers) => self
+                .answer((p.batch, &p.rows, &p.setting), answers)
+                .map(Launch::Done),
+            Launch::Queued(pending) => Ok(Launch::Queued(Pending::new(QueuedDetect {
+                pending,
+                rows: p.rows,
+                batch: p.batch,
+                setting: p.setting,
+            }))),
+        }
+    }
+
+    fn finish(&mut self, _jobs: &[&InferJob], pending: Pending) -> Result<Vec<Outputs>, Fault> {
+        let queued: QueuedDetect = pending.take()?;
+        let answers = self.run.finish(queued.pending)?;
+        self.answer((queued.batch, &queued.rows, &queued.setting), answers)
     }
 }
 

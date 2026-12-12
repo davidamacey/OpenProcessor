@@ -595,3 +595,98 @@ fn an_end_to_end_head_refuses_iou_and_agnostic_naming_the_field() {
         );
     }
 }
+
+/// A session over a fake stream: a launch queues the batch and its finish answers it with the
+/// rows `Settable` gives; `log` says what ran.
+struct Queuing(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+const QUEUED_ROWS: [([f32; 4], f32, u32); 3] =
+    [([0.0; 4], 0.9, 1), ([1.0; 4], 0.5, 1), ([2.0; 4], 0.2, 1)];
+
+impl DetectRun for Queuing {
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<SuppressParams>, Fault> {
+        Ok(None)
+    }
+
+    fn detect(
+        &mut self,
+        _hw: (usize, usize),
+        batch: usize,
+        _parts: &[DeviceSource],
+        _suppression: Option<&[SuppressParams]>,
+    ) -> Result<Vec<Answer>, Fault> {
+        self.0.lock().expect("lock").push(format!("detect {batch}"));
+        Ok(vec![answer(&QUEUED_ROWS); batch])
+    }
+
+    fn launch(
+        &mut self,
+        _hw: (usize, usize),
+        batch: usize,
+        _parts: &[DeviceSource],
+        _suppression: Option<&[SuppressParams]>,
+    ) -> Result<Launch<Vec<Answer>>, Fault> {
+        self.0.lock().expect("lock").push(format!("launch {batch}"));
+        Ok(Launch::Queued(Pending::new(batch)))
+    }
+
+    fn finish(&mut self, pending: Pending) -> Result<Vec<Answer>, Fault> {
+        let batch: usize = pending.take()?;
+        self.0.lock().expect("lock").push(format!("finish {batch}"));
+        Ok(vec![answer(&QUEUED_ROWS); batch])
+    }
+}
+
+#[test]
+fn a_launched_batch_is_answered_at_its_finish_as_the_one_step_pass_answers_it() {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut forward = YoloForward::new(Queuing(std::sync::Arc::clone(&log)));
+    // the narrowing a session with no suppression of its own leaves to the host survives the split
+    let capped = asking(
+        call(1, &[2, 3, 64, 64]),
+        CallSuppression {
+            conf: Some(0.6),
+            ..CallSuppression::NONE
+        },
+    );
+    let plain = call(2, &[1, 3, 64, 64]);
+    let jobs = [&capped, &plain];
+    let Launch::Queued(pending) = forward.launch(&jobs).expect("launched") else {
+        panic!("a session that queues is launched, not run to its answers");
+    };
+    assert_eq!(
+        *log.lock().expect("lock"),
+        ["launch 3"],
+        "nothing waited for"
+    );
+    let got = forward.finish(&jobs, pending).expect("finished");
+    let want = forward.forward(&jobs).expect("one step");
+    assert_eq!(
+        *log.lock().expect("lock"),
+        ["launch 3", "finish 3", "detect 3"]
+    );
+    let data = |o: &[Outputs]| -> Vec<Vec<u8>> { o.iter().map(|t| t[0].data.to_vec()).collect() };
+    assert_eq!(data(&got), data(&want));
+    let score = |o: &Outputs, row: usize| {
+        let at = (row * 6 + 4) * 4;
+        f32::from_le_bytes(o[0].data[at..at + 4].try_into().expect("4 bytes"))
+    };
+    assert_eq!(
+        (score(&got[0], 0), score(&got[0], 1)),
+        (0.9, 0.0),
+        "call one keeps only its rows above 0.6"
+    );
+    assert_eq!(score(&got[1], 1), 0.5, "call two keeps every row");
+}
+
+#[test]
+fn a_finish_handed_a_batch_this_forward_pass_did_not_queue_is_refused() {
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut forward = YoloForward::new(Queuing(log));
+    let job = call(1, &[1, 3, 64, 64]);
+    let refused = forward.finish(&[&job], Pending::new("another session's"));
+    assert!(matches!(refused, Err(Fault::Failed(_))), "{refused:?}");
+}

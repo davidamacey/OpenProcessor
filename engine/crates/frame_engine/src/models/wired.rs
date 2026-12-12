@@ -13,6 +13,7 @@
 //! outputs it asked for in its order. The engine opens the real `Forward` (a device session);
 //! tests open one over the family's CPU reference.
 
+use std::any::Any;
 use std::sync::Arc;
 
 use gpu_frame::OutputTensor;
@@ -37,9 +38,10 @@ pub trait Forward: Send + 'static {
     fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault>;
 
     /// [`Self::forward`] split in two: queue the pass on the card and return before its outputs
-    /// are read, so the runtime can queue the next batch behind it ([`Launch::Queued`]). The
-    /// default runs the pass to the end ([`Launch::Done`]); a session that holds the card's work
-    /// in flight overrides it and holds, until the closure ran, everything that work uses.
+    /// are read, so the runtime can queue the next batch behind it ([`Launch::Queued`]);
+    /// [`Self::finish`] answers it. The default runs the pass to the end ([`Launch::Done`]); a
+    /// session that holds the card's work in flight overrides both and holds, until the pass is
+    /// finished, everything that work uses.
     ///
     /// # Errors
     ///
@@ -47,19 +49,55 @@ pub trait Forward: Send + 'static {
     fn launch(&mut self, jobs: &[&InferJob]) -> Result<Launch, Fault> {
         self.forward(jobs).map(Launch::Done)
     }
+
+    /// Waits for the pass [`Self::launch`] queued for `jobs` and answers it as [`Self::forward`]
+    /// would have.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::forward`]; [`Fault::Failed`] for a pass this forward pass did not queue (the
+    /// default: a forward pass that queues nothing).
+    fn finish(&mut self, jobs: &[&InferJob], pending: Pending) -> Result<Vec<Outputs>, Fault> {
+        let _ = (jobs, pending);
+        Err(not_queued())
+    }
 }
 
-/// What [`Forward::launch`] came to.
-pub enum Launch {
-    /// The pass is finished: one answer per job, in order.
-    Done(Vec<Outputs>),
-    /// The pass is queued on the card.
-    Queued(Wait),
+/// What a launch came to: the answer, or a pass queued on the card.
+pub enum Launch<T = Vec<Outputs>> {
+    /// The pass is finished.
+    Done(T),
+    /// The pass is queued on the card; the session that queued it finishes it.
+    Queued(Pending),
 }
 
-/// What waits for a queued pass: given the forward pass that launched it, it returns what
-/// [`Forward::forward`] would have.
-pub type Wait = Box<dyn FnOnce(&mut dyn Forward) -> Result<Vec<Outputs>, Fault> + Send>;
+/// A pass a session queued and has not answered: its own record of it, handed back to the same
+/// session to finish. A session that is handed another's refuses it.
+pub struct Pending(Box<dyn Any + Send>);
+
+impl Pending {
+    /// A queued pass recorded as `pass`.
+    pub fn new<T: Any + Send>(pass: T) -> Self {
+        Self(Box::new(pass))
+    }
+
+    /// The record of the pass, when it is a `T`.
+    ///
+    /// # Errors
+    ///
+    /// [`Fault::Failed`] for a pass another kind of session queued.
+    pub fn take<T: Any>(self) -> Result<T, Fault> {
+        self.0.downcast::<T>().map(|pass| *pass).map_err(|_| {
+            Fault::Failed("a queued pass handed to a session that did not queue it".into())
+        })
+    }
+}
+
+/// The failure of a finish asked of a session that queues nothing.
+#[must_use]
+pub fn not_queued() -> Fault {
+    Fault::Failed("a pass finished on a session that queues none".into())
+}
 
 /// Opens a family's session on the card being loaded (weights through `ctx.weights`).
 pub type Open<D> =
@@ -215,9 +253,9 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
         }
         match self.forward.launch(&jobs)? {
             Launch::Done(full) => pick_all(&self.id, &jobs, full).map(Launched::Done),
-            Launch::Queued(wait) => Ok(Launched::Queued(Box::new(move |model, batch| {
+            Launch::Queued(pending) => Ok(Launched::Queued(Box::new(move |model, batch| {
                 let jobs: Vec<&InferJob> = batch.items.iter().map(|i| &i.item).collect();
-                let full = wait(model.forward.as_mut())?;
+                let full = model.forward.finish(&jobs, pending)?;
                 pick_all(&model.id, &jobs, full)
             }))),
         }
@@ -764,12 +802,14 @@ mod tests {
                 .iter()
                 .map(|j| usize::try_from(call_rows(&j.inputs)).expect("rows"))
                 .collect();
-            let log = Arc::clone(&self.log);
-            log.lock().unwrap().push(format!("launch {rows:?}"));
-            Ok(Launch::Queued(Box::new(move |_forward| {
-                log.lock().unwrap().push(format!("wait {rows:?}"));
-                Ok(Self::answer(&rows))
-            })))
+            self.log.lock().unwrap().push(format!("launch {rows:?}"));
+            Ok(Launch::Queued(Pending::new(rows)))
+        }
+
+        fn finish(&mut self, _jobs: &[&InferJob], pending: Pending) -> Result<Vec<Outputs>, Fault> {
+            let rows: Vec<usize> = pending.take()?;
+            self.log.lock().unwrap().push(format!("wait {rows:?}"));
+            Ok(Self::answer(&rows))
         }
     }
 
