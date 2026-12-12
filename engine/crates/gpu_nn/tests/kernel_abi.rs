@@ -56,6 +56,7 @@ const CONVMMA_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/convm
 const CONVMMA_CONV: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/conv_mma.rs");
 const CONVMMA_ATTN: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/attn_flash.rs");
 const CONVMMA_LAYERS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/layers.rs");
+const CONVMMA_SE_GATE: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/se_gate.rs");
 const CONVMMA_VTRANS: &str = include_str!("../../../kernels/op-nn-kernels/src/convmma/vtrans.rs");
 
 const OCR16_WINDOW: &str = include_str!("../../../kernels/op-nn-kernels/src/ocr16/window.rs");
@@ -69,7 +70,7 @@ const SDPA: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/sdpa.rs
 const ROWS: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/rows.rs");
 const ATTN_MOD: &str = include_str!("../../../kernels/op-nn-kernels/src/attn/mod.rs");
 
-const SOURCES: [&str; 48] = [
+const SOURCES: [&str; 49] = [
     FINITE,
     ROWS_ABOVE,
     VPREP_CONVERT,
@@ -84,6 +85,7 @@ const SOURCES: [&str; 48] = [
     CONVMMA_CONV,
     CONVMMA_ATTN,
     CONVMMA_VTRANS,
+    CONVMMA_SE_GATE,
     ACTIVATION,
     EPILOGUE,
     LAYOUT,
@@ -402,6 +404,14 @@ fn the_convmma_layer_entries_are_the_area_entries_of_their_file() {
 #[test]
 fn the_convmma_launch_shapes_share_the_device_constants() {
     assert_eq!(constant(CONVMMA_MOD, "BK"), convmma::BK);
+    assert_eq!(constant(CONVMMA_SE_GATE, "SE_THREADS"), convmma::SE_THREADS);
+    assert_eq!(constant(COMMON, "AVGPOOL_THREADS"), convmma::SE_THREADS);
+    let device_code = CONVMMA_MOD
+        .split("pub const ACT_PRELU: u32 = ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .and_then(|code| code.trim().parse::<u32>().ok());
+    assert_eq!(device_code, Some(convmma::ACT_PRELU));
     assert_eq!(constant(CONVMMA_ATTN, "ATTN_WARPS"), convmma::ATTN_WARPS);
     assert_eq!(
         constant(CONVMMA_ATTN, "ATTN_KEY_DIM"),

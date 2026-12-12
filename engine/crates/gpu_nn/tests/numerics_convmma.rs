@@ -580,6 +580,63 @@ fn a_tolerance_row_exists_for_every_tile() {
     }
 }
 
+/// Plan 12 K2 (a): a per-channel `PReLU` slope in the epilogue rounds the convolution to FP16 first and
+/// then scales the negative values, so the bytes are those of the convolution followed by the separate
+/// `PReLU` layer, whatever the shape (odd output channels, a view of a wider buffer, a stride of 2).
+#[test]
+fn the_prelu_epilogue_is_the_conv_then_the_separate_prelu_bit_for_bit() {
+    let mut negatives = 0;
+    for (i, case) in cases().into_iter().enumerate() {
+        let case = Case {
+            act: Activation::None,
+            residual: false,
+            ..case
+        };
+        let d = data(&case, 40 + i as u32);
+        let s = &case.shape;
+        let (oh, ow) = s.out_size().expect("a valid case");
+        let slope = values(s.c_out, 90 + i as u32, 0.0, 0.5);
+        let two_steps = convmma::prelu(
+            &MapShape {
+                batch: s.batch,
+                h: oh,
+                w: ow,
+                c: s.c_out,
+            },
+            (&emulated(&case, &d), Layout::dense(oh, ow, s.c_out)),
+            &slope,
+        );
+        let mut fused = vec![f16::ZERO; two_steps.len()];
+        let g = convmma::Geometry {
+            shape: *s,
+            wc: d.wc,
+            w_stride: s.k * s.k * d.wc,
+            src: src_layout(&case),
+            src_z: 0,
+            w_z: 0,
+            dst: Layout::dense(oh, ow, s.c_out),
+            dst_z: 0,
+            groups: 1,
+        };
+        convmma::conv_into(
+            &mut fused,
+            &g,
+            &MmaOperands {
+                src: &d.src,
+                weight: &d.weight,
+                bias: &d.bias,
+                act: Activation::None,
+                alpha: 1.0,
+                residual: None,
+                slope: Some(&slope),
+            },
+        );
+        assert_eq!(bits(&fused), bits(&two_steps), "{}", case.name);
+        negatives += two_steps.iter().filter(|v| v.to_f32() < 0.0).count();
+    }
+    assert!(negatives > 100, "the cases must hold negative results");
+}
+
 #[test]
 fn the_operands_struct_names_what_the_kernel_reads() {
     // The kernel takes `alpha` before the bias: scale 0.5 halves the sum, not the bias.
@@ -609,6 +666,7 @@ fn the_operands_struct_names_what_the_kernel_reads() {
             act: Activation::None,
             alpha: 0.5,
             residual: None,
+            slope: None,
         },
     );
     // sum = 8 * 0.25 = 2; 2 * 0.5 + 1 = 2.

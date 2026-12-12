@@ -668,23 +668,84 @@ pub(crate) use upsample2_entry;
 
 /// Threads per block of the global average pool (eight warps); the launchers mirror this value
 /// (`tests/kernel_abi.rs`).
-#[cfg(any(feature = "yolo", feature = "ocr16"))]
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
 pub const AVGPOOL_THREADS: usize = 256;
 /// Channels one block of the global average pool covers, one per lane.
-#[cfg(any(feature = "yolo", feature = "ocr16"))]
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
 pub const AVGPOOL_CHANNELS: usize = 32;
 /// Groups the global average pool sums at once: one per row of [`AVGPOOL_CHANNELS`] threads.
-#[cfg(any(feature = "yolo", feature = "ocr16"))]
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
 pub const AVGPOOL_ROWS: usize = AVGPOOL_THREADS / AVGPOOL_CHANNELS;
 /// Pixels summed in sequence into a block sum.
-#[cfg(any(feature = "yolo", feature = "ocr16"))]
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
 pub const AVGPOOL_ACC_BLOCK: usize = 16;
 /// Block sums added in sequence into a group sum.
-#[cfg(any(feature = "yolo", feature = "ocr16"))]
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
 pub const AVGPOOL_ACC_GROUP: usize = 16;
 
-/// Defines the global average pool (`yolo_avgpool_f32`, `ocr16_gpool_f16`) over elements of storage
-/// `$e`: sums in FP32, one rounding on the store. See `yolo::avgpool` for the order of the sums.
+/// The sum of the pixels of channel `$ch` of image `$n` for one thread of a block of [`AVGPOOL_THREADS`]
+/// threads that all run it (it has barriers), in the order [`avgpool_entry`] documents: the value of the
+/// threads of the first row of [`AVGPOOL_CHANNELS`] lanes is the channel's sum, the other rows' is 0.
+/// `$groups` is a pointer to `AVGPOOL_THREADS` FP32 slots of shared memory nothing else uses meanwhile.
+/// A macro because a shared-memory pointer cannot cross a function.
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
+macro_rules! avgpool_sum {
+    ($e:ty, $src:ident, $groups:expr, ($n:expr, $ch:expr, $live:expr), ($pixels:expr, $src_pix:expr, $src_img:expr)) => {{
+        let groups: *mut f32 = $groups;
+        let tid = cuda_device::thread::threadIdx_x() as usize;
+        let row = tid / $crate::common::AVGPOOL_CHANNELS;
+        let lane = tid % $crate::common::AVGPOOL_CHANNELS;
+        let (n, ch, live, pixels) = ($n, $ch, $live, $pixels);
+        let span = $crate::common::AVGPOOL_ACC_BLOCK * $crate::common::AVGPOOL_ACC_GROUP;
+        let count = pixels.div_ceil(span);
+        // `gpu_nn::reference::yolo::avgpool` is the host copy of this order.
+        let mut sum = 0.0f32;
+        let mut first = 0;
+        while first < count {
+            let g = first + row;
+            let mut group = 0.0f32;
+            if live && g < count {
+                let mut p = g * span;
+                let end = if p + span < pixels { p + span } else { pixels };
+                while p < end {
+                    let stop = if p + $crate::common::AVGPOOL_ACC_BLOCK < end {
+                        p + $crate::common::AVGPOOL_ACC_BLOCK
+                    } else {
+                        end
+                    };
+                    let mut block = 0.0f32;
+                    while p < stop {
+                        block += <$e as $crate::common::Act>::load(
+                            $src[n * $src_img as usize + p * $src_pix as usize + ch],
+                        );
+                        p += 1;
+                    }
+                    group += block;
+                }
+            }
+            // SAFETY: `tid < AVGPOOL_THREADS`, the array's length; one writer per slot.
+            unsafe { *groups.add(tid) = group };
+            cuda_device::thread::sync_threads();
+            if row == 0 {
+                let mut j = 0;
+                while j < $crate::common::AVGPOOL_ROWS && first + j < count {
+                    // SAFETY: `j * AVGPOOL_CHANNELS + lane < AVGPOOL_THREADS`, written before the barrier.
+                    sum += unsafe { *groups.add(j * $crate::common::AVGPOOL_CHANNELS + lane) };
+                    j += 1;
+                }
+            }
+            // The next round overwrites the group sums.
+            cuda_device::thread::sync_threads();
+            first += $crate::common::AVGPOOL_ROWS;
+        }
+        sum
+    }};
+}
+#[cfg(any(feature = "yolo", feature = "ocr16", feature = "convmma"))]
+pub(crate) use avgpool_sum;
+
+/// Defines the global average pool (`yolo_avgpool_f32`, `ocr16_gpool_f16`) over elements of storage `$e`:
+/// sums in FP32, one rounding on the store. See `yolo::avgpool` for the order of the sums.
 #[cfg(any(feature = "yolo", feature = "ocr16"))]
 macro_rules! avgpool_entry {
     ($name:ident, $e:ty) => {
@@ -712,58 +773,19 @@ macro_rules! avgpool_entry {
             // barriers.
             let groups = unsafe { cuda_device::SharedArray::as_raw_mut_ptr(&raw mut GROUPS) };
             let tid = thread::threadIdx_x() as usize;
-            let (lane, row) = (
-                tid % $crate::common::AVGPOOL_CHANNELS,
-                tid / $crate::common::AVGPOOL_CHANNELS,
-            );
+            let lane = tid % $crate::common::AVGPOOL_CHANNELS;
             let ch = thread::blockIdx_x() as usize * $crate::common::AVGPOOL_CHANNELS + lane;
             let n = thread::blockIdx_y() as usize;
             let (pixels, c) = (pixels as usize, c as usize);
             let live = ch < c && n < batch as usize;
-            let span = $crate::common::AVGPOOL_ACC_BLOCK * $crate::common::AVGPOOL_ACC_GROUP;
-            let count = pixels.div_ceil(span);
-            // `gpu_nn::reference::yolo::avgpool` is the host copy of this order.
-            let mut sum = 0.0f32;
-            let mut first = 0;
-            while first < count {
-                let g = first + row;
-                let mut group = 0.0f32;
-                if live && g < count {
-                    let mut p = g * span;
-                    let end = if p + span < pixels { p + span } else { pixels };
-                    while p < end {
-                        let stop = if p + $crate::common::AVGPOOL_ACC_BLOCK < end {
-                            p + $crate::common::AVGPOOL_ACC_BLOCK
-                        } else {
-                            end
-                        };
-                        let mut block = 0.0f32;
-                        while p < stop {
-                            block += <$e as $crate::common::Act>::load(
-                                src[n * src_img as usize + p * src_pix as usize + ch],
-                            );
-                            p += 1;
-                        }
-                        group += block;
-                    }
-                }
-                // SAFETY: `tid < AVGPOOL_THREADS`, the array's length; one writer per slot.
-                unsafe { *groups.add(tid) = group };
-                thread::sync_threads();
-                if row == 0 {
-                    let mut j = 0;
-                    while j < $crate::common::AVGPOOL_ROWS && first + j < count {
-                        // SAFETY: `j * AVGPOOL_CHANNELS + lane < AVGPOOL_THREADS`, written before
-                        // the barrier.
-                        sum += unsafe { *groups.add(j * $crate::common::AVGPOOL_CHANNELS + lane) };
-                        j += 1;
-                    }
-                }
-                // The next round overwrites the group sums.
-                thread::sync_threads();
-                first += $crate::common::AVGPOOL_ROWS;
-            }
-            if row == 0 && live {
+            let sum = $crate::common::avgpool_sum!(
+                $e,
+                src,
+                groups,
+                (n, ch, live),
+                (pixels, src_pix, src_img)
+            );
+            if tid / $crate::common::AVGPOOL_CHANNELS == 0 && live {
                 // SAFETY: `ch < c` and `n < batch`: an output the launcher sized `dst` for, owned by
                 // this thread alone (the first row of the one block of its channel and image).
                 unsafe {

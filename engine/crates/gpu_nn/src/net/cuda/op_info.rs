@@ -82,6 +82,8 @@ impl Op {
                 | Self::Pool16(_)
                 | Self::MaxBlur16(_)
                 | Self::Prelu16(_)
+                | Self::SeGate16(_)
+                | Self::DwPair16(_)
                 | Self::AttnFlash(_)
                 | Self::AttnGemm(_)
                 | Self::Cast(_)
@@ -164,6 +166,8 @@ impl Op {
             Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],
             Self::MaxBlur16(_) => &[(Convmma, "convmma_maxblur_f16")],
             Self::Prelu16(_) => &[(Convmma, "convmma_prelu_f16")],
+            Self::SeGate16(_) => &[(Convmma, "convmma_se_gate_f16")],
+            Self::DwPair16(_) => &[(Convmma, "convmma_dwpair_f16")],
             Self::AttnFlash(_) => &[(Convmma, "convmma_attn_f16")],
             // The two products' tile entries are `AttnGemmOp::tiles`.
             Self::AttnGemm(_) => &[(Convmma, "convmma_vtrans_f16"), (Norm, "norm_softmax_f16")],

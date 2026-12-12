@@ -19,7 +19,7 @@ use super::conv::{check_holds, view_len};
 use super::launch::{u32_of, unsupported};
 use super::norm::Norm;
 use super::{NnKernels, NnRuntime};
-use crate::shape::{Activation, AttnShape, ConvShape, Layout};
+use crate::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
 
 /// A block tile of the convolution kernel: one entry point each. Every tile walks `K` in steps of
 /// 32 through a `cp.async` pipeline of [`Tile::stages`] stages.
@@ -126,6 +126,9 @@ impl Tile {
 
 /// `K` elements per stage (`convmma::BK`).
 pub const BK: usize = 32;
+/// The `act` code of the per-channel `PReLU` epilogue (`convmma::ACT_PRELU`; the codes 0 to 5 are
+/// [`Activation::code`]'s).
+pub const ACT_PRELU: u32 = 6;
 /// Warps of the fused attention block (`ATTN_WARPS`).
 pub const ATTN_WARPS: usize = 4;
 /// Query and key channels per head of the fused kernel (`ATTN_KEY_DIM`).
@@ -164,13 +167,16 @@ pub const ENTRIES: &[&str] = &[
     "convmma_upsample2_f16",
     "convmma_maxblur_f16",
     "convmma_prelu_f16",
+    "convmma_dwpair_f16",
+    "convmma_se_gate_f16",
     "convmma_cast_f16_f32",
     "convmma_cast_f32_f16",
 ];
 
 /// The parameter list every tile entry shares (`tests/kernel_abi.rs` compares it with the device
 /// source).
-pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], res: &[u16], y: DisjointSlice<u16>, \
+pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], slope: &[f32], res: &[u16], \
+     y: DisjointSlice<u16>, \
      batch: u32, h: u32, w: u32, c_in: u32, wc: u32, oh: u32, ow: u32, c_out: u32, k: u32, \
      stride: u32, pad: u32, src_pix: u32, src_img: u32, src_z: u32, w_stride: u32, w_z: u32, \
      dst_pix: u32, dst_img: u32, dst_z: u32, res_pix: u32, res_img: u32, act: u32, has_res: u32, \
@@ -178,6 +184,12 @@ pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], res: &[u16], y:
 
 /// The other kernels' parameter lists.
 pub const ABI: &[(&str, &str)] = &[
+    (
+        "convmma_se_gate_f16",
+        "x: &[u16], w1: &[u16], b1: &[f32], w2: &[u16], b2: &[f32], gate: DisjointSlice<u16>, \
+         pixels: u32, c: u32, se: u32, wc1: u32, wc2: u32, src_pix: u32, src_img: u32, \
+         gate_img: u32",
+    ),
     (
         "convmma_attn_f16",
         "qkv: &[u16], ctx: DisjointSlice<u16>, v_out: DisjointSlice<u16>, n: u32, scale: f32, \
@@ -191,6 +203,16 @@ pub const ABI: &[(&str, &str)] = &[
     ),
 ];
 
+/// Threads per block of the squeeze-excite gate (`se_gate::SE_THREADS`, the global pool's own).
+pub const SE_THREADS: usize = 256;
+
+/// Dynamic shared memory of the squeeze-excite gate's block, in bytes (`se_gate::se_shared_bytes`): the
+/// pool's group sums, then the pooled and the hidden vectors as FP16 padded to whole `k16` slices.
+#[must_use]
+pub const fn se_shared_bytes(wc1: usize, wc2: usize) -> usize {
+    SE_THREADS * 4 + (wc1.next_multiple_of(16) + wc2.next_multiple_of(16)) * 2
+}
+
 /// A view of an FP16 NHWC buffer: the slice from the view's first channel and row and its strides.
 #[derive(Debug, Clone, Copy)]
 pub struct Operand<'a> {
@@ -198,6 +220,33 @@ pub struct Operand<'a> {
     pub data: &'a CudaView<'a, u16>,
     /// Its strides.
     pub layout: Layout,
+}
+
+/// One 1 x 1 convolution of the squeeze-excite gate: FP16 weights `[rows][wc]` and an FP32 bias.
+#[derive(Debug, Clone, Copy)]
+pub struct GateConv<'a> {
+    /// The weights, rows `wc` apart.
+    pub weight: &'a CudaView<'a, u16>,
+    /// The weights' input-channel stride: a multiple of 8, at least the input channels.
+    pub wc: usize,
+    /// One FP32 bias per output channel.
+    pub bias: &'a CudaView<'a, f32>,
+}
+
+/// A squeeze-excite gate: the mean of each image's pixels per channel, a 1 x 1 convolution to `se`
+/// channels with `ReLU`, and a 1 x 1 convolution back to the map's channels with the hard sigmoid.
+#[derive(Debug, Clone, Copy)]
+pub struct SeGateArgs<'a> {
+    /// The map: `batch` images of `h * w` pixels of `c` channels.
+    pub shape: MapShape,
+    /// The map's view.
+    pub src: Operand<'a>,
+    /// The squeeze: `c` input channels, `se` output channels.
+    pub squeeze: GateConv<'a>,
+    /// The hidden channels (a multiple of 8).
+    pub se: usize,
+    /// The excite: `se` input channels, `c` output channels.
+    pub excite: GateConv<'a>,
 }
 
 /// The geometry of one launch: a convolution (`groups == 1`), or one of the attention's two
@@ -237,6 +286,10 @@ pub struct ConvArgs<'a> {
     pub alpha: f32,
     /// A residual added after the activation (one group only).
     pub residual: Option<Operand<'a>>,
+    /// One FP32 `PReLU` slope per output channel, applied to the result rounded to FP16: the
+    /// convolution and the separate `PReLU` layer in one launch, with the same bytes. Needs
+    /// [`Activation::None`], no residual and one group.
+    pub slope: Option<&'a CudaView<'a, f32>>,
 }
 
 /// The `convmma` kernels, loaded for one device.
@@ -245,6 +298,7 @@ pub struct ConvMma {
     tiles: Vec<(Tile, CudaFunction)>,
     attn: CudaFunction,
     vtrans: CudaFunction,
+    se_gate: CudaFunction,
 }
 
 /// Dynamic shared memory a block may use without an opt-in, in bytes (CUDA C++ Programming Guide,
@@ -301,6 +355,15 @@ fn check_conv<'a>(
     }
     if args.residual.is_some() && g.groups != 1 {
         return Err(unsupported(context, "a residual needs a single group"));
+    }
+    if let Some(slope) = args.slope {
+        if args.act != Activation::None || args.residual.is_some() || g.groups != 1 {
+            return Err(unsupported(
+                context,
+                "a PReLU slope needs no activation, no residual and a single group",
+            ));
+        }
+        check_holds(context, s.c_out, slope.len())?;
     }
     for (what, value) in [
         ("c_in", s.c_in),
@@ -414,6 +477,7 @@ impl ConvMma {
             tiles,
             attn: kernels.function("convmma_attn_f16")?,
             vtrans: kernels.function("convmma_vtrans_f16")?,
+            se_gate: kernels.function("convmma_se_gate_f16")?,
         })
     }
 
@@ -467,7 +531,11 @@ impl ConvMma {
             g.dst_z,
             res.layout.pix,
             res.layout.img,
-            args.act.code() as usize,
+            if args.slope.is_some() {
+                ACT_PRELU as usize
+            } else {
+                args.act.code() as usize
+            },
             has_res,
         ];
         let words = scalars
@@ -483,10 +551,13 @@ impl ConvMma {
             block_dim: (u32_of(context, tile.threads())?, 1, 1),
             shared_mem_bytes: u32_of(context, tile.shared_bytes())?,
         };
+        // Never read without a slope; the bias stands in.
+        let slope = args.slope.unwrap_or(args.bias);
         let lens = [
             args.src.data.len() as u64,
             args.weight.len() as u64,
             args.bias.len() as u64,
+            slope.len() as u64,
             res.data.len() as u64,
             dst.len() as u64,
         ];
@@ -498,19 +569,132 @@ impl ConvMma {
             .arg(&lens[1])
             .arg(args.bias)
             .arg(&lens[2])
-            .arg(res.data)
+            .arg(slope)
             .arg(&lens[3])
+            .arg(res.data)
+            .arg(&lens[4])
             .arg(&mut *dst)
-            .arg(&lens[4]);
+            .arg(&lens[5]);
         for word in &words {
             launch.arg(word);
         }
         launch.arg(&args.alpha);
-        // SAFETY: the kernel is one of the five tile entries of `TILE_ABI`: five slices (pointer,
+        // SAFETY: the kernel is one of the tile entries of `TILE_ABI`: six slices (pointer,
         // `u64` length) then 23 `u32` in the order of `scalars`, then the `f32` `alpha`. The checks
-        // above put every input, weight, bias, residual and output element a block reads or writes
-        // inside its slice; the shared memory is `Tile::shared_bytes`; each output element belongs
+        // above put every input, weight, bias, slope, residual and output element a block reads or
+        // writes inside its slice; the shared memory is `Tile::shared_bytes`; each output element belongs
         // to one thread.
+        unsafe { launch.launch(grid) }?;
+        Ok(())
+    }
+
+    /// A squeeze-excite gate in one launch: `gate[n][ch] = hard_sigmoid(excite(relu(squeeze(mean(src[n])))))`,
+    /// the bytes of the global pool launch and the two convolutions that follow it, written as one pixel
+    /// of `c` channels per image through `gate_layout`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for an empty map, channels or hidden channels that are not multiples of 8,
+    /// a weight stride below its input channels or not a multiple of 8, or a block that needs more than
+    /// 48 KiB of shared memory; [`Error::BufferLength`] when a view or the weights do not cover what
+    /// the shape touches; a launch error.
+    pub fn se_gate(
+        &self,
+        stream: &CudaStream,
+        args: &SeGateArgs<'_>,
+        (gate, gate_layout): (&mut CudaViewMut<'_, u16>, Layout),
+    ) -> Result<(), Error> {
+        let context = "se_gate";
+        let SeGateArgs {
+            shape,
+            src,
+            squeeze,
+            se,
+            excite,
+        } = *args;
+        let MapShape { batch, h, w, c } = shape;
+        let pixels = h * w;
+        if batch == 0 || pixels == 0 || c == 0 || se == 0 {
+            return Err(unsupported(context, "an empty map or no hidden channels"));
+        }
+        for (what, value) in [
+            ("c", c),
+            ("se", se),
+            ("the squeeze weight stride", squeeze.wc),
+            ("the excite weight stride", excite.wc),
+        ] {
+            aligned(context, what, value)?;
+        }
+        if squeeze.wc < c || excite.wc < se {
+            return Err(unsupported(
+                context,
+                "a weight stride is below its convolution's input channels",
+            ));
+        }
+        let shared = se_shared_bytes(squeeze.wc, excite.wc);
+        if shared > SHARED_WITHOUT_OPT_IN {
+            return Err(unsupported(
+                context,
+                "the block needs more than 48 KiB of shared memory",
+            ));
+        }
+        check_holds(
+            context,
+            view_len(src.layout, batch, pixels, c),
+            src.data.len(),
+        )?;
+        check_holds(context, se * squeeze.wc, squeeze.weight.len())?;
+        check_holds(context, se, squeeze.bias.len())?;
+        check_holds(context, c * excite.wc, excite.weight.len())?;
+        check_holds(context, c, excite.bias.len())?;
+        check_holds(context, view_len(gate_layout, batch, 1, c), gate.len())?;
+        let words = [
+            pixels,
+            c,
+            se,
+            squeeze.wc,
+            excite.wc,
+            src.layout.pix,
+            src.layout.img,
+            gate_layout.img,
+        ]
+        .iter()
+        .map(|v| u32_of(context, *v))
+        .collect::<Result<Vec<_>, _>>()?;
+        let grid = LaunchConfig {
+            grid_dim: (u32_of(context, batch)?, 1, 1),
+            block_dim: (u32_of(context, SE_THREADS)?, 1, 1),
+            shared_mem_bytes: u32_of(context, shared)?,
+        };
+        let lens = [
+            src.data.len() as u64,
+            squeeze.weight.len() as u64,
+            squeeze.bias.len() as u64,
+            excite.weight.len() as u64,
+            excite.bias.len() as u64,
+            gate.len() as u64,
+        ];
+        let mut launch = stream.launch_builder(&self.se_gate);
+        launch
+            .arg(src.data)
+            .arg(&lens[0])
+            .arg(squeeze.weight)
+            .arg(&lens[1])
+            .arg(squeeze.bias)
+            .arg(&lens[2])
+            .arg(excite.weight)
+            .arg(&lens[3])
+            .arg(excite.bias)
+            .arg(&lens[4])
+            .arg(&mut *gate)
+            .arg(&lens[5]);
+        for word in &words {
+            launch.arg(word);
+        }
+        // SAFETY: the kernel is `convmma_se_gate_f16` of `ABI`: six slices (pointer, `u64` length) then
+        // eight `u32` in the order of `words`. The checks above put every map element, weight, bias and
+        // gate element a block reads or writes inside its slice; the shared memory is `se_shared_bytes`;
+        // a block writes only its own image's gate.
         unsafe { launch.launch(grid) }?;
         Ok(())
     }
@@ -754,6 +938,7 @@ impl ConvMma {
                 act: Activation::None,
                 alpha: scale,
                 residual: None,
+                slope: None,
             };
             self.conv(
                 stream,
@@ -777,6 +962,7 @@ impl ConvMma {
                 act: Activation::None,
                 alpha: 1.0,
                 residual: None,
+                slope: None,
             };
             self.conv(
                 stream,

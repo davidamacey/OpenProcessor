@@ -65,6 +65,9 @@ pub struct MmaOperands<'a> {
     pub alpha: f32,
     /// An optional residual (one group only).
     pub residual: Option<Residual<'a, f16>>,
+    /// A per-channel `PReLU` slope applied to the result rounded to FP16 (the fused epilogue of
+    /// `ACT_PRELU`); needs `act` [`Activation::None`] and no residual.
+    pub slope: Option<&'a [f32]>,
 }
 
 /// One `mma.m16n8k16`'s contribution folded into `acc`: the 16 exact products summed, rounded
@@ -104,6 +107,16 @@ fn accumulate(
     })
 }
 
+/// The `PReLU` of one FP16 value: a negative value times the FP32 slope rounded once, any other
+/// value as it is (what `convmma_prelu_f16` does to the stored convolution result).
+fn prelu_of(x: f16, slope: f32) -> f16 {
+    if x.to_f32() < 0.0 {
+        f16::store(x.to_f32() * slope)
+    } else {
+        x
+    }
+}
+
 /// The convolution as the kernel computes it, written through `dst`'s layout: element `(n, pixel,
 /// o)` of group `z` is at `z * dst_z + dst.at(n, pixel, o)`.
 ///
@@ -123,6 +136,15 @@ pub fn conv_into(dst: &mut [f16], g: &Geometry, op: &MmaOperands<'_>) {
                         let acc = accumulate(g, op, z, (n, y, x, o));
                         let pixel = y * ow + x;
                         let sum = acc * op.alpha + op.bias[o];
+                        if let Some(slope) = op.slope {
+                            assert!(
+                                op.act == Activation::None && op.residual.is_none(),
+                                "a PReLU epilogue has no activation or residual"
+                            );
+                            dst[z * g.dst_z + g.dst.at(n, y * ow + x, o)] =
+                                prelu_of(f16::store(sum), slope[o]);
+                            continue;
+                        }
                         let residual = op
                             .residual
                             .as_ref()
@@ -184,6 +206,7 @@ pub fn conv(
             act,
             alpha: 1.0,
             residual,
+            slope: None,
         },
     );
     out
@@ -276,6 +299,7 @@ pub fn attn_gemm(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16>
                 act: Activation::None,
                 alpha: scale,
                 residual: None,
+                slope: None,
             },
         );
         let p = emulate::softmax(&p, n);
@@ -316,6 +340,7 @@ pub fn attn_gemm(shape: &AttnShape, qkv: &[f16], layout: Layout) -> AttnOut<f16>
                 act: Activation::None,
                 alpha: 1.0,
                 residual: None,
+                slope: None,
             },
         );
     }
@@ -467,6 +492,99 @@ pub fn dw(
         .into_iter()
         .map(f16::store)
         .collect()
+}
+
+/// Two pointwise depthwise convolutions in a row (`convmma_dwpair_f16`): the first one's result is the
+/// FP16 value the second one reads, so this is [`dw`] twice. The weights and biases are `(weight, bias,
+/// activation)` per convolution; dense output.
+#[must_use]
+pub fn dw_pair(
+    shape: &MapShape,
+    src: (&[f16], Layout),
+    first: (&[f32], &[f32], Activation),
+    second: (&[f32], &[f32], Activation),
+) -> Vec<f16> {
+    let MapShape { batch, h, w, c } = *shape;
+    let one = ConvShape {
+        batch,
+        h,
+        w,
+        c_in: c,
+        c_out: c,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let between = dw(&one, src, (first.0, c), first.1, first.2, None);
+    dw(
+        &one,
+        (&between, Layout::dense(h, w, c)),
+        (second.0, c),
+        second.1,
+        second.2,
+        None,
+    )
+}
+
+/// The weights of one 1 x 1 convolution of a squeeze-excite gate (see [`se_gate`]).
+#[derive(Debug, Clone, Copy)]
+pub struct GateWeights<'a> {
+    /// FP16 weights `[rows][wc]`.
+    pub weight: &'a [f16],
+    /// The input-channel stride.
+    pub wc: usize,
+    /// One FP32 bias per output channel.
+    pub bias: &'a [f32],
+}
+
+/// The squeeze-excite gate of a map (`convmma_se_gate_f16`): the global average pool of
+/// `ocr16_gpool_f16` (FP32 blocked sums, one FP16 rounding), then the two 1 x 1 convolutions of the
+/// tensor-core kernel, `ReLU` after the first and the hard sigmoid after the second, each rounded to FP16.
+/// The fused kernel stores exactly these values; dense output `[batch][c]`.
+///
+/// # Panics
+///
+/// On a degenerate shape or weights shorter than the convolutions read.
+#[must_use]
+pub fn se_gate(
+    shape: &MapShape,
+    src: (&[f16], Layout),
+    (squeeze, se): (GateWeights<'_>, usize),
+    excite: GateWeights<'_>,
+) -> Vec<f16> {
+    let wide: Vec<f32> = src.0.iter().map(|v| v.to_f32()).collect();
+    let pooled: Vec<f16> = super::yolo::avgpool::<f32>(shape, &wide, src.1)
+        .into_iter()
+        .map(f16::store)
+        .collect();
+    let one_by_one = |batch, c_in, c_out| ConvShape {
+        batch,
+        h: 1,
+        w: 1,
+        c_in,
+        c_out,
+        k: 1,
+        stride: 1,
+        pad: 0,
+    };
+    let hidden = conv(
+        &one_by_one(shape.batch, shape.c, se),
+        squeeze.wc,
+        (&pooled, Layout::dense(1, 1, shape.c)),
+        squeeze.weight,
+        squeeze.bias,
+        Activation::Relu,
+        None,
+    );
+    conv(
+        &one_by_one(shape.batch, se, shape.c),
+        excite.wc,
+        (&hidden, Layout::dense(1, 1, se)),
+        excite.weight,
+        excite.bias,
+        Activation::HardSigmoid,
+        None,
+    )
 }
 
 /// The 5x5 max pool of an FP16 view (`convmma_maxpool5_f16`): exact, the winning bits copied.

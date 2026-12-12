@@ -44,6 +44,8 @@ mod clip;
 mod clip_ops;
 mod dual;
 mod face_ops;
+mod fuse16;
+mod fused_ops;
 mod graph;
 mod heads;
 pub mod lower;
@@ -73,6 +75,7 @@ pub use dual::{
     SessionOptions, SessionShape, at_precision, session_arena_bytes, shared_arena_bytes,
 };
 pub use face_ops::PreluOp;
+pub use fused_ops::{DwPairOp, GateConvOp, PointwiseOp, SeGateOp};
 pub use graph::{
     BatchOutOfRange, CapturedSession, EagerRule, LoadCounts, PerBatch, ReadMode, graphs_captured,
 };
