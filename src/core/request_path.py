@@ -9,17 +9,28 @@ relative to it, so the full template comes from ``fastapi.routing.iter_route_con
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any
 
 from fastapi.routing import iter_route_contexts
 
 
 if TYPE_CHECKING:
+    from collections.abc import MutableMapping
+
     from fastapi import FastAPI, Request
 
 
 UNMATCHED = '<unmatched>'
 """Logged for a request no route matched: its raw path may hold anything."""
+
+current_scope: ContextVar[MutableMapping[str, Any] | None] = ContextVar(
+    'current_scope', default=None
+)
+"""The ASGI scope of the request being served, set by ``http_duration_middleware`` before the inner app runs.
+
+Code below the middleware (a statement hook, a log processor) reads the matched route from it once the
+router has matched (``scope['route']`` is filled in place), without holding the request."""
 
 
 def _template_index(app: FastAPI) -> dict[int, str]:

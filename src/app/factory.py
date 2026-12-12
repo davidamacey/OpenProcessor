@@ -29,7 +29,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
 from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
-from src.core.request_path import logged_path
+from src.core.request_path import current_scope, logged_path
 from src.core.share_paths import is_share_path
 from src.core.upload_limits import (
     UploadTooLargeError,
@@ -243,6 +243,9 @@ def create_app() -> FastAPI:
         from src.core.metrics import HTTP_REQUEST_DURATION_SECONDS
 
         started = time.monotonic()
+        # Inside the correlation-id middleware and outside authentication (a dependency) and the
+        # routing, so a statement of the auth preamble sees the scope too.
+        current_scope.set(request.scope)
         response = await call_next(request)
         # FastAPI populates scope['route'] once a route has matched. For
         # 404s (no match) fall back to a low-cardinality truncation of
