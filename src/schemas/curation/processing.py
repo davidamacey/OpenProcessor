@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
 from src.domain.processing_words import AlwaysKey
 from src.domain.staged_analysis import AnalysisScope
+from src.domain.video_choice import DEFAULT_SAMPLE_EVERY_S, VideoPresetName, VideoStage
 from src.schemas.curation.cluster_partitions import ClusterRunRequest
 from src.schemas.curation.near_duplicates import NearDupRunRequest
 
@@ -150,7 +151,9 @@ class LinkedSwitch(_Wire):
     """A switch shown here but stored elsewhere: this route never writes it."""
 
     key: Literal['plate_text', 'vlm', 'video']
-    on: bool | None = Field(description='Null for video, which has no switch on this page.')
+    on: bool | None = Field(
+        description='Whether any video task is on for `video`; null when the stored video choice cannot be read.'
+    )
     sentence: str
     section: str | None = Field(description='The settings section that changes it, or null.')
 
@@ -187,6 +190,13 @@ class BackfillReprocess(_Wire):
     dry_run: bool = False
 
 
+class VideoBackfillRequest(_Wire):
+    """The body that opens a library's analyzed videos that lack a stage: the library's video choice, plus what
+    each video stores, runs again for them."""
+
+    missing_stage: VideoStage
+
+
 class BackfillStepOf[S: str](_Wire):
     """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
     the action of a run that fills the stage, never both."""
@@ -196,10 +206,11 @@ class BackfillStepOf[S: str](_Wire):
     suggested_reprocess: BackfillReprocess | None = Field(
         description='The request to `POST .../reprocess`; null for a stage an action fills.'
     )
-    action: Literal['near_duplicates_run', 'cluster_run'] | None = Field(
+    action: Literal['near_duplicates_run', 'cluster_run', 'videos_reanalyse'] | None = Field(
         description=(
             '`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is '
-            '`POST .../clusters/runs`; null for a stage a reprocess fills.'
+            '`POST .../clusters/runs`, `videos_reanalyse` is `POST .../library/videos/analyse`; '
+            'null for a stage a reprocess fills.'
         )
     )
     near_duplicates_request: NearDupRunRequest | None = Field(
@@ -207,6 +218,12 @@ class BackfillStepOf[S: str](_Wire):
     )
     cluster_request: ClusterRunRequest | None = Field(
         description='The body to `POST .../clusters/runs`; set exactly for `cluster_run`.'
+    )
+    request: VideoBackfillRequest | None = Field(
+        default=None,
+        description=(
+            'The body to `POST .../library/videos/analyse`; set exactly for `videos_reanalyse`.'
+        ),
     )
 
 
@@ -233,5 +250,123 @@ class ProcessingView(_Wire):
         description=(
             'Filled only in the answer of a write: one step for each stage the write turned on, '
             'to run over the photos stored while it was off. Empty on a read and on a preview.'
+        ),
+    )
+
+
+class VideoStages(_Wire):
+    """Whether each video stage runs. Every field is required: a stage set is written whole."""
+
+    detect: bool
+    faces: bool
+    embed_frame: bool
+    ocr: bool
+    pose: bool
+    open_vocab: bool
+
+
+class VideoChoiceBody(_Wire):
+    """A video choice to preview or store: exactly one of a named preset and a whole stage set, and what the
+    detector, the classes and the stills are."""
+
+    preset: VideoPresetName | None = Field(
+        default=None,
+        description='A named preset. `custom` is not a set to pick: send `stages` instead.',
+    )
+    stages: VideoStages | None = Field(
+        default=None,
+        description=(
+            'The whole stage set. A set equal to a preset is stored under that preset name, any other '
+            'under `custom`. `faces` is on only while the library and the server both allow faces; '
+            'it is never stored here.'
+        ),
+    )
+    detector: str | None = Field(
+        default=None,
+        description='The object model of `detect`; null: the server default. Ignored while `detect` is off.',
+    )
+    classes: list[str] = Field(
+        default_factory=list,
+        description=(
+            'Class names of the detector to keep; empty: every class. This narrows what is stored, '
+            'not what the detector runs. Ignored while `detect` is off.'
+        ),
+    )
+    sample_every_s: float = Field(
+        default=DEFAULT_SAMPLE_EVERY_S,
+        description='Seconds between the sampled frames; one of the served `intervals`.',
+    )
+    keep_stills: bool = Field(
+        default=False, description='Keep boxed stills of the videos for labeling.'
+    )
+
+    @model_validator(mode='after')
+    def _one_of_preset_and_stages(self) -> Self:
+        if (self.preset is None) == (self.stages is None):
+            msg = 'send exactly one of preset and stages'
+            raise ValueError(msg)
+        return self
+
+
+class VideoChoiceUpdate(VideoChoiceBody):
+    """``PUT`` body: the choice plus the settings revision the caller read."""
+
+    expected_revision: int = Field(
+        ge=0, description='The `revision` of the view the caller read; the settings row has one.'
+    )
+
+
+class VideoStageRow(StageRowOf[VideoStage]):
+    pass
+
+
+class VideoPresetOption(PresetOptionOf[VideoPresetName, VideoStages]):
+    pass
+
+
+class VideoFeatureEffect(FeatureEffectOf[VideoStage]):
+    pass
+
+
+class VideoBackfillStep(BackfillStepOf[VideoStage]):
+    pass
+
+
+class DetectorOption(_Wire):
+    """An object detector a video may run."""
+
+    model: str
+    label: str
+    classes: list[str] = Field(description="The detector's class names.")
+    default: bool = Field(
+        description='Whether this is the server default (what a null `detector` runs).'
+    )
+
+
+class VideoChoiceView(_Wire):
+    """What the library's videos run, with every decision the page needs."""
+
+    preset: VideoPresetName
+    stages: VideoStages
+    detector: str | None
+    classes: list[str]
+    sample_every_s: float
+    keep_stills: bool
+    revision: int = Field(description='The settings row revision to send as `expected_revision`.')
+    stage_rows: list[VideoStageRow]
+    presets: list[VideoPresetOption]
+    effects: list[VideoFeatureEffect]
+    detectors: list[DetectorOption]
+    intervals: list[float] = Field(
+        description='The still intervals, in seconds, a video may be sampled at.'
+    )
+    not_followed: list[str] = Field(
+        description='Sentences about video tasks that run although the photo task of the same name is off.'
+    )
+    backfill: list[VideoBackfillStep] = Field(
+        default_factory=list,
+        description=(
+            'Filled only in the answer of a write: one step for each stage the write turned on, to run '
+            'over the videos analyzed while it was off. Empty on a read and on a preview.'
         ),
     )

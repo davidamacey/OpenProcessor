@@ -1,7 +1,7 @@
 """The backfill a write of the processing choice offers: for each stage it turned on, the request
 that fills the stage for the photos stored while it was off (design section 3.9 of plan 10).
 
-Pure: the stages turned on in, the steps out. The payloads are the shape of ``POST .../reprocess``
+Pure: the stages turned on in, the steps out (photos: :func:`backfill_steps`, videos: :func:`video_backfill_steps`). The payloads are the shape of ``POST .../reprocess``
 (:class:`~src.schemas.curation.processing.BackfillReprocess`; a test checks that
 :class:`~src.services.curation.reprocess_models.ReprocessRequest` takes each of them), and the two
 stages a run fills (duplicate stacks, clusters) name the action and carry the body of its route, so a
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from src.domain import processing_words as words
 from src.domain.processing_choice import STAGES
+from src.domain.video_choice import VIDEO_STAGES
 from src.schemas.curation.cluster_partitions import ClusterRunRequest
 from src.schemas.curation.near_duplicates import NearDupRunRequest
 from src.schemas.curation.processing import (
@@ -23,6 +24,8 @@ from src.schemas.curation.processing import (
     BackfillReprocess,
     BackfillStep,
     BackfillTargets,
+    VideoBackfillRequest,
+    VideoBackfillStep,
 )
 
 
@@ -30,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from src.domain.processing_choice import ChoiceKind, ProcessingStage
+    from src.domain.video_choice import VideoStage
 
 _ACTIONS: dict[ProcessingStage, str] = {
     'near_duplicates': 'near_duplicates_run',
@@ -92,3 +96,22 @@ def backfill_steps(turned_on: Iterable[ProcessingStage], kind: ChoiceKind) -> li
             )
         )
     return steps
+
+
+def video_backfill_steps(turned_on: Iterable[VideoStage]) -> list[VideoBackfillStep]:
+    """One step for each video stage of ``turned_on`` that has one, in stage order: the request that opens the
+    library's analyzed videos that lack the stage (the choice a video asked for is left alone)."""
+    on = set(turned_on)
+    return [
+        VideoBackfillStep(
+            stage=stage,
+            sentence=words.VIDEO_BACKFILL_SENTENCES[stage],
+            suggested_reprocess=None,
+            action='videos_reanalyse',
+            near_duplicates_request=None,
+            cluster_request=None,
+            request=VideoBackfillRequest(missing_stage=stage),
+        )
+        for stage in VIDEO_STAGES
+        if stage in on and stage in words.VIDEO_BACKFILL_SENTENCES
+    ]

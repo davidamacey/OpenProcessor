@@ -31,9 +31,10 @@ export interface BackfillStep {
   stage: 'detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
-  action: 'near_duplicates_run' | 'cluster_run' | null;
+  action: 'near_duplicates_run' | 'cluster_run' | 'videos_reanalyse' | null;
   near_duplicates_request: NearDupRunRequest | null;
   cluster_request: ClusterRunRequest | null;
+  request: VideoBackfillRequest | null;
 }
 
 export interface BackfillTargets {
@@ -563,4 +564,8 @@ export interface StageRow {
   needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   needed_by: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
+}
+
+export interface VideoBackfillRequest {
+  missing_stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
 }

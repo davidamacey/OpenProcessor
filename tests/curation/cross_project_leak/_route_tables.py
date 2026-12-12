@@ -61,6 +61,10 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # its entries are in no list (tests/library/test_calendar_isolation.py); the rows of the four
     # tables are hidden by row-level security (the rows seeded in _pg_rows.seed_flat_rows).
     '/library/calendar',
+    # plan 13: the video choice is a library's. It lies outside `/library/`, so the sweep would call it as a
+    # workspace and see only the 409; the choice is one column of the bound project's own settings row (read and
+    # written under its revision, tests/curation/test_video_processing_routes.py), and a workspace is refused
+    '/processing/video',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

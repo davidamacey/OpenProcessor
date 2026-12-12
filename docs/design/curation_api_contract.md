@@ -412,6 +412,32 @@ exact item total. `GET /review/{tab}`, `GET /review/{tab}/locate` and
 `PUT /settings` judge a sort the same way: a default whose field is confirmed
 empty falls back (with `sort_fallback_reason`) or is refused with `422`.
 
+### Processing choice for videos
+
+A library chooses which tasks run on its videos, the way every project chooses the stages that run on its photos
+(`GET`/`PUT /processing`, `POST /processing/preview`). The choice is stored in the project settings under the same
+`revision`. A workspace holds no videos: all three routes answer `409 project_not_library` there.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/processing/video` | | `VideoChoiceView`; `409 processing_invalid` (with `current_revision`) when the stored choice breaks the rules |
+| PUT | `/processing/video` | `VideoChoiceUpdate`: exactly one of `preset` and `stages`, plus `detector`, `classes`, `sample_every_s`, `keep_stills`, `expected_revision` | `VideoChoiceView` with `backfill` for each stage the write turned on; `422 processing_invalid`; `409 revision_conflict` |
+| POST | `/processing/video/preview` | `VideoChoiceBody` | `VideoChoiceView` of the proposal, nothing written; `422 processing_invalid` |
+
+The stages are `detect`, `faces`, `embed_frame`, `ocr`, `pose` and `open_vocab`; the presets `full` (the default,
+what runs on a video today) and `find_in_videos` (no object detector); `custom` is the name of any other set, never
+a set to pick. `pose` and `open_vocab` are refused as `stage_not_built` until their runners exist. `faces` is on only
+while the library's `faces_enabled` and the server's switch both are, is never stored in this document, and a stage
+set that names it past either is `422 faces_disabled`; a preset leaves it out instead. `detector` is an installed
+object model (null: the server default, `OP_VIDEO_OBJECT_MODEL`) offered in the view's `detectors`, and `classes`
+are class names of that detector; both are ignored while `detect` is off. `classes` narrow what is stored, not what the
+detector runs. `sample_every_s` is one of the view's `intervals` (1, 2, 5 or 10 seconds). Refusals are
+`422 processing_invalid` with `reason` (`preset_not_supported`, `stage_not_supported`, `stage_not_built`,
+`faces_disabled`, `missing_dependency`, `bad_interval`, `model_missing`, `detector_not_detect`, `unknown_class`), the
+`stage` at fault and the `sentence`. Nothing is added or dropped to make a choice valid, and the choice affects videos
+analyzed from now on: stored results are never changed. A `backfill` step carries `{missing_stage}`, the body that opens the library's analyzed videos that lack the stage
+once `POST /library/videos/analyse` takes a choice.
+
 ### Config vocabulary
 
 `GET /config/vocabulary` (`include_other_projects` optional) is the one place

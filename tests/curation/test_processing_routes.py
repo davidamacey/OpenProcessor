@@ -7,8 +7,6 @@ present, and one `put_settings` call per write. The real row, the lock and the p
 
 from __future__ import annotations
 
-import datetime as dt
-import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -17,8 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.db.repos.config_base import RevisionConflictError
-from src.db.repos.settings import SettingsRow
+from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
 from src.domain import people_words
 from src.domain.processing_choice import PRESET_STAGES, STAGES, stored_form
 
@@ -29,82 +26,11 @@ if TYPE_CHECKING:
     from src.domain.processing_choice import ChoiceKind
 
 URL = '/curation/projects/default/processing'
-PROJECT = uuid.UUID(int=7)
 ALL_OFF = dict.fromkeys(STAGES, False)
 
 
 def _stages(*on: str) -> dict[str, bool]:
     return {s: s in on for s in STAGES}
-
-
-class FakeSettings:
-    """One settings row of the bound project, and a log of what was written."""
-
-    def __init__(self) -> None:
-        self.row: SettingsRow | None = None
-        self.writes: list[dict[str, Any]] = []
-        self.purge_running = False
-
-    def seed(self, **columns: Any) -> None:
-        base: dict[str, Any] = {
-            'defaults': {},
-            'ingest_policy': None,
-            'vlm_policy': None,
-            'vlm_scope_reps': None,
-            'search': None,
-            'location_policy': 'store',
-            'training_set': None,
-            'library': {},
-            'processing': None,
-            'revision': 1,
-        }
-        self.row = self._make({**base, **columns})
-
-    @staticmethod
-    def _make(columns: dict[str, Any]) -> SettingsRow:
-        return SettingsRow(
-            project_id=PROJECT, updated_at=dt.datetime.now(dt.UTC), updated_by='test', **columns
-        )
-
-    async def get_settings(self, _session: Any, _project: Any, *, for_update: bool = False):
-        return self.row
-
-    async def put_settings(
-        self,
-        _session: Any,
-        _project: Any,
-        *,
-        expected_revision: int,
-        changes: dict[str, Any],
-        by=None,
-    ) -> SettingsRow:
-        current = 0 if self.row is None else self.row.revision
-        if expected_revision != current:
-            raise RevisionConflictError(current)
-        self.writes.append(dict(changes))
-        columns = {} if self.row is None else {
-            f: getattr(self.row, f)
-            for f in (
-                'defaults', 'ingest_policy', 'vlm_policy', 'vlm_scope_reps', 'search',
-                'location_policy', 'training_set', 'library', 'processing',
-            )
-        }  # fmt: skip
-        if self.row is None:
-            columns = {
-                'defaults': {}, 'ingest_policy': None, 'vlm_policy': None, 'vlm_scope_reps': None,
-                'search': None, 'location_policy': 'store', 'training_set': None, 'library': {},
-                'processing': None,
-            }  # fmt: skip
-        self.row = self._make({**columns, **changes, 'revision': current + 1})
-        return self.row
-
-    async def faces_purge_running(self, _session: Any, _project: Any) -> bool:
-        return self.purge_running
-
-
-@asynccontextmanager
-async def _no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
-    yield
 
 
 @pytest.fixture

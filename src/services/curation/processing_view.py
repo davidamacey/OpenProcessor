@@ -29,6 +29,7 @@ from src.schemas.curation.processing import (
 )
 from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.curation.plate_text_mode import project_mode
+from src.services.curation.processing_store import StoredChoiceInvalidError, video_of_row
 from src.services.curation.stage_rows import feature_effects, preset_options, stage_rows
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.record.context import active_region_profile
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 
 SECTION_PLATE_TEXT = 'plate_text'
 SECTION_VLM = 'vlm'
+SECTION_VIDEO = 'video'
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,8 @@ class ViewFacts:
     plate_text_on: bool
     vlm_on: bool
     region_note: str | None
+    video_on: bool | None = None
+    """Whether any video task is on (a library); ``None``: the stored video choice cannot be read, or a workspace."""
 
 
 def stage_set(stages: frozenset[ProcessingStage]) -> ProcessingStages:
@@ -92,7 +96,14 @@ def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:
         LinkedSwitch(key='vlm', on=facts.vlm_on, sentence=words.LINKED_VLM, section=SECTION_VLM),
     ]
     if choice.kind == 'library':
-        out.append(LinkedSwitch(key='video', on=None, sentence=words.LINKED_VIDEO, section=None))
+        sentence = {
+            None: words.LINKED_VIDEO_UNREADABLE,
+            True: words.LINKED_VIDEO_ON,
+            False: words.LINKED_VIDEO_OFF,
+        }[facts.video_on]
+        out.append(
+            LinkedSwitch(key='video', on=facts.video_on, sentence=sentence, section=SECTION_VIDEO)
+        )
     return out
 
 
@@ -139,6 +150,13 @@ async def _region_note(session: AsyncSession, project_id: uuid.UUID) -> str | No
     return words.NO_REGION_PROFILE if profile is None else None
 
 
+def _video_on(row: SettingsRow | None) -> bool | None:
+    try:
+        return bool(video_of_row(row).choice.stages)
+    except StoredChoiceInvalidError:
+        return None
+
+
 async def gather_context(
     session: AsyncSession, project_id: uuid.UUID, row: SettingsRow | None
 ) -> ViewFacts:
@@ -152,6 +170,7 @@ async def gather_context(
         plate_text_on=await project_mode(session, project_id) != 'off',
         vlm_on=vlm.scope != 'off',
         region_note=await _region_note(session, project_id),
+        video_on=_video_on(row),
     )
 
 
