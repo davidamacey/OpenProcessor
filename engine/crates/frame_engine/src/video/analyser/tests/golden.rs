@@ -516,7 +516,7 @@ impl PixelsFactory for GoldenFactory {
     type Track = HostTrack;
 
     fn open(&self, _rotation_deg: i32) -> Result<(GoldenCard, HostTrack), AnalyseError> {
-        Ok((GoldenCard::default(), HostTrack))
+        Ok((GoldenCard::default(), HostTrack::default()))
     }
 }
 
@@ -610,7 +610,7 @@ fn observations(clip: &Clip) -> Vec<String> {
 pub fn observations_on(clip: &Clip, card: GoldenCard, active: u32) -> Vec<String> {
     let StagePair { decode, track } = stages(
         card,
-        HostTrack,
+        HostTrack::default(),
         StageSetup {
             config: Arc::new(config(clip)),
             request: request(clip),

@@ -271,7 +271,7 @@ impl Analysers for ScriptAnalysers {
     fn create(&self, request: &AnalyseRequest, run: RunContext) -> Result<StagePair, StageError> {
         let pair = stages(
             ScriptFront(Arc::clone(&self.script)),
-            HostTrack,
+            HostTrack::default(),
             StageSetup {
                 config: Arc::clone(&self.config),
                 request: request.clone(),

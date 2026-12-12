@@ -123,9 +123,23 @@ impl Driver {
         config: Arc<AnalyserConfig>,
         request: &AnalyseRequest,
     ) -> Result<Self, AnalyseError> {
+        Self::with_track(front, HostTrack::default(), config, request)
+    }
+
+    /// The stages of `front` and `track`, for a 640 x 480 video and `request`.
+    pub fn with_track<F, T>(
+        front: F,
+        track: T,
+        config: Arc<AnalyserConfig>,
+        request: &AnalyseRequest,
+    ) -> Result<Self, AnalyseError>
+    where
+        F: FrontCard<Memory = HostSlots>,
+        T: TrackCard<Memory = HostSlots>,
+    {
         let pair = stages(
             front,
-            HostTrack,
+            track,
             StageSetup {
                 config,
                 request: request.clone(),
@@ -592,6 +606,7 @@ struct Moving {
     step: i64,
     last_seen: i64,
     loads: Arc<std::sync::atomic::AtomicU32>,
+    slots: HostSlots,
 }
 
 const STOP: u32 = 120;
@@ -625,7 +640,7 @@ impl FrontCard for Moving {
     type Memory = HostSlots;
 
     fn memory(&self) -> Arc<HostSlots> {
-        Arc::new(HostSlots::default())
+        Arc::new(self.slots.clone())
     }
 
     fn convert(
@@ -676,6 +691,7 @@ fn moving_counted(
         step: -1,
         last_seen,
         loads: Arc::clone(&loads),
+        slots: HostSlots::default(),
     };
     (
         Driver::new(pixels, config, &faces(false)).expect("an analyser"),
@@ -845,6 +861,7 @@ fn the_last_frame_gets_its_still_when_it_is_due() {
     assert_eq!(outcomes(&mut a, 5), [E, N, N, N, E]);
 }
 
+mod fences;
 mod golden;
 mod inputs;
 mod lookahead;
