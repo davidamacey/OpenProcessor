@@ -17,7 +17,7 @@
 
 name: "pe_b16_text_encoder"
 platform: "tensorrt_plan"
-max_batch_size: 32
+max_batch_size: 8
 
 input [
   {
@@ -36,7 +36,7 @@ output [
 ]
 
 dynamic_batching {
-  preferred_batch_size: [ 4, 8, 16, 32 ]
+  preferred_batch_size: [ 1, 4, 8 ]
   max_queue_delay_microseconds: 2000
 }
 
