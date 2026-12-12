@@ -77,7 +77,7 @@ def test_a_resend_keeps_a_persons_class_and_a_frozen_holdout_and_replaces_nothin
     assert second.result.status == 'success', second.result
     after = _state(pg_env, world.record.id)
     for crop in (human, frozen):
-        assert crop in after, 'an item a person labelled keeps its wire id'
+        assert crop in after, 'an item a person labeled keeps its wire id'
         assert (after[crop]['class_id'], after[crop]['source']) == (
             before[crop]['class_id'],
             before[crop]['source'],

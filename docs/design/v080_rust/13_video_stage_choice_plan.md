@@ -1484,8 +1484,11 @@ Results go to `02_sources.md` section E and the private run folder; public table
 - A choice that needs a model that is not installed is refused on write, and a stored one is refused by the job with
   `model_missing` and re-opened once the model is installed; a video choice the C++ engine cannot run never reaches it.
 - `rg -n "run_on_ingest" src frontend/src examples docs-site/docs contracts` prints only the 0076 migration files;
-  `rg -n "LINKED_VIDEO" src` prints nothing; `rg -n "LibrarySelection" src/routers/curation/library_video_analysis.py`
-  finds nothing (the route takes `VideoAnalyseRequest`); `rg -n "faces_disabled" src/services/library` prints nothing.
+  `rg -nw "LINKED_VIDEO" src` prints nothing (the served words `LINKED_VIDEO_ON`, `_OFF` and `_UNREADABLE` replaced it);
+  `rg -n "LibrarySelection" src/routers/curation/library_video_analysis.py` finds nothing (the route takes
+  `VideoAnalyseRequest`); `rg -n "faces_disabled" src/services/library/video/analyse_ports.py` prints nothing (no stored
+  video row is written with it; `analyse_choice.py` still reads the choice core's privacy-ceiling reason of that name and
+  answers `would_drop_outputs`).
 - `git worktree list` shows no lane worktree left behind.
 
 ## 9. Owner questions, each with a recommendation

@@ -22,6 +22,8 @@ READ_ONLY_POSTS = (
     f'{SCOPED}/ingest/bulk/preview',
     f'{SCOPED}/ingest/policy/preview',
     f'{SCOPED}/processing/preview',
+    f'{SCOPED}/processing/video/preview',
+    f'{SCOPED}/library/videos/analyse/preview',
     f'{SCOPED}/train/preflight',
     f'{SCOPED}/library/smart_albums/preview',
     f'{SCOPED}/library/automations/{{rule_id}}/preview',

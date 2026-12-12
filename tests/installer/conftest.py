@@ -11,6 +11,7 @@ from installer_harness import PROJECT, RELEASE, REPO_ROOT, Shimmed, build_fake_r
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -66,9 +67,29 @@ def installed(fake_release: Path, tmp_path_factory: pytest.TempPathFactory) -> P
     return shimmed.root
 
 
+def _snapshot(release: Path) -> dict[Path, tuple[int, int]]:
+    return {
+        p: (st.st_size, st.st_mtime_ns)
+        for p in release.rglob('*')
+        if p.is_file()
+        for st in [p.stat()]
+    }
+
+
 @pytest.fixture
-def shimmed(tmp_path: Path, fake_release: Path) -> Shimmed:
-    return Shimmed(root=tmp_path, release=fake_release)
+def shimmed(tmp_path: Path, fake_release: Path) -> Iterator[Shimmed]:
+    """A shimmed host on the shared fake release. A test that changes release files copies the release
+    first (``shimmed.release`` is then the copy); one that edits the shared tree in place would break the
+    checksums every later test on any worker reads, so it fails here, by name."""
+    before = _snapshot(fake_release)
+    yield Shimmed(root=tmp_path, release=fake_release)
+    after = _snapshot(fake_release)
+    changed = sorted(
+        str(p.relative_to(fake_release))
+        for p in before.keys() | after.keys()
+        if before.get(p) != after.get(p)
+    )
+    assert not changed, f'the test changed the shared fake release; copy it first: {changed}'
 
 
 @pytest.fixture

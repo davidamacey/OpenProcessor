@@ -49,7 +49,11 @@ describe('VideoProcessing', () => {
 
   it('shows the served reason of a task this server cannot run', async () => {
     const { el } = await mounted();
-    expect(q(el, 'stage-unavailable-pose')!.textContent).toContain('cannot be run');
+    const pose = videoView().stage_rows.find((row) => row.stage === 'pose')!;
+    expect(pose.available).toBe(false);
+    expect(q(el, 'stage-unavailable-pose')!.textContent).toContain(
+      pose.unavailable_reason!,
+    );
     expect(q(el, 'stage-switch-pose')!.hasAttribute('disabled')).toBe(true);
   });
 
