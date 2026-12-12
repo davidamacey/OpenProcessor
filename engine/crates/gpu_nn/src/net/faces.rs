@@ -20,9 +20,10 @@ pub struct Prelu {
     pub slope: WeightId,
 }
 
-/// `dst = flatten(src) * weight^T + bias` over a whole map: one `cuBLASLt` product per image whose
-/// reduction axis is the map's `hw.0 * hw.1 * src.c` values in NHWC order (the classifier of a
-/// network that flattens its last feature map).
+/// `dst = flatten(src) * weight^T + bias` over a whole map: one `cuBLASLt` product of one row per
+/// image (one launch over the batch, [`crate::kernels::linear`]) whose reduction axis is the map's
+/// `hw.0 * hw.1 * src.c` values in NHWC order (the classifier of a network that flattens its last
+/// feature map).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MapLinear {
     /// The map: all the channels of its buffer, `hw.0 * hw.1` pixels.

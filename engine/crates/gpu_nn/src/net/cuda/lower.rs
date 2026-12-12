@@ -217,7 +217,8 @@ pub struct AttnOp {
     pub v: Operand,
 }
 
-/// A linear layer over the tokens of a view: one cuBLASLt product per image.
+/// A linear layer over the tokens of a view: one cuBLASLt product, run over the whole batch when
+/// the images' rows follow each other and per image otherwise ([`crate::kernels::linear`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinearOp {
     /// Images, tokens, inputs and outputs.

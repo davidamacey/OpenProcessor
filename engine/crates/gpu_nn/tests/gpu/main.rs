@@ -35,6 +35,7 @@ mod fp16_bound;
 mod gelu;
 #[path = "../common/letterbox_cases.rs"]
 mod letterbox_cases;
+mod linear;
 mod net_cuda;
 #[expect(
     dead_code,
