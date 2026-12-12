@@ -208,11 +208,14 @@ def assemble_window(
     end_s: float,
     still_key: Callable[[float], str],
     keep_stills: bool = False,
+    keep_every_still: bool = False,
 ) -> Assembled:
     """The rows of a window and the stills it keeps; ``carry`` is updated for the next window.
 
     ``base`` offsets the engine's track numbers (``0`` for a first run, the stored maximum for a resume).
     ``keep_stills``: the choice keeps stills for labeling, so every boxed still is kept and its boxes are written.
+    ``keep_every_still``: the choice runs the prompt stage, which looks at every sampled still (the engine bounds them
+    by ``MAX_FRAMES_PER_VIDEO``), so every analysed still is kept and none is deleted as a superseded pick.
     """
     vectors = [
         s.analysis.vector
@@ -241,7 +244,15 @@ def assemble_window(
         faces = _faces_with_tracks(still, base)
         boxes = _box_writes(still.boxes, base) if keep_stills else ()
         key = _keep(
-            still, analysis, (faces, boxes), cut_before, carry, duration_s, still_key, to_delete
+            still,
+            analysis,
+            (faces, boxes),
+            cut_before,
+            carry,
+            duration_s,
+            still_key,
+            to_delete,
+            keep_every_still=keep_every_still,
         )
         if key is not None:
             to_write[key] = still.jpeg
@@ -278,6 +289,8 @@ def _keep(
     duration_s: float,
     still_key: Callable[[float], str],
     to_delete: list[str],
+    *,
+    keep_every_still: bool = False,
 ) -> str | None:
     """The key to keep this still under, or ``None``.
 
@@ -286,9 +299,11 @@ def _keep(
     candidate, held as ``pending`` until the next still shows that no cut follows), or as the best still so far
     anywhere (the fallback: a dark or near-uniform still has a quality of zero or less, so it is only ever the
     fallback). A pick it replaces is deleted after the commit unless it was kept for a face or a box too or another
-    pick still holds it.
+    pick still holds it. With ``keep_every_still`` every still is kept, as one that is held for labeling (a pick it
+    replaces keeps its file).
     """
     faces, boxes = found
+    labelled = bool(boxes) or keep_every_still
     quality = analysis.quality
     candidate = (
         quality is not None
@@ -298,14 +313,14 @@ def _keep(
         and carry.poster.beats(quality)
     )
     fallback = quality is not None and carry.fallback.beats(quality)
-    if not faces and not boxes and not candidate and not fallback:
+    if not faces and not labelled and not candidate and not fallback:
         return None
     key = still_key(still.t_s)
     if quality is not None:
         replaced = replace(carry.fallback)
         if candidate:
-            carry.pending.take(still.t_s, quality, key, face=bool(faces), boxed=bool(boxes))
+            carry.pending.take(still.t_s, quality, key, face=bool(faces), boxed=labelled)
         if fallback:
-            carry.fallback.take(still.t_s, quality, key, face=bool(faces), boxed=bool(boxes))
+            carry.fallback.take(still.t_s, quality, key, face=bool(faces), boxed=labelled)
             to_delete.extend(k for k in carry.deletable(replaced) if k not in to_delete)
     return key

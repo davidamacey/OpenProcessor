@@ -29,7 +29,7 @@ from src.db.repos.video_still_boxes import StillBoxWrite
 from src.domain.video_choice import VideoFacts, resolve_video_choice
 from src.services.library.video import analyse_job, analyse_ports
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, plan_for
-from src.services.library.video.analyse_stills import StillAnalysis, StillBox
+from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 from src.services.library.video.analyse_window import Carry, EngineStill, Pick, assemble_window
 
 
@@ -55,7 +55,12 @@ def _still(t_s: float, quality: float, *boxes: StillBox, jpeg: bytes = b'jpeg') 
 
 
 def _assemble(
-    stills: list[EngineStill], *, keep_stills: bool, base: int = 0, carry: Carry | None = None
+    stills: list[EngineStill],
+    *,
+    keep_stills: bool,
+    base: int = 0,
+    carry: Carry | None = None,
+    keep_every_still: bool = False,
 ) -> Any:
     return assemble_window(
         stills,
@@ -66,6 +71,7 @@ def _assemble(
         end_s=90.0,
         still_key=lambda t: f'k{t}',
         keep_stills=keep_stills,
+        keep_every_still=keep_every_still,
     )
 
 
@@ -122,6 +128,25 @@ def _poster_replaced(first: StillBox | None) -> list[str]:
 def test_a_boxed_poster_candidate_that_a_better_still_replaces_keeps_its_file() -> None:
     assert 'k0.0' not in _poster_replaced(CAR)
     assert 'k0.0' in _poster_replaced(None)
+
+
+def test_a_choice_with_prompts_keeps_every_analysed_still_and_deletes_none_as_a_superseded_pick() -> (
+    None
+):
+    """Plan 13 section 4.7 (card VC8): the prompt pass looks at every sampled still, boxed or not."""
+    stills = [_still(0.0, 1.0), _still(2.0, 5.0), _still(4.0, 9.0), _still(6.0, 3.0)]
+    done = _assemble(stills, keep_stills=True, keep_every_still=True)
+    assert {f.still_key for f in done.write.frames} == {f'k{t}' for t in (0.0, 2.0, 4.0, 6.0)}
+    assert set(done.to_write) == {f'k{t}' for t in (0.0, 2.0, 4.0, 6.0)}
+    assert done.to_delete == []
+    plain = _assemble(stills, keep_stills=True)
+    assert [f.t_s for f in plain.write.frames if f.still_key is None] != []
+
+
+def test_a_still_the_engine_could_not_analyse_is_not_kept_for_prompts() -> None:
+    bad = EngineStill(0.0, b'jpeg', [], StillFailure('engine_unavailable'), ())
+    done = _assemble([bad], keep_stills=True, keep_every_still=True)
+    assert done.write.frames[0].still_key is None
 
 
 def test_a_pick_remembers_that_it_is_boxed_and_an_older_checkpoint_holds_none() -> None:

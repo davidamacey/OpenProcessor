@@ -331,8 +331,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 14',
     ),
     'video_still_boxes': (
-        'the video analysis job, which writes the boxes of the stills it keeps (lane VC7)',
-        'the send of a video to a labeling project (lane VC7)',
+        'the video analysis job, which writes the boxes of the stills it keeps (lane VC7), and the prompt job, which writes the hits of the active prompt set on them (lane VC8)',
+        'the send of a video to a labeling project (lane VC7) and the prompt job, which reads the classes a still holds (lane VC8)',
         'plan 13',
     ),
     'video_face_tracks': (

@@ -629,6 +629,37 @@ async def test_the_storyboard_follows_the_analysis_with_the_same_scope_as_the_da
 
 
 @pytest.mark.asyncio
+async def test_the_prompt_job_follows_the_analysis_only_when_the_choice_runs_prompts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plan 13 section 4.7 (card VC8): SAM 3 on a video's stills is a follow-up job, queued only for a choice with
+    ``open_vocab``; a choice without it queues no job of the kind."""
+    starts = _Starts()
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    plain = await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+    assert analyse_ports.PROMPT_KIND not in plain['queued']
+    assert analyse_ports.PROMPT_KIND not in [kind for kind, _key, _fields in starts.calls]
+    asked = await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=11), prompts=True)
+    assert analyse_ports.PROMPT_KIND in asked['queued']
+    by_kind = {kind: fields for kind, _key, fields in starts.calls}
+    assert by_kind[analyse_ports.PROMPT_KIND]['params'] == {'image_id': to_wire(IMAGE)}
+    assert KINDS[analyse_ports.PROMPT_KIND].exclusive_scope == 'image_id'
+    assert KINDS[analyse_ports.PROMPT_KIND].queue == 'open_vocab'
+
+
+@pytest.mark.asyncio
+async def test_a_refused_video_is_not_followed_by_the_prompt_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starts = _Starts()
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    answer = await analyse_ports._follow_ups(
+        PROJECT, IMAGE, uuid.UUID(int=10), analysed=False, prompts=True
+    )
+    assert answer['queued'] == ['library_video_captions']
+
+
+@pytest.mark.asyncio
 async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal_is_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

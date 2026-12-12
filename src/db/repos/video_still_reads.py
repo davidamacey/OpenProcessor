@@ -20,8 +20,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-SENT_SOURCES: tuple[str, ...] = ('object', 'pose')
-"""The sources whose boxes a send makes items of (the prompt pass joins them with its own lane)."""
+SENT_SOURCES: tuple[str, ...] = ('object', 'pose', 'open_vocab')
+"""The sources whose boxes a send makes items of: the video engine's objects, the pose model's people and the prompt
+pass's hits."""
 LOOKUP_CHUNK = 2_000
 """Photo keys per lookup statement."""
 

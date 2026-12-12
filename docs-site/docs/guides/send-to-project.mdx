@@ -30,7 +30,7 @@ Select videos with the photos and send them the same way. A video is not copied;
 the stills the analysis kept because they hold a box, when the video was analyzed with **Keep stills for
 labeling** on ([Choose what runs on videos](./processing.mdx#choose-what-runs-on-videos)). Each kept still
 arrives in the project as a photo, and each box on it (an object the detector found, a person the pose
-model found) becomes an item with its class by name, ready to label by cluster like any other.
+model found, a hit of your prompt set) becomes an item with its class by name, ready to label by cluster like any other.
 The dry run counts them apart from the photos (`n_video_stills` and `n_still_boxes`). A video that was not
 analyzed with the stills kept has nothing to send; analyze it again with the choice first. Sending the same
 video again replaces the items made from its stills the last time and keeps every label you gave.
