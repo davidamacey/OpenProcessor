@@ -27,6 +27,7 @@ fn listed(local_ref: &str, kind: ResourceKind, created_ms: i64, size: Option<u64
         modified_ms: 1,
         size,
         created_ms,
+        original_name: None,
     }
 }
 

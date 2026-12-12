@@ -381,6 +381,7 @@ impl Backup {
             &due.sha256,
             &key.local_ref,
             due.of_image_id.as_deref(),
+            due.original_name.as_deref(),
         );
         match self.client.credential().get() {
             Some(secret) => headers.push(("Authorization".to_owned(), format!("Bearer {secret}"))),
@@ -479,6 +480,7 @@ impl Backup {
             image_id: due.image_id,
             of_image_id: due.of_image_id,
             local_ref: key.local_ref.clone(),
+            original_name: due.original_name,
         };
         match self
             .client

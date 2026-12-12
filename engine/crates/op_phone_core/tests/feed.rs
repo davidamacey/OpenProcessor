@@ -195,6 +195,7 @@ fn a_reset_empties_the_synced_tables_and_the_checkpoints_and_keeps_the_rest() {
             modified_ms: 1,
             size: Some(2),
             created_ms: 3,
+            original_name: None,
         }],
     )
     .unwrap();
@@ -282,6 +283,7 @@ fn a_delete_line_marks_the_local_asset_server_deleted() {
             modified_ms: 1,
             size: Some(2),
             created_ms: 3,
+            original_name: None,
         })
         .collect();
     assets::sync(store.conn(), &listed).unwrap();

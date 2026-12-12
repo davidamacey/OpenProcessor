@@ -172,6 +172,8 @@ pub struct LocalAsset {
     pub size: Option<u64>,
     /// The asset's creation date, in milliseconds since the epoch (the upload order).
     pub created_ms: i64,
+    /// The name the platform gives the resource (`IMG_1234.HEIC`), sent with its upload.
+    pub original_name: Option<String>,
 }
 
 /// A stored resource.
@@ -204,6 +206,8 @@ pub struct AssetRow {
     /// When the asset was found deleted from the phone (milliseconds since the epoch), while the
     /// server still holds it; `None` for an asset on the phone.
     pub local_deleted_ms: Option<i64>,
+    /// The name the platform gave the resource, as last listed.
+    pub original_name: Option<String>,
 }
 
 /// What [`sync`] found in the shell's list.
@@ -220,23 +224,26 @@ pub struct SyncSummary {
 pub(super) const COLUMNS: &str =
     "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
                        sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at,
-                       last_code";
+                       last_code, original_name";
+
+/// The kind and state words of a row, as the types they stand for.
+fn parse_words(kind: String, state: String) -> Result<(ResourceKind, AssetState), StoreError> {
+    let kind = ResourceKind::parse(&kind).ok_or(StoreError::Unknown {
+        what: "resource kind",
+        value: kind,
+    })?;
+    let state = AssetState::parse(&state).ok_or(StoreError::Unknown {
+        what: "asset state",
+        value: state,
+    })?;
+    Ok((kind, state))
+}
 
 pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
-    let kind: String = row.get(1)?;
-    let state: String = row.get(8)?;
     let size: Option<i64> = row.get(3)?;
-    let Some(kind) = ResourceKind::parse(&kind) else {
-        return Ok(Err(StoreError::Unknown {
-            what: "resource kind",
-            value: kind,
-        }));
-    };
-    let Some(state) = AssetState::parse(&state) else {
-        return Ok(Err(StoreError::Unknown {
-            what: "asset state",
-            value: state,
-        }));
+    let (kind, state) = match parse_words(row.get(1)?, row.get(8)?) {
+        Ok(words) => words,
+        Err(error) => return Ok(Err(error)),
     };
     Ok(Ok(AssetRow {
         key: AssetKey {
@@ -255,6 +262,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, Store
         export_attempts: row.get(11)?,
         export_due_at: row.get(12)?,
         last_code: row.get(13)?,
+        original_name: row.get(14)?,
     }))
 }
 
@@ -288,14 +296,15 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
             None => {
                 conn.execute(
                     "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size,
-                                               created_ms, state)
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'new')",
+                                               created_ms, original_name, state)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'new')",
                     params![
                         asset.key.local_ref,
                         asset.key.kind.as_str(),
                         asset.modified_ms,
                         size,
-                        asset.created_ms
+                        asset.created_ms,
+                        asset.original_name
                     ],
                 )?;
                 summary.added += 1;
@@ -308,6 +317,18 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                         params![asset.key.local_ref, asset.key.kind.as_str(), size],
                     )?;
                 }
+                // A resource listed before the name was carried gets it without being read again.
+                if asset.original_name.is_some() && row.original_name != asset.original_name {
+                    conn.execute(
+                        "UPDATE local_assets SET original_name = ?3
+                         WHERE local_ref = ?1 AND resource_kind = ?2",
+                        params![
+                            asset.key.local_ref,
+                            asset.key.kind.as_str(),
+                            asset.original_name
+                        ],
+                    )?;
+                }
                 summary.unchanged += 1;
             }
             Some(_) => {
@@ -317,7 +338,7 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 )?;
                 conn.execute(
                     "UPDATE local_assets SET modified_ms = ?3, size = ?4, created_ms = ?5,
-                         image_id = NULL, imohash = NULL, sha256 = NULL, state = 'new',
+                         original_name = ?6, image_id = NULL, imohash = NULL, sha256 = NULL, state = 'new',
                          last_error = NULL, last_code = NULL, export_attempts = 0,
                          export_due_at = 0, hinted_ms = NULL
                      WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -326,7 +347,8 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                         asset.key.kind.as_str(),
                         asset.modified_ms,
                         size,
-                        asset.created_ms
+                        asset.created_ms,
+                        asset.original_name
                     ],
                 )?;
                 summary.changed += 1;
@@ -384,7 +406,8 @@ pub fn in_state(
 pub const TO_EXPORT_SQL: &str = concat!(
     "SELECT ",
     "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
-            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code",
+            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code,
+            original_name",
     " FROM local_assets
       WHERE state = 'new' AND local_deleted_ms IS NULL AND export_due_at <= ?1
       ORDER BY created_ms, local_ref, resource_kind LIMIT ?2"
@@ -762,7 +785,8 @@ pub fn deleted_on_phone(
 pub const OF_REFS_SQL: &str = concat!(
     "SELECT ",
     "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
-            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code",
+            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code,
+            original_name",
     " FROM local_assets WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NULL
       ORDER BY local_ref, resource_kind"
 );

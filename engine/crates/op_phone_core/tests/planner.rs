@@ -26,6 +26,7 @@ fn asset(local_ref: &str, kind: ResourceKind, created_ms: i64) -> LocalAsset {
         modified_ms: 100,
         size: Some(10),
         created_ms,
+        original_name: None,
     }
 }
 

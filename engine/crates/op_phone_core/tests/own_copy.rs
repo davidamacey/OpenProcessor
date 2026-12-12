@@ -35,6 +35,7 @@ fn asset(
             modified_ms,
             size: Some(10),
             created_ms,
+            original_name: None,
         })
         .collect();
     list_assets(store, &listed).unwrap();

@@ -31,6 +31,7 @@ fn a_new_asset_is_not_listed_before_it_is_on_the_server_and_the_lookup_finds_non
             modified_ms: 1,
             size: Some(10),
             created_ms: 100,
+            original_name: None,
         }])
         .unwrap();
     assert_eq!(summary.added, 1);

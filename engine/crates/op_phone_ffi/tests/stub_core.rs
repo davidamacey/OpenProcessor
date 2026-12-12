@@ -94,6 +94,7 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
             modified_ms: 1,
             size: Some(4096),
             created_ms: 1,
+            original_name: None,
         }])
         .unwrap();
     assert_eq!(listed.added, 1);
@@ -315,6 +316,7 @@ async fn deletions_on_the_phone_are_marked_listed_and_forgotten_over_the_stub() 
             modified_ms: 1,
             size: None,
             created_ms: i64::try_from(n).unwrap(),
+            original_name: None,
         });
     }
     backup.list(resources).unwrap();
@@ -388,6 +390,7 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
             modified_ms: 1,
             size: None,
             created_ms: 1,
+            original_name: None,
         }])
         .unwrap();
     let hashes = backup
@@ -488,6 +491,7 @@ async fn a_force_quit_and_a_narrowed_scope_are_answered_by_the_core_over_the_stu
                     modified_ms: 1,
                     size: None,
                     created_ms: 1,
+                    original_name: None,
                 })
                 .collect(),
         )
@@ -553,6 +557,7 @@ async fn the_export_failures_are_listed_and_counted_over_the_stub() {
             modified_ms: 1,
             size: None,
             created_ms: 1,
+            original_name: None,
         }])
         .unwrap();
     let retry_at = backup
@@ -605,6 +610,7 @@ fn what_is_left_to_back_up_is_read_from_the_local_queue_with_no_server() {
                 modified_ms: 1,
                 size: Some(1_500),
                 created_ms: 10,
+                original_name: None,
             },
             LocalResource {
                 local_ref: "W2".into(),
@@ -612,6 +618,7 @@ fn what_is_left_to_back_up_is_read_from_the_local_queue_with_no_server() {
                 modified_ms: 1,
                 size: None,
                 created_ms: 20,
+                original_name: None,
             },
         ])
         .unwrap();
@@ -647,6 +654,7 @@ async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash
             modified_ms: 1,
             size: None,
             created_ms: 1000 * i64::try_from(n).unwrap(),
+            original_name: None,
         });
     }
     backup.list(resources).unwrap();

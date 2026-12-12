@@ -58,6 +58,8 @@ pub struct UploadJob {
     pub of_image_id: Option<String>,
     /// The resource's local reference, already hashed (`OP-Local-Ref`).
     pub local_ref: String,
+    /// The name the platform gave the resource (`OP-Name`).
+    pub original_name: Option<String>,
 }
 
 /// Bytes the server holds of the upload, told as they advance.
@@ -88,8 +90,25 @@ fn sidecar(file: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The longest name sent, in bytes of UTF-8 (the server keeps at most 255).
+pub const MAX_NAME_BYTES: usize = 255;
+
+/// `name` cut to [`MAX_NAME_BYTES`] bytes at a character boundary, so the text stays valid UTF-8.
+#[must_use]
+pub fn clip_name(name: &str) -> &str {
+    if name.len() <= MAX_NAME_BYTES {
+        return name;
+    }
+    let mut end = MAX_NAME_BYTES;
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
 /// The fields every upload carries (`INTERFACE.md` section 7 item 2), in one place: the tus client
 /// sends them as `Upload-Metadata`, and the shell's own session as headers of the same names.
+/// `OP-Name` is the resource's original file name, when the platform gave one.
 #[must_use]
 pub fn upload_fields(
     library: &str,
@@ -98,6 +117,7 @@ pub fn upload_fields(
     sha256: &str,
     local_ref: &str,
     of_image_id: Option<&str>,
+    original_name: Option<&str>,
 ) -> Vec<(String, String)> {
     let mut fields = vec![
         ("OP-Library".to_owned(), library.to_owned()),
@@ -108,6 +128,9 @@ pub fn upload_fields(
     ];
     if let Some(of) = of_image_id {
         fields.push(("OP-Of".to_owned(), of.to_owned()));
+    }
+    if let Some(name) = original_name.map(clip_name).filter(|name| !name.is_empty()) {
+        fields.push(("OP-Name".to_owned(), name.to_owned()));
     }
     fields
 }
@@ -239,6 +262,7 @@ impl ApiClient {
             &job.sha256,
             &job.local_ref,
             job.of_image_id.as_deref(),
+            job.original_name.as_deref(),
         );
         let new = NewUpload::new(source.len(), fields.into_iter().collect::<HashMap<_, _>>());
         let (upload, _) = client.create_upload(new).await.map_err(|e| failed(&e))?;

@@ -49,6 +49,7 @@ fn verified(store: &Arc<Mutex<Store>>, names: &[&str]) {
                 modified_ms: 1,
                 size: Some(10),
                 created_ms: 1,
+                original_name: None,
             })
             .collect();
         list_assets(&mut store, &listed).unwrap();

@@ -52,6 +52,7 @@ fn hashed(store: &Arc<Mutex<Store>>, n: usize) {
             modified_ms: 1,
             size: Some(10),
             created_ms: i64::try_from(i).unwrap(),
+            original_name: None,
         })
         .collect();
     list_assets(&mut store, &listed).unwrap();
@@ -329,6 +330,7 @@ async fn an_exported_file_is_hashed_once_and_recorded() {
             modified_ms: 1,
             size: Some(5000),
             created_ms: 1,
+            original_name: None,
         }])
         .unwrap();
     assert_eq!(backup.to_hash(0, 10).unwrap().len(), 1);

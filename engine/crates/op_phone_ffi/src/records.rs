@@ -323,6 +323,10 @@ pub struct LocalResource {
     pub size: Option<u64>,
     /// Creation time, milliseconds since the epoch.
     pub created_ms: i64,
+    /// The name the platform gives the resource (PhotoKit: `PHAssetResource.originalFilename`),
+    /// sent with its upload as `OP-Name`.
+    #[uniffi(default = None)]
+    pub original_name: Option<String>,
 }
 
 impl From<LocalResource> for LocalAsset {
@@ -335,6 +339,7 @@ impl From<LocalResource> for LocalAsset {
             modified_ms: r.modified_ms,
             size: r.size,
             created_ms: r.created_ms,
+            original_name: r.original_name,
         }
     }
 }
@@ -347,6 +352,7 @@ impl From<AssetRow> for LocalResource {
             modified_ms: row.modified_ms,
             size: row.size,
             created_ms: row.created_ms,
+            original_name: row.original_name,
         }
     }
 }
