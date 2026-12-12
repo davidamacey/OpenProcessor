@@ -7,11 +7,14 @@
 //! element's products are summed (the `K` axis is walked in steps of 16 whatever the tile), so
 //! the choice cannot change an output bit and batch invariance (BI-1) does not depend on it.
 //!
-//! The tuning key is the **layer shape of one image**: it never holds the batch size. A model
-//! served at batch 1, 8 and 64 picks each layer's tile once and keeps it, so a persisted table
-//! (measured on a card, owed to the wave run) is valid for every batch the session is built
-//! for. yolo.cu's own heuristic reads `M = batch * oh * ow`; the thresholds here are the same
-//! numbers applied to the per-image `oh * ow`, which is the deviation the key rule forces.
+//! The layer key ([`ConvKey`]) is the **layer shape of one image** and never holds the batch size;
+//! the tile is chosen **for the batch the program is lowered for**, because the batch is what fills
+//! the card: the rows of the implicit GEMM are `M = batch * oh * ow`, so ArcFace's 14 x 14 layers
+//! (196 rows per face) need a 32 x 32 tile at batch 1 and 64 x 128 at batch 32. The heuristic is
+//! yolo.cu's rule on `M` ([`choose`]); a measured entry is held per layer shape **and batch bucket**
+//! ([`BatchBucket`]: 1, 2 to 8, 9 and more), so a table measured on a card says which tile won at
+//! the batches it was measured for. The choice cannot change a bit (above), so a session lowered for
+//! several batch sizes runs each size with its own tiles and batch invariance (BI-1) is untouched.
 //!
 //! Sources: yolo.cu `engine/engine.cu` (MIT, `runOp`, the `LAUNCH_TILE` choice and `wide`
 //! rule); the measured rejections of the card's phase-2 preamble (64x256 tiles, `cp.async.ca`,
@@ -93,17 +96,75 @@ pub fn layer_keys_of<'a>(programs: impl IntoIterator<Item = &'a Program>) -> BTr
     programs.into_iter().flat_map(layer_keys).collect()
 }
 
-/// The tile the heuristic picks for `key`: yolo.cu's rule on the per-image output size.
+/// The batch sizes that share one measured tile: a table row is per layer shape and bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum BatchBucket {
+    /// One image.
+    #[serde(rename = "1")]
+    One,
+    /// Two to eight images.
+    #[serde(rename = "2-8")]
+    Few,
+    /// Nine images and more.
+    #[serde(rename = "9+")]
+    Many,
+}
+
+impl BatchBucket {
+    /// Every bucket, smallest batch first.
+    pub const ALL: [Self; 3] = [Self::One, Self::Few, Self::Many];
+
+    /// The bucket `batch` images fall in (0 counts as 1).
+    #[must_use]
+    pub const fn of(batch: usize) -> Self {
+        match batch {
+            0 | 1 => Self::One,
+            2..=8 => Self::Few,
+            _ => Self::Many,
+        }
+    }
+}
+
+/// The batch from which the heuristic offers the 128-row tiles (unmeasured: plan 12 K1 owes the per-layer
+/// times; a measured [`TuneTable`] entry overrides the rule). Below it every shape keeps the tile of the
+/// 64-row family, which the models are close to TensorRT at.
+const WIDE_FROM_BATCH: usize = 8;
+
+/// CTAs a 128-row tile must put on the card to be offered: two waves of an 80-SM card (the RTX 3080 Ti;
+/// the RTX A6000 has 84), so the last wave's idle share stays under a third.
+const WIDE_TILE_CTAS: usize = 160;
+
+/// The 128-row tile for `rows` rows of `c_out` channels, if the batch is one that offers them and the tile
+/// puts [`WIDE_TILE_CTAS`] blocks on the card. The tile's width is the widest the channels fill (256, 128 or
+/// 64): a narrower tile on wide channels would only be another small tile.
+fn wide_tile(c_out: usize, rows: usize, batch: usize) -> Option<Tile> {
+    if batch < WIDE_FROM_BATCH {
+        return None;
+    }
+    let (bn, tile) = [
+        (256, Tile::T128x256),
+        (128, Tile::T128x128),
+        (64, Tile::T128x64),
+    ]
+    .into_iter()
+    .find(|(bn, _)| c_out >= *bn)?;
+    (rows.div_ceil(128) * c_out.div_ceil(bn) >= WIDE_TILE_CTAS).then_some(tile)
+}
+
+/// The tile the heuristic picks for `key` served at `batch` images: yolo.cu's rule on
+/// `M = batch * oh * ow`, the rows of the implicit GEMM (a batch of 0 counts as 1).
 #[must_use]
-pub fn choose(key: &ConvKey) -> Tile {
-    let pixels = key.pixels();
-    let blocks64 = pixels.div_ceil(64) * key.c_out.div_ceil(64);
-    if key.k == 3 && pixels >= 1600 && key.c_out >= 128 {
+pub fn choose(key: &ConvKey, batch: usize) -> Tile {
+    let rows = key.pixels() * batch.max(1);
+    let blocks64 = rows.div_ceil(64) * key.c_out.div_ceil(64);
+    if let Some(wide) = wide_tile(key.c_out, rows, batch) {
+        wide
+    } else if key.k == 3 && rows >= 1600 && key.c_out >= 128 {
         Tile::T64x128
-    } else if key.c_out <= 32 && pixels >= 6400 {
+    } else if key.c_out <= 32 && rows >= 6400 {
         Tile::T64x32
     } else if blocks64 >= 24 {
-        if key.k == 1 || pixels > 400 {
+        if key.k == 1 || rows > 400 {
             Tile::T64x64W8
         } else {
             Tile::T64x64W4
@@ -113,18 +174,20 @@ pub fn choose(key: &ConvKey) -> Tile {
     }
 }
 
-/// One measured choice: the layer shape and the entry point of the tile that won.
+/// One measured choice: the layer shape, the batch bucket it was measured for and the entry point of
+/// the tile that won.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Measured {
     key: ConvKey,
+    batch: BatchBucket,
     tile: String,
 }
 
-/// Measured choices that override the heuristic, one per layer shape, kept sorted by shape so the
-/// same choices give the same file bytes.
+/// Measured choices that override the heuristic, one per layer shape and batch bucket, kept sorted
+/// so the same choices give the same file bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TuneTable {
-    chosen: BTreeMap<ConvKey, Measured>,
+    chosen: BTreeMap<(ConvKey, BatchBucket), Measured>,
 }
 
 /// Why a tune file could not be read.
@@ -151,33 +214,40 @@ impl TuneTable {
         Self::default()
     }
 
-    /// Records that `tile` measured fastest for `key`.
-    pub fn record(&mut self, key: ConvKey, tile: Tile) {
+    /// Records that `tile` measured fastest for `key` at the batches of `batch`.
+    pub fn record(&mut self, key: ConvKey, batch: BatchBucket, tile: Tile) {
         self.chosen.insert(
-            key,
+            (key, batch),
             Measured {
                 key,
+                batch,
                 tile: tile.entry().to_owned(),
             },
         );
     }
 
-    /// The tile for `key`: the measured one, else the heuristic's.
+    /// The tile for `key` served at `batch` images: the one measured for the batch's bucket, else
+    /// the heuristic's for that batch.
     #[must_use]
-    pub fn tile(&self, key: &ConvKey) -> Tile {
+    pub fn tile(&self, key: &ConvKey, batch: usize) -> Tile {
         self.chosen
-            .get(key)
+            .get(&(*key, BatchBucket::of(batch)))
             .and_then(|m| Tile::from_entry(&m.tile))
-            .unwrap_or_else(|| choose(key))
+            .unwrap_or_else(|| choose(key, batch))
     }
 
-    /// The keys of `keys` this table holds no measured choice for: the layers that still run on the
-    /// heuristic, in key order (what a tune of a new input shape has left to measure).
+    /// The keys of `keys` this table holds no measured choice for in `batch`'s bucket: the layers
+    /// that still run on the heuristic, in key order (what a tune of a new input shape or batch has
+    /// left to measure).
     #[must_use]
-    pub fn unmeasured<'a>(&self, keys: impl IntoIterator<Item = &'a ConvKey>) -> Vec<ConvKey> {
+    pub fn unmeasured<'a>(
+        &self,
+        keys: impl IntoIterator<Item = &'a ConvKey>,
+        batch: BatchBucket,
+    ) -> Vec<ConvKey> {
         let mut missing: Vec<ConvKey> = keys
             .into_iter()
-            .filter(|k| !self.chosen.contains_key(k))
+            .filter(|k| !self.chosen.contains_key(&(**k, batch)))
             .copied()
             .collect();
         missing.sort_unstable();
@@ -223,10 +293,13 @@ impl TuneTable {
                     reason: format!("no tile `{}`", entry.tile),
                 });
             }
-            if chosen.insert(entry.key, entry.clone()).is_some() {
+            if chosen
+                .insert((entry.key, entry.batch), entry.clone())
+                .is_some()
+            {
                 return Err(TuneFileError::BadEntry {
                     key: entry.key,
-                    reason: "the shape is listed twice".to_owned(),
+                    reason: format!("the shape is listed twice for batch {:?}", entry.batch),
                 });
             }
         }
@@ -235,15 +308,16 @@ impl TuneTable {
 }
 
 /// The tiles of a [`TuneTable`] as the device lowering takes them: a dense convolution's measured
-/// tile or the heuristic's, and the two products of the two-product attention by the same rule on
-/// their shapes (the scores are a `tokens x tokens` product over `key_dim`, the context a
-/// `tokens x head_dim` product over `tokens`, both one image's).
+/// tile or the heuristic's for the batch the program is lowered for, and the two products of the
+/// two-product attention by the same rule on their shapes (the scores are a `tokens x tokens`
+/// product over `key_dim`, the context a `tokens x head_dim` product over `tokens`; the launcher
+/// runs them one image at a time, so they are chosen as batch 1).
 #[derive(Debug, Clone, Copy)]
 pub struct Tiles<'a>(pub &'a TuneTable);
 
 impl TileChoice for Tiles<'_> {
-    fn conv(&self, conv: &Conv) -> Tile {
-        ConvKey::of(conv).map_or(Tile::T32x32, |key| self.0.tile(&key))
+    fn conv(&self, conv: &Conv, batch: usize) -> Tile {
+        ConvKey::of(conv).map_or(Tile::T32x32, |key| self.0.tile(&key, batch))
     }
 
     fn attention(&self, shape: &AttnShape) -> (Tile, Tile) {
@@ -257,8 +331,8 @@ impl TileChoice for Tiles<'_> {
             residual: false,
         };
         (
-            self.0.tile(&product(shape.key_dim, shape.tokens)),
-            self.0.tile(&product(shape.tokens, shape.head_dim)),
+            self.0.tile(&product(shape.key_dim, shape.tokens), 1),
+            self.0.tile(&product(shape.tokens, shape.head_dim), 1),
         )
     }
 }
@@ -318,37 +392,114 @@ mod tests {
             out_hw: (400, 1),
             residual: false,
         };
-        assert_eq!(scores, choose(&product(16, 400)));
-        assert_eq!(context, choose(&product(400, 32)));
+        assert_eq!(scores, choose(&product(16, 400), 1));
+        assert_eq!(context, choose(&product(400, 32), 1));
         assert_eq!((scores, context), (Tile::T64x64W8, Tile::T32x32));
     }
 
     #[test]
     fn tiles_follow_the_layer_shape() {
-        assert_eq!(choose(&key(64, 128, 3, 80)), Tile::T64x128);
-        assert_eq!(choose(&key(16, 32, 1, 160)), Tile::T64x32);
-        assert_eq!(choose(&key(128, 128, 1, 40)), Tile::T64x64W8);
-        assert_eq!(choose(&key(256, 256, 3, 20)), Tile::T64x64W4);
-        assert_eq!(choose(&key(256, 256, 3, 24)), Tile::T64x64W8);
-        assert_eq!(choose(&key(64, 64, 1, 8)), Tile::T32x32);
+        assert_eq!(choose(&key(64, 128, 3, 80), 1), Tile::T64x128);
+        assert_eq!(choose(&key(16, 32, 1, 160), 1), Tile::T64x32);
+        assert_eq!(choose(&key(128, 128, 1, 40), 1), Tile::T64x64W8);
+        assert_eq!(choose(&key(256, 256, 3, 20), 1), Tile::T64x64W4);
+        assert_eq!(choose(&key(256, 256, 3, 24), 1), Tile::T64x64W8);
+        assert_eq!(choose(&key(64, 64, 1, 8), 1), Tile::T32x32);
+    }
+
+    /// ArcFace R50's layer3 (14 x 14, 256 channels, 53 % of its arithmetic) and layer4 (7 x 7, 512).
+    #[test]
+    fn a_small_map_leaves_the_smallest_tile_when_the_batch_fills_the_card() {
+        let layer3 = key(256, 256, 3, 14);
+        assert_eq!(choose(&layer3, 1), Tile::T32x32);
+        assert_eq!(choose(&layer3, 32), Tile::T64x128);
+        let layer4 = key(512, 512, 3, 7);
+        assert_eq!(choose(&layer4, 1), Tile::T32x32);
+        assert_ne!(choose(&layer4, 32), Tile::T32x32);
+        // a 1 x 1 layer of 64 channels on 8 x 8: one block of rows at batch 1, 64 at batch 64.
+        assert_eq!(choose(&key(64, 64, 1, 8), 1), Tile::T32x32);
+        assert_eq!(choose(&key(64, 64, 1, 8), 64), Tile::T64x64W8);
     }
 
     #[test]
-    fn a_measured_choice_overrides_the_heuristic_and_round_trips() {
-        let k = key(64, 128, 3, 80);
+    fn a_batch_of_eight_or_more_whose_rows_fill_the_card_takes_a_128_row_tile() {
+        // 80 x 80 maps of a batch of 32: 204,800 rows.
+        assert_eq!(choose(&key(128, 128, 3, 80), 32), Tile::T128x128);
+        assert_eq!(choose(&key(64, 64, 3, 80), 32), Tile::T128x64);
+        // 40 x 40, 256 channels: 51,200 rows, 400 blocks of 128 x 256.
+        assert_eq!(choose(&key(256, 256, 1, 40), 32), Tile::T128x256);
+        // Too few blocks of that tile to fill two waves: the 64-row tile stays.
+        assert_eq!(choose(&key(256, 256, 3, 14), 32), Tile::T64x128);
+        // The same shapes at batch 1 and 2 keep the tiles they had.
+        for batch in [1, 2, 7] {
+            assert_eq!(choose(&key(128, 128, 3, 80), batch), Tile::T64x128);
+            assert_eq!(choose(&key(64, 64, 3, 80), batch), Tile::T64x64W8);
+        }
+    }
+
+    #[test]
+    fn no_shape_takes_a_128_row_tile_below_the_batch_that_offers_them() {
+        let wide = [Tile::T128x256, Tile::T128x128, Tile::T128x64];
+        for c_out in [4, 32, 64, 80, 128, 256, 512] {
+            for hw in [7, 14, 20, 40, 80, 160, 320] {
+                for k in [1, 3] {
+                    let layer = key(c_out, c_out, k, hw);
+                    for batch in 0..WIDE_FROM_BATCH {
+                        assert!(
+                            !wide.contains(&choose(&layer, batch)),
+                            "{layer:?} batch {batch}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn batch_one_and_zero_choose_what_the_per_image_rule_chose() {
+        for (c_in, c_out, k, hw) in [(64, 128, 3, 80), (16, 32, 1, 160), (256, 256, 3, 20)] {
+            let layer = key(c_in, c_out, k, hw);
+            assert_eq!(choose(&layer, 0), choose(&layer, 1));
+        }
+    }
+
+    #[test]
+    fn the_buckets_are_one_two_to_eight_and_nine_up() {
+        let of = BatchBucket::of;
+        assert_eq!(
+            [of(0), of(1), of(2), of(8), of(9), of(32)],
+            [
+                BatchBucket::One,
+                BatchBucket::One,
+                BatchBucket::Few,
+                BatchBucket::Few,
+                BatchBucket::Many,
+                BatchBucket::Many
+            ]
+        );
+    }
+
+    #[test]
+    fn a_measured_choice_overrides_the_heuristic_for_its_bucket_only_and_round_trips() {
+        let k = key(256, 256, 3, 14);
         let mut table = TuneTable::new();
-        assert_eq!(table.tile(&k), Tile::T64x128);
-        table.record(k, Tile::T64x64W8);
-        assert_eq!(table.tile(&k), Tile::T64x64W8);
+        assert_eq!(table.tile(&k, 32), Tile::T64x128);
+        table.record(k, BatchBucket::Many, Tile::T64x64W8);
+        assert_eq!(table.tile(&k, 32), Tile::T64x64W8);
+        assert_eq!(table.tile(&k, 9), Tile::T64x64W8);
+        assert_eq!(table.tile(&k, 8), choose(&k, 8));
+        assert_eq!(table.tile(&k, 1), Tile::T32x32);
+        assert_eq!(table.unmeasured([&k], BatchBucket::Many), Vec::new());
+        assert_eq!(table.unmeasured([&k], BatchBucket::One), vec![k]);
         let text = table.to_json().expect("json");
+        assert!(text.contains("\"9+\""), "{text}");
         assert_eq!(TuneTable::from_json(&text).expect("reads"), table);
-        assert!(!text.contains("batch"));
     }
 
     #[test]
     fn a_tile_this_build_lacks_and_a_repeated_shape_are_refused() {
         let mut table = TuneTable::new();
-        table.record(key(64, 128, 3, 80), Tile::T32x32);
+        table.record(key(64, 128, 3, 80), BatchBucket::One, Tile::T32x32);
         let text = table.to_json().expect("json");
         let renamed = text.replace("convmma_f16_t32x32", "convmma_f16_t96x96");
         assert!(matches!(

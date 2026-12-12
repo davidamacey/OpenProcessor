@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! yolors info  <model-dir> [--batch N] [--precision fp32|fp16]
-//! yolors tune  <model-dir> [--table <file>]
+//! yolors tune  <model-dir> [--table <file>] [--batch N]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
 //! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50] [--inputs pin.f32]
@@ -13,7 +13,7 @@
 //! converts the weights and refuses one FP16 cannot hold); `run` runs planar `uint8` pixels
 //! (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with the FP32
 //! reference of `yolors::reference` on a stored input; `tune` lists the tile every dense
-//! convolution layer takes (a measured table overrides the heuristic); `bench` times the captured
+//! convolution layer takes when served at `--batch` images (a measured table overrides the heuristic); `bench` times the captured
 //! graphs on a card (`--help` lists the fields of a row).
 
 #![forbid(unsafe_code)]
@@ -125,6 +125,9 @@ enum Command {
         /// A tune table (JSON) written by a measured tune; absent, every layer takes the heuristic.
         #[arg(long)]
         table: Option<PathBuf>,
+        /// The batch size the tiles are chosen for: the tile depends on the rows `batch x pixels`.
+        #[arg(long, default_value_t = 1)]
+        batch: usize,
     },
 }
 
@@ -213,7 +216,7 @@ fn info(folder: &Path, batch: usize, precision: Precision) -> Result<(), Failure
     Ok(())
 }
 
-fn tune(folder: &Path, table: Option<&Path>) -> Result<(), Failure> {
+fn tune(folder: &Path, table: Option<&Path>, batch: usize) -> Result<(), Failure> {
     let (manifest, spec, _) = open(folder)?;
     let lowered = lower(&spec, manifest.input_hw()?)?;
     let table = match table {
@@ -222,8 +225,8 @@ fn tune(folder: &Path, table: Option<&Path>) -> Result<(), Failure> {
     };
     let keys = layer_keys(&lowered.program);
     for key in &keys {
-        let tile = table.tile(key);
-        let source = if tile == choose(key) {
+        let tile = table.tile(key, batch);
+        let source = if tile == choose(key, batch) {
             "heuristic"
         } else {
             "measured"
@@ -416,7 +419,11 @@ fn main() -> ExitCode {
             batch,
             precision,
         } => info(model, *batch, (*precision).into()),
-        Command::Tune { model, table } => tune(model, table.as_deref()),
+        Command::Tune {
+            model,
+            table,
+            batch,
+        } => tune(model, table.as_deref(), *batch),
         Command::Run {
             model,
             raw,

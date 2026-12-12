@@ -28,8 +28,8 @@ use crate::shape::{Activation, AttnShape, ConvShape, MapShape};
 
 /// Which block tile a tensor-core product runs: the family's tuning, injected.
 pub trait TileChoice {
-    /// The tile of a dense convolution step.
-    fn conv(&self, conv: &Conv) -> Tile;
+    /// The tile of a dense convolution step lowered for `batch` images.
+    fn conv(&self, conv: &Conv, batch: usize) -> Tile;
 
     /// The tiles of the two products of the two-product attention: the scores and the context.
     fn attention(&self, shape: &AttnShape) -> (Tile, Tile);
@@ -256,7 +256,7 @@ fn conv16(
     }
     check_rows(at, index, c.src)?;
     Ok(Op::ConvMma(ConvMmaOp {
-        tile: tiles.conv(c),
+        tile: tiles.conv(c, at.batch),
         shape: op.shape,
         src: op.src,
         residual: op.residual,

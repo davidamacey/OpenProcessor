@@ -6,7 +6,7 @@ mod common;
 
 use common::tiny;
 use gpu_nn::net::Step;
-use gpu_nn::net::tune::{TuneTable, choose, layer_keys, layer_keys_of};
+use gpu_nn::net::tune::{BatchBucket, TuneTable, choose, layer_keys, layer_keys_of};
 use yolors::arch::lower;
 
 #[test]
@@ -36,13 +36,13 @@ fn a_measured_choice_overrides_only_its_own_shape() {
     let (first, rest) = keys.split_first().expect("a layer");
     let other = gpu_nn::kernels::convmma::Tile::ALL
         .into_iter()
-        .find(|t| *t != choose(first))
+        .find(|t| *t != choose(first, 1))
         .expect("another tile");
     let mut table = TuneTable::new();
-    table.record(*first, other);
-    assert_eq!(table.tile(first), other);
+    table.record(*first, BatchBucket::One, other);
+    assert_eq!(table.tile(first, 1), other);
     for key in rest {
-        assert_eq!(table.tile(key), choose(key));
+        assert_eq!(table.tile(key, 1), choose(key, 1));
     }
 }
 
@@ -75,13 +75,21 @@ fn the_rect_shapes_have_their_own_layer_rows_which_a_square_tune_does_not_cover(
     }
     let mut table = TuneTable::new();
     for key in &square {
-        table.record(*key, choose(key));
+        table.record(*key, BatchBucket::One, choose(key, 1));
     }
-    let left = table.unmeasured(&all);
+    let left = table.unmeasured(&all, BatchBucket::One);
     assert_eq!(left.len(), all.len() - square.len());
     assert!(left.iter().all(|k| !square.contains(k)));
-    assert!(table.unmeasured(&square).is_empty());
+    assert!(table.unmeasured(&square, BatchBucket::One).is_empty());
+    assert_eq!(
+        table.unmeasured(&square, BatchBucket::Many).len(),
+        square.len()
+    );
     for key in &all {
-        assert_eq!(table.tile(key), choose(key), "the heuristic covers {key:?}");
+        assert_eq!(
+            table.tile(key, 1),
+            choose(key, 1),
+            "the heuristic covers {key:?}"
+        );
     }
 }

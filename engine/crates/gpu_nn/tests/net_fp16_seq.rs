@@ -19,7 +19,7 @@ use seq_programs::{attention, block, conv, desc, linear, weight, whole};
 struct Fixed;
 
 impl TileChoice for Fixed {
-    fn conv(&self, _: &Conv) -> Tile {
+    fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
     }
 

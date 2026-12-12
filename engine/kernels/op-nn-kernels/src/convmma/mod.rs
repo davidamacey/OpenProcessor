@@ -2,7 +2,8 @@
 //! The tensor-core half-precision kernels of the detection family (card P2.3, kernels K1 and
 //! K7): the implicit-GEMM convolution on `mma.sync.m16n8k16` and the fused attention.
 //!
-//! - [`conv_mma`]: `convmma_f16_t<BM>x<BN>[w<warps>]`, one entry per block tile, FP16 in and
+//! - [`conv_mma`]: `convmma_f16_t<BM>x<BN>[w<warps>]`, one entry per block tile (32 to 128 rows,
+//!   32 to 256 channels), FP16 in and
 //!   out, FP32 accumulate (yolo.cu's `ACC32` path), bias + SiLU + residual in the epilogue into
 //!   strided NHWC views. 1x1 and 3x3 (any square kernel), stride 1 or 2 (any stride).
 //! - [`attn_flash`]: `convmma_attn_f16`, the position-sensitive attention of `C2PSA` fused
@@ -24,8 +25,9 @@
 //! rejections (two-pass im2col for stride 2, 64x256 tiles, `cp.async.ca`, `cuda::pipeline`) are
 //! not retried. Differences from yolo.cu, all on purpose: FP16 weights use the manifest layout
 //! `[oc][ky][kx][wc]` (the input-channel stride `wc` is a multiple of 8) read through a row
-//! stride; one `u16` store per element instead of a `half2` pair (the strided views are not
-//! promised to be 4-byte aligned); a `z` grid axis with element strides makes the kernel a
+//! stride; the epilogue stages the rounded tile in shared memory and a thread stores 16 bytes
+//! of one pixel's channels where the output view's strides and base are 16-byte aligned, one `u16` per
+//! element otherwise (the strided views are not promised to be aligned); a `z` grid axis with element strides makes the kernel a
 //! batched GEMM (zero for a convolution); `alpha` scales the accumulator before the bias;
 //! `1x1 stride 1` has no separate path (the general path is the same arithmetic).
 //!
@@ -37,13 +39,12 @@ pub mod conv_mma;
 pub mod layers;
 pub mod vtrans;
 
-/// `cp.async` pipeline stages of [`conv_mma`]; the host sizes dynamic shared memory with it.
-pub const STAGES: usize = 3;
 /// `K` elements per pipeline stage: two `k16` slices.
 pub const BK: usize = 32;
 
-/// Dynamic shared memory of one block tile of the convolution, in bytes: `STAGES` stages of a
-/// `bm x BK` A tile and a `bn x BK` B tile of FP16.
-pub const fn tile_shared_bytes(bm: usize, bn: usize) -> usize {
-    STAGES * (bm + bn) * BK * 2
+/// Dynamic shared memory of one block tile of the convolution, in bytes: `stages` stages of a
+/// `bm x BK` A tile and a `bn x BK` B tile of FP16. The stage count is the tile entry's own
+/// (`tile_entry!` in [`conv_mma`], `Tile::stages` on the host).
+pub const fn tile_shared_bytes(bm: usize, bn: usize, stages: usize) -> usize {
+    stages * (bm + bn) * BK * 2
 }

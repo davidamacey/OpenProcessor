@@ -28,8 +28,11 @@ use gpu_nn::shape::{Activation, AttnShape, ConvShape, Layout};
 use gpu_parity::{Agreement, PLANTED_MARGIN};
 use half::f16;
 
-/// The tile entries share one body, so one set of figures judges all five rows.
-const TILES: [&str; 5] = [
+/// The tile entries share one body, so one set of figures judges all eight rows.
+const TILES: [&str; 8] = [
+    "convmma_f16_t128x256",
+    "convmma_f16_t128x128",
+    "convmma_f16_t128x64",
     "convmma_f16_t64x128",
     "convmma_f16_t64x64w8",
     "convmma_f16_t64x64w4",

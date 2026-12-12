@@ -29,7 +29,10 @@ use crate::fp16_bound::{
     attn_bound, cmp16_bounded, conv_bound, dw_bound, first_u8_bound, maxblur_bound,
 };
 
-const TILES: [(Tile, &str); 5] = [
+const TILES: [(Tile, &str); 8] = [
+    (Tile::T128x256, "convmma_f16_t128x256"),
+    (Tile::T128x128, "convmma_f16_t128x128"),
+    (Tile::T128x64, "convmma_f16_t128x64"),
     (Tile::T64x128, "convmma_f16_t64x128"),
     (Tile::T64x64W8, "convmma_f16_t64x64w8"),
     (Tile::T64x64W4, "convmma_f16_t64x64w4"),
@@ -37,7 +40,7 @@ const TILES: [(Tile, &str); 5] = [
     (Tile::T32x32, "convmma_f16_t32x32"),
 ];
 
-fn bits(v: &[f16]) -> Vec<u16> {
+pub(crate) fn bits(v: &[f16]) -> Vec<u16> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 

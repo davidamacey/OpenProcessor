@@ -25,6 +25,7 @@ mod common;
 mod conv;
 mod conv_speed;
 mod convmma;
+mod convmma_tiles;
 mod device;
 mod elementwise;
 #[path = "../common/first_cases.rs"]

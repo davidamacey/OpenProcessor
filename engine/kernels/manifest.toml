@@ -144,6 +144,9 @@ project = "op-nn"
 name = "convmma"
 state = "built"
 entry_points = [
+    "convmma_f16_t128x256",
+    "convmma_f16_t128x128",
+    "convmma_f16_t128x64",
     "convmma_f16_t64x128",
     "convmma_f16_t64x64w8",
     "convmma_f16_t64x64w4",

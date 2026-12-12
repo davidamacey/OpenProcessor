@@ -10,12 +10,26 @@
 //! slice by slice, each `mma` adding 16 products to the FP32 accumulator, so a tile choice
 //! never changes a bit (batch invariance).
 //!
-//! Shared memory holds `STAGES` stages of `A` (`bm x 32` halves) and `B` (`bn x 32` halves) as
+//! The tiles run from 32 x 32 to 128 x 256 (plan 12 K1): CUTLASS's SM80 implicit-GEMM defaults are
+//! 128 x 128 and 128 x 256 threadblock tiles with 64 x 64 warp tiles (CUTLASS 4.9
+//! `media/docs/cpp/implicit_gemm_convolution.md`, `efficient_gemm.md`), which fill the card when
+//! `M = batch * oh * ow` is large. A warp tile of 64 x 64 holds 128 accumulators per thread: `ptxas`
+//! reports no spill for any entry (`engine/kernels/README.md`).
+//!
+//! Shared memory holds `STAGES` stages (3, or 4 for the 128-row tiles, whose deeper pipeline hides more
+//! of the global-load latency behind their larger mma work per stage; CUTLASS's SM80 defaults run 3 to 5
+//! stages, `efficient_gemm.md`) of `A` (`bm x 32` halves) and `B` (`bn x 32` halves) as
 //! rows of four 16-byte segments, the segment index xor-swizzled with the row (`row & 3`) so the
 //! eight rows of one `ldmatrix` hit distinct banks. Loads are `cp.async.cg` of 16 bytes with the
 //! zero-fill form for padding, rows past `M` or `N`, taps outside the image and `K` past the end,
 //! so no thread stores zeros by hand while copies are in flight. Input channels past `c_in`
 //! inside the padded stride `wc` read as zero (the weights there are zero too).
+//!
+//! Epilogue: after the mainloop the stage buffers are free, so each thread writes its rounded FP16 values
+//! into a `BM x (BN + 8)` staging tile in shared memory and the block then stores 16 bytes per thread
+//! (`U16x8`, one `st.global.v4`-wide access, `cuda_device::vector`) when the output view's pixel, image and
+//! group strides are multiples of 8 elements and its base is on a 16-byte address; a channel group
+//! that is not whole, or a view that does not allow it, takes single-`u16` stores of the same values.
 //!
 //! Views: pixel `(y, x)` of image `n` of group `z`, channel `c` of the input is at
 //! `z * src_z + n * src_img + (y * w + x) * src_pix + c` once the slice starts at the view's
@@ -59,12 +73,14 @@ mod body {
     use cuda_device::async_copy::{
         cp_async_cg_zfill_16, cp_async_commit_group, cp_async_wait_group,
     };
-    use cuda_device::wmma::{ldmatrix_x4, mma_m16n8k16_f32_f16};
+    use cuda_device::shared::cvta_generic_to_shared_u32;
+    use cuda_device::wmma::{ldmatrix_x4_shared_u32, mma_m16n8k16_f32_f16};
+    use cuda_device::vector::U16x8;
     use cuda_device::{DynamicSharedArray, device, thread};
 
     use super::Geometry;
     use crate::common::{epilogue, f16_of, f32_of};
-    use crate::convmma::{BK, STAGES};
+    use crate::convmma::BK;
 
     /// Physical half offset of segment `seg` (0..4, eight halves each) of row `row` in a
     /// `[rows][32]` tile.
@@ -74,7 +90,7 @@ mod body {
     }
 
     /// One block tile: `BM x BN` outputs, `WARPS_M x WARPS_N` warps, `MI x NI` mma tiles per
-    /// warp, `ASLOTS` 16-byte A slots per thread.
+    /// warp, `ASLOTS` 16-byte A slots per thread, `STAGES` (3 or 4) `cp.async` stages.
     #[device]
     #[expect(
         clippy::too_many_lines,
@@ -89,6 +105,7 @@ mod body {
         const MI: usize,
         const NI: usize,
         const ASLOTS: usize,
+        const STAGES: usize,
     >(
         x: &[u16],
         wt: &[u16],
@@ -97,6 +114,7 @@ mod body {
         y: &mut cuda_device::DisjointSlice<u16>,
         g: Geometry,
     ) {
+        const { assert!(STAGES == 3 || STAGES == 4) };
         const THREADS_PER_WARP: usize = 32;
         let threads = WARPS_M * WARPS_N * THREADS_PER_WARP;
         let wm_tile = BM / WARPS_M;
@@ -124,6 +142,12 @@ mod body {
         // SAFETY: the launcher sizes dynamic shared memory with `tile_shared_bytes(BM, BN)`:
         // `STAGES` A tiles of `BM * BK` halves, then `STAGES` B tiles of `BN * BK` halves.
         let b_tiles: *mut u16 = unsafe { a_tiles.add(STAGES * BM * BK) };
+        // The shared-window addresses of the two tile arrays, converted once: `ldmatrix` takes them as
+        // `u32` in the typed `_shared_u32` form, which lets ptxas fold the offsets into the `LDS`
+        // immediate (cuda-rust #1465, `04_kernel_lessons.md`).
+        // SAFETY: `a_tiles` is a generic pointer into this block's dynamic shared memory.
+        let a_shared = unsafe { cvta_generic_to_shared_u32(a_tiles.cast::<u8>()) };
+        let b_shared = a_shared + (STAGES * BM * BK * 2) as u32;
 
         let mut acc = [[[0.0f32; 4]; NI]; MI];
 
@@ -153,7 +177,7 @@ mod body {
         // Prologue: the first STAGES - 1 stages, one commit group each.
         while ks < STAGES - 1 {
             if ks < ksteps {
-                load_stage::<BM, BN, ASLOTS>(
+                load_stage::<BM, BN, ASLOTS, STAGES>(
                     x,
                     wt,
                     a_tiles,
@@ -173,13 +197,20 @@ mod body {
 
         ks = 0;
         while ks < ksteps {
-            // SAFETY: waits for this thread's older copies; the barrier below makes every
-            // thread's stage visible to the block.
-            unsafe { cp_async_wait_group(1) };
+            // SAFETY: waits for this thread's older copies, all but the `STAGES - 2` newest groups
+            // (the operand is a literal in each arm: it must be a compile-time constant); the
+            // barrier below makes every thread's stage visible to the block.
+            unsafe {
+                if STAGES == 4 {
+                    cp_async_wait_group(2);
+                } else {
+                    cp_async_wait_group(1);
+                }
+            };
             thread::sync_threads();
             let next = ks + STAGES - 1;
             if next < ksteps {
-                load_stage::<BM, BN, ASLOTS>(
+                load_stage::<BM, BN, ASLOTS, STAGES>(
                     x,
                     wt,
                     a_tiles,
@@ -195,9 +226,8 @@ mod body {
             // SAFETY: as in the prologue.
             unsafe { cp_async_commit_group() };
             let stage = ks % STAGES;
-            // SAFETY: stage `stage` of each tile, inside dynamic shared memory.
-            let (a_st, b_st) =
-                unsafe { (a_tiles.add(stage * BM * BK), b_tiles.add(stage * BN * BK)) };
+            let a_st = a_shared + (stage * BM * BK * 2) as u32;
+            let b_st = b_shared + (stage * BN * BK * 2) as u32;
             let mut kh = 0;
             while kh < 2 {
                 let mut a = [[0u32; 4]; MI];
@@ -206,7 +236,7 @@ mod body {
                     let row = wm + mi * 16 + (lane & 15);
                     let seg = kh * 2 + (lane >> 4);
                     // SAFETY: a 16-byte row of the resident A stage; all lanes take part.
-                    a[mi] = unsafe { ldmatrix_x4(a_st.add(swz(row, seg)).cast::<u32>()) };
+                    a[mi] = unsafe { ldmatrix_x4_shared_u32(a_st + (swz(row, seg) * 2) as u32) };
                     mi += 1;
                 }
                 let mut b = [[0u32; 2]; NI];
@@ -216,7 +246,7 @@ mod body {
                     let n = wn + nj * 16 + (j >> 1) * 8 + row_in;
                     let seg = kh * 2 + (j & 1);
                     // SAFETY: as above, for the B stage.
-                    let r = unsafe { ldmatrix_x4(b_st.add(swz(n, seg)).cast::<u32>()) };
+                    let r = unsafe { ldmatrix_x4_shared_u32(b_st + (swz(n, seg) * 2) as u32) };
                     b[nj * 2] = [r[0], r[1]];
                     b[nj * 2 + 1] = [r[2], r[3]];
                     nj += 1;
@@ -237,50 +267,94 @@ mod body {
             ks += 1;
         }
 
-        // Epilogue: alpha * acc + bias, activation, residual, one rounded store per element.
+        // Epilogue: alpha * acc + bias, activation, residual, one rounding to FP16 per element. The
+        // finished tile goes through the stage buffers (free once every warp has left the mainloop) so
+        // that a thread can store 16 bytes of one pixel's channels instead of single halves.
+        // SAFETY: waits for this thread's last copies; the barrier below orders every warp's last
+        // `ldmatrix` read of a stage before any warp overwrites it.
+        unsafe { cp_async_wait_group(0) };
+        thread::sync_threads();
+        // Halves per staged row: `BN` and one 16-byte segment more, which spreads the rows over the
+        // banks of the fragment writes below.
+        let row_halves = BN + 8;
+        const { assert!(BM * (BN + 8) * 2 <= STAGES * (BM + BN) * BK * 2) };
         let mut mi = 0;
         while mi < MI {
             let mut ni = 0;
             while ni < NI {
                 let mut half = 0;
                 while half < 2 {
-                    let m = bm0 + wm + mi * 16 + (lane >> 2) + half * 8;
-                    if m < m_total {
-                        let (img, rem) = (m / pixels, m % pixels);
-                        let mut e = 0;
-                        while e < 2 {
-                            let n = bn0 + wn + ni * 8 + (lane & 3) * 2 + e;
-                            if n < c_out {
-                                let residual = if g.has_res != 0 {
-                                    f32_of(
-                                        res[img * g.res_img as usize
-                                            + rem * g.res_pix as usize
-                                            + n],
-                                    )
-                                } else {
-                                    0.0
-                                };
-                                let v = epilogue(
-                                    acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
-                                    g.act,
-                                    residual,
-                                    g.has_res != 0,
-                                );
-                                let at =
-                                    dst_z + img * g.dst_img as usize + rem * g.dst_pix as usize + n;
-                                // SAFETY: `at` is this thread's own element of an output view
-                                // the launcher sized for `batch * oh * ow` pixels of `c_out`
-                                // channels per group; each (m, n) belongs to one thread.
-                                unsafe { *y.as_mut_ptr().add(at) = f16_of(v) };
-                            }
-                            e += 1;
+                    let row = wm + mi * 16 + (lane >> 2) + half * 8;
+                    let m = bm0 + row;
+                    let (img, rem) = (m / pixels, m % pixels);
+                    let mut e = 0;
+                    while e < 2 {
+                        let col = wn + ni * 8 + (lane & 3) * 2 + e;
+                        let n = bn0 + col;
+                        // Rows past `M` and channels past `N` are never stored; they hold zero.
+                        let mut bits = 0u16;
+                        if m < m_total && n < c_out {
+                            let residual = if g.has_res != 0 {
+                                f32_of(res[img * g.res_img as usize + rem * g.res_pix as usize + n])
+                            } else {
+                                0.0
+                            };
+                            let v = epilogue(
+                                acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
+                                g.act,
+                                residual,
+                                g.has_res != 0,
+                            );
+                            bits = f16_of(v);
                         }
+                        // SAFETY: `row < BM` and `col < BN`, inside the `BM x row_halves` staging area
+                        // that the assertion above fits in the stage buffers.
+                        unsafe { *a_tiles.add(row * row_halves + col) = bits };
+                        e += 1;
                     }
                     half += 1;
                 }
                 ni += 1;
             }
             mi += 1;
+        }
+        thread::sync_threads();
+
+        // 16-byte stores need a view whose pixel, image and group strides are whole 16-byte steps and whose
+        // base sits on a 16-byte address; any other view takes single-half stores of the same values.
+        let dst = y.as_mut_ptr();
+        let wide_ok = g.dst_pix % 8 == 0
+            && g.dst_img % 8 == 0
+            && g.dst_z % 8 == 0
+            && (dst as usize) % 16 == 0;
+        let chunks = BN / 8;
+        let mut chunk = tid;
+        while chunk < BM * chunks {
+            let (row, c8) = (chunk / chunks, chunk % chunks);
+            let m = bm0 + row;
+            let n0 = bn0 + c8 * 8;
+            if m < m_total && n0 < c_out {
+                let (img, rem) = (m / pixels, m % pixels);
+                let at = dst_z + img * g.dst_img as usize + rem * g.dst_pix as usize + n0;
+                // SAFETY: the chunk is 16 bytes at a 16-byte offset of the staging area.
+                let staged = unsafe { a_tiles.add(row * row_halves + c8 * 8) };
+                if wide_ok && n0 + 8 <= c_out {
+                    // SAFETY: `at` is a multiple of 8 on a 16-byte base, so the address is 16-byte
+                    // aligned; the eight channels are this thread's own, inside the output view the
+                    // launcher sized for `batch * oh * ow` pixels of `c_out` channels per group.
+                    unsafe {
+                        *dst.add(at).cast::<U16x8>() = *staged.cast::<U16x8>();
+                    }
+                } else {
+                    let mut e = 0;
+                    while e < 8 && n0 + e < c_out {
+                        // SAFETY: as above, one channel at a time, inside `c_out`.
+                        unsafe { *dst.add(at + e) = *staged.add(e) };
+                        e += 1;
+                    }
+                }
+            }
+            chunk += threads;
         }
     }
 
@@ -291,7 +365,7 @@ mod body {
         clippy::cast_possible_wrap,
         reason = "state carried between steps is passed by reference so the loop body stays one place"
     )]
-    fn load_stage<const BM: usize, const BN: usize, const ASLOTS: usize>(
+    fn load_stage<const BM: usize, const BN: usize, const ASLOTS: usize, const STAGES: usize>(
         x: &[u16],
         wt: &[u16],
         a_tiles: *mut u16,
@@ -377,10 +451,10 @@ mod body {
 
 /// One block-tile entry of the convolution. The first argument is the entry's name (`cargo xtask
 /// kernels check` reads it from the invocation lines below, see `kernels/README.md`), then the
-/// tile `BM`, `BN`, the warp grid `WARPS_M`, `WARPS_N`, the mma tiles per warp `MI`, `NI` and the
-/// 16-byte A slots per thread.
+/// tile `BM`, `BN`, the warp grid `WARPS_M`, `WARPS_N`, the mma tiles per warp `MI`, `NI`, the
+/// 16-byte A slots per thread and the `cp.async` stages (`Tile::stages` of the launcher).
 macro_rules! tile_entry {
-    ($name:ident, $bm:literal, $bn:literal, $wm:literal, $wn:literal, $mi:literal, $ni:literal, $slots:literal) => {
+    ($name:ident, $bm:literal, $bn:literal, $wm:literal, $wn:literal, $mi:literal, $ni:literal, $slots:literal, $stages:literal) => {
         /// One block tile of the convolution: the entry's name says which.
         #[kernel]
         #[expect(
@@ -445,7 +519,7 @@ macro_rules! tile_entry {
                 alpha,
             };
             #[cfg(feature = "tier-sm80")]
-            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots>(x, wt, bias, res, &mut y, g);
+            body::run::<$bm, $bn, $wm, $wn, $mi, $ni, $slots, $stages>(x, wt, bias, res, &mut y, g);
             #[cfg(not(feature = "tier-sm80"))]
             {
                 let _ = (x, wt, bias, res, &mut y, g);
@@ -455,8 +529,14 @@ macro_rules! tile_entry {
     };
 }
 
-tile_entry!(convmma_f16_t64x128, 64, 128, 2, 4, 2, 4, 1);
-tile_entry!(convmma_f16_t64x64w8, 64, 64, 2, 4, 2, 2, 1);
-tile_entry!(convmma_f16_t64x64w4, 64, 64, 2, 2, 2, 4, 2);
-tile_entry!(convmma_f16_t64x32, 64, 32, 2, 2, 2, 2, 2);
-tile_entry!(convmma_f16_t32x32, 32, 32, 2, 2, 1, 2, 1);
+tile_entry!(convmma_f16_t64x128, 64, 128, 2, 4, 2, 4, 1, 3);
+tile_entry!(convmma_f16_t64x64w8, 64, 64, 2, 4, 2, 2, 1, 3);
+tile_entry!(convmma_f16_t64x64w4, 64, 64, 2, 2, 2, 4, 2, 3);
+tile_entry!(convmma_f16_t64x32, 64, 32, 2, 2, 2, 2, 2, 3);
+tile_entry!(convmma_f16_t32x32, 32, 32, 2, 2, 1, 2, 1, 3);
+// Plan 12 K1: 128-row tiles for a batch whose rows fill the card (`gpu_nn::net::tune::choose`).
+// The warp tile is at most 64 x 64 (`MI = 4`, `NI = 8`: 128 accumulators), the largest that keeps
+// the accumulators in registers (`04_kernel_lessons.md`: shrink a spilling warp tile).
+tile_entry!(convmma_f16_t128x128, 128, 128, 2, 2, 4, 8, 4, 4);
+tile_entry!(convmma_f16_t128x64, 128, 64, 2, 2, 4, 4, 4, 4);
+tile_entry!(convmma_f16_t128x256, 128, 256, 2, 4, 4, 8, 2, 4);

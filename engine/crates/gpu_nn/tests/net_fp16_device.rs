@@ -21,7 +21,7 @@ const BATCH: usize = 2;
 struct Fixed;
 
 impl TileChoice for Fixed {
-    fn conv(&self, _: &Conv) -> Tile {
+    fn conv(&self, _: &Conv, _: usize) -> Tile {
         Tile::T64x64W8
     }
 

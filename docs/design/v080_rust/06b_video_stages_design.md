@@ -588,7 +588,7 @@ today. E1 adds a last `release_fence`.
 |---|---|---|---|
 | shown pixels | convert into the one RGB buffer | convert into a ring slot | same kernel, same arguments |
 | detector inputs | memset whole slot, resample, sync | memset pad bands, resample, event | the resample writes every byte of its window (test: whole-slot memset equals bands-only on letterbox, portrait, odd sizes) |
-| detections | one frame per call, batch of 1 to N videos | up to W frames per video per batch | the tile choice is per image (`gpu_nn/src/net/tune.rs`, BI-1); B2's per-image overflow rerun replaces the old whole-batch FP32 fallback (`Bound::overflowed`, now removed); FP16 legs assert the counter `op_frame_engine_model_fp16_reruns_total{model}` (images rerun in FP32) is 0, or read `Outcome::reran` of the session |
+| detections | one frame per call, batch of 1 to N videos | up to W frames per video per batch | the tile choice is per served batch (`gpu_nn/src/net/tune.rs`, plan 12 F1) and cannot change a bit, so BI-1 holds; B2's per-image overflow rerun replaces the old whole-batch FP32 fallback (`Bound::overflowed`, now removed); FP16 legs assert the counter `op_frame_engine_model_fp16_reruns_total{model}` (images rerun in FP32) is 0, or read `Outcome::reran` of the session |
 | tracker | frame order, same detections, same pixels | the same, on `T_trk` | FIFO tickets, `seq` check |
 | stills | the frame's JPEG after tracking | before tracking, from the same slot | the JPEG depends on the pixels only; the schedule's inputs are unchanged |
 | windows, track ends | `WindowBuilder` | the same calls in the same order | |

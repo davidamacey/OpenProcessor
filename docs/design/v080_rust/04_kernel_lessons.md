@@ -70,6 +70,23 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
 - **The tensor-core area built unchanged.** `convmma` (mma.sync, cp.async, ldmatrix-free fragments, shared memory above
   48 KiB for no tile) compiled on v0.5.0 with no source change; `ptxas -v` for sm_80 shows no spills, 61 to 100 registers
   for the five tile entries, 140 for the fused attention, and local frames of 48 to 160 bytes (fragment arrays).
+- **128-row `convmma` tiles (plan 12 K1, 11 Dec).** `t128x128` (2 x 2 warps of 64 x 64), `t128x64` (2 x 2 warps of
+  64 x 32) and `t128x256` (2 x 4 warps of 64 x 64) compile unchanged from the same `run::<..>` body: `ptxas -v` sm_80 and
+  sm_86, no spills, 222, 144 and 242 registers (255 is the limit). The typed `ldmatrix_x4_shared_u32` with one
+  `cvta_generic_to_shared_u32` per tile array compiled in the same body and every old tile's output digest on 54 layer and
+  batch cases (GPU 1) is unchanged, registers of the old entries 55 to 94 against 61 to 100 before. A tile above 48 KiB
+  needs `cuFuncSetAttribute(CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES)` at load (`gpu_nn::kernels::convmma`);
+  `cp_async_wait_group` takes a compile-time constant, so a stage count that varies needs a literal in each arm
+  (`if STAGES == 4 { wait(2) } else { wait(1) }`, both arms literal). The three 128-row tiles run four stages (`STAGES` is
+  a const generic of the body and an argument of `tile_entry!`); with four stages sm_80 uses 145, 220 and 238 registers
+  and still no spill.
+- **Staged 16-byte epilogue (plan 12 K1 c).** The tile goes to shared memory (`BM x (BN + 8)` halves, one 16-byte segment
+  of row padding against bank conflicts) and a thread stores one `cuda_device::vector::U16x8` (`ld.shared` 128-bit, a
+  generic `st.v4`) where the view's strides are multiples of 8 and its base is 16-byte aligned; any other view, and a
+  partial group of channels, takes `u16` stores. A mutation that skipped the alignment check died with
+  `CUDA_ERROR_MISALIGNED_ADDRESS` in the device test, so the test sees it. The epilogue's loops stay rolled, which copies
+  the accumulators to the stack after the mainloop (`STL`/`LDL`, not spills): an `#[unroll]` epilogue is a candidate if a
+  trace shows the epilogue.
 - **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
   `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
   (ledger U1).

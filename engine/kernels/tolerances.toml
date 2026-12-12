@@ -390,7 +390,7 @@ max_differing_fraction = 1e-3
 reason = "a pixel decision at the 0 threshold of an interpolated logit can flip between a fused and an unfused multiply-add: none differs on the host emulation, the limit is a tenth of a percent of the pixels; device (A6000, wave 1): none of 6,144 pixels differs from the oracle"
 
 # The `convmma` area (card P2.3, K1 and K7) and its FP16 layers: ONE derived rule for every FP16 row
-# that rounds a computed value (the five tiles, the fused attention, the first layer, the depthwise
+# that rounds a computed value (the eight tiles, the fused attention, the first layer, the depthwise
 # convolution, the max-blur pool). `max_scaled_excess = 1` with the per-element scale set to the
 # bound of `crates/gpu_nn/tests/common/fp16_bound.rs`: per element `|got - want| <= one FP16 step +
 # 2 * (8 * sqrt(n) * 2^-23 * M + 8 * ||u_t t||_2 + logit terms)`, `M` the sum of the absolute terms
@@ -399,6 +399,18 @@ reason = "a pixel decision at the 0 threshold of an interpolated logit can flip 
 # Fasi, Higham, Mikaitis, Pranesh, PeerJ Comput. Sci. 7:e330 (2021) for the tensor cores' truncation.
 # No measured figure sets these limits; the derivation and the faults that must miss them are in
 # docs/design/v080_rust/04_kernel_lessons.md "FP16 limits". Exact rows below stay exact.
+[kernels.convmma_f16_t128x256]
+class = "fused"
+max_scaled_excess = 1.0
+
+[kernels.convmma_f16_t128x128]
+class = "fused"
+max_scaled_excess = 1.0
+
+[kernels.convmma_f16_t128x64]
+class = "fused"
+max_scaled_excess = 1.0
+
 [kernels.convmma_f16_t64x128]
 class = "fused"
 max_scaled_excess = 1.0

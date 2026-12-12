@@ -9,6 +9,7 @@
 //! first, because the kernels index unchecked, and the 16-byte alignment the `cp.async` copies
 //! need (strides and offsets in multiples of 8 elements).
 
+use cudakit::cudarc::driver::sys::CUfunction_attribute_enum;
 use cudakit::cudarc::driver::{
     CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
 };
@@ -21,9 +22,15 @@ use super::{NnKernels, NnRuntime};
 use crate::shape::{Activation, AttnShape, ConvShape, Layout};
 
 /// A block tile of the convolution kernel: one entry point each. Every tile walks `K` in steps of
-/// 32 through a three-stage `cp.async` pipeline.
+/// 32 through a `cp.async` pipeline of [`Tile::stages`] stages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tile {
+    /// 128 x 256, a 2 x 4 warp grid of 64 x 64 warp tiles.
+    T128x256,
+    /// 128 x 128, a 2 x 2 warp grid of 64 x 64 warp tiles.
+    T128x128,
+    /// 128 x 64, a 2 x 2 warp grid of 64 x 32 warp tiles.
+    T128x64,
     /// 64 x 128, a 2 x 4 warp grid.
     T64x128,
     /// 64 x 64, a 2 x 4 warp grid.
@@ -38,7 +45,10 @@ pub enum Tile {
 
 impl Tile {
     /// Every tile, in entry order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
+        Self::T128x256,
+        Self::T128x128,
+        Self::T128x64,
         Self::T64x128,
         Self::T64x64W8,
         Self::T64x64W4,
@@ -50,6 +60,7 @@ impl Tile {
     #[must_use]
     pub const fn bm(self) -> usize {
         match self {
+            Self::T128x256 | Self::T128x128 | Self::T128x64 => 128,
             Self::T32x32 => 32,
             _ => 64,
         }
@@ -59,8 +70,9 @@ impl Tile {
     #[must_use]
     pub const fn bn(self) -> usize {
         match self {
-            Self::T64x128 => 128,
-            Self::T64x64W8 | Self::T64x64W4 => 64,
+            Self::T128x256 => 256,
+            Self::T128x128 | Self::T64x128 => 128,
+            Self::T128x64 | Self::T64x64W8 | Self::T64x64W4 => 64,
             Self::T64x32 | Self::T32x32 => 32,
         }
     }
@@ -69,21 +81,34 @@ impl Tile {
     #[must_use]
     pub const fn threads(self) -> usize {
         match self {
-            Self::T64x128 | Self::T64x64W8 => 256,
+            Self::T128x256 | Self::T64x128 | Self::T64x64W8 => 256,
             _ => 128,
         }
     }
 
-    /// Dynamic shared memory of a block, in bytes (`STAGES * (bm + bn) * 32` halves).
+    /// `cp.async` stages of the tile's pipeline: 4 for the 128-row tiles, 3 for the others (the stage
+    /// count of each `tile_entry!` line of the device source; `tests/kernel_abi.rs` keeps them equal).
+    #[must_use]
+    pub const fn stages(self) -> usize {
+        match self {
+            Self::T128x256 | Self::T128x128 | Self::T128x64 => 4,
+            _ => 3,
+        }
+    }
+
+    /// Dynamic shared memory of a block, in bytes (`stages * (bm + bn) * 32` halves).
     #[must_use]
     pub const fn shared_bytes(self) -> usize {
-        STAGES * (self.bm() + self.bn()) * BK * 2
+        self.stages() * (self.bm() + self.bn()) * BK * 2
     }
 
     /// The entry point this tile launches.
     #[must_use]
     pub const fn entry(self) -> &'static str {
         match self {
+            Self::T128x256 => "convmma_f16_t128x256",
+            Self::T128x128 => "convmma_f16_t128x128",
+            Self::T128x64 => "convmma_f16_t128x64",
             Self::T64x128 => "convmma_f16_t64x128",
             Self::T64x64W8 => "convmma_f16_t64x64w8",
             Self::T64x64W4 => "convmma_f16_t64x64w4",
@@ -99,9 +124,6 @@ impl Tile {
     }
 }
 
-/// `cp.async` stages of the convolution (`convmma::STAGES` of the device crate; `tests/kernel_abi.rs`
-/// keeps the two equal).
-pub const STAGES: usize = 3;
 /// `K` elements per stage (`convmma::BK`).
 pub const BK: usize = 32;
 /// Warps of the fused attention block (`ATTN_WARPS`).
@@ -126,6 +148,9 @@ pub const fn attn_shared_bytes() -> usize {
 
 /// The entry points the host looks up in this area.
 pub const ENTRIES: &[&str] = &[
+    "convmma_f16_t128x256",
+    "convmma_f16_t128x128",
+    "convmma_f16_t128x64",
     "convmma_f16_t64x128",
     "convmma_f16_t64x64w8",
     "convmma_f16_t64x64w4",
@@ -220,6 +245,27 @@ pub struct ConvMma {
     tiles: Vec<(Tile, CudaFunction)>,
     attn: CudaFunction,
     vtrans: CudaFunction,
+}
+
+/// Dynamic shared memory a block may use without an opt-in, in bytes (CUDA C++ Programming Guide,
+/// "Shared Memory": more than 48 KiB needs `cudaFuncAttributeMaxDynamicSharedMemorySize`).
+const SHARED_WITHOUT_OPT_IN: usize = 48 * 1024;
+
+/// Lets `function` launch with `bytes` of dynamic shared memory: the driver call behind
+/// `cudaFuncSetAttribute(.., cudaFuncAttributeMaxDynamicSharedMemorySize, ..)` (`cuFuncSetAttribute`
+/// with `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES`), made once at load for the tiles above 48 KiB.
+/// A card whose per-block limit is below `bytes` refuses it here, at load, not at the first launch.
+fn allow_shared(function: &CudaFunction, bytes: usize) -> Result<(), Error> {
+    if bytes <= SHARED_WITHOUT_OPT_IN {
+        return Ok(());
+    }
+    let value = i32::try_from(bytes)
+        .map_err(|_| unsupported("convmma", "a tile's shared memory does not fit an i32"))?;
+    function.set_attribute(
+        CUfunction_attribute_enum::CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+        value,
+    )?;
+    Ok(())
 }
 
 /// Why an alignment or shape is refused before a launch.
@@ -358,7 +404,11 @@ impl ConvMma {
         }
         let tiles = Tile::ALL
             .into_iter()
-            .map(|t| Ok((t, kernels.function(t.entry())?)))
+            .map(|t| {
+                let function = kernels.function(t.entry())?;
+                allow_shared(&function, t.shared_bytes())?;
+                Ok((t, function))
+            })
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(Self {
             tiles,

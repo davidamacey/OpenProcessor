@@ -122,7 +122,7 @@ fn every_convolution_op_has_the_geometry_and_tile_of_its_step() {
                 );
                 assert_eq!(o.residual.is_some(), c.residual.is_some());
                 let key = ConvKey::of(c).expect("a dense key");
-                assert_eq!(o.tile, tiles.tile(&key));
+                assert_eq!(o.tile, tiles.tile(&key, 2));
             }
             (ConvKind::Depthwise, Op::Dw16(o)) => {
                 depthwise += 1;
