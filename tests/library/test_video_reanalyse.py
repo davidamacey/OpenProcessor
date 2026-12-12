@@ -284,7 +284,7 @@ async def test_a_video_being_analysed_now_is_left_alone(started: dict[str, Any])
 
 
 @pytest.mark.asyncio
-async def test_ids_that_resolve_to_no_video_of_the_project_open_nothing(
+async def test_no_video_to_analyse_is_a_refusal(
     started: dict[str, Any],
 ) -> None:
     """Another project's image ids resolve to no key under this project's scope: nothing is read or flagged."""

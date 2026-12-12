@@ -251,7 +251,6 @@ _put(
     'OUTDATED_SQL',
     'COUNTS_SQL',
     'ANALYSIS_SQL',
-    'VIDEOS_AMONG_SQL',
 )
 _put(
     _repo('video_prepare_reads'),

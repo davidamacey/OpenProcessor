@@ -175,6 +175,18 @@ async def test_a_choice_that_still_cannot_run_stays_refused(world: dict[str, Any
 
 
 @pytest.mark.asyncio
+async def test_a_stored_choice_that_is_not_a_choice_is_never_opened_again(
+    world: dict[str, Any],
+) -> None:
+    """Opening it again would refuse it again as ``video_choice_invalid``; the person clears it by choosing again."""
+    world['pages'][reads.ANALYSIS_KIND] = [
+        _row(5, analysed_stages=['detect'], analysed_choice={'detector': 7, 'classes': []})
+    ]
+    assert await _run(world) == 0
+    assert world['opened'] == []
+
+
+@pytest.mark.asyncio
 async def test_a_skip_row_goes_when_the_rerun_loses_nothing(world: dict[str, Any]) -> None:
     world['pages'][reads.SKIPPED_KIND] = [
         _row(5, analysed_stages=['detect', 'ocr'], analysed_to_s=90.0, reanalyse_from_zero=False)

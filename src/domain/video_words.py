@@ -44,7 +44,7 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'video_too_large': 'The pictures of this video are too large to analyze.',
     'video_corrupt': 'Too much of this video is damaged to analyze it.',
     'video_engine_failed': 'The analysis stopped this video three times, so it was set aside.',
-    'video_choice_invalid': 'The tasks chosen for this video are not valid, so it was not analyzed.',
+    'video_choice_invalid': 'The tasks chosen for this video are not valid, so it was not analyzed. Choose its tasks again and analyze it.',
     'model_missing': 'A model this video needs is not installed, so it was not analyzed.',
     'video_engine_lacks_tasks': 'No video engine here can run the tasks chosen for this video, so it waits.',
     'video_tasks_rejected': 'The video engine refused the tasks chosen for this video, so it waits.',
