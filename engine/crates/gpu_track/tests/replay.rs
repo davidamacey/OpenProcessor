@@ -14,9 +14,11 @@ use std::path::Path;
 
 use gpu_track::BBox;
 use gpu_track::appearance::Feature;
+use gpu_track::classes::ClassTrackers;
 use gpu_track::config::{RECOVERY_MAX_AGE, ReidType, TrackerConfig};
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
+use gpu_track::profile::Profile;
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
 use gpu_track::visual::{Localization, ResponseMap, Visual};
 use serde::Deserialize;
@@ -594,4 +596,55 @@ fn the_crossing_scene_without_features_gives_the_same_tracks_with_the_appearance
     let plain = replay(&records, &shipped());
     let blind = replay(&records, &with_appearance());
     assert_eq!(plain, blind);
+}
+
+// ------------------------------------------------------------------------------------ class groups
+
+/// Every shipped profile has one group for every class, so the class groups step exactly as one
+/// tracker on that group's configuration does: the same frame, report for report, on every fixture.
+#[test]
+fn a_one_group_profile_replays_every_fixture_as_a_single_tracker_does() {
+    let shipped_profiles =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../frame_engine/configs/tracker");
+    let mut fixtures: Vec<_> = std::fs::read_dir(FIXTURES)
+        .expect("the fixture folder is readable")
+        .map(|entry| entry.expect("a fixture entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    fixtures.sort();
+    assert!(fixtures.len() >= 10, "{fixtures:?}");
+    for profile_name in ["default.toml", "previous.toml", "sort.toml"] {
+        let profile = Profile::from_file(&shipped_profiles.join(profile_name))
+            .expect("the shipped profile reads");
+        let config = profile.default_group().tracker.clone();
+        for path in &fixtures {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let records = fixture(&name);
+            let classes = records
+                .iter()
+                .flat_map(detector_objects)
+                .map(|o| o.class)
+                .max()
+                .map_or(1, |max| max as usize + 1);
+            let labels: Vec<String> = (0..classes).map(|i| format!("class{i}")).collect();
+            let mut groups =
+                ClassTrackers::new(&profile, &labels, classes as i32).expect("the labels resolve");
+            let mut single = SortTracker::new(config.clone());
+            for (frame, record) in records.iter().enumerate() {
+                let (grouped, alone) = if record.inferred {
+                    let plain: Vec<Detection> =
+                        detections(record).iter().map(|(d, _)| *d).collect();
+                    (
+                        groups
+                            .step_classes(&plain, |_| true)
+                            .expect("every class is a label"),
+                        single.step(&plain),
+                    )
+                } else {
+                    (groups.step_predict_only(), single.step_predict_only())
+                };
+                assert_eq!(grouped, alone, "{profile_name} {name} frame {frame}");
+            }
+        }
+    }
 }
