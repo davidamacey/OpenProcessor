@@ -180,12 +180,6 @@ VIDEO_FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'video_poses': 'Poses are not found in newly analyzed videos.',
     'video_prompts': 'Your prompt set is not run on newly analyzed videos.',
 }
-VIDEO_BACKFILL_SENTENCES: Final[Mapping[VideoStage, str]] = {
-    'detect': 'Find objects in the videos analyzed before.',
-    'faces': 'Find faces in the videos analyzed while faces were off.',
-    'embed_frame': 'Make whole-frame vectors for the videos analyzed without them.',
-    'ocr': 'Read the text of the videos analyzed while text reading was off.',
-}
 # What the Processing page says when a video task runs although the photo task of the same name is off.
 VIDEO_NOT_FOLLOWED: Final[Mapping[str, str]] = {
     'embed_frame': 'Videos get whole-frame vectors although new photos do not.',
@@ -203,7 +197,6 @@ class FamilyWords[S: str, P: str]:
     preset_descriptions: Mapping[P, str]
     feature_labels: Mapping[str, str]
     feature_off_sentences: Mapping[str, str]
-    backfill_sentences: Mapping[S, str]
 
 
 PHOTO: Final[FamilyWords[ProcessingStage, PresetName]] = FamilyWords(
@@ -213,7 +206,6 @@ PHOTO: Final[FamilyWords[ProcessingStage, PresetName]] = FamilyWords(
     PRESET_DESCRIPTIONS,
     FEATURE_LABELS,
     FEATURE_OFF_SENTENCES,
-    BACKFILL_SENTENCES,
 )
 
 
@@ -224,8 +216,9 @@ VIDEO: Final[FamilyWords[VideoStage, VideoPresetName]] = FamilyWords(
     VIDEO_PRESET_DESCRIPTIONS,
     VIDEO_FEATURE_LABELS,
     VIDEO_FEATURE_OFF_SENTENCES,
-    VIDEO_BACKFILL_SENTENCES,
 )
+
+MODEL_UNREADABLE: Final = 'The manifest of the model {model} cannot be read.'
 
 
 def refusal(

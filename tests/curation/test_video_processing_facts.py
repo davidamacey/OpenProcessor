@@ -5,6 +5,7 @@ profile and the environment are replaced by fixed answers; the rules that use th
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,6 +32,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {'profiles': _profiles(), 'segmenter': None}
 
     async def head_of(name: str) -> object:
+        if name == 'broken_json':
+            raise json.JSONDecodeError('Expecting value', '{', 0)
+        if name == 'broken_keys':
+            raise KeyError('conf')
+        if name == 'odd_code':
+            raise ModelHeadError('something_new', 'a code this service does not know')
         if name in CLASSES:
             return object()
         if name == 'pose_trt':
@@ -109,3 +116,21 @@ def test_an_unresolved_ingest_profile_refuses_instead_of_guessing(
     monkeypatch.setattr(facts_module, 'project_ingest_profiles', unresolved)
     with pytest.raises(IngestProfileUnresolvedError):
         asyncio.run(facts_module.gather())
+
+
+@pytest.mark.parametrize('model', ['broken_json', 'broken_keys', 'odd_code'])
+def test_a_manifest_that_cannot_be_read_refuses_naming_the_model(
+    world: dict[str, Any], model: str
+) -> None:
+    world['profiles'] = _profiles(model)
+    with pytest.raises(facts_module.ModelUnreadableError) as err:
+        asyncio.run(facts_module.gather())
+    assert err.value.model == model
+
+
+def test_only_a_manifest_that_says_another_task_makes_a_model_not_a_detector(
+    world: dict[str, Any],
+) -> None:
+    world['profiles'] = _profiles('pose_trt', 'no_manifest', 'missing')
+    facts = asyncio.run(facts_module.gather())
+    assert facts.not_detect == {'pose_trt'}

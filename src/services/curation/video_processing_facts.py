@@ -9,6 +9,7 @@ default photo detector (``YOLO_MODEL``) and the detectors of the bound project's
 
 from __future__ import annotations
 
+import json
 from typing import Final
 
 from src.config.settings import TritonModelConfig
@@ -16,6 +17,7 @@ from src.config.video_engine import video_object_model
 from src.domain.video_choice import VideoFacts
 from src.services.curation.ingest_detector import project_ingest_profiles
 from src.services.detection.segmenter_http import first_segmenter_url
+from src.services.models.model_repository import checked_model_name
 from src.services.models.suppression import ModelHeadError, head_of
 from src.utils.class_names import get_class_names
 
@@ -24,6 +26,15 @@ MAX_VIDEO_DETECTORS: Final = 8
 """The most detectors a video may name (the engine loads no more at a time)."""
 
 _NOT_INSTALLED: Final = frozenset({'model_not_found', 'model_not_native'})
+_ANOTHER_TASK: Final = 'not_a_box_detector'
+
+
+class ModelUnreadableError(RuntimeError):
+    """The manifest of an offered model exists and cannot be read, so what the server can run is not known."""
+
+    def __init__(self, model: str) -> None:
+        super().__init__(f'the manifest of model {model!r} cannot be read')
+        self.model = model
 
 
 def candidate_detectors() -> tuple[str, ...]:
@@ -43,17 +54,28 @@ def candidate_detectors() -> tuple[str, ...]:
 
 async def gather() -> VideoFacts:
     """The facts, read for the bound project. A candidate that is not in the model repository, or has no manifest
-    the engine serves, is not installed; one whose manifest says another task is installed but not a detector."""
+    the engine serves, is not installed; one whose manifest says another task is installed but not a detector.
+
+    Raises:
+        ModelUnreadableError: a candidate's manifest exists and cannot be read.
+        IngestProfileUnresolvedError: see :func:`candidate_detectors`.
+    """
     detectors: dict[str, tuple[str, ...]] = {}
     not_detect: set[str] = set()
     for name in candidate_detectors():
         try:
+            checked_model_name(name)
+        except ValueError:
+            continue  # not a model name: nothing of that name is installed
+        try:
             await head_of(name)
         except ModelHeadError as err:
-            if err.code not in _NOT_INSTALLED:
+            if err.code == _ANOTHER_TASK:
                 not_detect.add(name)
-        except ValueError:
-            continue  # not a model name
+            elif err.code not in _NOT_INSTALLED:
+                raise ModelUnreadableError(name) from err
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, OSError) as err:
+            raise ModelUnreadableError(name) from err
         else:
             detectors[name] = tuple(v for _, v in sorted(get_class_names(name).items()))
     return VideoFacts(

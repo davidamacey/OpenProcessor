@@ -348,21 +348,65 @@ class TestPut:
         }
         assert library.get(URL).json()['classes'] == ['plate']
 
-    def test_turning_stages_on_offers_a_backfill_that_opens_the_analyzed_videos(
+    def test_turning_stages_on_serves_no_backfill_step_until_the_analyze_route_takes_one(
         self, library: TestClient, fake: FakeSettings
     ) -> None:
+        # a step would carry `{missing_stage}`, which POST .../videos/analyse rejects today: nothing is served
         fake.seed(video_processing=CUSTOM_DOC, revision=2)
         body = library.put(URL, json={'preset': 'full', 'expected_revision': 2}).json()
-        steps = {s['stage']: s for s in body['backfill']}
-        # embed_frame and ocr were already on, and faces follow the library's own setting, not this choice
-        assert list(steps) == ['detect']
-        assert steps['detect']['action'] == 'videos_reanalyse'
-        assert steps['detect']['request'] == {'missing_stage': 'detect'}
-        assert steps['detect']['suggested_reprocess'] is None
-        assert steps['detect']['sentence']
-        # nothing turned on: no step; a stage turned off offers nothing
-        body = library.put(URL, json={'preset': 'find_in_videos', 'expected_revision': 3}).json()
+        assert _on(body) >= {'detect', 'embed_frame', 'ocr'}
         assert body['backfill'] == []
+
+    def test_the_photo_backfill_step_knows_no_video_action(self) -> None:
+        from src.schemas.curation.processing import BackfillStep, VideoBackfillStep
+
+        photo = BackfillStep.model_json_schema()
+        assert 'request' not in photo['properties']
+        assert 'videos_reanalyse' not in str(photo['properties']['action'])
+        video = VideoBackfillStep.model_json_schema()
+        assert 'request' in video['properties']
+        assert 'videos_reanalyse' in str(video['properties']['action'])
+
+    @pytest.mark.parametrize(
+        'body',
+        [
+            {'preset': 'full', 'detector': ''},
+            {'preset': 'full', 'detector': 'x' * 65},
+            {'preset': 'full', 'classes': ['']},
+            {'preset': 'full', 'classes': ['c' * 129]},
+            {'preset': 'full', 'classes': [f'c{i}' for i in range(5001)]},
+        ],
+    )
+    def test_a_detector_name_a_class_name_and_the_class_list_are_bounded(
+        self, library: TestClient, fake: FakeSettings, body: dict[str, Any]
+    ) -> None:
+        for url, payload in (
+            (URL, {**body, 'expected_revision': 0}),
+            (f'{URL}/preview', body),
+        ):
+            response = (library.put if url == URL else library.post)(url, json=payload)
+            assert response.status_code == 422, (url, body)
+        assert fake.writes == []
+
+    def test_a_model_manifest_that_cannot_be_read_is_a_named_refusal_not_a_500(
+        self, library: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.services.curation import processing_video
+        from src.services.curation.video_processing_facts import ModelUnreadableError
+
+        async def broken() -> VideoFacts:
+            raise ModelUnreadableError('plate_det')
+
+        monkeypatch.setattr(processing_video.video_processing_facts, 'gather', broken)
+        for response in (
+            library.get(URL),
+            library.put(URL, json={'preset': 'full', 'expected_revision': 0}),
+            library.post(f'{URL}/preview', json={'preset': 'full'}),
+        ):
+            assert response.status_code == 409
+            detail = _detail(response)
+            assert (detail['error'], detail['model']) == ('model_manifest_unreadable', 'plate_det')
+            assert 'plate_det' in detail['message']
 
     def test_a_stale_revision_is_409_and_writes_nothing(
         self, library: TestClient, fake: FakeSettings

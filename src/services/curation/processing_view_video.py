@@ -27,7 +27,6 @@ from src.services.curation.stage_rows import feature_effects, preset_options, st
 if TYPE_CHECKING:
     from src.domain.processing_choice import ProcessingStage
     from src.domain.video_choice import VideoChoice, VideoFacts, VideoStage
-    from src.schemas.curation.processing import VideoBackfillStep
 
 
 def video_stage_set(stages: frozenset[VideoStage]) -> VideoStages:
@@ -56,10 +55,9 @@ def build_video_view(
     faces_allowed: bool,
     faces_off_sentence: str | None,
     photo_stages: frozenset[ProcessingStage] | None,
-    backfill: list[VideoBackfillStep] | None = None,
 ) -> VideoChoiceView:
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, the detectors and
-    intervals a person may pick, and the ``backfill`` steps of a write. ``faces_off_sentence`` says why faces are
+    intervals a person may pick. ``faces_off_sentence`` says why faces are
     off (the library's setting or the server's) while ``faces_allowed`` is false."""
     reasons: dict[VideoStage, str] = {
         stage: (
@@ -100,5 +98,4 @@ def build_video_view(
         ],
         intervals=list(SAMPLE_INTERVALS_S),
         not_followed=not_followed(photo_stages, choice.stages),
-        backfill=backfill or [],
     )

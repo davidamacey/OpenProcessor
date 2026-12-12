@@ -35,6 +35,7 @@ from src.services.curation import processing_store, processing_video
 from src.services.curation.processing_backfill import backfill_steps
 from src.services.curation.processing_store import StoredChoiceInvalidError
 from src.services.curation.processing_view import view_of
+from src.services.curation.video_processing_facts import ModelUnreadableError
 from src.services.library.scope import require_library
 
 
@@ -49,8 +50,18 @@ _REFUSED: dict[int | str, dict[str, Any]] = {
 }
 
 
+def _unreadable(err: ModelUnreadableError) -> HTTPException:
+    """The model whose manifest cannot be read, named: what the server can run on a video is not known."""
+    return api_error(
+        409,
+        'model_manifest_unreadable',
+        words.MODEL_UNREADABLE.format(model=err.model),
+        model=err.model,
+    )
+
+
 def _refusal(
-    status: int, err: ChoiceError, family: FamilyWords[Any, Any] = words.PHOTO, **fields: int
+    status: int, err: ChoiceError, family: FamilyWords[Any, Any] = words.PHOTO, **fields: int | str
 ) -> HTTPException:
     """The ``processing_invalid`` answer: the reason code, the stage at fault and the sentence."""
     return api_error(
@@ -143,6 +154,8 @@ async def get_video_processing(session: DbSessionDep) -> VideoChoiceView:
         return await processing_video.get(session, current_project_id())
     except StoredChoiceInvalidError as err:
         raise _refusal(409, err.error, words.VIDEO, current_revision=err.revision) from err
+    except ModelUnreadableError as err:
+        raise _unreadable(err) from err
 
 
 @router.put(
@@ -164,6 +177,8 @@ async def put_video_processing(body: VideoChoiceUpdate, session: DbSessionDep) -
         return await processing_video.put(session, current_project_id(), body)
     except ChoiceError as err:
         raise _refusal(422, err, words.VIDEO) from err
+    except ModelUnreadableError as err:
+        raise _unreadable(err) from err
 
 
 @router.post(
@@ -181,3 +196,5 @@ async def preview_video_processing(body: VideoChoiceBody, session: DbSessionDep)
         return await processing_video.preview(session, current_project_id(), body)
     except ChoiceError as err:
         raise _refusal(422, err, words.VIDEO) from err
+    except ModelUnreadableError as err:
+        raise _unreadable(err) from err

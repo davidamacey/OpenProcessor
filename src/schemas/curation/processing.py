@@ -8,9 +8,9 @@ dependency itself. Every model refuses fields it does not know.
 
 from __future__ import annotations
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from src.domain.processing_choice import ChoiceKind, PresetName, ProcessingStage
 from src.domain.processing_words import AlwaysKey
@@ -198,19 +198,24 @@ class VideoBackfillRequest(_Wire):
 
 
 class BackfillStepOf[S: str](_Wire):
-    """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
-    the action of a run that fills the stage, never both."""
+    """One button of a backfill: the stage a write turned on and what the button says (the photo family is
+    :class:`BackfillStep`, the video family :class:`VideoBackfillStep`)."""
 
     stage: S
     sentence: str
+
+
+class BackfillStep(BackfillStepOf[ProcessingStage]):
+    """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
+    the action of a run that fills the stage, never both."""
+
     suggested_reprocess: BackfillReprocess | None = Field(
         description='The request to `POST .../reprocess`; null for a stage an action fills.'
     )
-    action: Literal['near_duplicates_run', 'cluster_run', 'videos_reanalyse'] | None = Field(
+    action: Literal['near_duplicates_run', 'cluster_run'] | None = Field(
         description=(
             '`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is '
-            '`POST .../clusters/runs`, `videos_reanalyse` is `POST .../library/videos/analyse`; '
-            'null for a stage a reprocess fills.'
+            '`POST .../clusters/runs`; null for a stage a reprocess fills.'
         )
     )
     near_duplicates_request: NearDupRunRequest | None = Field(
@@ -219,17 +224,6 @@ class BackfillStepOf[S: str](_Wire):
     cluster_request: ClusterRunRequest | None = Field(
         description='The body to `POST .../clusters/runs`; set exactly for `cluster_run`.'
     )
-    request: VideoBackfillRequest | None = Field(
-        default=None,
-        description=(
-            'The body to `POST .../library/videos/analyse`; set exactly for `videos_reanalyse`.'
-        ),
-    )
-
-
-class BackfillStep(BackfillStepOf[ProcessingStage]):
-    """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
-    the action of a run that fills the stage, never both."""
 
 
 class ProcessingView(_Wire):
@@ -252,6 +246,15 @@ class ProcessingView(_Wire):
             'to run over the photos stored while it was off. Empty on a read and on a preview.'
         ),
     )
+
+
+MAX_MODEL_NAME_CHARS = 64
+"""A model name is a slug of 1 to 64 characters (``TRITON_NAME_RE`` in ``src/services/models/model_export.py``)."""
+MAX_CLASS_NAME_CHARS = 128
+"""As a class name in ``src/schemas/curation/images.py``."""
+MAX_CLASSES = 5000
+"""As the classes of one project in ``src/services/curation/accept_machine.py``."""
+ClassName = Annotated[str, StringConstraints(min_length=1, max_length=MAX_CLASS_NAME_CHARS)]
 
 
 class VideoStages(_Wire):
@@ -283,10 +286,13 @@ class VideoChoiceBody(_Wire):
     )
     detector: str | None = Field(
         default=None,
+        min_length=1,
+        max_length=MAX_MODEL_NAME_CHARS,
         description='The object model of `detect`; null: the server default. Ignored while `detect` is off.',
     )
-    classes: list[str] = Field(
+    classes: list[ClassName] = Field(
         default_factory=list,
+        max_length=MAX_CLASSES,
         description=(
             'Class names of the detector to keep; empty: every class. This narrows what is stored, '
             'not what the detector runs. Ignored while `detect` is off.'
@@ -329,7 +335,14 @@ class VideoFeatureEffect(FeatureEffectOf[VideoStage]):
 
 
 class VideoBackfillStep(BackfillStepOf[VideoStage]):
-    pass
+    """What turning a video stage on offers for the videos analyzed while it was off."""
+
+    action: Literal['videos_reanalyse'] = Field(
+        description='`videos_reanalyse` is `POST .../library/videos/analyse`.'
+    )
+    request: VideoBackfillRequest = Field(
+        description='The body to `POST .../library/videos/analyse`.'
+    )
 
 
 class DetectorOption(_Wire):
@@ -366,7 +379,7 @@ class VideoChoiceView(_Wire):
     backfill: list[VideoBackfillStep] = Field(
         default_factory=list,
         description=(
-            'Filled only in the answer of a write: one step for each stage the write turned on, to run '
-            'over the videos analyzed while it was off. Empty on a read and on a preview.'
+            'Filled only in the answer of a write, once the analyze route takes a choice: one step for '
+            'each stage the write turned on, to run over the videos analyzed while it was off. Empty now.'
         ),
     )

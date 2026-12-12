@@ -50,6 +50,8 @@ ErrorCode = Literal[
     'processing_invalid',
     # an upload that names more different task sets for its files than one request may carry
     'too_many_stage_sets',
+    # a model the server offers has a manifest that cannot be read, so what it can run is not known
+    'model_manifest_unreadable',
     # a face drawn where the photo already holds one
     'face_exists',
     # A trained model of the project was trained on these photos: delete the model first.
@@ -583,6 +585,8 @@ class ConfigErrorDetail(BaseModel):
     reason: str | None = None
     # 409/422 processing_invalid: the stage at fault (null when no one stage is).
     stage: str | None = None
+    # 409 model_manifest_unreadable: the model whose manifest cannot be read.
+    model: str | None = None
     limit: int | None = None
     # 422 too_few_items: the smallest pool the clustering route accepts.
     min_items: int | None = None

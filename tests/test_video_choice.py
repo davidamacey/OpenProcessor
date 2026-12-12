@@ -92,7 +92,6 @@ class TestFamily:
             assert words.VIDEO.preset_descriptions[preset]
         assert set(words.VIDEO.feature_labels) == set(VIDEO.feature_needs)
         assert set(words.VIDEO.feature_off_sentences) == set(VIDEO.feature_needs)
-        assert set(words.VIDEO.backfill_sentences) == VIDEO.built
 
 
 class TestResolve:

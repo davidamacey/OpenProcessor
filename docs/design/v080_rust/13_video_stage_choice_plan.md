@@ -418,8 +418,9 @@ The wire models are added to the existing `src/schemas/curation/processing.py` (
   stage_rows, presets, effects, detectors: list[DetectorOption{model, label, classes, default}], intervals:
   list[float], not_followed: list[str], waiting: list[VideoWaiting{reason, sentence, videos}], backfill}`; a stage
   row carries `engine_note` (4.2).
-- `BackfillStep.action` gains `'videos_reanalyse'` with `request: VideoBackfillRequest {missing_stage}` (VC1), the
-  body the frontend posts to `POST {L}/videos/analyse` (card check VC6-5).
+- The video family's backfill step is its own shape, `VideoBackfillStep` (`action: 'videos_reanalyse'`, `request:
+  VideoBackfillRequest {missing_stage}`), never a field of the photo `BackfillStep`; VC1 defines it and the empty
+  `VideoChoiceView.backfill`, and VC6 serves it (card check VC6-5).
 - `VideoAnalyseRequest` in `src/schemas/curation/library_video.py`: `{selection: LibrarySelection | None,
   missing_stage: VideoStage | None, choice: VideoChoiceBody | LibraryDefault | None, confirm_losses: bool = False}`,
   exactly one of `selection` and `missing_stage`; `LibraryDefault = {library_default: Literal[True]}`; `choice` `None`
@@ -1115,7 +1116,7 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   of `src/domain/processing_words.py` (`LINKED_VIDEO` replaced by served words); a facts service `src/services/curation/video_processing_facts.py` (installed detectors,
   their task and classes, pose installed, segmenter configured; 4.1); `processing_store.py` and `processing_view.py`
   gain the video column and view; `processing_backfill.py` the video step; `src/schemas/curation/processing.py` the
-  video wire models, `VideoBackfillRequest` and `BackfillStep.action` `'videos_reanalyse'`; `src/routers/curation/processing.py` the three `processing/video` routes;
+  video wire models, `VideoBackfillRequest` and `VideoBackfillStep` (not served until VC6: the analyze route rejects its body today); `src/routers/curation/processing.py` the three `processing/video` routes;
   `src/services/curation/processing_view.py` `_linked`; `docs/design/curation_api_contract.md` (the three
   routes); `contracts/`.
 - **Scope:** sections 4.1, 4.2 (columns, store, defaults), 4.3 (the three `processing/video` routes; `VideoDetail` and
@@ -1310,6 +1311,13 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
   version-0 replica; `pick_replica(statuses, stated)`; no capable replica is the refusal `video_engine_lacks_tasks`;
   `load_model` before the stream when needed, once more on `model_not_loaded`, then `video_tasks_rejected`).
   Not here: `pose`, `keep_stills` storage and `label_objects` (VC7), the per-file video choice (VC2b).
+  **Added by the VC1 review (12 Dec):** VC6 serves the video backfill step (`VideoBackfillStep`, action
+  `videos_reanalyse`, `request {missing_stage}`) in `PUT /processing/video`'s `backfill`, from the stages the write turned
+  on, only together with the `VideoAnalyseRequest` body that route takes, and adds a round-trip test: every served
+  `request` validates as a `VideoAnalyseRequest`. VC6 also adds `VideoChoiceView.waiting` (4.2) and the per-row
+  `engine_note` (4.2), which need the replicas' `Status` and the ledger counts, and removes the vulture whitelist
+  entries of `reanalysis_plan`, `engine_tasks` and `still_branches` (`scripts/codegen/vulture_whitelist.py`) once it
+  calls them; VC2b removes the one of `narrow_video`.
 - **Order inside the job (card check VC6-6).** `analyse_run.run_job` reads the facts and the row, resolves the choice
   (or reads `analysed_choice` for a run already started, 4.2), runs the refusable checks, and only then builds the
   ports: `open_ports` takes the resolved choice, so `StillAnalyser`, `poster` and `face_analysis` follow it.

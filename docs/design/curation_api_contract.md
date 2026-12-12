@@ -435,8 +435,10 @@ detector runs. `sample_every_s` is one of the view's `intervals` (1, 2, 5 or 10 
 `422 processing_invalid` with `reason` (`preset_not_supported`, `stage_not_supported`, `stage_not_built`,
 `faces_disabled`, `missing_dependency`, `bad_interval`, `model_missing`, `detector_not_detect`, `unknown_class`), the
 `stage` at fault and the `sentence`. Nothing is added or dropped to make a choice valid, and the choice affects videos
-analyzed from now on: stored results are never changed. A `backfill` step carries `{missing_stage}`, the body that opens the library's analyzed videos that lack the stage
-once `POST /library/videos/analyse` takes a choice.
+analyzed from now on: stored results are never changed. `backfill` is empty for now: a step to open the library's analyzed videos that lack a stage is served once
+`POST /library/videos/analyse` takes a choice. A detector name is 1 to 64 characters, a class name 1 to 128, and a choice
+names at most 5,000 classes (`422` past a bound). `409 model_manifest_unreadable` (with `model`) when the manifest of an
+offered detector exists and cannot be read.
 
 ### Config vocabulary
 

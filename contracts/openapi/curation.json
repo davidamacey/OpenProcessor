@@ -6286,8 +6286,7 @@
               {
                 "enum": [
                   "near_duplicates_run",
-                  "cluster_run",
-                  "videos_reanalyse"
+                  "cluster_run"
                 ],
                 "type": "string"
               },
@@ -6295,7 +6294,7 @@
                 "type": "null"
               }
             ],
-            "description": "`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is `POST .../clusters/runs`, `videos_reanalyse` is `POST .../library/videos/analyse`; null for a stage a reprocess fills.",
+            "description": "`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is `POST .../clusters/runs`; null for a stage a reprocess fills.",
             "title": "Action"
           },
           "cluster_request": {
@@ -6319,17 +6318,6 @@
               }
             ],
             "description": "The body to `POST .../near_duplicates/runs`; set exactly for `near_duplicates_run`."
-          },
-          "request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VideoBackfillRequest"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The body to `POST .../library/videos/analyse`; set exactly for `videos_reanalyse`."
           },
           "sentence": {
             "title": "Sentence",
@@ -15954,6 +15942,7 @@
               "in_use",
               "processing_invalid",
               "too_many_stage_sets",
+              "model_manifest_unreadable",
               "face_exists",
               "protected_by_model",
               "detector_in_use",
@@ -16343,6 +16332,17 @@
               }
             ],
             "title": "Min Side"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "owner_project": {
             "anyOf": [
@@ -86797,56 +86797,17 @@
       },
       "VideoBackfillStep": {
         "additionalProperties": false,
+        "description": "What turning a video stage on offers for the videos analyzed while it was off.",
         "properties": {
           "action": {
-            "anyOf": [
-              {
-                "enum": [
-                  "near_duplicates_run",
-                  "cluster_run",
-                  "videos_reanalyse"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`near_duplicates_run` is `POST .../near_duplicates/runs`, `cluster_run` is `POST .../clusters/runs`, `videos_reanalyse` is `POST .../library/videos/analyse`; null for a stage a reprocess fills.",
-            "title": "Action"
-          },
-          "cluster_request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ClusterRunRequest"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The body to `POST .../clusters/runs`; set exactly for `cluster_run`."
-          },
-          "near_duplicates_request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NearDupRunRequest"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The body to `POST .../near_duplicates/runs`; set exactly for `near_duplicates_run`."
+            "const": "videos_reanalyse",
+            "description": "`videos_reanalyse` is `POST .../library/videos/analyse`.",
+            "title": "Action",
+            "type": "string"
           },
           "request": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VideoBackfillRequest"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The body to `POST .../library/videos/analyse`; set exactly for `videos_reanalyse`."
+            "$ref": "#/components/schemas/VideoBackfillRequest",
+            "description": "The body to `POST .../library/videos/analyse`."
           },
           "sentence": {
             "title": "Sentence",
@@ -86863,26 +86824,13 @@
             ],
             "title": "Stage",
             "type": "string"
-          },
-          "suggested_reprocess": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BackfillReprocess"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The request to `POST .../reprocess`; null for a stage an action fills."
           }
         },
         "required": [
           "stage",
           "sentence",
-          "suggested_reprocess",
           "action",
-          "near_duplicates_request",
-          "cluster_request"
+          "request"
         ],
         "title": "VideoBackfillStep",
         "type": "object"
@@ -86944,14 +86892,19 @@
           "classes": {
             "description": "Class names of the detector to keep; empty: every class. This narrows what is stored, not what the detector runs. Ignored while `detect` is off.",
             "items": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 5000,
             "title": "Classes",
             "type": "array"
           },
           "detector": {
             "anyOf": [
               {
+                "maxLength": 64,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -87012,14 +86965,19 @@
           "classes": {
             "description": "Class names of the detector to keep; empty: every class. This narrows what is stored, not what the detector runs. Ignored while `detect` is off.",
             "items": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
+            "maxItems": 5000,
             "title": "Classes",
             "type": "array"
           },
           "detector": {
             "anyOf": [
               {
+                "maxLength": 64,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -87087,7 +87045,7 @@
         "description": "What the library's videos run, with every decision the page needs.",
         "properties": {
           "backfill": {
-            "description": "Filled only in the answer of a write: one step for each stage the write turned on, to run over the videos analyzed while it was off. Empty on a read and on a preview.",
+            "description": "Filled only in the answer of a write, once the analyze route takes a choice: one step for each stage the write turned on, to run over the videos analyzed while it was off. Empty now.",
             "items": {
               "$ref": "#/components/schemas/VideoBackfillStep"
             },
