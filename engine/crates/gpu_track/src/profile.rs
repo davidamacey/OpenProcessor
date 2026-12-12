@@ -19,6 +19,8 @@
 //!
 //! A group's `rules` is not a key of NVIDIA's format: `adopted` counts frames the detector skipped
 //! toward a target's age and turns the recovery stage on, `previous` leaves the file's keys alone.
+//! With `reid`, a `crop` of `letterbox` needs the tracker file's `keepAspc: 1` and `squash` or `rect` need
+//! `keepAspc: 0` (the library's own `box_rule` has none), so the two statements of one fact cannot disagree.
 //! A class a detector lacks may be named (a profile serves several detectors); a class in two groups,
 //! a profile with no `default` group, an unknown field or mode and a class given by index are
 //! refused, each naming the group.
@@ -326,6 +328,7 @@ fn read_group(value: toml::Value, position: usize, dir: &Path) -> Result<Group, 
             path: raw.tracker.clone(),
             source: Box::new(source),
         })?;
+    check_keep_aspect(&raw, &tracker, &label)?;
     raw.rules.apply(&mut tracker);
     Ok(Group {
         name: raw.name,
@@ -403,6 +406,43 @@ fn check_encoder(raw: &RawGroup, label: &str) -> Result<(), ProfileError> {
         return bad("crop rect: height and width are whole numbers from 1");
     }
     Ok(())
+}
+
+/// The tracker file's `keepAspc` (whether the crop keeps its aspect ratio in the encoder's input)
+/// must agree with the group's `crop`: `letterbox` keeps it, `squash` and `rect` stretch the box to
+/// the input. The library's own `box_rule` is the photo path's crop and has no `keepAspc`. A group
+/// with no encoder has no crop to check.
+fn check_keep_aspect(
+    raw: &RawGroup,
+    tracker: &TrackerConfig,
+    label: &str,
+) -> Result<(), ProfileError> {
+    let wants = match (raw.reid.as_ref(), raw.crop) {
+        (Some(_), Some(Crop::Letterbox)) => true,
+        (Some(_), Some(Crop::Squash | Crop::Rect { .. })) => false,
+        _ => return Ok(()),
+    };
+    if tracker.reid.keep_aspect == wants {
+        return Ok(());
+    }
+    let crop = raw.crop.map_or_else(String::new, crop_name);
+    Err(group_error(
+        label,
+        &format!(
+            "the tracker file says keepAspc: {} but crop = \"{crop}\" needs keepAspc: {}",
+            u8::from(tracker.reid.keep_aspect),
+            u8::from(wants)
+        ),
+    ))
+}
+
+fn crop_name(crop: Crop) -> String {
+    match crop {
+        Crop::BoxRule => "box_rule".to_owned(),
+        Crop::Letterbox => "letterbox".to_owned(),
+        Crop::Squash => "squash".to_owned(),
+        Crop::Rect { .. } => "rect".to_owned(),
+    }
 }
 
 /// The tracker file's path: relative to the profile's folder, never absolute.
