@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ItemFilterState, withoutOpenVocab } from './itemFilterState.svelte';
+import { ItemFilterState, withoutCropsOnly } from './itemFilterState.svelte';
 
 function filled(): ItemFilterState {
   const s = new ItemFilterState();
@@ -63,7 +63,7 @@ describe('ItemFilterState', () => {
     expect(q).not.toHaveProperty('origin');
     expect(q).not.toHaveProperty('max_rank');
     expect(q.class_name).toEqual(['widget', 'gadget x']);
-    const noVocab = filled().toQuery(withoutOpenVocab);
+    const noVocab = filled().toQuery(withoutCropsOnly);
     expect(noVocab).not.toHaveProperty('open_vocab_set');
     expect(noVocab).not.toHaveProperty('source_prompt');
   });

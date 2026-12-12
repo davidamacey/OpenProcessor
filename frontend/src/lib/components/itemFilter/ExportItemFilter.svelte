@@ -11,7 +11,7 @@
   import { untrack } from 'svelte';
   import ItemFilterBar from './ItemFilterBar.svelte';
   import { getMatchingItemCount } from '$lib/api_stats';
-  import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+  import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
   import type { ItemFilterState } from '$lib/itemFilter/itemFilterState.svelte';
 
   interface Props {
@@ -24,7 +24,7 @@
   let error = $state<string | null>(null);
   let loading = $state(false);
 
-  const query = $derived(filter.toQuery(withoutOpenVocab));
+  const query = $derived(filter.toQuery(withoutCropsOnly));
   const queryKey = $derived(JSON.stringify(query));
   const active = $derived(Object.keys(query).length > 0);
   let seq = 0;
@@ -63,7 +63,7 @@
 >
   {#snippet summary()}Only items matching a filter{/snippet}
   <div class="mt-2 space-y-2">
-    <ItemFilterBar state={filter} visible={withoutOpenVocab} {error} />
+    <ItemFilterBar state={filter} visible={withoutCropsOnly} {error} />
     {#if active}
       <p class="text-fg-2" data-testid="export-matching-count">
         {#if loading}

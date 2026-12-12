@@ -24,10 +24,10 @@ import {
 } from '$lib/types_itemFilter';
 
 /** `GET /clusters`, `/regions`, `/search/text`, `/review/{tab}` and
- *  `/stats/dataset` do not declare `open_vocab_set` / `source_prompt`
+ *  `/stats/dataset` do not declare `open_vocab_set`, `source_prompt` or `has_pose`
  *  (`GET /crops` alone does). */
-export const withoutOpenVocab = (param: string): boolean =>
-  param !== 'open_vocab_set' && param !== 'source_prompt';
+export const withoutCropsOnly = (param: string): boolean =>
+  param !== 'open_vocab_set' && param !== 'source_prompt' && param !== 'has_pose';
 
 export interface ItemFilterChip {
   param: string;
@@ -112,6 +112,8 @@ export class ItemFilterState {
   geoBbox = $state<GeoBox | null>(null);
   geoPolygon = $state<[number, number][] | null>(null);
   hasLocation = $state<boolean | null>(null);
+  /** Items with (true) or without (false) key points; null = either. */
+  hasPose = $state<boolean | null>(null);
   /** A box drawn on the Embedding view, in scatter coordinates. */
   vizBox = $state<VizBox | null>(null);
   /** Set by a scope (a near-duplicate group, one image), not by a bar control. */
@@ -159,6 +161,7 @@ export class ItemFilterState {
       this.geoPolygon != null,
     );
     put('has_location', this.hasLocation, this.hasLocation != null);
+    put('has_pose', this.hasPose, this.hasPose != null);
     put('viz_box', this.vizBox?.join(','), this.vizBox != null);
     put('near_dup_group', this.nearDupGroup, this.nearDupGroup != null);
     put('image_id', [...this.imageIds], this.imageIds.length > 0);
@@ -193,6 +196,7 @@ export class ItemFilterState {
     if (this.openVocabSet) b.open_vocab_set = this.openVocabSet;
     if (this.sourcePrompt) b.source_prompt = this.sourcePrompt;
     if (this.importId) b.import_id = this.importId;
+    if (this.hasPose != null) b.has_pose = this.hasPose;
     return b;
   }
 
@@ -245,6 +249,8 @@ export class ItemFilterState {
     this.geoPolygon = parseRing(params.get('geo_polygon'));
     const located = params.get('has_location');
     this.hasLocation = located === 'true' ? true : located === 'false' ? false : null;
+    const posed = params.get('has_pose');
+    this.hasPose = posed === 'true' ? true : posed === 'false' ? false : null;
     this.vizBox = parseVizBox(params.get('viz_box'));
     this.regionTextMatch =
       pick(params.getAll('region_text_match'), TEXT_MATCHES)[0] ?? null;
@@ -301,10 +307,14 @@ export class ItemFilterState {
   }
 
   private textMatchValue(param: string): string | undefined {
+    if (param === 'has_pose') return this.hasPose == null ? '' : String(this.hasPose);
     return param === 'region_text_match' ? (this.regionTextMatch ?? '') : undefined;
   }
 
   private setTextMatch(param: string, list: string[]): void {
+    if (param === 'has_pose') {
+      this.hasPose = list[0] === 'true' ? true : list[0] === 'false' ? false : null;
+    }
     if (param === 'region_text_match') {
       this.regionTextMatch = pick(list, TEXT_MATCHES)[0] ?? null;
     }
@@ -374,6 +384,7 @@ export class ItemFilterState {
     this.geoBbox = null;
     this.geoPolygon = null;
     this.hasLocation = null;
+    this.hasPose = null;
     this.vizBox = null;
     this.nearDupGroup = null;
     this.imageIds = [];
@@ -516,6 +527,13 @@ export class ItemFilterState {
         clear: () => (this.hasLocation = null),
       });
     }
+    if (this.hasPose != null) {
+      out.push({
+        param: 'has_pose',
+        label: this.hasPose ? 'With pose' : 'Without pose',
+        clear: () => (this.hasPose = null),
+      });
+    }
     if (this.vizBox) {
       out.push({
         param: 'viz_box',
@@ -569,6 +587,7 @@ export const URL_KEYS = [
   'geo_bbox',
   'geo_polygon',
   'has_location',
+  'has_pose',
   'viz_box',
   'region_text_match',
 ] as const;

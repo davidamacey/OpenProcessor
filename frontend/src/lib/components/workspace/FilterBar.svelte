@@ -9,7 +9,7 @@
   import { getImage } from '$lib/api_images';
   import HiddenItemsNote from '$components/itemFilter/HiddenItemsNote.svelte';
   import ItemFilterBar from '$components/itemFilter/ItemFilterBar.svelte';
-  import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+  import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
   import { projectHref, type ProjectSubPath } from '$lib/projectPaths';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
   import { nextStepsStore } from '$stores/nextSteps.svelte';
@@ -55,9 +55,9 @@
   const quiet = $derived(
     !ws.filtersOpen && !scope && !queue && !next && ws.filter.chips().length === 0,
   );
-  const showOpenVocab = $derived(ws.matchingMode);
+  const showCropsOnly = $derived(ws.matchingMode);
   const visible = (p: string): boolean =>
-    p !== 'max_rank' && (showOpenVocab || withoutOpenVocab(p));
+    p !== 'max_rank' && (showCropsOnly || withoutCropsOnly(p));
 </script>
 
 <div
@@ -74,7 +74,7 @@
     <ItemFilterBar
       state={ws.filter}
       {visible}
-      {showOpenVocab}
+      {showCropsOnly}
       onchange={() => ws.applyFilter()}
       rootClass="contents"
     />

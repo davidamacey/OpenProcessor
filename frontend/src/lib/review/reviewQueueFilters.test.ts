@@ -43,7 +43,7 @@ describe('queue-only served filters (no queue- or param-specific code)', () => {
 
   it('reach the source with the Workspace filter, and a queue is never also a review_tab', () => {
     expect(loaderSrc).toMatch(
-      /\.\.\.ws\.itemQuery\(withoutOpenVocab\),\s*\.\.\.tabs\.queueFilterValues,/,
+      /\.\.\.ws\.itemQuery\(withoutCropsOnly\),\s*\.\.\.tabs\.queueFilterValues,/,
     );
     expect(loaderSrc).toMatch(/if \(queue\) delete filter\.review_tab;/);
   });

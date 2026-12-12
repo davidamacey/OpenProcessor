@@ -70,6 +70,26 @@ describe('ItemFilterBar', () => {
     expect(has('source_prompt')).toBe(false);
   });
 
+  it('draws the pose control only in the Matching view and writes it to the state', () => {
+    const state = new ItemFilterState();
+    instance = mount(ItemFilterBar, { target, props: { state } });
+    flushSync();
+    openMore();
+    expect(has('has_pose')).toBe(false);
+    unmount(instance);
+    instance = mount(ItemFilterBar, { target, props: { state, showCropsOnly: true } });
+    flushSync();
+    openMore();
+    const select = q(
+      '[data-testid="served-filter-has_pose"] select',
+    ) as HTMLSelectElement;
+    select.value = 'true';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(state.hasPose).toBe(true);
+    expect(q('[data-testid="item-filter-chip"]')?.textContent).toContain('With pose');
+  });
+
   it('draws the capture days in More filters, writes them to the state, and hides them when the route does not honor them', () => {
     const state = new ItemFilterState();
     instance = mount(ItemFilterBar, { target, props: { state } });
@@ -108,10 +128,10 @@ describe('ItemFilterBar', () => {
     expect(toggle.textContent).toContain('More filters (1)');
   });
 
-  it('showOpenVocab adds the set and prompt text controls', () => {
+  it('showCropsOnly adds the set and prompt text controls', () => {
     instance = mount(ItemFilterBar, {
       target,
-      props: { state: new ItemFilterState(), showOpenVocab: true },
+      props: { state: new ItemFilterState(), showCropsOnly: true },
     });
     flushSync();
     expect(has('open_vocab_set')).toBe(true);
@@ -201,7 +221,7 @@ describe('ItemFilterBar', () => {
   it('a URL-seeded open-vocabulary set shows as a removable chip', () => {
     const state = new ItemFilterState();
     state.openVocabSet = 'tags';
-    instance = mount(ItemFilterBar, { target, props: { state, showOpenVocab: true } });
+    instance = mount(ItemFilterBar, { target, props: { state, showCropsOnly: true } });
     flushSync();
     const chip = q('[data-testid="item-filter-chip"]')!;
     expect(chip.textContent).toContain('tags');

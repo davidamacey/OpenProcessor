@@ -9,7 +9,7 @@
   import SemanticSearchBox from '$lib/components/SemanticSearchBox.svelte';
   import ShortcutsButton from '$lib/components/ShortcutsButton.svelte';
   import SortSelect from '$lib/components/workspace/SortSelect.svelte';
-  import { withoutOpenVocab } from '$lib/itemFilter/itemFilterState.svelte';
+  import { withoutCropsOnly } from '$lib/itemFilter/itemFilterState.svelte';
   import type { ReviewQueueLoader } from '$lib/review/reviewQueueLoader.svelte';
   import type { ReviewTabsController } from '$lib/review/reviewTabsController.svelte';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
@@ -41,7 +41,7 @@
   // The search runs over the Workspace query: its filter, the open queue (as `tab`; the region
   // queue is no `review_tab` filter value) and the queue's own filters.
   const searchFilter = $derived.by(() => {
-    const { review_tab: _tab, ...rest } = ws.itemQuery(withoutOpenVocab) as Record<
+    const { review_tab: _tab, ...rest } = ws.itemQuery(withoutCropsOnly) as Record<
       string,
       unknown
     >;
