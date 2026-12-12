@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from installer_harness import RELEASE
 from test_image_tag_mode import _local_images
-from test_lifecycle import _add_release, _installed_version, install
+from test_lifecycle import _add_release, _installed_version, _private_release, install
 
 
 if TYPE_CHECKING:
@@ -265,8 +265,10 @@ def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(
     assert _installed_version(shimmed.root / 'inst') == NEXT
 
 
-def _mark_release_installer(shimmed: Shimmed) -> None:
-    """Make the installer of the release about to be built differ from the one that runs: it says so when it runs."""
+def _mark_release_installer(shimmed: Shimmed, tmp_path: Path) -> None:
+    """Make the installer of the release about to be built differ from the one that runs: it says so when it runs.
+    Edits this test's own copy of the release, never the shared one."""
+    _private_release(shimmed, tmp_path)
     script = shimmed.release / 'raw' / RELEASE / 'setup-openprocessor.sh'
     text = script.read_text()
     assert '    parse_args "$@"\n' in text
@@ -284,7 +286,7 @@ def test_an_upgrade_is_run_by_the_release_installer_not_the_installed_copy(
 ) -> None:
     shimmed.flag('postgres_container')
     assert install(shimmed).returncode == 0
-    _mark_release_installer(shimmed)
+    _mark_release_installer(shimmed, tmp_path)
     _add_release(shimmed, tmp_path, NEXT)
     done = install(shimmed, '--version', NEXT, '--yes')
     assert done.returncode == 0, done.stderr[-2000:]

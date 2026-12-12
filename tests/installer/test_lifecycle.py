@@ -186,12 +186,19 @@ def test_rollback_restores_the_newest_backup(shimmed: Shimmed) -> None:
     assert list((inst / '.install' / 'rollback-undo').iterdir())
 
 
-def _add_release(shimmed: Shimmed, tmp_path: Path, ref: str) -> None:
-    """A second fake release, same files, published under another tag."""
+def _private_release(shimmed: Shimmed, tmp_path: Path) -> Path:
+    """This test's own copy of the fake release (``shimmed.release`` points at it from now on): the shared
+    one is read by every other test and must never change."""
     release = tmp_path / 'rel'
     if not release.exists():
         shutil.copytree(shimmed.release, release)
         shimmed.release = release
+    return release
+
+
+def _add_release(shimmed: Shimmed, tmp_path: Path, ref: str) -> None:
+    """A second fake release, same files, published under another tag."""
+    release = _private_release(shimmed, tmp_path)
     src = release / 'raw' / RELEASE
     subprocess.run(
         ['bash', str(BUNDLE), ref, str(src), str(release / 'assets' / ref)],
