@@ -33,6 +33,7 @@ from src.services.curation.reprocess_targets import ReprocessTargetsError, valid
 
 PROJECT = uuid.uuid4()
 ORIGIN = PoseOrigin('pose_model', {'model': 'pose_model'})
+PERSON = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
 
 
 def _photos(*keys: int) -> list[Any]:
@@ -231,14 +232,14 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
     async def file_for(key: str) -> Any:
         return SimpleNamespace(key=key)
 
-    async def pose_file(_service: Any, _file: Any) -> Any:
-        return SimpleNamespace(items=[item], origin=ORIGIN, width=40, height=30, decode_route='gpu')
+    async def pose_file(_service: Any, _file: Any, image_id: str) -> Any:
+        calls['image_id'] = image_id
+        return SimpleNamespace(
+            items=[item], origin=ORIGIN, width=40, height=30, decode_route='gpu', frame='frame'
+        )
 
     async def context(*_a: Any, **_k: Any) -> Any:
         return ctx
-
-    async def frame(*_a: Any, **_k: Any) -> str:
-        return 'frame'
 
     async def index(_service: Any, got: Any, items: list, **kw: Any) -> Any:
         calls.update(kw, items=items, ctx=got)
@@ -250,15 +251,92 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
     monkeypatch.setattr(reprocess_pose, 'photo_file_for_key', file_for)
     monkeypatch.setattr(reprocess_pose, 'pose_file', pose_file)
     monkeypatch.setattr(reprocess_pose, 'reprocess_context', context)
-    monkeypatch.setattr(reprocess_pose, 'frame_for_items', frame)
     monkeypatch.setattr(reprocess_pose, 'index_items', index)
     made = await reprocess_pose.pose_image(object(), _photos(1)[0])  # type: ignore[arg-type]
     assert made == 2
     assert calls['replaces'] == Replaces(pose_model='pose_model')
     assert calls['pose'] is ORIGIN
     assert calls['items'] == [item]
-    assert ctx.gpu_frame == 'frame'
+    assert ctx.gpu_frame == 'frame', 'the products come from the pose call, not a second decode'
+    assert calls['image_id'] == 'i1'
 
 
 def test_the_engine_detect_module_offers_the_pose_read() -> None:
     assert callable(engine_detect.pose_file)
+
+
+def _service(*, embeds: bool) -> Any:
+    from src.domain import frame_engine_wire as wire
+
+    async def resolved(_groups: Any) -> list[None]:
+        return [None]
+
+    recipe = SimpleNamespace(
+        runs=lambda b: b == 'embed_crops' and embeds,
+        crop_embed=wire.CropEmbedSpec('pe_crop', 224, 32),
+    )
+    return SimpleNamespace(
+        recipe=recipe, later_detectors=(), resolve_classes=resolved, frame_engine=object()
+    )
+
+
+@pytest.fixture
+def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """``pose_file`` against an engine that answers two people; what the one call asked is in the dict."""
+    from curation.engine_answer import engine_answer
+    from src.domain import frame_engine_wire as wire
+
+    seen: dict[str, Any] = {'calls': 0}
+    spec = wire.PoseSpec('pose_model', 640, 114)
+
+    async def ready(_service: Any) -> bool:
+        return True
+
+    async def pose_spec() -> wire.PoseSpec:
+        return spec
+
+    async def call(_pool: Any, file: Any, plan: Any, boxes: Any = None, **kw: Any) -> Any:
+        seen.update(calls=seen['calls'] + 1, plan=plan, derived=kw['derived'], boxes=boxes)
+        return engine_answer(plan, 640, 480, poses=[PERSON, PERSON], derived=kw['derived'])
+
+    monkeypatch.setattr(engine_detect, 'engine_ready', ready)
+    monkeypatch.setattr(engine_detect, 'pose_spec', pose_spec)
+    monkeypatch.setattr(engine_detect, 'call_engine', call)
+    monkeypatch.setattr(engine_detect, 'resolve_class_name', lambda *_a: 'person', raising=False)
+    from src.services.curation import ingest_pose_items
+
+    monkeypatch.setattr(ingest_pose_items, 'resolve_class_name', lambda _m, _i: 'person')
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_pose_read_is_one_plan_with_the_crops_and_their_vectors(
+    one_call: dict[str, Any],
+) -> None:
+    file = SimpleNamespace(key='k/1')
+    found = await engine_detect.pose_file(_service(embeds=True), file, 'a' * 32)  # type: ignore[arg-type]
+    assert one_call['calls'] == 1
+    plan = one_call['plan']
+    assert plan.branches == ('pose', 'embed_crops')
+    assert plan.crops == 'inline'
+    assert one_call['boxes'] is None
+    assert (one_call['derived'].image_id, one_call['derived'].crops) == ('a' * 32, True)
+    assert len(found.items) == 2
+    frame = found.frame
+    assert frame.crop_embeddings is not None
+    assert frame.crop_embeddings.shape[0] == 2
+    assert frame.blur_sums.shape == (3, 3)
+    assert [frame.det_of[id(i)] for i in found.items] == [0, 1]
+    assert frame.storage_key == 'k/1'
+
+
+@pytest.mark.asyncio
+async def test_the_pose_read_without_the_crop_vector_stage_still_cuts_the_crops_and_the_blur(
+    one_call: dict[str, Any],
+) -> None:
+    file: Any = SimpleNamespace(key='k/2')
+    found = await engine_detect.pose_file(_service(embeds=False), file, 'b' * 32)
+    assert one_call['plan'].branches == ('pose',)
+    assert one_call['plan'].crops == 'inline'
+    assert found.frame.crop_embeddings is None
+    assert found.frame.blur_sums.shape == (3, 3)

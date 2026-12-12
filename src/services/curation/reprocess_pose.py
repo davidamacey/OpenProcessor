@@ -2,8 +2,9 @@
 
 A photo stored while the project's choice had ``pose`` off has the ledger row ``pose`` ``skipped`` for ``stage_off``
 (:mod:`src.domain.staged_analysis`); a person who turned the stage on reads those photos with the selector
-``analysis_skipped: ["pose"]``. Each is sent to the frame engine by its stored key with only the ``pose`` branch (the
-engine decodes; nothing decodes here), its people become items through the write path ingest uses
+``analysis_skipped: ["pose"]``. Each is sent to the frame engine by its stored key in one plan (the ``pose`` branch, the crop vectors when the
+choice runs ``embed_crops``, and the people's crop files: the engine decodes the photo once; nothing decodes here),
+its people become items through the write path ingest uses
 (:func:`~src.services.curation.ingest_index.index_items`: class by name, key points, crop vector), and the photo's
 ledger row becomes ``done``. A re-run replaces only the detections of the pose model: the detector's items and
 every claim of a person stay as they are (:class:`~src.services.curation.ingest_rerun.Replaces`).
@@ -20,12 +21,7 @@ from typing import TYPE_CHECKING
 from src.clients import photo_path_keys
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.engine_detect import (
-    frame_for_items,
-    photo_file_for_key,
-    pose_file,
-    reprocess_context,
-)
+from src.services.curation.engine_detect import photo_file_for_key, pose_file, reprocess_context
 from src.services.curation.ingest_index import index_items
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.reprocess_analysis import waiting_photos
@@ -55,7 +51,7 @@ async def pose_image(service: CurationIngestService, photo: StoredPhoto) -> int:
     file = await photo_file_for_key(photo.storage_key)
     if file is None:
         raise ValueError(f'the stored photo is not readable: {photo.storage_key!r}')
-    found = await pose_file(service, file)
+    found = await pose_file(service, file, photo.image_id)
     ctx = await reprocess_context(
         service,
         photo.image_id,
@@ -66,15 +62,7 @@ async def pose_image(service: CurationIngestService, photo: StoredPhoto) -> int:
         height=found.height,
         decode_route=found.decode_route,
     )
-    ctx.gpu_frame = await frame_for_items(
-        service,
-        file,
-        found.items,
-        width=ctx.width,
-        height=ctx.height,
-        image_id=ctx.image_id,
-        whole_frame=False,
-    )
+    ctx.gpu_frame = found.frame
     outcome = await index_items(
         service,
         ctx,

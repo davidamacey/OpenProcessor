@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
 
@@ -40,6 +40,7 @@ from src.services.curation.ingest_gpu_decode import (
     GpuDecodeFrame,
     answered_frame,
     call_engine,
+    crop_rows,
     detector_spec,
     engine_failure_kind,
     engine_ready,
@@ -76,13 +77,15 @@ class FileDetection(DetectResult):
 @dataclass
 class FilePose:
     """The people the pose model found in a photo, as items after the detectors' (``det_source`` 1), with the
-    model that found them, the photo's oriented size and the route its pixels took."""
+    model that found them, the photo's oriented size, the route its pixels took and the products of their boxes
+    from the same decode (crop vectors when the choice runs ``embed_crops``, blur sums; the crop files are written)."""
 
     items: list[DetectedItem]
     origin: PoseOrigin
     width: int
     height: int
     decode_route: str
+    frame: GpuDecodeFrame
 
 
 @dataclass(frozen=True)
@@ -182,20 +185,32 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
     )
 
 
-async def pose_file(service: CurationIngestService, file: PhotoFile) -> FilePose:
-    """The people of the photo ``file`` (a plan with the ``pose`` branch only), class resolved by name.
+async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FilePose:
+    """The people of the photo ``file``, class resolved by name, with their crops, crop vectors and blur sums
+    from the same decode: one plan with the ``pose`` branch, the crop vectors when the choice runs ``embed_crops``,
+    and the engine writing each person's crop file under ``image_id``.
 
     Raises:
         EngineUnavailableError: the engine cannot take the photo now, or does not serve the pose model.
-        ValueError: the engine cannot read the photo or its pose branch failed.
+        ValueError: the engine cannot read the photo, its pose branch failed or it answered the wrong number of rows.
     """
     await _ready_engine(service)
     try:
         spec = await pose_spec()
     except UpstreamError as exc:
         raise EngineUnavailableError(str(exc)) from exc
-    plan = wire.EnginePlan(branches=('pose',), pose=spec)
-    answer = await call_engine(service.frame_engine, file, plan, caller='pose_file')
+    recipe = service.recipe
+    embed = recipe.runs('embed_crops')
+    plan = wire.EnginePlan(
+        branches=('pose', 'embed_crops') if embed else ('pose',),
+        crop_embed=recipe.crop_embed if embed else None,
+        crops='inline',
+        pose=spec,
+    )
+    derived = wire.DerivedSpec(project_key=current_project_key(), image_id=image_id, crops=True)
+    answer = await call_engine(
+        service.frame_engine, file, plan, caller='pose_file', derived=derived
+    )
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
@@ -204,7 +219,31 @@ async def pose_file(service: CurationIngestService, file: PhotoFile) -> FilePose
     [error] = await service.resolve_classes([items])
     if error is not None:
         raise error
-    return FilePose(items, pose_origin(spec), width, height, answer.decode_route)
+    frame = _pose_frame(out, items, width=width, height=height, key=file.key)
+    return FilePose(items, pose_origin(spec), width, height, answer.decode_route, frame)
+
+
+def _pose_frame(
+    out: dict[str, Any], items: Sequence[DetectedItem], *, width: int, height: int, key: str
+) -> GpuDecodeFrame:
+    """The products of the people's boxes in the engine's answer (rows in the order of ``items``)."""
+    blur = np.asarray(out[wire.BLUR_SUMS]).reshape(-1, 3)
+    vectors, embedded = (
+        crop_rows(out, len(items)) if wire.CROP_EMBEDDINGS in out and items else (None, None)
+    )
+    if blur.shape[0] != len(items) + 1:
+        raise ValueError(f'the engine answered the wrong number of rows for {len(items)} people')
+    return GpuDecodeFrame(
+        width=width,
+        height=height,
+        whole_embedding=np.zeros(0, np.float32),
+        crop_embeddings=vectors,
+        blur_sums=blur,
+        det_of={id(item): i for i, item in enumerate(items)},
+        embedded=embedded,
+        frame=answered_frame(out),
+        storage_key=key,
+    )
 
 
 async def size_of_file(service: CurationIngestService, file: PhotoFile, image_id: str) -> FileSize:
