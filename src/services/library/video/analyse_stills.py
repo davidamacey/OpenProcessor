@@ -23,6 +23,7 @@ from src.core.logging import get_logger
 from src.db.repos.video_frames import FaceWrite, frame_time
 from src.domain import colours, frame_engine_wire as wire
 from src.domain.derived_keys import POSTER_JPEG, RENDITIONS, rendition_file_name
+from src.domain.video_choice import still_branches
 from src.domain.wire_ids import to_wire
 from src.services import engine_inference
 from src.services.core_encoder import encoder_of
@@ -34,7 +35,6 @@ from src.services.curation.ingest_library import (
     library_rows,
 )
 from src.services.library.encoder_choice import chosen_key
-from src.services.library.people.face_switch import faces_on
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.clients.model_pool import AsyncModelPool
-    from src.domain.processing_plan import Branch
     from src.domain.quality_signals import QualityValues
+    from src.domain.video_choice import VideoChoice
     from src.domain.video_track_join import Box
     from src.services.core_encoder import CoreEncoder
     from src.services.library.settings import LibraryValues
@@ -58,14 +58,14 @@ class PhotoEngineDownError(RuntimeError):
     """Every still of a window failed because the photo engine did not answer: a retry can fix it."""
 
 
-def still_plan(values: LibraryValues) -> wire.EnginePlan:
-    """The library's plan for a still: the whole-frame vector of the library's encoder, the faces with their
-    vectors unless the library or the deployment has face recognition off, the text and the quality signals. No
-    object detector: the objects come from the video engine's tracker."""
-    branches: list[Branch] = ['embed_frame', 'ocr', 'signals']
-    if faces_on(values):
-        branches += ['faces', 'face_embed']
-    return engine_inference.engine_plan(branches, encoder=encoder_of(chosen_key(values)))
+def still_plan(choice: VideoChoice, values: LibraryValues) -> wire.EnginePlan:
+    """The plan of a still: the branches of the video's choice (``still_branches``: the whole-frame vector, the
+    text, the faces with their vectors) and the quality signals the poster pick reads, with the encoder the library
+    chose. No object detector: the objects come from the video engine's tracker. A video's text and vectors follow
+    its own choice, not the library's photo choice."""
+    return engine_inference.engine_plan(
+        list(still_branches(choice)), encoder=encoder_of(chosen_key(values))
+    )
 
 
 #: A still whose dark or bright share is above this (run R5's "exposure bad"), whose Laplacian variance is below
@@ -116,7 +116,8 @@ def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:
 class StillAnalysis:
     """What the photo engine found in one still."""
 
-    vector: Sequence[float]
+    vector: Sequence[float] | None
+    """The whole-frame vector; ``None`` while the video's choice has ``embed_frame`` off."""
     quality: float | None
     faces: Sequence[FaceWrite]
     face_boxes: Sequence[Box]
@@ -137,6 +138,7 @@ class StillAnalyser:
     def __init__(
         self,
         values: LibraryValues,
+        choice: VideoChoice,
         *,
         pool: AsyncModelPool,
         video_image_id: uuid.UUID,
@@ -145,9 +147,11 @@ class StillAnalyser:
         text_analyser: int,
     ) -> None:
         self._pool = pool
-        self._plan = still_plan(values)
+        self._plan = still_plan(choice, values)
         self._encoder = encoder_of(chosen_key(values))
-        self._faces_on = faces_on(values)
+        self._faces_on = choice.runs('faces')
+        self._text_on = choice.runs('ocr')
+        self._vector_on = choice.runs('embed_frame')
         self._video = video_image_id
         self._photo_key = photo_key
         self._analysers = LibraryAnalysers(face_analyser, text_analyser, grouping=0, signals=None)
@@ -162,13 +166,19 @@ class StillAnalyser:
             eng = await engine_inference.run(
                 jpeg, self._plan, pool=self._pool, deadline_s=STILL_DEADLINE_S
             )
-            vector = engine_inference.frame_vector(eng, self._encoder).tolist()
+            vector = (
+                engine_inference.frame_vector(eng, self._encoder).tolist()
+                if self._vector_on
+                else None
+            )
         except EngineUnavailableError as exc:
             return StillFailure(f'engine_unavailable: {exc}')
         except (engine_inference.ImageRejectedError, UpstreamError) as exc:
             logger.warning('video_still_failed', t_s=t_s, error=type(exc).__name__)
             return StillFailure(type(exc).__name__)
-        answer = library_answer(eng.answer, eng.width, eng.height, faces_on=self._faces_on)
+        answer = library_answer(
+            eng.answer, eng.width, eng.height, faces_on=self._faces_on, text_on=self._text_on
+        )
         values = answer.signals
         photo = LibraryPhoto(
             self._photo_key,
@@ -196,7 +206,8 @@ class PosterResult:
     what the video's own rows keep: the whole-frame vector, the quality signals, the placeholder and the
     grid thumbnail's name."""
 
-    vector: Sequence[float]
+    vector: Sequence[float] | None
+    """``None`` while the video's choice has ``embed_frame`` off."""
     signals: QualityValues | None
     thumbhash: bytes | None
     aspect: float
@@ -210,6 +221,7 @@ async def poster(
     project_key: int,
     image_id: uuid.UUID,
     encoder: CoreEncoder,
+    embed: bool,
     deadline_s: float = STILL_DEADLINE_S,
 ) -> PosterResult | None:
     """The poster still through the photo engine with the three renditions written under the video's id (the
@@ -225,7 +237,9 @@ async def poster(
         renditions=tuple(r.name for r in RENDITIONS),
         jpeg_class=POSTER_JPEG,
     )
-    plan = engine_inference.engine_plan(['embed_frame', 'signals'], encoder=encoder)
+    plan = engine_inference.engine_plan(
+        ['embed_frame', 'signals'] if embed else ['signals'], encoder=encoder
+    )
     await get_photo_path_client().forget_derived(project_key, [to_wire(image_id)])
     answer = await call_engine(
         pool,
@@ -245,7 +259,7 @@ async def poster(
     grid = rendition_file_name(GRID_RENDITION)
     hashes = answer.outputs.get(wire.THUMBHASH)
     return PosterResult(
-        vector=engine_inference.frame_vector(eng, encoder).tolist(),
+        vector=engine_inference.frame_vector(eng, encoder).tolist() if embed else None,
         signals=library_answer(answer, width, height, faces_on=False, text_on=False).signals,
         thumbhash=bytes(hashes[0]) if hashes is not None and len(hashes) else None,
         aspect=width / height,

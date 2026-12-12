@@ -51,6 +51,7 @@ async def test_the_old_renditions_are_forgotten_before_the_engine_writes_the_new
         project_key=PROJECT_KEY,
         encoder=install_encoder(),
         image_id=IMAGE_ID,
+        embed=True,
     )
 
     assert result is None
@@ -72,7 +73,12 @@ async def test_the_poster_call_asks_for_the_poster_jpeg_class_on_every_rendition
     monkeypatch.setattr(analyse_stills, 'call_engine', call_engine)
 
     await analyse_stills.poster(
-        b'jpeg', pool=Mock(), project_key=PROJECT_KEY, image_id=IMAGE_ID, encoder=install_encoder()
+        b'jpeg',
+        pool=Mock(),
+        project_key=PROJECT_KEY,
+        image_id=IMAGE_ID,
+        encoder=install_encoder(),
+        embed=True,
     )
 
     [derived] = sent

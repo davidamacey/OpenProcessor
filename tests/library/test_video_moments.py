@@ -58,15 +58,26 @@ def _floor(minimum: float) -> Any:
     return lambda hits, space: [h for h in hits if h.score >= minimum]
 
 
+def test_a_ten_second_videos_frames_join_ten_seconds_apart_with_spans_of_at_least_ten_seconds() -> (
+    None
+):
+    spans = moments.spans_of_frames([(10.0, 0.3), (20.0, 0.4), (60.0, 0.5)], 'picture', 10.0)
+    assert [(s.start_s, s.end_s) for s in spans] == [(10.0, 20.0), (60.0, 70.0)]
+    lone = moments.spans_of_frames([(5.0, 0.3)], 'text', 10.0)
+    assert [(s.start_s, s.end_s) for s in lone] == [(5.0, 15.0)]
+
+
 def test_frames_at_40_and_41_seconds_are_one_span_from_40_to_41() -> None:
-    spans = moments.spans_of_frames([(41.0, 0.30), (40.0, 0.35)], 'picture')
+    spans = moments.spans_of_frames([(41.0, 0.30), (40.0, 0.35)], 'picture', SAMPLE_EVERY_S)
     assert spans == [Span('picture', 40.0, 40.0, 40.0 + SAMPLE_EVERY_S, 0.35)]
 
 
 def test_frames_further_apart_than_a_missed_sample_are_two_spans_and_a_lone_frame_stands_for_its_sample() -> (
     None
 ):
-    spans = moments.spans_of_frames([(10.0, 0.3), (12.0, 0.4), (60.0, 0.5)], 'picture')
+    spans = moments.spans_of_frames(
+        [(10.0, 0.3), (12.0, 0.4), (60.0, 0.5)], 'picture', SAMPLE_EVERY_S
+    )
     assert [(s.start_s, s.end_s) for s in spans] == [(10.0, 12.0), (60.0, 60.0 + SAMPLE_EVERY_S)]
     assert all(s.end_s > s.start_s for s in spans), (
         'the wire refuses a span that does not end after it starts'
@@ -74,7 +85,9 @@ def test_frames_further_apart_than_a_missed_sample_are_two_spans_and_a_lone_fram
 
 
 def test_a_span_opens_at_its_best_frame() -> None:
-    (span,) = moments.spans_of_frames([(40.0, 0.31), (41.0, 0.52), (42.0, 0.40)], 'picture')
+    (span,) = moments.spans_of_frames(
+        [(40.0, 0.31), (41.0, 0.52), (42.0, 0.40)], 'picture', SAMPLE_EVERY_S
+    )
     assert (span.t_s, span.start_s, span.end_s, span.strength) == (41.0, 40.0, 42.0, 0.52)
 
 
@@ -89,7 +102,7 @@ async def test_the_picture_arm_gives_one_entry_per_video_with_its_span_and_cosin
         session: Any, project: Any, keys: Sequence[int]
     ) -> dict[int, reads.FrameAt]:
         at = {1: (70, 40.0), 2: (70, 41.0), 3: (80, 5.0), 4: (70, 90.0)}
-        return {k: reads.FrameAt(k, *at[k]) for k in keys}
+        return {k: reads.FrameAt(k, *at[k], 2.0) for k in keys}
 
     monkeypatch.setattr(moments, 'search_space', search_space)
     monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
@@ -110,7 +123,7 @@ async def test_a_frame_below_the_floor_of_the_encoder_is_not_a_hit(
     async def frames_by_key(
         session: Any, project: Any, keys: Sequence[int]
     ) -> dict[int, reads.FrameAt]:
-        return {k: reads.FrameAt(k, 70 + k, 1.0) for k in keys}
+        return {k: reads.FrameAt(k, 70 + k, 1.0, 2.0) for k in keys}
 
     monkeypatch.setattr(moments, 'search_space', search_space)
     monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
@@ -121,13 +134,17 @@ async def test_a_frame_below_the_floor_of_the_encoder_is_not_a_hit(
 @pytest.mark.asyncio
 async def test_the_text_and_caption_arms_carry_their_why(monkeypatch: pytest.MonkeyPatch) -> None:
     async def frames_matching(*args: Any, **kwargs: Any) -> list[reads.FrameAt]:
-        return [reads.FrameAt(1, 70, 12.0), reads.FrameAt(2, 70, 14.0), reads.FrameAt(3, 90, 3.0)]
+        return [
+            reads.FrameAt(1, 70, 12.0, 2.0),
+            reads.FrameAt(2, 70, 14.0, 2.0),
+            reads.FrameAt(3, 90, 3.0, 2.0),
+        ]
 
     async def cues_matching(*args: Any, **kwargs: Any) -> list[reads.CueAt]:
         return [
-            reads.CueAt(90, 30.0, 33.0, 0.2),
-            reads.CueAt(90, 50.0, 52.0, 0.9),
-            reads.CueAt(70, 8.0, 9.0, 0.1),
+            reads.CueAt(90, 30.0, 33.0, 0.2, 2.0),
+            reads.CueAt(90, 50.0, 52.0, 0.9, 2.0),
+            reads.CueAt(70, 8.0, 9.0, 0.1, 2.0),
         ]
 
     monkeypatch.setattr(reads, 'frames_matching', frames_matching)
@@ -324,7 +341,7 @@ def test_the_filter_probe_and_the_statements_read_the_video_by_its_key_under_the
 
 
 def test_a_caption_cue_with_no_length_is_served_as_a_span_of_one_sample() -> None:
-    arm = moments._arm_of_cues([reads.CueAt(70, 30.0, 30.0, 0.5)], bounded=False)
+    arm = moments._arm_of_cues([reads.CueAt(70, 30.0, 30.0, 0.5, 2.0)], bounded=False)
     span = arm.spans[70]
     assert (span.t_s, span.start_s, span.end_s) == (30.0, 30.0, 30.0 + SAMPLE_EVERY_S)
     assert moments.wire(span, 'abc').end_s > moments.wire(span, 'abc').start_s
@@ -340,17 +357,17 @@ async def test_the_moments_of_a_video_are_picture_then_text_then_caption_spans(
     async def frames_by_key(
         session: Any, project: Any, keys: Sequence[int]
     ) -> dict[int, reads.FrameAt]:
-        return {1: reads.FrameAt(1, 70, 40.0), 2: reads.FrameAt(2, 70, 41.0)}
+        return {1: reads.FrameAt(1, 70, 40.0, 2.0), 2: reads.FrameAt(2, 70, 41.0, 2.0)}
 
     async def frames_with_words(
         session: Any, project: Any, photo: int, words: str, *, cap: int
     ) -> list:
-        return [reads.FrameAt(5, photo, 10.0)]
+        return [reads.FrameAt(5, photo, 10.0, 2.0)]
 
     async def cues_with_words(
         session: Any, project: Any, photo: int, words: str, *, cap: int
     ) -> list:
-        return [reads.CueAt(photo, 20.0, 23.0, 0.1), reads.CueAt(photo, 30.0, 33.0, 0.7)]
+        return [reads.CueAt(photo, 20.0, 23.0, 0.1, 2.0), reads.CueAt(photo, 30.0, 33.0, 0.7, 2.0)]
 
     monkeypatch.setattr(moments, 'search_space', search_space)
     monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
@@ -401,7 +418,7 @@ def _wire_the_route_service(
     async def frames_with_words(
         session: Any, project: Any, photo: int, words: str, *, cap: int
     ) -> list:
-        return [reads.FrameAt(5, photo, 10.0)]
+        return [reads.FrameAt(5, photo, 10.0, 2.0)]
 
     async def none(*args: Any, **kwargs: Any) -> list:
         return []
@@ -499,10 +516,10 @@ async def test_a_videos_object_moment_is_its_best_track_opened_at_the_best_secon
 ) -> None:
     async def spans_of_classes(*args: Any, **kwargs: Any) -> list[object_reads.ObjectTrack]:
         return [
-            object_reads.ObjectTrack(90, 1, 'dog', 10.0, 12.0, 11.0, 0.6),
-            object_reads.ObjectTrack(90, 2, 'puppy', 30.0, 30.0, 30.0, 0.9),
-            object_reads.ObjectTrack(90, 3, 'dog', 50.0, 52.0, 51.0, 0.9),
-            object_reads.ObjectTrack(70, 1, 'dog', 5.0, 9.0, 6.0, 0.4),
+            object_reads.ObjectTrack(90, 1, 'dog', 10.0, 12.0, 11.0, 0.6, 2.0),
+            object_reads.ObjectTrack(90, 2, 'puppy', 30.0, 30.0, 30.0, 0.9, 2.0),
+            object_reads.ObjectTrack(90, 3, 'dog', 50.0, 52.0, 51.0, 0.9, 2.0),
+            object_reads.ObjectTrack(70, 1, 'dog', 5.0, 9.0, 6.0, 0.4, 2.0),
         ]
 
     monkeypatch.setattr(objects, 'spans_of_classes', spans_of_classes)
@@ -558,15 +575,15 @@ async def test_the_moments_of_a_video_start_with_every_track_of_the_named_classe
         return []
 
     async def frames_with_words(*args: Any, **kwargs: Any) -> list[reads.FrameAt]:
-        return [reads.FrameAt(5, 70, 3.0)]
+        return [reads.FrameAt(5, 70, 3.0, 2.0)]
 
     async def spans_of_classes(
         session: Any, project: Any, keys: Sequence[int], names: Sequence[str]
     ) -> list[object_reads.ObjectTrack]:
         assert (list(keys), list(names)) == ([70], ['dog'])
         return [
-            object_reads.ObjectTrack(70, 1, 'dog', 10.0, 12.0, 11.0, 0.6),
-            object_reads.ObjectTrack(70, 2, 'dog', 40.0, 44.0, 42.0, 0.8),
+            object_reads.ObjectTrack(70, 1, 'dog', 10.0, 12.0, 11.0, 0.6, 2.0),
+            object_reads.ObjectTrack(70, 2, 'dog', 40.0, 44.0, 42.0, 0.8, 2.0),
         ]
 
     monkeypatch.setattr(reads, 'frames_with_words', frames_with_words)
@@ -614,8 +631,8 @@ async def test_typed_words_that_name_a_class_add_the_object_arm_first_over_the_v
 
     seen: dict[str, Any] = {}
     tracks = [
-        object_reads.ObjectTrack(90, 4, 'dog', 20.0, 30.0, 26.0, 0.93),
-        object_reads.ObjectTrack(70, 1, 'puppy', 5.0, 5.0, 5.0, 0.41),
+        object_reads.ObjectTrack(90, 4, 'dog', 20.0, 30.0, 26.0, 0.93, 2.0),
+        object_reads.ObjectTrack(70, 1, 'puppy', 5.0, 5.0, 5.0, 0.41, 2.0),
     ]
     monkeypatch.setattr(reads, 'frames_matching', none)
     monkeypatch.setattr(reads, 'cues_matching', none)

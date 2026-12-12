@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import BigInteger
 
 from src.db.search_config import SEARCH_CONFIG
+from src.domain.video_analysis import SAMPLE_EVERY_S
 
 
 if TYPE_CHECKING:
@@ -37,13 +38,25 @@ if TYPE_CHECKING:
 _QUERY = f"websearch_to_tsquery('{SEARCH_CONFIG}', CAST(:moment_words AS text))"
 
 
+def step_of(photo_key_column: str) -> str:
+    """The sample step of the video whose key is in ``photo_key_column``: its own ``sample_every_s`` (``NULL``
+    reads as the default, a video analysed before the step was recorded). One probe of ``uq_library_videos_photo``
+    per row the statement returns, which every statement bounds."""
+    column = photo_key_column
+    return (
+        '(SELECT COALESCE(v.sample_every_s, '
+        f'{SAMPLE_EVERY_S!r}) FROM library_videos v WHERE v.photo_key = {column})'  # nosec B608  constant fragments
+    )
+
+
 @dataclass(frozen=True)
 class FrameAt:
-    """One sampled frame of a video: its key, the video's ``photo_key`` and its second."""
+    """One sampled frame of a video: its key, the video's ``photo_key``, its second and the video's sample step."""
 
     video_frame_key: int
     photo_key: int
     t_s: float
+    step_s: float
 
 
 @dataclass(frozen=True)
@@ -54,6 +67,8 @@ class CueAt:
     start_s: float
     end_s: float
     rank: float
+    step_s: float
+    """The sample step of the video: a cue with no length is shown for one."""
 
 
 def keeps(photo_key_column: str, where: Sequence[str]) -> str:
@@ -67,7 +82,7 @@ def keeps(photo_key_column: str, where: Sequence[str]) -> str:
 
 
 _FRAMES_OF = text(
-    'SELECT video_frame_key, photo_key, t_s FROM video_frames '
+    f'SELECT video_frame_key, photo_key, t_s, {step_of("video_frames.photo_key")} FROM video_frames '  # nosec B608  constant fragment
     'WHERE project_id = :project AND video_frame_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 
@@ -81,14 +96,14 @@ async def frames_by_key(
     rows = await session.execute(
         _FRAMES_OF, {'project': project_id, 'keys': sorted(set(frame_keys))}
     )
-    return {int(r[0]): FrameAt(int(r[0]), int(r[1]), float(r[2])) for r in rows}
+    return {int(r[0]): FrameAt(int(r[0]), int(r[1]), float(r[2]), float(r[3])) for r in rows}
 
 
 def frames_matching_sql(where: Sequence[str]) -> str:
     """The frames whose read text matches ``:moment_words`` among the videos ``where`` keeps, at most
     ``:moment_cap`` of the index's answer (one text, so the plan test reads the statement the search runs)."""
     return (
-        'SELECT f.video_frame_key, f.photo_key, f.t_s '  # nosec B608  constant fragments; values are bound
+        f'SELECT f.video_frame_key, f.photo_key, f.t_s, {step_of("f.photo_key")} '  # nosec B608  constant fragments; values are bound
         f'FROM public.op_video_frames_matching({_QUERY}, :moment_cap) AS m(video_frame_key) '
         'JOIN video_frames f ON f.video_frame_key = m.video_frame_key '
         f'WHERE f.project_id = :moment_project AND {keeps("f.photo_key", where)} '
@@ -110,7 +125,7 @@ async def frames_matching(
         text(frames_matching_sql(where)),
         {**params, 'moment_words': words, 'moment_cap': cap, 'moment_project': project_id},
     )
-    return [FrameAt(int(r[0]), int(r[1]), float(r[2])) for r in rows]
+    return [FrameAt(int(r[0]), int(r[1]), float(r[2]), float(r[3])) for r in rows]
 
 
 def cues_matching_sql(where: Sequence[str]) -> str:
@@ -118,7 +133,7 @@ def cues_matching_sql(where: Sequence[str]) -> str:
     ``:moment_cap`` of the index's answer."""
     return (
         'SELECT cap.photo_key, c.start_s, c.end_s, '  # nosec B608  constant fragments; values are bound
-        f'ts_rank_cd(c.text_fold, {_QUERY}) AS rank '
+        f'ts_rank_cd(c.text_fold, {_QUERY}) AS rank, {step_of("cap.photo_key")} AS step_s '
         f'FROM public.op_video_cues_matching({_QUERY}, :moment_cap) AS m(caption_key, seq) '
         'JOIN video_caption_text c ON c.caption_key = m.caption_key AND c.seq = m.seq '
         'JOIN video_captions cap ON cap.caption_key = c.caption_key '
@@ -141,11 +156,11 @@ async def cues_matching(
         text(cues_matching_sql(where)),
         {**params, 'moment_words': words, 'moment_cap': cap, 'moment_project': project_id},
     )
-    return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]
+    return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in rows]
 
 
 FRAMES_WITH_WORDS = text(
-    'SELECT DISTINCT f.video_frame_key, f.photo_key, f.t_s FROM video_frames f '  # nosec B608  constant fragments
+    f'SELECT DISTINCT f.video_frame_key, f.photo_key, f.t_s, {step_of("f.photo_key")} AS step_s FROM video_frames f '  # nosec B608  constant fragments
     'JOIN text_lines l ON l.video_frame_key = f.video_frame_key '
     'WHERE f.project_id = :moment_project AND f.photo_key = :moment_video '
     f"AND to_tsvector('{SEARCH_CONFIG}', l.text) @@ {_QUERY} "
@@ -168,12 +183,12 @@ async def frames_with_words(
             'moment_cap': cap,
         },
     )
-    return [FrameAt(int(r[0]), int(r[1]), float(r[2])) for r in rows]
+    return [FrameAt(int(r[0]), int(r[1]), float(r[2]), float(r[3])) for r in rows]
 
 
 CUES_WITH_WORDS = text(
     'SELECT cap.photo_key, c.start_s, c.end_s, '  # nosec B608  constant fragments
-    f'ts_rank_cd(c.text_fold, {_QUERY}) AS rank '
+    f'ts_rank_cd(c.text_fold, {_QUERY}) AS rank, {step_of("cap.photo_key")} AS step_s '
     'FROM video_captions cap JOIN video_caption_text c ON c.caption_key = cap.caption_key '
     'WHERE cap.project_id = :moment_project AND cap.photo_key = :moment_video '
     f'AND c.text_fold @@ {_QUERY} ORDER BY c.start_s LIMIT :moment_cap'
@@ -195,4 +210,4 @@ async def cues_with_words(
             'moment_cap': cap,
         },
     )
-    return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]
+    return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in rows]

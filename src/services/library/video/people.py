@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 def _span(track: people_reads.TrackSpan) -> VideoPersonSpan:
     """A track's span as served (a face seen in one sample is seen for the sample's stretch)."""
-    start_s, end_s = shown_span(track.start_s, track.end_s)
+    start_s, end_s = shown_span(track.start_s, track.end_s, track.step_s)
     return VideoPersonSpan(start_s=start_s, end_s=end_s, words=span_words(start_s, end_s))
 
 

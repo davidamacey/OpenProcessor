@@ -80,7 +80,7 @@ def test_the_stored_signals_become_the_frames_the_scorer_reads() -> None:
         FrameRow(12, 9.0, 1, 7.0, None),
     ]
     faces = {11: FaceStats(0.04, 0.5)}
-    tracks = [ObjectTrack(1, 1, 'dog', 1.5, 3.0, 2.0, 0.9)]
+    tracks = [ObjectTrack(1, 1, 'dog', 1.5, 3.0, 2.0, 0.9, 2.0)]
     frames = highlights.build_frames(rows, faces, tracks)
     assert [(f.t_s, f.segment_no, f.face_area, f.eyes_open, f.object_seen) for f in frames] == [
         (1.0, 0, None, None, False),

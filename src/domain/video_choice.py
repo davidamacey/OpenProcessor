@@ -29,10 +29,11 @@ from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
 VideoStage = Literal['detect', 'faces', 'embed_frame', 'ocr', 'pose', 'open_vocab']
 VideoPresetName = Literal['full', 'find_in_videos', 'custom']
+LossKind = Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
 
 VIDEO_STAGES: Final[tuple[VideoStage, ...]] = get_args(VideoStage)
 SAMPLE_INTERVALS_S: Final = (1.0, 2.0, 5.0, 10.0)
@@ -121,7 +122,7 @@ class EngineTasks:
 class ReanalysisLoss:
     """A stored output a re-analysis would replace or drop."""
 
-    kind: Literal['stage_not_runnable', 'faces_off', 'detector_replaced', 'classes_narrowed']
+    kind: LossKind
     stage: VideoStage
 
 
@@ -284,6 +285,12 @@ def engine_tasks(choice: VideoChoice, *, default_detector: str) -> EngineTasks:
     )
 
 
+def is_fixed_set(tasks: EngineTasks, default_detector: str) -> bool:
+    """Whether ``tasks`` are the one set an engine of ``tasks_version`` 0 runs: the deployment's detector on every
+    class (faces and the interval are fields it takes). Anything else must be stated."""
+    return tasks.object_model == default_detector and not tasks.classes
+
+
 def still_branches(choice: VideoChoice) -> tuple[Branch, ...]:
     """The photo-engine branches each still of a video runs, in canonical order: the stages' own, and the
     quality signals the poster pick reads on every still."""
@@ -291,6 +298,68 @@ def still_branches(choice: VideoChoice) -> tuple[Branch, ...]:
     for stage in choice.stages:
         wanted.update(_STILL_BRANCHES.get(stage, ()))
     return tuple(b for b in BRANCHES if b in wanted)
+
+
+def engine_class_labels(classes: Iterable[str], labels: Iterable[str]) -> tuple[str, ...]:
+    """The detector's own labels of the class names a choice keeps. A choice keeps normalized names
+    (``traffic_light``); the engine filters on the labels the detector prints (``traffic light``), so the request
+    carries those.
+
+    Raises:
+        ChoiceError: ``unknown_class`` for a name the detector has no label for.
+    """
+    by_name = {normalize_class_name(label): label for label in labels}
+    out: list[str] = []
+    for name in classes:
+        if name not in by_name:
+            raise ChoiceError('unknown_class', name)
+        out.append(by_name[name])
+    return tuple(out)
+
+
+def analysed_form(choice: VideoChoice, tasks: EngineTasks) -> dict[str, Any]:
+    """The document ``library_videos.analysed_choice`` keeps for a run: the choice as a library stores it and the
+    object model that ran (``models.object``, ``None`` while ``detect`` is off)."""
+    return {**stored_video_form(choice), 'models': {'object': tasks.object_model}}
+
+
+def analysed_video_choice(
+    stages: Sequence[str] | None,
+    stored: Mapping[str, object] | None,
+    sample_every_s: float | None,
+    *,
+    faces_allowed: bool,
+) -> VideoChoice:
+    """The choice of a run already started, from what its first window stored (``analysed_stages``,
+    ``analysed_choice``, ``sample_every_s``). A run that stored none of them began before choices were recorded and
+    runs the default choice.
+
+    Raises:
+        ChoiceError: ``stage_not_supported`` for a stored stage that is none, ``stored_malformed`` or
+            ``bad_interval`` for a document that is not a choice.
+    """
+    if stages is None:
+        return stored_video_choice(None, library_faces=faces_allowed, faces_allowed=faces_allowed)
+    unknown = next((s for s in stages if s not in VIDEO_STAGES), None)
+    if unknown is not None:
+        raise ChoiceError('stage_not_supported', unknown)
+    chosen = frozenset(s for s in VIDEO_STAGES if s in stages)
+    stage_choice.check_runnable(VIDEO, chosen)
+    detector, wanted = _kept_detector_and_classes(stored)
+    interval = DEFAULT_SAMPLE_EVERY_S if sample_every_s is None else float(sample_every_s)
+    if interval not in SAMPLE_INTERVALS_S:
+        raise ChoiceError('bad_interval', str(interval))
+    keep = (stored or {}).get('keep_stills', False)
+    if not isinstance(keep, bool):
+        raise ChoiceError('stored_malformed')
+    return VideoChoice(
+        stage_choice.preset_named(VIDEO, chosen, faces_allowed=faces_allowed),
+        chosen,
+        detector if 'detect' in chosen else None,
+        wanted if 'detect' in chosen else (),
+        interval,
+        keep,
+    )
 
 
 def reanalysis_plan(
@@ -393,11 +462,18 @@ def _checked_classes(value: object) -> tuple[str, ...]:
 def _kept_detector_and_classes(
     stored: Mapping[str, object] | None,
 ) -> tuple[str | None, tuple[str, ...]]:
-    """The detector (``None``: the default) and the classes of a video's ``analysed_choice``; a missing key is
-    the default.
+    """The detector and the classes of a video's ``analysed_choice``. The detector is the model that ran
+    (``models.object``, the effective name at the time), so a change of the deployment's default since is not read as
+    the default having been used; a record without it gives the ``detector`` the choice named (``None``: the default).
 
     Raises:
         ChoiceError: ``stored_malformed`` for a detector or classes of the wrong shape.
     """
     kept = stored or {}
-    return _checked_detector(kept.get('detector')), _checked_classes(kept.get('classes', []))
+    detector = _checked_detector(kept.get('detector'))
+    models = kept.get('models')
+    if isinstance(models, Mapping):
+        ran = _checked_detector(models.get('object'))
+        if ran is not None:
+            detector = ran
+    return detector, _checked_classes(kept.get('classes', []))

@@ -90,7 +90,7 @@ async def person_spans(
         if have is None or rank < (-(have.quality or 0.0), have.start_s):
             best[track.photo_key] = track
     return {
-        key: Span('person', t.t_s, *shown_span(t.start_s, t.end_s), t.quality or 0.0)
+        key: Span('person', t.t_s, *shown_span(t.start_s, t.end_s, t.step_s), t.quality or 0.0)
         for key, t in best.items()
     }
 
@@ -126,7 +126,7 @@ async def highlights(
         session,
         project_id,
         {
-            key: Span('highlight', h.start_s, *shown_span(h.start_s, h.end_s), h.score)
+            key: Span('highlight', h.start_s, h.start_s, h.end_s, h.score)
             for key, h in found.items()
         },
     )

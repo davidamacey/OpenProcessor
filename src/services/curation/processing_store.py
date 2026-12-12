@@ -324,10 +324,14 @@ async def read_video(session: AsyncSession, project_id: uuid.UUID) -> StoredVide
         return await read_video_in_tx(session, project_id)
 
 
-def _proposed_video(
-    proposal: VideoChoiceBody, row: SettingsRow | None, facts: VideoFacts
+def proposed_video_choice(
+    proposal: VideoChoiceBody, *, faces_allowed: bool, facts: VideoFacts
 ) -> VideoChoice:
-    """The choice a proposal asks for, under the library's faces setting and the deployment's (the rules decide)."""
+    """The choice a proposal asks for, under the faces ceiling (the rules decide).
+
+    Raises:
+        ChoiceError: the proposal breaks the rules.
+    """
     stages = (
         None
         if proposal.stages is None
@@ -340,9 +344,16 @@ def _proposed_video(
         classes=proposal.classes,
         sample_every_s=proposal.sample_every_s,
         keep_stills=proposal.keep_stills,
-        faces_allowed=video_faces_allowed(row),
+        faces_allowed=faces_allowed,
         facts=facts,
     )
+
+
+def _proposed_video(
+    proposal: VideoChoiceBody, row: SettingsRow | None, facts: VideoFacts
+) -> VideoChoice:
+    """The choice a proposal asks for, under the library's faces setting and the deployment's."""
+    return proposed_video_choice(proposal, faces_allowed=video_faces_allowed(row), facts=facts)
 
 
 async def preview_video(

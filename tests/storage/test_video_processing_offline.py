@@ -15,14 +15,14 @@ from sqlalchemy import DefaultClause
 from src.db.base import Base
 from src.db.migrations.schema_0075 import apply, changes
 from src.db.models.analysis import AnalysisLedger
-from src.db.models.config import ProjectSettings
+from src.db.models.config import PROJECT_STATE_KEYS, ProjectSettings
 from src.db.models.library import LibraryVideo
 from src.db.repos.settings import SETTINGS_COLUMNS
 from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.services.library.video import analyse_ports
 
 
-TABLES = {'project_settings', 'library_videos', 'analysis_ledger', 'photos'}
+TABLES = {'project_settings', 'library_videos', 'analysis_ledger', 'photos', 'project_state'}
 REOPEN = {
     'video_choice_invalid',
     'model_missing',
@@ -42,6 +42,8 @@ def _statements() -> tuple[str, ...]:
         changes.STAGES_MOVE,
         changes.LEDGER_BOUNDS,
         changes.LEDGER_MOVE,
+        *changes.WIDEN_STATE_KEYS,
+        *changes.NARROW_STATE_KEYS,
     )
 
 
@@ -69,6 +71,8 @@ def test_the_columns_are_the_ones_of_the_models() -> None:
         ('analysed_choice', 'JSONB'),
         ('analysed_stages', 'ARRAY'),
         ('sample_every_s', 'REAL'),
+        ('confirmed_losses', 'JSONB'),
+        ('refusal_basis', 'TEXT'),
     ):
         assert str(videos.c[name].type).startswith(type_name), name
         assert videos.c[name].nullable, name
@@ -87,6 +91,8 @@ def test_the_columns_are_the_ones_of_the_models() -> None:
         'analysed_stages text[] NULL',
         'sample_every_s real NULL',
         'reanalyse_from_zero boolean NOT NULL DEFAULT false',
+        'confirmed_losses jsonb NULL',
+        'refusal_basis text NULL',
     ):
         assert column in add
 
@@ -145,6 +151,8 @@ def test_the_ledger_move_is_for_videos_only_and_binds_both_reasons() -> None:
 def test_the_downgrade_drops_what_the_upgrade_adds() -> None:
     dropped = ' '.join(changes.DROP_COLUMNS)
     for column in (
+        'refusal_basis',
+        'confirmed_losses',
         'reanalyse_from_zero',
         'sample_every_s',
         'analysed_stages',
@@ -163,3 +171,18 @@ def test_a_video_whose_faces_are_off_is_written_with_the_one_reason_of_a_photo()
     on = analyse_ports.face_ledger_entry(7, 3, faces=True)
     assert (on.state, on.reason) == ('done', None)
     assert (off.photo_key, off.kind, off.analyser_id) == (7, 'face_detector', 3)
+
+
+def test_the_nightly_cursor_is_a_project_state_key_and_the_check_lists_it() -> None:
+    assert changes.STATE_KEYS_AFTER == PROJECT_STATE_KEYS
+    assert changes.CURSOR_KEY == 'video_reopen_cursor'
+    assert (*changes.STATE_KEYS_BEFORE, changes.CURSOR_KEY) == changes.STATE_KEYS_AFTER
+    widen = ' '.join(changes.WIDEN_STATE_KEYS)
+    assert 'DROP CONSTRAINT ck_project_state_key' in widen
+    assert "'video_reopen_cursor'" in widen
+
+
+def test_the_downgrade_deletes_the_cursor_rows_before_the_old_check_returns() -> None:
+    narrow = changes.NARROW_STATE_KEYS
+    assert narrow[0] == "DELETE FROM project_state WHERE key = 'video_reopen_cursor'"
+    assert "'video_reopen_cursor'" not in ' '.join(narrow[1:])

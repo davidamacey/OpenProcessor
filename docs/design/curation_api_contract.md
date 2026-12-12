@@ -435,8 +435,13 @@ detector runs. `sample_every_s` is one of the view's `intervals` (1, 2, 5 or 10 
 `422 processing_invalid` with `reason` (`preset_not_supported`, `stage_not_supported`, `stage_not_built`,
 `faces_disabled`, `missing_dependency`, `bad_interval`, `model_missing`, `detector_not_detect`, `unknown_class`), the
 `stage` at fault and the `sentence`. Nothing is added or dropped to make a choice valid, and the choice affects videos
-analyzed from now on: stored results are never changed. `backfill` is empty for now: a step to open the library's analyzed videos that lack a stage is served once
-`POST /library/videos/analyse` takes a choice. A detector name is 1 to 64 characters, a class name 1 to 128, and a choice
+analyzed from now on: stored results are never changed. `backfill` (the answer of a write only) has a step for each
+stage the write turned on, `{stage, sentence, action: "videos_reanalyse", request: {missing_stage}}`; its `request` is a
+body of `POST /library/videos/analyse`. `waiting` counts the videos refused, by reason, and a stage row carries
+`engine_note` when no answering video engine runs the choice. `POST /library/videos/analyse` takes
+`{selection | missing_stage, choice?, confirm_losses}` and answers `VideoAnalyseStarted` (`videos`, `skipped`);
+`POST /library/videos/analyse/preview` answers `VideoAnalysePreview` (`videos`, `losses`); `409 reanalysis_drops_outputs`
+lists the losses (`kind`, `stage`, `sentence`, `videos`). `VideoDetail.analysed_with` says what the stored analysis ran. A detector name is 1 to 64 characters, a class name 1 to 128, and a choice
 names at most 5,000 classes (`422` past a bound). `409 model_manifest_unreadable` (with `model`) when the manifest of an
 offered detector exists and cannot be read.
 

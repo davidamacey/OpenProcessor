@@ -18,14 +18,13 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import text
 
 from src.domain.video_analysis import MAX_DURATION_S, MAX_FRAME_SIDE_PX
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -220,12 +219,6 @@ async def analysis_row(
     return None if row is None else AnalysisRow(*row)
 
 
-VIDEOS_AMONG_SQL = text(
-    "SELECT photo_key, image_id FROM photos WHERE project_id = :project AND media_kind = 'video' "
-    'AND photo_key = ANY(:keys) ORDER BY photo_key'
-).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
-
-
 @dataclass(frozen=True)
 class VideoRef:
     photo_key: int
@@ -237,7 +230,10 @@ OUTDATED_SQL = text(
     'JOIN photos ph ON ph.photo_key = v.photo_key '
     'JOIN photo_state s ON s.photo_key = v.photo_key AND s.trashed_at IS NULL '
     'WHERE v.project_id = :project AND v.photo_key > :after AND v.analysed_at IS NOT NULL '
-    'AND v.analysis_version IS DISTINCT FROM :version ORDER BY v.photo_key LIMIT :n'
+    'AND NOT v.reanalyse_from_zero AND v.analysis_version IS DISTINCT FROM :version '
+    'AND NOT EXISTS (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = v.photo_key '
+    "AND l.kind = 'video_reanalysis' AND l.state = 'skipped' AND l.reason = 'would_drop_outputs') "
+    'ORDER BY v.photo_key LIMIT :n'
 )
 
 
@@ -246,21 +242,10 @@ async def outdated_videos(
 ) -> list[VideoRef]:
     """Up to ``limit`` analysed videos not in the trash, after ``after`` (``photo_key``), whose analysis was made
     by a method other than ``version``: the project's videos by their unique ``photo_key`` with the version
-    filter on each row, each photo and state by primary key. A refused video has no ``analysed_at``, so it is
-    never listed."""
+    filter on each row, each photo, state and ledger row by primary key. A video already flagged for a new
+    analysis and one an earlier night skipped because opening it would drop stored outputs are not listed, so
+    neither costs a scan again."""
     rows = await session.execute(
         OUTDATED_SQL, {'project': project, 'version': version, 'after': after, 'n': limit}
-    )
-    return [VideoRef(r.photo_key, r.image_id) for r in rows]
-
-
-async def videos_among(
-    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
-) -> list[VideoRef]:
-    """The videos among ``photo_keys`` (a selection's photos), by primary key."""
-    if not photo_keys:
-        return []
-    rows = await session.execute(
-        VIDEOS_AMONG_SQL, {'project': project, 'keys': sorted(set(photo_keys))}
     )
     return [VideoRef(r.photo_key, r.image_id) for r in rows]

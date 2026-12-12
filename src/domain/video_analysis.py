@@ -19,9 +19,9 @@ if TYPE_CHECKING:
 #: A frame is sampled every this many seconds (D3). RV2 measured no gain from a scene-change sample
 #: on either encoder, so there is none: no scene constant exists.
 SAMPLE_EVERY_S: Final = 2.0
-#: A span served to a person is at least one sample interval long (D-F2-3): a track seen in one sample, a cue with
-#: no length and a lone matching frame all stand for the sample's stretch. The stores keep the measured times.
-MIN_SPAN_S: Final = SAMPLE_EVERY_S
+#: Two matching frames at most this many steps apart are one span: consecutive samples, with the room one missed
+#: sample leaves.
+GAP_STEPS: Final = 1.5
 #: At most this many sampled frames per video (D3); a longer video widens the step.
 MAX_FRAMES_PER_VIDEO: Final = 900
 
@@ -42,6 +42,16 @@ STORYBOARD_SHEET_TILES: Final = STORYBOARD_SHEET_COLUMNS * STORYBOARD_SHEET_ROWS
 #: ``4``: a portrait clip's tiles keep its display shape (tall tiles, never padded to a landscape box), so a storyboard
 #: made earlier for a portrait video is made again.
 STORYBOARD_VERSION: Final = '4'
+
+#: The ledger refusals of a video's analysis that a later night may re-open (the frozen list of migration 0075's
+#: partial index ``ix_analysis_ledger_reopen``; a test pins the two equal).
+REOPEN_REASONS: Final = (
+    'video_choice_invalid',
+    'model_missing',
+    'video_engine_lacks_tasks',
+    'video_tasks_rejected',
+    'would_drop_outputs',
+)
 
 #: A window: at most this much media time and this many sampled frames per engine call (section 6).
 WINDOW_MAX_S: Final = 60.0
@@ -91,10 +101,17 @@ WINDOW_BAR_SHARE: Final = 0.5
 WINDOW_WAIT_MARGIN_S: Final = 120.0
 
 
-def shown_span(start_s: float, end_s: float) -> tuple[float, float]:
-    """The span to serve for measured times: ``end_s`` is at least ``MIN_SPAN_S`` after ``start_s`` (the wire
-    needs a span that ends after it starts). Not clamped to the duration: a seek past the end lands on the end."""
-    return start_s, max(end_s, start_s + MIN_SPAN_S)
+def shown_span(start_s: float, end_s: float, step_s: float) -> tuple[float, float]:
+    """The span to serve for measured times: ``end_s`` is at least one sample step (``step_s``, the video's own
+    ``sample_every_s``) after ``start_s``, as a track seen in one sample, a cue with no length and a lone matching
+    frame all stand for the sample's stretch (the wire needs a span that ends after it starts). The stores keep the
+    measured times. Not clamped to the duration: a seek past the end lands on the end."""
+    return start_s, max(end_s, start_s + step_s)
+
+
+def gap_s(step_s: float) -> float:
+    """The most two matching frames of a video sampled every ``step_s`` seconds may be apart and still be one span."""
+    return step_s * GAP_STEPS
 
 
 def window_wait_bound_s(slots_total: int) -> float:

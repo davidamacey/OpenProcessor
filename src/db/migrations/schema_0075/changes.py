@@ -4,9 +4,11 @@ The names are written out here and never imported from the live code, whose valu
 revision must keep doing what it did. What moves (plan 13, ``docs/design/v080_rust/13_video_stage_choice_plan.md``
 sections 4.2, 4.12 and 4.13):
 
-* the library's video choice (``project_settings.video_processing``) and the five columns of a video that say what
-  it was asked to run and what its stored frames were made with (``library_videos``);
-* the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``);
+* the library's video choice (``project_settings.video_processing``) and the columns of a video that say what
+  it was asked to run, what its stored frames were made with, whether a re-analysis is open and which losses the
+  person confirmed for it and what an engine's last refusal of its tasks was made under (``library_videos``);
+* the partial index the nightly re-open pass reads (``ix_analysis_ledger_reopen``) and the ``project_state`` key it
+  keeps its place in (``video_reopen_cursor``);
 * the stages a stored analysis ran, for every video analysed before choices were recorded;
 * the reason of a video's skipped ``face_detector`` ledger row: ``faces_disabled`` becomes ``stage_off``, the one
   spelling a photo's row already has.
@@ -15,6 +17,8 @@ sections 4.2, 4.12 and 4.13):
 from __future__ import annotations
 
 from typing import Final
+
+from src.db.migrations.schema_0051.changes import swap_check
 
 
 #: The ledger refusals a video's analysis can end in that a later night may re-open (plan 13 section 4.12).
@@ -38,12 +42,16 @@ ADD_COLUMNS: Final = (
         'ADD COLUMN IF NOT EXISTS analysed_choice jsonb NULL, '
         'ADD COLUMN IF NOT EXISTS analysed_stages text[] NULL, '
         'ADD COLUMN IF NOT EXISTS sample_every_s real NULL, '
-        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false'
+        'ADD COLUMN IF NOT EXISTS reanalyse_from_zero boolean NOT NULL DEFAULT false, '
+        'ADD COLUMN IF NOT EXISTS confirmed_losses jsonb NULL, '
+        'ADD COLUMN IF NOT EXISTS refusal_basis text NULL'
     ),
 )
 DROP_COLUMNS: Final = (
     (
         'ALTER TABLE library_videos '
+        'DROP COLUMN IF EXISTS refusal_basis, '
+        'DROP COLUMN IF EXISTS confirmed_losses, '
         'DROP COLUMN IF EXISTS reanalyse_from_zero, '
         'DROP COLUMN IF EXISTS sample_every_s, '
         'DROP COLUMN IF EXISTS analysed_stages, '
@@ -89,4 +97,23 @@ LEDGER_MOVE: Final = (
     "WHERE l.kind = 'face_detector' AND l.state = 'skipped' AND l.reason = :before "
     'AND l.photo_key BETWEEN :lo AND :hi '
     "AND l.photo_key IN (SELECT photo_key FROM photos WHERE media_kind = 'video')"
+)
+
+#: The ``project_state`` keys the check allowed before this revision, and with the nightly re-open pass's cursor (a
+#: PostgreSQL row, not a Valkey key: Valkey is only the task broker).
+STATE_KEYS_BEFORE: Final = (
+    'cluster_refresh',
+    'region_drain',
+    'region_dependency_health',
+    'vlm_external_ack',
+    'open_vocab_gate',
+    'region_text_vote_marker',
+)
+CURSOR_KEY: Final = 'video_reopen_cursor'
+STATE_KEYS_AFTER: Final = (*STATE_KEYS_BEFORE, CURSOR_KEY)
+WIDEN_STATE_KEYS: Final = swap_check('project_state', 'key', 'key', STATE_KEYS_AFTER)
+#: The rows of the new key go first, so the old check validates.
+NARROW_STATE_KEYS: Final = (
+    f"DELETE FROM project_state WHERE key = '{CURSOR_KEY}'",  # nosec B608  constant
+    *swap_check('project_state', 'key', 'key', STATE_KEYS_BEFORE),
 )

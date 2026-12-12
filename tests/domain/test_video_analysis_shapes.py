@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from src.domain.video_analysis import (
-    MIN_SPAN_S,
     SAMPLE_EVERY_S,
     SEGMENT_COSINE_DISTANCE,
     cosine_distance,
+    gap_s,
     shown_span,
     still_shapes,
     window_wait_bound_s,
@@ -61,7 +61,33 @@ def test_the_wait_bound_is_the_window_over_half_the_4k_bar_per_slot_plus_two_min
 
 
 def test_a_served_span_is_at_least_one_sample_interval_long_and_a_longer_one_is_kept() -> None:
-    assert MIN_SPAN_S == SAMPLE_EVERY_S
-    assert shown_span(12.0, 12.0) == (12.0, 12.0 + SAMPLE_EVERY_S)
-    assert shown_span(12.0, 12.5) == (12.0, 12.0 + SAMPLE_EVERY_S)
-    assert shown_span(12.0, 20.0) == (12.0, 20.0)
+    assert shown_span(12.0, 12.0, SAMPLE_EVERY_S) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 12.5, SAMPLE_EVERY_S) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 20.0, SAMPLE_EVERY_S) == (12.0, 20.0)
+
+
+def test_a_span_is_at_least_the_videos_own_step_and_frames_join_within_one_and_a_half_steps() -> (
+    None
+):
+    assert shown_span(12.0, 12.0, 10.0) == (12.0, 22.0)
+    assert shown_span(12.0, 15.0, 10.0) == (12.0, 22.0)
+    assert shown_span(12.0, 40.0, 10.0) == (12.0, 40.0)
+    assert gap_s(SAMPLE_EVERY_S) == 3.0
+    assert gap_s(10.0) == 15.0
+
+
+def test_the_reopen_reasons_are_the_frozen_list_of_migration_0075() -> None:
+    from src.db.migrations.schema_0075 import changes
+    from src.domain.video_analysis import REOPEN_REASONS
+
+    assert tuple(changes.REOPEN_REASONS) == REOPEN_REASONS
+
+
+def test_the_reopen_statements_carry_the_indexs_own_predicate_as_literals() -> None:
+    from src.db.migrations.schema_0075 import changes
+    from src.db.repos import video_reanalysis_reads as reads
+
+    assert reads._REASON_LIST == changes._REASON_LIST
+    for statement in (reads._REOPEN, reads._WAITING):
+        assert f'l.reason IN ({changes._REASON_LIST})' in ' '.join(str(statement).split())
+        assert "l.state IN ('failed', 'skipped')" in ' '.join(str(statement).split())

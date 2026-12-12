@@ -180,6 +180,13 @@ VIDEO_FEATURE_OFF_SENTENCES: Final[Mapping[str, str]] = {
     'video_poses': 'Poses are not found in newly analyzed videos.',
     'video_prompts': 'Your prompt set is not run on newly analyzed videos.',
 }
+VIDEO_BACKFILL_SENTENCES: Final[Mapping[VideoStage, str]] = {
+    'detect': 'Find objects in the videos analyzed before.',
+    'faces': 'Find faces in the videos analyzed while faces were off.',
+    'embed_frame': 'Make whole-frame vectors for the videos analyzed without them.',
+    'ocr': 'Read the text of the videos analyzed while text reading was off.',
+}
+VIDEO_ENGINE_NOTE: Final = 'No video engine here can run this; videos will wait.'
 # What the Processing page says when a video task runs although the photo task of the same name is off.
 VIDEO_NOT_FOLLOWED: Final[Mapping[str, str]] = {
     'embed_frame': 'Videos get whole-frame vectors although new photos do not.',

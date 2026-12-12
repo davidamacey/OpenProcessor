@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 
 def _span(track: reads.ObjectTrack) -> VideoObjectSpan:
-    start_s, end_s = shown_span(track.start_s, track.end_s)
+    start_s, end_s = shown_span(track.start_s, track.end_s, track.step_s)
     return VideoObjectSpan(
         start_s=start_s, end_s=end_s, words=video_words.span_words(start_s, end_s)
     )

@@ -8,13 +8,21 @@ stops at a window boundary and the next delivery resumes at ``library_videos.ana
 window the poster is cut from the best still of the first third that has no scene cut next to it (else the best
 still anywhere) and the video becomes eligible.
 
+The tasks of a run are its :class:`~src.services.library.video.analyse_choice.RunChoice`, resolved before the job
+opens its ports: the request states them to an engine that takes a task statement, and an engine that runs one fixed
+set is sent only a choice that is that set. The first window of a run carries the reset of what an earlier analysis
+stored and the record of what this run is made with (``video_frames.RunStart``), so a refusal or a failure before
+that commit leaves the video as it was.
+
 No database session is held across a call to an engine: each write opens its own short transaction through the
 :class:`Ports`. Failures: a refusal of the engine is final (the ledger row is ``failed`` with the code as its
 reason) except ``video_codec`` and ``video_unreadable`` of the original, which ask for the analysis copy (an H.264
 transcode the engine reads) and wait for it, as the engine's own words for a file it cannot read are not proof that
 no decoder can; an engine that is down or
-draining, one that does not hold the detector the request names, or a window that does not arrive in time, is
-retried with a backoff of 1, 5 and 15 minutes; a call the
+draining, one that does not hold the detector the request names (it is loaded and asked once more), or a window
+that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a choice no ready engine can run, an
+engine that refuses its task statement and a detector that is still not loaded after one load are refusals
+(``video_engine_lacks_tasks``, ``video_tasks_rejected``) the nightly check opens again; a call the
 engine still holds for the video from an earlier attempt (this job owns the video's one analysis, so it is stale)
 is cancelled and the video started again within seconds, not counted as a failure; a video in
 flight when the engine fails twice is sent ``solo`` the next time and refused ``video_engine_failed`` the third.
@@ -24,23 +32,26 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from src.clients import video_engine as engine_client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.core.logging import get_logger
+from src.db.repos.video_frames import RunStart
 from src.domain.decode_route import VIDEO_GPU, VIDEO_PREPARED
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import (
     MAX_FRAMES_PER_VIDEO,
-    SAMPLE_EVERY_S,
+    REOPEN_REASONS,
     refusal_from_facts,
     window_wait_bound_s,
 )
 from src.domain.video_track_join import TrackedFace
 from src.domain.video_words import REFUSAL_WORDS
 from src.domain.wire_ids import to_wire
+from src.services.library.video.analyse_choice import RunChoice, runs_fixed_set, starts_from_zero
 from src.services.library.video.analyse_stills import (
     PhotoEngineDownError,
     PosterResult,
@@ -63,6 +74,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from src.db.repos.video_frames import VideoJobFacts, WindowWrite
+    from src.services.library.video.analyse_choice import ChoiceInputs
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -82,6 +94,9 @@ CopyState = Literal['ready', 'preparing', 'failed']
 #: (an action camera's HEVC with data tracks) the engine's source bin could not be built for.
 COPY_REFUSALS: Final = frozenset({'video_codec', 'video_unreadable'})
 ENGINE_FAILED: Final = 'video_engine_failed'
+LACKS_TASKS: Final = 'video_engine_lacks_tasks'
+TASKS_REJECTED: Final = 'video_tasks_rejected'
+MODEL_MISSING: Final = 'model_missing'
 TICK_S: Final = 1.0
 #: Tries to take back a video the engine still holds from an earlier call, and the wait after each Cancel (the
 #: engine ends the stale call within a poll tick, or at once when it is blocked writing); past the tries the
@@ -103,13 +118,20 @@ class VideoDb(Protocol):
 
     async def facts(self) -> VideoJobFacts | None: ...
 
-    async def resume(self, photo_key: int) -> tuple[int, int]:
-        """``(track base, next segment)`` of the video."""
+    async def choice_inputs(self) -> ChoiceInputs:
+        """What a run's choice is resolved against (see :class:`~...analyse_choice.ChoiceReads`)."""
         ...
 
-    async def write_window(self, photo_key: int, write: WindowWrite) -> None: ...
+    async def resume(self, photo_key: int, *, from_zero: bool) -> tuple[int, int]:
+        """``(track base, next segment)`` of the video; a run that starts from zero numbers after what survives
+        its reset."""
+        ...
 
-    async def refuse(self, photo_key: int, code: str) -> None: ...
+    async def write_window(self, photo_key: int, write: WindowWrite) -> Sequence[str]:
+        """Store the window in one transaction; the store keys of the still files its reset dropped."""
+        ...
+
+    async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None: ...
 
     async def analysis_copy_ready(self) -> bool: ...
 
@@ -124,8 +146,16 @@ class VideoDb(Protocol):
         ...
 
     async def finish_video(
-        self, photo_key: int, poster_t_s: float | None, poster: PosterResult | None, route: str
-    ) -> None: ...
+        self,
+        photo_key: int,
+        poster_t_s: float | None,
+        poster: PosterResult | None,
+        route: str,
+        *,
+        faces: bool,
+    ) -> None:
+        """Store the poster and the video's own rows, set the ledger; ``faces`` is whether faces ran."""
+        ...
 
 
 class Blobs(Protocol):
@@ -153,7 +183,8 @@ class Ports:
     """``media_path(route)``: an async context manager yielding the local file for ``video_gpu`` (the original) or
     ``video_prepared`` (the analysis copy)."""
     still_key: Callable[[float], str]
-    face_analysis: bool
+    plan: RunChoice
+    """The tasks of this run: what the request states, what each still runs, what the first window records."""
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
@@ -208,6 +239,8 @@ class State:
 @dataclass(frozen=True)
 class Refused:
     code: str
+    basis: str | None = None
+    """What an engine's refusal was made under; ``None`` for any other refusal."""
 
 
 @dataclass(frozen=True)
@@ -224,17 +257,30 @@ def pre_check(facts: VideoJobFacts) -> str | None:
     return refusal_from_facts(facts.duration_s, facts.width, facts.height)
 
 
-def pick_replica(statuses: Sequence[engine_client.ReplicaStatus]) -> tuple[str, pb.EngineStatus]:
-    """The address and status of the ready engine with the most free slots (then the shortest waiting line).
+class LacksTasksError(Exception):
+    """An engine is ready, but none of the ready ones runs this video's tasks."""
+
+
+def pick_replica(
+    statuses: Sequence[engine_client.ReplicaStatus], stated: bool
+) -> tuple[str, pb.EngineStatus]:
+    """The address and status of the ready engine that runs the tasks with the most free slots (then the shortest
+    waiting line). ``stated``: the tasks are more than the fixed set a ``tasks_version`` 0 engine runs.
 
     Raises:
         VideoEngineUnavailableError: no engine is ready.
+        LacksTasksError: engines are ready and none runs the tasks.
     """
     ready = [(s.url, s.status) for s in statuses if s.usable and s.status is not None]
     if not ready:
         why = '; '.join(f'{s.url}: {s.reason or "not ready"}' for s in statuses) or 'no engine'
         raise engine_client.VideoEngineUnavailableError(f'no video engine is ready ({why})')
-    return max(ready, key=lambda r: (r[1].slots_free, -r[1].waiting))
+    able = [
+        (s.url, s.status) for s in statuses if s.status is not None and s.runs_tasks(stated=stated)
+    ]
+    if not able:
+        raise LacksTasksError(f'no ready video engine runs these tasks ({len(ready)} ready)')
+    return max(able, key=lambda r: (r[1].slots_free, -r[1].waiting))
 
 
 def build_request(
@@ -243,42 +289,73 @@ def build_request(
     *,
     path: str,
     priority: str,
-    faces: bool,
+    plan: RunChoice,
     tasks_version: int,
 ) -> pb.AnalyseRequest:
-    """The ``Analyse`` request for the next stream: from the resume point, the registered facts, alone after
-    two engine failures. An engine that takes a task statement (``tasks_version`` 2) is told today's tasks, the
-    deployment's object detector and the faces switch; one that runs a fixed set (version 0) is told nothing
-    more, as it would run the same."""
+    """The ``Analyse`` request for the next stream: from the resume point (from 0 s for a run that has stored
+    nothing of its own yet), the registered facts and the run's tasks, alone after two engine failures. An engine
+    that takes a task statement (``tasks_version`` 2) is told the detector by name, its classes in the detector's
+    own labels and whether faces run; one that runs a fixed set (version 0) is told only the faces switch and the
+    interval, as the choice is that set (:func:`pick_replica` sees to it)."""
+    tasks = plan.tasks
     request = pb.AnalyseRequest(
         video_ref=to_wire(facts.image_id),
         path=path,
-        start_s=facts.analysed_to_s or 0.0,
+        start_s=0.0 if starts_from_zero(facts) else facts.analysed_to_s or 0.0,
         # the analysis copy has the rotation applied to its pixels
         rotation_deg=0 if state.route == VIDEO_PREPARED else facts.rotation_deg,
         duration_s=facts.duration_s or 0.0,
         frame_rate=facts.frame_rate or 0.0,
-        sample_every_s=SAMPLE_EVERY_S,
+        sample_every_s=tasks.sample_every_s,
         max_stills=MAX_FRAMES_PER_VIDEO,
-        want_faces=faces,
+        want_faces=tasks.faces,
         priority=pb.PRIORITY_FRESH if priority == 'fresh' else pb.PRIORITY_BACKLOG,
         solo=state.in_flight_failures >= SOLO_AFTER,
     )
     if tasks_version >= engine_client.TASKS_VERSION:
-        engine_client.state_default_tasks(request)
+        request.MergeFrom(
+            pb.AnalyseRequest(
+                tasks_version=engine_client.TASKS_VERSION,
+                run_objects=tasks.object_model is not None,
+                object_model=tasks.object_model or '',
+                classes=list(plan.labels),
+            )
+        )
     return request
+
+
+def model_ready(status: pb.EngineStatus, model: str) -> bool:
+    """Whether the engine lists the detector as built and loaded."""
+    return any(m.name == model and m.engine_built for m in status.models)
 
 
 def _event_wait_s(status: pb.EngineStatus) -> float:
     return window_wait_bound_s(status.slots_total)
 
 
-async def _store(ports: Ports, facts: VideoJobFacts, state: State, assembled: Assembled) -> None:
-    """Write the kept stills, the window's rows in one transaction, then delete the superseded candidates."""
+async def _store(
+    ports: Ports, facts: VideoJobFacts, state: State, assembled: Assembled, *, first: bool
+) -> None:
+    """Write the kept stills, the window's rows in one transaction, then delete the superseded candidates and
+    the still files the run's reset dropped. ``first``: the first window of a run that starts from zero, whose
+    transaction carries the reset (a flagged video) and the record of what the run is made with."""
     for key, jpeg in assembled.to_write.items():
         await asyncio.to_thread(ports.blobs.write, key, jpeg)
-    await ports.db.write_window(facts.photo_key, assembled.write)
-    for key in assembled.to_delete:
+    write = assembled.write
+    if first:
+        plan = ports.plan
+        write = dataclasses.replace(
+            write,
+            start=RunStart(
+                reset=facts.reanalyse_from_zero,
+                choice=plan.record,
+                stages=sorted(plan.choice.stages),
+                sample_every_s=plan.tasks.sample_every_s,
+            ),
+        )
+    dropped = await ports.db.write_window(facts.photo_key, write)
+    # a dropped file a new still of this window took the key of is the new still
+    for key in [*assembled.to_delete, *(k for k in dropped if k not in assembled.to_write)]:
         with contextlib.suppress(OSError):
             await asyncio.to_thread(ports.blobs.delete, key)
     state.windows_done += 1
@@ -322,7 +399,14 @@ class _Window:
 
 
 async def _window_end(
-    ports: Ports, facts: VideoJobFacts, state: State, window: _Window, end: pb.WindowEnd, base: int
+    ports: Ports,
+    facts: VideoJobFacts,
+    state: State,
+    window: _Window,
+    end: pb.WindowEnd,
+    base: int,
+    *,
+    first: bool,
 ) -> None:
     window.check()
     assembled = assemble_window(
@@ -334,7 +418,7 @@ async def _window_end(
         end_s=end.end_s,
         still_key=ports.still_key,
     )
-    await _store(ports, facts, state, assembled)
+    await _store(ports, facts, state, assembled, first=first)
 
 
 def _boundary(ctx: JobContext) -> Stop | None:
@@ -358,7 +442,8 @@ async def _read_stream(
     wait_s: float,
 ) -> Stop | Finished | Refused:
     """Read one ``Analyse`` stream to its end, a refusal or a boundary that stops it."""
-    base, state.carry.segment_no = await ports.db.resume(facts.photo_key)
+    first = starts_from_zero(facts)
+    base, state.carry.segment_no = await ports.db.resume(facts.photo_key, from_zero=first)
     window = _Window(ports)
     state.seen_events = 0
     async with contextlib.aclosing(
@@ -379,7 +464,8 @@ async def _read_stream(
                 return Refused(REFUSALS.get(event.refusal.code, 'video_unreadable'))
             else:
                 end = event.window_end
-                await _window_end(ports, facts, state, window, end, base)
+                await _window_end(ports, facts, state, window, end, base, first=first)
+                first = False
                 window = _Window(ports)
                 await ctx.checkpoint(state.wire())
                 await _progress(ctx, facts, end)
@@ -411,22 +497,48 @@ async def _wait(ctx: JobContext, ports: Ports, seconds: float) -> Stop | None:
     return None
 
 
+async def _stream_loading_model(
+    ctx: JobContext,
+    ports: Ports,
+    facts: VideoJobFacts,
+    state: State,
+    url: str,
+    request: pb.AnalyseRequest,
+    status: pb.EngineStatus,
+) -> Stop | Finished | Refused:
+    """The stream, with the detector loaded first when the engine does not list it ready, and once more after
+    ``model_not_loaded`` (an idle unload between ``Status`` and the call). A second ``model_not_loaded`` is
+    :class:`~src.clients.video_engine.VideoEngineModelNotLoadedError` to the caller, which refuses the video."""
+    model = ports.plan.tasks.object_model
+    stated = request.tasks_version >= engine_client.TASKS_VERSION
+    if stated and model is not None and not model_ready(status, model):
+        await ports.engine.load_model(url, model)
+    wait_s = _event_wait_s(status)
+    try:
+        return await _read_stream(ctx, ports, facts, state, url, request, wait_s)
+    except engine_client.VideoEngineModelNotLoadedError:
+        if not stated or model is None:
+            raise
+        await ports.engine.load_model(url, model)
+        return await _read_stream(ctx, ports, facts, state, url, request, wait_s)
+
+
 async def _attempt(
     ctx: JobContext, ports: Ports, facts: VideoJobFacts, state: State, priority: str
 ) -> Stop | Finished | Refused:
-    """One stream on the freest engine: its status, the request, the events."""
-    url, status = pick_replica(await ports.engine.statuses())
+    """One stream on the freest engine that runs the tasks: its status, the request, the events."""
+    url, status = pick_replica(await ports.engine.statuses(), not runs_fixed_set(ports.plan))
     async with ports.media_path(state.route) as path:
         request = build_request(
             facts,
             state,
             path=str(path),
             priority=priority,
-            faces=ports.face_analysis,
+            plan=ports.plan,
             tasks_version=status.tasks_version,
         )
         try:
-            return await _read_stream(ctx, ports, facts, state, url, request, _event_wait_s(status))
+            return await _stream_loading_model(ctx, ports, facts, state, url, request, status)
         except engine_client.VideoEngineAlreadyRunningError:
             # This job owns the video's one analysis (the exclusive group), so the engine's call is a stale one.
             await ports.engine.cancel(url, request.video_ref)
@@ -475,7 +587,9 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
     if pick.key is not None:
         jpeg = await asyncio.to_thread(ports.blobs.read, pick.key)
         result = await ports.poster_call(jpeg)
-    await ports.db.finish_video(facts.photo_key, pick.t_s, result, state.route)
+    await ports.db.finish_video(
+        facts.photo_key, pick.t_s, result, state.route, faces=ports.plan.tasks.faces
+    )
     queued = await ports.follow_ups(True)
     return JobResult(
         {
@@ -489,12 +603,34 @@ async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult
     )
 
 
-async def _refuse(ports: Ports, facts: VideoJobFacts, code: str) -> JobResult:
-    await ports.db.refuse(facts.photo_key, code)
-    queued = await ports.follow_ups(False)
+async def _refuse(
+    ports: Ports, facts: VideoJobFacts, code: str, basis: str | None = None
+) -> JobResult:
+    """Refuse the video. The jobs that read the file (its captions) follow only a refusal of the file itself: a
+    refusal of the tasks chosen (:data:`~src.domain.video_analysis.REOPEN_REASONS`) never read it, and the video
+    is opened again when the cause is gone."""
+    await ports.db.refuse(facts.photo_key, code, basis=basis)
+    queued = {} if code in REOPEN_REASONS else await ports.follow_ups(False)
     return JobResult(
         {'refused': code, 'words': REFUSAL_WORDS.get(code, code), 'follow_ups': queued}
     )
+
+
+async def refuse_choice(db: VideoDb, facts: VideoJobFacts, code: str) -> JobResult:
+    """End a job whose tasks cannot run: the ledger row is ``failed`` with the code and nothing stored is touched.
+    Nothing follows the video (no job reads a file the analysis never opened)."""
+    await db.refuse(facts.photo_key, code)
+    return JobResult({'refused': code, 'words': REFUSAL_WORDS.get(code, code), 'follow_ups': {}})
+
+
+async def _refusal_basis(ports: Ports) -> str:
+    """What the engine's refusal of these tasks is made under: the plan's basis and what the ready engines run now.
+    An engine that cannot be asked is an empty set, which differs from any set with an engine in it."""
+    try:
+        engines = engine_client.engine_fingerprint(await ports.engine.statuses())
+    except engine_client.VideoEngineError:
+        engines = ''
+    return f'{ports.plan.basis}:{engines}'
 
 
 async def _conclude(
@@ -524,12 +660,30 @@ async def _conclude(
     return await _refuse(ports, facts, outcome.code)
 
 
+async def _opening_state(ctx: JobContext, ports: Ports, copy_failed: bool) -> State:
+    """The state a delivery starts from: the checkpoint's, except that a video flagged for a new analysis while the
+    job was paused starts clean (the checkpoint's carry belongs to the run being replaced)."""
+    state = State.load(ctx.resume_from)
+    state.copy_failed = copy_failed
+    opening = await ports.db.facts()
+    if opening is not None and opening.reanalyse_from_zero:
+        return State(route=state.route, copy_failed=copy_failed)
+    return state
+
+
+async def _rejection(ports: Ports, exc: engine_client.VideoEngineError) -> Refused:
+    """The refusal of an engine that would not take the tasks: a model it cannot read is the model's fault (put it
+    right, then the video opens again); any other is kept with what it was made under."""
+    if str(exc).startswith(engine_client.MODEL_UNREADABLE):
+        return Refused(MODEL_MISSING)
+    return Refused(TASKS_REJECTED, await _refusal_basis(ports))
+
+
 async def analyse(
     ctx: JobContext, ports: Ports, *, priority: str, copy_failed: bool = False
 ) -> Stop:
     """Analyse one video until it is done, refused, paused or the slice ends."""
-    state = State.load(ctx.resume_from)
-    state.copy_failed = copy_failed
+    state = await _opening_state(ctx, ports, copy_failed)
     if await ports.db.analysis_copy_ready():
         state.route = VIDEO_PREPARED
     while True:
@@ -549,11 +703,19 @@ async def analyse(
                 outcome = await _wait(ctx, ports, TAKEOVER_WAIT_S)
             else:
                 outcome = await _backoff(ctx, ports, state, exc)
+        except LacksTasksError as exc:
+            logger.warning('video_engine_lacks_tasks', detail=str(exc))
+            outcome = Refused(LACKS_TASKS)
+        except (
+            engine_client.VideoEngineTasksRejectedError,
+            engine_client.VideoEngineModelNotLoadedError,
+        ) as exc:
+            logger.warning('video_tasks_rejected', error=type(exc).__name__, detail=str(exc)[:300])
+            outcome = await _rejection(ports, exc)
         except engine_client.VideoEngineRejectedError as exc:
             raise JobFailedError('video_engine_rejected', str(exc)) from None
         except (
             engine_client.VideoEngineUnavailableError,
-            engine_client.VideoEngineModelNotLoadedError,
             engine_client.VideoEngineTimeoutError,
             PhotoEngineDownError,
         ) as exc:
@@ -561,6 +723,6 @@ async def analyse(
         else:
             outcome = await _conclude(ctx, ports, facts, state, streamed)
         if isinstance(outcome, Refused):
-            outcome = await _refuse(ports, facts, outcome.code)
+            outcome = await _refuse(ports, facts, outcome.code, outcome.basis)
         if outcome is not None:
             return outcome

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 
 from src.db.repos.person_faces import OWNING
+from src.db.repos.video_moment_reads import step_of
 
 
 if TYPE_CHECKING:
@@ -25,7 +26,8 @@ if TYPE_CHECKING:
 # primary key of face_state) and the exemplar's own face (the primary key of faces: its id and quality name the
 # person's face tile), in time order.
 _SPANS = text(
-    'SELECT fs.person_entity_key AS person_key, t.start_s, t.end_s, f.face_id, f.quality '
+    'SELECT fs.person_entity_key AS person_key, t.start_s, t.end_s, f.face_id, f.quality, '  # nosec B608  constant fragment
+    f'{step_of("t.photo_key")} AS step_s '
     'FROM video_face_tracks t JOIN face_state fs ON fs.face_key = t.exemplar_face_key '
     'JOIN faces f ON f.face_key = t.exemplar_face_key '
     'WHERE t.photo_key = :photo AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states) '
@@ -35,7 +37,8 @@ _SPANS = text(
 # video_face_tracks (one probe per video), the exemplar's state, face and frame by their primary keys. ``t_s`` is the
 # second of the exemplar's frame, the one the face was found in.
 _PERSON_TRACKS = text(
-    'SELECT t.photo_key, t.start_s, t.end_s, vf.t_s, f.quality '
+    'SELECT t.photo_key, t.start_s, t.end_s, vf.t_s, f.quality, '  # nosec B608  constant fragment
+    f'{step_of("t.photo_key")} AS step_s '
     'FROM video_face_tracks t JOIN face_state fs ON fs.face_key = t.exemplar_face_key '
     'JOIN faces f ON f.face_key = t.exemplar_face_key '
     'JOIN video_frames vf ON vf.video_frame_key = f.video_frame_key '
@@ -91,6 +94,8 @@ class TrackSpan:
     end_s: float
     exemplar_face_id: uuid.UUID
     quality: float | None
+    step_s: float
+    """The sample step of the video: a face seen in one sample is shown for one."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +107,7 @@ class PersonTrack:
     end_s: float
     t_s: float
     quality: float | None
+    step_s: float
 
 
 @dataclass(frozen=True)
@@ -116,7 +122,9 @@ async def person_spans(session: AsyncSession, photo_key: int, *, cap: int) -> li
     """The spans of the video's tracks whose exemplar a person holds (assigned or confirmed), oldest first, at
     most ``cap``."""
     rows = await session.execute(_SPANS, {'photo': photo_key, 'states': list(OWNING), 'cap': cap})
-    return [TrackSpan(r.person_key, r.start_s, r.end_s, r.face_id, r.quality) for r in rows]
+    return [
+        TrackSpan(r.person_key, r.start_s, r.end_s, r.face_id, r.quality, r.step_s) for r in rows
+    ]
 
 
 async def person_tracks_in(
@@ -141,7 +149,7 @@ async def person_tracks_in(
             'cap': cap,
         },
     )
-    return [PersonTrack(r.photo_key, r.start_s, r.end_s, r.t_s, r.quality) for r in rows]
+    return [PersonTrack(r.photo_key, r.start_s, r.end_s, r.t_s, r.quality, r.step_s) for r in rows]
 
 
 async def persons_by_key(session: AsyncSession, keys: Sequence[int]) -> list[VideoPersonRow]:

@@ -20,6 +20,7 @@ from src.db.repos.analysers import (
     LedgerEntry,
     face_detector_analyser,
     face_grouping_analyser,
+    forget_ledger,
     photo_text_analyser,
     record_ledger,
     renditions_analyser,
@@ -41,8 +42,8 @@ from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.jobs.service import SYSTEM_REQUESTER
 from src.services.library import settings as library_settings
 from src.services.library.encoder_choice import chosen_key
-from src.services.library.people.face_switch import faces_on
 from src.services.library.video import analyse_stills, job_common, lifecycle, storyboard_job
+from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, choice_inputs
 from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
 from src.services.periodic.runner import start_job_or_busy
@@ -119,7 +120,7 @@ class _Db:
         store: Any,
     ) -> None:
         self._ctx, self._project, self._image = ctx, project, image_id
-        self._lock_key, self._project_key, self._store = lock_key, project_key, store
+        self._lock_key, self._project_key, self.store = lock_key, project_key, store
         self._facts: repo.VideoJobFacts | None = None
         self.spaces: repo.WindowSpaces | None = None
         self.frame_space: SpaceRow | None = None
@@ -143,24 +144,30 @@ class _Db:
                 'this library has no video-frame vector space (it predates videos)',
             )
         self.frame_space = primary.get(Target.FRAME)
-        face = primary.get(Target.FACE) if faces_on(self.values) else None
-        self.spaces = repo.WindowSpaces(video_space, face)
+        # the face space is always there: a run's reset drops the face vectors of the frames it replaces
+        self.spaces = repo.WindowSpaces(video_space, primary.get(Target.FACE))
 
     async def facts(self) -> repo.VideoJobFacts | None:
         async with self._ctx.session() as session:
             self._facts = await repo.video_facts(session, self._project, self._image)
         return self._facts
 
-    async def resume(self, photo_key: int) -> tuple[int, int]:
+    async def choice_inputs(self) -> ChoiceInputs:
         async with self._ctx.session() as session:
-            return await repo.track_base(session, photo_key), await repo.next_segment(
-                session, photo_key
-            )
+            return await choice_inputs(session, self._project)
 
-    async def write_window(self, photo_key: int, write: repo.WindowWrite) -> None:
+    async def resume(self, photo_key: int, *, from_zero: bool) -> tuple[int, int]:
+        async with self._ctx.session() as session:
+            return await repo.run_numbers(session, photo_key, from_zero=from_zero)
+
+    async def write_window(self, photo_key: int, write: repo.WindowWrite) -> Sequence[str]:
+        """The window in one transaction. The first window of a run that replaces an earlier analysis also puts
+        the video's face rows of the ledger back to the start (``face_detector`` pending, ``face_grouping``
+        forgotten: it is written again when the new analysis finishes, so a person rule never passes a video whose
+        new faces are not placed)."""
         assert self.spaces is not None  # open() ran
         async with self._ctx.session() as session:
-            await repo.store_window(
+            dropped = await repo.store_window(
                 session,
                 self._project,
                 self._lock_key,
@@ -169,10 +176,19 @@ class _Db:
                 self.spaces,
                 text_analyser=self.text_analyser,
             )
+            if write.start is not None and write.start.reset:
+                await record_ledger(
+                    session,
+                    self._project,
+                    [LedgerEntry(photo_key, 'face_detector', self.face_analyser, 'pending')],
+                )
+                await forget_ledger(session, self._project, [photo_key], 'face_grouping')
+            return dropped
 
-    async def refuse(self, photo_key: int, code: str) -> None:
+    async def refuse(self, photo_key: int, code: str, *, basis: str | None = None) -> None:
         """A refusal is final: the ledger row is ``failed`` and its reason the code (the words are served from
-        the code); the dispatcher reads ``pending`` rows only, and only a re-analysis sets it back."""
+        the code); the dispatcher reads ``pending`` rows only, and only a re-analysis sets it back. ``basis`` is what an
+        engine's refusal was made under (see :func:`~...analyse_job._refusal_basis`)."""
         async with self._ctx.session() as session:
             analyser = await video_analyser(session)
             await record_ledger(
@@ -180,6 +196,7 @@ class _Db:
                 self._project,
                 [LedgerEntry(photo_key, ANALYSER_KIND, analyser, 'failed', code)],
             )
+            await repo.set_refusal_basis(session, photo_key, basis)
 
     def _playable_source(self) -> lifecycle.PlayableSource:
         facts = self._facts
@@ -216,7 +233,7 @@ class _Db:
         if view is None or view.state != 'ready' or view.playable_key is None:
             return None
         key = video_keys.analysis_file(self._copy_folder(view))
-        return view if await asyncio.to_thread(self._store.exists, key) else None
+        return view if await asyncio.to_thread(self.store.exists, key) else None
 
     async def analysis_copy_ready(self) -> bool:
         return await self._ready_copy() is not None
@@ -228,7 +245,7 @@ class _Db:
         if view is None or view.state != 'ready' or await self._ready_copy() is not None:
             return
         assert view.playable_key is not None  # a ready row has a key
-        await asyncio.to_thread(self._store.delete_prefix, self._copy_folder(view))
+        await asyncio.to_thread(self.store.delete_prefix, self._copy_folder(view))
         async with self._ctx.session() as session:
             await playables.delete(session, view.playable_key)
 
@@ -241,7 +258,7 @@ class _Db:
             COPY_MODE,
             COPY_KIND,
             project_key=self._project_key,
-            store=self._store,
+            store=self.store,
         )
         if view.state in ('ready', 'failed'):
             return view.state
@@ -262,6 +279,8 @@ class _Db:
         poster_t_s: float | None,
         poster: analyse_stills.PosterResult | None,
         route: str,
+        *,
+        faces: bool,
     ) -> None:
         write = None
         if poster is not None and poster_t_s is not None:
@@ -295,7 +314,6 @@ class _Db:
                 duration_s=None if facts is None else facts.duration_s,
             )
             video = await video_analyser(session)
-            faces = faces_on(self.values)
             grouping = await face_grouping_analyser(session) if faces else None
             await record_ledger(
                 session,
@@ -351,25 +369,37 @@ async def _follow_ups(
     return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 
-async def open_ports(
-    ctx: JobContext, project: uuid.UUID, engine: EngineApi, photo_engine: AsyncModelPool
-) -> Ports | None:
-    """The ports of this delivery's video (its stills go to ``photo_engine``), or ``None`` when the video is not
+async def open_db(ctx: JobContext, project: uuid.UUID) -> tuple[_Db, repo.VideoJobFacts] | None:
+    """The database port of this delivery's video and the video's facts, or ``None`` when the video is not
     there."""
     from src.clients.storage.roots import build_rooted_store
 
     image_id = uuid.UUID(str(ctx.params['image_id']))
     record = current_project().record
-    project_key = current_project_key()
-    store = build_rooted_store(storage_root_paths())
     assert record.lock_key is not None  # a bound project has its lock key
-    db = _Db(ctx, project, image_id, record.lock_key, project_key, store)
+    store = build_rooted_store(storage_root_paths())
+    db = _Db(ctx, project, image_id, record.lock_key, current_project_key(), store)
     await db.open()
     facts = await db.facts()
-    if facts is None:
-        return None
+    return None if facts is None else (db, facts)
+
+
+def open_ports(
+    ctx: JobContext,
+    project: uuid.UUID,
+    engine: EngineApi,
+    photo_engine: AsyncModelPool,
+    db: _Db,
+    facts: repo.VideoJobFacts,
+    plan: RunChoice,
+) -> Ports:
+    """The ports of this delivery's video for the tasks of ``plan`` (its stills go to ``photo_engine``)."""
+    image_id = facts.image_id
+    project_key = current_project_key()
+    store = db.store
     analyser = analyse_stills.StillAnalyser(
         db.values,
+        plan.choice,
         pool=photo_engine,
         video_image_id=image_id,
         photo_key=facts.photo_key,
@@ -393,6 +423,7 @@ async def open_ports(
             project_key=project_key,
             image_id=image_id,
             encoder=encoder_of(chosen_key(db.values)),
+            embed=plan.choice.runs('embed_frame'),
         )
 
     return Ports(
@@ -405,5 +436,5 @@ async def open_ports(
         class_names=_class_names,
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),
-        face_analysis=faces_on(db.values),
+        plan=plan,
     )

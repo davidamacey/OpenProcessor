@@ -13,11 +13,16 @@ from src.domain.video_choice import (
     SAMPLE_INTERVALS_S,
     VIDEO,
     VIDEO_STAGES,
+    EngineTasks,
     VideoChoice,
     VideoFacts,
     VideoPresetName,
     VideoStage,
+    analysed_form,
+    analysed_video_choice,
+    engine_class_labels,
     engine_tasks,
+    is_fixed_set,
     narrow_video,
     reanalysis_plan,
     resolve_video_choice,
@@ -398,6 +403,29 @@ class TestReanalysis:
         asked = _asked('ocr')
         assert reanalysis_plan(asked, None, None, faces_allowed=True, facts=FACTS) == (asked, ())
 
+    def test_the_detector_that_ran_is_the_stored_one_when_the_default_has_changed_since(
+        self,
+    ) -> None:
+        ran: dict[str, object] = {
+            'detector': None,
+            'classes': [],
+            'models': {'object': 'plate_det'},
+        }
+        # the video ran on plate_det (the default then); asking for today's default replaces it
+        _, losses = reanalysis_plan(
+            _asked('detect', detector=DEFAULT), FULL, ran, faces_allowed=True, facts=FACTS
+        )
+        assert _kinds(losses) == [('detector_replaced', 'detect')]
+        # a bare re-analysis keeps the detector that ran, not today's default
+        kept, none = reanalysis_plan(_asked('ocr'), FULL, ran, faces_allowed=True, facts=FACTS)
+        assert none == ()
+        assert kept.detector == 'plate_det'
+
+    def test_a_run_started_continues_with_the_detector_that_ran(self) -> None:
+        ran = _stored(models={'object': 'plate_det'})
+        back = analysed_video_choice(['detect', 'ocr'], ran, 10.0, faces_allowed=True)
+        assert back.detector == 'plate_det'
+
     def test_a_new_detector_for_a_stored_detect_is_a_loss_and_a_same_one_is_not(self) -> None:
         stored: dict[str, object] = {'detector': None, 'classes': []}
         run, losses = reanalysis_plan(
@@ -593,3 +621,74 @@ class TestStoredNames:
                 _stored(stages, classes=[name]), library_faces=True, faces_allowed=True
             )
         assert err.value.reason == 'stored_malformed'
+
+
+class TestWhatARunIsToldAndRecords:
+    """Plan 13, card VC6: the labels the engine filters on, the record a run's first window stores, and the run
+    already started that reads it back."""
+
+    def test_the_engine_is_told_the_detectors_own_labels_not_the_normalized_names(self) -> None:
+        assert engine_class_labels(
+            ('traffic_light', 'car'), ('person', 'car', 'traffic light')
+        ) == (
+            'traffic light',
+            'car',
+        )
+
+    def test_a_class_the_detector_has_no_label_for_is_refused(self) -> None:
+        with pytest.raises(ChoiceError) as raised:
+            engine_class_labels(('plate',), ('person', 'car'))
+        assert (raised.value.reason, raised.value.stage) == ('unknown_class', 'plate')
+
+    def test_the_record_is_the_stored_form_and_the_model_that_ran(self) -> None:
+        choice = _resolve(preset='full', classes=['car'], sample_every_s=5.0)
+        tasks = engine_tasks(choice, default_detector=DEFAULT)
+        record = analysed_form(choice, tasks)
+        assert record == {**stored_video_form(choice), 'models': {'object': DEFAULT}}
+        off = _resolve(stages=['ocr'])
+        assert analysed_form(off, engine_tasks(off, default_detector=DEFAULT))['models'] == {
+            'object': None
+        }
+
+    def test_a_run_started_reads_back_the_choice_its_first_window_stored(self) -> None:
+        choice = _resolve(
+            stages=['detect', 'ocr'], detector='plate_det', classes=['plate'], sample_every_s=10.0
+        )
+        tasks = engine_tasks(choice, default_detector=DEFAULT)
+        record = analysed_form(choice, tasks)
+        back = analysed_video_choice(sorted(choice.stages), record, 10.0, faces_allowed=True)
+        assert (back.stages, back.detector, back.classes, back.sample_every_s) == (
+            choice.stages,
+            'plate_det',
+            ('plate',),
+            10.0,
+        )
+
+    def test_a_run_that_stored_nothing_runs_the_default_choice(self) -> None:
+        back = analysed_video_choice(None, None, None, faces_allowed=True)
+        assert back == stored_video_choice(None, library_faces=True, faces_allowed=True)
+
+    @pytest.mark.parametrize(
+        ('stages', 'record', 'step', 'reason'),
+        [
+            (['nonsense'], None, 2.0, 'stage_not_supported'),
+            (['ocr'], None, 3.0, 'bad_interval'),
+            (['ocr'], {'keep_stills': 'yes'}, 2.0, 'stored_malformed'),
+            (['ocr'], {'detector': ''}, 2.0, 'stored_malformed'),
+        ],
+    )
+    def test_a_record_that_is_not_a_choice_is_refused(
+        self, stages: list[str], record: dict[str, object] | None, step: float, reason: str
+    ) -> None:
+        with pytest.raises(ChoiceError) as raised:
+            analysed_video_choice(stages, record, step, faces_allowed=True)
+        assert raised.value.reason == reason
+
+    def test_only_the_default_detector_on_every_class_is_the_fixed_set(self) -> None:
+        def tasks(**kw: object) -> EngineTasks:
+            return engine_tasks(_resolve(**kw), default_detector=DEFAULT)
+
+        assert is_fixed_set(tasks(preset='full'), DEFAULT)
+        assert not is_fixed_set(tasks(preset='full', classes=['car']), DEFAULT)
+        assert not is_fixed_set(tasks(preset='full', detector='plate_det'), DEFAULT)
+        assert not is_fixed_set(tasks(preset='find_in_videos'), DEFAULT)

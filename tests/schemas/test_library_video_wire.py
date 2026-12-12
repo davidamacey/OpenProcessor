@@ -38,6 +38,13 @@ EXPECTED = {
     'PlaybackRequest',
     'PlaybackPlan',
     'MotionPlayback',
+    'AnalysedWith',
+    'LibraryDefault',
+    'VideoAnalyseRequest',
+    'VideoReanalysisLoss',
+    'VideoAnalyseStarted',
+    'VideoAnalyseSkipped',
+    'VideoAnalysePreview',
 }
 
 

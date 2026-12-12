@@ -13,13 +13,13 @@ server accepts (its pings every 30 s, clients' pings no closer than 20 s).
 What goes wrong is a small closed set (:class:`VideoEngineError` and its subclasses): the engine is
 unavailable or draining (transient; a drain says where to resume), its waiting line is full
 (transient, not a failed attempt), it still holds an earlier call for the video (cancel it, ask again), a window did not arrive in time (transient), the
-detector the request names is not loaded in that engine (transient: ``load_model`` loads it), or the engine
-refused the request itself (final). A video the engine refuses is not an error: it arrives as a
+detector the request names is not loaded in that engine (transient: ``load_model`` loads it), the engine
+refused the task statement or its model (:class:`VideoEngineTasksRejectedError`) or the request itself (final). A video the engine refuses is not an error: it arrives as a
 ``Refusal`` event.
 
 Engines differ in what they run (``EngineStatus.tasks_version``): the Rust engine takes each request's own tasks
-(version 2, :func:`state_default_tasks`) and refuses a request that does not state them; the C++ engine answers 0
-and runs one fixed set, so it is sent no statement.
+(version 2) and refuses a request that does not state them; the C++ engine answers 0 and runs one fixed set, so it
+is sent no statement.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from src.config.video_engine import video_object_model
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Sequence
 
 MIB = 1024 * 1024
 #: The engine's own message bound: a still of up to 8 MiB (it skips a larger one) plus its boxes.
@@ -62,6 +62,18 @@ CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.max_reconnect_backoff_ms', 3000),
 )
 _NOT_LOADED = 'model_not_loaded'
+#: The first words of the engine's answers to a request whose task statement it refuses
+#: (``engine/crates/frame_engine/src/video/service``).
+_TASKS_REFUSED = (
+    'the request does not state its tasks',
+    'object_model_missing',
+    'object_model_without_objects',
+    'object_model_not_detect',
+    'object_model_unreadable',
+    'too_many_detectors',
+)
+#: The refusal of a model whose manifest the engine cannot read: the video's reason is the model, not the tasks.
+MODEL_UNREADABLE = 'object_model_unreadable'
 _RESUME_AT = re.compile(r'resume at ([0-9]+(?:\.[0-9]+)?) s')
 
 
@@ -104,6 +116,12 @@ class VideoEngineRejectedError(VideoEngineError):
     transient = False
 
 
+class VideoEngineTasksRejectedError(VideoEngineRejectedError):
+    """The engine refused the task statement of the request or the model it names: no task statement
+    (``tasks_version``), an object model that is missing, not a detector, or one detector too many. The video is
+    refused with that reason and opened again when the choice or the engine changes."""
+
+
 @dataclass(frozen=True)
 class ReplicaStatus:
     """One engine's answer to ``Status``; ``status`` is ``None`` when it did not answer."""
@@ -116,10 +134,21 @@ class ReplicaStatus:
     def usable(self) -> bool:
         return self.status is not None and self.status.ready
 
+    def runs_tasks(self, *, stated: bool) -> bool:
+        """Whether this ready engine runs a set of tasks: one that takes a task statement runs any; one that runs a
+        fixed set runs only a choice that is that set (``stated`` false)."""
+        return self.usable and (not stated or self.tasks_version >= TASKS_VERSION)
+
     @property
     def tasks_version(self) -> int:
         """The task statement version the engine runs; 0 for one that did not answer or runs a fixed set."""
         return self.status.tasks_version if self.status is not None else 0
+
+
+def engine_fingerprint(statuses: Sequence[ReplicaStatus]) -> str:
+    """What the ready engines can run, as one string: each ready engine's address and ``tasks_version``. A refusal of
+    a video's tasks is made under this, so it is tried again only when an engine that runs them appears."""
+    return ';'.join(sorted(f'{s.url}={s.tasks_version}' for s in statuses if s.usable))
 
 
 class EngineApi(Protocol):
@@ -140,7 +169,8 @@ class EngineApi(Protocol):
 
 def state_default_tasks(request: pb.AnalyseRequest) -> None:
     """Writes today's tasks into ``request``: the object detector the deployment names, run on the video
-    (``want_faces`` is the caller's). An engine of ``tasks_version`` 2 runs only what a request states."""
+    (``want_faces`` is the caller's). An engine of ``tasks_version`` 2 runs only what a request states. The
+    analysis job states its own tasks; this is for a caller that runs the default (the benchmark client)."""
     request.MergeFrom(
         pb.AnalyseRequest(
             tasks_version=TASKS_VERSION, run_objects=True, object_model=video_object_model()
@@ -157,6 +187,8 @@ def _translate(error: aio.AioRpcError) -> VideoEngineError:
     if code == grpc.StatusCode.FAILED_PRECONDITION and detail.startswith(_NOT_LOADED):
         return VideoEngineModelNotLoadedError(detail)
     if code in (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.FAILED_PRECONDITION):
+        if detail.startswith(_TASKS_REFUSED):
+            return VideoEngineTasksRejectedError(detail)
         return VideoEngineRejectedError(detail)
     resume = _RESUME_AT.search(detail)
     return VideoEngineUnavailableError(

@@ -2338,6 +2338,79 @@
         "title": "AlwaysPart",
         "type": "object"
       },
+      "AnalysedWith": {
+        "additionalProperties": false,
+        "description": "What the stored analysis of a video ran.",
+        "examples": [
+          {
+            "detector": "yolo26_small_trt",
+            "differs_from_library": false,
+            "keep_stills": false,
+            "sample_every_s": 2.0,
+            "stages": [
+              "Objects",
+              "Text in pictures"
+            ]
+          }
+        ],
+        "properties": {
+          "detector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The object model that ran; null when objects did not.",
+            "title": "Detector"
+          },
+          "differs_from_library": {
+            "description": "Whether the library's video choice now asks for something else (or cannot be read).",
+            "title": "Differs From Library",
+            "type": "boolean"
+          },
+          "keep_stills": {
+            "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence when what ran is not known exactly (analyzed before choices were recorded).",
+            "title": "Note"
+          },
+          "sample_every_s": {
+            "title": "Sample Every S",
+            "type": "number"
+          },
+          "stages": {
+            "description": "The served labels of the tasks that ran.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stages",
+          "detector",
+          "sample_every_s",
+          "keep_stills",
+          "differs_from_library",
+          "note"
+        ],
+        "title": "AnalysedWith",
+        "type": "object"
+      },
       "AnnotationSet": {
         "additionalProperties": false,
         "examples": [
@@ -36454,6 +36527,27 @@
           "help"
         ],
         "title": "LevelWord",
+        "type": "object"
+      },
+      "LibraryDefault": {
+        "additionalProperties": false,
+        "description": "The choice that clears a video's own: it follows the library's video choice again.",
+        "examples": [
+          {
+            "library_default": true
+          }
+        ],
+        "properties": {
+          "library_default": {
+            "const": true,
+            "title": "Library Default",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "library_default"
+        ],
+        "title": "LibraryDefault",
         "type": "object"
       },
       "LibraryEncoder": {
@@ -86737,6 +86831,241 @@
         "title": "VideoAlong",
         "type": "object"
       },
+      "VideoAnalysePreview": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/analyse/preview``: what the request would do, nothing written.",
+        "examples": [
+          {
+            "losses": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "more_remain": false,
+            "videos": 12
+          }
+        ],
+        "properties": {
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "more_remain": {
+            "description": "A backfill reads at most 1,000 videos a request: more of the library lack the stage.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
+          "videos": {
+            "description": "How many videos would be opened.",
+            "minimum": 0.0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "losses",
+          "more_remain"
+        ],
+        "title": "VideoAnalysePreview",
+        "type": "object"
+      },
+      "VideoAnalyseRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/analyse``: which videos to analyze again and with what. Exactly one of `selection` (the\nvideos a person picked) and `missing_stage` (the library's analyzed videos that follow its choice and lack\nthat stage: the backfill a Processing write offers).",
+        "examples": [
+          {
+            "confirm_losses": false,
+            "selection": {
+              "image_ids": [
+                "3fa85f6457174562b3fc2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoChoiceBody"
+              },
+              {
+                "$ref": "#/components/schemas/LibraryDefault"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tasks for these videos, stored as each video's own choice; `{library_default: true}` clears it; null keeps what each video has. Not with `missing_stage`.",
+            "title": "Choice"
+          },
+          "confirm_losses": {
+            "default": false,
+            "description": "Go on although the run would replace or drop stored results (the 409 lists them). Not with `missing_stage`: an automatic pass never confirms.",
+            "title": "Confirm Losses",
+            "type": "boolean"
+          },
+          "missing_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "detect",
+                  "faces",
+                  "embed_frame",
+                  "ocr",
+                  "pose",
+                  "open_vocab"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Stage"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibrarySelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "VideoAnalyseRequest",
+        "type": "object"
+      },
+      "VideoAnalyseSkipped": {
+        "additionalProperties": false,
+        "description": "The answer of an automatic request (`missing_stage`) that opened nothing because a run would drop stored results\nof every video it found: no job was started, the videos are recorded as left alone and are not read again.",
+        "examples": [
+          {
+            "more_remain": false,
+            "skipped": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "videos": 0
+          }
+        ],
+        "properties": {
+          "more_remain": {
+            "description": "More of the library lack the stage; send the request again.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "videos": {
+            "const": 0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "skipped",
+          "more_remain"
+        ],
+        "title": "VideoAnalyseSkipped",
+        "type": "object"
+      },
+      "VideoAnalyseStarted": {
+        "additionalProperties": false,
+        "description": "The answer of a re-analysis: the job of the first video, how many were opened, and the videos left alone\nbecause a run would drop stored results (an automatic pass records them and never confirms).",
+        "examples": [
+          {
+            "id": "3f2b8c1e-5d6a-4e0b-9c7d-1a2b3c4d5e6f",
+            "kind": "library_video_analyse",
+            "kind_label": "Video analysis",
+            "label": "Video analysis",
+            "more_remain": false,
+            "skipped": [
+              {
+                "kind": "detector_replaced",
+                "sentence": "Another object detector would replace the objects already found in 3 videos.",
+                "stage": "detect",
+                "videos": 3
+              }
+            ],
+            "videos": 12
+          }
+        ],
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "more_remain": {
+            "default": false,
+            "description": "A backfill opens at most 1,000 videos a request: more of the library lack the stage; send it again.",
+            "title": "More Remain",
+            "type": "boolean"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/VideoReanalysisLoss"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "videos": {
+            "minimum": 1.0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "kind_label",
+          "id",
+          "label",
+          "videos"
+        ],
+        "title": "VideoAnalyseStarted",
+        "type": "object"
+      },
       "VideoAnalysis": {
         "additionalProperties": false,
         "description": "Where the analysis of one video stands, in words.",
@@ -86811,7 +87140,12 @@
                   "video_too_long",
                   "video_too_large",
                   "video_corrupt",
-                  "video_engine_failed"
+                  "video_engine_failed",
+                  "video_choice_invalid",
+                  "model_missing",
+                  "video_engine_lacks_tasks",
+                  "video_tasks_rejected",
+                  "would_drop_outputs"
                 ],
                 "type": "string"
               },
@@ -87144,7 +87478,7 @@
         "description": "What the library's videos run, with every decision the page needs.",
         "properties": {
           "backfill": {
-            "description": "Filled only in the answer of a write, once the analyze route takes a choice: one step for each stage the write turned on, to run over the videos analyzed while it was off. Empty now.",
+            "description": "Filled only in the answer of a write: one step for each stage the write turned on, to run (`POST .../library/videos/analyse` with its `request`) over the videos analyzed while it was off. Empty on a read and on a preview.",
             "items": {
               "$ref": "#/components/schemas/VideoBackfillStep"
             },
@@ -87237,6 +87571,14 @@
           },
           "stages": {
             "$ref": "#/components/schemas/VideoStages"
+          },
+          "waiting": {
+            "description": "Videos refused, by reason: each is opened again when its cause is gone.",
+            "items": {
+              "$ref": "#/components/schemas/VideoWaiting"
+            },
+            "title": "Waiting",
+            "type": "array"
           }
         },
         "required": [
@@ -87363,6 +87705,16 @@
         "additionalProperties": false,
         "examples": [
           {
+            "analysed_with": {
+              "detector": "yolo26_small_trt",
+              "differs_from_library": false,
+              "keep_stills": false,
+              "sample_every_s": 2.0,
+              "stages": [
+                "Objects",
+                "Text in pictures"
+              ]
+            },
             "analysis": {
               "eta_words": "About 2 minutes left.",
               "progress": 0.4,
@@ -87455,6 +87807,17 @@
           }
         ],
         "properties": {
+          "analysed_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedWith"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the stored analysis ran; null until the video is analyzed."
+          },
           "analysis": {
             "anyOf": [
               {
@@ -87716,7 +88079,8 @@
           "objects",
           "transcript",
           "trim",
-          "highlight"
+          "highlight",
+          "analysed_with"
         ],
         "title": "VideoDetail",
         "type": "object"
@@ -88395,6 +88759,59 @@
         "title": "VideoPresetOption",
         "type": "object"
       },
+      "VideoReanalysisLoss": {
+        "additionalProperties": false,
+        "description": "Stored results a re-analysis would replace or drop, and how many videos it touches.",
+        "examples": [
+          {
+            "kind": "detector_replaced",
+            "sentence": "Another object detector would replace the objects already found in 3 videos.",
+            "stage": "detect",
+            "videos": 3
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "stage_not_runnable",
+              "faces_off",
+              "detector_replaced",
+              "classes_narrowed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "detect",
+              "faces",
+              "embed_frame",
+              "ocr",
+              "pose",
+              "open_vocab"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "videos": {
+            "minimum": 1.0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "stage",
+          "sentence",
+          "videos"
+        ],
+        "title": "VideoReanalysisLoss",
+        "type": "object"
+      },
       "VideoRow": {
         "additionalProperties": false,
         "examples": [
@@ -88476,6 +88893,18 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "engine_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when this stage is on and no answering video engine runs the whole set, so videos will wait; null otherwise. Only video rows carry it.",
+            "title": "Engine Note"
           },
           "label": {
             "title": "Label",
@@ -89056,6 +89485,33 @@
           "expected_revision"
         ],
         "title": "VideoTrimEdit",
+        "type": "object"
+      },
+      "VideoWaiting": {
+        "additionalProperties": false,
+        "description": "Videos left waiting because their analysis was refused, and why.",
+        "properties": {
+          "reason": {
+            "description": "The refusal code (`model_missing`, `would_drop_outputs`, ...).",
+            "title": "Reason",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "videos": {
+            "minimum": 1.0,
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "sentence",
+          "videos"
+        ],
+        "title": "VideoWaiting",
         "type": "object"
       },
       "Videos": {
@@ -142381,7 +142837,7 @@
     },
     "/curation/projects/{project}/library/videos/analyse": {
       "post": {
-        "description": "Analyze the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is waiting or running is left alone; 422 when the selection has no video, every chosen video is\nalready waiting or being analyzed (it says how many), or there are more than 1,000.",
+        "description": "Analyze videos again with the tasks asked for: the selection's (`selection`), or the library's analyzed videos\nthat lack a stage (`missing_stage`, the backfill a Processing write offers). A `choice` is kept as each video's\nown (`{library_default: true}` clears it). Nothing stored is dropped when this answers: the new run drops the old\nresults when its first window is stored, and every run keeps the stages already stored. The answer is the first\nvideo's job. 422 when the selection has no video, every chosen video is already waiting or being analyzed (it says\nhow many), there are more than 1,000, or the choice breaks the rules (`processing_invalid`); 409\n`reanalysis_drops_outputs` (with the losses) while a run would replace or drop stored results and\n`confirm_losses` is false. A backfill (`missing_stage`) reads one page of 1,000 videos (`more_remain`: send it\nagain); when every video it read would lose something it starts no job and answers 200 with `videos: 0` and the\n`skipped` losses.",
         "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
         "parameters": [
           {
@@ -142418,7 +142874,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LibrarySelection"
+                "$ref": "#/components/schemas/VideoAnalyseRequest"
               }
             }
           },
@@ -142429,21 +142885,39 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobRefWire"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoAnalyseStarted"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoAnalyseSkipped"
+                    }
+                  ],
+                  "title": "Response Analyse Videos Curation Projects  Project  Library Videos Analyse Post"
                 }
               }
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Analyse Videos",
@@ -142451,6 +142925,71 @@
           "Curation",
           "Library video analysis"
         ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/analyse/preview": {
+      "post": {
+        "description": "What `POST .../videos/analyse` would do with this body, nothing written: how many videos it would open and the\nstored results a run would still replace or drop. Same 422s.",
+        "operationId": "preview_analyse_videos_curation_projects__project__library_videos_analyse_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoAnalyseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoAnalysePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Preview Analyse Videos",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/library/videos/{image_id}": {

@@ -8,10 +8,10 @@
   check's time limit; the next night goes on from the start, and a video refused meanwhile is ``failed``, so it
   is never found again.
 * Analysed videos whose analysis was made by an older method (``ANALYSIS_VERSION``: the poster rule, the sampling)
-  are sent back to the start of their analysis by the same reset as ``POST {L}/videos/analyse``, so the
-  dispatcher analyses them again. A night opens at most :data:`OUTDATED_PER_NIGHT` of them, so the videos a
-  person can search stay searchable while the rest are redone; a video opened has no ``analysed_at`` and is never
-  found again by the method that made it.
+  are flagged to start again by the same flag as ``POST {L}/videos/analyse``, so the dispatcher analyses them
+  again. A night looks at most at :data:`OUTDATED_PER_NIGHT` of them, so the videos a person can search stay
+  searchable while the rest are redone; a video flagged is never found again by the method that made it (the read
+  leaves out the flagged), and one whose new run would drop stored results is left alone and recorded.
 * Analysed videos with no storyboard, or one made under an older method of the job (``STORYBOARD_VERSION``, recorded in
   the stored value), get one started: the analysis starts the storyboard once, and a run that failed left the video
   with none until it was analysed again; prepare-ahead retries only the videos about to be shown. The job writes the
@@ -36,11 +36,16 @@ from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger
 from src.db.repos.video_dispatch_reads import outdated_videos, refusable_done
 from src.db.repos.video_prepare_reads import outdated_storyboard
+from src.db.repos.video_reanalysis_reads import choices_of
 from src.domain import prepare_retry as retry
 from src.domain.video_analysis import ANALYSIS_VERSION
+from src.services.curation import video_processing_facts
+from src.services.curation.ingest_detector import IngestProfileUnresolvedError
+from src.services.curation.processing_store import StoredChoiceInvalidError
 from src.services.library.metadata import motion_photos
 from src.services.library.video import prepare_ahead
-from src.services.library.video.reanalyse import reset_to_pending
+from src.services.library.video.analyse_choice import choice_inputs
+from src.services.library.video.reanalyse import flag_for_analysis, plan_opening, record_skipped
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
 
 
@@ -85,11 +90,23 @@ async def requeue_refusable(
 
 
 async def requeue_outdated(
-    ctx: JobContext, project: uuid.UUID, lock_key: int, *, should_stop: Callable[[], bool]
+    ctx: JobContext, project: uuid.UUID, *, should_stop: Callable[[], bool]
 ) -> int:
-    """Send up to :data:`OUTDATED_PER_NIGHT` analysed videos whose analysis was made by an older method back to the
-    start of their analysis (their ledger rows ``pending``); the number sent. ``should_stop``: the run's time
-    limit or a cancel."""
+    """Open up to :data:`OUTDATED_PER_NIGHT` analysed videos whose analysis was made by an older method: each is
+    flagged to start its analysis from zero and its ledger row set ``pending`` (the same flag as
+    ``POST {L}/videos/analyse``, which drops nothing until the new run's first window). A video whose run would
+    replace or drop stored outputs is not opened: its ``video_reanalysis`` row says so, the read skips it from then
+    on, and it counts against the night's budget like an opened one. The number looked at. ``should_stop``: the
+    run's time limit or a cancel."""
+    try:
+        async with ctx.session() as session:
+            inputs = await choice_inputs(session, project)
+    except (
+        StoredChoiceInvalidError,
+        IngestProfileUnresolvedError,
+        video_processing_facts.ModelUnreadableError,
+    ):
+        return 0  # what the run would drop is not known now: nothing is opened tonight
     after = 0
     total = 0
     while total < OUTDATED_PER_NIGHT and not should_stop():
@@ -103,7 +120,10 @@ async def requeue_outdated(
             )
             if not videos:
                 break
-            await reset_to_pending(session, project, lock_key, videos)
+            rows = await choices_of(session, project, [v.photo_key for v in videos])
+            opening = plan_opening(inputs, rows, asked=None, confirm=False)
+            await flag_for_analysis(session, project, [v.photo_key for v in opening.opened])
+            await record_skipped(session, project, [v.photo_key for v in opening.skipped])
         total += len(videos)
         after = videos[-1].photo_key
     if total:

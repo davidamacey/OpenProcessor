@@ -401,8 +401,9 @@ def _video_routes(analysis_state: str = 'done', objects: int = 1) -> dict:
             'poster_url': f'{V}/library/videos/v1/preview',
         }
 
-    def analyse(_payload: str):
+    def analyse(payload: str):
         life['analysed'] = True
+        assert json.loads(payload) == {'selection': {'image_ids': ['v1']}}
         return 202, {'id': 'j', 'kind': 'video_analysis', 'kind_label': 'k', 'label': 'l'}
 
     routes[('POST', f'{V}/ingest/bulk')] = (202, {'run_id': 'r1'})

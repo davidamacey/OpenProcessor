@@ -280,7 +280,7 @@ def _engine_rep(ctx: Ctx, ids: list[str]) -> dict[str, Any]:
     load = ctx.load_average()
     before = read_all(ctx)
     start = ctx.clock()
-    post_when_free(ctx.api, ROUTE_ANALYSE, {'image_ids': ids}, JOB_TIMEOUT_S)
+    post_when_free(ctx.api, ROUTE_ANALYSE, {'selection': {'image_ids': ids}}, JOB_TIMEOUT_S)
     on_gpu1 = _wait_analysed(ctx, ids)
     wall = ctx.clock() - start
     return {'wall': wall, 'load': load, 'moved': read_all(ctx).minus(before), 'gpu1': on_gpu1}
@@ -383,7 +383,7 @@ def _photo_rate(ctx: Ctx, ids: list[str]) -> float:
     frames = [
         {'file': f['file'], 'video': f['video']} for f in truth_rows(ctx.truth, ctx.set_v, 'frames')
     ]
-    post_when_free(ctx.api, ROUTE_ANALYSE, {'image_ids': ids}, JOB_TIMEOUT_S)
+    post_when_free(ctx.api, ROUTE_ANALYSE, {'selection': {'image_ids': ids}}, JOB_TIMEOUT_S)
     start = ctx.clock()
     ingest(ctx.api, frames, ctx.ingest_root, 'video_engine_backlog')
     rate = len(frames) / (ctx.clock() - start)

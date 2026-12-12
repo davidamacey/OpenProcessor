@@ -48,6 +48,11 @@ VideoRefusal = Literal[
     'video_too_large',
     'video_corrupt',
     'video_engine_failed',
+    'video_choice_invalid',
+    'model_missing',
+    'video_engine_lacks_tasks',
+    'video_tasks_rejected',
+    'would_drop_outputs',
 ]
 CaptionSource = Literal['embedded', 'sidecar', 'speech']
 TranscriptState = Literal[

@@ -113,6 +113,24 @@ async def _start_pools() -> None:
 
     AppResources.frame_engine_pool = await open_pool(pool_size=channels, max_concurrent=inflight)
 
+    _open_video_engine()
+
+
+def _open_video_engine() -> None:
+    """Open the client of the video engines when analysis is on. A wrong setting is logged by its variable and
+    leaves the client out: the photo library keeps working and the video side says nothing about engines."""
+    from src.clients.video_engine import VideoEngineClient
+    from src.config.env import EnvError
+    from src.config.video_engine import VideoEngineSettings
+
+    try:
+        settings = VideoEngineSettings.from_env()
+    except EnvError as exc:
+        logger.error('video_engine_settings_invalid', detail=str(exc))
+        return
+    if settings.analyse == 'on':
+        AppResources.video_engine = VideoEngineClient(settings.urls)
+
 
 async def _report_stored_face_data() -> None:
     """Faces off: say at startup whether face data is still stored (counts only)."""
@@ -291,6 +309,9 @@ async def _close_triton_pool() -> None:
     engine, AppResources.frame_engine_pool = AppResources.frame_engine_pool, None
     if engine is not None:
         await engine.close()
+    video, AppResources.video_engine = AppResources.video_engine, None
+    if video is not None:
+        await video.close()
 
 
 def _shutdown_shared_executor() -> None:

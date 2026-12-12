@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.video_frames import FaceWrite, FrameWrite, TrackWrite, WindowWrite
-from src.domain.video_analysis import still_shapes
+from src.domain.video_analysis import StillShape, still_shapes
 from src.domain.video_track_join import TrackedFace, join_faces
 from src.services.library.video.analyse_stills import StillAnalysis, StillFailure
 
@@ -170,14 +170,12 @@ def assemble_window(
 
     ``base`` offsets the engine's track numbers (``0`` for a first run, the stored maximum for a resume).
     """
-    analysed = [s for s in stills if isinstance(s.analysis, StillAnalysis)]
-    shapes = iter(
-        still_shapes(
-            [s.analysis.vector for s in analysed if isinstance(s.analysis, StillAnalysis)],
-            first_segment=carry.segment_no,
-            previous=carry.last_vector,
-        )
-    )
+    vectors = [
+        s.analysis.vector
+        for s in stills
+        if isinstance(s.analysis, StillAnalysis) and s.analysis.vector is not None
+    ]
+    shapes = iter(still_shapes(vectors, first_segment=carry.segment_no, previous=carry.last_vector))
     frames: list[FrameWrite] = []
     to_write: dict[str, bytes] = {}
     to_delete: list[str] = []
@@ -187,13 +185,15 @@ def assemble_window(
             carry.failed_stills += 1
             frames.append(FrameWrite(still.t_s, carry.segment_no, None, None, None, None, [], []))
             continue
-        shape = next(shapes)
+        # with no whole-frame vector (embed_frame off) a still has no motion and starts no segment, so no cut
+        shape = next(shapes) if analysis.vector is not None else StillShape(carry.segment_no, None)
         cut_before = carry.prev_segment is not None and shape.segment_no != carry.prev_segment
         to_delete.extend(
             k for k in carry.resolve_pending(cut_follows=cut_before) if k not in to_delete
         )
         carry.segment_no = carry.prev_segment = shape.segment_no
-        carry.last_vector = analysis.vector
+        if analysis.vector is not None:
+            carry.last_vector = analysis.vector
         faces = _faces_with_tracks(still, base)
         key = _keep(still, analysis, faces, cut_before, carry, duration_s, still_key, to_delete)
         if key is not None:
