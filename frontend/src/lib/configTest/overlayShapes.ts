@@ -15,6 +15,12 @@ export type OverlayShape = {
 } & (
   | { kind: 'box'; box: [number, number, number, number] }
   | { kind: 'polygon'; points: [number, number][] }
+  /** A pose: the visible joints and the bones between them, as served key points. */
+  | {
+      kind: 'skeleton';
+      joints: [number, number][];
+      bones: [number, number, number, number][];
+    }
 );
 
 const asBox = (b: number[]): [number, number, number, number] | null =>

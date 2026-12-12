@@ -3,6 +3,7 @@
   import { getThumbUrl } from '$lib/api_cropRead';
   import SourceImageOverlay from '$components/SourceImageOverlay.svelte';
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
+  import { skeletonShapes } from '$lib/pose/skeleton';
   import type { CropMetaLoader } from '$lib/cropMeta/cropMetaLoader.svelte';
   import { formatInstant } from '$lib/format/date';
 
@@ -59,7 +60,7 @@
           imageId={contextRes.image.image_id}
           selectedCropId={crop.id}
           context={contextRes}
-          extraShapes={maskShapes}
+          extraShapes={[...maskShapes, ...skeletonShapes(crop.keypoints)]}
         />
       </div>
     {/if}

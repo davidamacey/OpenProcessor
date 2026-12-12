@@ -101,6 +101,7 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   origin_item_id: 'item-origin-9',
   origin_image_id: 'image-origin-9',
   origin_split: 'train',
+  origin_t_s: 12.5,
   combine_conflict: true,
   combine_conflict_origins: ['widgets_a', 'widgets_b'],
   combine_merged_origins: ['widgets_c'],
@@ -115,6 +116,10 @@ const DEFAULT_ITEM: Required<RawCrop> = {
     [0.1, 0.2],
     [0.3, 0.2],
     [0.2, 0.4],
+  ],
+  keypoints: [
+    [0.2, 0.2, 0.9],
+    [0.25, 0.18, 0.8],
   ],
   region_gate_skip: 'tier3_hit_rate',
   assist: {
