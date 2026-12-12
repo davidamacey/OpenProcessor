@@ -13,7 +13,9 @@
   import type { VideoDetail } from '$contracts/ts/libraryWire';
   import { getVideo } from '$lib/api_libraryVideo';
   import { libraryHref, videoPath } from '$lib/library/libraryUrl';
+  import AnalysedWithLine from './AnalysedWithLine.svelte';
   import AnalysisNote from './AnalysisNote.svelte';
+  import { ANALYSE_WITH_LABEL, openAnalyseWith } from './openAnalyseWith';
   import VideoMomentsPanel from './VideoMomentsPanel.svelte';
   import { momentToOpenAt } from './videoOpening';
   import VideoPeoplePanel from './VideoPeoplePanel.svelte';
@@ -45,6 +47,16 @@
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
+      error = e;
+      status = 'failed';
+    }
+  }
+
+  /** Reads the video again without the loading state, so the player stays: where its analysis stands has changed. */
+  async function refresh(): Promise<void> {
+    try {
+      video = await getVideo(imageId);
+    } catch (e) {
       error = e;
       status = 'failed';
     }
@@ -88,6 +100,7 @@
       />
     {/key}
     <AnalysisNote analysis={video.analysis} />
+    <AnalysedWithLine analysed={video.analysed_with} />
     {#if q}
       <VideoMomentsPanel
         {imageId}
@@ -97,8 +110,21 @@
       />
     {/if}
     <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
-    {#if video.has_track}
-      <div>
+    <div class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        class="btn touch:min-h-11"
+        data-testid="video-analyse-with"
+        onclick={() =>
+          openAnalyseWith(
+            { image_ids: [imageId], filter: null, buckets: null },
+            () => void refresh(),
+          )}
+      >
+        <Icon name="refresh-cw" size={16} />
+        {ANALYSE_WITH_LABEL}
+      </button>
+      {#if video.has_track}
         <a
           class="btn touch:min-h-11"
           href={resolve(libraryHref(videoPath(imageId)) as '/')}
@@ -107,7 +133,7 @@
           <Icon name="map" size={16} />
           Show on the map
         </a>
-      </div>
-    {/if}
+      {/if}
+    </div>
   {/if}
 </div>

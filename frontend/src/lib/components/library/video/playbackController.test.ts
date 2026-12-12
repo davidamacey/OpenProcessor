@@ -61,6 +61,7 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   has_track: true,
   track_id: 't1',
   analysis: null,
+  analysed_with: null,
   poster_url: null,
   storyboard_url: null,
   captions: [],

@@ -8,6 +8,12 @@ import type { VideoDetail } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 import VideoPane from './VideoPane.svelte';
 
+const opened = vi.hoisted(() => vi.fn());
+vi.mock('./openAnalyseWith', () => ({
+  ANALYSE_WITH_LABEL: 'Analyze videos again with...',
+  openAnalyseWith: opened,
+}));
+
 const api = vi.hoisted(() => ({
   getVideo: vi.fn(),
   getPlayback: vi.fn(),
@@ -36,6 +42,7 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   has_track: false,
   track_id: null,
   analysis: null,
+  analysed_with: null,
   poster_url: '/curation/projects/p/images/i1/thumbnail',
   storyboard_url: '/curation/projects/p/library/videos/i1/storyboard.vtt',
   captions: [],
@@ -48,6 +55,7 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
 const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`);
 
 beforeEach(() => {
+  opened.mockReset();
   for (const fn of Object.values(api)) fn.mockReset();
   api.getPlayback.mockResolvedValue({
     mode: 'none',
@@ -137,5 +145,66 @@ describe('VideoPane', () => {
     const plain = mountUi(VideoPane, { imageId: 'i2' });
     await vi.waitFor(() => expect(q(plain, 'video-player')).not.toBeNull());
     expect(q(plain, 'video-on-map-link')).toBeNull();
+  });
+
+  it('shows what the stored analysis ran, in the served words, and the served note', async () => {
+    api.getVideo.mockResolvedValue(
+      detail({
+        analysed_with: {
+          stages: ['Objects', 'Text in pictures'],
+          detector: 'yolo26_small_trt',
+          sample_every_s: 2,
+          keep_stills: true,
+          differs_from_library: true,
+          note: 'Served: analyzed before choices were recorded.',
+        },
+      }),
+    );
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await vi.waitFor(() => expect(q(el, 'video-analysed-with')).not.toBeNull());
+    const line = q(el, 'video-analysed-with-line')!.textContent!;
+    expect(line).toContain('Objects, Text in pictures');
+    expect(line).toContain('yolo26_small_trt');
+    expect(line).toContain('stills kept');
+    expect(q(el, 'video-analysed-differs')).not.toBeNull();
+    expect(q(el, 'video-analysed-note')!.textContent).toContain(
+      'Served: analyzed before',
+    );
+  });
+
+  it('shows no analysed-with line for a video not analyzed yet', async () => {
+    api.getVideo.mockResolvedValue(detail());
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await vi.waitFor(() => expect(q(el, 'video-player')).not.toBeNull());
+    expect(q(el, 'video-analysed-with')).toBeNull();
+  });
+
+  it('opens Analyze again with on this video and reads it again once a run started', async () => {
+    api.getVideo.mockResolvedValue(detail());
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await vi.waitFor(() => expect(q(el, 'video-analyse-with')).not.toBeNull());
+    (q(el, 'video-analyse-with') as HTMLElement).click();
+    expect(opened).toHaveBeenCalledWith(
+      { image_ids: ['i1'], filter: null, buckets: null },
+      expect.any(Function),
+    );
+    api.getVideo.mockResolvedValue(
+      detail({
+        analysis: {
+          state: 'waiting',
+          words: 'Served: waiting.',
+          progress: null,
+          windows_done: 0,
+          windows_total: null,
+          refusal: null,
+          analysed_at: null,
+          eta_words: null,
+          poster_t_s: null,
+        },
+      }),
+    );
+    opened.mock.calls[0]![1]();
+    await vi.waitFor(() => expect(q(el, 'video-analysis')).not.toBeNull());
+    expect(q(el, 'video-player')).not.toBeNull();
   });
 });

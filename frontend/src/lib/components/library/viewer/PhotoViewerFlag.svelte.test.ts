@@ -47,6 +47,8 @@ vi.mock('$lib/api_libraryVideo', () => ({
   getPlayback: vi.fn(),
   postPlayback: vi.fn(),
   getMotionPlayback: motion.get,
+  analyseVideos: vi.fn(),
+  previewAnalyseVideos: vi.fn(),
   postMotionPlayback: vi.fn(),
 }));
 import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';

@@ -266,3 +266,53 @@ def test_a_library_shows_its_video_section(stub, page, app_url):
         page.get_by_test_id('video-keep-stills').check()
     assert previews
     assert previews[-1]['keep_stills'] is True
+
+
+def test_a_saved_video_choice_offers_its_backfill_and_runs_it(stub, page, app_url):
+    analysed = []
+    step = {
+        'stage': 'ocr',
+        'sentence': 'Read text in the videos analyzed while it was off.',
+        'action': 'videos_reanalyse',
+        'request': {'missing_stage': 'ocr'},
+    }
+
+    def analyse(request, _m):
+        analysed.append(json.loads(request.post_data))
+        return {
+            'kind': 'library_video_analyse',
+            'kind_label': 'Video analysis',
+            'id': 'j2',
+            'label': 'Video analysis',
+            'started_at': None,
+            'videos': 3,
+            'skipped': [],
+            'more_remain': False,
+        }
+
+    _open(stub, page, app_url)
+    stub.on(
+        'PUT', r'/processing/video$', {**VIDEO_SERVED['full'], 'revision': 6, 'backfill': [step]}
+    )
+    stub.on('POST', r'/library/videos/analyse$', analyse)
+    stub.on(
+        'GET',
+        r'/jobs/j2$',
+        {'id': 'j2', 'kind': 'library_video_analyse', 'status': 'completed', 'error_message': None},
+    )
+    page.get_by_test_id('video-processing-custom').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('video-keep-stills').check()
+    save = page.get_by_test_id('video-processing-actions').get_by_role(
+        'button', name='Save video choice'
+    )
+    expect(save).not_to_have_attribute('aria-disabled', 'true', timeout=ACTION_TIMEOUT_MS)
+    save.click()
+    page.get_by_role('dialog').get_by_role('button', name='Save', exact=True).click()
+    expect(page.get_by_test_id('video-backfill-step-ocr')).to_contain_text(step['sentence'])
+    page.get_by_test_id('video-backfill-run-ocr').click()
+    expect(page.get_by_test_id('video-backfill-status-ocr')).to_contain_text(
+        'completed', timeout=ACTION_TIMEOUT_MS
+    )
+    assert analysed == [
+        {'selection': None, 'missing_stage': 'ocr', 'choice': None, 'confirm_losses': False}
+    ]

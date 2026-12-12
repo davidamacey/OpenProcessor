@@ -39,8 +39,11 @@ reason and stays off. Besides the tasks you can:
 - turn on **Keep stills for labeling**.
 
 Lines such as "Videos read text although new photos do not" tell you where the video choice
-differs from the photo choice. A saved video choice applies to videos analyzed from now on;
-results stored earlier are never changed.
+differs from the photo choice. A task that is on but that no video engine here runs shows a note
+under it, and the section lists the videos that are waiting for that reason. A saved video choice
+applies to videos analyzed from now on; results stored earlier are never changed. To analyze
+videos that are already stored with other tasks, see
+[Analyze again with](./library-videos.mdx#analyze-again-with).
 
 ## Fill in photos stored while a stage was off
 
@@ -48,6 +51,12 @@ After a save that turns a stage on, **Photos stored earlier** lists one step per
 **Run now** button. Each button starts the job the server suggests (a reprocess, a
 duplicate-stack run or a cluster run) and shows that job's status. Nothing runs until you press
 it.
+
+After a save that turns a video task on, the Videos section lists one step for each task with a
+**Run now** button. It analyzes again, with the tasks now chosen, the videos that were analyzed
+while that task was off. A run opens at most 1,000 videos; when more lack the task the line says so and
+you press **Run now** again. A video where the run would replace or drop results already stored is
+left alone, and the server's sentence says which.
 
 ## Skip stages for one run
 

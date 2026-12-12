@@ -14,6 +14,10 @@
     printSource,
   } from '$components/library/prints/openPrintCreate';
   import { openZipExport } from '$components/library/exports/openZip';
+  import {
+    ANALYSE_WITH_LABEL,
+    openAnalyseWith,
+  } from '$components/library/video/openAnalyseWith';
   import { ACT_LABELS, ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
   import type { Act } from '$lib/library/libraryActs';
   import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
@@ -33,7 +37,7 @@
   }
   let { selection, busy, onact, parts }: Props = $props();
 
-  // The print source holds one selection; one over 5,000 single photos comes as several parts.
+  // The print source and the analyse request hold one selection; one over 5,000 single photos comes as several parts.
   const single = $derived(parts().length === 1);
   const more = $derived<MenuItem[]>([
     ...BULK_ACTIONS.map((a) => ({
@@ -51,6 +55,17 @@
       disabled: busy !== null,
       testid: 'bulk-zip',
       onselect: () => openZipExport(parts()),
+    },
+    {
+      id: 'analyse',
+      label: single ? ANALYSE_WITH_LABEL : `${ANALYSE_WITH_LABEL} (choose fewer photos)`,
+      icon: 'refresh-cw' as const,
+      disabled: busy !== null || !single,
+      testid: 'bulk-analyse',
+      onselect: () => {
+        const [only] = parts();
+        if (only && single) openAnalyseWith(only);
+      },
     },
     {
       id: 'print',
