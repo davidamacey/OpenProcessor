@@ -8,7 +8,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from scripts.research.photo_quality import eyes, judge_groups, prompt_pair, score, signals
+from scripts.research.photo_quality import (
+    eyes,
+    eyes_refit as refit,
+    judge_groups,
+    prompt_pair,
+    score,
+    signals,
+)
 from scripts.research.photo_quality.score import ARMS, Photo
 
 
@@ -285,3 +292,53 @@ def test_truth_keeps_only_groups_where_both_passes_name_the_same_photo() -> None
     truth, counts = judge_groups.agreed_truth(manifests, verdicts)
     assert truth == {'g1': 1}
     assert counts == {'groups': 3, 'answered_both': 2, 'agreed': 1}
+
+
+def test_eye_aspect_ratio_is_lower_when_both_eyes_are_closed() -> None:
+    def face(lid_gap: float) -> list[tuple[float, float]]:
+        pts = [(0.0, 0.0)] * 468
+        for corner, upper_a, upper_b, corner_b, lower_b, lower_a in eyes.EAR_EYES:
+            pts[corner], pts[corner_b] = (0.0, 0.0), (10.0, 0.0)
+            pts[upper_a], pts[upper_b] = (3.0, lid_gap), (7.0, lid_gap)
+            pts[lower_a], pts[lower_b] = (3.0, -lid_gap), (7.0, -lid_gap)
+        return pts
+
+    assert eyes.eye_aspect_ratio(face(0.5)) == pytest.approx(-0.1)  # (1 + 1) / (2 * 10)
+    assert eyes.eye_aspect_ratio(face(0.5)) > eyes.eye_aspect_ratio(
+        face(2.0)
+    )  # closed scores higher
+
+
+def _refit_rows(*, overlap: bool) -> list[dict[str, Any]]:
+    rng = np.random.default_rng(7)
+    closed = rng.uniform(0.3 if overlap else 0.7, 1.0, 400)
+    opened = rng.uniform(0.0, 0.8 if overlap else 0.5, 400)
+    rows = [
+        {'found': True, 'side_px': 100, 'closed': float(c), 'closed_label': 1} for c in closed
+    ] + [{'found': True, 'side_px': 100, 'closed': float(o), 'closed_label': 0} for o in opened]
+    return rows + [{'found': False, 'closed_label': 1}] * 4
+
+
+def test_refit_passes_a_separable_set_in_all_ten_half_directions() -> None:
+    out = refit.refit(_refit_rows(overlap=False))
+    assert out['E0']['passing'] == 10
+    assert len(out['E0']['directions']) == 10
+    assert out['verdict'] == 'passes the R5 bar after a re-fit'
+    assert out['not_found_share'] == pytest.approx(4 / 804)
+    assert 0.5 <= out['E0']['full_cut'] <= 1.0
+
+
+def test_refit_fits_at_precision_095_and_fails_an_overlapping_set() -> None:
+    out = refit.refit(_refit_rows(overlap=True))
+    for d in out['E0']['directions']:
+        assert d['threshold'] is not None
+    # a fit at 0.95 holds the fit-half precision at or above 0.95 on the fit half itself
+    rows = eyes.select_faces(_refit_rows(overlap=True))
+    s = np.asarray([r['closed'] for r in rows])
+    y = np.asarray([r['closed_label'] for r in rows])
+    assert eyes.precision_recall(s, y, float(out['E0']['full_cut']))[0] >= 0.95
+    t90 = eyes.fit_closed_threshold(s.tolist(), y.tolist(), 0.90)
+    assert t90 is not None
+    assert eyes.precision_recall(s, y, t90)[0] < 0.95
+    assert out['E0']['passing'] < 10
+    assert out['verdict'] == 'fails the R5 bar after a re-fit'
