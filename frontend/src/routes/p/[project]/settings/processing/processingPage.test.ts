@@ -12,6 +12,7 @@ import {
   processingView,
   servedView,
 } from '$lib/test/fixtures/processing';
+import { videoView } from '$lib/test/fixtures/processingVideo';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/projectPaths', async (orig) => ({
@@ -48,6 +49,8 @@ beforeEach(() => {
         url: u,
         body: init.body ? JSON.parse(String(init.body)) : undefined,
       });
+      if (u.endsWith('/processing/video/preview')) return json(videoView());
+      if (u.endsWith('/processing/video')) return json(videoView());
       if (u.endsWith('/processing/preview')) return previewAnswer();
       if (u.endsWith('/processing') && method === 'PUT') return putAnswer();
       if (u.endsWith('/reprocess'))
@@ -217,5 +220,36 @@ describe('processing page', () => {
     expect(requests.find((r) => r.url.endsWith('/reprocess'))!.body).toEqual(
       saved.backfill[0]!.suggested_reprocess,
     );
+  });
+
+  it('shows the video section of a library, read from its own route', async () => {
+    await mountPage();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q('video-processing-custom')).not.toBeNull();
+    });
+    expect(q('preset-card-find_in_videos')).not.toBeNull();
+    expect(requests.some((r) => r.url.endsWith('/processing/video'))).toBe(true);
+  });
+
+  it('leaves the video section out of a workspace', async () => {
+    const ws = servedView('workspace_detect_cluster_label');
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        requests.push({
+          method: init?.method ?? 'GET',
+          url: String(url),
+          body: undefined,
+        });
+        return json(ws);
+      }),
+    );
+    await mountPage();
+    flushSync();
+    expect(q('video-processing')).toBeNull();
+    expect(requests.some((r) => r.url.includes('/processing/video'))).toBe(false);
+    vi.stubGlobal('fetch', original);
   });
 });

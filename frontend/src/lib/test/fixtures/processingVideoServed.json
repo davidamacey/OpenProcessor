@@ -1,0 +1,745 @@
+{
+  "full": {
+    "preset": "full",
+    "stages": {
+      "detect": true,
+      "faces": true,
+      "embed_frame": true,
+      "ocr": true,
+      "pose": false,
+      "open_vocab": false
+    },
+    "detector": null,
+    "classes": [],
+    "sample_every_s": 2.0,
+    "keep_stills": false,
+    "revision": 5,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds and follows the cars, people and products in each new video.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in the frames of new videos and grouped into people.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-frame vectors",
+        "description": "Each sampled frame of a new video gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in frames",
+        "description": "Text in the frames of new videos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in sampled frames are found.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your prompt set is run on the stills kept from new videos.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every task this server can run on a video.",
+        "stages": {
+          "detect": true,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "find_in_videos",
+        "label": "Find in videos",
+        "description": "Search by meaning, people and text in videos. No object detector.",
+        "stages": {
+          "detect": false,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the tasks one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "video_objects",
+        "label": "Objects in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "video_people",
+        "label": "People in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["faces"]
+      },
+      {
+        "feature": "video_meaning",
+        "label": "Search by meaning in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "video_text",
+        "label": "Text in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "video_poses",
+        "label": "Poses in videos",
+        "available": false,
+        "sentence": "Poses are not found in newly analyzed videos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "video_prompts",
+        "label": "Prompts on videos",
+        "available": false,
+        "sentence": "Your prompt set is not run on newly analyzed videos.",
+        "needs": ["open_vocab"]
+      }
+    ],
+    "detectors": [
+      {
+        "model": "default_detector",
+        "label": "Default detector",
+        "classes": ["widget"],
+        "default": true
+      },
+      {
+        "model": "yolo11n",
+        "label": "Yolo11n",
+        "classes": ["person", "chair", "bottle", "cup"],
+        "default": false
+      }
+    ],
+    "intervals": [1.0, 2.0, 5.0, 10.0],
+    "not_followed": [],
+    "backfill": []
+  },
+  "find_in_videos": {
+    "preset": "find_in_videos",
+    "stages": {
+      "detect": false,
+      "faces": true,
+      "embed_frame": true,
+      "ocr": true,
+      "pose": false,
+      "open_vocab": false
+    },
+    "detector": null,
+    "classes": [],
+    "sample_every_s": 2.0,
+    "keep_stills": false,
+    "revision": 5,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds and follows the cars, people and products in each new video.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in the frames of new videos and grouped into people.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-frame vectors",
+        "description": "Each sampled frame of a new video gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in frames",
+        "description": "Text in the frames of new videos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in sampled frames are found.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your prompt set is run on the stills kept from new videos.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every task this server can run on a video.",
+        "stages": {
+          "detect": true,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "find_in_videos",
+        "label": "Find in videos",
+        "description": "Search by meaning, people and text in videos. No object detector.",
+        "stages": {
+          "detect": false,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the tasks one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "video_objects",
+        "label": "Objects in videos",
+        "available": false,
+        "sentence": "Objects are not found in newly analyzed videos, so they cannot be searched by class or sent for labeling.",
+        "needs": ["detect"]
+      },
+      {
+        "feature": "video_people",
+        "label": "People in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["faces"]
+      },
+      {
+        "feature": "video_meaning",
+        "label": "Search by meaning in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "video_text",
+        "label": "Text in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "video_poses",
+        "label": "Poses in videos",
+        "available": false,
+        "sentence": "Poses are not found in newly analyzed videos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "video_prompts",
+        "label": "Prompts on videos",
+        "available": false,
+        "sentence": "Your prompt set is not run on newly analyzed videos.",
+        "needs": ["open_vocab"]
+      }
+    ],
+    "detectors": [
+      {
+        "model": "default_detector",
+        "label": "Default detector",
+        "classes": ["widget"],
+        "default": true
+      },
+      {
+        "model": "yolo11n",
+        "label": "Yolo11n",
+        "classes": ["person", "chair", "bottle", "cup"],
+        "default": false
+      }
+    ],
+    "intervals": [1.0, 2.0, 5.0, 10.0],
+    "not_followed": [],
+    "backfill": []
+  },
+  "faces_off_not_followed": {
+    "preset": "full",
+    "stages": {
+      "detect": true,
+      "faces": false,
+      "embed_frame": true,
+      "ocr": true,
+      "pose": false,
+      "open_vocab": false
+    },
+    "detector": null,
+    "classes": [],
+    "sample_every_s": 2.0,
+    "keep_stills": false,
+    "revision": 5,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds and follows the cars, people and products in each new video.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in the frames of new videos and grouped into people.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Face recognition is off for this server.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-frame vectors",
+        "description": "Each sampled frame of a new video gets one vector, which search by meaning uses.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in frames",
+        "description": "Text in the frames of new videos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in sampled frames are found.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your prompt set is run on the stills kept from new videos.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every task this server can run on a video.",
+        "stages": {
+          "detect": true,
+          "faces": false,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "find_in_videos",
+        "label": "Find in videos",
+        "description": "Search by meaning, people and text in videos. No object detector.",
+        "stages": {
+          "detect": false,
+          "faces": false,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the tasks one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "video_objects",
+        "label": "Objects in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "video_people",
+        "label": "People in videos",
+        "available": false,
+        "sentence": "Faces are not found in newly analyzed videos, so People does not grow from them.",
+        "needs": ["faces"]
+      },
+      {
+        "feature": "video_meaning",
+        "label": "Search by meaning in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "video_text",
+        "label": "Text in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "video_poses",
+        "label": "Poses in videos",
+        "available": false,
+        "sentence": "Poses are not found in newly analyzed videos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "video_prompts",
+        "label": "Prompts on videos",
+        "available": false,
+        "sentence": "Your prompt set is not run on newly analyzed videos.",
+        "needs": ["open_vocab"]
+      }
+    ],
+    "detectors": [
+      {
+        "model": "default_detector",
+        "label": "Default detector",
+        "classes": ["widget"],
+        "default": true
+      },
+      {
+        "model": "yolo11n",
+        "label": "Yolo11n",
+        "classes": ["person", "chair", "bottle", "cup"],
+        "default": false
+      }
+    ],
+    "intervals": [1.0, 2.0, 5.0, 10.0],
+    "not_followed": [
+      "Videos get whole-frame vectors although new photos do not.",
+      "Videos read text although new photos do not."
+    ],
+    "backfill": []
+  },
+  "custom_detector_classes": {
+    "preset": "custom",
+    "stages": {
+      "detect": true,
+      "faces": false,
+      "embed_frame": false,
+      "ocr": true,
+      "pose": false,
+      "open_vocab": false
+    },
+    "detector": "yolo11n",
+    "classes": ["chair"],
+    "sample_every_s": 2.0,
+    "keep_stills": false,
+    "revision": 5,
+    "stage_rows": [
+      {
+        "stage": "detect",
+        "label": "Find objects",
+        "description": "An object detector finds and follows the cars, people and products in each new video.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "faces",
+        "label": "Faces",
+        "description": "Faces are found in the frames of new videos and grouped into people.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "embed_frame",
+        "label": "Whole-frame vectors",
+        "description": "Each sampled frame of a new video gets one vector, which search by meaning uses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "ocr",
+        "label": "Text in frames",
+        "description": "Text in the frames of new videos is read so it can be searched.",
+        "on": true,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "pose",
+        "label": "Poses",
+        "description": "Key points of the people in sampled frames are found.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Poses cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "open_vocab",
+        "label": "Prompts (SAM 3)",
+        "description": "Your prompt set is run on the stills kept from new videos.",
+        "on": false,
+        "available": false,
+        "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
+        "needs": [],
+        "needed_by": [],
+        "note": null
+      }
+    ],
+    "presets": [
+      {
+        "name": "full",
+        "label": "Everything",
+        "description": "Every task this server can run on a video.",
+        "stages": {
+          "detect": true,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "find_in_videos",
+        "label": "Find in videos",
+        "description": "Search by meaning, people and text in videos. No object detector.",
+        "stages": {
+          "detect": false,
+          "faces": true,
+          "embed_frame": true,
+          "ocr": true,
+          "pose": false,
+          "open_vocab": false
+        },
+        "available": true,
+        "unavailable_reason": null
+      },
+      {
+        "name": "custom",
+        "label": "Custom",
+        "description": "Pick the tasks one by one.",
+        "stages": null,
+        "available": true,
+        "unavailable_reason": null
+      }
+    ],
+    "effects": [
+      {
+        "feature": "video_objects",
+        "label": "Objects in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["detect"]
+      },
+      {
+        "feature": "video_people",
+        "label": "People in videos",
+        "available": false,
+        "sentence": "Faces are not found in newly analyzed videos, so People does not grow from them.",
+        "needs": ["faces"]
+      },
+      {
+        "feature": "video_meaning",
+        "label": "Search by meaning in videos",
+        "available": false,
+        "sentence": "Newly analyzed videos cannot be found by meaning.",
+        "needs": ["embed_frame"]
+      },
+      {
+        "feature": "video_text",
+        "label": "Text in videos",
+        "available": true,
+        "sentence": null,
+        "needs": ["ocr"]
+      },
+      {
+        "feature": "video_poses",
+        "label": "Poses in videos",
+        "available": false,
+        "sentence": "Poses are not found in newly analyzed videos.",
+        "needs": ["pose"]
+      },
+      {
+        "feature": "video_prompts",
+        "label": "Prompts on videos",
+        "available": false,
+        "sentence": "Your prompt set is not run on newly analyzed videos.",
+        "needs": ["open_vocab"]
+      }
+    ],
+    "detectors": [
+      {
+        "model": "default_detector",
+        "label": "Default detector",
+        "classes": ["widget"],
+        "default": true
+      },
+      {
+        "model": "yolo11n",
+        "label": "Yolo11n",
+        "classes": ["person", "chair", "bottle", "cup"],
+        "default": false
+      }
+    ],
+    "intervals": [1.0, 2.0, 5.0, 10.0],
+    "not_followed": [],
+    "backfill": []
+  }
+}

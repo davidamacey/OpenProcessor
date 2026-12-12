@@ -84,6 +84,13 @@ export interface DetectorError {
   error: string;
 }
 
+export interface DetectorOption {
+  model: string;
+  label: string;
+  classes: string[];
+  default: boolean;
+}
+
 export interface DirectUploadFileRequest {
   name: string;
   size: number;
@@ -563,4 +570,89 @@ export interface StageRow {
   needs: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   needed_by: ('detect' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'ocr' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
+}
+
+export interface VideoBackfillRequest {
+  missing_stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+}
+
+export interface VideoBackfillStep {
+  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+  sentence: string;
+  action: 'videos_reanalyse';
+  request: VideoBackfillRequest;
+}
+
+export interface VideoChoiceBody {
+  preset: 'full' | 'find_in_videos' | 'custom' | null;
+  stages: VideoStages | null;
+  detector: string | null;
+  classes: string[];
+  sample_every_s: number;
+  keep_stills: boolean;
+}
+
+export interface VideoChoiceUpdate {
+  preset: 'full' | 'find_in_videos' | 'custom' | null;
+  stages: VideoStages | null;
+  detector: string | null;
+  classes: string[];
+  sample_every_s: number;
+  keep_stills: boolean;
+  expected_revision: number;
+}
+
+export interface VideoChoiceView {
+  preset: 'full' | 'find_in_videos' | 'custom';
+  stages: VideoStages;
+  detector: string | null;
+  classes: string[];
+  sample_every_s: number;
+  keep_stills: boolean;
+  revision: number;
+  stage_rows: VideoStageRow[];
+  presets: VideoPresetOption[];
+  effects: VideoFeatureEffect[];
+  detectors: DetectorOption[];
+  intervals: number[];
+  not_followed: string[];
+  backfill: VideoBackfillStep[];
+}
+
+export interface VideoFeatureEffect {
+  feature: string;
+  label: string;
+  available: boolean;
+  sentence: string | null;
+  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+}
+
+export interface VideoPresetOption {
+  name: 'full' | 'find_in_videos' | 'custom';
+  label: string;
+  description: string;
+  stages: VideoStages | null;
+  available: boolean;
+  unavailable_reason: string | null;
+}
+
+export interface VideoStageRow {
+  stage: 'detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab';
+  label: string;
+  description: string;
+  on: boolean;
+  available: boolean;
+  unavailable_reason: string | null;
+  needs: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+  needed_by: ('detect' | 'faces' | 'embed_frame' | 'ocr' | 'pose' | 'open_vocab')[];
+  note: string | null;
+}
+
+export interface VideoStages {
+  detect: boolean;
+  faces: boolean;
+  embed_frame: boolean;
+  ocr: boolean;
+  pose: boolean;
+  open_vocab: boolean;
 }

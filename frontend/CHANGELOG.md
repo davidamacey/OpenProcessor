@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Processing page of a library has a Videos section: presets, a task list, a detector and
+  class picker and a still interval picker, all read from the served video choice.
+
 ## [0.7.0] - 2026-12-08
 
 ### Highlights
