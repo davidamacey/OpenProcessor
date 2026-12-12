@@ -219,6 +219,12 @@ async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
         ),
         (
             StatusCode.INVALID_ARGUMENT,
+            'object_model_unreadable: yolo11_extra has no readable manifest',
+            client.VideoEngineTasksRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
             'the request does not state its tasks: tasks_version must be 2',
             client.VideoEngineTasksRejectedError,
             False,

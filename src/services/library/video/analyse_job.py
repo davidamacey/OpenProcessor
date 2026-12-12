@@ -96,6 +96,7 @@ COPY_REFUSALS: Final = frozenset({'video_codec', 'video_unreadable'})
 ENGINE_FAILED: Final = 'video_engine_failed'
 LACKS_TASKS: Final = 'video_engine_lacks_tasks'
 TASKS_REJECTED: Final = 'video_tasks_rejected'
+MODEL_MISSING: Final = 'model_missing'
 TICK_S: Final = 1.0
 #: Tries to take back a video the engine still holds from an earlier call, and the wait after each Cancel (the
 #: engine ends the stale call within a poll tick, or at once when it is blocked writing); past the tries the
@@ -659,12 +660,30 @@ async def _conclude(
     return await _refuse(ports, facts, outcome.code)
 
 
+async def _opening_state(ctx: JobContext, ports: Ports, copy_failed: bool) -> State:
+    """The state a delivery starts from: the checkpoint's, except that a video flagged for a new analysis while the
+    job was paused starts clean (the checkpoint's carry belongs to the run being replaced)."""
+    state = State.load(ctx.resume_from)
+    state.copy_failed = copy_failed
+    opening = await ports.db.facts()
+    if opening is not None and opening.reanalyse_from_zero:
+        return State(route=state.route, copy_failed=copy_failed)
+    return state
+
+
+async def _rejection(ports: Ports, exc: engine_client.VideoEngineError) -> Refused:
+    """The refusal of an engine that would not take the tasks: a model it cannot read is the model's fault (put it
+    right, then the video opens again); any other is kept with what it was made under."""
+    if str(exc).startswith(engine_client.MODEL_UNREADABLE):
+        return Refused(MODEL_MISSING)
+    return Refused(TASKS_REJECTED, await _refusal_basis(ports))
+
+
 async def analyse(
     ctx: JobContext, ports: Ports, *, priority: str, copy_failed: bool = False
 ) -> Stop:
     """Analyse one video until it is done, refused, paused or the slice ends."""
-    state = State.load(ctx.resume_from)
-    state.copy_failed = copy_failed
+    state = await _opening_state(ctx, ports, copy_failed)
     if await ports.db.analysis_copy_ready():
         state.route = VIDEO_PREPARED
     while True:
@@ -692,7 +711,7 @@ async def analyse(
             engine_client.VideoEngineModelNotLoadedError,
         ) as exc:
             logger.warning('video_tasks_rejected', error=type(exc).__name__, detail=str(exc)[:300])
-            outcome = Refused(TASKS_REJECTED, await _refusal_basis(ports))
+            outcome = await _rejection(ports, exc)
         except engine_client.VideoEngineRejectedError as exc:
             raise JobFailedError('video_engine_rejected', str(exc)) from None
         except (

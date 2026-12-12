@@ -403,6 +403,29 @@ class TestReanalysis:
         asked = _asked('ocr')
         assert reanalysis_plan(asked, None, None, faces_allowed=True, facts=FACTS) == (asked, ())
 
+    def test_the_detector_that_ran_is_the_stored_one_when_the_default_has_changed_since(
+        self,
+    ) -> None:
+        ran: dict[str, object] = {
+            'detector': None,
+            'classes': [],
+            'models': {'object': 'plate_det'},
+        }
+        # the video ran on plate_det (the default then); asking for today's default replaces it
+        _, losses = reanalysis_plan(
+            _asked('detect', detector=DEFAULT), FULL, ran, faces_allowed=True, facts=FACTS
+        )
+        assert _kinds(losses) == [('detector_replaced', 'detect')]
+        # a bare re-analysis keeps the detector that ran, not today's default
+        kept, none = reanalysis_plan(_asked('ocr'), FULL, ran, faces_allowed=True, facts=FACTS)
+        assert none == ()
+        assert kept.detector == 'plate_det'
+
+    def test_a_run_started_continues_with_the_detector_that_ran(self) -> None:
+        ran = _stored(models={'object': 'plate_det'})
+        back = analysed_video_choice(['detect', 'ocr'], ran, 10.0, faces_allowed=True)
+        assert back.detector == 'plate_det'
+
     def test_a_new_detector_for_a_stored_detect_is_a_loss_and_a_same_one_is_not(self) -> None:
         stored: dict[str, object] = {'detector': None, 'classes': []}
         run, losses = reanalysis_plan(

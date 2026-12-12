@@ -201,6 +201,32 @@ async def test_a_refusal_of_the_engine_keeps_what_it_was_made_under() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_model_the_engine_cannot_read_is_the_models_fault_not_the_tasks() -> None:
+    unreadable = client.VideoEngineTasksRejectedError(
+        'object_model_unreadable: yolo26_small_trt has no readable manifest'
+    )
+    db = _db(facts())
+    w = World(FakeEngine([Script((), unreadable), Script((), unreadable)]), db)
+    w.engine.set_status(V2)
+    await run(w)
+    assert db.ledger == ('failed', 'model_missing')
+
+
+@pytest.mark.asyncio
+async def test_a_checkpoint_of_the_old_run_is_not_resumed_when_a_re_analysis_was_asked_meanwhile() -> (
+    None
+):
+    db = _db(_flagged())
+    w = World(FakeEngine([Script(ONE_WINDOW)]), db)
+    w.engine.set_status(V2)
+    old = {'poster': {'t_s': 1.0, 'quality': 99.0, 'key': 'stills/old_poster.jpg', 'face': False}}
+    await run(w, FakeCtx(resume_from=old))
+    assert db.resumes == [True]
+    assert db.finished is not None
+    assert db.finished[0] != 1.0  # the poster is a still of the new run, not the old run's carry
+
+
+@pytest.mark.asyncio
 async def test_an_engine_that_fails_before_the_first_window_leaves_the_stored_outputs_alone() -> (
     None
 ):

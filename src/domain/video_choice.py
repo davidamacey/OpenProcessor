@@ -462,11 +462,18 @@ def _checked_classes(value: object) -> tuple[str, ...]:
 def _kept_detector_and_classes(
     stored: Mapping[str, object] | None,
 ) -> tuple[str | None, tuple[str, ...]]:
-    """The detector (``None``: the default) and the classes of a video's ``analysed_choice``; a missing key is
-    the default.
+    """The detector and the classes of a video's ``analysed_choice``. The detector is the model that ran
+    (``models.object``, the effective name at the time), so a change of the deployment's default since is not read as
+    the default having been used; a record without it gives the ``detector`` the choice named (``None``: the default).
 
     Raises:
         ChoiceError: ``stored_malformed`` for a detector or classes of the wrong shape.
     """
     kept = stored or {}
-    return _checked_detector(kept.get('detector')), _checked_classes(kept.get('classes', []))
+    detector = _checked_detector(kept.get('detector'))
+    models = kept.get('models')
+    if isinstance(models, Mapping):
+        ran = _checked_detector(models.get('object'))
+        if ran is not None:
+            detector = ran
+    return detector, _checked_classes(kept.get('classes', []))
