@@ -30,7 +30,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendTimeoutError, Sender};
-use gpu_track::BBox;
 use gpu_track::config::TrackerConfig;
 use gpu_track::dcf::{Dcf, DcfParams, VisualBackend};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
@@ -43,7 +42,7 @@ use super::ring::{
     HostContract, Lease, Progress, Release, Releaser, Ring, RingCloser, RingError, SlotMemory,
 };
 use super::sampling::{
-    FrameObs, FrameSize, Geometry, ObjectObs, Source, StillOutcome, StillSchedule, frame_geometry,
+    FrameObs, FrameSize, Geometry, Source, StillOutcome, StillSchedule, frame_geometry,
 };
 use super::service::{AnalyseError, Observation};
 use super::settings::DetectorInputs;
@@ -943,55 +942,14 @@ impl<T: TrackCard> TrackHalf<T> {
     }
 }
 
-fn obs(
-    target_id: Option<u64>,
-    class_id: i32,
-    b: BBox,
-    confidence: f32,
-    source: Source,
-) -> ObjectObs {
-    ObjectObs {
-        target_id,
-        parent_target_id: None,
-        source,
-        class_id,
-        left: b.left,
-        top: b.top,
-        width: b.width,
-        height: b.height,
-        confidence,
-    }
-}
-
 fn fault(e: impl std::fmt::Display) -> AnalyseError {
     AnalyseError(e.to_string())
 }
 
-/// A detector box (`x1, y1, x2, y2`, frame pixels) as a tracker detection clamped to the frame;
-/// `None` when nothing of it is inside.
-fn detection(b: [f64; 4], class_id: i32, confidence: f32, shown: FrameSize) -> Option<Detection> {
-    let (w, h) = (f64::from(shown.width), f64::from(shown.height));
-    let (x1, y1) = (b[0].clamp(0.0, w), b[1].clamp(0.0, h));
-    let (x2, y2) = (b[2].clamp(0.0, w), b[3].clamp(0.0, h));
-    (x2 > x1 && y2 > y1).then(|| Detection {
-        bbox: BBox::new(x1 as f32, y1 as f32, (x2 - x1) as f32, (y2 - y1) as f32),
-        class_id,
-        confidence,
-    })
-}
-
-/// A tracker box cut to the frame: a target near an edge keeps predicting past it.
-fn clamp_box(b: BBox, shown: FrameSize) -> BBox {
-    let (w, h) = (shown.width as f32, shown.height as f32);
-    let left = b.left.clamp(0.0, w);
-    let top = b.top.clamp(0.0, h);
-    let right = (b.left + b.width).clamp(0.0, w);
-    let bottom = (b.top + b.height).clamp(0.0, h);
-    BBox::new(left, top, right - left, bottom - top)
-}
-
+mod boxes;
 mod inputs;
 
+use boxes::{clamp_box, detection, obs};
 pub use inputs::{face_calls, object_canvas};
 
 #[cfg(test)]
