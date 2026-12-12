@@ -29,11 +29,19 @@ class CropwrightUITestCase: XCTestCase {
     // A row far down a list may not exist until it is scrolled near (largest text sizes), so scroll first.
     _ = element.waitForExistence(timeout: 3)
     var swipes = 0
-    while !(element.exists && element.isHittable) && swipes < 10 {
+    while !(element.exists && element.isHittable && isClearOfTabBar(element, in: app)) && swipes < 10 {
       app.swipeUp()
       swipes += 1
     }
-    XCTAssertTrue(element.exists, "\(element)")
+    XCTAssertTrue(element.exists && isClearOfTabBar(element, in: app), "\(element)")
+  }
+
+  /// A list draws under the translucent tab bar, and on a short screen (an iPhone 14 Pro) `isHittable` stays true for a
+  /// row whose middle lies under the bar, so a tap there lands on the bar: the row must end above the bar's top edge
+  /// (`XCUIElement.frame`, https://developer.apple.com/documentation/xctest/xcuielement/frame).
+  private func isClearOfTabBar(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+    let bar = app.tabBars.firstMatch
+    return !bar.exists || element.frame.maxY <= bar.frame.minY
   }
 
   /// A switch is its whole row; its control is at the trailing edge.
