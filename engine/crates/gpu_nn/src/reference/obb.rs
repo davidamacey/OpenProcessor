@@ -15,6 +15,7 @@
 //! `regularize_rboxes` (`utils/ops.py`) is defined in 8.4.220 and called nowhere, so no step applies it.
 
 use super::real::Real;
+use super::select::NONE;
 use super::yolo::Ranked;
 use crate::shape::{AngleForm, Levels, Suppress};
 
@@ -198,7 +199,8 @@ pub fn rows_nms((boxes, class): (&[f32], &[u32]), anchors: usize, sel: &[Ranked]
 }
 
 /// Rows `[x, y, w, h, score, class, angle]` of the one-to-one head (`obb_rows_topk_f32`): `first` is
-/// the anchor selection, `second` the candidate selection over `first`'s anchors' class scores.
+/// the anchor selection, `second` the candidate selection over `first`'s anchors' class scores. A
+/// rank with no candidate ([`NONE`]) is a zero row.
 pub fn rows_topk(
     boxes: &[f32],
     (anchors, nc): (usize, usize),
@@ -207,6 +209,10 @@ pub fn rows_topk(
     let mut out = Vec::new();
     for (n, (anchor_rank, picks)) in first.iter().zip(second).enumerate() {
         for (candidate, score) in picks {
+            if *candidate == NONE.0 {
+                out.extend([0.0; 7]);
+                continue;
+            }
             let anchor = anchor_rank[*candidate as usize / nc].0 as usize;
             let at = n * anchors + anchor;
             out.extend_from_slice(&boxes[at * 5..at * 5 + 4]);

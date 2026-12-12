@@ -734,7 +734,7 @@ async fn the_served_config_says_whether_the_server_takes_hints_and_title_drafts(
         .server_config(CancelToken::new())
         .await
         .unwrap();
-    // The contract's example: readings kept, drafts not taken.
+    // The contract's example: readings kept, drafts taken (both on by default).
     assert!(config.hints);
-    assert!(!config.title_drafts);
+    assert!(config.title_drafts);
 }

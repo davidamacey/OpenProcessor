@@ -15,14 +15,19 @@
 //! level by level, each in `y * width + x` order (the `view(bs, c, -1)` and `cat` of the module).
 //! All arithmetic is one IEEE operation per step (`(a - d) * s`), so the rows are bit-exact
 //! against the module in FP32.
+//!
+//! A selection can hold ranks with nothing to select ([`NO_INDEX`]: a NaN is never selected, so an
+//! image whose FP16 pass overflowed can leave fewer than `k` scores). The gather then writes NaN
+//! candidates, which the second selection skips in turn, and the decode writes a zero row for such a
+//! rank, as the NMS head pads (`yolo_rows_nms_f32`). The host reruns that image in FP32.
 
 use cuda_device::{DisjointSlice, kernel, thread};
 
-use crate::common::cell;
+use crate::common::{NO_INDEX, cell};
 
 /// `cand[i][r * nc + c] = cls[i][sel1[i][r]][c]`; one thread per candidate element, over
 /// `batch * k * nc` threads. `sel1` is the first selection's `(id, score bits)` pairs, `2 * k`
-/// words per image, the id first.
+/// words per image, the id first. A rank with no id ([`NO_INDEX`]) gathers NaN.
 #[kernel]
 pub fn yolo_gather_scores_f32(
     cls: &[f32],
@@ -40,14 +45,19 @@ pub fn yolo_gather_scores_f32(
     }
     let (c, rest) = (i % nc, i / nc);
     let (rank, image) = (rest % k, rest / k);
-    let anchor = sel1[2 * (image * k + rank)] as usize;
+    let id = sel1[2 * (image * k + rank)];
+    let value = if id == NO_INDEX {
+        f32::NAN
+    } else {
+        cls[(image * anchors + id as usize) * nc + c]
+    };
     // SAFETY: `i` is below the candidate count the launcher sized `cand` for; this thread owns it.
-    unsafe { *cand.as_mut_ptr().add(i) = cls[(image * anchors + anchor) * nc + c] };
+    unsafe { *cand.as_mut_ptr().add(i) = value };
 }
 
 /// One output row `[x1, y1, x2, y2, score, class]` per `(image, rank)`; one thread per row, over
 /// `batch * k` threads. `sel1` and `sel2` are the two selections' `(id, score bits)` pairs; `out`
-/// is `[image][k][6]`.
+/// is `[image][k][6]`. A rank with no candidate ([`NO_INDEX`]) is a zero row.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -77,22 +87,26 @@ pub fn yolo_decode_rows_f32(
         return;
     }
     let (rank, image) = (i % k, i / k);
-    let candidate = sel2[2 * (image * k + rank)] as usize;
-    let score = f32::from_bits(sel2[2 * (image * k + rank) + 1]);
-    let anchor = sel1[2 * (image * k + candidate / nc)] as usize;
-    let widths = [width0 as usize, width1 as usize, width2 as usize];
-    let offsets = [0, offset1 as usize, offset2 as usize];
-    let (stride, x, y) = cell(anchor, widths, offsets, [stride0, stride1, stride2]);
-    let (ax, ay) = (x as f32 + 0.5, y as f32 + 0.5);
-    let b = (image * anchors + anchor) * 4;
-    let row = [
-        (ax - boxes[b]) * stride,
-        (ay - boxes[b + 1]) * stride,
-        (ax + boxes[b + 2]) * stride,
-        (ay + boxes[b + 3]) * stride,
-        score,
-        (candidate % nc) as f32,
-    ];
+    let picked = sel2[2 * (image * k + rank)];
+    let mut row = [0.0f32; 6];
+    if picked != NO_INDEX {
+        let candidate = picked as usize;
+        let score = f32::from_bits(sel2[2 * (image * k + rank) + 1]);
+        let anchor = sel1[2 * (image * k + candidate / nc)] as usize;
+        let widths = [width0 as usize, width1 as usize, width2 as usize];
+        let offsets = [0, offset1 as usize, offset2 as usize];
+        let (stride, x, y) = cell(anchor, widths, offsets, [stride0, stride1, stride2]);
+        let (ax, ay) = (x as f32 + 0.5, y as f32 + 0.5);
+        let b = (image * anchors + anchor) * 4;
+        row = [
+            (ax - boxes[b]) * stride,
+            (ay - boxes[b + 1]) * stride,
+            (ax + boxes[b + 2]) * stride,
+            (ay + boxes[b + 3]) * stride,
+            score,
+            (candidate % nc) as f32,
+        ];
+    }
     let mut e = 0;
     while e < 6 {
         // SAFETY: row `i` is below the `batch * k` rows the launcher sized `out` for; this thread

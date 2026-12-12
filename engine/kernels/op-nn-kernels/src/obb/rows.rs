@@ -9,6 +9,8 @@
 
 use cuda_device::{DisjointSlice, kernel, thread};
 
+use crate::common::NO_INDEX;
+
 /// Writes `row` as row `i` of `out`.
 #[inline(always)]
 fn put(out: &mut DisjointSlice<f32>, i: usize, row: [f32; 7]) {
@@ -57,7 +59,8 @@ pub fn obb_rows_nms_f32(
 }
 
 /// One thread per `(image, rank)`; `sel1` and `sel2` are the two selections' `(id, score bits)` pairs
-/// (the second ranks the candidates `[k][nc]` of the first's anchors), `out` `[image][k][7]`.
+/// (the second ranks the candidates `[k][nc]` of the first's anchors), `out` `[image][k][7]`. A rank
+/// with no candidate ([`NO_INDEX`], which an overflowed FP16 pass can leave) is a zero row.
 #[kernel]
 #[expect(
     clippy::too_many_arguments,
@@ -79,21 +82,21 @@ pub fn obb_rows_topk_f32(
         return;
     }
     let image = i / k;
-    let candidate = sel2[2 * i] as usize;
-    let score = f32::from_bits(sel2[2 * i + 1]);
-    let anchor = sel1[2 * (image * k + candidate / nc)] as usize;
-    let at = image * anchors + anchor;
-    put(
-        &mut out,
-        i,
-        [
+    let picked = sel2[2 * i];
+    let mut row = [0.0f32; 7];
+    if picked != NO_INDEX {
+        let candidate = picked as usize;
+        let anchor = sel1[2 * (image * k + candidate / nc)] as usize;
+        let at = image * anchors + anchor;
+        row = [
             boxes[at * 5],
             boxes[at * 5 + 1],
             boxes[at * 5 + 2],
             boxes[at * 5 + 3],
-            score,
+            f32::from_bits(sel2[2 * i + 1]),
             (candidate % nc) as f32,
             boxes[at * 5 + 4],
-        ],
-    );
+        ];
+    }
+    put(&mut out, i, row);
 }

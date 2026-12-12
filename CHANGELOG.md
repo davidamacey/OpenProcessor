@@ -114,6 +114,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- A detector or oriented-box model whose FP16 activations overflow (valid FP16 weights that make a convolution sum exceed 65,504) no longer faults the GPU. The end-to-end heads indexed with the top-k selection's pad id when an image held fewer selectable scores than rows (a NaN is never selected), and the box-row kernel trapped (`CUDA_ERROR_LAUNCH_FAILED`) at load or on the first batch. The gather, box rows, extras and oriented rows now write a NaN candidate or a zero row for such a rank, and the engine's existing guard flags the image and reruns it in FP32.
 - `./openprocessor models install --only <group>` on a TensorRT or auto install builds that group's engines after its weights (a full install built them in its last group only), so the model is served at once.
 - The install builds and checks the engines of every installed model (`engines needed --all`), not only the preload list, so the encoder family the install does not serve by default (PE or MobileCLIP) has its engines and switching to it is not refused; `engines needed --all` leaves out a model whose weights are not installed instead of failing on it.
 - TensorRT logged "The logger passed into createInferRuntime differs from one already registered" once per model: the engine now gives TensorRT one logger for the process.

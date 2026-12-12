@@ -52,6 +52,7 @@ mod ocr16;
 #[path = "../common/scaled.rs"]
 mod scaled;
 mod segpose;
+mod selection_none;
 mod track;
 mod track_fft;
 mod track_speed;

@@ -6,7 +6,9 @@
 //! that is not a multiple of a tile), the pooling head's one query over keys and values in a buffer of
 //! their own, and an output wider than its channels. A card below compute capability 8.0 skips.
 
-use cudakit::Error;
+use std::sync::Arc;
+
+use cudakit::{Error, cudarc::driver::CudaStream};
 use gpu_nn::kernels::attn::{Operand, SdpaOperands, Target};
 use gpu_nn::kernels::vit16::Vit16;
 use gpu_nn::reference::attn::{SdpaViews, sdpa_oracle};
@@ -35,40 +37,26 @@ struct Case {
     seed: u32,
 }
 
-fn run(case: &Case) -> Result<(), Error> {
-    let Some(rt) = open()? else { return Ok(()) };
-    let Ok(kernel) = Vit16::load(&rt) else {
-        eprintln!("skipping: the vit16 kernels need compute capability 8.0");
-        return Ok(());
-    };
-    let stream = rt.stream();
+/// Where the queries, keys, values and output of a case sit: the layouts and the channel offset of
+/// each in its buffer.
+struct Placement {
+    q: Layout,
+    kv: Layout,
+    out: Layout,
+    offsets: (usize, usize, usize),
+}
+
+fn placement(case: &Case, c: usize) -> Placement {
     let Case {
-        batch,
-        lq,
-        lk,
-        heads,
-        head_dim,
-        fused,
-        pad,
-        seed,
+        lq, lk, fused, pad, ..
     } = *case;
-    let c = heads * head_dim;
-    let shape = SdpaShape {
-        batch,
-        lq,
-        lk,
-        heads,
-        head_dim,
-        scale: (head_dim as f32).powf(-0.5),
-        causal: false,
-    };
     // Fused: `[q | k | v]` per token for lq == lk. Otherwise queries `[lq][c]` and `[k | v]` per key.
-    let (q_layout, kv_layout, q_off, k_off, v_off) = if fused {
+    let (q, kv, offsets) = if fused {
         let l = Layout {
             pix: 3 * c,
             img: lq * 3 * c,
         };
-        (l, l, 0, c, 2 * c)
+        (l, l, (0, c, 2 * c))
     } else {
         (
             Layout::dense(lq, 1, c),
@@ -76,48 +64,86 @@ fn run(case: &Case) -> Result<(), Error> {
                 pix: 2 * c,
                 img: lk * 2 * c,
             },
-            0,
-            0,
-            c,
+            (0, 0, c),
         )
     };
-    let o_layout = Layout {
-        pix: c + pad,
-        img: lq * (c + pad),
-    };
-    let kv = halves(&values(
-        batch * lk * (if fused { 3 } else { 2 }) * c,
-        seed,
-        -1.5,
-        1.5,
-    ));
-    let q_own = halves(&values(batch * lq * c, seed + 7, -1.5, 1.5));
-    let q_host = if fused { &kv } else { &q_own };
+    Placement {
+        q,
+        kv,
+        out: Layout {
+            pix: c + pad,
+            img: lq * (c + pad),
+        },
+        offsets,
+    }
+}
+
+/// The host values of a case: the buffer of keys and values (and queries when fused) and the
+/// buffer of the queries when they have one of their own.
+struct Inputs {
+    kv: Vec<f16>,
+    q_own: Vec<f16>,
+}
+
+impl Inputs {
+    fn new(case: &Case, c: usize) -> Self {
+        let Case {
+            batch,
+            lq,
+            lk,
+            fused,
+            seed,
+            ..
+        } = *case;
+        Self {
+            kv: halves(&values(
+                batch * lk * (if fused { 3 } else { 2 }) * c,
+                seed,
+                -1.5,
+                1.5,
+            )),
+            q_own: halves(&values(batch * lq * c, seed + 7, -1.5, 1.5)),
+        }
+    }
+
+    fn queries(&self, fused: bool) -> &[f16] {
+        if fused { &self.kv } else { &self.q_own }
+    }
+}
+
+/// The kernel's output as the case's `batch * lq * c` values, and the raw buffer with its padding.
+fn on_device(
+    (kernel, stream): (&Vit16, &Arc<CudaStream>),
+    (case, shape): (&Case, &SdpaShape),
+    (place, inputs): (&Placement, &Inputs),
+) -> Result<(Vec<f16>, Vec<f16>), Error> {
+    let c = case.heads * case.head_dim;
     let (d_kv, d_q) = (
-        stream.clone_htod(&bits(&kv))?,
-        stream.clone_htod(&bits(q_host))?,
+        stream.clone_htod(&bits(&inputs.kv))?,
+        stream.clone_htod(&bits(inputs.queries(case.fused)))?,
     );
-    let mut out = stream.alloc_zeros::<u16>(batch * lq * (c + pad))?;
+    let mut out = stream.alloc_zeros::<u16>(case.batch * case.lq * (c + case.pad))?;
+    let (q_off, k_off, v_off) = place.offsets;
     let (q_view, k_view, v_view) = (d_q.slice(q_off..), d_kv.slice(k_off..), d_kv.slice(v_off..));
     kernel.attention(
         stream,
-        &shape,
+        shape,
         SdpaOperands {
             q: Operand {
                 data: &q_view,
-                layout: q_layout,
+                layout: place.q,
             },
             k: Operand {
                 data: &k_view,
-                layout: kv_layout,
+                layout: place.kv,
             },
             v: Operand {
                 data: &v_view,
-                layout: kv_layout,
+                layout: place.kv,
             },
             out: Target {
                 data: &mut out.as_view_mut(),
-                layout: o_layout,
+                layout: place.out,
             },
         },
     )?;
@@ -126,20 +152,30 @@ fn run(case: &Case) -> Result<(), Error> {
         .iter()
         .map(|b| f16::from_bits(*b))
         .collect();
-    let got: Vec<f16> = (0..batch)
-        .flat_map(|n| (0..lq).flat_map(move |t| (0..c).map(move |e| (n, t, e))))
-        .map(|(n, t, e)| raw[o_layout.at(n, t, e)])
+    let got = (0..case.batch)
+        .flat_map(|n| (0..case.lq).flat_map(move |t| (0..c).map(move |e| (n, t, e))))
+        .map(|(n, t, e)| raw[place.out.at(n, t, e)])
         .collect();
-    let (wq, wkv) = (wide(q_host), wide(&kv));
+    Ok((got, raw))
+}
+
+/// The f64 oracle's answer on the same FP16 values rounded once, and the bound each element is
+/// judged under.
+fn oracle(
+    (case, shape): (&Case, &SdpaShape),
+    (place, inputs): (&Placement, &Inputs),
+) -> (Vec<f16>, Vec<f64>) {
+    let (wq, wkv) = (wide(inputs.queries(case.fused)), wide(&inputs.kv));
+    let (q_off, k_off, v_off) = place.offsets;
     let want_wide = sdpa_oracle(
-        &shape,
+        shape,
         &SdpaViews {
-            q: (&wq[q_off..], q_layout),
-            k: (&wkv[k_off..], kv_layout),
-            v: (&wkv[v_off..], kv_layout),
+            q: (&wq[q_off..], place.q),
+            k: (&wkv[k_off..], place.kv),
+            v: (&wkv[v_off..], place.kv),
         },
     );
-    let want = round16(want_wide.iter().copied());
+    let head_dim = case.head_dim;
     let at = |buffer: &[f64], layout: Layout, off: usize| {
         let buffer = buffer.to_vec();
         move |n: usize, t: usize, head: usize, e: usize| {
@@ -147,16 +183,16 @@ fn run(case: &Case) -> Result<(), Error> {
         }
     };
     let (q_at, k_at, v_at) = (
-        at(&wq, q_layout, q_off),
-        at(&wkv, kv_layout, k_off),
-        at(&wkv, kv_layout, v_off),
+        at(&wq, place.q, q_off),
+        at(&wkv, place.kv, k_off),
+        at(&wkv, place.kv, v_off),
     );
     let bound = context_bound(
         &ContextDims {
-            batch,
-            queries: lq,
-            keys: lk,
-            heads,
+            batch: case.batch,
+            queries: case.lq,
+            keys: case.lk,
+            heads: case.heads,
             key_dim: head_dim,
             value_dim: head_dim,
             scale: shape.scale,
@@ -165,10 +201,41 @@ fn run(case: &Case) -> Result<(), Error> {
         &k_at,
         &v_at,
     );
-    let name = format!("vit16_attn_h{head_dim}_f16");
+    (round16(want_wide.iter().copied()), bound)
+}
+
+fn run(case: &Case) -> Result<(), Error> {
+    let Some(rt) = open()? else { return Ok(()) };
+    let Ok(kernel) = Vit16::load(&rt) else {
+        eprintln!("skipping: the vit16 kernels need compute capability 8.0");
+        return Ok(());
+    };
+    let c = case.heads * case.head_dim;
+    let shape = SdpaShape {
+        batch: case.batch,
+        lq: case.lq,
+        lk: case.lk,
+        heads: case.heads,
+        head_dim: case.head_dim,
+        scale: (case.head_dim as f32).powf(-0.5),
+        causal: false,
+    };
+    let (place, inputs) = (placement(case, c), Inputs::new(case, c));
+    let (got, raw) = on_device((&kernel, rt.stream()), (case, &shape), (&place, &inputs))?;
+    let (want, bound) = oracle((case, &shape), (&place, &inputs));
+    let Case {
+        batch,
+        lq,
+        lk,
+        heads,
+        head_dim,
+        fused,
+        pad,
+        ..
+    } = *case;
     let agreement = cmp16_bounded(&got, &want, &bound);
     passes(
-        &name,
+        &format!("vit16_attn_h{head_dim}_f16"),
         &format!(
             "{batch} images, {lq} queries over {lk} keys, {heads} heads of {head_dim}, {} output pad {pad}",
             if fused {
