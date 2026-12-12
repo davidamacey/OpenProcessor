@@ -121,6 +121,7 @@ mod tests {
             faces_interval,
             tracker,
             dcf: None,
+            inputs: crate::video::settings::DetectorInputs::default(),
         }
     }
 

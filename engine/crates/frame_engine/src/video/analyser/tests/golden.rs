@@ -553,6 +553,7 @@ pub fn config(clip: &Clip) -> AnalyserConfig {
         faces_interval: clip.interval,
         tracker,
         dcf,
+        inputs: settings.inputs,
     }
 }
 

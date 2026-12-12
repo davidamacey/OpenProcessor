@@ -27,8 +27,8 @@ use super::models::{self, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Deps, Facts, ServiceConfig, VideoService, serve};
 use super::settings::{
-    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, IDLE, OBJECT_THRESHOLD, TrackerKind, TrackingRules,
-    VideoSettings,
+    DRAIN, EVENT_QUEUE, FACE_THRESHOLD, FaceInput, IDLE, OBJECT_THRESHOLD, TrackerKind,
+    TrackingRules, VideoSettings,
 };
 use super::stage::VideoCalls;
 use crate::engine::GpuPipeline;
@@ -44,6 +44,9 @@ const TRACKER_CONFIG: &str =
 const MAX_FACES: u32 = 300;
 /// `IoU` above which two face boxes are one (`faces.nms` of the photo plan).
 const FACE_NMS: f64 = 0.4;
+/// The side `OP_VIDEO_FACE_INPUT=640x384` names: the face detector's rectangles are those of a
+/// model converted at 640 ([`crate::geometry::DetShape`]).
+const RECT_FACE_SIDE: u32 = 640;
 /// The card's identity as `Status` reports it.
 const CARD: usize = 0;
 
@@ -73,6 +76,12 @@ impl VideoTask {
 pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig, ModelFactsError> {
     let objects = models::object_detector(root, &s.object_model)?;
     let faces = models::face_detector(root, &s.face_model)?;
+    if s.inputs.faces == FaceInput::Rect && faces.input_size != RECT_FACE_SIDE {
+        return Err(ModelFactsError::Invalid(format!(
+            "OP_VIDEO_FACE_INPUT=640x384 is the rectangle of a 640 model, and {} is converted at {}",
+            s.face_model, faces.input_size
+        )));
+    }
     let (tracker, dcf) = tracker_config(s)
         .map_err(|e| ModelFactsError::Invalid(format!("the tracker settings: {e}")))?;
     Ok(AnalyserConfig {
@@ -102,6 +111,7 @@ pub fn analyser_config(s: &VideoSettings, root: &Path) -> Result<AnalyserConfig,
         faces_interval: s.object_interval,
         tracker,
         dcf,
+        inputs: s.inputs,
     })
 }
 
@@ -304,7 +314,7 @@ pub async fn spawn(
     settings: &Settings,
     pipeline: &Arc<GpuPipeline>,
 ) -> Result<Option<VideoTask>, String> {
-    let video = VideoSettings::read(&|name| std::env::var(name).ok()).map_err(|e| e.to_string())?;
+    let video = settings.video.clone();
     let Some(port) = video.port else {
         return Ok(None);
     };

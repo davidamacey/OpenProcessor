@@ -328,6 +328,7 @@ fn analyser_config(visual: bool) -> AnalyserConfig {
         faces_interval: 0,
         tracker,
         dcf,
+        inputs: settings.inputs,
     }
 }
 

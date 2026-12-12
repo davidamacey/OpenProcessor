@@ -60,6 +60,9 @@ pub struct NativeConfig {
     pub ocr_shapes: Vec<Shape>,
     /// The models loaded before the engine serves, in order.
     pub preload: Vec<String>,
+    /// Whether the box detectors and the face detector are lowered and captured at the fixed
+    /// shape set of video ([`NativeFamilies::with_rect_shapes`]), from `OP_VIDEO_DETECTOR_SHAPES`.
+    pub rect_shapes: bool,
 }
 
 /// What reads the card's memory: the ledger's view of other processes, and the frame pool's own
@@ -150,7 +153,8 @@ where
             cfg.ocr_shapes.clone(),
             metrics.clone(),
         )
-        .with_floors(Arc::clone(&floors));
+        .with_floors(Arc::clone(&floors))
+        .with_rect_shapes(cfg.rect_shapes);
         let repository = NativeRepository::new(
             cfg.model_dir.clone(),
             registry.clone(),
@@ -431,6 +435,7 @@ mod tests {
             call_timeout: Duration::from_secs(10),
             ocr_shapes: default_ocr_shapes(),
             preload: Vec::new(),
+            rect_shapes: false,
         }
     }
 
