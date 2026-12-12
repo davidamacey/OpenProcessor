@@ -267,6 +267,17 @@ def test_every_clip_is_requested_with_the_same_sampling() -> None:
     assert {r.video_ref for r in api.requests} == {'b3-0', 'b3-1', 'b3-2', 'b3-3'}
 
 
+def test_every_clip_states_the_default_tasks_so_both_engines_do_the_same_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('OP_VIDEO_OBJECT_MODEL', raising=False)
+    api = _FakeApi()
+    asyncio.run(video.run_clips(api, 'u', _clips(), _video_args(), clock=lambda: 1.0))
+    assert {(r.tasks_version, r.run_objects, r.object_model) for r in api.requests} == {
+        (2, True, 'yolo26_small_trt')
+    }
+
+
 def test_a_refused_clip_is_an_error_not_a_smaller_number() -> None:
     api = _FakeApi(refuse={'/bench-data/c1.mp4'})
     with pytest.raises(common.ClientError, match='refused'):

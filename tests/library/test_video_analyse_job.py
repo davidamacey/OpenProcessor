@@ -6,7 +6,9 @@ wave run)."""
 from __future__ import annotations
 
 import contextlib
+import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,6 +30,7 @@ from _video_analyse_fakes import (
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.config.job_kinds import KINDS
+from src.config.video_engine import video_object_model
 from src.db.repos.video_frames import WindowWrite
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import window_wait_bound_s
@@ -714,3 +717,59 @@ async def test_a_finished_video_of_a_faceless_library_writes_no_grouping_row(
     ledger = await _finish(monkeypatch, faces=False)
     assert {(e.kind, e.state) for e in ledger} >= {('face_detector', 'skipped')}
     assert 'face_grouping' not in {e.kind for e in ledger}
+
+
+TASKS_V2 = pb.EngineStatus(ready=True, slots_total=16, slots_free=3, tasks_version=2)
+
+
+@pytest.mark.asyncio
+async def test_a_version_2_engine_is_sent_the_default_tasks_stated_in_full() -> None:
+    w = world(Script(THREE_WINDOWS))
+    w.engine.set_status(TASKS_V2)
+    await run(w)
+    (request,) = w.engine.requests
+    assert request.tasks_version == 2
+    assert request.run_objects is True
+    assert request.object_model == video_object_model()
+    assert request.want_faces is True
+    assert list(request.classes) == []
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_runs_a_fixed_set_is_sent_no_task_statement() -> None:
+    w = world(Script(THREE_WINDOWS))  # the fake's status carries no tasks_version: version 0
+    await run(w)
+    (request,) = w.engine.requests
+    assert (request.tasks_version, request.run_objects, request.object_model) == (0, False, '')
+    assert request.want_faces is True
+
+
+@pytest.mark.asyncio
+async def test_a_model_the_engine_does_not_hold_is_waited_on_not_failed_as_rejected() -> None:
+    # until the job loads models itself, the default two are all it asks for: an idle unload between
+    # the engine's status and the call is a retry, not a failed video
+    gone = client.VideoEngineModelNotLoadedError('model_not_loaded: yolo26_small_trt')
+    w = world(Script((), gone), Script(THREE_WINDOWS))
+    w.engine.set_status(TASKS_V2)
+    result = await run(w)
+    assert isinstance(result, JobResult)
+    assert w.db.ledger == ('done', None)
+    assert len(w.engine.requests) == 2
+    assert w.sleeps, 'the retry waits out its backoff'
+
+
+def test_the_default_object_model_is_the_one_the_rust_engine_defaults_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv('OP_VIDEO_OBJECT_MODEL', raising=False)
+    settings = Path(__file__).parents[2] / 'engine/crates/frame_engine/src/video/settings.rs'
+    found = re.search(r'const DEFAULT_OBJECT_MODEL: &str = "([^"]+)";', settings.read_text())
+    assert found is not None
+    assert video_object_model() == found.group(1)
+
+
+def test_the_deployments_object_model_variable_names_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', 'yolo11_other')
+    assert video_object_model() == 'yolo11_other'

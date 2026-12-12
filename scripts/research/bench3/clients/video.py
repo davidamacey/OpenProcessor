@@ -1,4 +1,4 @@
-"""L4 client: video hours per wall hour through one ``op.video_engine.v1`` engine (the proto is unchanged since 0.7.0).
+"""L4 client: video hours per wall hour through one ``op.video_engine.v1`` engine.
 
 Runs the clips of a list through the engine at ``--url``, ``--slots`` at a time, each as one ``Analyse`` stream read to
 its last window. The value is the summed duration of the clips that completed over the wall time of the whole run
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.research.bench3.clients import common
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
-from src.clients.video_engine import VideoEngineClient, VideoEngineError
+from src.clients.video_engine import VideoEngineClient, VideoEngineError, state_default_tasks
 
 
 if TYPE_CHECKING:
@@ -53,7 +53,9 @@ class ClipResult:
 
 
 def request_for(clip: dict[str, Any], args: argparse.Namespace, ref: str) -> pb.AnalyseRequest:
-    return pb.AnalyseRequest(
+    """The request for one clip. It states the default tasks (the object detector on every clip), which the Rust
+    engine needs and the DeepStream engine's fixed set ignores, so both are asked for the same work."""
+    request = pb.AnalyseRequest(
         video_ref=ref,
         path=clip['path'],
         duration_s=float(clip['duration_s']),
@@ -64,6 +66,8 @@ def request_for(clip: dict[str, Any], args: argparse.Namespace, ref: str) -> pb.
         want_faces=args.want_faces,
         classes=args.classes,
     )
+    state_default_tasks(request)
+    return request
 
 
 async def analyse_clip(

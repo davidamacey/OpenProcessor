@@ -163,3 +163,81 @@ async def test_a_window_that_does_not_arrive_in_the_bound_ends_the_call(tmp_path
                 await script.client_cancelled.wait()
         finally:
             await engine.close()
+
+
+@pytest.mark.asyncio
+async def test_status_carries_the_task_statement_version_and_an_engine_that_did_not_answer_has_none(
+    tmp_path: Path,
+) -> None:
+    script = Script(
+        status=pb.EngineStatus(ready=True, slots_total=4, slots_free=4, tasks_version=2)
+    )
+    async with serving(script, tmp_path / 'a.sock') as up:
+        engine = client.VideoEngineClient((up, f'unix:{tmp_path / "gone.sock"}'))
+        try:
+            answered, silent = await engine.statuses()
+        finally:
+            await engine.close()
+    assert (answered.tasks_version, silent.tasks_version) == (2, 0)
+
+
+@pytest.mark.parametrize('loaded', [True, False])
+@pytest.mark.asyncio
+async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
+    tmp_path: Path, loaded: bool
+) -> None:
+    script = Script(load_reply=loaded)
+    async with serving(script, tmp_path / 'a.sock') as url:
+        engine = client.VideoEngineClient((url,))
+        try:
+            assert await engine.load_model(url, 'yolo11_extra') is loaded
+        finally:
+            await engine.close()
+    assert script.load_requests == ['yolo11_extra']
+
+
+@pytest.mark.parametrize(
+    ('code', 'detail', 'expected', 'transient'),
+    [
+        (
+            StatusCode.FAILED_PRECONDITION,
+            'model_not_loaded: yolo11_extra',
+            client.VideoEngineModelNotLoadedError,
+            True,
+        ),
+        (
+            StatusCode.FAILED_PRECONDITION,
+            'too_many_detectors: yolo11_extra would be detector 9',
+            client.VideoEngineRejectedError,
+            False,
+        ),
+        (
+            StatusCode.INVALID_ARGUMENT,
+            'object_model_not_detect: seg is a segment model, not a detector',
+            client.VideoEngineRejectedError,
+            False,
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_model_the_engine_does_not_hold_is_its_own_error_and_other_refusals_stay_final(
+    tmp_path: Path,
+    code: StatusCode,
+    detail: str,
+    expected: type[client.VideoEngineError],
+    transient: bool,
+) -> None:
+    script = Script(abort_after=0, abort_code=code, abort_detail=detail)
+    script.events = [still(0.0)]
+    script.load_abort_code, script.load_abort_detail = code, detail
+    async with serving(script, tmp_path / 'a.sock') as url:
+        engine = client.VideoEngineClient((url,))
+        try:
+            with pytest.raises(expected) as raised:
+                await _collect(engine, url)
+            assert type(raised.value) is expected
+            assert raised.value.transient is transient
+            with pytest.raises(expected):
+                await engine.load_model(url, 'yolo11_extra')
+        finally:
+            await engine.close()
