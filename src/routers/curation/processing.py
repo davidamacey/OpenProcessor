@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
 from src.domain import processing_words as words
-from src.domain.processing_choice import ChoiceError
+from src.domain.stage_choice import ChoiceError
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router

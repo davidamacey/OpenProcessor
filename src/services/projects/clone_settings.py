@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import bind_project, current_project_id
 from src.db.session import async_session_factory
-from src.domain.processing_choice import ChoiceError
+from src.domain.stage_choice import ChoiceError
 from src.services.curation import processing_store
 from src.services.curation.ingest_policy import IngestPolicyBody
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy

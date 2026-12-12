@@ -29,6 +29,10 @@ that breaks one is refused with :class:`ChoiceError`, never repaired (ingest the
 
 A library's ``faces`` stage is the library setting ``faces_enabled``; the stored document never
 holds it (design section 3.5). :func:`stored_choice` takes it from the caller.
+
+The rules themselves are the shared core :mod:`src.domain.stage_choice`; this module is the photo family
+of it (one per kind of project) with the photo-only parts: the kinds, the engine branches of a stage and
+the ingest plan.
 """
 
 from __future__ import annotations
@@ -37,7 +41,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
+from src.domain import stage_choice
 from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey
+from src.domain.stage_choice import FeatureEffect, StageFamily
 
 
 if TYPE_CHECKING:
@@ -60,14 +66,6 @@ PresetName = Literal['detect_and_label', 'detect_cluster_label', 'full', 'like_i
 # Declared here and pinned equal to ``src.config.projects.ProjectKind`` by a test: the frame-engine
 # image has no ``src.config``.
 ChoiceKind = Literal['workspace', 'library']
-ChoiceErrorReason = Literal[
-    'missing_dependency',
-    'stage_not_supported',
-    'faces_disabled',
-    'preset_not_supported',
-    'stored_malformed',
-    'stage_not_in_choice',
-]
 
 STAGES: Final[tuple[ProcessingStage, ...]] = get_args(ProcessingStage)
 PRESETS: Final[tuple[PresetName, ...]] = get_args(PresetName)
@@ -152,19 +150,6 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
 its stages."""
 
 
-class ChoiceError(ValueError):
-    """A choice the server cannot run exactly as written (HTTP 422 on a write, 409 at ingest).
-
-    ``stage`` names the stage at fault: the missing one for ``missing_dependency``; ``None`` when no
-    one stage is (a malformed stored document).
-    """
-
-    def __init__(self, reason: ChoiceErrorReason, stage: str | None = None) -> None:
-        self.reason = reason
-        self.stage = stage
-        super().__init__(f'{reason}: {stage}' if stage else reason)
-
-
 @dataclass(frozen=True)
 class ProcessingChoice:
     """The stages a project runs. ``preset`` is derived from ``stages``, so it never disagrees."""
@@ -177,13 +162,26 @@ class ProcessingChoice:
         return stage in self.stages
 
 
-@dataclass(frozen=True)
-class FeatureEffect:
-    """Whether one feature works for new photos under a choice, and the stages it needs."""
+def _family(kind: ChoiceKind) -> StageFamily[ProcessingStage, PresetName]:
+    return StageFamily(
+        stages=STAGES,
+        presets={
+            name: by_kind[kind] for name, by_kind in PRESET_STAGES.items() if name != 'custom'
+        },
+        requires=STAGE_REQUIRES,
+        feature_needs=FEATURE_NEEDS,
+        faces_stage='faces',
+        allowed=KIND_ALLOWED[kind],
+        built=frozenset(STAGES),
+        default='full',
+        custom='custom',
+    )
 
-    feature: str
-    available: bool
-    needs: tuple[ProcessingStage, ...]
+
+FAMILIES: Final[Mapping[ChoiceKind, StageFamily[ProcessingStage, PresetName]]] = {
+    kind: _family(kind) for kind in KINDS
+}
+"""The photo stages as one family for each kind of project."""
 
 
 def preset_stages(
@@ -191,48 +189,19 @@ def preset_stages(
 ) -> frozenset[ProcessingStage] | None:
     """The stages of preset ``name`` for ``kind`` on this server: its set, less ``faces`` while the
     deployment switch is off. ``None`` for a preset the kind refuses (and for ``custom``)."""
-    chosen = PRESET_STAGES[name][kind]
-    if chosen is None or faces_enabled:
-        return chosen
-    return chosen - {'faces'}
+    return stage_choice.preset_stages(FAMILIES[kind], name, faces_allowed=faces_enabled)
 
 
 def preset_named(
     kind: ChoiceKind, stages: frozenset[ProcessingStage], *, faces_enabled: bool
 ) -> PresetName:
     """The preset whose set for ``kind`` on this server is exactly ``stages``, else ``custom``."""
-    for name in PRESETS:
-        if preset_stages(name, kind, faces_enabled=faces_enabled) == stages:
-            return name
-    return 'custom'
+    return stage_choice.preset_named(FAMILIES[kind], stages, faces_allowed=faces_enabled)
 
 
 def needed_by(stage: ProcessingStage) -> tuple[ProcessingStage, ...]:
     """The stages that need ``stage`` (turning it off turns these off first)."""
-    return tuple(s for s in STAGES if stage in STAGE_REQUIRES.get(s, ()))
-
-
-def _check_kind(kind: ChoiceKind, stages: frozenset[ProcessingStage]) -> None:
-    for stage in STAGES:
-        if stage in stages and stage not in KIND_ALLOWED[kind]:
-            raise ChoiceError('stage_not_supported', stage)
-
-
-def _check_needs(stages: frozenset[ProcessingStage]) -> None:
-    for stage in STAGES:
-        if stage not in stages:
-            continue
-        for needed in STAGE_REQUIRES.get(stage, ()):
-            if needed not in stages:
-                raise ChoiceError('missing_dependency', needed)
-
-
-def _named_stages(names: Iterable[str]) -> frozenset[ProcessingStage]:
-    known = set(STAGES)
-    unknown = next((n for n in names if n not in known), None)
-    if unknown is not None:
-        raise ChoiceError('stage_not_supported', unknown)
-    return frozenset(s for s in STAGES if s in set(names))
+    return stage_choice.needed_by(FAMILIES['library'], stage)
 
 
 def resolve_choice(
@@ -253,33 +222,15 @@ def resolve_choice(
         ValueError: both or neither of ``preset`` and ``stages`` were given (a caller bug; the wire
             model refuses it first).
     """
-    if (preset is None) == (stages is None):
-        msg = 'give exactly one of preset and stages'
-        raise ValueError(msg)
-    if preset is not None:
-        chosen = preset_stages(preset, kind, faces_enabled=faces_enabled)
-        if chosen is None:
-            raise ChoiceError('preset_not_supported', preset)
-    else:
-        chosen = _named_stages(stages or ())
-    _check_kind(kind, chosen)
-    if 'faces' in chosen and not faces_enabled:
-        raise ChoiceError('faces_disabled', 'faces')
-    _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
-
-
-STORED_STAGE_KEYS: Final[tuple[ProcessingStage, ...]] = tuple(s for s in STAGES if s != 'faces')
-"""The keys of ``stages`` in a stored document: every stage but ``faces``, which a library keeps in
-its own setting and a workspace never runs."""
+    name, chosen = stage_choice.resolve(
+        FAMILIES[kind], preset=preset, stages=stages, faces_allowed=faces_enabled
+    )
+    return ProcessingChoice(kind, name, chosen)
 
 
 def stored_form(choice: ProcessingChoice) -> dict[str, Any]:
     """The document written to ``project_settings.processing`` for ``choice``."""
-    return {
-        'preset': choice.preset,
-        'stages': {s: s in choice.stages for s in STORED_STAGE_KEYS},
-    }
+    return stage_choice.stored_form(FAMILIES[choice.kind], choice.preset, choice.stages)
 
 
 def stored_choice(
@@ -303,41 +254,10 @@ def stored_choice(
     if (library_faces is None) != (kind == 'workspace'):
         msg = 'library_faces is the library setting: given for a library, None for a workspace'
         raise ValueError(msg)
-    on: set[str]
-    if stored is None:
-        on = set(PRESET_STAGES['full'][kind] or ())
-        on.discard('faces')
-    else:
-        on = _stored_on(stored)
-    if library_faces and faces_enabled:
-        on.add('faces')
-    chosen = frozenset(s for s in STAGES if s in on)
-    _check_kind(kind, chosen)
-    _check_needs(chosen)
-    return ProcessingChoice(kind, preset_named(kind, chosen, faces_enabled=faces_enabled), chosen)
-
-
-def _stored_on(stored: object) -> set[str]:
-    """The stages a stored document switches on, after checking its shape: an object with exactly
-    ``preset`` and ``stages``, every stage key present, every value a bool."""
-    if not isinstance(stored, Mapping):
-        # a JSON array, string or number in the column (a hand edit)
-        raise ChoiceError('stored_malformed')
-    stages = stored.get('stages')
-    if (
-        set(stored) != {'preset', 'stages'}
-        or stored['preset'] not in PRESETS
-        or not isinstance(stages, dict)
-    ):
-        raise ChoiceError('stored_malformed')
-    unknown = next((k for k in stages if k not in STAGES), None)
-    if unknown is not None:
-        raise ChoiceError('stage_not_supported', str(unknown))
-    if set(stages) != set(STORED_STAGE_KEYS) or not all(
-        isinstance(v, bool) for v in stages.values()
-    ):
-        raise ChoiceError('stored_malformed')
-    return {s for s, on in stages.items() if on}
+    name, chosen = stage_choice.stored_stages(
+        FAMILIES[kind], stored, library_faces=bool(library_faces), faces_allowed=faces_enabled
+    )
+    return ProcessingChoice(kind, name, chosen)
 
 
 @dataclass(frozen=True)
@@ -360,23 +280,11 @@ def narrow(
         ChoiceError: ``stage_not_supported`` for a name that is no stage; ``stage_not_in_choice`` for
             a ``True`` on a stage the choice has off.
     """
-    _named_stages(override)
-    for stage, wanted in override.items():
-        if wanted and stage not in choice.stages:
-            raise ChoiceError('stage_not_in_choice', stage)
-    kept = set(choice.stages) - {s for s, wanted in override.items() if not wanted}
-    shrinking = True
-    while shrinking:  # a stage whose need was dropped goes too, and what needed that
-        gone = {s for s in kept if any(n not in kept for n in STAGE_REQUIRES.get(s, ()))}
-        kept -= gone
-        shrinking = bool(gone)
-    stages = frozenset(s for s in STAGES if s in kept)
-    dropped = tuple(s for s in STAGES if s in choice.stages and s not in stages)
+    narrowed = stage_choice.narrow(
+        FAMILIES[choice.kind], choice.stages, override, faces_allowed=faces_enabled
+    )
     return Narrowed(
-        ProcessingChoice(
-            choice.kind, preset_named(choice.kind, stages, faces_enabled=faces_enabled), stages
-        ),
-        dropped,
+        ProcessingChoice(choice.kind, narrowed.preset, narrowed.stages), narrowed.dropped
     )
 
 
@@ -394,7 +302,7 @@ def stored_runs(stored: Mapping[str, object] | None, stage: ProcessingStage) -> 
         raise ValueError(msg)
     if stored is None:
         return stage in _FULL_LIBRARY
-    return stage in _stored_on(stored)
+    return stage in stage_choice.stored_on(FAMILIES['library'], stored, frozenset())
 
 
 def engine_branches(choice: ProcessingChoice) -> tuple[Branch, ...]:
@@ -411,11 +319,6 @@ def ingest_plan(choice: ProcessingChoice) -> ResolvedPlan:
     return ResolvedPlan(route, engine_branches(choice))
 
 
-def effects(choice: ProcessingChoice) -> tuple[FeatureEffect, ...]:
+def effects(choice: ProcessingChoice) -> tuple[FeatureEffect[ProcessingStage], ...]:
     """Every feature the kind offers, with whether its stages are all on."""
-    allowed = KIND_ALLOWED[choice.kind]
-    return tuple(
-        FeatureEffect(feature, all(s in choice.stages for s in needs), needs)
-        for feature, needs in FEATURE_NEEDS.items()
-        if set(needs) <= allowed
-    )
+    return stage_choice.effects(FAMILIES[choice.kind], choice.stages)

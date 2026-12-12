@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 from src.config.faces import faces_enabled
 from src.config.project_context import current_project, current_project_id
 from src.db.session import async_session_factory
-from src.domain.processing_choice import ChoiceError, narrow
+from src.domain.processing_choice import narrow
+from src.domain.stage_choice import ChoiceError
 from src.services.curation import processing_store
 from src.services.curation.ingest_recipe import curation_recipe
 from src.services.library.encoder_choice import encoder_for

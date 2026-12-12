@@ -8,7 +8,7 @@ revision, after the same ``409 in_use`` guard as ``PATCH {L}/settings`` (design 
 needs the row locked in the caller's transaction.
 
 Reads fail closed: a stored document that breaks the rules of
-:mod:`src.domain.processing_choice` raises :class:`~src.domain.processing_choice.ChoiceError` and is
+:mod:`src.domain.processing_choice` raises :class:`~src.domain.stage_choice.ChoiceError` and is
 never repaired.
 """
 
@@ -24,7 +24,6 @@ from src.db.session import project_tx
 from src.domain import people_words, processing_words
 from src.domain.processing_choice import (
     STAGES,
-    ChoiceError,
     ChoiceKind,
     ProcessingChoice,
     resolve_choice,
@@ -32,6 +31,7 @@ from src.domain.processing_choice import (
     stored_form,
     stored_runs,
 )
+from src.domain.stage_choice import ChoiceError
 from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library.settings import (
     patched,

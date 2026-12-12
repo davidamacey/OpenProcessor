@@ -7,13 +7,15 @@ that every stage, preset, feature and refusal reason has its words.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Literal
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from src.domain.processing_choice import ChoiceErrorReason, PresetName, ProcessingStage
+    from src.domain.processing_choice import PresetName, ProcessingStage
+    from src.domain.stage_choice import ChoiceErrorReason
 
 
 STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
@@ -94,8 +96,12 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
     'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
+    'stage_not_built': '{stage} cannot be run by this version yet.',
+    'model_missing': 'The model that {stage} needs is not installed.',
+    'unknown_class': 'The detector has no class named {stage}.',
+    'detector_not_detect': '{stage} is not an object detector.',
+    'bad_interval': 'A still every {stage} seconds is not offered.',
 }
-_STAGE_LABEL_OF: Final[dict[str, str]] = {str(k): v for k, v in STAGE_LABELS.items()}
 
 AlwaysKey = Literal['decode', 'thumbnails', 'metadata']
 ALWAYS_LABELS: Final[Mapping[AlwaysKey, str]] = {
@@ -122,8 +128,34 @@ LINKED_VLM: Final = 'AI labeling is set in its own section.'
 LINKED_VIDEO: Final = 'This page covers photos. Videos are analyzed with their own settings.'
 
 
-def refusal(reason: ChoiceErrorReason, stage: str | None) -> str:
+@dataclass(frozen=True)
+class FamilyWords[S: str, P: str]:
+    """The words of one family of stages: what its rows, presets, features and backfill buttons say."""
+
+    stage_labels: Mapping[S, str]
+    stage_descriptions: Mapping[S, str]
+    preset_labels: Mapping[P, str]
+    preset_descriptions: Mapping[P, str]
+    feature_labels: Mapping[str, str]
+    feature_off_sentences: Mapping[str, str]
+    backfill_sentences: Mapping[S, str]
+
+
+PHOTO: Final[FamilyWords[ProcessingStage, PresetName]] = FamilyWords(
+    STAGE_LABELS,
+    STAGE_DESCRIPTIONS,
+    PRESET_LABELS,
+    PRESET_DESCRIPTIONS,
+    FEATURE_LABELS,
+    FEATURE_OFF_SENTENCES,
+    BACKFILL_SENTENCES,
+)
+
+
+def refusal(
+    reason: ChoiceErrorReason, stage: str | None, words: FamilyWords[Any, Any] = PHOTO
+) -> str:
     """The sentence of a refused choice. A stage that has no label (a preset name, an unknown key
     of a hand-edited document) is quoted as it is."""
-    label = _STAGE_LABEL_OF.get(stage, stage) if stage else 'This stage'
+    label = words.stage_labels.get(stage, stage) if stage else 'This stage'
     return REFUSAL_SENTENCES[reason].format(stage=label)

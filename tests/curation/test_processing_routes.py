@@ -628,7 +628,7 @@ class TestClone:
         assert 'embed_frame' in carried_stages(self._source('library', 'full'))
 
     def test_a_library_choice_with_text_cannot_be_cloned_into_a_workspace(self) -> None:
-        from src.domain.processing_choice import ChoiceError
+        from src.domain.stage_choice import ChoiceError
         from src.services.curation.processing_store import check_clone
 
         with pytest.raises(ChoiceError) as err:

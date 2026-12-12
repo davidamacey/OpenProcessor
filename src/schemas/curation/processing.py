@@ -95,37 +95,55 @@ class ProcessingUpdate(ProcessingProposal):
     )
 
 
-class StageRow(_Wire):
-    stage: ProcessingStage
+class StageRowOf[S: str](_Wire):
+    """One stage of a family, as the page lists it (the photo family is :class:`StageRow`)."""
+
+    stage: S
     label: str
     description: str
     on: bool
     available: bool = Field(description='Whether this kind of project and this server can run it.')
     unavailable_reason: str | None = Field(description='The sentence that says why not.')
-    needs: list[ProcessingStage] = Field(description='Stages that must be on for this one.')
-    needed_by: list[ProcessingStage] = Field(
+    needs: list[S] = Field(description='Stages that must be on for this one.')
+    needed_by: list[S] = Field(
         description='Stages that need this one: turning it off turns them off first.'
     )
     note: str | None = Field(description='A sentence about this stage in this project, or null.')
 
 
-class PresetOption(_Wire):
-    name: PresetName
+class StageRow(StageRowOf[ProcessingStage]):
+    pass
+
+
+class PresetOptionOf[P: str, T: BaseModel](_Wire):
+    """One preset of a family (the photo family is :class:`PresetOption`)."""
+
+    name: P
     label: str
     description: str
-    stages: ProcessingStages | None = Field(
+    stages: T | None = Field(
         description='The stages the preset sets for this kind; null for `custom`.'
     )
     available: bool
     unavailable_reason: str | None
 
 
-class FeatureEffect(_Wire):
+class PresetOption(PresetOptionOf[PresetName, ProcessingStages]):
+    pass
+
+
+class FeatureEffectOf[S: str](_Wire):
+    """What a feature does under a stage set (the photo family is :class:`FeatureEffect`)."""
+
     feature: str
     label: str
     available: bool = Field(description='Whether the feature works for new photos.')
     sentence: str | None = Field(description='What is lost, shown as a banner; null when it works.')
-    needs: list[ProcessingStage]
+    needs: list[S]
+
+
+class FeatureEffect(FeatureEffectOf[ProcessingStage]):
+    pass
 
 
 class LinkedSwitch(_Wire):
@@ -169,11 +187,11 @@ class BackfillReprocess(_Wire):
     dry_run: bool = False
 
 
-class BackfillStep(_Wire):
+class BackfillStepOf[S: str](_Wire):
     """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
     the action of a run that fills the stage, never both."""
 
-    stage: ProcessingStage
+    stage: S
     sentence: str
     suggested_reprocess: BackfillReprocess | None = Field(
         description='The request to `POST .../reprocess`; null for a stage an action fills.'
@@ -190,6 +208,11 @@ class BackfillStep(_Wire):
     cluster_request: ClusterRunRequest | None = Field(
         description='The body to `POST .../clusters/runs`; set exactly for `cluster_run`.'
     )
+
+
+class BackfillStep(BackfillStepOf[ProcessingStage]):
+    """What turning a stage on offers for the photos stored while it was off: a reprocess to run, or
+    the action of a run that fills the stage, never both."""
 
 
 class ProcessingView(_Wire):
