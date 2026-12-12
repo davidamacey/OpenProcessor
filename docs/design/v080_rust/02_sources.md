@@ -638,6 +638,23 @@ The FP16 rows are the engine's FP16 tensor-core path against the FP32 reference;
 boxes of large objects are where an FP16 forward differs from FP32, as for YOLO26 s (above). The YOLOv5u large-box figure (18.8 px of a box about
 600 px wide, IoU 0.913) is the largest difference of a matched row, not a missed object.
 
+### Pose serving: the model, its placement and the key-point bar (12 Dec 2026, lane v8-vc-pose-serving)
+
+CPU only, no card. The model is Ultralytics' `yolo26s-pose.pt` from the assets release v8.4.0
+(sha256 `a083adb4...1646`, 24,151,790 bytes); the converter of `export/weights/yolo.py` (Ultralytics 8.4.220) turned it
+into a verified pair: architecture `yolo26`, task `pose`, scale `s`, input 640, one class (`person`), 222 tensors, worst
+relative error against the PyTorch forward 1.05e-5, `kpt_shape` `[17, 3]`, so a row is 6 + 3 x 17 = 57 values
+(`models/yolo26_small_pose/config.pbtxt` declares `[300, 57]`). Ultralytics' pose documentation
+([Pose Estimation](https://docs.ultralytics.com/tasks/pose/), models table, 17 COCO key points) lists `yolo26s-pose.pt`; its
+dataset page ([Pose datasets](https://docs.ultralytics.com/datasets/pose/)) gives `kpt_shape` and the `x y visible` triple.
+
+| Question | Result |
+|---|---|
+| Placement | The `rust` executor under every executor setting, gauge reason `pose_head`. The TensorRT detector tail (`models/trt/detect.rs`, `DetectorTails::of`) is lowered from a box head and its engine fills two roles, `box` and `cls`; a pose head decodes key points from a third map, so a TensorRT form needs a new tail and a third role, not only a wider rows channel (plan 13 section 4.6: then no TensorRT pose engine is built in this plan). `needed` requests no engine of a pose network and `needed --all` lists none, installed or not |
+| Install | Group `pose` in the default list, after `plate_reader`; it never gates `/ready` and is never preloaded (the engine loads it on first use) |
+| Key-point bar, FP32, proposed | key points 1e-3 px and visibility 1e-4 against the `yolors` reference. It is the detection box bar's tolerance, above the measured 5.6e-4 px (YOLO11 s pose) and 5.8e-4 px (YOLO26 s pose) and the visibility 4.1e-6 and 8.9e-6 of Wave 1b; it tightens the 2e-3 px proposed there because the measured noise is a factor 1.7 under 1e-3 |
+| FP16 and TensorRT | No bar yet. FP16 on the `rust` executor is measured in the wave; there is no TensorRT figure because there is no TensorRT pose engine |
+
 ### Window WG and family decisions
 
 | Family | Accuracy rows | Native GPU ms/batch (1, 8, max) | TensorRT ms/batch | Plan photos/s native / TensorRT | Memory native / Triton | Decision |
