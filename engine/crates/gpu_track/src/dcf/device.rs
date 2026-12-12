@@ -32,7 +32,7 @@ use super::backend::{DcfError, Raw, Request, Update, VisualBackend};
 use super::params::{DcfParams, REGULARISATION};
 use cudakit::cudarc::driver::{
     CudaEvent, CudaSlice, CudaStream, DevicePtr, DeviceRepr, PinnedHostSlice, ValidAsZeroBits,
-    result,
+    result, sys,
 };
 use gpu_nn::kernels::track::{Batch, FrameSpan, Span, SpanMut, StateSpans, StateSpansMut, Track};
 use gpu_nn::kernels::{NnRuntime, new_stream};
@@ -199,7 +199,10 @@ struct Staging {
 }
 
 /// The marker of the upload copy: one event, made with the backend and recorded again after each
-/// copy (`CU_EVENT_DISABLE_TIMING`, the cheaper kind), so a call creates no event.
+/// copy, so a call creates no event. It blocks the waiting thread instead of spinning
+/// (`CU_EVENT_BLOCKING_SYNC`, the flag cudarc gives the event of its own pinned slices; CUDA Driver
+/// API, `cuEventCreate`), so a host that finds the copy still queued, a busy card, sleeps until it
+/// has run; when the copy has finished long before, as it normally has, the wait returns at once.
 struct CopyEvent {
     event: CudaEvent,
     stream: Arc<CudaStream>,
@@ -259,7 +262,9 @@ impl GpuBackend {
             out: DevBuf::zeroed(&stream, targets * (4 + 2 * n * n))?,
         };
         let upload_guard = BlockGuard::new(CopyEvent {
-            event: context.new_event(None).map_err(fault)?,
+            event: context
+                .new_event(Some(sys::CUevent_flags::CU_EVENT_BLOCKING_SYNC))
+                .map_err(fault)?,
             stream: Arc::clone(&stream),
         });
         // SAFETY: both blocks are zeroed before they are used; the write-combined upload block is

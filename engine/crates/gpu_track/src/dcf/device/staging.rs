@@ -9,6 +9,13 @@
 //! waited for by the host, on that event only and never on the stream, before the block is written
 //! again. The copy is the first thing a call queues, so the event is normally complete long before
 //! the next call writes.
+//!
+//! cudarc's own pinned slice already carries such an event (`PinnedHostSlice::as_mut_slice` waits
+//! for it, in cudakit 0.3.0's `cudarc` 0.19.10), but it is private and only cudarc's own copy calls
+//! record it, as `stream_synced_slice` does; they take a `CudaSlice` and add a `cuStreamWaitEvent`
+//! and the slice's events to each copy, which is the cost this backend avoids by copying to raw
+//! device addresses. So the copy records an event of its own, and the accessor's wait on the
+//! slice's never recorded event returns at once.
 
 use super::DeviceError;
 
