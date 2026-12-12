@@ -1957,7 +1957,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 |---|---|---|---|
 | POST | `/ingest/image` | `IngestImageRequest`: `path`, `source` (`extra='forbid'`) | `IngestImageResponse` |
 | POST | `/ingest/batch` | `IngestBatchRequest`: `items: [{path, source}]` (required, non-empty), `ingest_run_id` (optional tag, at most 64 characters; `extra='forbid'`) | `BatchIngestResponse` |
-| POST | `/ingest/upload` | multipart: `images` (files), `image_paths` (JSON list of identifiers, optional), `source`, `run_id`, `stages` (JSON object of the stages this upload skips, each `false`, optional) | `BatchIngestResponse` |
+| POST | `/ingest/upload` | multipart: `images` (files), `image_paths` (JSON list of identifiers, optional), `source`, `run_id`, `stages` (JSON object of the stages this upload skips, each `false`, optional), `stages_by_file` (JSON object from a file's 0-based position among the `images` to `{"stages": {...}}`, the stages that file skips on top of `stages`; optional; a key that is not the position of a sent file, a value that is not an object or a key other than `stages` is `422`; more than 8 distinct effective sets is `422 too_many_stage_sets`; a `true` the run's set has off is `422 processing_invalid` `stage_not_in_choice`; the core `/ingest` routes refuse the field) | `BatchIngestResponse` |
 | POST | `/ingest/path_lookup` | `{image_paths}` (at most 10,000) | `{known_paths: {path: image_id}}` |
 | GET | `/ingest/config` | | limits |
 | GET | `/ingest/status` | query `run_id` | `{total, by_source[], by_day[]}` |

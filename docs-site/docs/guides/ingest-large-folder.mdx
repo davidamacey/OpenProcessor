@@ -162,6 +162,22 @@ For a share the server cannot mount, `scripts/curation/ingest_upload.py --root D
 uploads the bytes from the client; they are copied into the project's upload root, so
 plan disk for them.
 
+**Different tasks for different files.** An upload can give single photos their own task set, so the photos of one
+batch differ (for example OCR only for scans, detection and faces for people shots). The set of a photo can only
+narrow the run's set, which narrows the project's choice; it never adds a task the project has off. With
+`ingest_upload.py`, list the photos in a JSON Lines file and pass it with `--file-stages`:
+
+```text
+{"path": "/media/archive/scans/a.tif", "stages": {"faces": false, "detect": false}}
+{"path": "/media/archive/people/b.jpg", "stages": {"ocr": false}}
+```
+
+The upload form's `stages_by_file` field carries the same thing (a JSON object from a file's 0-based position in the
+upload to `{"stages": {...}}`). One upload may name at most 8 different effective sets (more is refused with
+`too_many_stage_sets`), a stage a file turns on past the run's set is refused with `processing_invalid`
+(`stage_not_in_choice`), and both refusals come before any photo is stored. A direct-to-bucket upload keeps the
+run's set for every file. Folder and manifest runs (`bulk_ingest.py`) take one set per run.
+
 **Cropwright:** Ingest page, **Bulk ingest (folder or manifest)**. Choose Folder or
 Manifest, enter the container path, press **Start bulk ingest**. **Advanced** sets
 extensions, batch size and concurrency. The run belongs to the server and keeps going
