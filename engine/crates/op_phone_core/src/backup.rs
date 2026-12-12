@@ -12,6 +12,7 @@ use crate::cancel::Cancelled;
 use crate::client::tus::{OnProgress, UploadJob, UploadOutcome, upload_fields};
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::content_key::{FileHashes, hash_file};
+use crate::import_batches::batches;
 use crate::planner::{
     apply_check, apply_verify, check_batch, drop_outside_scope, list_assets, needs_hashing,
     plan_uploads, record_changed_under, record_failure, record_hashes, record_started,
@@ -28,8 +29,8 @@ use crate::store::waiting::{WaitingItem, WaitingTotals, waiting, waiting_totals}
 use crate::store::{Store, StoreError};
 use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
 use crate::wire::{
-    CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, MAX_IMPORT_ITEMS,
-    PhoneConfig, PhoneDevice, VerifyResult,
+    CheckItem, DeviceReport, ImportBatchRequest, ImportBatchResult, ImportItem, PhoneConfig,
+    PhoneDevice, VerifyResult,
 };
 
 /// Why a backup step failed.
@@ -546,7 +547,8 @@ impl Backup {
     }
 
     /// Send what PhotoKit knows of photos now on the server (`POST .../imports/phone/batch`), in
-    /// batches of at most [`MAX_IMPORT_ITEMS`]. The photo is named by the image id its original was
+    /// batches of at most [`MAX_IMPORT_ITEMS`](crate::wire::MAX_IMPORT_ITEMS), each opening with the album
+    /// records its photos name ([`batches`]). The photo is named by the image id its original was
     /// stored under; one with no uploaded original yet is skipped.
     ///
     /// # Errors
@@ -565,10 +567,8 @@ impl Backup {
                 None => summary.skipped += 1,
             }
         }
-        for chunk in items.chunks(MAX_IMPORT_ITEMS) {
-            let request = ImportBatchRequest {
-                items: chunk.to_vec(),
-            };
+        for batch in batches(items) {
+            let request = ImportBatchRequest { items: batch };
             let result: ImportBatchResult = self.client.import_batch(&request, cancel).await?;
             summary.written += result.written;
             summary.unchanged += result.unchanged;

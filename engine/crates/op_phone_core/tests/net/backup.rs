@@ -302,12 +302,18 @@ async fn the_import_batch_names_each_photo_by_device_and_ref_and_skips_unknown_o
 
     assert_eq!((summary.written, summary.skipped), (1, 1));
     let bodies = calls.bodies.lock().unwrap();
-    let item = &bodies[0]["items"][0];
+    // The album record opens the batch; the photo that names it follows.
+    let album = &bodies[0]["items"][0];
+    assert_eq!(album["subject_kind"], "album");
+    assert_eq!(album["source_ref"], "Trip");
+    assert_eq!(album["title"], "Trip");
+    let item = &bodies[0]["items"][1];
+    assert_eq!(item["albums"], json!(["Trip"]));
     assert_eq!(item["source_ref"], format!("{DEVICE}/L0000"));
     assert_eq!(item["image_id"], format!("{:0>32}", "L0000"));
     assert_eq!(item["subject_kind"], "photo");
     assert_eq!(item["favourite"], true);
-    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(bodies[0]["items"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
