@@ -9,7 +9,6 @@
   import { untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
-  import Chip from '$components/ui/Chip.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type {
@@ -17,16 +16,17 @@
     SendToProjectJobResult,
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { plural } from '$lib/format/plural';
   import {
     checkParts,
     sendParts,
+    sentWords,
     type SendCounts,
     type SendTarget,
   } from '$lib/library/sendToProject';
   import { listProjectPages } from '$lib/projects/projectPages';
   import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
+  import SendCountsView from './SendCountsView.svelte';
   import SendDone from './SendDone.svelte';
 
   interface Props {
@@ -169,7 +169,9 @@
   }
 
   const sending = $derived(phase.name === 'sending');
-  const canSend = $derived(check === 'ready' && counts !== null && counts.photos > 0);
+  const canSend = $derived(
+    check === 'ready' && counts !== null && counts.photos + counts.stills > 0,
+  );
   const reason = $derived(
     targetWire === null
       ? target === 'existing'
@@ -179,7 +181,7 @@
         : 'Name the new project first'
       : check === 'checking'
         ? 'Counting what would be copied'
-        : counts?.photos === 0
+        : counts?.photos === 0 && counts.stills === 0
           ? 'None of these photos can be sent'
           : check === 'failed'
             ? 'Fix what the message above says'
@@ -311,34 +313,7 @@
           {checkError}
         </p>
       {:else if counts}
-        <p class="text-body text-fg-1 tabular-nums" data-testid="send-counts">
-          {plural(counts.photos, 'photo')}{includeItems
-            ? ` and ${plural(counts.items, 'object')}`
-            : ''}
-        </p>
-        {#if includeItems && counts.classes.length > 0}
-          <ul class="mt-2 flex flex-wrap gap-1.5" data-testid="send-classes">
-            {#each counts.classes as c (c.class_name)}
-              <li>
-                <Chip tone="accent">{c.class_name} {c.count.toLocaleString()}</Chip>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if counts.left > 0}
-          <p class="mt-2 text-meta text-warn-text" data-testid="send-left-out">
-            {plural(counts.left, 'photo')} left out by your rules.
-          </p>
-        {/if}
-        {#if counts.trashed > 0}
-          <p class="mt-2 text-meta text-warn-text" data-testid="send-left-out-trashed">
-            {plural(counts.trashed, 'photo')} left out because
-            {counts.trashed === 1 ? 'it is' : 'they are'} in the trash.
-          </p>
-        {/if}
-        {#if counts.photos === 0}
-          <p class="mt-2 text-meta text-warn-text">None of these photos can be sent.</p>
-        {/if}
+        <SendCountsView {counts} {includeItems} />
       {/if}
     </div>
 
@@ -353,7 +328,9 @@
         data-testid="send-apply"
         onclick={() => void send()}
       >
-        {counts && canSend ? `Send ${plural(counts.photos, 'photo')}` : 'Send photos'}
+        {counts && canSend
+          ? `Send ${sentWords(counts.photos, counts.stills, null)}`
+          : 'Send photos'}
       </Button>
     </div>
   {:else if phase.name === 'sending'}

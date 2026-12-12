@@ -4,7 +4,12 @@ vi.mock('$lib/api_librarySend', () => ({ postSendToProject: vi.fn() }));
 vi.mock('$lib/jobs/followJob', () => ({ followJob: vi.fn() }));
 import { postSendToProject } from '$lib/api_librarySend';
 import { followJob } from '$lib/jobs/followJob';
-import { combinedStatus, sendParts, sumAnswers } from '$lib/library/sendToProject';
+import {
+  combinedStatus,
+  sendParts,
+  sentWords,
+  sumAnswers,
+} from '$lib/library/sendToProject';
 
 const part = (n: string) => ({ image_ids: [n], filter: null, buckets: null });
 const answer = (over: Record<string, unknown> = {}) => ({
@@ -61,6 +66,28 @@ describe('sumAnswers, photos left out of the trash', () => {
   });
 });
 
+describe('sumAnswers, videos', () => {
+  it('adds the served kept stills and their boxes of every part', () => {
+    const total = sumAnswers([
+      answer({ n_video_stills: 3, n_still_boxes: 7 }),
+      answer({ n_video_stills: 2, n_still_boxes: 1 }),
+      answer(),
+    ] as never);
+    expect(total.stills).toBe(5);
+    expect(total.stillBoxes).toBe(8);
+  });
+});
+
+describe('sentWords', () => {
+  it('names photos, video stills and objects as served, leaving out what is zero or off', () => {
+    expect(sentWords(3, 2, 7)).toBe('3 photos, 2 video stills and 7 objects');
+    expect(sentWords(1, 1, null)).toBe('1 photo and 1 video still');
+    expect(sentWords(0, 4, 9)).toBe('4 video stills and 9 objects');
+    expect(sentWords(5, 0, null)).toBe('5 photos');
+    expect(sentWords(2, 0, 0)).toBe('2 photos and 0 objects');
+  });
+});
+
 describe('combinedStatus', () => {
   it('is running while any part runs, then queued, else the first status', () => {
     expect(combinedStatus(['queued', 'running'])).toBe('running');
@@ -85,6 +112,9 @@ describe('sendParts', () => {
           n_items_copied: 3,
           n_classes_copied: 1,
           n_left_out_by_rules: 0,
+          n_video_stills_copied: 4,
+          n_still_items_copied: 6,
+          n_video_stills_failed: 1,
         }),
       )
       .mockResolvedValueOnce(
@@ -93,6 +123,9 @@ describe('sendParts', () => {
           n_items_copied: 1,
           n_classes_copied: 2,
           n_left_out_by_rules: 1,
+          n_video_stills_copied: 1,
+          n_still_items_copied: 3,
+          n_video_stills_failed: 0,
         }),
       );
     const sent = await sendParts([part('a'), part('b')], { slug: 'cars' }, true, vi.fn());
@@ -104,9 +137,9 @@ describe('sendParts', () => {
         n_items_copied: 4,
         n_classes_copied: 2,
         n_left_out_by_rules: 1,
-        n_video_stills_copied: 0,
-        n_still_items_copied: 0,
-        n_video_stills_failed: 0,
+        n_video_stills_copied: 5,
+        n_still_items_copied: 9,
+        n_video_stills_failed: 1,
       },
     });
     const bodies = vi.mocked(postSendToProject).mock.calls.map((c) => c[0]);

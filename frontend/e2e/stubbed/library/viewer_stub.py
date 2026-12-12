@@ -605,6 +605,9 @@ class Sends:
     jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
     left_out: int = 0
     trashed: int = 0
+    stills: int = 0
+    still_boxes: int = 0
+    stills_failed: int = 0
     job_error: str | None = None
 
 
@@ -643,6 +646,8 @@ def serve_sends(stub: Any, total: int = 1204, n_months: int = 24) -> Sends:
             'dry_run': body['dry_run'],
             'n_photos': photos,
             'n_items': items,
+            'n_video_stills': sends.stills,
+            'n_still_boxes': sends.still_boxes if body['include_items'] else 0,
             'classes': classes,
             'n_left_out_by_rules': sends.left_out,
             'n_left_out_trashed': sends.trashed,
@@ -668,6 +673,9 @@ def serve_sends(stub: Any, total: int = 1204, n_months: int = 24) -> Sends:
                 'n_items_copied': made['items'],
                 'n_classes_copied': 2 if made['items'] else 0,
                 'n_left_out_by_rules': sends.left_out,
+                'n_video_stills_copied': sends.stills - sends.stills_failed,
+                'n_still_items_copied': sends.still_boxes if made['items'] else 0,
+                'n_video_stills_failed': sends.stills_failed,
             },
             'error_code': 'copy_failed' if failed else None,
             'error_message': sends.job_error,
