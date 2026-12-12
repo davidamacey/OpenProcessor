@@ -202,7 +202,7 @@ def _ask(client: Any, plan_json: bytes, rgb: np.ndarray, names: Sequence[str]) -
     import cv2
     import tritonclient.grpc as grpcclient
 
-    from src.domain import frame_engine_wire as wire
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
     ok, png = cv2.imencode('.png', rgb[:, :, ::-1])
     if not ok:
@@ -213,7 +213,7 @@ def _ask(client: Any, plan_json: bytes, rgb: np.ndarray, names: Sequence[str]) -
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
     result = client.infer(wire.MODEL_NAME, inputs, client_timeout=300)
-    status = result.as_numpy(wire.STATUS)[0].decode()
+    status = result.as_numpy(engine_out.STATUS)[0].decode()
     if status != wire.STATUS_OK:
         raise RowError(f'the engine answered {status}')
     return {n: result.as_numpy(n) for n in names}
