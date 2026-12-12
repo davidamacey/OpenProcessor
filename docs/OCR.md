@@ -285,7 +285,7 @@ today's 960 size finds 10% of the 12-pixel text and 44% of the 16-pixel text. Ti
 A region profile can read each region cut with one dedicated model instead of the detector and the recogniser above. The model reads the whole cut as one line of at most 10 characters (`plate_reader`: `cct-s-v2-global-model` of `fast-plate-ocr` 1.1.0, whose code is MIT; its weights' training data are not stated by the publisher, see [ATTRIBUTION.md](../ATTRIBUTION.md)). It is part of the default install (the plate reader that reads each plate cut beside PP-OCR); this builds it again alone:
 
 ```bash
-./openprocessor models install --only identity_text
+./openprocessor models install --only plate_text
 ```
 
 The profile picks it with `text_recognizer: line_reader`, `text_line_reader_model` and `text_line_reader_version` (all three are served by `GET /config/vocabulary` and checked on validation: the model must be in the model repository and loaded on activation). A profile with `text_recognizer: ocr`, the default, reads as described above.
@@ -301,7 +301,7 @@ With `text_recognizer: pair` the region worker reads each cut twice, with PP-OCR
 | One read, the other read nothing valid | The one text, tier `partial`, choice `ocr_only` or `line_reader_only` |
 | Neither | No text |
 
-The tier comes from the agreement, never from a character probability, so `text_confident_char_min` has no effect (validation warns). The two readers see the same pixels and their errors are correlated, so the agreement is a measured tier, not a proof. A valid vote still ranks above both. The region worker and the re-read job store one `box_texts` row per reader that read, `line_reader` and `ocr`, each under its own model and version (PP-OCR's row keeps no probability when the line reader's text is the one shown); a single-reader profile stores the one `ocr` row it always did. The fold reads both rows and applies the same rule. `GET .../identity_text/words` serves the words of each agreement.
+The tier comes from the agreement, never from a character probability, so `text_confident_char_min` has no effect (validation warns). The two readers see the same pixels and their errors are correlated, so the agreement is a measured tier, not a proof. A valid vote still ranks above both. The region worker and the re-read job store one `box_texts` row per reader that read, `line_reader` and `ocr`, each under its own model and version (PP-OCR's row keeps no probability when the line reader's text is the one shown); a single-reader profile stores the one `ocr` row it always did. The fold reads both rows and applies the same rule. `GET .../plate_text/words` serves the words of each agreement.
 
 Unlike `line_reader`, a `pair` profile activates when the line reader is not installed: validation answers the warning `reader_missing` (never an error), and a run that asks `line_reader_installed` first reads with PP-OCR alone. Every other missing model, PP-OCR's included, still refuses the profile.
 

@@ -1,7 +1,7 @@
 """An export made with a filter on text records that the filter was used and never its value.
 
 ``manifest.json`` is copied into training sets and experiment artifacts and is not a place for a
-reading of text on an object: the filter's ``region_text`` (a plate typed into the search) and
+reading of plate text: the filter's ``region_text`` (a plate typed into the search) and
 ``item_text`` stay out of it, a flag says a text filter narrowed the export. Synthetic marker only.
 """
 

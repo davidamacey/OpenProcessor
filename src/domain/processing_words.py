@@ -117,7 +117,7 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'clustering': 'Place the objects stored before into clusters.',
 }
 
-LINKED_IDENTITY_TEXT: Final = 'Plate and sign text on objects is set in its own section.'
+LINKED_PLATE_TEXT: Final = 'Plate text is set in its own section.'
 LINKED_VLM: Final = 'AI labeling is set in its own section.'
 LINKED_VIDEO: Final = 'This page covers photos. Videos are analyzed with their own settings.'
 

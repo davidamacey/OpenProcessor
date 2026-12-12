@@ -1,5 +1,5 @@
 """``read_candidates``: the near form turns the folds ``txt.near_folds`` found into the equality the
-statement runs (the database half is ``tests/db/test_identity_text_library_search_plans.py``)."""
+statement runs (the database half is ``tests/db/test_plate_text_library_search_plans.py``)."""
 
 from __future__ import annotations
 

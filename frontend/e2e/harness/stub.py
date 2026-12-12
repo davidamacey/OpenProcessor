@@ -14,9 +14,9 @@ from fixtures.contract import cluster_card, cluster_facets, embedding_spaces, fi
 from fixtures.wire import (
     REGION_PROFILE,
     REGION_TAB_LABEL,
-    identity_text_words,
     library_model,
     make_item,
+    plate_text_words,
     projects_response,
     review_tab,
     review_tabs,
@@ -439,8 +439,8 @@ class Stub:
         # for every selectable row. Default: not paused.
         # `test_projects_pause.py` overrides it with a stateful stub.
         self.on('GET', r'/pause$', self._pause_state)
-        # The words of text on an object, read by the text screens and by a box's panel.
-        self.on('GET', r'/identity_text/words$', identity_text_words())
+        # The words of plate text, read by the text screens and by a box's panel.
+        self.on('GET', r'/plate_text/words$', plate_text_words())
         # /ingest, the item-detail panel
         # and the cluster toolbar probe `GET {prefix}/datasets/formats`
         # once per project. Defaults to a 404 — a backend without

@@ -63,13 +63,13 @@ def test_a_profile_with_a_method_asks_for_a_pass() -> None:
     )
 
 
-def test_identity_text_under_the_mode_off_writes_no_vote() -> None:
+def test_plate_text_under_the_mode_off_writes_no_vote() -> None:
     profile = dataclasses.replace(
-        DetectionProfile(name='p'), text_vote_method='aligned_vote', identity_text=True
+        DetectionProfile(name='p'), text_vote_method='aligned_vote', plate_text=True
     )
     assert vote.plan_of(profile, 'off', marked=True) is None
     assert vote.plan_of(profile, 'raw', marked=True) is not None
-    plain = dataclasses.replace(profile, identity_text=False)
+    plain = dataclasses.replace(profile, plate_text=False)
     assert vote.plan_of(plain, 'off', marked=False) is not None
 
 

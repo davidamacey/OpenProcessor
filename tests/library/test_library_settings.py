@@ -25,7 +25,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.library import settings
 from src.services.library.settings import TITLE_LANGUAGES
-from src.services.system_capabilities import IdentityTextStatus
+from src.services.system_capabilities import PlateTextStatus
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -196,11 +196,11 @@ def writes(monkeypatch: pytest.MonkeyPatch):
         settings, 'calendar_repo', SimpleNamespace(clear_descriptions=clear_descriptions)
     )
 
-    async def plates() -> IdentityTextStatus:
-        return IdentityTextStatus(True, None, '', 'pair')
+    async def plates() -> PlateTextStatus:
+        return PlateTextStatus(True, None, '', 'pair')
 
     monkeypatch.setattr(settings, '_wire', wire)
-    monkeypatch.setattr(settings, 'identity_text_status', plates)
+    monkeypatch.setattr(settings, 'plate_text_status', plates)
     return SimpleNamespace(log=log, row=row)
 
 
@@ -280,9 +280,9 @@ def test_home_place_round_trips_as_a_place_ref(world: PeopleWorld) -> None:
 
 
 def _plates(
-    monkeypatch: pytest.MonkeyPatch, row: str | None, status: IdentityTextStatus
+    monkeypatch: pytest.MonkeyPatch, row: str | None, status: PlateTextStatus
 ) -> dict[str, object]:
-    from _identity_text_library import bound_library
+    from _plate_text_library import bound_library
 
     project = uuid.uuid4()
     with bound_library(monkeypatch, project) as state:
@@ -290,18 +290,18 @@ def _plates(
         return asyncio.run(settings._plate_reading(None, project, status))  # type: ignore[arg-type]
 
 
-_AVAILABLE = IdentityTextStatus(True, None, 'ok', 'pair')
-_NO_DETECTOR = IdentityTextStatus(False, 'model_not_built', 'install it', 'ocr_only')
+_AVAILABLE = PlateTextStatus(True, None, 'ok', 'pair')
+_NO_DETECTOR = PlateTextStatus(False, 'model_not_built', 'install it', 'ocr_only')
 
 
 def test_a_library_with_no_policy_row_reads_plates_when_the_detector_is_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert _plates(monkeypatch, None, _AVAILABLE) == {
-        'identity_text_mode': 'raw',
-        'identity_text_available': True,
-        'identity_text_unavailable_reason': None,
-        'identity_text_reader': 'pair',
+        'plate_text_mode': 'raw',
+        'plate_text_available': True,
+        'plate_text_unavailable_reason': None,
+        'plate_text_reader': 'pair',
     }
 
 
@@ -309,28 +309,28 @@ def test_a_missing_detector_is_served_as_unavailable_with_its_reason_and_the_rea
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     got = _plates(monkeypatch, 'raw', _NO_DETECTOR)
-    assert got['identity_text_available'] is False
-    assert got['identity_text_unavailable_reason'] == 'model_not_built'
-    assert got['identity_text_reader'] == 'ocr_only'
+    assert got['plate_text_available'] is False
+    assert got['plate_text_unavailable_reason'] == 'model_not_built'
+    assert got['plate_text_reader'] == 'ocr_only'
 
 
 def test_the_ceiling_off_wins_over_the_row_and_names_itself_as_the_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from _identity_text_library import bound_library
+    from _plate_text_library import bound_library
 
     project = uuid.uuid4()
     with bound_library(monkeypatch, project) as state:
         state['row'] = 'raw'
         monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
         got = asyncio.run(settings._plate_reading(None, project, _AVAILABLE))  # type: ignore[arg-type]
-    assert got['identity_text_mode'] == 'off'
-    assert got['identity_text_available'] is False
-    assert got['identity_text_unavailable_reason'] == 'ceiling_off'
+    assert got['plate_text_mode'] == 'off'
+    assert got['plate_text_available'] is False
+    assert got['plate_text_unavailable_reason'] == 'ceiling_off'
 
 
 def test_a_library_that_chose_off_is_served_off_but_available(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     got = _plates(monkeypatch, 'off', _AVAILABLE)
-    assert (got['identity_text_mode'], got['identity_text_available']) == ('off', True)
+    assert (got['plate_text_mode'], got['plate_text_available']) == ('off', True)

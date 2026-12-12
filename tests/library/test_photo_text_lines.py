@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from _identity_text_library import bound_library
+from _plate_text_library import bound_library
 
 from src.db.repos import library_photo_reads as reads
 from src.routers.curation import library_photos

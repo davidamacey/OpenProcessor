@@ -51,9 +51,9 @@ class LibraryFilterSpec:
     size_max_bytes: int | None = None
     colour: tuple[str, ...] | None = None
     media_kind: str | None = None
-    identity_text: str | None = None
-    identity_text_match: TextMatch | None = None
-    identity_text_to_check: bool | None = None
+    plate_text: str | None = None
+    plate_text_match: TextMatch | None = None
+    plate_text_to_check: bool | None = None
     # a term of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
 

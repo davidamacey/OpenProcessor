@@ -67,7 +67,7 @@
     type FacetFieldName,
   } from '$lib/library/facets';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
-  import { identityTextWords as plateWords } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as plateWords } from '$lib/plateText/wordsStore.svelte';
   import { ColourStore } from '$lib/library/colourStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
   import { encoderMismatchMessage } from '$lib/library/encoderMismatch';
@@ -135,7 +135,7 @@
   const suggest = new SuggestStore();
   // A plate chip names its match with a served word.
   $effect(() => {
-    if (search.filter.identity_text) void plateWords.ensure();
+    if (search.filter.plate_text) void plateWords.ensure();
   });
   $effect(() => {
     void colours.load();

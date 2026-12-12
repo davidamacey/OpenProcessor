@@ -30,13 +30,13 @@ from src.db.queries.library_filter import (
     colour,
     events,
     folders,
-    identity_text,
     location,
     media,
     media_kind,
     objects,
     people,
     place,
+    plate_text,
     quality,
     size,
     stacks,
@@ -137,11 +137,11 @@ FAMILIES: dict[str, LibraryFamily] = {
     'utility': LibraryFamily(
         utility.FIELDS, utility.clauses, utility.condition, utility.RULE_FIELDS
     ),
-    'identity_text': LibraryFamily(
-        identity_text.FIELDS,
-        identity_text.clauses,
-        identity_text.condition,
-        identity_text.RULE_FIELDS,
+    'plate_text': LibraryFamily(
+        plate_text.FIELDS,
+        plate_text.clauses,
+        plate_text.condition,
+        plate_text.RULE_FIELDS,
     ),
 }
 

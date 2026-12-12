@@ -4,14 +4,11 @@
  * another edit is never edited blind).
  */
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  IdentityTextReading,
-  PhotoIdentityTextReadings,
-} from '$contracts/ts/libraryWire';
+import type { PlateTextReading, PhotoPlateTextReadings } from '$contracts/ts/libraryWire';
 import { ApiError } from '$lib/api_errors';
 import { PlateReadings, type PlateApi } from './plateReadings.svelte';
 
-const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading => ({
+const reading = (over: Partial<PlateTextReading> = {}): PlateTextReading => ({
   vehicle_item: 'v1',
   box_id: 'b1',
   bbox_norm: [0.1, 0.1, 0.2, 0.2],
@@ -23,7 +20,7 @@ const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading =
   source: 'machine',
   ...over,
 });
-const answer = (...readings: IdentityTextReading[]): PhotoIdentityTextReadings => ({
+const answer = (...readings: PlateTextReading[]): PhotoPlateTextReadings => ({
   image_id: 'p1',
   readings,
 });
@@ -77,9 +74,7 @@ describe('the readings of the open photo', () => {
 
   it('is off, with the served sentence, while plate reading is off', async () => {
     const a = api({
-      get: vi
-        .fn()
-        .mockRejectedValue(refusal('identity_text_off', 'Plate reading is off.')),
+      get: vi.fn().mockRejectedValue(refusal('plate_text_off', 'Plate reading is off.')),
     });
     const store = new PlateReadings(a);
     await store.ensure('p1');
@@ -127,7 +122,7 @@ describe('the readings of the open photo', () => {
   });
 
   it('refuses a second write while one is in flight', async () => {
-    let finish: (v: PhotoIdentityTextReadings) => void = () => {};
+    let finish: (v: PhotoPlateTextReadings) => void = () => {};
     const a = api({
       correct: vi.fn().mockReturnValue(new Promise((r) => (finish = r))),
     });

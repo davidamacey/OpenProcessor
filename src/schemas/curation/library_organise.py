@@ -165,24 +165,24 @@ class LibraryFilter(LibraryWire):
     media_kind: MediaKind | None = Field(
         default=None, description='`video` lists videos only; `photo` leaves videos out.'
     )
-    identity_text: str | None = Field(
+    plate_text: str | None = Field(
         default=None,
         min_length=1,
         max_length=64,
         description='A plate text read in the photo; `ABC-123` and `ABC123` are the same plate. '
-        'Refused with 400 `identity_text_off` while plate reading is off, `text_too_short` for a '
+        'Refused with 400 `plate_text_off` while plate reading is off, `text_too_short` for a '
         'fragment under 3 letters or digits.',
     )
-    identity_text_match: PlateMatch | None = Field(
+    plate_text_match: PlateMatch | None = Field(
         default=None,
         description='`exact` (the default): the whole plate. `fragment`: a part of it (3 characters or more). '
         '`fuzzy`: up to 2 wrong characters (3 to 12 characters).',
     )
 
-    identity_text_to_check: bool | None = Field(
+    plate_text_to_check: bool | None = Field(
         default=None,
         description='`true` lists the photos holding a plate the two readers read differently, the ones '
-        'to check. Refused with 400 `identity_text_off` while plate reading is off.',
+        'to check. Refused with 400 `plate_text_off` while plate reading is off.',
     )
 
     @field_validator('rule')
@@ -203,8 +203,8 @@ class LibraryFilter(LibraryWire):
 
     @model_validator(mode='after')
     def _plate_match_names_a_plate(self) -> Self:
-        if self.identity_text_match is not None and self.identity_text is None:
-            raise ValueError('identity_text_match needs identity_text')
+        if self.plate_text_match is not None and self.plate_text is None:
+            raise ValueError('plate_text_match needs plate_text')
         return self
 
     @model_validator(mode='after')
@@ -443,16 +443,16 @@ class PhotoText(LibraryResponse):
     )
 
 
-IdentityTextState = Literal['off', 'pending', 'done', 'none_found']
+PlateTextState = Literal['off', 'pending', 'done', 'none_found']
 
 
-class PhotoIdentityText(LibraryResponse):
+class PhotoPlateText(LibraryResponse):
     """What the plate reading found in a photo, for the info panel's one line. The readings
-    themselves come from `GET {L}/photos/{image_id}/identity_text`."""
+    themselves come from `GET {L}/photos/{image_id}/plate_text`."""
 
     model_config = example(state='done', count=2, to_check=1)
 
-    state: IdentityTextState = Field(
+    state: PlateTextState = Field(
         description='`off` while plate reading is off for the library, `pending` until the photo '
         'has been read, `done` when it holds a reading, `none_found` when it was read and holds none.'
     )
@@ -580,7 +580,7 @@ class PhotoDetail(LibraryResponse):
         place=sample(PlaceWire),
         objects=[sample(ObjectCount)],
         text=sample(PhotoText),
-        identity_text=sample(PhotoIdentityText),
+        plate_text=sample(PhotoPlateText),
         title=None,
         caption=None,
         keywords=['Travel/Portugal'],
@@ -618,7 +618,7 @@ class PhotoDetail(LibraryResponse):
     place: PlaceWire | None
     objects: list[ObjectCount]
     text: PhotoText
-    identity_text: PhotoIdentityText
+    plate_text: PhotoPlateText
     title: str | None
     caption: str | None
     keywords: list[str] = Field(description='Keyword paths.')

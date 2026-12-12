@@ -93,8 +93,8 @@ OBJECTS_SQL = text(
     'GROUP BY 1 ORDER BY n DESC, class_name'
 )
 # CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
-# at most :cap. While text on objects is off for the marked regions (:hide) a line at least half
-# inside a region box is left out (the S5 rule of ``identity_text_purge``, as a read: ``items`` by
+# at most :cap. While plate text is off for the marked regions (:hide) a line at least half
+# inside a region box is left out (the S5 rule of ``plate_text_purge``, as a read: ``items`` by
 # ``ix_items_photo_key``, ``box_state`` by ``uq_box_state_item_box``).
 TEXT_LINES_SQL = text(
     'SELECT tl.seq, tl.text, tl.box_norm, tl.polygon, tl.rec_score FROM text_lines tl '  # nosec B608 constant fragments only
@@ -299,7 +299,7 @@ async def photo_text_lines(
     cap: int,
 ) -> list[Mapping[str, Any]]:
     """The whole-photo lines of a photo in reading order (CT1), at most ``cap``; ``hide_marked`` leaves
-    out a line that lies on a box of a region marked as text on an object."""
+    out a line that lies on a box of a region marked as plate text."""
     rows = await session.execute(
         TEXT_LINES_SQL,
         {

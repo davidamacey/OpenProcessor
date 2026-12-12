@@ -25,7 +25,7 @@ import structlog
 from _storage_seed import analyser
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from test_identity_text_canary import tables_holding
+from test_plate_text_canary import tables_holding
 
 from src.core import logging as app_logging
 from src.db.repos import entity_words as words

@@ -55,7 +55,7 @@ CALENDAR_MATCH_DECIDERS = ('person', 'auto')
 TRUST_OFFERS = ('disable', 'auto_accept')
 RENDER_PRESETS = ('landscape_1080p', 'portrait_1080p', 'square_1080p')
 RENDER_STATES = ('queued', 'running', 'done', 'failed', 'stale')
-IDENTITY_TEXT_MODES = ('off', 'raw')
+PLATE_TEXT_MODES = ('off', 'raw')
 MEANING_KINDS = ('theme', 'event_kind', 'utility', 'setting')
 MEANING_MODES = ('photo', 'group')
 
@@ -591,12 +591,12 @@ class RenderMember(Base):
     project_id: Mapped[uuid.UUID] = project_column()
 
 
-class IdentityTextPolicy(Base):
-    """The privacy mode of text on an object, one row per project (no row reads as ``raw``)."""
+class PlateTextPolicy(Base):
+    """The privacy mode of plate text, one row per project (no row reads as ``raw``)."""
 
-    __tablename__ = 'identity_text_policies'
+    __tablename__ = 'plate_text_policies'
     __table_args__ = (
-        check('mode', in_list('mode', IDENTITY_TEXT_MODES)),
+        check('mode', in_list('mode', PLATE_TEXT_MODES)),
         check('raw_retention_days', 'raw_retention_days IS NULL OR raw_retention_days >= 1'),
     )
 

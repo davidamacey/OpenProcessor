@@ -1,9 +1,9 @@
-"""Job kinds of text on an object (research plate text plan 09h section 5.3, vote named as in
+"""Job kinds of plate text (research plate text plan 09h section 5.3, vote named as in
 INTERFACE.md section 4 of chapter 5).
 
-The four kinds (the purge of readings, ``identity_text_purge``, is started by the command line, by the
+The four kinds (the purge of readings, ``plate_text_purge``, is started by the command line, by the
 policy route when a library turns to ``off`` and by the periodic check of a library that is ``off``;
-the library's plate pass, ``library_identity_text``, finds and reads the plates of a library's photos from the
+the library's plate pass, ``library_plate_text``, finds and reads the plates of a library's photos from the
 analysis ledger) share the exclusive group ``region_text_write`` over the whole project, so no two
 writers of readings run at once and the vote sweep's start while a re-read is live answers
 ``job_busy`` and waits for its next tick. They run on the library queue. The re-read and the plate pass read
@@ -50,7 +50,7 @@ KINDS: tuple[JobKind, ...] = (
         auto_resume=True,
     ),
     JobKind(
-        name='library_identity_text',
+        name='library_plates',
         task_name='op.region_text.library_pass',
         queue=TaskQueues.LIBRARY,
         project_scope='project',
@@ -63,7 +63,7 @@ KINDS: tuple[JobKind, ...] = (
         slice_s=600,
     ),
     JobKind(
-        name='identity_text_purge',
+        name='plate_text_purge',
         task_name='op.region_text.purge',
         queue=TaskQueues.LIBRARY,
         project_scope='project',

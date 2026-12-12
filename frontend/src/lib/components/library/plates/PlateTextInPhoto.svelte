@@ -12,9 +12,9 @@
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { IdentityTextReading, PhotoDetail } from '$contracts/ts/libraryWire';
+  import type { PlateTextReading, PhotoDetail } from '$contracts/ts/libraryWire';
   import { humanizeId } from '$lib/humanizeId';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import {
     isPersonText,
     needsCheck,
@@ -29,11 +29,11 @@
 
   const MAX_CHARS = 16;
   const noun = $derived(mediaNoun(photo));
-  const phase = $derived(platePhase(photo.identity_text));
+  const phase = $derived(platePhase(photo.plate_text));
   const mine = $derived(plateReadings.imageId === photo.image_id);
   let editing = $state<string | null>(null);
   let draft = $state('');
-  let removing = $state<IdentityTextReading | null>(null);
+  let removing = $state<PlateTextReading | null>(null);
 
   onMount(() => void words.ensure());
   // Another photo: an open editor or confirm belongs to the one before.
@@ -49,17 +49,17 @@
     if (phase === 'done') untrack(() => void plateReadings.ensure(id));
   });
 
-  const key = (r: IdentityTextReading): string => `${r.vehicle_item}:${r.box_id}`;
+  const key = (r: PlateTextReading): string => `${r.vehicle_item}:${r.box_id}`;
   const tone = (tier: string | null): 'success' | 'warn' | 'neutral' =>
     tier === 'confident' ? 'success' : tier === 'partial' ? 'warn' : 'neutral';
 
-  function edit(r: IdentityTextReading): void {
+  function edit(r: PlateTextReading): void {
     plateReadings.dismissError();
     editing = key(r);
     draft = r.text;
   }
 
-  async function save(r: IdentityTextReading): Promise<void> {
+  async function save(r: PlateTextReading): Promise<void> {
     if (draft.trim() === '' || draft.trim() === r.text) {
       editing = null;
       return;

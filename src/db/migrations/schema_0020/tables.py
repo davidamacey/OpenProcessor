@@ -2,10 +2,13 @@
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``. A table is listed
 after the tables it references. Closed lists are read from the model constants, so a check and its
-model cannot differ.
+model cannot differ. The text policy's two modes are written out below: the live constant was renamed with
+the feature, and a released revision keeps its own list.
 """
 
 from __future__ import annotations
+
+from typing import Final
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
 from src.db.models.library_advanced import (
@@ -15,7 +18,6 @@ from src.db.models.library_advanced import (
     CALENDAR_PROVIDERS,
     CANDIDATE_EVIDENCE,
     EXCLUSION_DECISIONS,
-    IDENTITY_TEXT_MODES,
     MEANING_KINDS,
     MEANING_MODES,
     MEMORY_ROLES,
@@ -353,6 +355,8 @@ RENDER_MEMBERS = Table(
     ),
     (pk('render_key', 'photo_key'),),
 )
+
+IDENTITY_TEXT_MODES: Final = ('off', 'raw')
 
 IDENTITY_TEXT_POLICIES = Table(
     'identity_text_policies',

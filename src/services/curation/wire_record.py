@@ -34,11 +34,8 @@ from src.services.curation.geometry_wire import (
     LABEL_HUMAN,
     LABEL_IMPORT,
 )
-from src.services.curation.identity_text_mode import (
-    active_profile_marks_identity_text,
-    text_admitted,
-)
 from src.services.curation.image_facts import crop_preview_url, crop_thumbnail_url
+from src.services.curation.plate_text_mode import active_profile_marks_plate_text, text_admitted
 from src.services.curation.wire import (
     REGION_WIRE_KEYS,
     _api_prefix,
@@ -159,13 +156,13 @@ def _lock_label(record: ItemRecord, *, import_geometry: bool) -> str | None:
 
 def text_shown(record: ItemRecord) -> bool:
     """Whether the record's boxes may serve their readings: always, unless the active profile marks
-    its regions as identity text and the project's effective mode is ``off``."""
-    return text_admitted(record.text_mode, marked=active_profile_marks_identity_text())
+    its regions as plate text and the project's effective mode is ``off``."""
+    return text_admitted(record.text_mode, marked=active_profile_marks_plate_text())
 
 
 def record_box(box: BoxRecord, *, text_shown: bool) -> RegionBox:
     """The ``RegionBox`` of a stored box: the folded state with its readings. With ``text_shown``
-    false (the mode of text on an object is ``off``) it carries no reading field at all."""
+    false (the mode of plate text is ``off``) it carries no reading field at all."""
     served = _record_box(box)
     if text_shown:
         return served

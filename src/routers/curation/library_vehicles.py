@@ -5,7 +5,7 @@
 - ``GET {L}/vehicles/{vehicle_id}/photos``        the photos holding it, each with the reading's box
 
 Thin adapters over :mod:`src.services.library.vehicles`; ``{L}`` is ``/library`` of a library project. Every
-route answers 400 ``identity_text_off`` while plate reading is off for the library.
+route answers 400 ``plate_text_off`` while plate reading is off for the library.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _bad_cursor(exc: CursorError) -> HTTPException:
 async def get_vehicles(session: DbSessionDep, q: Annotated[VehiclesQuery, Query()]) -> VehiclePage:
     """The vehicles of the library, one per plate text as the search folds it (`ABC-123` is `ABC123`): the
     photo count, the first and last time seen and the cover photo with the clearest reading. `q` finds plate
-    texts exactly, by a fragment, or with up to two wrong characters. 400 `identity_text_off` while plate
+    texts exactly, by a fragment, or with up to two wrong characters. 400 `plate_text_off` while plate
     reading is off, `text_too_short` or `fuzzy_not_supported` for a `q` the search cannot take."""
     try:
         return await vehicles.list_vehicles(session, current_project_id(), q)
@@ -62,7 +62,7 @@ async def get_vehicles(session: DbSessionDep, q: Annotated[VehiclesQuery, Query(
     '/library/vehicles/{vehicle_id}', response_model=Vehicle, dependencies=_LIBRARY, tags=[TAG]
 )
 async def get_vehicle(vehicle_id: VehicleIdP, session: DbSessionDep) -> Vehicle:
-    """One vehicle. 400 `identity_text_off` while plate reading is off; 404 `vehicle_not_found` when no
+    """One vehicle. 400 `plate_text_off` while plate reading is off; 404 `vehicle_not_found` when no
     visible photo holds the plate."""
     return await vehicles.get_vehicle(session, current_project_id(), vehicle_id)
 
@@ -77,7 +77,7 @@ async def get_vehicle_photos(
     vehicle_id: VehicleIdP, session: DbSessionDep, q: Annotated[VehiclePhotosQuery, Query()]
 ) -> VehiclePhotos:
     """The photos holding the plate in the library's timeline order (newest first, keyset paged), each with
-    its tile and the reading of the plate in it with its box in the photo. 400 `identity_text_off`."""
+    its tile and the reading of the plate in it with its box in the photo. 400 `plate_text_off`."""
     try:
         return await vehicles.vehicle_photos(session, current_project_id(), vehicle_id, q)
     except CursorError as exc:

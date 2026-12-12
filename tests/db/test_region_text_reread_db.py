@@ -16,7 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _identity_text_world import ITEM_BOX, MACHINE, claim, marked_profile, seed_item, set_mode
+from _plate_text_world import ITEM_BOX, MACHINE, claim, marked_profile, seed_item, set_mode
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterSql

@@ -5,11 +5,11 @@
    * picture at any zoom. A reading the readers disagree on is drawn in the warning color, so the
    * person sees which plates to check. The text is plain text, never markup.
    */
-  import type { IdentityTextReading } from '$contracts/ts/libraryWire';
+  import type { PlateTextReading } from '$contracts/ts/libraryWire';
   import { needsCheck } from '$lib/library/plateView';
 
   interface Props {
-    readings: readonly IdentityTextReading[];
+    readings: readonly PlateTextReading[];
   }
   let { readings }: Props = $props();
 </script>

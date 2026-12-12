@@ -15,8 +15,6 @@ from src.services.periodic import (
     direct_upload_sweep,
     embedding_backfill,
     gpu_arbiter,
-    identity_text_purge,
-    identity_text_retention,
     ingest_dispatch,
     job_stats,
     keyword_import,
@@ -40,6 +38,8 @@ from src.services.periodic import (
     near_dup_ticks,
     open_vocab_sweep,
     phone_upload_sweep,
+    plate_text_purge,
+    plate_text_retention,
     project_delete_sweep,
     project_size_reconcile,
     region_text_vote,
@@ -306,16 +306,16 @@ def region_text_vote_tick() -> None:
     run_periodic('region_text_vote', region_text_vote.tick())
 
 
-@app.task(name='op.periodic.identity_text_purge', **_TICK)
-def identity_text_purge_tick() -> None:
+@app.task(name='op.periodic.plate_text_purge', **_TICK)
+def plate_text_purge_tick() -> None:
     """Start the purge of plate text in each library whose effective mode is off while it still holds a reading."""
-    run_periodic('identity_text_purge', identity_text_purge.tick())
+    run_periodic('plate_text_purge', plate_text_purge.tick())
 
 
-@app.task(name='op.periodic.identity_text_retention', **_TICK)
-def identity_text_retention_tick() -> None:
+@app.task(name='op.periodic.plate_text_retention', **_TICK)
+def plate_text_retention_tick() -> None:
     """Start the purge of plate text older than the project's "keep for N days" setting."""
-    run_periodic('identity_text_retention', identity_text_retention.tick())
+    run_periodic('plate_text_retention', plate_text_retention.tick())
 
 
 @app.task(name='op.periodic.staged_analysis', **_TICK)

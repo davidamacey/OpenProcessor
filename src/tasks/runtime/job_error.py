@@ -2,7 +2,7 @@
 
 A database error's text can hold the row or the parameters of the statement that failed
 (PostgreSQL's ``DETAIL: Failing row contains (...)`` and ``Key (col)=(value)``, SQLAlchemy's
-``[parameters: ...]``), and a job that wrote a reading of text on an object fails with exactly that.
+``[parameters: ...]``), and a job that wrote a reading of plate text fails with exactly that.
 So a database error is stored as its type and SQLSTATE only; any other error keeps its message, minus
 the lines that carry a statement's parameters or a DETAIL (:func:`src.utils.log_redaction.scrub_leaking_lines`).
 """

@@ -11,18 +11,18 @@ const api = vi.hoisted(() => ({
   correctReading: vi.fn(),
   rejectReading: vi.fn(),
   drawReading: vi.fn(),
-  getIdentityTextWords: vi.fn(),
+  getPlateTextWords: vi.fn(),
 }));
 vi.mock('$lib/api_libraryPlates', () => api);
-vi.mock('$lib/api_identityText', () => ({
-  getIdentityTextWords: api.getIdentityTextWords,
+vi.mock('$lib/api_plateText', () => ({
+  getPlateTextWords: api.getPlateTextWords,
 }));
 
 import PlateTextInPhoto from '$components/library/plates/PlateTextInPhoto.svelte';
-import type { IdentityTextReading } from '$contracts/ts/libraryWire';
+import type { PlateTextReading } from '$contracts/ts/libraryWire';
 import { ApiError } from '$lib/api_errors';
-import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
-import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
+import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/plateText/wordsFixture';
 import { plateReadings } from '$lib/library/plateReadings.svelte';
 import { mountUi } from '$lib/test/mountUi';
 
@@ -33,7 +33,7 @@ const DISAGREE = {
 };
 const SINGLE = { label: 'Read by PP-OCR alone', help: 'Install the plate reader.' };
 
-const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading => ({
+const reading = (over: Partial<PlateTextReading> = {}): PlateTextReading => ({
   vehicle_item: 'v1',
   box_id: 'b1',
   bbox_norm: [0.1, 0.1, 0.2, 0.2],
@@ -45,15 +45,15 @@ const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading =
   source: 'machine',
   ...over,
 });
-const answer = (...readings: IdentityTextReading[]) => ({ image_id: 'p1', readings });
+const answer = (...readings: PlateTextReading[]) => ({ image_id: 'p1', readings });
 const photo = (state: string) =>
-  ({ image_id: 'p1', identity_text: { state, count: 1, to_check: 0 } }) as never;
+  ({ image_id: 'p1', plate_text: { state, count: 1, to_check: 0 } }) as never;
 
 const text = (el: HTMLElement, id: string) =>
   el.querySelector(`[data-testid=${id}]`)?.textContent?.trim();
 
 async function mounted(
-  readings: IdentityTextReading[],
+  readings: PlateTextReading[],
   state = 'done',
 ): Promise<HTMLElement> {
   api.getPhotoReadings.mockResolvedValue(answer(...readings));
@@ -69,12 +69,12 @@ async function mounted(
 beforeEach(async () => {
   vi.resetAllMocks();
   plateReadings.reset();
-  identityTextWords.reset();
-  api.getIdentityTextWords.mockResolvedValue({
+  plateTextWords.reset();
+  api.getPlateTextWords.mockResolvedValue({
     ...WORDS_FIXTURE,
     agreements: { agree: AGREE, disagree: DISAGREE, single: SINGLE },
   });
-  await identityTextWords.ensure();
+  await plateTextWords.ensure();
 });
 
 describe('PlateTextInPhoto', () => {
@@ -218,7 +218,7 @@ describe('PlateTextInPhoto', () => {
         photo: {
           image_id: 'p1',
           media_kind: kind,
-          identity_text: { state: 'pending', count: 0, to_check: 0 },
+          plate_text: { state: 'pending', count: 0, to_check: 0 },
         } as never,
       });
       await vi.waitFor(() =>

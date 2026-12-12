@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.services.curation.bulk_ingest.sources import IngestSource
-from src.services.library import identity_text_job, stack_chain
+from src.services.library import plate_job, stack_chain
 from src.services.library.meanings import chain as meanings_chain
 from src.services.library.metadata import chain, face_regions, motion_photos
 from src.services.library.people import chain as people_chain
@@ -39,7 +39,7 @@ def _other_follow_ups_start_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(face_regions, 'start_after_run', nothing)
     monkeypatch.setattr(motion_photos, 'start_after_run', nothing)
-    monkeypatch.setattr(identity_text_job, 'start_after_run', nothing)
+    monkeypatch.setattr(plate_job, 'start_after_run', nothing)
 
 
 @pytest.fixture

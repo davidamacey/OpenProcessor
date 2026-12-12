@@ -255,11 +255,11 @@ person ids and names on the person items.
   `data/`, container or Loki logs written by older versions (a person rename used to log the
   name), and copies a client already downloaded.
 
-## Privacy: text on objects
+## Privacy: plate text
 
-A reading of text on an object (a registration plate, a serial number) can identify a person, and it
+A reading of plate text (a registration plate, a serial number) can identify a person, and it
 is also plain data in the person's own photos. A project reads it by default: a region profile with
-`identity_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
+`plate_text` set marks its regions as such text, and each project then has a mode: `raw` stores the
 reading as text, and `off` reads, stores, shows and searches no text. A project gets the lower of its
 own mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; `off` forces `off`
 everywhere), and a project with no mode of its own gets `raw` (owner decision, 6 December 2026). The
@@ -294,7 +294,7 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
   is `off` while its readings or text-search copy still hold one (at most four per tick). Until the job
   ends, a reading may still be found; a share never serves one while the library is `off`. While the mode
   is `off`, a box a worker finds is stored with no text and a typed reading is refused. A workspace is not
-  purged on its own (its scope needs an active region profile that marks identity text): there the mode
+  purged on its own (its scope needs an active region profile that marks plate text): there the mode
   only stops new readings, a photo's text lines on a box are also removed when the box is written, and
   the command below removes the stored ones. A library never hides its copy text.
 - **Keep for N days.** A reading lives as long as its photo unless the project sets `raw_retention_days`; then a
@@ -304,7 +304,7 @@ hides a stored reading behind a key: a reading is plain text or it is not stored
 - **Remove it by hand.** `./openprocessor identity-text purge --project SLUG --dry-run` prints the counts of
   every place that holds a reading (the readings, the box state, the claims, the crop and photo lines,
   the fragment copy `txt` and the search documents `photo_search`); `--yes` removes them for the objects the active region profile
-  marks as identity text (its `parent_classes`; every item when it names none, an item counting by its
+  marks as plate text (its `parent_classes`; every item when it names none, an item counting by its
   current class or proposal or by any class a claim ever gave it): the readings and their search copy,
   the text of the claims of those photos that hold a typed reading or a drawn box's text (withdrawn
   claims and the claims of an item that no longer exists too), the crop text lines and the photo lines

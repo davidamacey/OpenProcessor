@@ -22,7 +22,7 @@ from src.services.jobs.service import start_job
 
 REREAD = 'region_text_reread'
 VOTE = 'region_text_vote'
-PURGE = 'identity_text_purge'
+PURGE = 'plate_text_purge'
 
 
 async def _start(kind: str, project):

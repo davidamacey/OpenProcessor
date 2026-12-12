@@ -318,20 +318,20 @@ async def liked_by_me(session: AsyncSession, share: int, photo: int) -> bool:
     )
 
 
-# --- the identity text of a photo (a share whose owner turned plate text on) --------------------------------
+# --- the plate text of a photo (a share whose owner turned plate text on) --------------------------------
 # The text of the photo's boxes that were not rejected: ``items`` by its photo key, ``box_state`` by the unique
-# (item, box). The library's region text is its identity text (a library marks every region's text as such).
-IDENTITY_TEXTS_MAX: Final = 64
-_IDENTITY_TEXTS = text(
+# (item, box). The library's region text is its plate text (a library marks every region's text as such).
+PLATE_TEXTS_MAX: Final = 64
+_PLATE_TEXTS = text(
     'SELECT bs.text FROM items it JOIN box_state bs ON bs.item_key = it.item_key '
     "WHERE it.photo_key = :photo AND bs.text IS NOT NULL AND bs.state <> 'rejected' "
     'ORDER BY bs.item_key, bs.ordinal LIMIT :cap'
 )
 
 
-async def identity_texts(session: AsyncSession, photo: int) -> list[str]:
-    """The photo's stored identity text, in reading order, at most :data:`IDENTITY_TEXTS_MAX` readings."""
-    rows = await session.execute(_IDENTITY_TEXTS, {'photo': photo, 'cap': IDENTITY_TEXTS_MAX})
+async def plate_texts(session: AsyncSession, photo: int) -> list[str]:
+    """The photo's stored plate text, in reading order, at most :data:`PLATE_TEXTS_MAX` readings."""
+    rows = await session.execute(_PLATE_TEXTS, {'photo': photo, 'cap': PLATE_TEXTS_MAX})
     return [str(r.text) for r in rows]
 
 

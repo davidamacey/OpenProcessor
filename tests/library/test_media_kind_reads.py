@@ -73,7 +73,7 @@ _put(
     '_RUN_WITHOUT_LEDGER',
 )
 _put(
-    _repo('library_identity_text_estimate'),
+    _repo('library_plate_estimate'),
     'photo_only',
     'the turn-on estimate counts the still photos the library plate pass would read: it reads photos only',
     'PHOTOS_WITH_VEHICLES_SQL',
@@ -775,7 +775,7 @@ _put(
     '_upsert',
 )
 _put(
-    _repo('identity_text_purge'),
+    _repo('plate_text_purge'),
     'both',
     'a purge of a name reads every photo row so none keeps it',
     'PHOTO_PAGE',

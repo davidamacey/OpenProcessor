@@ -290,10 +290,10 @@ def _manifest_statement(
 
 
 def _box_json(
-    box: BoxRecord, cluster: uuid.UUID | None, with_identity_text: bool = False
+    box: BoxRecord, cluster: uuid.UUID | None, with_plate_text: bool = False
 ) -> dict[str, Any]:
     """One box of a manifest line. ``reading`` (the box's text, tier, reader and the readers'
-    agreement) is there only for ``with_identity_text``: the export option that asks for it."""
+    agreement) is there only for ``with_plate_text``: the export option that asks for it."""
     out: dict[str, Any] = {
         'box_id': box.box_id,
         'bbox': [float(v) for v in box.bbox],
@@ -303,7 +303,7 @@ def _box_json(
         'rejection_reason': box.rejection_reason,
         'cluster_uid': None if cluster is None else str(cluster),
     }
-    if with_identity_text:
+    if with_plate_text:
         out['reading'] = {
             'text': box.text,
             'tier': box.text_tier,
@@ -319,11 +319,11 @@ def _line(
     clusters: Mapping[int, uuid.UUID] | None = None,
     item_cluster: uuid.UUID | None = None,
     with_item_cluster: bool = False,
-    with_identity_text: bool = False,
+    with_plate_text: bool = False,
 ) -> str:
     """One manifest line; ``region`` adds the item's region status and boxes (with the cluster each
     box holds in the serving partition, ``None`` for a box with none). A box carries no reading of
-    text on an object unless ``with_identity_text``, the export option that asks for it."""
+    plate text unless ``with_plate_text``, the export option that asks for it."""
     placed = clusters or {}
     line: dict[str, Any] = {
         'photo_key': row.photo_key,
@@ -346,7 +346,7 @@ def _line(
         if with_item_cluster:
             line['cluster_uid'] = None if item_cluster is None else str(item_cluster)
         line['boxes'] = [
-            _box_json(b, placed.get(b.box_key) if b.box_key else None, with_identity_text)
+            _box_json(b, placed.get(b.box_key) if b.box_key else None, with_plate_text)
             for b in region.boxes
         ]
     return json.dumps(line, separators=(',', ':'))
@@ -365,7 +365,7 @@ async def _write_rows(
     with_boxes: bool,
     serving: Sequence[uuid.UUID] = (),
     item_cluster_project: uuid.UUID | None = None,
-    with_identity_text: bool = False,
+    with_plate_text: bool = False,
 ) -> tuple[int, int]:
     """Stream ``statement`` into ``out`` a chunk at a time: ``(rows written, rows with an accepted
     box)``. With ``with_boxes`` each chunk of items reads its records (boxes and their text) in
@@ -399,7 +399,7 @@ async def _write_rows(
                     clusters,
                     placed.get(row.item_key),
                     with_item_cluster=with_item,
-                    with_identity_text=with_identity_text,
+                    with_plate_text=with_plate_text,
                 )
                 + '\n'
                 for row in chunk
@@ -458,7 +458,7 @@ async def write_region_manifest(
     empty_bg_ratio: float,
     sample_seed: int,
     negatives_project: uuid.UUID | None = None,
-    with_identity_text: bool = False,
+    with_plate_text: bool = False,
 ) -> int:
     """The single-class export's manifest: the items in ``statuses`` (every one, in ``item_key``
     order, with their boxes and texts), then a sample of the items in ``empty_statuses``; the number
@@ -467,8 +467,8 @@ async def write_region_manifest(
     The sample is the first ``max(n * 6, 3000)`` empty items in ``hashint8extended(item_key,
     sample_seed)`` order, where ``n`` is ``round(boxed items * empty_bg_ratio)``: no stored random
     score, and the same seed gives the same sample while the items do not change. The exporter
-    trims the pool to its own frame count. A box carries its reading of text on an object only with
-    ``with_identity_text``; the caller has passed the mode's gate before it asks.
+    trims the pool to its own frame count. A box carries its reading of plate text only with
+    ``with_plate_text``; the caller has passed the mode's gate before it asks.
     """
 
     async def rows(out: TextIO) -> int:
@@ -487,7 +487,7 @@ async def write_region_manifest(
             out,
             with_boxes=True,
             serving=serving,
-            with_identity_text=with_identity_text,
+            with_plate_text=with_plate_text,
         )
         wanted = round(boxed * max(0.0, empty_bg_ratio))
         if wanted > 0:
@@ -511,7 +511,7 @@ async def write_region_manifest(
                     with_boxes=True,
                     serving=serving,
                     item_cluster_project=project_id,
-                    with_identity_text=with_identity_text,
+                    with_plate_text=with_plate_text,
                 )
             )[0]
         return written

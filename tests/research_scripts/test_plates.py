@@ -662,7 +662,7 @@ def test_the_run_output_root_is_the_main_checkouts_even_from_a_worktree_with_its
     """A worktree inside .claude/worktrees may hold a stray artifacts_local of its own; the root is the outermost one."""
     main = tmp_path / 'repo'
     worktree = main / '.claude' / 'worktrees' / 'wt'
-    script = worktree / 'scripts' / 'research' / 'identity_text' / 'score.py'
+    script = worktree / 'scripts' / 'research' / 'plate_text' / 'score.py'
     script.parent.mkdir(parents=True)
     (main / 'artifacts_local').mkdir()
     (worktree / 'artifacts_local').mkdir()

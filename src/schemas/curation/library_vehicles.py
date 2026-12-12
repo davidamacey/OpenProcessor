@@ -3,7 +3,7 @@
 One vehicle is one plate text after the search's fold (``ABC-123`` and ``ABC123`` are one), so the
 list works like the People list: a count, the first and last day seen, a cover photo and a detail. It
 is grouping of the person's own photos by the text in them; nothing is looked up outside the library.
-Every route refuses with 400 `identity_text_off` while the library's effective mode is `off`. A share
+Every route refuses with 400 `plate_text_off` while the library's effective mode is `off`. A share
 never serves these routes; its plate text is only the field of a photo, through the share's own switch.
 """
 
@@ -24,7 +24,7 @@ from src.schemas.curation.library_organise import (
     example,
     sample,
 )
-from src.schemas.curation.library_photo_identity_text import IdentityTextReading
+from src.schemas.curation.library_photo_plate_text import PlateTextReading
 
 
 VehicleSort = Literal['count', 'last_seen']
@@ -105,10 +105,10 @@ class VehiclePage(LibraryResponse):
 class VehiclePhoto(LibraryResponse):
     """One photo of a vehicle with the reading of the plate in it."""
 
-    model_config = example(tile=sample(PhotoTile), readings=[sample(IdentityTextReading)])
+    model_config = example(tile=sample(PhotoTile), readings=[sample(PlateTextReading)])
 
     tile: PhotoTile
-    readings: list[IdentityTextReading] = Field(
+    readings: list[PlateTextReading] = Field(
         description="The vehicle's readings in this photo (one per plate box, usually one), each with its "
         'box in the photo.'
     )

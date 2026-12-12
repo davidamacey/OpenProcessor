@@ -8,7 +8,7 @@ Every function takes a session inside ``project_tx`` and never commits.
   person or an import typed (``ix_item_state_photo_rank``, then ``uq_box_state_item_box`` by item).
 
 Which vehicles are large enough, and how many are searched or read, is decided by the caller from these rows
-(``src.services.library.identity_text_pass``): a photo holds at most the detector's own cap of items.
+(``src.services.library.plate_pass``): a photo holds at most the detector's own cap of items.
 """
 
 from __future__ import annotations

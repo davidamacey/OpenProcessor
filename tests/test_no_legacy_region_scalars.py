@@ -116,7 +116,7 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     'src/db/queries/item_filter/boxes.py': {'region_text': 2},
     # The text-on-object evaluation calls the workspace route `POST region_text/reread` (chapter 5 wire,
     # lane W-T): a route segment, not the retired item-level scalar.
-    'scripts/bench/library_eval_identity_text.py': {'region_text': 1},
+    'scripts/bench/library_eval_plate_text.py': {'region_text': 1},
     # The text-on-object jobs and routes (chapter 5, lanes PT2 and W-T): the task names
     # `op.region_text.*` (each in its job kind and its queue route) and the route segments
     # `region_text/reread`, `/vote` and `/runs`, not the retired item-level scalar.
@@ -127,7 +127,7 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     'src/core/logging.py': {'region_text': 1},
     # The filter fields that hold typed text, left out of an export manifest (lane PT3a, N6).
     'src/domain/item_filter.py': {'region_text': 1},
-    'src/routers/curation/identity_text.py': {'region_text': 3},
+    'src/routers/curation/plate_text.py': {'region_text': 3},
     'src/services/curation/region_text_reread.py': {'region_text': 1},
     # The scope field that holds that same filter parameter once resolved, named in its docstring.
     'src/db/queries/item_filter/scope.py': {'region_text': 1},

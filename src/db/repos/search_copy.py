@@ -11,7 +11,7 @@ PostgreSQL 18, "Controlling Text Search". :func:`rebuild_sql` is the same statem
 the revision that changes the configuration.
 
 The text read on objects is the plate text of a library. It is stored in the document under the tsvector
-weight :data:`IDENTITY_TEXT_WEIGHT` (``setweight``: PostgreSQL 18, "Manipulating Documents"), every other text under
+weight :data:`PLATE_TEXT_WEIGHT` (``setweight``: PostgreSQL 18, "Manipulating Documents"), every other text under
 the default weight, so one document and one GIN index serve both questions of the word search: with plate text
 (the library's mode is ``raw``) and without it (``off`` by the policy row or the deployment ceiling, whatever
 readings an earlier ``raw`` period left in the document). The weight is the word search's own marker; the
@@ -41,12 +41,12 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CHUNK = 1000
-IDENTITY_TEXT_WEIGHT: Final = 'C'
+PLATE_TEXT_WEIGHT: Final = 'C'
 """The tsvector weight label of text read on objects. The query side keeps ``ABD`` while plate text is hidden
 (``0067_plate_search_weight``); the two must agree, which ``tests/db/test_plate_search_mode_db.py`` proves."""
 
 # A whole-photo line that lies on a stored box (src.db.repos.line_on_box, a box of any state) is plate text, and plate
-# text reaches the document only through the box reading under IDENTITY_TEXT_WEIGHT: the line is left out in every
+# text reaches the document only through the box reading under PLATE_TEXT_WEIGHT: the line is left out in every
 # mode, so a library that turns plate reading off cannot find the plate by the copy text that read the same
 # characters (the plate-reading plan, section 2.5). ix_items_photo_key, then uq_box_state_item_box.
 _LINE_ON_STORED_BOX = (
@@ -55,7 +55,7 @@ _LINE_ON_STORED_BOX = (
 )
 
 # keyword names: membership_state rows of the photo whose entity is a keyword (ix_membership_state_subject);
-# whole-photo text: the text_lines with no item (ix_text_lines_photo_key); text on an object: the folded
+# whole-photo text: the text_lines with no item (ix_text_lines_photo_key); plate text: the folded
 # box_state text of the photo's items (ix_items_photo_key, then uq_box_state_item_box), a rejected box
 # excluded, the reading and its fold both so a plate matches as read and as folded. A photo with no
 # photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
@@ -95,7 +95,7 @@ _KEYS_SCOPE = 'WHERE p.photo_key = ANY(CAST(:keys AS bigint[]))'
 _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
     _REFRESH_SQL.format(
         config=SEARCH_CONFIG,
-        weight=IDENTITY_TEXT_WEIGHT,
+        weight=PLATE_TEXT_WEIGHT,
         scope=_KEYS_SCOPE,
         boxes='',
         line_on_box=_LINE_ON_STORED_BOX,
@@ -105,12 +105,12 @@ _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
 # The photos of the keys whose stored document is not the one their record makes without the text read
 # on the boxes of ``items``: a document that still holds such a reading (or is stale, which the purge's
 # rebuild also mends). The keys bound the read: pk_photo_search, then the refresh's own indexes. With
-# no item named it is the document without any text on objects. The purge's count of this sink.
+# no item named it is the document without any plate text. The purge's count of this sink.
 HOLDING_OBJECT_TEXT = text(
     'SELECT count(*) AS n FROM photo_search s JOIN ('  # nosec B608  constant fragments; keys bound
     + _DOC_SQL.format(
         config=SEARCH_CONFIG,
-        weight=IDENTITY_TEXT_WEIGHT,
+        weight=PLATE_TEXT_WEIGHT,
         scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
         boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
         line_on_box=_LINE_ON_STORED_BOX,
@@ -142,7 +142,7 @@ def rebuild_sql(config: str, *, scope: str = 'WHERE true') -> str:
     scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
     return _REFRESH_SQL.format(
         config=config,
-        weight=IDENTITY_TEXT_WEIGHT,
+        weight=PLATE_TEXT_WEIGHT,
         scope=scope,
         boxes='',
         line_on_box=_LINE_ON_STORED_BOX,

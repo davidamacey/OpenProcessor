@@ -360,10 +360,10 @@ cmd_places() {
 
 # identity-text purge --project SLUG [--dry-run | --yes]: forwards the project and the flag to the
 # purge script, which removes every stored reading of text on objects (plates and the like) of that
-# project through the job identity_text_purge (the library workers must be running). The project's own
+# project through the job plate_text_purge (the library workers must be running). The project's own
 # mode decides: the script and the job refuse unless the project's effective mode is off (its policy row
 # is in the database, so every container sees a change at once) and an active region profile marks
-# identity text. No deployment-wide setting is needed: one project can be purged while others stay raw.
+# plate text. No deployment-wide setting is needed: one project can be purged while others stay raw.
 cmd_identity_text() {
     local usage="usage: openprocessor identity-text purge --project SLUG [--dry-run | --yes]"
     local sub="${1:-}" project="" flag="" arg
@@ -610,7 +610,7 @@ Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
   identity-text purge --project SLUG [--dry-run | --yes]
                       Report (default, or --dry-run) or remove (--yes) every stored reading of
                       text on objects of one project; --yes needs that project's mode off and,
-                      in a workspace, an active region profile that marks identity text (the
+                      in a workspace, an active region profile that marks plate text (the
                       library workers must be running; other projects keep their own mode)
 
 People and sign-in (run on the server's terminal; the stack must be up):

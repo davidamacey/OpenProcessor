@@ -10,7 +10,7 @@
   import Section from '$components/ui/Section.svelte';
   import type { LibraryFilter } from '$contracts/ts/libraryWire';
   import { getLibrarySettings } from '$lib/api_librarySettings';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { plateSwitch } from '$lib/library/plateSwitch';
   import { onMount } from 'svelte';
 
@@ -27,8 +27,8 @@
   // The box follows the address (a chip taken out empties it) until the person types.
   let typed = $state<string | null>(null);
   let matchPick = $state<string | null>(null);
-  const text = $derived(typed ?? filter.identity_text ?? '');
-  const match = $derived(matchPick ?? filter.identity_text_match ?? 'exact');
+  const text = $derived(typed ?? filter.plate_text ?? '');
+  const match = $derived(matchPick ?? filter.plate_text_match ?? 'exact');
   const help = $derived(words.match(match).help);
 
   onMount(() => {
@@ -48,8 +48,8 @@
     matchPick = null;
     onchange({
       ...filter,
-      identity_text: plate === '' ? null : plate,
-      identity_text_match: plate === '' || match === 'exact' ? null : match,
+      plate_text: plate === '' ? null : plate,
+      plate_text_match: plate === '' || match === 'exact' ? null : match,
     });
   }
 </script>
@@ -103,11 +103,11 @@
       <input
         type="checkbox"
         class="mt-1"
-        checked={filter.identity_text_to_check === true}
+        checked={filter.plate_text_to_check === true}
         onchange={(e) =>
           onchange({
             ...filter,
-            identity_text_to_check: e.currentTarget.checked ? true : null,
+            plate_text_to_check: e.currentTarget.checked ? true : null,
           })}
         data-testid="plate-filter-check"
       />

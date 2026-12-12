@@ -1,4 +1,4 @@
-"""A tiny synthetic stand-in for the identity text reader's ONNX graph: random weights, never a real
+"""A tiny synthetic stand-in for the plate text reader's ONNX graph: random weights, never a real
 checkpoint, built with the node names, operator order and layouts of the Keras export of
 ``cct-s-v2-global-model`` so that ``weights.plate_reader`` reads it exactly as it reads the real file.
 

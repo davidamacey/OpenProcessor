@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
-from test_identity_text import URL, serve
+from test_plate_text import URL, serve
 
 
 def _box(locator):

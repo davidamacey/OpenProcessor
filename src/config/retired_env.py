@@ -203,6 +203,9 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the curation tier is derived from COMPOSE_PROFILES as OP_HOME_CURATION; set the tier '
         'with the installer'
     ),
+    # The identity text feature is plate text (owner decision of 11 Dec 2026); the profile flag is renamed with it.
+    'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
+    'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
     # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
     **dict.fromkeys(
         ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),

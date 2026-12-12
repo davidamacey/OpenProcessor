@@ -80,7 +80,7 @@ async def _write(
     ratio: float = 0.1,
     class_ids: tuple[int, ...] = (),
     negatives: bool = False,
-    with_identity_text: bool = False,
+    with_plate_text: bool = False,
 ) -> int:
     async with async_session_factory()() as session, project_tx(session, project):
         return await repo.write_region_manifest(
@@ -94,7 +94,7 @@ async def _write(
             empty_bg_ratio=ratio,
             sample_seed=seed,
             negatives_project=project if negatives else None,
-            with_identity_text=with_identity_text,
+            with_plate_text=with_plate_text,
         )
 
 
@@ -241,7 +241,7 @@ async def test_a_box_carries_its_reading_only_when_the_export_asks_for_it(
         )
     try:
         await _write(project, tmp_path / 'off.jsonl', ratio=0.0)
-        await _write(project, tmp_path / 'on.jsonl', ratio=0.0, with_identity_text=True)
+        await _write(project, tmp_path / 'on.jsonl', ratio=0.0, with_plate_text=True)
         assert marker not in (tmp_path / 'off.jsonl').read_text(encoding='utf-8')
         detected = _by_status(tmp_path / 'on.jsonl')['detected']
         assert detected

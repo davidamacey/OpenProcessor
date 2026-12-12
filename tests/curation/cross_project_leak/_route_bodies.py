@@ -300,7 +300,7 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
             'json': {'expected_revision': 2, 'action_ids': ['cluster.ignore']}
         },
         # a created project has no text policy row: revision 0 creates it
-        ('PUT', '/identity_text/policy'): {'json': {'mode': 'off', 'expected_revision': 0}},
+        ('PUT', '/plate_text/policy'): {'json': {'mode': 'off', 'expected_revision': 0}},
         ('POST', '/train/preflight'): {'json': {}},
         # force: the preflight's class-balance/disk gates are not what
         # this test is about; the job files written are.

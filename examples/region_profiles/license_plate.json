@@ -46,8 +46,8 @@
   "text_min_confidence": 0.6,
   "text_reject_sequences": true,
   "text_placeholders": ["NO PLATE", "NOPLATE"],
-  "_identity_text_comment": "The boxes of this profile carry text on an object, so the library's text mode (off or raw) applies to them. Under the pair the confident tier is the two readers agreeing, so text_confident_char_min stays 0 (it has no effect).",
-  "identity_text": true,
+  "_plate_text_comment": "The boxes of this profile carry plate text, so the library's text mode (off or raw) applies to them. Under the pair the confident tier is the two readers agreeing, so text_confident_char_min stays 0 (it has no effect).",
+  "plate_text": true,
   "text_confident_char_min": 0.0,
   "text_stopwords": [
     "USA", "ALABAMA", "ALASKA", "ARIZONA", "ARKANSAS", "CALIFORNIA", "COLORADO",

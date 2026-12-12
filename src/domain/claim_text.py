@@ -1,4 +1,4 @@
-"""The claims that hold a reading of text on an object, and how the purge empties them.
+"""The claims that hold a reading of plate text, and how the purge empties them.
 
 Two kinds carry a reading in their payload: ``box_text_set`` (a person typed the text of a box) and
 ``box_created`` (a person drew a box with its text). A purge removes the reading and keeps the claim:

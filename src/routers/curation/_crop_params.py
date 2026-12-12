@@ -14,11 +14,11 @@ from fastapi import Depends, HTTPException, Query
 from src.config.project_context import current_project_id
 from src.db.queries.item_filter import refuse_pending
 from src.domain.region_text import TextMatch
-from src.routers.curation._api_error import identity_text_off_error
+from src.routers.curation._api_error import plate_text_off_error
 from src.routers.curation._review_params import UnsetIfEmpty
 from src.services.curation.crop_listing import merge_crop_filter
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
-from src.services.curation.identity_text_mode import IdentityTextOffError, require_search_allowed
+from src.services.curation.plate_text_mode import PlateTextOffError, require_search_allowed
 from src.services.curation.region_text_search import same_text_key
 
 
@@ -115,7 +115,7 @@ def crop_browse(
             description=(
                 'Text on a box: the item has a box whose folded text matches this '
                 '(letters and digits only, confusables folded), as `region_text_match` says. '
-                'Refused (400 `identity_text_off`) while the mode of text on an object is off.'
+                'Refused (400 `plate_text_off`) while the mode of plate text is off.'
             ),
         ),
     ] = None,
@@ -128,8 +128,8 @@ def crop_browse(
         Query(
             description=(
                 "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. "
-                'Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of '
-                'text on an object is off.'
+                'Exclusive with `region_text`. Refused (400 `plate_text_off`) while the mode of '
+                'plate text is off.'
             ),
         ),
     ] = None,
@@ -218,16 +218,16 @@ async def resolved_crop_filter(
     the key).
 
     Raises:
-        HTTPException: 400 for a malformed ref or filter value, or ``identity_text_off`` for a text
-            search while the mode of text on an object is off; 404 when the item or box is missing
+        HTTPException: 400 for a malformed ref or filter value, or ``plate_text_off`` for a text
+            search while the mode of plate text is off; 404 when the item or box is missing
             or the box has no text.
     """
     _refuse_both_text_filters(p)
     if p.same_text_as or p.region_text or item_filter.region_text:
         try:
             await require_search_allowed(session, current_project_id())
-        except IdentityTextOffError as exc:
-            raise identity_text_off_error(exc) from exc
+        except PlateTextOffError as exc:
+            raise plate_text_off_error(exc) from exc
     if p.same_text_as is not None:
         try:
             key = await same_text_key(session, current_project_id(), p.same_text_as)

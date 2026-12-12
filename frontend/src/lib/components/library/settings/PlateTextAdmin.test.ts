@@ -10,15 +10,15 @@ const api = vi.hoisted(() => ({
   getPlateEstimate: vi.fn(),
   purgePlateText: vi.fn(),
 }));
-const words = vi.hoisted(() => ({ getIdentityTextWords: vi.fn() }));
+const words = vi.hoisted(() => ({ getPlateTextWords: vi.fn() }));
 vi.mock('$lib/api_libraryPlateAdmin', () => api);
-vi.mock('$lib/api_identityText', () => words);
+vi.mock('$lib/api_plateText', () => words);
 
 import PlateTextRemove from '$components/library/settings/PlateTextRemove.svelte';
 import PlateTurnOnEstimate from '$components/library/settings/PlateTurnOnEstimate.svelte';
 import { ApiError } from '$lib/api_errors';
-import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
-import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/plateText/wordsFixture';
+import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
 import { mountUi } from '$lib/test/mountUi';
 
 const LABEL = WORDS_FIXTURE.controls.remove_all!.label;
@@ -29,9 +29,9 @@ const dialogButton = (label: string) =>
 
 beforeEach(async () => {
   vi.resetAllMocks();
-  identityTextWords.reset();
-  words.getIdentityTextWords.mockResolvedValue(WORDS_FIXTURE);
-  await identityTextWords.ensure();
+  plateTextWords.reset();
+  words.getPlateTextWords.mockResolvedValue(WORDS_FIXTURE);
+  await plateTextWords.ensure();
 });
 
 describe('the turn-on estimate', () => {
@@ -83,7 +83,7 @@ describe('Remove all plate text', () => {
     api.purgePlateText.mockRejectedValue(
       new ApiError(409, '/x', {
         detail: {
-          error: 'identity_text_still_on',
+          error: 'plate_text_still_on',
           message: 'Turn plate text off first.',
         },
       }),

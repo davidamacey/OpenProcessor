@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Report or remove every stored reading of text on objects (plates and the like) of one project.
+"""Report or remove every stored reading of plate text (plates and the like) of one project.
 
-Counts, or removes, the readings of the boxes of the identity-text objects of the project (every item
+Counts, or removes, the readings of the boxes of the plate-text objects of the project (every item
 of a library; in a workspace the items the active region profile marks, its ``parent_classes``, every
 item when it names none): the
 ``box_texts`` rows, the folded text of ``box_state`` and the fragment copy, the text of ``box_text_set``
 claims and of a drawn box's creation claim (the claims keep their ids), the crop OCR lines, and the
-whole-photo lines on a box. The removal is the job ``identity_text_purge`` (chunked, resumable,
+whole-photo lines on a box. The removal is the job ``plate_text_purge`` (chunked, resumable,
 exclusive with a re-read or a vote, the region stage paused while it runs, audited with counts only);
 the queue's workers must be running. It refuses unless the project's effective mode is ``off`` and, in a
-workspace, an active region profile marks identity text. It runs through ``./openprocessor identity-text purge``;
+workspace, an active region profile marks plate text. It runs through ``./openprocessor identity-text purge``;
 there is no API route, because the API has no authentication.
 
     python -m scripts.purge_identity_text --project SLUG --dry-run   # counts, changes nothing
@@ -39,9 +39,9 @@ from src.core.exceptions import RequestRejectedError
 from src.db.engine import run_with_engine
 from src.db.session import async_session_factory, project_tx
 from src.domain import job_states as js
-from src.services.curation.identity_text_mode import project_mode
-from src.services.curation.identity_text_purge import (
-    IdentityTextNotMarkedError,
+from src.services.curation.plate_text_mode import project_mode
+from src.services.curation.plate_text_purge import (
+    PlateTextNotMarkedError,
     count_project,
     purge_scope,
 )
@@ -53,19 +53,19 @@ from src.services.projects.script_binding import add_project_argument, bind_scri
 if TYPE_CHECKING:
     import uuid
 
-KIND = 'identity_text_purge'
+KIND = 'plate_text_purge'
 WAIT_S = 3600.0
 
 
 async def _counts(project: uuid.UUID) -> tuple[str, bool, dict[str, int]]:
-    """``(effective mode, whether the project is marked as identity text, counts)``; a library always
+    """``(effective mode, whether the project is marked as plate text, counts)``; a library always
     is; a workspace with no marking profile has counts over every item, which a purge would not
     touch."""
     async with async_session_factory()() as session, project_tx(session, project):
         mode = await project_mode(session, project)
         try:
             classes, marked = await purge_scope(session, project), True
-        except IdentityTextNotMarkedError:
+        except PlateTextNotMarkedError:
             classes, marked = (), False
         return mode, marked, await count_project(session, project, classes)
 
@@ -80,14 +80,14 @@ async def _run(args: argparse.Namespace, project: uuid.UUID) -> int:
         return 2
     if mode != 'off':
         print(
-            'refusing: the effective mode of text on objects is not off; set the library to off '
+            'refusing: the effective mode of plate text is not off; set the library to off '
             '(or OP_IDENTITY_TEXT_MAX_MODE=off and restart) first',
             file=sys.stderr,
         )
         return 2
     if not marked:
         print(
-            'refusing: no active region profile marks identity text, so the workspace stores '
+            'refusing: no active region profile marks plate text, so the workspace stores '
             'readings in off as well and the purge has no scope; mark the profile first',
             file=sys.stderr,
         )

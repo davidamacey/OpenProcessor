@@ -25,6 +25,7 @@ import _playable_attempts_plan as playable_attempts
 import _video_plan as chapter14
 import _video_start_offset_plan as video_start_offset
 import pytest
+from _released_names import as_released
 from _storage_render import create_table_columns, create_tables, statements
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -209,8 +210,8 @@ LATER_VALUES = {
         # 0051: the graph build's analyser
         'graph',
         # 0058: the library's plate reading (the boxes of vehicles, the reading of them)
-        'identity_text_boxes',
-        'identity_text_read',
+        'plate_boxes',
+        'plate_read',
     ),
     # 0037: a library's video-frame space
     ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),
@@ -220,7 +221,10 @@ LATER_VALUES = {
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
-    assert _check_list(upgrade_sql(), table, name) == expected
+    # 0019 renders the purge kinds from the models (0074 renamed one) but the erasure kinds from its own frozen
+    # list, which keeps the name it created
+    rendered = as_released(expected) if table == 'erasure_jobs' else expected
+    assert _check_list(upgrade_sql(), table, name) == rendered
     assert MODEL_LISTS[table, name] == expected + LATER_VALUES.get((table, name), ())
 
 

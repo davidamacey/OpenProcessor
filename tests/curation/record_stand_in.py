@@ -19,7 +19,7 @@ from scripts.curation.worker import bulk_writer, cascade
 from src.config import RegionStatus
 from src.db.repos.region_results import PendingRegionItem, RegionPrepared, _writes, plan_box_ids
 from src.domain.region_boxes import RegionBox, read_boxes
-from src.services.curation.identity_text_mode import marks_identity_text
+from src.services.curation.plate_text_mode import marks_plate_text
 
 
 if TYPE_CHECKING:
@@ -279,7 +279,7 @@ class RecordStandIn:
             return self.text_mode
 
         async def marked(*_a: Any) -> bool:
-            return marks_identity_text(self.profile)
+            return marks_plate_text(self.profile)
 
         async def record_pass(_project: Any, _profile: Any, counts: Any) -> uuid.UUID:
             self.passes.append(dict(counts))

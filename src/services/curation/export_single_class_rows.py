@@ -91,7 +91,7 @@ class _FrameRow:
     # The integer key of the frame's photo: the export records the photos it holds by it.
     photo_key: int | None = None
     # The reading of the box on each label line, by the line's index in `boxes`; only for an export
-    # asked for them (`include_identity_text`), else empty.
+    # asked for them (`include_plate_text`), else empty.
     readings: dict[int, BoxReading] = field(default_factory=dict)
 
     def add_region_box(
@@ -196,7 +196,7 @@ class RowCollector:
     ) -> None:
         self.source = source
         self.profile = profile
-        self.include_identity_text = False
+        self.include_plate_text = False
         """Whether the last :meth:`collect` kept the reading of each exported region box (the
         manifest asks the database for it)."""
         # The dataset's class names: an imported negative frame is a
@@ -212,14 +212,14 @@ class RowCollector:
         image_mode: ImageMode,
         empty_bg_ratio: float,
         seed: int,
-        include_identity_text: bool = False,
+        include_plate_text: bool = False,
     ) -> list[_FrameRow]:
         """The export's rows. The manifest is written in one transaction and read whole from the
         file, so no transaction is open from here on; ``seed`` picks the empty-frame sample. The
         training-set choice (the profile's ``excluded_detectors``, else the saved one) is resolved
-        once here and applies to both box sources. ``include_identity_text`` (region boxes only)
+        once here and applies to both box sources. ``include_plate_text`` (region boxes only)
         keeps each exported box's reading in its row."""
-        self.include_identity_text = include_identity_text
+        self.include_plate_text = include_plate_text
         choice = await self.source.resolve_choice(self.profile.excluded_detectors)
         self.excluded_detectors = choice.ids
         negatives = image_mode != 'item_crop'  # a frame-sized background has no place in a crop set
@@ -235,7 +235,7 @@ class RowCollector:
                     empty_bg_ratio=empty_bg_ratio,
                     sample_seed=seed,
                     negatives=negatives,
-                    with_identity_text=self.include_identity_text,
+                    with_plate_text=self.include_plate_text,
                 )
             else:
                 await self.source.write_manifest(
@@ -358,7 +358,7 @@ class RowCollector:
                 for accepted in _accepted_boxes(item):
                     box = xyxy_to_yolo(accepted['bbox'])
                     if box is not None:
-                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
+                        row.add_region_box(box, accepted, with_reading=self.include_plate_text)
                         any_box = True
                 if any_box:
                     cluster_keys[frame_key].append(f'pos:{_cluster_key(item, "accepted")}')
@@ -411,7 +411,7 @@ class RowCollector:
                 for accepted in _accepted_boxes(item):
                     box = reproject_into_crop(accepted['bbox'], parent)
                     if box is not None:
-                        row.add_region_box(box, accepted, with_reading=self.include_identity_text)
+                        row.add_region_box(box, accepted, with_reading=self.include_plate_text)
                 if not row.boxes:
                     continue  # no accepted box landed inside its own parent crop
                 row.stratum = f'pos:{_cluster_key(item, "accepted")}'

@@ -7,7 +7,7 @@
 import type { Facets, FacetValue, LibraryFilter } from '$contracts/ts/libraryWire';
 import { formatBytes } from '$lib/format/bytes';
 import { formatDay, formatDayRange } from '$lib/format/date';
-import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
 
 /** The facet fields the search screen asks for (`FacetField` without the people slot). */
 export const FACET_FIELDS = [
@@ -126,11 +126,11 @@ function sizeText(min: number | null, max: number | null): string {
 
 /** "ABC123", or "ABC123 (close)" for a search that is not the whole plate: the match word is served. */
 function plateLabel(filter: LibraryFilter): string {
-  const match = filter.identity_text_match;
-  const word = match && match !== 'exact' ? identityTextWords.match(match).label : null;
+  const match = filter.plate_text_match;
+  const word = match && match !== 'exact' ? plateTextWords.match(match).label : null;
   return word
-    ? `${filter.identity_text} (${word.toLowerCase()})`
-    : (filter.identity_text ?? '');
+    ? `${filter.plate_text} (${word.toLowerCase()})`
+    : (filter.plate_text ?? '');
 }
 
 /** The chips of the folder, the colours, the file size, a plate text and a grouped filter. */
@@ -164,22 +164,22 @@ function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
       without: { ...filter, size_min_bytes: null, size_max_bytes: null },
     });
   }
-  if (filter.identity_text) {
+  if (filter.plate_text) {
     out.push({
       id: 'plate',
       kind: 'other',
       kindLabel: 'Plate text',
       label: plateLabel(filter),
-      without: { ...filter, identity_text: null, identity_text_match: null },
+      without: { ...filter, plate_text: null, plate_text_match: null },
     });
   }
-  if (filter.identity_text_to_check) {
+  if (filter.plate_text_to_check) {
     out.push({
       id: 'plate-check',
       kind: 'other',
       kindLabel: 'Plate text',
-      label: identityTextWords.control('to_check').label,
-      without: { ...filter, identity_text_to_check: null },
+      label: plateTextWords.control('to_check').label,
+      without: { ...filter, plate_text_to_check: null },
     });
   }
   if (filter.rule) {

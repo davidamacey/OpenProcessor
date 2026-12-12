@@ -9,7 +9,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch
 from src.services.library import settings
-from src.services.system_capabilities import IdentityTextStatus
+from src.services.system_capabilities import PlateTextStatus
 
 
 def _patch(**fields: object) -> LibrarySettingsPatch:
@@ -113,10 +113,10 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
 
     async def served_reading(*_a: object) -> dict[str, object]:
         return {
-            'identity_text_mode': 'raw',
-            'identity_text_available': True,
-            'identity_text_unavailable_reason': None,
-            'identity_text_reader': 'pair',
+            'plate_text_mode': 'raw',
+            'plate_text_available': True,
+            'plate_text_unavailable_reason': None,
+            'plate_text_reader': 'pair',
         }
 
     monkeypatch.setattr(settings, 'home_inferred', no_home)
@@ -125,7 +125,7 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
         None,  # type: ignore[arg-type]
         uuid.uuid4(),
         settings.values_of({'faces_enabled': True}),
-        plates=IdentityTextStatus(True, None, 'ok', 'pair'),
+        plates=PlateTextStatus(True, None, 'ok', 'pair'),
     )
     assert wire.faces_available is served
     assert wire.faces_enabled is True  # the library's own switch is a separate fact

@@ -1,11 +1,11 @@
-"""A library's text on an object follows the library's own marking rule on every path that reads the mode.
+"""A library's plate text follows the library's own marking rule on every path that reads the mode.
 
-The rule is :func:`~src.services.curation.identity_text_mode.region_text_marked`: every region of a
-library is identity text, whatever region profile the library has active (it may have one: the profile
-documents are open to a library). The paths below once asked ``marks_identity_text(<active profile>)``
-instead, so a library whose profile does not mark identity text kept reading, voting, searching and
+The rule is :func:`~src.services.curation.plate_text_mode.region_text_marked`: every region of a
+library is plate text, whatever region profile the library has active (it may have one: the profile
+documents are open to a library). The paths below once asked ``marks_plate_text(<active profile>)``
+instead, so a library whose profile does not mark plate text kept reading, voting, searching and
 serving text while its mode was ``off``. Each test sets the mode to ``off`` and gives the project a
-profile that does not mark identity text; the library refuses and the workspace, whose profile is
+profile that does not mark plate text; the library refuses and the workspace, whose profile is
 what decides there, does not.
 """
 
@@ -24,27 +24,27 @@ from scripts.curation.worker import bulk_writer
 from src.config.detection_profile import DetectionProfile
 from src.domain.item_filter import ItemFilter
 from src.services.curation import (
-    identity_text_groups as groups,
-    identity_text_mode as mode_module,
+    plate_text_groups as groups,
+    plate_text_mode as mode_module,
     region_text_reread as reread,
     region_text_search as search,
     region_text_vote as vote,
     wire_record,
 )
-from src.services.curation.identity_text_mode import IdentityTextOffError, require_search_allowed
+from src.services.curation.plate_text_mode import PlateTextOffError, require_search_allowed
 
 
 PROJECT = uuid.UUID(int=7)
 PLAIN = dataclasses.replace(
     DetectionProfile(name='plain'), text_vote_method='aligned_vote', text_reader='ocr'
 )
-assert not PLAIN.identity_text
+assert not PLAIN.plate_text
 
 
 @pytest.fixture(params=['library', 'workspace'])
 def kind(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     """The project's kind, as the one read of ``projects.kind`` answers it; the mode is ``off`` and the
-    active profile is the plain one, which does not mark identity text."""
+    active profile is the plain one, which does not mark plate text."""
 
     async def is_library(_session: Any, _project: uuid.UUID) -> bool:
         return request.param == 'library'
@@ -114,7 +114,7 @@ async def test_a_search_of_text_is_refused_for_a_library_whose_mode_is_off(
     call = search.resolve_box_text(None, PROJECT, 'ABC123', 'exact', PLAIN)  # type: ignore[arg-type]
 
     if kind == 'library':
-        with pytest.raises(IdentityTextOffError):
+        with pytest.raises(PlateTextOffError):
             await call
     else:
         assert await call is resolved
@@ -133,7 +133,7 @@ async def test_the_text_search_gate_refuses_a_library_whose_mode_is_off(
     call = require_search_allowed(None, PROJECT)  # type: ignore[arg-type]
 
     if kind == 'library':
-        with pytest.raises(IdentityTextOffError):
+        with pytest.raises(PlateTextOffError):
             await call
     else:
         await call

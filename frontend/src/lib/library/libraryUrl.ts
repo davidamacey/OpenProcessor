@@ -49,9 +49,9 @@ const FROM_KEY = 'from';
 const TO_KEY = 'to';
 const BBOX_KEY = 'bbox';
 const RULE_KEY = 'rule';
-const TEXT_KEY = 'identity_text';
-const TEXT_MATCH_KEY = 'identity_text_match';
-const TO_CHECK_KEY = 'identity_text_to_check';
+const TEXT_KEY = 'plate_text';
+const TEXT_MATCH_KEY = 'plate_text_match';
+const TO_CHECK_KEY = 'plate_text_to_check';
 /** The match kinds of a text search the address may name (the wire's `PlateMatch`). */
 const TEXT_MATCHES = ['exact', 'fragment', 'fuzzy'];
 
@@ -83,16 +83,13 @@ function ruleOf(raw: string | null): string | null {
  *  match kind it does not have is dropped. */
 function textOf(
   params: ParamsIn,
-): Pick<
-  LibraryFilter,
-  'identity_text' | 'identity_text_match' | 'identity_text_to_check'
-> {
+): Pick<LibraryFilter, 'plate_text' | 'plate_text_match' | 'plate_text_to_check'> {
   const text = params.get(TEXT_KEY) || null;
   const match = params.get(TEXT_MATCH_KEY);
   return {
-    identity_text: text,
-    identity_text_match: text && match && TEXT_MATCHES.includes(match) ? match : null,
-    identity_text_to_check: params.get(TO_CHECK_KEY) === 'true' ? true : null,
+    plate_text: text,
+    plate_text_match: text && match && TEXT_MATCHES.includes(match) ? match : null,
+    plate_text_to_check: params.get(TO_CHECK_KEY) === 'true' ? true : null,
   };
 }
 
@@ -131,12 +128,11 @@ export function writeBrowseTerms(params: URLSearchParams, filter: LibraryFilter)
   if (filter.size_max_bytes !== null)
     params.set(SIZE_MAX_KEY, String(filter.size_max_bytes));
   if (filter.rule) params.set(RULE_KEY, filter.rule);
-  if (filter.identity_text) {
-    params.set(TEXT_KEY, filter.identity_text);
-    if (filter.identity_text_match)
-      params.set(TEXT_MATCH_KEY, filter.identity_text_match);
+  if (filter.plate_text) {
+    params.set(TEXT_KEY, filter.plate_text);
+    if (filter.plate_text_match) params.set(TEXT_MATCH_KEY, filter.plate_text_match);
   }
-  if (filter.identity_text_to_check) params.set(TO_CHECK_KEY, 'true');
+  if (filter.plate_text_to_check) params.set(TO_CHECK_KEY, 'true');
 }
 
 /** The query string (without the `?`) of a filter; empty for nothing narrowed. */

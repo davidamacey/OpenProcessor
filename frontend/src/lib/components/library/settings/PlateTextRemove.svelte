@@ -10,7 +10,7 @@
   import Button from '$components/ui/Button.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { purgePlateText } from '$lib/api_libraryPlateAdmin';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { newUuid } from '$lib/uuid';
   import { toastStore } from '$stores/toast.svelte';
 

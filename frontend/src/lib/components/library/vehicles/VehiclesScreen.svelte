@@ -24,7 +24,7 @@
     type VehicleMatch,
     type VehicleSort,
   } from '$lib/api_libraryVehicles';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { resolve } from '$app/paths';
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
@@ -52,7 +52,7 @@
   let appliedMatch = $state<VehicleMatch>('exact');
   let offSentence = $state<string | null>(null);
   /** The served code of the refusal that says plate reading is off for the library. */
-  const OFF = 'identity_text_off';
+  const OFF = 'plate_text_off';
 
   const vehicles = createPager<Vehicle>({
     fetchPage: async (cursor) => {
@@ -132,7 +132,7 @@
         <a
           class="btn touch:min-h-11"
           href={resolve(
-            `${libraryHref('/library')}?${filterQuery({ ...NO_FILTER, identity_text_to_check: true })}` as '/',
+            `${libraryHref('/library')}?${filterQuery({ ...NO_FILTER, plate_text_to_check: true })}` as '/',
           )}
           title={words.control('to_check').help}
           data-testid="vehicles-to-check"

@@ -1,11 +1,11 @@
-"""The deployment ceiling of text on an object: its default, the lower-of rule, and the startup refusal."""
+"""The deployment ceiling of plate text: its default, the lower-of rule, and the startup refusal."""
 
 from __future__ import annotations
 
 import pytest
 
 from src.config.env import EnvError
-from src.config.identity_text import MODES, effective_mode, identity_text_ceiling, lower_mode
+from src.config.plate_text import MODES, effective_mode, lower_mode, plate_text_ceiling
 
 
 @pytest.fixture(autouse=True)
@@ -14,18 +14,18 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_ceiling_defaults_to_raw() -> None:
-    assert identity_text_ceiling() == 'raw'
+    assert plate_text_ceiling() == 'raw'
 
 
 def test_a_blank_value_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', '  ')
-    assert identity_text_ceiling() == 'raw'
+    assert plate_text_ceiling() == 'raw'
 
 
 @pytest.mark.parametrize('value', ['off', 'raw'])
 def test_a_set_value_is_read_live(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', value)
-    assert identity_text_ceiling() == value
+    assert plate_text_ceiling() == value
 
 
 @pytest.mark.parametrize('value', ['keyed', 'on', 'RAWW', '1'])
@@ -34,7 +34,7 @@ def test_a_malformed_value_refuses_naming_the_variable(
 ) -> None:
     monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', value)
     with pytest.raises(EnvError, match='OP_IDENTITY_TEXT_MAX_MODE'):
-        identity_text_ceiling()
+        plate_text_ceiling()
 
 
 def test_the_lower_of_two_modes_wins() -> None:
@@ -62,10 +62,10 @@ def test_the_effective_mode_is_the_lower_of_the_row_and_the_ceiling(
 
 
 def test_the_modes_are_the_ones_the_wire_and_the_table_offer() -> None:
-    from src.db.models.library_advanced import IDENTITY_TEXT_MODES
-    from src.schemas.curation.library_identity_text import MODES_OFFERED
+    from src.db.models.library_advanced import PLATE_TEXT_MODES
+    from src.schemas.curation.library_plate_text import MODES_OFFERED
 
-    assert MODES == MODES_OFFERED == IDENTITY_TEXT_MODES
+    assert MODES == MODES_OFFERED == PLATE_TEXT_MODES
 
 
 def test_startup_refuses_a_malformed_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:

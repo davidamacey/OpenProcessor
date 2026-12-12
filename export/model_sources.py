@@ -13,7 +13,7 @@ buckets; the uint8 face models read the weights of the FP32 ones).
 One model has no public source: the plate detector (``plate_detector``) is the project's own and is
 not published. Its recipe reads a detector the user supplies, ``<source dir>/plate_detector/
 plate_detector.pt`` (or ``.onnx``), a single-class Ultralytics detector; without one the model is
-not installed and plate finding stays off (``system_capabilities.identity_text_status_of``).
+not installed and plate finding stays off (``system_capabilities.plate_text_status_of``).
 """
 
 from __future__ import annotations

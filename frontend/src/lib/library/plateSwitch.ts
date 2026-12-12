@@ -19,17 +19,17 @@ interface PlateSwitch {
 export function plateSwitch(
   settings: Pick<
     LibrarySettings,
-    | 'identity_text_mode'
-    | 'identity_text_available'
-    | 'identity_text_unavailable_reason'
-    | 'identity_text_reader'
+    | 'plate_text_mode'
+    | 'plate_text_available'
+    | 'plate_text_unavailable_reason'
+    | 'plate_text_reader'
   >,
 ): PlateSwitch {
   return {
-    on: settings.identity_text_mode === 'raw',
-    unavailable: !settings.identity_text_available,
-    reason: settings.identity_text_unavailable_reason,
-    singleReader: settings.identity_text_reader === 'ocr_only',
+    on: settings.plate_text_mode === 'raw',
+    unavailable: !settings.plate_text_available,
+    reason: settings.plate_text_unavailable_reason,
+    singleReader: settings.plate_text_reader === 'ocr_only',
   };
 }
 

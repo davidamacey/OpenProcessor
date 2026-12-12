@@ -8,7 +8,7 @@ the fold re-runs it, so a changed text rule takes effect at the next fold of an 
 
 Fail closed: a profile that no longer decodes refuses the fold; with no active profile, readings
 are refused, except in a library, which has no region stage and folds the readings of its plate pass
-under the built-in plate profile (:data:`~src.config.library_identity_text.LIBRARY_PLATE_PROFILE`).
+under the built-in plate profile (:data:`~src.config.library_plates.LIBRARY_PLATE_PROFILE`).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from src.config.ingest_profiles import ingest_primary_name
-from src.config.library_identity_text import LIBRARY_PLATE_PROFILE
+from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.db.repos import config as repo
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE, MachineText
@@ -258,8 +258,8 @@ def _no_profile_consensus(project_id: uuid.UUID) -> TextConsensus:
 
 
 async def _is_library(session: AsyncSession, project_id: uuid.UUID) -> bool:
-    # identity_text_mode imports this module's callers (apply -> the gate -> the mode), so it is read late
-    from src.services.curation.identity_text_mode import project_is_library
+    # plate_text_mode imports this module's callers (apply -> the gate -> the mode), so it is read late
+    from src.services.curation.plate_text_mode import project_is_library
 
     return await project_is_library(session, project_id)
 

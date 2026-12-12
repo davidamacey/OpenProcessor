@@ -119,7 +119,7 @@ def item_results(
     """The item's result rows by table, ready for the target (``item_key`` is added by the writer):
     every table but ``item_notes`` (see :func:`notes_of`), the chosen detection left out, and each
     ``box_texts`` row keyed by ``box_id`` instead of the source's box key. ``texts`` says whether
-    the target may store readings of text on an object (its mode, read once per job); when it may
+    the target may store readings of plate text (its mode, read once per job); when it may
     not, no ``box_texts`` row is copied."""
     out: dict[str, list[Row]] = {}
     for table in ITEM_RESULT_MODELS:

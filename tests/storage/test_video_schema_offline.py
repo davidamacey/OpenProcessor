@@ -210,7 +210,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     # models
     expected = (
         *plan.CLOSED_LISTS[table, name],
-        *(('graph', 'identity_text_boxes', 'identity_text_read') if table == 'analysers' else ()),
+        *(('graph', 'plate_boxes', 'plate_read') if table == 'analysers' else ()),
     )
     assert _check_list(upgrade_sql(), table, name) == expected
     assert models[table] == expected

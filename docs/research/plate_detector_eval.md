@@ -123,7 +123,7 @@ Run on the OpenALPR hand boxes with the readers of run R7 through the product pa
   444 (0.7432); the pair is held to the plate reader's bar.
 - Fit. A reader's fitted height is the smallest level at which its point rate meets its bar and keeps meeting it at
   every higher level. The plate height `h_fit` is the larger of the two readers' fitted heights.
-  `IDENTITY_TEXT_READ_MIN_PX` = `h_fit`, and `IDENTITY_TEXT_VEHICLE_MIN_PX` = `ceil(h_fit / 0.06)` (a plate is about
+  `PLATE_READ_MIN_PX` = `h_fit`, and `PLATE_VEHICLE_MIN_PX` = `ceil(h_fit / 0.06)` (a plate is about
   6% of a car's width; plan section 2.2). If no level qualifies for a reader the constants stay at 16 and 280 and
   the note says so. Lane L18-M1 copies the fitted values; this note only reports them.
 
@@ -285,8 +285,8 @@ Bars of the fit: plate reader 0.8941 (397 of 444), PP-OCR 0.7432 (330 of 444). T
 **32 px** (24 px gives 0.8929, 367 of 411: 0.0012 under the bar, one or two plates). PP-OCR reaches its bar at
 **24 px** (0.7835) and keeps it at 32 and 48. `h_fit` is the larger, 32. Fitted constants:
 
-- `IDENTITY_TEXT_READ_MIN_PX` = **32**
-- `IDENTITY_TEXT_VEHICLE_MIN_PX` = ceil(32 / 0.06) = **534**
+- `PLATE_READ_MIN_PX` = **32**
+- `PLATE_VEHICLE_MIN_PX` = ceil(32 / 0.06) = **534**
 
 Both readers fitted a level, so the starting values 16 and 280 are not used. The pair's chosen-text row is not produced
 (see Open issues).

@@ -8,13 +8,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from db._identity_text_world import set_mode
 from db._library_people_seed import PeopleWorld, new_people_world
+from db._plate_text_world import set_mode
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_search_reads as reads
 from src.db.repos.photo_state import store_photo_states
-from src.db.repos.search_copy import IDENTITY_TEXT_WEIGHT
+from src.db.repos.search_copy import PLATE_TEXT_WEIGHT
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -70,7 +70,7 @@ def _with_plate_text(w: PeopleWorld, key: int) -> None:
     """The document of ``key`` as the writer makes it for a photo with a reading on a box."""
     w.sql(
         'UPDATE photo_search SET doc = doc || setweight(to_tsvector(%s, %s), %s) WHERE photo_key = %s',
-        'op_simple', PLATE, IDENTITY_TEXT_WEIGHT, key,
+        'op_simple', PLATE, PLATE_TEXT_WEIGHT, key,
     )  # fmt: skip
 
 
@@ -84,7 +84,7 @@ async def _scoped_found(session: object, project: object, words: str) -> list[in
         built.params,
         words,
         limit=10,
-        plates=scope.identity_text_searchable,
+        plates=scope.plate_text_searchable,
     )
 
 

@@ -1,4 +1,4 @@
-"""The install group of the plate reader (the identity text line reader): in the default install since the owner's
+"""The install group of the plate reader (the plate text line reader): in the default install since the owner's
 answer of 5 Dec 2026 (plate plan, "Owner answers"), built with the core tier, preloaded, never required."""
 
 from __future__ import annotations

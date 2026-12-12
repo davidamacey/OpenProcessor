@@ -19,7 +19,7 @@ export const VEHICLES_PAGE_LIMIT = 100;
 export const VEHICLE_PHOTOS_LIMIT = 100;
 
 /** `GET {L}/vehicles`: the vehicles, narrowed by the plate text typed (the library's own plate
- *  search; `ABC-123` is `ABC123`) and sorted. 400 `identity_text_off` while reading is off. */
+ *  search; `ABC-123` is `ABC123`) and sorted. 400 `plate_text_off` while reading is off. */
 export function getVehicles(
   query: { cursor: string | null; q: string; match: VehicleMatch; sort: VehicleSort },
   signal?: AbortSignal,

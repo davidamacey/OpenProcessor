@@ -54,7 +54,7 @@ def _checked_box(value: Box4) -> Box4:
 
 
 class Payload(BaseModel):
-    # A payload holds a reading of text on an object: a validation error must not print its input
+    # A payload holds a reading of plate text: a validation error must not print its input
     # (https://docs.pydantic.dev/latest/api/config/#pydantic.config.ConfigDict.hide_input_in_errors).
     model_config = ConfigDict(extra='forbid', frozen=True, hide_input_in_errors=True)
 

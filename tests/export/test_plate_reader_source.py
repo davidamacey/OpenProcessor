@@ -1,4 +1,4 @@
-"""The identity text reader's source (``export/plate_reader_source.py``): the pins and the config check (the download is ``source_fetch.py``)."""
+"""The plate text reader's source (``export/plate_reader_source.py``): the pins and the config check (the download is ``source_fetch.py``)."""
 
 from __future__ import annotations
 

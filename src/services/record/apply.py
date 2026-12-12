@@ -7,8 +7,8 @@ state rows that differ. The state of an item after ``apply`` is therefore always
 rows the transaction can see: a second writer over the same items waits on the item lock and folds the
 first one's committed claims and results, so no claim is lost and no state row differs from a fresh fold.
 
-A batch that writes or moves a box ends with the scrub of sink S5 (``identity_text_scrub``): in ``off``
-for a workspace profile that marks text on an object, the photo's whole-photo lines on those boxes are
+A batch that writes or moves a box ends with the scrub of sink S5 (``plate_text_scrub``): in ``off``
+for a workspace profile that marks plate text, the photo's whole-photo lines on those boxes are
 removed. In a library a batch that can change the text read on a box rebuilds the word-search copy
 of its photos, so a plate is found by the library's word search.
 
@@ -45,9 +45,9 @@ from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.state import load_ranks, store_states
 from src.domain.claim_kinds import MEMBER_KINDS, RANK_CHANGING_KINDS, SubjectKind
 from src.domain.fold import fold_item, rank_items
-from src.services.curation.identity_text_gate import admit as admit_text, changes_box_text
-from src.services.curation.identity_text_mode import project_is_library
-from src.services.curation.identity_text_scrub import holds_boxes, scrub_marked_lines
+from src.services.curation.plate_text_gate import admit as admit_text, changes_box_text
+from src.services.curation.plate_text_mode import project_is_library
+from src.services.curation.plate_text_scrub import holds_boxes, scrub_marked_lines
 
 
 if TYPE_CHECKING:

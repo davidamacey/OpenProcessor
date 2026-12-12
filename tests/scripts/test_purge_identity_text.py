@@ -48,7 +48,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         yield object()
 
     async def start(_session: Any, kind: str, project: uuid.UUID, *, requested_by: str) -> Any:
-        assert (kind, project) == ('identity_text_purge', PROJECT)
+        assert (kind, project) == ('plate_text_purge', PROJECT)
         if state['start_error'] is not None:
             raise state['start_error']
         state['started'] += 1
@@ -82,7 +82,7 @@ async def test_a_library_whose_profile_marks_nothing_refuses_a_real_purge(
     world['marked'] = False
     assert await script._run(args(yes=True), PROJECT) == 2
     assert world['started'] == 0
-    assert 'marks identity text' in capsys.readouterr().err
+    assert 'marks plate text' in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-"""The erasure runner's step 7: the identity-text tables of a project, emptied a chunk at a time.
+"""The erasure runner's step 7: the plate-text tables of a project, emptied a chunk at a time.
 
 Like :mod:`src.db.repos.erasure`, the function takes the caller's session and runs in the guard of the
 project's ``erasure_jobs`` row.
@@ -22,9 +22,9 @@ if TYPE_CHECKING:
 async def delete_text_chunk(
     session: AsyncSession, project_id: uuid.UUID, table_name: str, key_column: str, limit: int
 ) -> int:
-    """Delete the first ``limit`` rows of the project in a listed identity-text table, in key order
+    """Delete the first ``limit`` rows of the project in a listed plate-text table, in key order
     (the table's index on ``(project_id, key)``, which the listing chapter adds with the table); the
-    rows deleted. The names come from ``catalogue.IDENTITY_TEXT_TABLES``, never from a caller."""
+    rows deleted. The names come from ``catalogue.PLATE_TEXT_TABLES``, never from a caller."""
     t = table(table_name, column('project_id'), column(key_column))
     first = (
         select(t.c[key_column])

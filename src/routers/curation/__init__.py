@@ -50,8 +50,8 @@ import src.routers.curation.vlm  # isort: skip
 import src.routers.curation.assist
 import src.routers.curation.assist_loop
 import src.routers.curation.health
-import src.routers.curation.identity_text
-import src.routers.curation.identity_text_policy
+import src.routers.curation.plate_text
+import src.routers.curation.plate_text_policy
 
 
 import src.routers.curation.image_items  # isort: skip
@@ -79,7 +79,6 @@ import src.routers.curation.library_exclusions
 import src.routers.curation.library_exports
 import src.routers.curation.library_exposure
 import src.routers.curation.library_folders
-import src.routers.curation.library_identity_text
 import src.routers.curation.library_imports
 import src.routers.curation.library_locked
 import src.routers.curation.library_meanings
@@ -88,6 +87,7 @@ import src.routers.curation.library_organise
 import src.routers.curation.library_people
 import src.routers.curation.library_photos
 import src.routers.curation.library_places
+import src.routers.curation.library_plate_text
 import src.routers.curation.library_points
 import src.routers.curation.library_prints
 import src.routers.curation.library_quarantine

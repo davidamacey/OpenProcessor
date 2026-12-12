@@ -12,10 +12,7 @@ import {
   rejectReading,
 } from '$lib/api_libraryPlates';
 import { apiErrorText, structuredDetail } from '$lib/api_errors';
-import type {
-  IdentityTextReading,
-  PhotoIdentityTextReadings,
-} from '$contracts/ts/libraryWire';
+import type { PlateTextReading, PhotoPlateTextReadings } from '$contracts/ts/libraryWire';
 
 export interface PlateApi {
   get: typeof getPhotoReadings;
@@ -32,12 +29,12 @@ const API: PlateApi = {
 };
 
 /** The served code of the refusal that says plate reading is off for the library. */
-const OFF = 'identity_text_off';
+const OFF = 'plate_text_off';
 
 export class PlateReadings {
   imageId = $state<string | null>(null);
   status = $state<'idle' | 'loading' | 'ready' | 'failed' | 'off'>('idle');
-  readings = $state.raw<IdentityTextReading[]>([]);
+  readings = $state.raw<PlateTextReading[]>([]);
   /** The server's sentence for the last failure; null when there is none. */
   error = $state<string | null>(null);
   /** A write is in flight. */
@@ -52,7 +49,7 @@ export class PlateReadings {
     this.#api = api;
   }
 
-  #adopt(answer: PhotoIdentityTextReadings): void {
+  #adopt(answer: PhotoPlateTextReadings): void {
     this.readings = answer.readings;
     this.status = 'ready';
     this.error = null;
@@ -79,7 +76,7 @@ export class PlateReadings {
   }
 
   /** One write, then the readings it answers; false when the server refused it. */
-  async #write(act: () => Promise<PhotoIdentityTextReadings>): Promise<boolean> {
+  async #write(act: () => Promise<PhotoPlateTextReadings>): Promise<boolean> {
     const imageId = this.imageId;
     if (!imageId || this.busy) return false;
     this.busy = true;
@@ -101,14 +98,14 @@ export class PlateReadings {
   }
 
   /** The text a person says the plate holds (or one reader's text chosen with "Use this reading"). */
-  correct(reading: IdentityTextReading, text: string): Promise<boolean> {
+  correct(reading: PlateTextReading, text: string): Promise<boolean> {
     return this.#write(() =>
       this.#api.correct(this.imageId!, reading.vehicle_item, reading.box_id, { text }),
     );
   }
 
   /** "Not a plate": the reading goes and no later pass makes it again. */
-  reject(reading: IdentityTextReading): Promise<boolean> {
+  reject(reading: PlateTextReading): Promise<boolean> {
     return this.#write(() =>
       this.#api.reject(this.imageId!, reading.vehicle_item, reading.box_id),
     );

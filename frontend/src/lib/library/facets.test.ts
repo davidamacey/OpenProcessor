@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
-import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
+import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/plateText/wordsFixture';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import {
   type LabelOf,
@@ -11,10 +11,10 @@ import {
   toggleFacet,
 } from '$lib/library/facets';
 
-vi.mock('$lib/api_identityText', () => ({
-  getIdentityTextWords: () => Promise.resolve(WORDS_FIXTURE),
+vi.mock('$lib/api_plateText', () => ({
+  getPlateTextWords: () => Promise.resolve(WORDS_FIXTURE),
 }));
-beforeAll(() => identityTextWords.ensure());
+beforeAll(() => plateTextWords.ensure());
 
 describe('a facet value as a library filter term', () => {
   it('turns a class, a country, a camera, a lens and a keyword on and off', () => {
@@ -155,18 +155,18 @@ describe('the chips of the browse terms', () => {
   });
 
   it('names a plate search by its text, and a close or partial one by its served match word', () => {
-    const exact = term({ identity_text: 'ABC123' })[0]!;
+    const exact = term({ plate_text: 'ABC123' })[0]!;
     expect(termText(exact)).toBe('Plate text: ABC123');
-    const close = term({ identity_text: 'ABC123', identity_text_match: 'fuzzy' })[0]!;
+    const close = term({ plate_text: 'ABC123', plate_text_match: 'fuzzy' })[0]!;
     expect(termText(close)).toBe('Plate text: ABC123 (close)');
-    expect(close.without.identity_text).toBeNull();
-    expect(close.without.identity_text_match).toBeNull();
+    expect(close.without.plate_text).toBeNull();
+    expect(close.without.plate_text_match).toBeNull();
   });
 
   it('names the plates to check by the served word and takes the term out', () => {
-    const [t] = term({ identity_text_to_check: true });
+    const [t] = term({ plate_text_to_check: true });
     expect(termText(t!)).toBe('Plate text: To check');
-    expect(t!.without.identity_text_to_check).toBeNull();
+    expect(t!.without.plate_text_to_check).toBeNull();
   });
 
   it('shows a grouped filter as one chip that takes it out', () => {

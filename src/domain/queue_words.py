@@ -86,7 +86,7 @@ class Stage:
 STAGES: Final[tuple[Stage, ...]] = (
     Stage('places', 'Places', 'library_places', 'geocoder'),
     Stage('meanings', 'Meanings', 'library_meanings_build', 'meanings'),
-    Stage('plates', 'Plates', 'library_identity_text', 'identity_text_read'),
+    Stage('plates', 'Plates', 'library_plates', 'plate_read'),
     Stage('people', 'People', 'library_people_assign', 'face_grouping', ledger_states=('pending',)),
 )
 

@@ -229,7 +229,7 @@ def ocr_spec() -> wire.OcrSpec:
 
 
 def line_reader_spec(model: str) -> LineReaderSpec:
-    """The line reader ``model`` (a model of the identity text group) with its input size and classes."""
+    """The line reader ``model`` (a model of the plate text group) with its input size and classes."""
     return LineReaderSpec(
         model=model,
         height=LINE_READER_HEIGHT,

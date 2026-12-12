@@ -52,7 +52,7 @@ const photo = {
   keywords: [],
   albums: [],
   annotations: {},
-  identity_text: { state: 'off', count: 0, to_check: 0 },
+  plate_text: { state: 'off', count: 0, to_check: 0 },
   track_id: null,
   people: [],
   files: [],

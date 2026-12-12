@@ -13,7 +13,7 @@ http://127.0.0.1:4612/v1); a non-local endpoint is refused. ``sheet-file``: a ho
 an API key in this process. ``run`` writes ``EXCHANGE/pending/<id>.png`` and ``<id>.prompt.txt``;
 a judge that can view image files (a Haiku subagent) writes ``EXCHANGE/verdicts/<id>.json`` with
 the JSON the prompt asks for; running the same command again reads the verdicts into the JSONL
-record. Face, identity-text and plate sheets are refused for any hosted backend. Every run
+record. Face, plate-text and plate sheets are refused for any hosted backend. Every run
 reserves its call budget on disk before each call (``--max-calls``, ``--max-input-tokens``).
 """
 

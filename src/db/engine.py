@@ -115,7 +115,7 @@ def _connect_args(settings: DatabaseSettings, *, job_limits: bool) -> dict[str, 
 HIDE_PARAMETERS = True
 """Every engine hides statement parameters: ``create_engine(hide_parameters=True)`` keeps them out of
 INFO logging and out of the text of a ``StatementError`` (SQLAlchemy 2.1 ``create_engine``), so a bound
-value (a reading of text on an object) never lands in a log line or a job's error message."""
+value (a reading of plate text) never lands in a log line or a job's error message."""
 
 
 def _pool_options(size: int, *, timeout: int | None = POOL_TIMEOUT_S) -> dict[str, Any]:

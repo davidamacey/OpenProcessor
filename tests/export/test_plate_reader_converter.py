@@ -1,4 +1,4 @@
-"""export/weights/plate_reader.py: the identity text line reader converts to verified FP32 safetensors.
+"""export/weights/plate_reader.py: the plate text line reader converts to verified FP32 safetensors.
 
 The model is a tiny synthetic graph with the Keras export's node names and layouts (``plate_reader_tiny``:
 random weights, never the real checkpoint). What is checked: the architecture and tensors are read from the

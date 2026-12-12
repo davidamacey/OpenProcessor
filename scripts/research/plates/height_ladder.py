@@ -6,7 +6,7 @@
 Each photo is downscaled (never up) so its hand-box plate has each height of ``height_fit.LADDER``; the plate is cut
 from the hand box and read by the product's path (``read_plates.make_reader``). ``aggregates_ladder.json`` holds the
 exact rate per level and reader, the fitted height of each reader against its G-1 bar and the two floors
-(``IDENTITY_TEXT_READ_MIN_PX``, ``IDENTITY_TEXT_VEHICLE_MIN_PX``). Rule: ``docs/research/plate_detector_eval.md``.
+(``PLATE_READ_MIN_PX``, ``PLATE_VEHICLE_MIN_PX``). Rule: ``docs/research/plate_detector_eval.md``.
 ``todays`` is PP-OCR, any other reader name is the plate reader. No plate string is written.
 """
 

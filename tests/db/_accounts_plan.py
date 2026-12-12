@@ -57,7 +57,7 @@ FUNCTIONS = {
 }  # fmt: skip
 TRIGGERS = {
     ('config_documents', 'config_documents_updated_by'),
-    ('identity_text_policies', 'identity_text_policies_updated_by'),
+    ('plate_text_policies', 'plate_text_policies_updated_by'),
     ('audit_events', 'audit_events_append_only'),
     ('users', 'users_never_deleted'),
     # the kind uploaded_originals counts the stored originals among the rows of photos
@@ -99,7 +99,7 @@ SEAM_COLUMNS = {
     'config_documents': ('updated_by_user_id', 'updated_by_user_key'),
     'assist_loop_runs': ('created_by_user_id', 'created_by_user_key'),
     'assist_loop_reviews': ('reviewer_user_id', 'reviewer_user_key'),
-    'identity_text_policies': ('updated_by_user_id', 'updated_by_user_key'),
+    'plate_text_policies': ('updated_by_user_id', 'updated_by_user_key'),
 }
 FOREIGN_KEYS |= {(table, new, 'users', 'a') for table, (_, new) in SEAM_COLUMNS.items()}
 

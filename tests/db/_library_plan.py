@@ -229,10 +229,10 @@ CLOSED_LISTS = {
         'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
     ),
     ('privacy_purges', 'ck_privacy_purges_kind'): (
-        'faces', 'ocr', 'photos', 'person', 'project', 'identity_text',
+        'faces', 'ocr', 'photos', 'person', 'project', 'plate_text',
     ),
     ('erasure_jobs', 'ck_erasure_jobs_subject_kind'): (
-        'photo', 'person', 'project', 'identity_text',
+        'photo', 'person', 'project', 'plate_text',
     ),
     ('embedding_spaces', 'ck_embedding_spaces_target'): (
         'item', 'box', 'frame', 'item_text', 'face',

@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
    * The Privacy section of the library settings: whether the plates in this library's photos are
-   * read and kept (on by default). The mode is the library's text policy (`PUT {P}/identity_text/policy`),
+   * read and kept (on by default). The mode is the library's text policy (`PUT {P}/plate_text/policy`),
    * not a library setting, so a change reads the policy for its revision and writes against it;
    * the page then reads the settings again. The switch cannot be turned on while the plate
-   * detector is not installed (409 `identity_text_unavailable`, shown as the server worded it).
+   * detector is not installed (409 `plate_text_unavailable`, shown as the server worded it).
    * Turning it off removes the stored readings, so it asks first. While it is off the section
    * shows how many photos reading would look at, and a button that removes whatever text remains.
    * Every sentence is the server's, from the words document.
@@ -17,9 +17,9 @@
   import Section from '$components/ui/Section.svelte';
   import type { LibrarySettings } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { getIdentityTextPolicy, putIdentityTextPolicy } from '$lib/api_identityText';
+  import { getPlateTextPolicy, putPlateTextPolicy } from '$lib/api_plateText';
   import { plural } from '$lib/format/plural';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { modeAfterToggle, plateSwitch } from '$lib/library/plateSwitch';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -39,7 +39,7 @@
   onMount(() => {
     void words.ensure();
     const ctrl = new AbortController();
-    getIdentityTextPolicy(ctrl.signal).then(
+    getPlateTextPolicy(ctrl.signal).then(
       (p) => (keepDays = p.raw_retention_days),
       () => {},
     );
@@ -58,8 +58,8 @@
     busy = true;
     error = null;
     try {
-      const policy = await getIdentityTextPolicy();
-      await putIdentityTextPolicy({
+      const policy = await getPlateTextPolicy();
+      await putPlateTextPolicy({
         mode,
         raw_retention_days: policy.raw_retention_days,
         expected_revision: policy.revision,

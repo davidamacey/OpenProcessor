@@ -90,10 +90,10 @@ def test_no_field_holds_an_integer_key() -> None:
 
 FORBIDDEN_PARTS = ('text', 'box', 'favourite', 'favorite', 'pick', 'note', 'rating', 'score')
 
-# Owner decision 6 Dec 2026: the identity text read on a photo is the owner's own data; a share carries it only when the share's
+# Owner decision 6 Dec 2026: the plate text read on a photo is the owner's own data; a share carries it only when the share's
 # owner turns ``include_plate_text`` on (default off). The served text is empty unless the switch is on
 # (tests/sharing/test_plate_text_switch.py proves the gate), so these are the only text fields a share may name.
-OWNER_SWITCHED = frozenset({(wire.SharedPhotoDetail, 'identity_text')})
+OWNER_SWITCHED = frozenset({(wire.SharedPhotoDetail, 'plate_text')})
 SHARE_TEXT_SWITCHES = frozenset(
     (model, 'include_plate_text')
     for model in WIRE_MODELS

@@ -43,7 +43,7 @@
   import { isVideoDetail, mediaNoun } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import { hasReadings } from '$lib/library/plateView';
-  import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
@@ -81,7 +81,7 @@
   let drawnPlate = $state<Box | null>(null);
   const plateSubject = $derived({
     noun: 'plate',
-    confirm: identityTextWords.control('add_plate').label,
+    confirm: plateTextWords.control('add_plate').label,
     icon: 'car' as const,
   });
   const narrow = new MediaQuery('max-width: 767px');
@@ -216,8 +216,8 @@
   const faceCount = $derived(detail?.faces.length ?? 0);
   const hasText = $derived(detail?.has_text_lines ?? false);
   // The plates toggle is offered only for a photo the plate pass read plates in.
-  const hasPlates = $derived(!!detail && hasReadings(detail.identity_text));
-  const platesInContext = $derived(!!contextOf(page.url).filter.identity_text);
+  const hasPlates = $derived(!!detail && hasReadings(detail.plate_text));
+  const platesInContext = $derived(!!contextOf(page.url).filter.plate_text);
   $effect(() => {
     if (showPlates && hasPlates && openedId) void plateReadings.ensure(openedId);
   });

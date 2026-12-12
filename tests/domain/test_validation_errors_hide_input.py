@@ -1,4 +1,4 @@
-"""A validation error of a model that carries text on an object holds none of its input.
+"""A validation error of a model that carries plate text holds none of its input.
 
 pydantic prints ``input_value=`` with the whole input of a failed model, so a payload that no longer
 fits its model (a field made required later) put a reading into the text of its ``ValidationError``,

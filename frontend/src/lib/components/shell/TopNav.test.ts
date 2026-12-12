@@ -95,7 +95,7 @@ describe('TopNav', () => {
     expect(items).toEqual([
       ['Ingest', '/p/default/ingest'],
       ['Classes', '/p/default/classes'],
-      ['Text on objects', '/p/default/identity_text'],
+      ['Plate text', '/p/default/plate_text'],
     ]);
   });
 
@@ -165,7 +165,7 @@ describe('TopNav', () => {
       'Dashboard',
       'Ingest',
       'Classes',
-      'Text on objects',
+      'Plate text',
       'Workspace',
       'Data quality',
       'Export',

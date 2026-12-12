@@ -4,7 +4,7 @@ A vehicle is one folded plate text (:func:`src.domain.region_text.fold`, the fol
 ``ABC-123`` and ``ABC123`` are one. The list, the header of one vehicle and the photos holding it read the
 live readings of the photos the library's lists keep (:func:`src.services.library.query.build`: the
 visibility list and the view clauses of its exclusion rules), under the mode in force: while the library's
-plate reading is ``off`` every route answers 400 ``identity_text_off``. Nothing here asks a registry or a
+plate reading is ``off`` every route answers 400 ``plate_text_off``. Nothing here asks a registry or a
 model about a vehicle; it is a grouping of text the person's photos hold.
 """
 
@@ -32,8 +32,8 @@ from src.schemas.curation.library_vehicles import (
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import identity_text_filter, query
-from src.services.library.identity_text import reading_wire
+from src.services.library import plate_text_filter, query
+from src.services.library.plate_readings import reading_wire
 from src.services.library.tiles import keyed_tiles_for
 
 
@@ -96,7 +96,7 @@ def _cursor_of(row: Mapping[str, Any], sort: reads.Sort) -> str:
 
 async def _base(session: AsyncSession, project: uuid.UUID) -> query.BuiltList:
     """The photos the library's default list keeps: the conjuncts every vehicle statement starts from."""
-    await identity_text_filter.require_reading_on(session, project)
+    await plate_text_filter.require_reading_on(session, project)
     scope = await query.library_scope(session, project, positions=False)
     return query.build(scope, query.ListSpec(LibraryFilterSpec()))
 
@@ -105,8 +105,8 @@ async def list_vehicles(session: AsyncSession, project: uuid.UUID, q: VehiclesQu
     """One page of vehicles.
 
     Raises:
-        RequestRejectedError: 400 ``identity_text_off``, ``text_too_short``, ``fuzzy_not_supported``,
-            ``text_invalid`` or ``identity_text_too_many`` for the ``q`` filter.
+        RequestRejectedError: 400 ``plate_text_off``, ``text_too_short``, ``fuzzy_not_supported``,
+            ``text_invalid`` or ``plate_text_too_many`` for the ``q`` filter.
         CursorError: a cursor of another order (the route answers 400).
     """
     after = _after(q.cursor, q.sort)
@@ -115,7 +115,7 @@ async def list_vehicles(session: AsyncSession, project: uuid.UUID, q: VehiclesQu
         binder = Binder(prefix='veh')
         test = None
         if q.q is not None:
-            found = await identity_text_filter.resolve(session, project, q.q, q.match)
+            found = await plate_text_filter.resolve(session, project, q.q, q.match)
             test = box_text_predicate(found.query, binder, 'bx')
             if found.item_keys is not None:
                 test += (
@@ -139,7 +139,7 @@ async def get_vehicle(session: AsyncSession, project: uuid.UUID, vehicle_id: str
     """The header of one vehicle.
 
     Raises:
-        RequestRejectedError: 400 ``identity_text_off``; 404 ``vehicle_not_found`` when no visible
+        RequestRejectedError: 400 ``plate_text_off``; 404 ``vehicle_not_found`` when no visible
             photo holds the plate.
     """
     async with project_tx(session, project):
@@ -169,14 +169,12 @@ async def vehicle_photos(
     with its tile and the readings of the plate in it.
 
     Raises:
-        RequestRejectedError: 400 ``identity_text_off``.
+        RequestRejectedError: 400 ``plate_text_off``.
         CursorError: a cursor of another order (the route answers 400).
     """
     async with project_tx(session, project):
-        await identity_text_filter.require_reading_on(session, project)
-        spec = query.ListSpec(
-            LibraryFilterSpec(identity_text=vehicle_id, identity_text_match='exact')
-        )
+        await plate_text_filter.require_reading_on(session, project)
+        spec = query.ListSpec(LibraryFilterSpec(plate_text=vehicle_id, plate_text_match='exact'))
         scope = await query.library_scope(
             session, project, typed_text=query.typed_text_of(spec.filter)
         )

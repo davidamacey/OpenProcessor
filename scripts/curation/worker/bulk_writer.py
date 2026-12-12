@@ -45,7 +45,7 @@ from src.domain.region_boxes import RegionBox, derive_status
 from src.domain.region_text import TEXT_TIERS, ocr_reading_row, text_tier
 from src.domain.text_consensus import TEXT_SOURCE_LINE_READER, TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
 from src.services.accounts import service_keys
-from src.services.curation.identity_text_mode import (
+from src.services.curation.plate_text_mode import (
     admitted_readings,
     project_mode,
     region_text_marked,
@@ -70,7 +70,7 @@ if TYPE_CHECKING:
 
     from scripts.curation.worker.state import _ItemTask
     from src.config.detection_profile import DetectionProfile
-    from src.config.identity_text import IdentityTextMode
+    from src.config.plate_text import PlateTextMode
 
 
 logger = get_logger('curation_worker')
@@ -243,10 +243,10 @@ def _timestamp(value: Any) -> datetime | None:
 @dataclass(frozen=True)
 class _TextGate:
     """What may be stored of the readings of one write: none while the library's effective mode is
-    ``off`` for a profile that marks its regions as identity text, and the ``region_pass`` run the
+    ``off`` for a profile that marks its regions as plate text, and the ``region_pass`` run the
     readings of this write belong to."""
 
-    mode: IdentityTextMode
+    mode: PlateTextMode
     marked: bool
     run_id: uuid.UUID | None = None
 
