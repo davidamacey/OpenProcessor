@@ -1210,6 +1210,10 @@ documentation and papers; no DeepStream binary or source is read for it.
   plan. AGPL-3.0 is compatible with this repository's licence; they were not used and nothing from them is copied.
 - **nalgebra 0.35.0** (https://nalgebra.org, Apache-2.0): fixed-size matrices of the Kalman filter; a dependency, not
   vendored.
+- **pathfinding 4.17.0** (https://github.com/evenfurther/pathfinding, Apache-2.0 OR MIT, Copyright Samuel Tardieu):
+  the Kuhn-Munkres solver behind `crates/gpu_track/src/lap.rs`, the linear assignment of the ByteTrack and BoT-SORT
+  modes; a dependency, not vendored. Its own dependencies added to the build are `deprecate-until` (MIT OR Apache-2.0);
+  `indexmap`, `num-traits`, `rustc-hash` and `thiserror` were already there.
 
 ### The visual tracker (`gpu_track::dcf`, area `track`)
 

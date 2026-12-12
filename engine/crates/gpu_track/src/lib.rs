@@ -7,6 +7,7 @@
 //! - [`appearance`]: `ReID` features and the per-target gallery;
 //! - [`ids`]: the id counter a video's trackers share;
 //! - [`assoc`]: `IoU`, size similarity, the weighted pair score and the greedy matcher;
+//! - [`lap`]: the optimal assignment under a cost limit;
 //! - [`lifecycle`]: tentative, active, inactive (shadow tracking) and terminated targets, and the
 //!   video service's safety-net expiry rule;
 //! - [`config`]: the keys `tracker_nvdcf_perf.yml` sets, read from the `YAML` file;
@@ -27,6 +28,7 @@ pub mod config;
 pub mod dcf;
 pub mod ids;
 pub mod kalman;
+pub mod lap;
 pub mod lifecycle;
 pub mod sort;
 pub mod visual;
