@@ -364,6 +364,7 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
             # The crates that open a library at run time (nvJPEG, NVDEC, TensorRT).
             'gpu_trt': ['libloading', 'thiserror', 'tracing'],
             'gpu_video': ['libloading', 'cudakit'],
+            'op_db': ['tokio-postgres', 'tokio-postgres-rustls', 'deadpool-postgres'],
         },
     )
     assert guard.external_violations(metadata) == []
@@ -393,6 +394,10 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
         ('frame_engine', 'cudakit-build'),
         # The xtask reaches libnvrtc through cudakit, never through upstream cudarc.
         ('xtask', 'cudarc'),
+        # op_db is the one Rust PostgreSQL client.
+        ('op_jobs', 'tokio-postgres'),
+        ('op_ingest', 'tokio-postgres-rustls'),
+        ('op_api', 'deadpool-postgres'),
     ],
 )
 def test_a_planted_external_dependency_fails(tmp_path: Path, crate: str, dependency: str) -> None:
