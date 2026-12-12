@@ -280,6 +280,13 @@ BEGIN
               LIMIT q_cap) AS c);
 END $f$;
 -- next statement
+CREATE OR REPLACE FUNCTION txt.lookalike_key(q_text text) RETURNS text
+  -- The look-alike search key of a folded plate (plan 15 section 4.6): the eight letters that read like a digit become
+  -- that digit. The twin of src/domain/region_text.lookalike_key; both act on a string the fold already produced.
+  -- Not LEAKPROOF (only a superuser may set it), so row security keeps a qual on it from serving as an index condition.
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog, pg_temp
+  RETURN pg_catalog.translate(q_text, 'OQDIZSGB', '00012568');
+-- next statement
 REVOKE ALL ON FUNCTION txt.fragment_items(text, integer) FROM PUBLIC;
 -- next statement
 REVOKE ALL ON FUNCTION txt.word_items(text[], integer) FROM PUBLIC;
@@ -299,5 +306,7 @@ REVOKE ALL ON FUNCTION txt.deletion_keys(text, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION txt.near_folds(text, integer, integer) FROM PUBLIC;
 -- next statement
 REVOKE ALL ON FUNCTION txt.box_text_count(bigint[], integer) FROM PUBLIC;
+-- next statement
+REVOKE ALL ON FUNCTION txt.lookalike_key(text) FROM PUBLIC;
 -- next statement
 RESET ROLE;

@@ -16,6 +16,7 @@ from sqlalchemy import (
     SmallInteger,
     UniqueConstraint,
     Uuid,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -301,5 +302,12 @@ Index(
     'ix_box_state_text',
     BoxStateRow.project_id,
     BoxStateRow.text_fold,
+    postgresql_where=text('text_fold IS NOT NULL'),
+)
+# the look-alike key of a stored fold (plan 15 section 4.6): a search by key, never an entry
+Index(
+    'ix_box_state_text_key',
+    BoxStateRow.project_id,
+    func.txt.lookalike_key(BoxStateRow.text_fold),
     postgresql_where=text('text_fold IS NOT NULL'),
 )
