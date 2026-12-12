@@ -24,7 +24,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "faces",
@@ -35,7 +36,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "embed_frame",
@@ -46,7 +48,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "ocr",
@@ -57,7 +60,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "pose",
@@ -68,7 +72,8 @@
         "unavailable_reason": "Poses cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "open_vocab",
@@ -79,7 +84,8 @@
         "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       }
     ],
     "presets": [
@@ -182,6 +188,7 @@
     ],
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
+    "waiting": [],
     "backfill": []
   },
   "find_in_videos": {
@@ -209,7 +216,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "faces",
@@ -220,7 +228,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "embed_frame",
@@ -231,7 +240,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "ocr",
@@ -242,7 +252,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "pose",
@@ -253,7 +264,8 @@
         "unavailable_reason": "Poses cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "open_vocab",
@@ -264,7 +276,8 @@
         "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       }
     ],
     "presets": [
@@ -367,6 +380,7 @@
     ],
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
+    "waiting": [],
     "backfill": []
   },
   "faces_off_not_followed": {
@@ -394,7 +408,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "faces",
@@ -405,7 +420,8 @@
         "unavailable_reason": "Face recognition is off for this server.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "embed_frame",
@@ -416,7 +432,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "ocr",
@@ -427,7 +444,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "pose",
@@ -438,7 +456,8 @@
         "unavailable_reason": "Poses cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "open_vocab",
@@ -449,7 +468,8 @@
         "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       }
     ],
     "presets": [
@@ -555,6 +575,7 @@
       "Videos get whole-frame vectors although new photos do not.",
       "Videos read text although new photos do not."
     ],
+    "waiting": [],
     "backfill": []
   },
   "custom_detector_classes": {
@@ -582,7 +603,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "faces",
@@ -593,7 +615,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "embed_frame",
@@ -604,7 +627,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "ocr",
@@ -615,7 +639,8 @@
         "unavailable_reason": null,
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "pose",
@@ -626,7 +651,8 @@
         "unavailable_reason": "Poses cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       },
       {
         "stage": "open_vocab",
@@ -637,7 +663,8 @@
         "unavailable_reason": "Prompts (SAM 3) cannot be run by this version yet.",
         "needs": [],
         "needed_by": [],
-        "note": null
+        "note": null,
+        "engine_note": null
       }
     ],
     "presets": [
@@ -740,6 +767,7 @@
     ],
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
+    "waiting": [],
     "backfill": []
   }
 }
