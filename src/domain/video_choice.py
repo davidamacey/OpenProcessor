@@ -236,20 +236,16 @@ def stored_video_choice(
     )
     if stored is None:
         return VideoChoice(name, chosen, None, (), DEFAULT_SAMPLE_EVERY_S, False)
-    detector, classes = stored['detector'], stored['classes']
+    detector, wanted = _checked_detector(stored['detector']), _checked_classes(stored['classes'])
     interval, keep = stored['sample_every_s'], stored['keep_stills']
     if (
-        not (detector is None or isinstance(detector, str))
-        or not isinstance(classes, list)
-        or not all(isinstance(c, str) for c in classes)
-        or isinstance(interval, bool)
+        isinstance(interval, bool)
         or not isinstance(interval, int | float)
         or not isinstance(keep, bool)
     ):
         raise ChoiceError('stored_malformed')
     if interval not in SAMPLE_INTERVALS_S:
         raise ChoiceError('bad_interval', str(interval))
-    wanted = tuple(sorted(set(classes)))
     if 'detect' not in chosen and (detector is not None or wanted):
         raise ChoiceError('stored_malformed')
     return VideoChoice(name, chosen, detector, wanted, float(interval), keep)
@@ -320,13 +316,18 @@ def reanalysis_plan(
     """
     if stored_stages is None:
         return asked, ()
-    kept = stored_choice or {}
-    stored_detector = kept.get('detector')
-    stored_raw = stored_detector if isinstance(stored_detector, str) else None
-    stored_classes = _stored_class_names(kept)
+    stored_raw, stored_classes = _kept_detector_and_classes(stored_choice)
+    default = facts.default_detector
+    stored_effective = stored_raw or default
+    stored_detect = 'detect' in stored_stages
     asked_detect = asked.runs('detect')
     named = asked_detect and asked.detector is not None
-    run_raw = asked.detector if named else stored_raw
+    if named:
+        run_raw = asked.detector
+    elif asked_detect and not (stored_detect and stored_effective in facts.detectors):
+        run_raw = None  # a kept detector that is gone is never kept: the default runs, and the loss is said
+    else:
+        run_raw = stored_raw
     problems = unrunnable(facts, detector=run_raw, faces_allowed=faces_allowed)
     stages = asked.stages | {s for s in stored_stages if s not in problems}
     losses: list[ReanalysisLoss] = [
@@ -334,9 +335,16 @@ def reanalysis_plan(
         for s in VIDEO_STAGES
         if s in stored_stages and s in problems
     ]
-    run_classes = asked.classes if asked_detect else stored_classes
-    if 'detect' in stored_stages and 'detect' in stages:
-        if named and asked.detector != (stored_raw or facts.default_detector):
+    # the classes belong to the detector they were checked against: the asked ones apply only while that is the
+    # detector this run keeps
+    run_effective = run_raw or default
+    run_classes = (
+        asked.classes
+        if asked_detect and run_effective == (asked.detector or default)
+        else stored_classes
+    )
+    if stored_detect and 'detect' in stages:
+        if run_effective != stored_effective:
             losses.append(ReanalysisLoss('detector_replaced', 'detect'))
         elif run_classes and (not stored_classes or not set(stored_classes) <= set(run_classes)):
             losses.append(ReanalysisLoss('classes_narrowed', 'detect'))
@@ -353,8 +361,43 @@ def reanalysis_plan(
     return choice, tuple(sorted(losses, key=lambda loss: VIDEO_STAGES.index(loss.stage)))
 
 
-def _stored_class_names(stored: Mapping[str, object]) -> tuple[str, ...]:
-    classes = stored.get('classes')
-    if not isinstance(classes, list):
-        return ()
-    return tuple(sorted(c for c in classes if isinstance(c, str)))
+def _checked_detector(value: object) -> str | None:
+    """A stored detector: ``None`` (the default) or a name with something in it and no padding.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for anything else.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str) and value and value == value.strip():
+        return value
+    raise ChoiceError('stored_malformed')
+
+
+def _checked_classes(value: object) -> tuple[str, ...]:
+    """Stored classes: a list of normalized class names (the form a write stores), sorted without repeats.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for anything else.
+    """
+    if not isinstance(value, list):
+        raise ChoiceError('stored_malformed')
+    names: set[str] = set()
+    for name in value:
+        if not isinstance(name, str) or not name or normalize_class_name(name) != name:
+            raise ChoiceError('stored_malformed')
+        names.add(name)
+    return tuple(sorted(names))
+
+
+def _kept_detector_and_classes(
+    stored: Mapping[str, object] | None,
+) -> tuple[str | None, tuple[str, ...]]:
+    """The detector (``None``: the default) and the classes of a video's ``analysed_choice``; a missing key is
+    the default.
+
+    Raises:
+        ChoiceError: ``stored_malformed`` for a detector or classes of the wrong shape.
+    """
+    kept = stored or {}
+    return _checked_detector(kept.get('detector')), _checked_classes(kept.get('classes', []))

@@ -495,3 +495,102 @@ class TestReanalysis:
         assert [loss.stage for loss in losses] == sorted(
             (loss.stage for loss in losses), key=VIDEO_STAGES.index
         )
+
+
+class TestReanalysisFollowsTheDetectorItKeeps:
+    def test_classes_follow_the_detector_so_a_default_detector_ask_never_filters_a_kept_one(
+        self,
+    ) -> None:
+        # the library default (full, the default detector, class car) is asked for a video analyzed with the plate
+        # detector: the video keeps that detector, and the ask's `car` is not a class of it
+        stored = {'detector': 'plate_det', 'classes': ['plate']}
+        run, losses = reanalysis_plan(
+            _asked('detect', 'faces', 'embed_frame', 'ocr', classes=['car']),
+            FULL,
+            stored,
+            faces_allowed=True,
+            facts=FACTS,
+        )
+        assert (run.detector, run.classes, losses) == ('plate_det', ('plate',), ())
+
+    def test_the_asked_classes_apply_when_the_detector_is_the_one_they_were_checked_against(
+        self,
+    ) -> None:
+        run, _ = reanalysis_plan(
+            _asked('detect', classes=['car']),
+            FULL,
+            {'detector': None, 'classes': []},
+            faces_allowed=True,
+            facts=FACTS,
+        )
+        assert (run.detector, run.classes) == (None, ('car',))
+
+    def test_a_kept_detector_that_is_gone_is_replaced_by_the_default_and_said(self) -> None:
+        stored = {'detector': 'removed_model', 'classes': ['plate']}
+        run, losses = reanalysis_plan(
+            _asked('detect', classes=['car']), FULL, stored, faces_allowed=True, facts=FACTS
+        )
+        assert (run.detector, run.classes) == (None, ('car',))
+        assert _kinds(losses) == [('detector_replaced', 'detect')]
+
+    def test_a_kept_detector_that_is_gone_is_a_loss_when_the_ask_does_not_run_detect(self) -> None:
+        stored = {'detector': 'removed_model', 'classes': []}
+        run, losses = reanalysis_plan(_asked('ocr'), FULL, stored, faces_allowed=True, facts=FACTS)
+        assert 'detect' not in run.stages
+        assert _kinds(losses) == [('stage_not_runnable', 'detect')]
+
+    def test_a_video_that_never_ran_detect_takes_the_asked_detector_without_a_loss(self) -> None:
+        run, losses = reanalysis_plan(
+            _asked('detect', detector='plate_det'),
+            frozenset({'ocr'}),
+            {'detector': None, 'classes': []},
+            faces_allowed=True,
+            facts=FACTS,
+        )
+        assert (run.detector, losses) == ('plate_det', ())
+
+    @pytest.mark.parametrize(
+        'stored',
+        [
+            {'detector': 7, 'classes': []},
+            {'detector': None, 'classes': 'car'},
+            {'detector': None, 'classes': [1]},
+            {'detector': '', 'classes': []},
+        ],
+    )
+    def test_an_analysed_choice_of_the_wrong_shape_is_refused_not_guessed(self, stored) -> None:
+        with pytest.raises(ChoiceError) as err:
+            reanalysis_plan(_asked('ocr'), FULL, stored, faces_allowed=True, facts=FACTS)
+        assert err.value.reason == 'stored_malformed'
+
+
+class TestStoredNames:
+    @pytest.mark.parametrize('detector', ['', ' '])
+    def test_an_empty_detector_name_is_not_a_name(self, detector: str) -> None:
+        stages = {
+            'detect': True,
+            'embed_frame': True,
+            'ocr': True,
+            'pose': False,
+            'open_vocab': False,
+        }
+        with pytest.raises(ChoiceError) as err:
+            stored_video_choice(
+                _stored(stages, detector=detector), library_faces=True, faces_allowed=True
+            )
+        assert err.value.reason == 'stored_malformed'
+
+    @pytest.mark.parametrize('name', ['Car', 'traffic light', 'car ', '', '__x'])
+    def test_a_class_that_is_not_a_normalized_name_is_refused(self, name: str) -> None:
+        stages = {
+            'detect': True,
+            'embed_frame': True,
+            'ocr': True,
+            'pose': False,
+            'open_vocab': False,
+        }
+        with pytest.raises(ChoiceError) as err:
+            stored_video_choice(
+                _stored(stages, classes=[name]), library_faces=True, faces_allowed=True
+            )
+        assert err.value.reason == 'stored_malformed'
