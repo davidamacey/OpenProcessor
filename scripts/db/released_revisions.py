@@ -13,10 +13,17 @@ to stay as it was copies it into its own package (``schema_0034/changes.py``'s `
 
 ``tests/storage/test_released_revisions.py`` compares the list in ``RELEASED_FILE`` with the tree.
 
+``RELEASES`` names each published release: its tag, the head revision its install records, and the SHA-256 of
+the schema dump it shipped (``engine/crates/op_db/schema/head.sql`` at the tag, kept byte for byte as
+``tests/db/released_schemas/<tag>.sql``). The released set in ``RELEASED_FILE`` is exactly the latest release's
+head and its ancestors, and ``tests/db/test_upgrade_from_release.py`` upgrades a database of that schema to the
+code's head. When a release ships, docs/releases/RELEASE_CHECKLIST.md (step 12) adds it to all three.
+
 Usage:
 
     python3 scripts/db/released_revisions.py 0040_installed_catchup   # print the line to append
-    python3 scripts/db/released_revisions.py --check                  # exit 1 on an in-place edit
+    python3 scripts/db/released_revisions.py --check                  # exit 1 on an in-place edit or a release
+                                                                       # whose head or schema dump is wrong
 """
 
 from __future__ import annotations
@@ -25,7 +32,9 @@ import argparse
 import ast
 import hashlib
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +42,30 @@ MIGRATIONS = REPO_ROOT / 'src' / 'db' / 'migrations'
 VERSIONS = MIGRATIONS / 'versions'
 RELEASED_FILE = MIGRATIONS / 'released_revisions.txt'
 PACKAGE = 'src.db.migrations'
+RELEASED_SCHEMAS = REPO_ROOT / 'tests' / 'db' / 'released_schemas'
+
+
+@dataclass(frozen=True)
+class Release:
+    """A published release: its tag, the head revision its install records, the SHA-256 of its schema dump."""
+
+    tag: str
+    head: str
+    schema_sha256: str
+
+    @property
+    def schema(self) -> Path:
+        return RELEASED_SCHEMAS / f'{self.tag}.sql'
+
+
+#: Every published release an install may be on, oldest first; an upgrade starts from the last one.
+RELEASES: Final = (
+    Release(
+        'v0.7.0',
+        '0070_transcript_link_key',
+        'd9e9a821268ccd467dfbdbd211ae4e954a90ba8f14f48d193f890c763a6fd17d',
+    ),
+)
 
 
 def revision_file(revision: str) -> Path:
@@ -104,6 +137,20 @@ def changed(path: Path = RELEASED_FILE) -> list[str]:
     return sorted(rev for rev, digest in read_released(path).items() if checksum(rev) != digest)
 
 
+def release_problems(path: Path = RELEASED_FILE) -> list[str]:
+    """Each release whose head is not listed as released, or whose stored schema dump is not the one it shipped."""
+    listed = read_released(path)
+    problems = []
+    for release in RELEASES:
+        if release.head not in listed:
+            problems.append(f'{release.tag}: its head {release.head} is not in {path.name}')
+        if not release.schema.is_file():
+            problems.append(f'{release.tag}: no schema dump {release.schema}')
+        elif hashlib.sha256(release.schema.read_bytes()).hexdigest() != release.schema_sha256:
+            problems.append(f'{release.tag}: {release.schema} is not the dump it shipped')
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -112,14 +159,19 @@ def main(argv: list[str] | None = None) -> int:
         'revisions', nargs='*', help='revision ids to print a line for, e.g. 0040_installed_catchup'
     )
     parser.add_argument(
-        '--check', action='store_true', help='exit 1 when a released revision changed'
+        '--check',
+        action='store_true',
+        help='exit 1 when a released revision changed or a release head or schema dump is wrong',
     )
     args = parser.parse_args(argv)
     if args.check:
         bad = changed()
         for revision in bad:
             sys.stderr.write(f'released revision changed in place: {revision}\n')
-        return 1 if bad else 0
+        problems = release_problems()
+        for problem in problems:
+            sys.stderr.write(f'release: {problem}\n')
+        return 1 if bad or problems else 0
     if not args.revisions:
         parser.error('name a revision, or pass --check')
     for revision in args.revisions:
