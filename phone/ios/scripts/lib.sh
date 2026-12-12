@@ -40,6 +40,20 @@ probe_tools() {
         || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
+# screenshot_classes: the UI test classes of the screen sweep, one per line. A file CropwrightUITests/**/<Name>ScreenshotTests.swift
+# holds the class of its file name. screens.sh runs exactly these on simulators (one app launch per screen, state and text
+# size: minutes per class); test.sh leaves them out of a device run, where every launch sets up an automation session of
+# 10 to 100 s and the sweep's images come from the simulators.
+screenshot_classes() {
+    find "$IOS_DIR/CropwrightUITests" -name '*ScreenshotTests.swift' -print | sed 's|.*/||; s|\.swift$||' | sort
+}
+
+# screenshot_test_args <-only-testing|-skip-testing>: that xcodebuild option for each screen sweep class, one per line.
+screenshot_test_args() {
+    local class
+    while read -r class; do echo "$1:CropwrightUITests/$class"; done < <(screenshot_classes)
+}
+
 # in_login_session <log> <command...>: runs the command as a launchd job in the Mac user's login (gui) domain, with no
 # window, and returns its exit status; its output goes to <log>. Code signing needs this: the login keychain the person
 # unlocked is usable there, while an ssh session cannot read the signing key (errSecInternalComponent). Nothing is

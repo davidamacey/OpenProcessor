@@ -14,6 +14,8 @@
 #   --ui-class    only these UI test classes (for example SpaceUITests, or Class/testMethod), and no unit tests; repeatable
 #   --device-udid run the UI tests on the phone with this UDID (cabled, unlocked, Developer Mode on; `xcrun devicectl
 #                 list devices`) instead of a simulator; needs --team, the Apple development team that signs the build.
+#                 The screen sweep (the *ScreenshotTests classes, screens.sh) is left out of a device run: it launches the app
+#                 once per screen, state and text size, and its images come from the simulators.
 #                 The app and the UI test runner stay installed on the phone: remove them with `xcrun devicectl device
 #                 uninstall app`. The tests run in stub mode: nothing of the phone's own library is read.
 #                 Signing runs in the Mac user's login session, so the login keychain must be unlocked there.
@@ -119,7 +121,9 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
 
 STATUS=0
 if [[ -n $DEVICE_UDID && ${#UI_CLASSES[@]} -eq 0 ]]; then
-    run_group ui CropwrightUITests || STATUS=1
+    skips=()
+    while read -r arg; do skips+=("$arg"); done < <(screenshot_test_args -skip-testing)
+    run_group ui CropwrightUITests "${skips[@]}" || STATUS=1
     exit "$STATUS"
 fi
 if [[ ${#UI_CLASSES[@]} -gt 0 ]]; then
