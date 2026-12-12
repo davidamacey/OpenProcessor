@@ -4,3 +4,5 @@ tests/db/test_video_moment_list_plans.py
 tests/db/test_video_plans.py
 tests/db/test_video_prepare_plans.py
 tests/db/test_video_object_search_plans.py
+tests/db/test_video_prompt_plans.py
+tests/db/test_video_reanalysis_plans.py
