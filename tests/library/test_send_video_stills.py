@@ -17,6 +17,7 @@ from src.schemas.curation.library_people import ExistingProjectTarget, SendToPro
 from src.services.library import send_to_project as send
 from src.services.library.video.send_stills import StillCounts
 from src.services.projects.combine import job
+from src.services.projects.combine.execute import LeaseLostError
 from src.services.projects.combine.selection import SendSelection
 
 
@@ -68,7 +69,19 @@ async def test_the_dry_run_counts_the_videos_stills_apart_and_never_as_photos(
     counts = await send.count_send(LIBRARY, None, (1, 3), include_items=False, video_keys=(2, 4))
     assert counts.new_keys == (1, 3)  # the photos only: a video key never reaches the photo lookup
     assert counted[0] == 'photos:[1, 3]'
-    assert (counts.stills, counts.video_keys) == (STILLS, (2, 4))
+    assert counted[1] == 'stills:[2, 4]'
+    assert counts.video_keys == (2, 4)
+    with_items = await send.count_send(LIBRARY, None, (), include_items=True, video_keys=(2, 4))
+    assert with_items.stills == STILLS
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_of_a_send_without_items_counts_bare_stills_and_no_box_or_class(
+    counted: list[str],
+) -> None:
+    counts = await send.count_send(LIBRARY, None, (), include_items=False, video_keys=(2, 4))
+    assert counts.stills == StillCount(3, 0, {})
+    assert counts.video_keys == (2, 4)
 
 
 @pytest.mark.asyncio
@@ -156,9 +169,14 @@ async def test_the_job_runs_the_still_phase_after_the_photos_and_reports_both(
         order.append('photos')
         return {'report': {'images_copied': 4, 'items_copied': 6, job.LEFT_OUT_BY_RULES: 1}}
 
-    async def stills(_ctx: Any, *, library: Any, target: Any, send: SendSelection) -> StillCounts:
+    async def stills(
+        _ctx: Any, *, library: Any, target: Any, send: SendSelection, carry: Any
+    ) -> StillCounts:
         order.append('stills')
         assert (library.slug, target.slug, send.video_keys) == ('lib', 'cars', (2, 4))
+        assert carry == {
+            'combined': {'images_copied': 4, 'items_copied': 6, job.LEFT_OUT_BY_RULES: 1}
+        }
         return StillCounts(stills=3, items=5, failed=1, left_out={4})
 
     async def location(_target: Any) -> str:
@@ -197,3 +215,74 @@ async def test_the_job_runs_the_still_phase_after_the_photos_and_reports_both(
         'n_still_items_copied': 5,
         'n_video_stills_failed': 1,
     }
+
+
+def _job_world(monkeypatch: pytest.MonkeyPatch, order: list[str], stills: Any) -> None:
+    library, target = SimpleNamespace(slug='lib'), SimpleNamespace(slug='cars')
+
+    async def lookup(slug: str) -> Any:
+        return library if slug == 'lib' else target
+
+    async def run_combine(*_a: Any, **_k: Any) -> dict[str, Any]:
+        order.append('photos')
+        return {'report': {'images_copied': 4}}
+
+    async def location(_target: Any) -> str:
+        return 'keep'
+
+    monkeypatch.setattr(job, '_lookup', lookup)
+    monkeypatch.setattr(job, '_target_when_active', lambda _ctx, _slug: lookup('cars'))
+    monkeypatch.setattr(job, 'run_combine', run_combine)
+    monkeypatch.setattr(job, 'send_stills', stills)
+    monkeypatch.setattr(job, '_location_policy_of', location)
+    monkeypatch.setattr(
+        job,
+        'load_plan',
+        lambda *_a: SimpleNamespace(mapping=SimpleNamespace(target_classes=[])),
+    )
+
+
+def _params() -> dict[str, Any]:
+    return {
+        'send': SendSelection(
+            (1,), include_items=True, existing_target=True, video_keys=(2,)
+        ).to_params(),
+        'target_slug': 'cars',
+        'document': {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_job_resumed_in_its_still_phase_does_not_copy_the_photos_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    async def stills(_ctx: Any, **_k: Any) -> StillCounts:
+        order.append('stills')
+        return StillCounts(stills=1)
+
+    _job_world(monkeypatch, order, stills)
+    ctx = FakeJobContext(
+        _params(),
+        project_slug='lib',
+        resume_from={'combined': {'images_copied': 7}, 'stills': {'after': [2, 1.0]}},
+    )
+
+    result = await job.run_send_job(ctx)
+
+    assert order == ['stills']
+    assert result is not None
+    assert (result['n_photos_copied'], result['n_video_stills_copied']) == (7, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_loses_its_lease_in_the_still_phase_ends_without_a_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def stills(_ctx: Any, **_k: Any) -> StillCounts:
+        raise LeaseLostError('job')
+
+    _job_world(monkeypatch, [], stills)
+
+    assert await job.run_send_job(FakeJobContext(_params(), project_slug='lib')) is None

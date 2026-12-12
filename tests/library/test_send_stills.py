@@ -27,6 +27,7 @@ from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.wire_ids import to_wire
 from src.services.curation.ingest_rerun import Replaces
 from src.services.library.video import send_stills
+from src.services.projects.combine.execute import LeaseLostError
 from src.services.projects.combine.selection import SendSelection
 
 
@@ -76,9 +77,13 @@ def _still(
 
 
 class _Ctx(FakeJobContext):
-    def __init__(self, world: World) -> None:
-        super().__init__()
+    def __init__(self, world: World, *, resume_from: Any = None) -> None:
+        super().__init__(resume_from=resume_from)
         self._world = world
+        self.lease_lost = False
+
+    def lost(self) -> bool:
+        return self.lease_lost
 
     async def client(self, name: str) -> Any:
         assert name == send_stills.INGEST_CLIENT
@@ -136,7 +141,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def stills_page(
         _s: Any, videos: Sequence[int], *, after: tuple[int, float], limit: int
     ) -> list[StillRow]:
-        w.record('read', sorted(videos))
+        w.record('read', (sorted(videos), after))
         found = [r for r in w.stills if r.photo_key in videos and (r.photo_key, r.t_s) > after]
         return sorted(found, key=lambda r: (r.photo_key, r.t_s))[:limit]
 
@@ -232,18 +237,23 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return w
 
 
-def _selection(keep: Any = None, videos: tuple[int, ...] = (1, 2)) -> SendSelection:
+def _selection(
+    keep: Any = None, videos: tuple[int, ...] = (1, 2), *, include_items: bool = True
+) -> SendSelection:
     return SendSelection(
-        (), include_items=False, existing_target=True, video_keys=videos, keep=keep
+        (), include_items=include_items, existing_target=True, video_keys=videos, keep=keep
     )
 
 
-async def _send(world: World, send: SendSelection | None = None) -> send_stills.StillCounts:
+async def _send(
+    world: World, send: SendSelection | None = None, ctx: _Ctx | None = None
+) -> send_stills.StillCounts:
     return await send_stills.send_stills(
-        _Ctx(world),
+        ctx or _Ctx(world),
         library=LIBRARY,  # type: ignore[arg-type]
         target=TARGET,  # type: ignore[arg-type]
         send=send or _selection(),
+        carry={'combined': {'images_copied': 3}},
     )
 
 
@@ -406,3 +416,108 @@ def test_the_selection_carries_its_videos_through_the_job_parameters() -> None:
     assert (again.photo_keys, again.video_keys) == ((3, 4), (7, 9))
     older = {k: v for k, v in send.to_params().items() if k != 'video_keys'}
     assert SendSelection.from_params(older).video_keys == ()
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_fails_after_a_photo_was_stored_still_names_it_in_the_provenance(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ingest commits photo by photo; one that raises after the first leaves a photo in the target. The row that
+    names its video (what the erasure of the video finds it by) is written whatever happens to the rest."""
+    world.stills = [_still(1, VIDEO_A, 2.0, 'a'), _still(1, VIDEO_A, 6.0, 'b')]
+
+    async def ingest_then_fail(request: Any, *, registry: Any, service_factory: Any) -> Any:
+        first = request.photos[0]
+        world.held[first.sha256] = (501, 'img-501')
+        raise ConnectionError('the database went away')
+
+    monkeypatch.setattr(send_stills, 'ingest_uploaded', ingest_then_fail)
+    with pytest.raises(ConnectionError):
+        await _send(world)
+    ((_, rows),) = world.calls('provenance')
+    assert [(r.photo_key, r.origin_t_s) for r in rows] == [(501, 2.0)]
+    assert world.calls('index') == []
+
+
+@pytest.mark.asyncio
+async def test_a_job_that_lost_its_lease_writes_nothing_more(world: World) -> None:
+    world.stills = [_still(1, VIDEO_A, 2.0, 'a')]
+    ctx = _Ctx(world)
+    ctx.lease_lost = True
+    with pytest.raises(LeaseLostError):
+        await _send(world, ctx=ctx)
+    for write in ('land', 'ingest', 'provenance', 'index', 'classes', 'read'):
+        assert world.calls(write) == [], write
+
+
+@pytest.mark.asyncio
+async def test_the_cursor_and_the_counts_are_saved_after_each_page_and_progress_is_reported(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(send_stills, 'PAGE', 1)
+    world.stills = [_still(1, VIDEO_A, 2.0, 'a'), _still(1, VIDEO_A, 6.0, 'b')]
+    ctx = _Ctx(world)
+    await _send(world, ctx=ctx)
+    cursors = [c['stills']['after'] for c in ctx.checkpoints]
+    assert cursors == [[0, -1.0], [1, 2.0], [1, 6.0]]
+    last = ctx.checkpoints[-1]
+    assert last['combined'] == {
+        'images_copied': 3
+    }  # the photo copy's report rides with every cursor
+    assert (last['stills']['stills'], last['stills']['items']) == (2, 2)
+    assert [call[0] for call in ctx.progress_calls] == [1, 2]
+    assert {call[2] for call in ctx.progress_calls} == {send_stills.STAGE}
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_job_starts_after_its_cursor_and_keeps_its_counts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(send_stills, 'PAGE', 1)
+    world.stills = [_still(1, VIDEO_A, 2.0, 'a'), _still(1, VIDEO_A, 6.0, 'b')]
+    saved = send_stills.StillCounts(stills=1, items=1, failed=0, left_out={9}).saved((1, 2.0))
+    ctx = _Ctx(world, resume_from={'combined': {'images_copied': 3}, 'stills': saved})
+    counts = await _send(world, ctx=ctx)
+    assert world.calls('read')[0] == ([1, 2], (1, 2.0))
+    ((_, items),) = world.calls('land')
+    assert [i.sha256 for i in items] == ['b' * 64]
+    assert (counts.stills, counts.items, counts.left_out) == (2, 2, {9})
+
+
+@pytest.mark.asyncio
+async def test_a_send_without_items_lands_bare_photos_and_makes_no_class_and_no_item(
+    world: World,
+) -> None:
+    world.stills = [_still(1, VIDEO_A, 2.0, 'a'), _still(1, VIDEO_A, 6.0, 'b')]
+    counts = await _send(world, _selection(include_items=False))
+    assert len(world.calls('ingest')[0].photos) == 2
+    assert len(world.calls('provenance')[0][1]) == 2  # still named by their video
+    for made in ('classes', 'engine', 'index'):
+        assert world.calls(made) == [], made
+    assert (counts.stills, counts.items, counts.failed) == (2, 0, 0)
+
+
+@pytest.mark.asyncio
+async def test_the_classes_of_a_page_are_made_once_for_all_its_stills(world: World) -> None:
+    world.stills = [
+        _still(1, VIDEO_A, 2.0, 'a', _box(class_name='Car')),
+        _still(1, VIDEO_A, 6.0, 'b', _box(class_name='Bus'), _box(class_name='Car', ordinal=1)),
+    ]
+    await _send(world)
+    assert world.calls('classes') == [[('bus', 'Bus'), ('car', 'Car')]]
+
+
+@pytest.mark.asyncio
+async def test_stills_of_one_page_with_the_same_bytes_are_one_photo_and_the_first_carries_the_boxes(
+    world: World,
+) -> None:
+    world.stills = [
+        _still(1, VIDEO_A, 2.0, 'a', _box(class_name='Car')),
+        _still(1, VIDEO_A, 6.0, 'a', _box(class_name='Bus')),
+    ]
+    counts = await _send(world)
+    ((_, items),) = world.calls('land')
+    assert [i.sha256 for i in items] == ['a' * 64]
+    ((_image, boxes, _kw),) = world.calls('index')
+    assert [i.class_name for i in boxes] == ['Car']
+    assert (counts.stills, counts.items, counts.repeats, counts.failed) == (1, 1, 1, 0)

@@ -37,16 +37,26 @@ a keyset page of 32 kept stills at a time (`src/db/repos/video_still_reads.py`):
    folder);
 2. the stills the target does not hold (by SHA-256) are landed by `PhotoPathClient.land_copy`
    (`engine/crates/op_api/src/photo_path/land_copy.rs`: `check_copyable` takes the kept still of a frame as a
-   third key class beside a source file and a kept original; the front refuses a byte mismatch, and a store
-   that is a bucket answers `bad_key` because stills are read from a local store only);
+   third key class beside a source file and a kept original; the front refuses a byte mismatch; on a bucket store
+   `fingerprint::file_of` copies the still into the landing folder with `op_storage::originals::materialise_still`,
+   like an original but with no hash in the key to check, so `land_copy`'s check against the hash written with the
+   still is the only one);
 3. `ingest_uploaded` ingests them with `detect`, `pose` and `open_vocab` off, under the send's run tag;
-4. `photo_provenance` gets one idempotent row per still (kind `combine`, `combine_job_id` the send's run,
+4. `photo_provenance` gets one idempotent row per still, written in a `finally` over what the target holds (the
+   ingest commits photo by photo, so a page that fails midway still names the photos it stored) (kind `combine`, `combine_job_id` the send's run,
    `origin_image_id` the video, `origin_t_s` the still's time), so every erasure statement that walks copies
    treats a still copy as a photo copy;
 5. `index_items(..., video_still=VideoStillOrigin(...), replaces=Replaces(video_still=...))` makes one item per
    box: class by name through `ensure_detector_classes`, an `adopted_detector` opinion (machine, never
    validated), `keypoints`, `mask_polygon` and `track_no` on the detection row, crop vectors from one engine
    call per still. The analysers are the library's own rows (deployment-wide), named by id.
+
+With `include_items` off step 5 is skipped: bare photos, no class made, and the dry run counts no box. Stills of a
+page with the same bytes are one photo; the first carries the boxes and the later ones are logged as repeats.
+Each page checks the lease (`check_lease`, `LeaseLostError` ends the job without a result), saves
+`{combined: <photo copy report>, stills: {after: [photo_key, t_s], counts...}}` in the job checkpoint and reports
+progress under the stage `video_stills`; a resumed job skips the photo copy when `combined` is there and starts the
+stills after the cursor.
 
 Reads run in the library's `project_tx`; landing, ingest, provenance and items run bound to the target and in
 its `project_tx`, so no row of the send lands in the library. A re-send replaces the detections of the

@@ -127,7 +127,7 @@ def page_size() -> int:
     return env_int('OP_COMBINE_PAGE_SIZE', 200, minimum=1)
 
 
-def _check_lease(ctx: JobContext) -> None:
+def check_lease(ctx: JobContext) -> None:
     if ctx.lost():
         raise LeaseLostError(str(ctx.job_id))
 
@@ -197,7 +197,7 @@ async def run_combine(
     except SettleError:
         raise
     except Exception:
-        _check_lease(ctx)
+        check_lease(ctx)
         await _settle_quietly(settle, False)
         raise
 
@@ -278,7 +278,7 @@ async def _copy_all(
         include = source.include.label_states
         after = last.get(index, 0)
         while True:
-            _check_lease(ctx)
+            check_lease(ctx)
             if ctx.cancelled():
                 return True, report
             page = await read_page(
@@ -328,7 +328,7 @@ async def _finish(
     settle: Callable[[bool], Awaitable[None]],
     counts: Counter[str],
 ) -> dict[str, Any]:
-    _check_lease(ctx)
+    check_lease(ctx)
     seen = counts['images_copied'] + counts['images_duplicate'] + counts['images_failed']
     await ctx.progress(seen, plan.images_total, 'holdout', dict(counts), force=True)
     mode = plan.request.holdout
@@ -337,7 +337,7 @@ async def _finish(
         extra = await holdout.record_union(page_ctx.target, page_ctx.op_ids, ctx.job_id)
     elif mode == 'recompute':
         extra = await holdout.recompute(page_ctx.target, ctx.job_id)
-    _check_lease(ctx)  # the holdout step is long; a takeover may have landed in it
+    check_lease(ctx)  # the holdout step is long; a takeover may have landed in it
     try:
         await settle(True)
     except Exception as exc:
@@ -351,6 +351,7 @@ __all__ = [
     'Plan',
     'SettleError',
     'build_target_registry',
+    'check_lease',
     'load_plan',
     'mapping_document',
     'plan_documents',

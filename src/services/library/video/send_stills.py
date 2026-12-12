@@ -13,14 +13,21 @@ library's ``project_tx``; the landing, the ingest, the provenance and the items 
 3. ingests the landed files as photos with ``detect``, ``pose`` and ``open_vocab`` off (the still's boxes are its items;
    the target's detector would add a second item per object) under the run tag of the send, so the copy of an erased
    video's still is found by the erasure like any combine copy;
-4. writes the provenance (kind ``combine``, the video as origin, the still's time) in one idempotent statement;
-5. makes each box an item through the ingest's own ``index_items``: a class by name (the target's registry; the
+4. writes the provenance (kind ``combine``, the video as origin, the still's time) in one idempotent statement. The
+   ingest commits each photo in its own transactions, so the statement runs in a ``finally`` over what the target
+   holds: a page that fails after some photos were stored still names them, and the erasure of the video finds them;
+5. with the selection's ``include_items`` on, makes each box an item through the ingest's own ``index_items``: a class by name (the target's registry; the
    opinion is the detector's machine label, never validated), key points, mask outline and track in their fields, crop
    vectors from one engine call per still. A re-send replaces the earlier still items of the origin and touches no
-   claim of a person.
+   claim of a person. With ``include_items`` off the stills are bare photos: no item, no class made.
 
-A still the front cannot land (a bucket store reads stills from a local store only), a file whose bytes changed, or an
-ingest that fails is counted as failed and never skipped silently.
+Stills of one page with the same bytes are one photo of the target: the first carries the boxes, the later ones are
+counted as repeats (their picture is there; their boxes are not added, a second set on the same photo would double
+every object). Between pages the job's lease is checked, the cursor is saved in the checkpoint and the progress is
+reported; a resumed job starts after the saved cursor.
+
+A still the front cannot land, a file whose bytes changed, or an ingest that fails is counted as failed and never
+skipped silently.
 """
 
 from __future__ import annotations
@@ -59,11 +66,12 @@ from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.reprocess_pose import REPROCESS_SOURCE
 from src.services.curation.uploaded_ingest import ingest_uploaded
+from src.services.projects.combine.execute import check_lease
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from src.config.projects import ProjectRecord
     from src.db.repos.rerun_reads import StoredPhoto
@@ -75,6 +83,8 @@ logger = get_logger(__name__)
 
 PAGE: Final = 32
 """Stills per page: one landing call, one ingest call and one provenance statement."""
+STAGE: Final = 'video_stills'
+"""The progress stage of the still phase."""
 INGEST_CLIENT: Final = 'ingest'
 """The job's ingest client (``src/tasks/library_send.py`` registers it): the service the worker ingests with."""
 STILL_PHOTO_STAGES: Final = StageOverride(detect=False, pose=False, open_vocab=False)
@@ -95,6 +105,29 @@ class StillCounts:
     """Stills that could not be landed, ingested or indexed: each is in the log with its reason."""
     left_out: set[int] = field(default_factory=set)
     """Videos a page left out because the library's rules no longer let them leave it."""
+    repeats: int = 0
+    """Stills whose bytes another still of the same page already carried to the target (logged, not on the wire)."""
+
+    def saved(self, after: tuple[int, float]) -> dict[str, Any]:
+        """The state a resume starts from: the cursor and the counts so far."""
+        return {
+            'after': [after[0], after[1]],
+            'stills': self.stills,
+            'items': self.items,
+            'failed': self.failed,
+            'repeats': self.repeats,
+            'left_out': sorted(self.left_out),
+        }
+
+    @classmethod
+    def restored(cls, saved: Mapping[str, Any]) -> StillCounts:
+        return cls(
+            stills=int(saved['stills']),
+            items=int(saved['items']),
+            failed=int(saved['failed']),
+            left_out={int(k) for k in saved['left_out']},
+            repeats=int(saved['repeats']),
+        )
 
 
 def _still_belongs(row: StillRow, library_key: int) -> bool:
@@ -223,7 +256,7 @@ def _points(flat: Sequence[float]) -> list[list[float]]:
 
 
 def _items(
-    row: StillRow, classes: dict[str, tuple[int, str]], width: int, height: int
+    row: StillRow, classes: Mapping[str, tuple[int, str]], width: int, height: int
 ) -> list[DetectedItem]:
     """One item per box of the still: the class by name as the target's registry has it, the finder as its box
     origin, the key points, mask outline and track in the fields the detection row writes. A box whose box another
@@ -265,16 +298,18 @@ def _items(
     return items
 
 
-async def _index_still(service: CurationIngestService, row: StillRow, photo: StoredPhoto) -> int:
+async def _index_still(
+    service: CurationIngestService,
+    row: StillRow,
+    photo: StoredPhoto,
+    classes: Mapping[str, tuple[int, str]],
+) -> int:
     """The items of one landed still; how many. The engine reads the stored photo by its key (one call for every
     crop), the ingest embeds, scores and stores the items, a re-send replaces the earlier ones of this origin."""
     file = await photo_file_for_key(photo.storage_key, dimensions=True)
     if file is None:
         raise ValueError(f'the stored still is not readable: {photo.storage_key!r}')
     width, height = oriented_size(file)
-    classes = await ensure_detector_classes(
-        sorted({(normalize_class_name(b.class_name), b.class_name) for b in row.boxes})
-    )
     items = _items(row, classes, width, height)
     ctx = await reprocess_context(
         service,
@@ -301,34 +336,84 @@ async def _index_still(service: CurationIngestService, row: StillRow, photo: Sto
     return len(outcome.crop_ids)
 
 
+def _once_per_content(rows: Sequence[StillRow]) -> tuple[list[StillRow], list[StillRow]]:
+    """``(the first still of each content, the later stills of a content already in the list)``, in order."""
+    first: dict[str, StillRow] = {}
+    repeats: list[StillRow] = []
+    for row in rows:
+        if row.still_sha256 in first:
+            repeats.append(row)
+        else:
+            first[row.still_sha256] = row
+    return list(first.values()), repeats
+
+
+async def _land_and_name(
+    ctx: JobContext,
+    library: ProjectRecord,
+    target: ProjectRecord,
+    rows: Sequence[StillRow],
+) -> dict[str, tuple[int, str]]:
+    """Land and ingest what the target does not hold, then write the provenance of everything of ``rows`` it holds.
+    The provenance is written whatever happens to the ingest (``finally``): the ingest commits photo by photo, and
+    a photo with no row naming its video would outlive the erasure of that video. The hashes the target holds."""
+    held = await _held(target, [r.still_sha256 for r in rows])
+    try:
+        await _land_and_ingest(ctx, target, [r for r in rows if r.still_sha256 not in held])
+    finally:
+        now = await _held(target, [r.still_sha256 for r in rows])
+        named = [(r, now[r.still_sha256][0]) for r in rows if r.still_sha256 in now]
+        if named:
+            await _write_provenance(ctx, library, target, named)
+    return now
+
+
 async def _copy_page(
     ctx: JobContext,
     library: ProjectRecord,
     target: ProjectRecord,
+    send: SendSelection,
     sendable: Sequence[StillRow],
     counts: StillCounts,
 ) -> None:
-    """One page: land and ingest what the target does not hold, write the provenance, make the items. Every still
-    of the page ends as copied or counted failed."""
+    """One page: land and ingest what the target does not hold, write the provenance, make the items (when the
+    send takes items). Every still of the page ends as copied, a repeat or counted failed."""
     assert target.id is not None
     owned = [r for r in sendable if _still_belongs(r, _key_of(library))]
-    held = await _held(target, [r.still_sha256 for r in owned])
-    await _land_and_ingest(ctx, target, [r for r in owned if r.still_sha256 not in held])
-    now = await _held(target, [r.still_sha256 for r in owned])
-    placed = [(r, now[r.still_sha256]) for r in owned if r.still_sha256 in now]
-    counts.failed += len(sendable) - len(placed)
+    counts.failed += len(sendable) - len(owned)
+    unique, repeats = _once_per_content(owned)
+    now = await _land_and_name(ctx, library, target, unique)
+    placed = [(r, now[r.still_sha256]) for r in unique if r.still_sha256 in now]
+    counts.failed += len(unique) - len(placed)
+    for repeat in repeats:
+        if repeat.still_sha256 in now:
+            counts.repeats += 1
+            logger.info(
+                'send_still_repeats_content',
+                video=to_wire(repeat.video_image_id),
+                t_s=repeat.t_s,
+            )
+        else:
+            counts.failed += 1
+    if not send.include_items:
+        counts.stills += len(placed)
+        return
     if not placed:
         return
-    await _write_provenance(ctx, library, target, [(r, found[0]) for r, found in placed])
     async with async_session_factory()() as session, project_tx(session, target.id):
         stored = await photos_by_image_ids(session, target.id, sorted({f[1] for _, f in placed}))
+    classes = await ensure_detector_classes(
+        sorted(
+            {(normalize_class_name(b.class_name), b.class_name) for r, _ in placed for b in r.boxes}
+        )
+    )
     service = await (await ctx.client(INGEST_CLIENT)).service()
     for row, (_key, image_id) in placed:
         try:
             photo = stored.get(image_id)
             if photo is None:
                 raise ValueError('the landed still is not stored')
-            counts.items += await _index_still(service, row, photo)
+            counts.items += await _index_still(service, row, photo, classes)
             counts.stills += 1
         except (ValueError, RuntimeError) as exc:
             logger.warning(
@@ -341,14 +426,29 @@ async def _copy_page(
 
 
 async def send_stills(
-    ctx: JobContext, *, library: ProjectRecord, target: ProjectRecord, send: SendSelection
+    ctx: JobContext,
+    *,
+    library: ProjectRecord,
+    target: ProjectRecord,
+    send: SendSelection,
+    carry: Mapping[str, Any] | None = None,
 ) -> StillCounts:
-    """The still phase over the kept stills of ``send.video_keys``, a page at a time; the counts."""
-    counts = StillCounts()
+    """The still phase over the kept stills of ``send.video_keys``, a page at a time; the counts.
+
+    ``carry`` is the part of the job's checkpoint that is not this phase's (the combine's report): it is written
+    back with every cursor, so a resume has both. A resume starts after the cursor ``ctx.resume_from`` holds.
+
+    Raises:
+        LeaseLostError: the job lost its lease (nothing more is written).
+    """
     if not send.video_keys:
-        return counts
-    after = (0, -1.0)
+        return StillCounts()
+    saved = (ctx.resume_from or {}).get('stills') if isinstance(ctx.resume_from, dict) else None
+    counts = StillCounts() if saved is None else StillCounts.restored(saved)
+    after = (0, -1.0) if saved is None else (int(saved['after'][0]), float(saved['after'][1]))
+    await ctx.checkpoint({**(carry or {}), 'stills': counts.saved(after)})
     while True:
+        check_lease(ctx)
         if ctx.cancelled():
             break
         page, sendable, cursor = await _read_page(library, send, after)
@@ -356,8 +456,15 @@ async def send_stills(
             break
         counts.left_out |= {r.photo_key for r in page} - {r.photo_key for r in sendable}
         with bind_project(target):
-            await _copy_page(ctx, library, target, sendable, counts)
+            await _copy_page(ctx, library, target, send, sendable, counts)
         after = cursor
+        await ctx.checkpoint({**(carry or {}), 'stills': counts.saved(after)})
+        await ctx.progress(
+            counts.stills + counts.failed,
+            None,
+            STAGE,
+            {'stills': counts.stills, 'items': counts.items, 'failed': counts.failed},
+        )
     return counts
 
 

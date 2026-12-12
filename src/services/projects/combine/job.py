@@ -14,13 +14,19 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from src.config.project_context import bind_project
+from src.core.logging import get_logger
 from src.db.models.datasets import CombineRun
 from src.schemas.curation.library_people import SendToProjectJobResult
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.library.video.send_stills import send_stills
 from src.services.models.model_wait import BACKOFF_CAP_S, BACKOFF_START_S, WAIT_BUDGET_S
 from src.services.projects import lifecycle
-from src.services.projects.combine.execute import LEFT_OUT_BY_RULES, load_plan, run_combine
+from src.services.projects.combine.execute import (
+    LEFT_OUT_BY_RULES,
+    LeaseLostError,
+    load_plan,
+    run_combine,
+)
 from src.services.projects.combine.models import CLONE_AXES
 from src.services.projects.combine.selection import SendSelection
 from src.services.projects.records import record_from_row
@@ -32,8 +38,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from src.config.projects import ProjectRecord
+    from src.services.projects.combine.execute import Plan
     from src.services.projects.combine.selection import KeepPhotos
     from src.tasks.runtime.context import JobContext
+
+logger = get_logger(__name__)
 
 
 class CombineJobError(RuntimeError):
@@ -109,6 +118,8 @@ async def run_combine_job(ctx: JobContext) -> dict[str, Any] | None:
 
 SEND_PARAM_KEYS = ('send', 'target_slug', 'document')
 WAIT_STAGE = 'waiting_for_target'
+COMBINED = 'combined'
+"""The checkpoint key of the photo copy's report: set when the still phase starts, so a resume skips the copy."""
 
 
 async def _target_when_active(ctx: JobContext, slug: str) -> ProjectRecord | None:
@@ -158,6 +169,39 @@ async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> di
         target = waited
     else:
         target = await _made_active(slug)
+    report = await _copied_photos(ctx, plan, library, target)
+    if report is None:
+        return None
+    try:
+        stills = await send_stills(
+            ctx, library=library, target=target, send=send, carry={COMBINED: report}
+        )
+    except LeaseLostError:
+        logger.warning('send_stills_lease_lost', job_id=str(ctx.job_id))
+        return None
+    if ctx.cancelled():
+        return None
+    return SendToProjectJobResult(
+        n_photos_copied=report.get('images_copied', 0),
+        n_items_copied=report.get('items_copied', 0),
+        n_classes_copied=len(plan.mapping.target_classes),
+        n_left_out_by_rules=send.n_left_out_by_rules
+        + report.get(LEFT_OUT_BY_RULES, 0)
+        + len(stills.left_out),
+        n_video_stills_copied=stills.stills,
+        n_still_items_copied=stills.items,
+        n_video_stills_failed=stills.failed,
+    ).model_dump()
+
+
+async def _copied_photos(
+    ctx: JobContext, plan: Plan, library: ProjectRecord, target: ProjectRecord
+) -> dict[str, int] | None:
+    """The report of the photo copy: run now, or, for a job resumed in its still phase, the report that phase's
+    checkpoint carries (the photos are copied already). ``None`` when the copy was cancelled or lost its lease."""
+    resumed = ctx.resume_from
+    if isinstance(resumed, dict) and COMBINED in resumed:
+        return {k: int(v) for k, v in resumed[COMBINED].items()}
     outcome = await run_combine(
         ctx,
         plan=plan,
@@ -168,20 +212,7 @@ async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> di
     )
     if outcome is None:
         return None
-    stills = await send_stills(ctx, library=library, target=target, send=send)
-    if ctx.cancelled():
-        return None
-    return SendToProjectJobResult(
-        n_photos_copied=outcome['report'].get('images_copied', 0),
-        n_items_copied=outcome['report'].get('items_copied', 0),
-        n_classes_copied=len(plan.mapping.target_classes),
-        n_left_out_by_rules=send.n_left_out_by_rules
-        + outcome['report'].get(LEFT_OUT_BY_RULES, 0)
-        + len(stills.left_out),
-        n_video_stills_copied=stills.stills,
-        n_still_items_copied=stills.items,
-        n_video_stills_failed=stills.failed,
-    ).model_dump()
+    return {k: int(v) for k, v in outcome['report'].items()}
 
 
 async def _made_active(slug: str) -> ProjectRecord:

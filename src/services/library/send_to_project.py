@@ -207,6 +207,10 @@ async def count_send(
     if video_keys:
         async with async_session_factory()() as session, project_tx(session, library):
             stills = await count_stills(session, video_keys)
+        if not include_items:
+            stills = StillCount(
+                stills.stills, 0, {}
+            )  # bare photos: no box becomes an item, no class is made
     return SendCounts(
         tuple(new),
         n_items,

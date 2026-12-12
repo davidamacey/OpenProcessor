@@ -38,8 +38,10 @@ video again replaces the items made from its stills the last time and keeps ever
 ## Limits
 
 - Faces, people and text read on objects do not cross; a video's faces and text do not either.
-- A kept still is read from the library's own file store; a library whose files are kept in a bucket
-  cannot send stills yet, and the job result counts them as failed (`n_video_stills_failed`).
+- With **Also copy the objects found in these photos** off, the stills arrive as plain photos: no item and no class is made, and the dry run
+  counts no box.
+- Stills of one video with the very same picture arrive once; the first still carries the boxes.
+- A send that stops (a restart, a lost lease) resumes after the last page of stills it finished.
 - Photos and videos covered by a `hide` or `block` exclusion rule, in the trash or in a locked folder are not sent.
 - The library stays as it is; your source files are not touched.
 - Developer view: [Send to project, for developers](../developer-guide/send-to-project-dev.mdx).
