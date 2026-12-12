@@ -25,6 +25,12 @@
 //! so no thread stores zeros by hand while copies are in flight. Input channels past `c_in`
 //! inside the padded stride `wc` read as zero (the weights there are zero too).
 //!
+//! Epilogue: after the mainloop the stage buffers are free, so each thread writes its rounded FP16 values
+//! into a `BM x (BN + 8)` staging tile in shared memory and the block then stores 16 bytes per thread
+//! (`U16x8`, one `st.global.v4`-wide access, `cuda_device::vector`) when the output view's pixel, image and
+//! group strides are multiples of 8 elements and its base is on a 16-byte address; a channel group
+//! that is not whole, or a view that does not allow it, takes single-`u16` stores of the same values.
+//!
 //! Views: pixel `(y, x)` of image `n` of group `z`, channel `c` of the input is at
 //! `z * src_z + n * src_img + (y * w + x) * src_pix + c` once the slice starts at the view's
 //! first channel; the output likewise with `dst_*`. `z = blockIdx.z` is zero for a convolution
@@ -69,6 +75,7 @@ mod body {
     };
     use cuda_device::shared::cvta_generic_to_shared_u32;
     use cuda_device::wmma::{ldmatrix_x4_shared_u32, mma_m16n8k16_f32_f16};
+    use cuda_device::vector::U16x8;
     use cuda_device::{DynamicSharedArray, device, thread};
 
     use super::Geometry;
@@ -260,50 +267,94 @@ mod body {
             ks += 1;
         }
 
-        // Epilogue: alpha * acc + bias, activation, residual, one rounded store per element.
+        // Epilogue: alpha * acc + bias, activation, residual, one rounding to FP16 per element. The
+        // finished tile goes through the stage buffers (free once every warp has left the mainloop) so
+        // that a thread can store 16 bytes of one pixel's channels instead of single halves.
+        // SAFETY: waits for this thread's last copies; the barrier below orders every warp's last
+        // `ldmatrix` read of a stage before any warp overwrites it.
+        unsafe { cp_async_wait_group(0) };
+        thread::sync_threads();
+        // Halves per staged row: `BN` and one 16-byte segment more, which spreads the rows over the
+        // banks of the fragment writes below.
+        let row_halves = BN + 8;
+        const { assert!(BM * (BN + 8) * 2 <= STAGES * (BM + BN) * BK * 2) };
         let mut mi = 0;
         while mi < MI {
             let mut ni = 0;
             while ni < NI {
                 let mut half = 0;
                 while half < 2 {
-                    let m = bm0 + wm + mi * 16 + (lane >> 2) + half * 8;
-                    if m < m_total {
-                        let (img, rem) = (m / pixels, m % pixels);
-                        let mut e = 0;
-                        while e < 2 {
-                            let n = bn0 + wn + ni * 8 + (lane & 3) * 2 + e;
-                            if n < c_out {
-                                let residual = if g.has_res != 0 {
-                                    f32_of(
-                                        res[img * g.res_img as usize
-                                            + rem * g.res_pix as usize
-                                            + n],
-                                    )
-                                } else {
-                                    0.0
-                                };
-                                let v = epilogue(
-                                    acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
-                                    g.act,
-                                    residual,
-                                    g.has_res != 0,
-                                );
-                                let at =
-                                    dst_z + img * g.dst_img as usize + rem * g.dst_pix as usize + n;
-                                // SAFETY: `at` is this thread's own element of an output view
-                                // the launcher sized for `batch * oh * ow` pixels of `c_out`
-                                // channels per group; each (m, n) belongs to one thread.
-                                unsafe { *y.as_mut_ptr().add(at) = f16_of(v) };
-                            }
-                            e += 1;
+                    let row = wm + mi * 16 + (lane >> 2) + half * 8;
+                    let m = bm0 + row;
+                    let (img, rem) = (m / pixels, m % pixels);
+                    let mut e = 0;
+                    while e < 2 {
+                        let col = wn + ni * 8 + (lane & 3) * 2 + e;
+                        let n = bn0 + col;
+                        // Rows past `M` and channels past `N` are never stored; they hold zero.
+                        let mut bits = 0u16;
+                        if m < m_total && n < c_out {
+                            let residual = if g.has_res != 0 {
+                                f32_of(res[img * g.res_img as usize + rem * g.res_pix as usize + n])
+                            } else {
+                                0.0
+                            };
+                            let v = epilogue(
+                                acc[mi][ni][half * 2 + e] * g.alpha + bias[n],
+                                g.act,
+                                residual,
+                                g.has_res != 0,
+                            );
+                            bits = f16_of(v);
                         }
+                        // SAFETY: `row < BM` and `col < BN`, inside the `BM x row_halves` staging area
+                        // that the assertion above fits in the stage buffers.
+                        unsafe { *a_tiles.add(row * row_halves + col) = bits };
+                        e += 1;
                     }
                     half += 1;
                 }
                 ni += 1;
             }
             mi += 1;
+        }
+        thread::sync_threads();
+
+        // 16-byte stores need a view whose pixel, image and group strides are whole 16-byte steps and whose
+        // base sits on a 16-byte address; any other view takes single-half stores of the same values.
+        let dst = y.as_mut_ptr();
+        let wide_ok = g.dst_pix % 8 == 0
+            && g.dst_img % 8 == 0
+            && g.dst_z % 8 == 0
+            && (dst as usize) % 16 == 0;
+        let chunks = BN / 8;
+        let mut chunk = tid;
+        while chunk < BM * chunks {
+            let (row, c8) = (chunk / chunks, chunk % chunks);
+            let m = bm0 + row;
+            let n0 = bn0 + c8 * 8;
+            if m < m_total && n0 < c_out {
+                let (img, rem) = (m / pixels, m % pixels);
+                let at = dst_z + img * g.dst_img as usize + rem * g.dst_pix as usize + n0;
+                // SAFETY: the chunk is 16 bytes at a 16-byte offset of the staging area.
+                let staged = unsafe { a_tiles.add(row * row_halves + c8 * 8) };
+                if wide_ok && n0 + 8 <= c_out {
+                    // SAFETY: `at` is a multiple of 8 on a 16-byte base, so the address is 16-byte
+                    // aligned; the eight channels are this thread's own, inside the output view the
+                    // launcher sized for `batch * oh * ow` pixels of `c_out` channels per group.
+                    unsafe {
+                        *dst.add(at).cast::<U16x8>() = *staged.cast::<U16x8>();
+                    }
+                } else {
+                    let mut e = 0;
+                    while e < 8 && n0 + e < c_out {
+                        // SAFETY: as above, one channel at a time, inside `c_out`.
+                        unsafe { *dst.add(at + e) = *staged.add(e) };
+                        e += 1;
+                    }
+                }
+            }
+            chunk += threads;
         }
     }
 

@@ -80,6 +80,13 @@ byte-identical with no source change; our wave-1 build needed only the `#[device
   (`if STAGES == 4 { wait(2) } else { wait(1) }`, both arms literal). The three 128-row tiles run four stages (`STAGES` is
   a const generic of the body and an argument of `tile_entry!`); with four stages sm_80 uses 145, 220 and 238 registers
   and still no spill.
+- **Staged 16-byte epilogue (plan 12 K1 c).** The tile goes to shared memory (`BM x (BN + 8)` halves, one 16-byte segment
+  of row padding against bank conflicts) and a thread stores one `cuda_device::vector::U16x8` (`ld.shared` 128-bit, a
+  generic `st.v4`) where the view's strides are multiples of 8 and its base is 16-byte aligned; any other view, and a
+  partial group of channels, takes `u16` stores. A mutation that skipped the alignment check died with
+  `CUDA_ERROR_MISALIGNED_ADDRESS` in the device test, so the test sees it. The epilogue's loops stay rolled, which copies
+  the accumulators to the stack after the mainloop (`STL`/`LDL`, not spills): an `#[unroll]` epilogue is a candidate if a
+  trace shows the epilogue.
 - **Now obsolete:** workarounds for the sm_80 floor on scalar intrinsics (`__nv_rsqrtf`, `fma.rn.f32` through
   `ptx_asm!`; OpenTranscribe 28682d9a6, 6a3f6ad9f), and unique names for generic `#[device]` helpers
   (ledger U1).

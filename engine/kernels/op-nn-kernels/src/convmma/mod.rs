@@ -25,8 +25,9 @@
 //! rejections (two-pass im2col for stride 2, 64x256 tiles, `cp.async.ca`, `cuda::pipeline`) are
 //! not retried. Differences from yolo.cu, all on purpose: FP16 weights use the manifest layout
 //! `[oc][ky][kx][wc]` (the input-channel stride `wc` is a multiple of 8) read through a row
-//! stride; one `u16` store per element instead of a `half2` pair (the strided views are not
-//! promised to be 4-byte aligned); a `z` grid axis with element strides makes the kernel a
+//! stride; the epilogue stages the rounded tile in shared memory and a thread stores 16 bytes
+//! of one pixel's channels where the output view's strides and base are 16-byte aligned, one `u16` per
+//! element otherwise (the strided views are not promised to be aligned); a `z` grid axis with element strides makes the kernel a
 //! batched GEMM (zero for a convolution); `alpha` scales the accumulator before the bias;
 //! `1x1 stride 1` has no separate path (the general path is the same arithmetic).
 //!
