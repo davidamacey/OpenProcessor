@@ -21,6 +21,7 @@ import _motion_plan as motion
 import _phone2_plan as phone2
 import _phone_chain_floor_plan as phone_chain_floor
 import _phone_pairing_plan as phone_pairing
+import _phone_pass_plan as phone_pass
 import _phone_plan as phone
 import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
@@ -479,6 +480,7 @@ COLUMNS_NOW = {
             *c,
             *phone_chain_floor.ADDED_COLUMNS.get(t, ()),  # 0063
             *phone_pairing.ADDED_COLUMNS.get(t, ()),  # 0064
+            *phone_pass.ADDED_COLUMNS.get(t, ()),  # 0081
         )
         for t, c in phone.COLUMNS.items()
     },  # 0039

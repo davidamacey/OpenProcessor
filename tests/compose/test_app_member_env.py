@@ -74,6 +74,7 @@ ADDED = {
 # member that had it reads the name; an unset name is never read by another member.
 SINGLE_SETTER_SAFE = {
     'the front reads them and no Python code does': {
+        'OP_EXIFTOOL_TRACKS_POOL_SIZE',
         'OP_LANDING_ROOT',
         'OP_PHONE_UPLOAD_ROOT',
         'OP_STORAGE_CACHE_ROOT',

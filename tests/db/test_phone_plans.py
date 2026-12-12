@@ -177,6 +177,36 @@ def test_s9_verify_reads_the_image_id_key_and_no_more_than_the_asked_ids(phone_s
     assert 'JIT' not in found, found
 
 
+S9B_MEMBERS = (
+    'SELECT p.image_id, f.content_sha256, f.storage_key '
+    'FROM photos p JOIN photo_files f ON f.photo_key = p.photo_key AND f.project_id = p.project_id '
+    "WHERE p.project_id = %(project)s AND p.image_id = ANY(%(ids)s::uuid[]) AND f.role = 'motion' "
+    "AND f.source_state = 'present' AND f.content_sha256 IS NOT NULL"
+)
+
+
+def test_s9b_verify_reads_the_clips_of_the_asked_ids_through_the_image_id_key(phone_seed) -> None:
+    from _plan_seed import analyse
+
+    conn, project, _device = phone_seed
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes, content_sha256) '
+        "SELECT photo_key, project_id, 'motion', 'm/' || photo_key, 10, decode(md5(photo_key::text), 'hex') "
+        'FROM photos WHERE project_id = %(p)s AND photo_key % 2 = 0',
+        {'p': project},
+    )
+    conn.execute('SET session_replication_role = DEFAULT')
+    analyse(conn, 'photo_files')
+    ids = [str(uuid.uuid4()) for _ in range(500)]
+    found = _phone_plan(conn, project, S9B_MEMBERS, {'ids': ids})
+    assert 'uq_photos_image_id' in found, found
+    assert 'pk_photo_files' in found, found
+    assert 'Seq Scan on photos' not in found, found
+    assert 'Seq Scan on photo_files' not in found, found
+    assert 'JIT' not in found, found
+
+
 # --- lane L-SF: S1 to S4, S8's cutoff, S10, S11 and the stack marks --------------------------------------
 
 FEED_MARKS_PER_PHOTO = 1

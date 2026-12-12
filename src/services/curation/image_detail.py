@@ -102,7 +102,9 @@ async def image_detail(
     taken = photo.taken_utc or photo.taken_local
     info = ImageInfo(
         image_id=photo.image_id,
-        file_name=stored_file_name(photo.source_identifier, photo.storage_key),
+        file_name=stored_file_name(
+            photo.source_identifier, photo.storage_key, taken=photo.taken_local
+        ),
         file_url=file_url(project_api_base(), photo.image_id, photo.cache_key),
         width=photo.width,
         height=photo.height,

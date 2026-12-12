@@ -72,6 +72,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.services.sharing.people',  # a share is bound to the owner's library only: the recipient's own names for linked persons are read in the recipient's, by the guard's library id
     'src.services.sharing.directory',  # a person's own actor sees no other person's account row; the route class `user` is the permission and the statements return a name, a public id and an address only
     'src.services.sharing.partners',  # a person's partner shares across libraries: the statement names the person's own key and returns share facts only
+    'src.services.projects.counter_watch',  # the counter read runs during API-key sign-in, before an actor is bound; it is deployment-wide and names no person
     'src.services.projects.script_binding',  # a script or stream worker binds the system once per process
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools

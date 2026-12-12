@@ -92,6 +92,14 @@ async def check(
     )
 
 
+def _file_of(row: repo.VerifyRow, sha: bytes) -> str | None:
+    """The key of the file of ``row`` whose bytes are ``sha``: the original, else one of its Live clips (a clip
+    is verified under its still's image id, with the clip's own SHA-256); ``None`` when none has those bytes."""
+    if row.content_sha256 == sha:
+        return row.storage_key
+    return next((c.storage_key for c in row.clips if c.content_sha256 == sha), None)
+
+
 async def verify(
     session: AsyncSession,
     project: uuid.UUID,
@@ -113,10 +121,13 @@ async def verify(
             continue
         if row.content_sha256 is None or row.trashed:
             results[n] = 'not_stored'
-        elif row.content_sha256 != bytes.fromhex(item.sha256):
+            continue
+        sha = bytes.fromhex(item.sha256)
+        stored = _file_of(row, sha)
+        if stored is None:
             results[n] = 'different'
         else:
-            to_ask.setdefault(row.storage_key, []).append(n)
+            to_ask.setdefault(stored, []).append(n)
     if to_ask:
         keys = sorted(to_ask)
         for key, present in zip(

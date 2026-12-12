@@ -31,7 +31,19 @@ NOT_IN_LIBRARY = 'This photo is not in the library: bring the file in first, the
 REF_REUSED = (
     'This id was imported for another photo before: the source gave it to a different file.'
 )
-UNKNOWN_ALBUM = 'This item names an album that was not sent: send the album before its photos.'
+ALBUM_NAME_SHOWN = 80
+"""The most characters of an album's source id a sentence quotes."""
+
+
+def unknown_album(album_ref: str) -> str:
+    """The refusal of a photo that names an album the batch did not send, with the album named so a client that
+    forgot to send it can see which one."""
+    shown = (
+        album_ref if len(album_ref) <= ALBUM_NAME_SHOWN else album_ref[:ALBUM_NAME_SHOWN] + '...'
+    )
+    return f'This item names the album "{shown}", which was not sent: send the album before its photos.'
+
+
 NO_ZONE = (
     '{n} photo times came with no time zone and are shown as a floating wall clock; '
     'the library cannot say which instant they are.'

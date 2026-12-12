@@ -441,7 +441,12 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         lens=(facts['lens_model'] or None) if cameras else None,
         exposure=_focal_words(facts) if cameras else None,
         file_name=(
-            stored_file_name(facts['source_identifier'], facts['storage_key'])
+            stored_file_name(
+                facts['source_identifier'],
+                facts['storage_key'],
+                client_name=facts['client_name'],
+                taken=facts['taken_local'],
+            )
             if serves_file_name(scope.details)
             else None
         ),

@@ -14,6 +14,10 @@ from typing import Final, Literal
 
 HdrKind = Literal['none', 'gain_map', 'pq', 'hlg']
 HintKind = Literal['text', 'labels', 'quality', 'aesthetics']
+PassState = Literal['idle', 'running', 'deferred']
+PASS_STATES: Final[tuple[PassState, ...]] = ('idle', 'running', 'deferred')
+"""Where the phone's backup pass is: ``running`` (uploading now), ``deferred`` (waiting for the system to let it run:
+power, network, or the app in the background) or ``idle``."""
 DeviceState = Literal['backed_up', 'waiting', 'failing', 'not_seen']
 DEVICE_STATES: Final[tuple[DeviceState, ...]] = ('backed_up', 'waiting', 'failing', 'not_seen')
 

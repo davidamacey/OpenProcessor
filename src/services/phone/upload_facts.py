@@ -1,7 +1,7 @@
 """What an upload says about itself, read from the creation request (INTERFACE section 7 item 2).
 
-A phone sends ``OP-Library``, ``OP-Device``, ``OP-Role``, ``OP-Of`` (a member), ``OP-Sha256`` and
-``OP-Local-Ref`` as request headers (the IETF draft's creation) or as ``Upload-Metadata`` (tus 1.0);
+A phone sends ``OP-Library``, ``OP-Device``, ``OP-Role``, ``OP-Of`` (a member), ``OP-Sha256``,
+``OP-Local-Ref`` and, optionally, ``OP-Name`` (the asset's own file name) as request headers (the IETF draft's creation) or as ``Upload-Metadata`` (tus 1.0);
 tusd gives headers as ``Header`` (canonical names, lists) and metadata as ``MetaData`` (the names as the
 client wrote them). Names are matched without regard to case. ``pre-create`` stores the facts in the
 upload's metadata, so ``pre-finish`` reads them from there.
@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from src.domain.client_names import read_client_name
 from src.domain.wire_ids import parse_dashed, parse_wire, to_wire
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
@@ -27,6 +28,8 @@ ROLE: Final = 'OP-Role'
 OF: Final = 'OP-Of'
 SHA256: Final = 'OP-Sha256'
 LOCAL_REF: Final = 'OP-Local-Ref'
+NAME: Final = 'OP-Name'
+"""The asset's original file name, an optional fact (``src.domain.client_names``)."""
 ROLES: Final = ('original', 'edited', 'recipe', 'motion')
 """The parts of a photo a phone sends: the file itself, its edited render, its edit recipe, its Live clip."""
 MAX_LIBRARY_CHARS: Final = 128
@@ -44,6 +47,7 @@ class UploadFacts:
     sha256: str
     local_ref: str
     of: str | None
+    name: str | None = None
 
     @property
     def is_member(self) -> bool:
@@ -60,6 +64,8 @@ class UploadFacts:
         }
         if self.of is not None:
             facts[OF] = self.of
+        if self.name is not None:
+            facts[NAME] = self.name
         return facts
 
 
@@ -109,4 +115,8 @@ def read_facts(headers: Mapping[str, Sequence[str]], metadata: Mapping[str, str]
     of: str | None = None
     if role != 'original':
         of = _image_id(_lookup(OF, headers, metadata))
-    return UploadFacts(library, device_id, role, sha256, local_ref, of)
+    try:
+        name = read_client_name(_lookup(NAME, headers, metadata))
+    except ValueError:
+        raise invalid_request(NAME) from None
+    return UploadFacts(library, device_id, role, sha256, local_ref, of, name)

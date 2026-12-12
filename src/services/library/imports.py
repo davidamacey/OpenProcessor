@@ -260,8 +260,9 @@ async def _accept_photos(
         except WireIdError:
             tally.refusals[key] = words.NOT_IN_LIBRARY
             continue
-        if any((_ALBUM, ref) not in stored for ref in item.albums or ()):
-            tally.refusals[key] = words.UNKNOWN_ALBUM
+        unknown = next((ref for ref in item.albums or () if (_ALBUM, ref) not in stored), None)
+        if unknown is not None:
+            tally.refusals[key] = words.unknown_album(unknown)
             del wanted[key]
     found = await photo_keys_by_image_id(session, project, sorted(set(wanted.values())))
     accepted: dict[repo.Key, int] = {}
