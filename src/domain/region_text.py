@@ -19,9 +19,11 @@ import unicodedata
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from rapidfuzz.distance import Levenshtein
+
+from src.config.library_plates import PLATE_LOOKALIKES
 
 
 if TYPE_CHECKING:
@@ -51,6 +53,18 @@ def fold(text: str, confusables: Mapping[str, str]) -> str:
     (``confusables_issue``), so folding twice changes nothing.
     """
     return ''.join(confusables.get(ch, ch) for ch in normalize(text))
+
+
+_LOOKALIKE_TABLE: Final = str.maketrans(PLATE_LOOKALIKES)
+
+
+def lookalike_key(fold_text: str) -> str:
+    """The look-alike search key of a folded plate: each letter of ``PLATE_LOOKALIKES`` replaced by its digit.
+
+    The SQL twin is ``txt.lookalike_key``, ``translate`` over the same eight letters; both act on a string the fold
+    already produced, so they agree on every input. A search compares keys, an entry is never merged by one.
+    """
+    return fold_text.translate(_LOOKALIKE_TABLE)
 
 
 def match_fields(text: str | None, confusables: Mapping[str, str]) -> dict[str, str | None]:

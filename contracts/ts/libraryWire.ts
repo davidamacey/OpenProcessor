@@ -3961,6 +3961,20 @@ export interface ReauthRequest {
   password: string;
 }
 
+export interface RedactBox {
+  kind: string;
+  style: string;
+  box: number[];
+}
+
+export interface RedactSpan {
+  kind: string;
+  style: string;
+  t0_s: number;
+  t1_s: number;
+  box: number[];
+}
+
 export interface RegionTextRereadRequest {
   filter: ItemFilter | null;
 }
@@ -5746,6 +5760,13 @@ export interface VideoReanalysisLoss {
   stage: string;
   sentence: string;
   videos: number;
+}
+
+export interface VideoRedaction {
+  interval_s: number;
+  spans: RedactSpan[];
+  pending: boolean;
+  next_from_s: number | null;
 }
 
 export interface VideoRow {

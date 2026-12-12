@@ -36498,6 +36498,126 @@
         "title": "ReauthRequest",
         "type": "object"
       },
+      "RedactBox": {
+        "additionalProperties": false,
+        "description": "One box to blur or cover, in the normalised frame of the picture, already grown by the server.",
+        "examples": [
+          {
+            "box": [
+              0.41,
+              0.52,
+              0.58,
+              0.61
+            ],
+            "kind": "plate",
+            "style": "blur"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2, inside the frame.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "description": "What the box covers: `face` or `plate`.",
+            "enum": [
+              "face",
+              "plate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "style": {
+            "description": "`blur` draws a blur over the box, `cover` an opaque fill (the stored action `hide`).",
+            "enum": [
+              "blur",
+              "cover"
+            ],
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "style",
+          "box"
+        ],
+        "title": "RedactBox",
+        "type": "object"
+      },
+      "RedactSpan": {
+        "additionalProperties": false,
+        "description": "One box held over a stretch of a video's time.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.18,
+              0.46,
+              0.44
+            ],
+            "kind": "face",
+            "style": "cover",
+            "t0_s": 12.0,
+            "t1_s": 14.0
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2, inside the frame.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "face",
+              "plate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "style": {
+            "enum": [
+              "blur",
+              "cover"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "t0_s": {
+            "description": "Seconds into the video where the span starts.",
+            "minimum": 0,
+            "title": "T0 S",
+            "type": "number"
+          },
+          "t1_s": {
+            "description": "Seconds into the video where it ends (after `t0_s`).",
+            "minimum": 0,
+            "title": "T1 S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "style",
+          "t0_s",
+          "t1_s",
+          "box"
+        ],
+        "title": "RedactSpan",
+        "type": "object"
+      },
       "RegionTextRereadRequest": {
         "additionalProperties": false,
         "description": "``POST {P}/region_text/reread``: read the boxes of the items the filter keeps again.\n\nAnswers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.",
@@ -52820,6 +52940,72 @@
           "videos"
         ],
         "title": "VideoReanalysisLoss",
+        "type": "object"
+      },
+      "VideoRedaction": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/redaction``: the spans a player draws while the video plays, for the subjects whose\nin-app action is not `show`; paged by `from_s`.",
+        "examples": [
+          {
+            "interval_s": 2.0,
+            "next_from_s": null,
+            "pending": false,
+            "spans": [
+              {
+                "box": [
+                  0.3,
+                  0.18,
+                  0.46,
+                  0.44
+                ],
+                "kind": "face",
+                "style": "cover",
+                "t0_s": 12.0,
+                "t1_s": 14.0
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "interval_s": {
+            "description": "The video's sampling interval in seconds.",
+            "exclusiveMinimum": 0,
+            "title": "Interval S",
+            "type": "number"
+          },
+          "next_from_s": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the next page of spans starts; null when this page is the last.",
+            "title": "Next From S"
+          },
+          "pending": {
+            "description": "True while the analysis that finds the boxes has not settled: the player shows the poster and does not start.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/RedactSpan"
+            },
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "interval_s",
+          "spans",
+          "pending",
+          "next_from_s"
+        ],
+        "title": "VideoRedaction",
         "type": "object"
       },
       "VideoRow": {
