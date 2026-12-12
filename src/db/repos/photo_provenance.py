@@ -52,6 +52,8 @@ class NewProvenance:
     """Class names (class identity is the name)."""
     origin_project_slug: str | None = None
     origin_image_id: str | None = None
+    origin_t_s: float | None = None
+    """Where in the origin video a copied still was taken, in seconds; ``None`` for a photo."""
 
 
 def _values(project_id: uuid.UUID, row: NewProvenance) -> dict[str, object]:
@@ -69,6 +71,7 @@ def _values(project_id: uuid.UUID, row: NewProvenance) -> dict[str, object]:
         'negative_for': list(row.negative_for),
         'origin_project_slug': row.origin_project_slug,
         'origin_image_id': None if row.origin_image_id is None else to_uuid(row.origin_image_id),
+        'origin_t_s': row.origin_t_s,
     }
 
 
@@ -148,6 +151,7 @@ def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[A
             PhotoProvenance.kind,
             PhotoProvenance.origin_project_slug,
             PhotoProvenance.origin_image_id,
+            PhotoProvenance.origin_t_s,
             PhotoProvenance.dataset_split,
             PhotoProvenance.label_state,
         )

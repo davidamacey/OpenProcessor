@@ -185,6 +185,7 @@ export interface ItemWire {
   origin_item_id: string | null;
   origin_image_id: string | null;
   origin_split: string | null;
+  origin_t_s: number | null;
   combine_conflict: boolean;
   combine_conflict_origins: string[];
   combine_merged_origins: string[];
@@ -316,6 +317,7 @@ export const ITEM_WIRE_KEYS = [
   'origin_item_id',
   'origin_image_id',
   'origin_split',
+  'origin_t_s',
   'combine_conflict',
   'combine_conflict_origins',
   'combine_merged_origins',

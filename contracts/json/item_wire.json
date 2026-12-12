@@ -135,6 +135,7 @@
     "origin_item_id",
     "origin_image_id",
     "origin_split",
+    "origin_t_s",
     "combine_conflict",
     "combine_conflict_origins",
     "combine_merged_origins",
@@ -1352,6 +1353,18 @@
         ],
         "default": null,
         "title": "Origin Split"
+      },
+      "origin_t_s": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Origin T S"
       },
       "preview_url": {
         "default": "",

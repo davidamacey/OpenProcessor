@@ -238,6 +238,7 @@ def _record_origin(record: ItemRecord) -> dict[str, Any]:
         'origin_item_id': to_wire(record.crop_id) if named else None,
         'origin_image_id': None if o is None or o.image_id is None else to_wire(o.image_id),
         'origin_split': o.split if o else None,
+        'origin_t_s': o.t_s if o else None,
         'combine_conflict_origins': list(o.conflict_origins) if o else [],
         'combine_merged_origins': list(o.merged_origins) if o else [],
     }

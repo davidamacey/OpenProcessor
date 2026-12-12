@@ -33268,6 +33268,17 @@
             ],
             "title": "Origin Split"
           },
+          "origin_t_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin T S"
+          },
           "preview_url": {
             "default": "",
             "title": "Preview Url",
@@ -64732,6 +64743,17 @@
             ],
             "title": "Origin Split"
           },
+          "origin_t_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin T S"
+          },
           "preview_url": {
             "default": "",
             "title": "Preview Url",
@@ -70273,6 +70295,17 @@
             ],
             "title": "Origin Split"
           },
+          "origin_t_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin T S"
+          },
           "preview_url": {
             "default": "",
             "title": "Preview Url",
@@ -72937,6 +72970,17 @@
               }
             ],
             "title": "Origin Split"
+          },
+          "origin_t_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin T S"
           },
           "preview_url": {
             "default": "",

@@ -255,8 +255,9 @@ def test_the_item_serves_its_near_dup_group_from_the_record() -> None:
 
 
 def test_a_combined_item_serves_its_origin_and_conflicts_and_another_serves_none() -> None:
-    origin = ItemOrigin('cars-b', uuid.UUID(int=77), 'val', ('a:1', 'b:2'), ('c:3',))
+    origin = ItemOrigin('cars-b', uuid.UUID(int=77), 'val', ('a:1', 'b:2'), ('c:3',), 12.5)
     wired = serialize_record(_record(origin=origin), api_prefix='/p')
+    assert wired['origin_t_s'] == 12.5
     assert wired['origin_project'] == 'cars-b'
     assert wired['origin_item_id'] == uuid.UUID(int=7).hex
     assert wired['origin_image_id'] == uuid.UUID(int=77).hex
@@ -266,5 +267,6 @@ def test_a_combined_item_serves_its_origin_and_conflicts_and_another_serves_none
     plain = serialize_record(_record(), api_prefix='/p')
     assert (plain['origin_project'], plain['origin_item_id']) == (None, None)
     assert (plain['origin_image_id'], plain['origin_split']) == (None, None)
+    assert plain['origin_t_s'] is None
     assert plain['combine_conflict_origins'] == []
     assert plain['combine_merged_origins'] == []

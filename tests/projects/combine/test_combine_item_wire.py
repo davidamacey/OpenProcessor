@@ -27,6 +27,7 @@ COMBINE_KEYS = {
     'origin_item_id',
     'origin_image_id',
     'origin_split',
+    'origin_t_s',
     'combine_conflict',
     'combine_conflict_origins',
     'combine_merged_origins',

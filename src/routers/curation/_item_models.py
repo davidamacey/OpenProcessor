@@ -297,6 +297,8 @@ class ItemDoc(BaseModel):
     origin_item_id: str | None = None
     origin_image_id: str | None = None
     origin_split: str | None = None
+    # Where in the origin video a copied still was taken (seconds); null for a photo's own copy.
+    origin_t_s: float | None = None
     combine_conflict: bool = False
     combine_conflict_origins: list[str] = Field(default_factory=list)
     combine_merged_origins: list[str] = Field(default_factory=list)
