@@ -28,5 +28,5 @@ pub mod reference;
 pub mod scrfd;
 pub mod weights;
 
-pub use builder::Lowered;
+pub use builder::{Fusion, Lowered};
 pub use error::SpecError;

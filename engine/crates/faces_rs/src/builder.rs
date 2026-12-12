@@ -77,9 +77,22 @@ impl Taps {
     }
 }
 
+/// Whether sibling convolutions that read one input are lowered as one launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fusion {
+    /// Sibling dense convolutions (one input, one geometry, one activation, outputs side by side in
+    /// one buffer) are one launch over their weights joined along the output channels. Every output
+    /// element sums the same products in the same order, so the answer is the unfused one bit for bit.
+    #[default]
+    Siblings,
+    /// One launch per convolution: the reference the fused program is proven against.
+    Off,
+}
+
 /// Buffers, weights and steps of a program under construction.
 #[derive(Debug, Default)]
 pub(crate) struct Builder {
+    pub fusion: Fusion,
     buffers: Vec<BufferDesc>,
     descs: Vec<WeightDesc>,
     weights: Vec<WeightPlan>,
@@ -164,6 +177,64 @@ impl Builder {
             src: src.view,
             dst: dst.view,
             residual: residual.map(|r| r.view),
+            weight,
+            bias,
+            wc,
+            k: taps.k,
+            stride: taps.stride,
+            pad: taps.pad,
+            act,
+            in_hw: src.hw,
+        }));
+    }
+
+    /// Two sibling dense convolutions of `src` (the tensors `{names[0]}.weight`, `{names[1]}.weight` and
+    /// their biases), `c_a` and `c_b` output channels, written side by side into `dst` (`c_a + c_b`
+    /// channels, `a`'s first): one launch over the joined weights when [`Fusion::Siblings`] is on, else
+    /// one launch each into the two channel ranges. Both share the activation `act`.
+    pub fn conv_siblings(
+        &mut self,
+        names: [&str; 2],
+        (src, dst): (Map, Map),
+        (c_a, c_b): (usize, usize),
+        (taps, act): (Taps, Activation),
+    ) {
+        let range = |from: usize, c: usize| Map {
+            view: View {
+                c_off: dst.view.c_off + from,
+                c,
+                ..dst.view
+            },
+            hw: dst.hw,
+            real: c,
+        };
+        if self.fusion == Fusion::Off {
+            self.conv(names[0], (src, range(0, c_a)), taps, act, None);
+            self.conv(names[1], (src, range(c_a, c_b)), taps, act, None);
+            return;
+        }
+        let wc = padded(src.view.c);
+        let taps_of = |name: &str, oc: usize| Recipe::DenseTaps {
+            name: format!("{name}.weight"),
+            shape: (oc, src.real, taps.k, wc),
+            rows: oc,
+        };
+        let weight = self.weight(
+            Recipe::Join(vec![taps_of(names[0], c_a), taps_of(names[1], c_b)]),
+            (c_a + c_b) * taps.k * taps.k * wc,
+        );
+        let bias = self.weight(
+            Recipe::Join(vec![
+                Recipe::Plain(format!("{}.bias", names[0])),
+                Recipe::Plain(format!("{}.bias", names[1])),
+            ]),
+            c_a + c_b,
+        );
+        self.push(Step::Conv(Conv {
+            kind: ConvKind::Dense,
+            src: src.view,
+            dst: dst.view,
+            residual: None,
             weight,
             bias,
             wc,

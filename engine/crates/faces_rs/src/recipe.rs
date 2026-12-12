@@ -49,6 +49,9 @@ pub enum Recipe {
         /// Channels.
         c: usize,
     },
+    /// The values of each recipe one after the other: the weights of sibling convolutions joined along
+    /// the output channels (every output row is independent, so each part keeps its own values).
+    Join(Vec<Self>),
     /// `[n][c][h][w]` as `[n][h][w][c_mem]`: a classifier over a map, flattened in the layout the map
     /// has in memory (its channels padded with zeros to `c_mem`).
     MapRows {
@@ -101,6 +104,13 @@ fn make(recipe: &Recipe, ckpt: &Checkpoint) -> Result<Vec<f32>, LoadError> {
         Recipe::PoolTap { c } => {
             let mut out = vec![0.0; 9 * c];
             out[..*c].fill(1.0);
+            out
+        }
+        Recipe::Join(parts) => {
+            let mut out = Vec::new();
+            for part in parts {
+                out.extend(make(part, ckpt)?);
+            }
             out
         }
         Recipe::MapRows {
