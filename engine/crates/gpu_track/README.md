@@ -8,10 +8,12 @@ backend runs the f32 emulation of the `track` kernels (`gpu_nn::reference::track
 | Module | What it gives |
 |---|---|
 | `kalman` | `BboxKalman`: the documentation's simple (6 states) and regular (8 states) bbox filters, the regular one optionally on the aspect ratio, constant velocity; fixed or height-proportional noise; `gating_distance` |
+| `appearance` | `Feature` (unit-length appearance vector), `Gallery` (a target's recent features, the maximum cosine similarity; `GalleryRule::Max`, or BoT-SORT's moving average), `normalize` |
+| `ids` | `IdSource`: the one id counter a video's trackers draw from |
 | `assoc` | `iou`, `size_similarity`, `ScoreRule` (weighted score with thresholds), `greedy_match`, `match_boxes` |
 | `lifecycle` | `Lifecycle` (tentative, active, inactive in shadow tracking, terminated); `ExpiryNet`, the safety-net expiry rule ported from `engine/video_engine/src/core/track_state.cpp` |
 | `config` | `TrackerConfig::from_file` reads `tracker_nvdcf_perf.yml` (`BaseConfig`, `TargetManagement`, `DataAssociator`, `StateEstimator`, `VisualTracker`, `ReID`, `TrajectoryManagement`), one file per group under `config/`, and refuses unknown keys and options the tracker does not implement (the served-model keys of the `ReID` group, `reidType: 2` and the re-association keys among them) |
-| `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one; `step_with` and `step_predict_only_with` take a `Visual` |
+| `sort` | `SortTracker`: `step(&[Detection])` for a frame the detector ran on, `step_predict_only()` for a skipped one; `step_with` and `step_predict_only_with` take a `Visual`; `step_features(&[Detection], &[Option<Feature>])` also takes one appearance feature per detection (`ReID`: a gallery per target, its maximum cosine similarity a term of the pair score, `outputReidTensor` giving `FrameResult::features` and `ended_appearance`) |
 | `visual` | `Visual`, the seam of a visual tracker (`localize`, `learn`, `forget`); `Localization` (shift, confidence, response map); `ResponseMap::similarity_at`; `NoVisual` |
 | `dcf` | The correlation-filter visual tracker: `DcfParams` from the `VisualTracker` keys, `VisualBackend` and `Dcf`, `CpuBackend` over `gpu_nn::reference::track` on an `RgbFrame`; the device backend over `gpu_nn::kernels::track` is owed with the video engine's frame hand-off |
 

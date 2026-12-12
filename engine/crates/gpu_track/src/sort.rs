@@ -36,13 +36,26 @@
 //! detector frames (`ByteTrack`'s lost-track buffer, Zhang et al., ECCV 2022: 30 frames): later,
 //! another person at the same place is likelier than the target, and the first stage's visual
 //! floor is left to decide.
+//!
+//! With appearance on (`reidType` 1 or 3, [`SortTracker::step_features`]) every target keeps a gallery of
+//! the features of its matched detections (`reidHistorySize`, one every `reidExtractionInterval + 1`
+//! detector frames), the maximum cosine similarity to it is a term of the full-score stage's pair score
+//! (`NvDeepSORT`'s, Gst-nvtracker documentation), and with `outputReidTensor` each reported target's
+//! feature and each ended target's gallery summary come back in the [`FrameResult`]. A group with no
+//! appearance feature runs exactly the code above.
+
+mod reid;
+
+pub use reid::{ReidInputError, StepError};
 
 use crate::BBox;
-use crate::assoc::{Candidate, ScoreRule, greedy_match, iou, match_boxes_visual, size_similarity};
+use crate::appearance::Feature;
+use crate::assoc::{Candidate, ScoreRule, greedy_match, iou, match_boxes_reid, size_similarity};
 use crate::config::{MatcherType, TrackerConfig};
 use crate::kalman::BboxKalman;
 use crate::lifecycle::{Lifecycle, Observation, TargetState};
 use crate::visual::{Localization, NoVisual, Visual};
+use reid::{TargetReid, check_features};
 
 /// One detection entering the tracker.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +96,12 @@ pub struct FrameResult {
     pub reports: Vec<TargetReport>,
     /// Ids of targets that had been reported and ended in this frame, in order of creation.
     pub terminated: Vec<u64>,
+    /// With `outputReidTensor: 1`: each reported target that took a feature this frame, with that
+    /// feature (NVIDIA's per-object `ReID` output), in order of creation.
+    pub features: Vec<(u64, Feature)>,
+    /// With `outputReidTensor: 1`: each id of `terminated` with the summary of its gallery (the track
+    /// vector, `Gallery::summary`); a target that never took a feature has none.
+    pub ended_appearance: Vec<(u64, Feature)>,
 }
 
 #[derive(Debug)]
@@ -98,6 +117,17 @@ struct Target {
     last_seen: BBox,
     kalman: BboxKalman,
     lifecycle: Lifecycle,
+    /// The appearance memory; `None` when the configuration has no appearance feature.
+    reid: Option<TargetReid>,
+}
+
+/// What a frame's association reads: the detections, the visual tracker's answers and the features.
+#[derive(Clone, Copy)]
+struct FrameInput<'a> {
+    detections: &'a [Detection],
+    locs: &'a [Option<Localization>],
+    /// One entry per detection, or empty when the frame has none.
+    features: &'a [Option<Feature>],
 }
 
 /// What association decided: per target, the detection it takes, and whether that pair came from
@@ -105,6 +135,17 @@ struct Target {
 struct Association {
     matched: Vec<Option<usize>>,
     restart: Vec<bool>,
+}
+
+/// The targets a frame ended.
+#[derive(Default)]
+struct Removed {
+    /// Every target removed (the visual tracker forgets them).
+    all: Vec<u64>,
+    /// Those that had been reported.
+    ended: Vec<u64>,
+    /// With `outputReidTensor`, the gallery summary of each of those.
+    appearance: Vec<(u64, Feature)>,
 }
 
 /// The tracker of one stream.
@@ -116,6 +157,8 @@ pub struct SortTracker {
     /// Per target, whether its class had a detector run on the frame being stepped.
     in_play: Vec<bool>,
     next_id: u64,
+    /// Detector frames stepped so far; the clock of the galleries' extraction interval.
+    frame: u64,
 }
 
 impl SortTracker {
@@ -128,6 +171,7 @@ impl SortTracker {
             matched_detection: Vec::new(),
             in_play: Vec::new(),
             next_id: 1,
+            frame: 0,
         }
     }
 
@@ -184,12 +228,66 @@ impl SortTracker {
         ran: impl Fn(i32) -> bool,
         visual: &mut V,
     ) -> Result<FrameResult, V::Error> {
+        self.step_inner(detections, &[], ran, visual)
+    }
+
+    /// One frame the detector ran on, with `features` (one entry per detection, `None` where a detection
+    /// has no feature) and no visual tracker.
+    ///
+    /// # Errors
+    /// [`ReidInputError`] when the entries are not one per detection, a feature has another size than
+    /// `reidFeatureSize`, or one is given with `reidType` 0; the tracker is left as it was.
+    pub fn step_features(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Feature>],
+    ) -> Result<FrameResult, ReidInputError> {
+        match self.step_features_with(detections, features, |_| true, &mut NoVisual) {
+            Ok(result) => Ok(result),
+            Err(StepError::Input(error)) => Err(error),
+            Err(StepError::Visual(never)) => match never {},
+        }
+    }
+
+    /// As [`Self::step_features`] on a frame only some detectors ran on, with `visual`, see
+    /// [`Self::step_with_classes`].
+    ///
+    /// # Errors
+    /// [`StepError::Input`] for features the tracker refuses (nothing was stepped), otherwise
+    /// [`StepError::Visual`] as [`Self::step_with`].
+    pub fn step_features_with<V: Visual>(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Feature>],
+        ran: impl Fn(i32) -> bool,
+        visual: &mut V,
+    ) -> Result<FrameResult, StepError<V::Error>> {
+        check_features(&self.config.reid, detections.len(), features).map_err(StepError::Input)?;
+        self.step_inner(detections, features, ran, visual)
+            .map_err(StepError::Visual)
+    }
+
+    fn step_inner<V: Visual>(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Feature>],
+        ran: impl Fn(i32) -> bool,
+        visual: &mut V,
+    ) -> Result<FrameResult, V::Error> {
         for t in &mut self.targets {
             t.kalman.predict();
+            if let Some(reid) = &mut t.reid {
+                reid.begin_frame();
+            }
         }
         let locs = self.localize(visual)?;
         self.in_play = self.targets.iter().map(|t| ran(t.class_id)).collect();
-        let Association { matched, restart } = self.associate(detections, &locs);
+        let input = FrameInput {
+            detections,
+            locs: &locs,
+            features,
+        };
+        let Association { matched, restart } = self.associate(input);
         self.matched_detection = matched;
         let est = &self.config.estimator;
         let (var_det, var_trk) = (
@@ -230,11 +328,13 @@ impl SortTracker {
             }
             t.learn = matched.is_some() || confident.is_some();
         }
-        let (terminated, removed) = self.remove_terminated();
-        visual.forget(&removed);
-        self.spawn(detections);
+        self.take_features(features);
+        let removed = self.remove_terminated();
+        visual.forget(&removed.all);
+        self.spawn(detections, features);
         self.learn(visual)?;
-        Ok(self.report(terminated))
+        self.frame += 1;
+        Ok(self.report(removed.ended, removed.appearance))
     }
 
     /// One frame the detector skipped, with no visual tracker: every target moves by its velocity,
@@ -259,6 +359,9 @@ impl SortTracker {
     ) -> Result<FrameResult, V::Error> {
         for t in &mut self.targets {
             t.kalman.predict();
+            if let Some(reid) = &mut t.reid {
+                reid.begin_frame();
+            }
         }
         let locs = self.localize(visual)?;
         let var_trk = self.config.estimator.measurement_noise_tracker;
@@ -274,7 +377,7 @@ impl SortTracker {
         }
         self.matched_detection = vec![None; self.targets.len()];
         self.learn(visual)?;
-        Ok(self.report(Vec::new()))
+        Ok(self.report(Vec::new(), Vec::new()))
     }
 
     /// The visual tracker's answer for every target at its predicted box, one entry per target.
@@ -306,7 +409,8 @@ impl SortTracker {
         visual.learn(&learn)
     }
 
-    fn associate(&self, detections: &[Detection], locs: &[Option<Localization>]) -> Association {
+    fn associate(&self, input: FrameInput<'_>) -> Association {
+        let detections = input.detections;
         let mut matched = vec![None; self.targets.len()];
         let mut det_used = vec![false; detections.len()];
         let floor = self.config.base.min_detector_confidence;
@@ -326,7 +430,7 @@ impl SortTracker {
                     &full,
                     &all_targets,
                     &cols,
-                    (detections, locs),
+                    input,
                     &mut matched,
                     &mut det_used,
                 );
@@ -343,7 +447,7 @@ impl SortTracker {
                     &full,
                     &validated,
                     &cols(&confirmed, &det_used),
-                    (detections, locs),
+                    input,
                     &mut matched,
                     &mut det_used,
                 );
@@ -358,7 +462,7 @@ impl SortTracker {
                     &rule,
                     &active,
                     &cols(&tentative, &det_used),
-                    (detections, locs),
+                    input,
                     &mut matched,
                     &mut det_used,
                 );
@@ -372,7 +476,7 @@ impl SortTracker {
                     &rule,
                     &probation,
                     &cols(&confirmed, &det_used),
-                    (detections, locs),
+                    input,
                     &mut matched,
                     &mut det_used,
                 );
@@ -466,7 +570,7 @@ impl SortTracker {
         rule: &ScoreRule,
         rows: &[usize],
         cols: &[usize],
-        (detections, locs): (&[Detection], &[Option<Localization>]),
+        input: FrameInput<'_>,
         matched: &mut [Option<usize>],
         det_used: &mut [bool],
     ) {
@@ -474,9 +578,14 @@ impl SortTracker {
             .iter()
             .map(|&i| self.targets[i].kalman.bbox())
             .collect();
+        let FrameInput {
+            detections,
+            locs,
+            features,
+        } = input;
         let det_boxes: Vec<BBox> = cols.iter().map(|&j| detections[j].bbox).collect();
         let check = self.config.base.check_class_match;
-        let result = match_boxes_visual(
+        let result = match_boxes_reid(
             rule,
             &target_boxes,
             &det_boxes,
@@ -487,6 +596,10 @@ impl SortTracker {
                 let (dx, dy) = det_boxes[c].center();
                 Some(loc.response.similarity_at(dx - tx, dy - ty))
             },
+            |r, c| {
+                let gallery = self.targets[rows[r]].reid.as_ref()?;
+                gallery.similarity(features.get(cols[c])?.as_ref()?)
+            },
         );
         for (r, c) in result.pairs {
             matched[rows[r]] = Some(cols[c]);
@@ -494,17 +607,41 @@ impl SortTracker {
         }
     }
 
-    /// Drops terminated targets: the ids of those that had been reported, and of all of them.
-    fn remove_terminated(&mut self) -> (Vec<u64>, Vec<u64>) {
-        let mut ended = Vec::new();
-        let mut removed = Vec::new();
+    /// Gives each target matched to a detection with a feature the chance to add it to its gallery.
+    fn take_features(&mut self, features: &[Option<Feature>]) {
+        let interval = self.config.trajectory.reid_extraction_interval;
+        let frame = self.frame;
+        for ((t, matched), &play) in self
+            .targets
+            .iter_mut()
+            .zip(&self.matched_detection)
+            .zip(&self.in_play)
+        {
+            let feature = matched
+                .filter(|_| play)
+                .and_then(|i| features.get(i)?.as_ref());
+            if let (Some(reid), Some(feature)) = (&mut t.reid, feature) {
+                reid.offer(frame, feature, interval);
+            }
+        }
+    }
+
+    /// Drops terminated targets: the ids of all of them, of those that had been reported, and with
+    /// `outputReidTensor` the gallery summary of each reported one.
+    fn remove_terminated(&mut self) -> Removed {
+        let output = self.config.reid.output_tensor;
+        let mut removed = Removed::default();
         let mut keep = Vec::with_capacity(self.targets.len());
         self.targets.retain(|t| {
             let gone = t.lifecycle.state() == TargetState::Terminated;
             if gone {
-                removed.push(t.id);
+                removed.all.push(t.id);
                 if t.reported {
-                    ended.push(t.id);
+                    removed.ended.push(t.id);
+                    let summary = t.reid.as_ref().and_then(TargetReid::summary);
+                    if let Some(summary) = summary.filter(|_| output) {
+                        removed.appearance.push((t.id, summary));
+                    }
                 }
             }
             keep.push(!gone);
@@ -513,10 +650,10 @@ impl SortTracker {
         let mut flags = keep.into_iter();
         self.matched_detection
             .retain(|_| flags.next().unwrap_or(false));
-        (ended, removed)
+        removed
     }
 
-    fn spawn(&mut self, detections: &[Detection]) {
+    fn spawn(&mut self, detections: &[Detection], features: &[Option<Feature>]) {
         let floor = self
             .config
             .base
@@ -533,7 +670,7 @@ impl SortTracker {
             if self.overlaps_existing(d) {
                 continue;
             }
-            self.create(d, i);
+            self.create(d, i, features.get(i).and_then(Option::as_ref));
         }
     }
 
@@ -546,10 +683,18 @@ impl SortTracker {
             .any(|t| iou(&t.kalman.bbox(), &d.bbox) >= limit)
     }
 
-    fn create(&mut self, d: &Detection, index: usize) {
+    fn create(&mut self, d: &Detection, index: usize, feature: Option<&Feature>) {
         let noise = self.config.noise_params();
         let var = self.config.estimator.measurement_noise_detector;
         let lifecycle = Lifecycle::new(self.config.lifecycle_params());
+        let mut reid = TargetReid::new(&self.config.reid);
+        if let (Some(reid), Some(feature)) = (&mut reid, feature) {
+            reid.offer(
+                self.frame,
+                feature,
+                self.config.trajectory.reid_extraction_interval,
+            );
+        }
         self.targets.push(Target {
             id: self.next_id,
             class_id: d.class_id,
@@ -560,13 +705,20 @@ impl SortTracker {
             last_seen: d.bbox,
             kalman: BboxKalman::initiate(d.bbox, noise, var),
             lifecycle,
+            reid,
         });
         self.matched_detection.push(Some(index));
         self.next_id += 1;
     }
 
-    fn report(&mut self, terminated: Vec<u64>) -> FrameResult {
+    fn report(
+        &mut self,
+        terminated: Vec<u64>,
+        ended_appearance: Vec<(u64, Feature)>,
+    ) -> FrameResult {
+        let output = self.config.reid.output_tensor;
         let mut reports = Vec::new();
+        let mut features = Vec::new();
         for (t, detection) in self.targets.iter_mut().zip(&self.matched_detection) {
             if t.lifecycle.state() == TargetState::Active {
                 t.reported = true;
@@ -579,11 +731,17 @@ impl SortTracker {
                     detection: *detection,
                     tracker_confidence: t.tracker_confidence,
                 });
+                let extracted = t.reid.as_ref().and_then(TargetReid::extracted);
+                if let Some(feature) = extracted.filter(|_| output) {
+                    features.push((t.id, feature.clone()));
+                }
             }
         }
         FrameResult {
             reports,
             terminated,
+            features,
+            ended_appearance,
         }
     }
 }

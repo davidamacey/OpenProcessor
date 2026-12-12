@@ -13,7 +13,8 @@ use std::convert::Infallible;
 use std::path::Path;
 
 use gpu_track::BBox;
-use gpu_track::config::{RECOVERY_MAX_AGE, TrackerConfig};
+use gpu_track::appearance::Feature;
+use gpu_track::config::{RECOVERY_MAX_AGE, ReidType, TrackerConfig};
 use gpu_track::dcf::{CpuBackend, Dcf, DcfParams};
 use gpu_track::lifecycle::{ExpiryNet, TRACK_EXPIRY_FRAMES};
 use gpu_track::sort::{Detection, FrameResult, SortTracker};
@@ -34,6 +35,8 @@ struct Object {
     class: i32,
     ltwh: [f32; 4],
     conf: f32,
+    /// The appearance vector of the objects of fixtures that carry one.
+    feat: Option<[f32; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -54,11 +57,22 @@ fn fixture(name: &str) -> Vec<Record> {
 
 /// The object detector's boxes of a frame (a secondary detector's faces and the tracker's own
 /// boxes on skipped frames are not detections).
-fn detections(record: &Record) -> Vec<(Detection, Option<u64>)> {
+fn detector_objects(record: &Record) -> impl Iterator<Item = &Object> {
     record
         .objects
         .iter()
         .filter(|o| o.gie == 1 && o.parent.is_none() && o.conf >= 0.0)
+}
+
+/// The appearance feature of each detection of [`detections`], `None` where the fixture has none.
+fn features(record: &Record) -> Vec<Option<Feature>> {
+    detector_objects(record)
+        .map(|o| o.feat.and_then(|f| Feature::new(f.to_vec(), 4).ok()))
+        .collect()
+}
+
+fn detections(record: &Record) -> Vec<(Detection, Option<u64>)> {
+    detector_objects(record)
         .map(|o| {
             let [l, t, w, h] = o.ltwh;
             (
@@ -530,4 +544,54 @@ fn recovery_leaves_a_target_missed_longer_than_its_bound_to_the_cascade() {
     assert_eq!(unbounded.merges(), 1, "{:?}", unbounded.refs_of);
     let bounded = replay_doubting(&records, &rules(RECOVERY_MAX_AGE));
     assert_eq!(bounded.merges(), 0, "{:?}", bounded.refs_of);
+}
+
+/// The shipped configuration with the `NvDeepSORT` appearance term on, for the fixtures that carry
+/// four-value features.
+fn with_appearance() -> TrackerConfig {
+    with(|c| {
+        c.reid.reid_type = ReidType::NvDeepSort;
+        c.reid.feature_size = 4;
+        c.reid.history_size = 10;
+        c.association.weight_reid_similarity = 0.3;
+        c.association.min_reid_similarity = 0.5;
+    })
+}
+
+fn replay_features(records: &[Record], config: &TrackerConfig) -> Outcome {
+    let mut tracker = SortTracker::new(config.clone());
+    drive(records, |record, dets| {
+        if record.inferred {
+            let plain: Vec<Detection> = dets.iter().map(|(d, _)| *d).collect();
+            tracker
+                .step_features(&plain, &features(record))
+                .expect("the fixture's features fit the configuration")
+        } else {
+            tracker.step_predict_only()
+        }
+    })
+}
+
+#[test]
+fn with_appearance_the_crossing_scene_keeps_every_identity() {
+    let records = fixture("crossing.jsonl");
+    let out = replay_features(&records, &with_appearance());
+    assert_eq!(out.id_switches(), 0, "{:?}", out.ours_of);
+    assert_eq!(out.merges(), 0);
+    assert_eq!(
+        out.ours_of.keys().copied().collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
+    assert_eq!(out.reported[2].len(), 3);
+    assert_ne!(out.ours_of[&3][0], out.ours_of[&4][0]);
+}
+
+#[test]
+fn the_crossing_scene_without_features_gives_the_same_tracks_with_the_appearance_term_on() {
+    // A tracker whose targets have galleries but whose detections carry no feature scores every pair as
+    // the configuration without the term does (a guard: the term is only for pairs that have both sides).
+    let records = fixture("crossing.jsonl");
+    let plain = replay(&records, &shipped());
+    let blind = replay(&records, &with_appearance());
+    assert_eq!(plain, blind);
 }
