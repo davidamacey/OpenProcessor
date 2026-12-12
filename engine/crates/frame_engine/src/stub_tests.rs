@@ -74,6 +74,26 @@ async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
     assert_eq!(pixels, [w * h, (w / 2) * (h / 2), (w / 2) * (h / 2)]);
 }
 
+/// A pose-only plan that cuts crops: the stub finds no one, so the crop tensors have no row and
+/// the blur sums hold the frame's row only.
+#[tokio::test]
+async fn a_pose_only_plan_with_crops_answers_empty_crop_rows_and_the_frames_blur_row() {
+    const POSE_CROPS: &str = r#"{"version": 1, "branches": ["pose", "embed_crops"], "crops": "inline", "pose": {"model": "p", "input_size": 640, "letterbox_fill": 114}, "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
+    let answer = StubPipeline::new(None)
+        .process(photo(b"\xff\xd8x", POSE_CROPS, None))
+        .await
+        .expect("answer");
+    let shape_of = |name: &str| match answer.outputs.iter().find(|(n, _)| n == name) {
+        Some((_, Tensor::Fp32 { shape, .. } | Tensor::Int64 { shape, .. })) => shape.clone(),
+        Some((_, Tensor::Bytes(data))) => vec![data.len() as i64],
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(shape_of("pose_boxes"), [0, 4]);
+    assert_eq!(shape_of("crop_embeddings"), [0, super::ENCODER_DIM as i64]);
+    assert_eq!(shape_of("crop_jpegs"), [0]);
+    assert_eq!(shape_of("blur_sums"), [1, 3]);
+}
+
 /// What the API does with an answer (`src/services/curation/ingest_gpu_decode.py`): it
 /// divides by the blur pixel counts, L2-normalises the vectors and stores them in indexes of
 /// fixed width, and indexes the crop JPEGs by detection row.

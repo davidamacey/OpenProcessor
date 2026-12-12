@@ -742,6 +742,19 @@ def test_a_pose_plan_alone_needs_no_detector_and_keeps_its_suppression() -> None
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
 
 
+def test_a_pose_plan_alone_cuts_crops_and_vectors_from_its_own_boxes() -> None:
+    plan = wire.parse_plan(_plan(branches=['pose', 'embed_crops'], detector=None, embed=None,
+                                 pose=POSE, crops='inline'), has_boxes=False)  # fmt: skip
+    names = wire.expected_outputs(plan)
+    assert names.index('pose_boxes') < names.index('crop_embeddings')
+    assert names.count('blur_sums') == 1
+    assert 'det_boxes' not in names
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    jpegs_only = wire.parse_plan(_plan(branches=['pose'], detector=None, embed=None,
+                                       pose=POSE, crops='inline'), has_boxes=False)  # fmt: skip
+    assert wire.CROP_JPEGS in wire.expected_outputs(jpegs_only)
+
+
 def test_the_crop_list_of_a_plan_with_pose_is_still_cut_from_the_detector() -> None:
     plan = wire.parse_plan(_plan(branches=['detect', 'pose', 'embed_crops'], pose=POSE,
                                  embed=None), has_boxes=False)  # fmt: skip
@@ -762,7 +775,9 @@ def test_the_crop_list_of_a_plan_with_pose_is_still_cut_from_the_detector() -> N
         ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'letterbox_fill': 256}}, False, 'bad_field', 'pose.letterbox_fill'),
         ({'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': {**POSE, 'suppression': {'conf': 2}}}, False, 'bad_field', 'pose.suppression.conf'),
         ({'branches': ['embed_frame', 'embed_crops', 'pose'], 'detector': None, 'crops': 'none', 'pose': POSE}, True, 'boxes_with_detect', 'pose'),
-        ({'branches': ['pose', 'embed_crops'], 'detector': None, 'crops': 'none', 'pose': POSE}, False, 'missing_dependency', 'detect'),
+        ({'branches': ['pose', 'embed_crops'], 'detector': None, 'crops': 'inline', 'pose': POSE, 'embed_classes': [0]}, False, 'bad_field', 'embed_classes'),
+        ({'branches': ['embed_crops'], 'detector': None, 'crops': 'inline'}, False, 'missing_dependency', 'detect'),
+        ({'branches': ['pose'], 'detector': None, 'crops': 'inline', 'pose': POSE, 'if_detected': {'ocr': [0]}}, False, 'condition_on_unconditional', 'ocr'),
     ],
 )  # fmt: skip
 def test_the_pose_branch_rules(

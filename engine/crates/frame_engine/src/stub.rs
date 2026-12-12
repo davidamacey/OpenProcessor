@@ -412,9 +412,12 @@ fn plain_answer(
         None => plan.detector.as_ref().map(detections).transpose()?,
     };
     let det = main.map(|d| Found::new(plan, d, frame)).transpose()?;
+    // a plan with the pose model and no detector cuts its crops from the people the stub finds: no one
+    let poses_only = pic.is_none() && det.is_none() && plan.runs("pose");
     let rows = match (pic, &photo.boxes) {
         (Some(p), _) => p.rows(),
         (None, Some(stored)) => stored.len(),
+        (None, None) if poses_only => 0,
         (None, None) => DETECTIONS * det.as_ref().map_or(1, |f| 1 + f.later.len()),
     };
     let orientation = pic.map_or(STORED_ORDER, |p| p.orientation);
@@ -441,10 +444,15 @@ fn plain_answer(
     let answered = |name: &&str| {
         photo.derived.is_none() || !matches!(*name, "crop_jpegs" | "derivative_jpegs")
     };
-    let given = photo
-        .boxes
-        .as_ref()
-        .map(|boxes| stored_box_rects(boxes, i64::from(frame.0), i64::from(frame.1)));
+    let given = match &photo.boxes {
+        Some(boxes) => Some(stored_box_rects(
+            boxes,
+            i64::from(frame.0),
+            i64::from(frame.1),
+        )),
+        None if poses_only => Some(Vec::new()),
+        None => None,
+    };
     outputs.extend(
         plan.expected_outputs()
             .into_iter()

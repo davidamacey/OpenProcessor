@@ -922,6 +922,50 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "pose_alone_with_inline_crops",
+      "parsed": {
+        "branches": [
+          "pose"
+        ],
+        "crops": "inline",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "pose_alone_with_embedded_crops",
+      "parsed": {
+        "branches": [
+          "pose",
+          "embed_crops"
+        ],
+        "crop_embed": {
+          "batch": 32,
+          "crop_recipe": "letterbox",
+          "fill": 128,
+          "model": "pe_crop",
+          "size": 224
+        },
+        "crops": "inline",
+        "pose": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "pose_model"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"pose\", \"embed_crops\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "pose_beside_detect",
       "parsed": {
         "branches": [
@@ -2081,11 +2125,19 @@
     },
     {
       "derived_work": false,
-      "fault": "missing_dependency",
+      "fault": "bad_field",
       "has_boxes": false,
-      "id": "pose_crops_without_a_detector",
-      "message": "missing_dependency: detect",
-      "plan": "{\"version\": 1, \"branches\": [\"pose\", \"embed_crops\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+      "id": "pose_crop_classes_without_a_detector",
+      "message": "bad_field: embed_classes",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\", \"embed_crops\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"embed_classes\": [0], \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "condition_on_unconditional",
+      "has_boxes": false,
+      "id": "pose_condition_without_a_detector",
+      "message": "condition_on_unconditional: ocr",
+      "plan": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"if_detected\": {\"ocr\": [0]}}"
     },
     {
       "derived_work": false,

@@ -37,10 +37,16 @@ impl Cut {
     /// The rectangles of every detector that answered, the main detector's first, then each later
     /// one's in plan order (the order of `det_boxes`), then the pose model's when the plan runs
     /// `pose` (a source of its own, after the later detectors: it has no `embed_classes`, so every
-    /// box it keeps gets a crop vector), with their classes, sources and blur rectangles.
-    pub fn detected(found: &Detected, pose: Option<&Detections>, (w, h): (u32, u32)) -> Self {
-        let mut parts = found.parts();
-        parts.extend(pose.map(|d| (found.later.len() + 1, d)));
+    /// box it keeps gets a crop vector), with their classes, sources and blur rectangles. A plan
+    /// with no detector (`found` is `None`) cuts from the pose model's boxes alone.
+    pub fn detected(
+        found: Option<&Detected>,
+        pose: Option<&Detections>,
+        (w, h): (u32, u32),
+    ) -> Self {
+        let mut parts = found.map_or_else(Vec::new, Detected::parts);
+        let pose_source = found.map_or(0, |f| f.later.len()) + 1;
+        parts.extend(pose.map(|d| (pose_source, d)));
         let detections: Vec<&Detections> = parts.iter().map(|(_, d)| *d).collect();
         Self {
             rects: detections.iter().flat_map(|d| d.rects.clone()).collect(),
@@ -50,7 +56,7 @@ impl Cut {
                 .iter()
                 .flat_map(|(i, d)| std::iter::repeat_n(*i, d.rects.len()))
                 .collect(),
-            main: found.main.rects.len(),
+            main: found.map_or(0, |f| f.main.rects.len()),
             blur: Some(detect::blur_rects_of(&detections, w, h)),
         }
     }

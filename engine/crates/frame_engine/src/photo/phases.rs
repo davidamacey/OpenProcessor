@@ -131,7 +131,8 @@ impl<D: Device> Work<'_, D> {
     }
 
     /// The rectangles round 2 cuts: the request's stored boxes, or the detector's settle followed by
-    /// the pose model's boxes. With none, the crop vectors stop (`dependency_failed`).
+    /// the pose model's boxes, or (a plan with no detector) the pose model's boxes alone when the
+    /// plan cuts crops. With none, the crop vectors stop (`dependency_failed`).
     async fn settle_cut(
         &mut self,
         photo: &Photo,
@@ -140,16 +141,21 @@ impl<D: Device> Work<'_, D> {
         sent: &[(&'static str, CallId)],
         pose: Option<&Posed>,
     ) -> Result<Option<Cut>, Stop> {
+        let pose_boxes = pose.map(|p| &p.detections);
         let cut = match &photo.boxes {
             Some(boxes) => Some(Cut::stored(
                 boxes,
                 self.size,
                 runs.embed_crops || runs.crops,
             )?),
-            None => self
+            None if runs.detect => self
                 .settle_detect(&photo.plan, round1, sent)
                 .await?
-                .map(|d| Cut::detected(&d, pose.map(|p| &p.detections), self.size)),
+                .map(|d| Cut::detected(Some(&d), pose_boxes, self.size)),
+            None if runs.embed_crops || runs.crops => {
+                pose_boxes.map(|d| Cut::detected(None, Some(d), self.size))
+            }
+            None => None,
         };
         if cut.is_none() && runs.embed_crops {
             self.stop_crops_without_boxes();

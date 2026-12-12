@@ -705,7 +705,8 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     if has_boxes && !(runs("embed_crops") || runs("region") || inline) {
         return Err(PlanError::new(fault::UNUSED_BOXES, ""));
     }
-    let rects = runs("detect") || has_boxes;
+    // The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
+    let rects = runs("detect") || runs("pose") || has_boxes;
     if (runs("embed_crops") || inline) && !rects {
         return Err(PlanError::new(fault::MISSING_DEPENDENCY, "detect"));
     }
@@ -727,7 +728,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     )?;
     check_settings(plan, "pose", plan.pose.is_some(), "pose")?;
     check_detectors(plan)?;
-    if plan.embed_classes.is_some() && (!runs("embed_crops") || has_boxes) {
+    if plan.embed_classes.is_some() && (!runs("embed_crops") || has_boxes || !runs("detect")) {
         return Err(bad("embed_classes"));
     }
     for name in plan.if_detected.keys() {
