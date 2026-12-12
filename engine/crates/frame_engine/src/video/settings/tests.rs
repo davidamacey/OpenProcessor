@@ -192,3 +192,65 @@ fn an_unknown_tracking_rule_is_refused_and_names_the_allowed_values() {
         "{text}"
     );
 }
+
+#[test]
+fn nothing_set_is_the_default_and_the_square_inputs_of_today() {
+    let s = read(&[]).expect("defaults");
+    assert_eq!(s, VideoSettings::default());
+    assert_eq!(s.inputs, DetectorInputs::default());
+    assert_eq!(s.inputs.objects, DetectorShapes::Square);
+    assert_eq!(s.inputs.faces, FaceInput::Square);
+    assert!(!s.inputs.rect_shapes());
+}
+
+#[test]
+fn the_detector_shapes_are_square_or_rect_and_anything_else_is_refused_by_name() {
+    for (text, want) in [
+        ("square", DetectorShapes::Square),
+        ("rect", DetectorShapes::Rect),
+        ("RECT", DetectorShapes::Rect),
+    ] {
+        let s = read(&[("OP_VIDEO_DETECTOR_SHAPES", text)]).expect(text);
+        assert_eq!(s.inputs.objects, want);
+        assert_eq!(s.inputs.rect_shapes(), want == DetectorShapes::Rect);
+    }
+    for bad in ["wide", "1", "640x384"] {
+        let err = read(&[("OP_VIDEO_DETECTOR_SHAPES", bad)]).expect_err(bad);
+        assert!(
+            err.to_string().contains("OP_VIDEO_DETECTOR_SHAPES"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn the_face_input_is_a_shape_of_the_640_model_and_the_rect_needs_the_rect_set() {
+    let rect = |face: &'static str| {
+        read(&[
+            ("OP_VIDEO_DETECTOR_SHAPES", "rect"),
+            ("OP_VIDEO_FACE_INPUT", face),
+        ])
+    };
+    assert_eq!(rect("640x384").expect("rect").inputs.faces, FaceInput::Rect);
+    assert_eq!(
+        rect("640x640").expect("square").inputs.faces,
+        FaceInput::Square
+    );
+    assert_eq!(
+        read(&[("OP_VIDEO_FACE_INPUT", "640x640")])
+            .expect("square")
+            .inputs
+            .faces,
+        FaceInput::Square
+    );
+    let err = read(&[("OP_VIDEO_FACE_INPUT", "640x384")]).expect_err("no rect set");
+    assert!(err.to_string().contains("OP_VIDEO_FACE_INPUT"), "{err}");
+    assert!(
+        err.to_string().contains("OP_VIDEO_DETECTOR_SHAPES"),
+        "{err}"
+    );
+    for bad in ["384x640", "512x512", "big", "960x544", "1280x736"] {
+        let err = rect(bad).expect_err(bad);
+        assert!(err.to_string().contains("OP_VIDEO_FACE_INPUT"), "{err}");
+    }
+}

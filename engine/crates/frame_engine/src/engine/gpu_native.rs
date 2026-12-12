@@ -91,6 +91,7 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         call_timeout: Duration::from_secs_f64(s.call_timeout_seconds),
         ocr_shapes: default_ocr_shapes(),
         preload: s.native.preload.clone(),
+        rect_shapes: s.video.inputs.rect_shapes(),
     };
     let probes = Probes {
         vram: dev.clone(),

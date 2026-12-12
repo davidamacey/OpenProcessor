@@ -91,6 +91,7 @@ fn start(model: &str) -> Result<(), String> {
         call_timeout: Duration::from_secs(30),
         ocr_shapes: default_ocr_shapes(),
         preload: vec![model.to_owned()],
+        rect_shapes: false,
     };
     let probes = Probes {
         vram: dev.clone(),

@@ -4,6 +4,8 @@
 //! Environment (read by the tests that use this module):
 //! `OP_VIDEO_TEST_MODELS` (the model repository with `yolo26_small_trt` and `scrfd_10g_bnkps_uint8`),
 //! `OP_VIDEO_TEST_CLIPS` (a TSV of path and rotation), `OP_VIDEO_TEST_FP16` (FP16 sessions),
+//! `OP_VIDEO_DETECTOR_SHAPES` and `OP_VIDEO_FACE_INPUT` (the arm of plan 06a F1: the detectors'
+//! input shapes, read as the service reads them, default the square arm R0),
 //! `OP_GATE_SLOTS` (the videos at once the frame pool and the input arena are sized for),
 //! `OP_VIDEO_TEST_ACTIVE` (the videos the look-ahead counts as running, default 1: W 4; 2 gives
 //! W 2, 4 gives W 1), `OP_GATE_METRICS_OUT` (a file each service run's stage totals are appended
@@ -31,7 +33,7 @@ use frame_engine::repository::ModelRepository;
 use frame_engine::video::analyser::AnalyserConfig;
 use frame_engine::video::card::CardParts;
 use frame_engine::video::metrics::{RunSink, RunTotals, log_sink};
-use frame_engine::video::settings::VideoSettings;
+use frame_engine::video::settings::{DetectorInputs, VideoSettings};
 use gpu_frame::{ByteCount, Context, FramePool, InputArena, Lanes};
 use gpu_nn::kernels::{Options, open_runtime};
 use gpu_nn::net::fp16::Precision;
@@ -144,6 +146,7 @@ pub fn rig_for(models: &Path, slots: usize) -> Rig {
         call_timeout: Duration::from_secs(30),
         ocr_shapes: default_ocr_shapes(),
         preload: Vec::new(),
+        rect_shapes: inputs_from_env().rect_shapes(),
     };
     let probes = Probes {
         vram: dev.clone(),
@@ -179,6 +182,17 @@ pub fn load_models(rt: &tokio::runtime::Runtime, rig: &Rig, settings: &VideoSett
     }
 }
 
+/// The detectors' input shapes the run is for: `OP_VIDEO_DETECTOR_SHAPES` and `OP_VIDEO_FACE_INPUT`
+/// as the service reads them, so one arm of plan 06a F1 sets the rig's models and the analyser alike.
+pub fn inputs_from_env() -> DetectorInputs {
+    VideoSettings::read(&|name| match name {
+        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" => std::env::var(name).ok(),
+        _ => None,
+    })
+    .expect("OP_VIDEO_DETECTOR_SHAPES and OP_VIDEO_FACE_INPUT")
+    .inputs
+}
+
 pub fn settings(clips_root: &Path) -> VideoSettings {
     settings_with(clips_root, None)
 }
@@ -189,6 +203,7 @@ pub fn settings_with(clips_root: &Path, slots: Option<u32>) -> VideoSettings {
     let root = clips_root.to_string_lossy().into_owned();
     let slots = slots.map(|s| s.to_string());
     VideoSettings::read(&|name| match name {
+        "OP_VIDEO_DETECTOR_SHAPES" | "OP_VIDEO_FACE_INPUT" => std::env::var(name).ok(),
         "OP_VIDEO_MEDIA_ROOTS" => Some(root.clone()),
         "OP_VIDEO_ENGINE_SLOTS" => slots.clone(),
         "OP_VIDEO_ENGINE_FRESH_SLOTS" => slots.as_ref().map(|_| "0".to_owned()),

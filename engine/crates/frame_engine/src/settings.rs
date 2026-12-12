@@ -24,6 +24,7 @@ use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
 use crate::cores;
 use crate::models::NativeSettings;
 use crate::pyfmt::{format_g, repr_str};
+use crate::video::settings::VideoSettings;
 
 /// The directory a `landing/...` key is read under (reading a photo by key, plan 17 N2).
 const LANDING_ROOT: &str = "OP_FRAME_ENGINE_LANDING_ROOT";
@@ -141,6 +142,9 @@ pub struct Settings {
     pub store_root: Option<PathBuf>,
     /// The in-process models: which, from where, and their card memory (v0.8.0 plan 6.3).
     pub native: NativeSettings,
+    /// The video service: `OP_VIDEO_*`, read once here so the engine's start (which lowers the
+    /// detectors at the video's input shapes) and the service read the same values.
+    pub video: VideoSettings,
 }
 
 /// What an unset variable means, apart from `lanes` (derived from the cores).
@@ -183,6 +187,7 @@ impl Settings {
             source_root: None,
             store_root: None,
             native: NativeSettings::default(),
+            video: VideoSettings::default(),
         }
     }
 
@@ -281,6 +286,7 @@ impl Settings {
             source_root: env.raw(SOURCE_ROOT).map(PathBuf::from),
             store_root: read_store_root(&env)?,
             native: NativeSettings::read(&env)?,
+            video: VideoSettings::read(lookup)?,
         };
         s.check_relations()?;
         Ok(s)
@@ -585,6 +591,24 @@ mod tests {
         );
         // four budget waits (one try and the API's three retries) fit the old 20 s wait
         assert!(4.0 * s.budget_wait_seconds <= 20.0);
+    }
+
+    #[test]
+    fn the_video_settings_are_read_once_with_the_rest_and_a_bad_one_refuses_the_start() {
+        use crate::video::settings::{DetectorShapes, FaceInput};
+        let s = read(&[]).expect("defaults");
+        assert_eq!(s.video, VideoSettings::default());
+        assert!(!s.video.inputs.rect_shapes());
+        let s = read(&[
+            ("OP_VIDEO_DETECTOR_SHAPES", "rect"),
+            ("OP_VIDEO_FACE_INPUT", "640x384"),
+        ])
+        .expect("the rect arm");
+        assert_eq!(s.video.inputs.objects, DetectorShapes::Rect);
+        assert_eq!(s.video.inputs.faces, FaceInput::Rect);
+        assert!(
+            refusal(&[("OP_VIDEO_DETECTOR_SHAPES", "wide")]).contains("OP_VIDEO_DETECTOR_SHAPES")
+        );
     }
 
     #[test]
