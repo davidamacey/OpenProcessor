@@ -8,13 +8,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from db._identity_text_world import set_mode
 from db._library_people_seed import PeopleWorld, new_people_world
+from db._plate_text_world import set_mode
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_search_reads as reads
 from src.db.repos.photo_state import store_photo_states
-from src.db.repos.search_copy import IDENTITY_TEXT_WEIGHT
+from src.db.repos.search_copy import PLATE_TEXT_WEIGHT
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
@@ -70,7 +70,7 @@ def _with_plate_text(w: PeopleWorld, key: int) -> None:
     """The document of ``key`` as the writer makes it for a photo with a reading on a box."""
     w.sql(
         'UPDATE photo_search SET doc = doc || setweight(to_tsvector(%s, %s), %s) WHERE photo_key = %s',
-        'op_simple', PLATE, IDENTITY_TEXT_WEIGHT, key,
+        'op_simple', PLATE, PLATE_TEXT_WEIGHT, key,
     )  # fmt: skip
 
 
@@ -84,7 +84,7 @@ async def _scoped_found(session: object, project: object, words: str) -> list[in
         built.params,
         words,
         limit=10,
-        plates=scope.identity_text_searchable,
+        plates=scope.plate_text_searchable,
     )
 
 
@@ -92,7 +92,7 @@ async def _scoped_found(session: object, project: object, words: str) -> list[in
 def test_a_library_finds_a_plate_by_its_words_only_while_plate_reading_is_on(
     w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, mode: str | None, finds: bool
 ) -> None:
-    monkeypatch.delenv('OP_IDENTITY_TEXT_MAX_MODE', raising=False)
+    monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     if mode is not None:
@@ -107,6 +107,6 @@ def test_the_deployment_ceiling_off_hides_plate_text_whatever_the_library_asks(
     key = _titled(w, 1, 'harbour at dawn')
     _with_plate_text(w, key)
     asyncio.run(set_mode(w.project, 'raw'))
-    monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+    monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     assert w.run(lambda s: _scoped_found(s, w.project, PLATE)) == []
     assert w.run(lambda s: _scoped_found(s, w.project, 'harbour')) == [key]

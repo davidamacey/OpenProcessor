@@ -606,7 +606,7 @@ n of at least 500 confident test readings per reader that claims the bar.
 
 ### 6.8 Results recording
 
-- Public aggregates go to `docs/research/identity_text_eval.md` (new): setup, method, results,
+- Public aggregates go to `docs/research/plate_reading_eval.md` (new): setup, method, results,
   findings, open issues, reproduce; a row in `docs/research/README.md` and in
   `docs/design/README.md`.
 - Set P appears by its numbers only (counts, rates, intervals); no folder or file names, no
@@ -702,7 +702,7 @@ downloaded copies, `artifacts_local/`.
 
 | When | Lane | Owns | Depends on | Proves |
 |---|---|---|---|---|
-| now (docs) | R0 registration | `docs/research/identity_text_eval.md` (bars, n, seed) | this plan | committed before any read |
+| now (docs) | R0 registration | `docs/research/plate_reading_eval.md` (bars, n, seed) | this plan | committed before any read |
 | W2.1 | **B2 lane 1C** (`b2/compose-installer`) adds the secret | `./secrets/identity_text/` generation in the shared env generator, compose mounts | 03a | installer test: file exists, mode 600, 32 bytes, never printed |
 | W2.2 | **B2 lane 2F** adds the analysis settings | items index body: `op_alnum_only`, `op_text_compact` | 03d | `_analyze` parity test against the domain normalizer (`-m db` is not needed; OpenSearch fake or live) |
 | W2 to W4 (GPU idle in the program) | research: P0 to P6 | `scripts/research/identity_text/`, `tests/research/test_identity_text_*.py`, `artifacts_local/` | J4, J5 | section 6 |

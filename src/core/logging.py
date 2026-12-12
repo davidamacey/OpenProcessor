@@ -85,7 +85,7 @@ REDACTED_KEYS = frozenset(
         'text_vlm',
         'text_ocr',
         'region_text',
-        'identity_text',
+        'plate_text',
         'same_text_as',
         'reading',
         'readings',
@@ -93,7 +93,7 @@ REDACTED_KEYS = frozenset(
         'model_reply',
     }
 )
-"""Keys that hold a reading of text on an object, or a model's reply that may hold one: the stored
+"""Keys that hold a reading of plate text, or a model's reply that may hold one: the stored
 fields of a reading, the text filters of the crops list and of the library's plate filter, and the replies a reader or a VLM gave."""
 _REDACT_DEPTH = 8
 
@@ -116,11 +116,11 @@ not an exception triple, so it falls back to ``sys.exc_info()``, which is empty 
 block and drops the traceback). Their rendered text is scrubbed by :func:`redact_error_text`."""
 
 
-def redact_identity_text(
+def redact_plate_text(
     _logger: Any, _method: str, event_dict: structlog.typing.EventDict
 ) -> structlog.typing.EventDict:
     """Mask the value of every key that holds a reading, at any depth of the event, so a reading
-    never reaches a log line (sink S7 of text on an object). Counts, codes and ids pass; an
+    never reaches a log line (sink S7 of plate text). Counts, codes and ids pass; an
     exception triple is passed on whole."""
     return {
         k: REDACTED if k in REDACTED_KEYS else v if k in _EXCEPTION_KEYS else _redacted(v, 1)
@@ -143,7 +143,7 @@ class StripQueryString(logging.Filter):
 
     ``uvicorn.access`` logs ``'%s - "%s %s HTTP/%s" %d'`` with the client address, the method, the
     path with its query string, the version and the status as arguments (uvicorn ``--access-log``,
-    https://www.uvicorn.org/settings/#logging). A search by text on an object carries the reading in
+    https://www.uvicorn.org/settings/#logging). A search by plate text carries the reading in
     the query (``region_text``, ``same_text_as``), and no key-based mask can see it in the line.
     A filter on the logger may change the record it passes on (Python logging, ``Filter.filter``).
     """
@@ -220,7 +220,7 @@ def configure_logging(json_logs: bool = True, log_level: str = 'INFO') -> None:
         add_request_id,
         add_process_id,
         add_log_source,
-        redact_identity_text,
+        redact_plate_text,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt='iso'),

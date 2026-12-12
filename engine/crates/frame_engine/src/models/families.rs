@@ -21,11 +21,11 @@ use super::clip::{ClipBuilder, IMAGE_OUTPUT, TextForward, TextRun};
 use super::executor::{FixedLease, Placement};
 use super::faces::{self, FacesBuilder};
 use super::floors::DetectorFloors;
-use super::identity_text::IdentityTextBuilder;
 use super::job::{InferJob, ShapeKey};
 use super::metrics::{Metered, ModelMetrics};
 use super::ocr::OcrBuilder;
 use super::pe::{self, PeBuilder};
+use super::plate_reader::PlateReaderBuilder;
 use super::rows::{
     EmbedForward, OcrDetForward, OcrRecForward, PlateForward, RowsRun, ScrfdForward,
 };
@@ -609,7 +609,7 @@ impl<D: DeviceBackend> Job<'_, D> {
                 wiring,
             )));
         }
-        let builder = IdentityTextBuilder::new(&manifest, wiring);
+        let builder = PlateReaderBuilder::new(&manifest, wiring);
         self.finish(builder)
     }
 

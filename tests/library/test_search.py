@@ -90,7 +90,7 @@ def _patch_lists(
 
     no_plates = no_video_rows
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
-    monkeypatch.setattr(search.identity_text_filter, 'typed_text_keys', no_plates)
+    monkeypatch.setattr(search.plate_text_filter, 'typed_text_keys', no_plates)
     monkeypatch.setattr(search, 'search_space', search_space)
 
     async def no_class(*args: Any, **kwargs: Any) -> tuple[str, ...]:
@@ -205,7 +205,7 @@ async def test_the_words_read_is_told_whether_plate_text_may_match(
 ) -> None:
     seen = _patch_lists(monkeypatch, [], [])
     scope = LibraryScope(
-        project_id=PROJECT, location_policy='store', identity_text_searchable=searchable
+        project_id=PROJECT, location_policy='store', plate_text_searchable=searchable
     )
     await rank(
         cast('Any', None),
@@ -220,7 +220,7 @@ async def test_the_words_read_is_told_whether_plate_text_may_match(
 
 
 def test_a_scope_that_did_not_read_the_mode_hides_plate_text() -> None:
-    assert LibraryScope().identity_text_searchable is False
+    assert LibraryScope().plate_text_searchable is False
 
 
 def test_the_words_statement_ranks_over_the_document_the_mode_leaves_visible() -> None:

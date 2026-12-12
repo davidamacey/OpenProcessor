@@ -61,7 +61,7 @@ project of kind `library` only; the identity-text code docs often say "library" 
 
 ### 1.1 Run R7 decision and the reader
 
-- [identity_text_eval.md](../research/identity_text_eval.md) (run R7) is the decision record.
+- [plate_reading_eval.md](../research/plate_reading_eval.md) (run R7) is the decision record.
   - Plate boxes are read by `fast-plate-ocr` `cct-s-v2-global-model`: 401 of 444 public OpenALPR
     plates exact (90.3%, Wilson 87.2 to 92.7), +14.2 points over today's PP-OCR reader (338 of 444, 76.1%).
   - PP-OCR stays the reader of text over the whole image.
@@ -740,7 +740,7 @@ images with their own YOLO labels. A cut and its frame always stay in the same s
 
 ### 4.3 Training recipe and bars (lane L18-R-DET, a registered research run)
 
-The registration is written first, in `docs/research/identity_text_detector_eval.md` (new, following
+The registration is written first, in `docs/research/plate_detector_eval.md` (new, following
 `docs/research/CLAUDE.md`: setup, method, results, findings, open issues, "Reproduce", the "Raw outputs"
 line of 5.4), and committed before any training. The bars below are fixed there.
 
@@ -821,7 +821,7 @@ vocabulary:
     not mirrored; PP-OCR: Apache-2.0, ships.
   - the CCPD paragraph only if CCPD is used.
 - `INSTALLATION.md`: list both groups `identity_text` and `identity_text_detector` with one line each.
-- Model card (in the release asset and in `docs/research/identity_text_detector_eval.md`): data and counts,
+- Model card (in the release asset and in `docs/research/plate_detector_eval.md`): data and counts,
   licences, recipe, the bars and their results, the operating point, the known limits (country mix of Open
   Images, small plates, night photos), and the intended use. The intended use is reading plates in your own
   photos. It is not for surveillance and not for a lookup of owners. It states that the weights are released
@@ -842,7 +842,7 @@ the group stays opt-in; the product does not wait on it.
 ### 5.1 R7, the private-set half (lane L18-R7P, a GPU window)
 
 The protocol is already registered: the 21 November amendment in
-[identity_text_eval.md](../research/identity_text_eval.md). The owner's decision of 5 December changes one
+[plate_reading_eval.md](../research/plate_reading_eval.md). The owner's decision of 5 December changes one
 bar and nothing else, and the change is written into the note as a dated amendment **before anything is
 scored**:
 
@@ -1007,7 +1007,7 @@ final model names.
 | Stage | Lane | What | Files (main) | Red first, then green | Needs | Model, effort |
 |---|---|---|---|---|---|---|
 | 0 | L18-D0 | Fetch and count the detector training set; vehicle cuts; the CC BY filter; pinned manifest, V7 file names | `scripts/datasets/fetch_openimages_plates.py` (a new `--purpose detector` mode, or a sibling script if the modes do not share a concern), `scripts/datasets/manifests/` | unit tests of the split rule (a cut and its frame in one split), the verified-label filter and the licence filter in `tests/datasets/` | none | Sonnet, medium |
-| 0 | L18-R-DET | Registration (first commit), then the training run in a GPU window (the coordinator starts it), the bars, the false-positive check, the readable-height fit, the model card. Writes `docs/research/identity_text_detector_eval.md` | research note; `scripts/research/identity_text/` (scoring helpers reuse `score.py`) | tests of the IoU match and the floor fit in `tests/research_scripts/` | D0 | Sonnet, high |
+| 0 | L18-R-DET | Registration (first commit), then the training run in a GPU window (the coordinator starts it), the bars, the false-positive check, the readable-height fit, the model card. Writes `docs/research/plate_detector_eval.md` | research note; `scripts/research/identity_text/` (scoring helpers reuse `score.py`) | tests of the IoU match and the floor fit in `tests/research_scripts/` | D0 | Sonnet, high |
 | 0 | L18-R7P | Section 5.1 (the dated amendment first, then the run) | R7 note only; scripts exist | none new (scripts are tested) | none | Sonnet, high |
 | 0 | L18-R5B | Section 5.2, after the owner's request for the data is answered; CEW arm needs nothing | `scripts/research/photo_quality/` (EAR arm), `scripts/datasets/fetch_hust_lebw.py`, R5 note | EAR unit test on synthetic landmarks; window draw test | owner question 6 for the burst set | Sonnet, high |
 | 0 | L18-ARCH | Section 5.4 and the R3 paragraph and guard test of 5.3 | `scripts/research/archive_run.py`, tests, write-up lines | the private-into-public refusal tests (both nestings, equal roots, non-mount); the manifest round-trip test; the OR-form guard test | none | Sonnet, medium |

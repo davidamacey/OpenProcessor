@@ -131,9 +131,9 @@ EMBEDDING_BACKFILL = 107
 # pg_try_advisory_xact_lock(108, <project lock_key>): the ten-minute tick that starts the purge of plate text in a library
 # whose effective mode is off while it still holds a reading (the job itself is one at a time per project by its
 # exclusive group).
-IDENTITY_TEXT_PURGE_SWEEP = 108
+PLATE_TEXT_PURGE_SWEEP = 108
 # pg_try_advisory_xact_lock(109, 0): the one-minute tick that unloads the base models of Triton that have been idle
-# past OP_MODEL_IDLE_UNLOAD_S; one pass at a time on the whole deployment. 108 is the identity-text
+# past OP_MODEL_IDLE_UNLOAD_S; one pass at a time on the whole deployment. 108 is the plate-text
 # purge sweep's and 110 the restore swap's.
 MODEL_IDLE_UNLOAD = 109
 # pg_try_advisory_xact_lock(111, <project lock_key>): the ten-minute tick that starts the follow-up of a staged ingest (the
@@ -141,6 +141,6 @@ MODEL_IDLE_UNLOAD = 109
 # per tick (the job itself is one at a time per project by the reprocess exclusive group).
 STAGED_ANALYSIS_SWEEP = 111
 # pg_try_advisory_xact_lock(112, <project lock_key>): the daily tick that starts the purge of readings older than the
-# project's "keep for N days" setting (identity text policy, raw_retention_days); the job itself is one at a time per
+# project's "keep for N days" setting (plate text policy, raw_retention_days); the job itself is one at a time per
 # project by its exclusive group.
-IDENTITY_TEXT_RETENTION = 112
+PLATE_TEXT_RETENTION = 112

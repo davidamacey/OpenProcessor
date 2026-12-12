@@ -24,9 +24,9 @@ SHIPPED = {p.parent.name for p in (ROOT / 'models').glob('*/config.pbtxt')}
 
 
 def test_example_names_the_shipped_detector_and_reads_as_a_pair() -> None:
-    assert BODY['detector_model'] == 'identity_text_detector'
+    assert BODY['detector_model'] == 'plate_detector'
     assert BODY['text_recognizer'] == 'pair'
-    assert BODY['text_line_reader_model'] == 'identity_text_reader'
+    assert BODY['text_line_reader_model'] == 'plate_reader'
     assert BODY['text_reader'] == 'ocr'
     assert BODY['text_vote_method'] == 'off'
     assert BODY['text_confident_char_min'] == 0.0
@@ -48,10 +48,10 @@ def test_example_passes_the_profile_field_checks() -> None:
 
 
 def _index(*, reader: bool) -> Any:
-    names = ['identity_text_detector', 'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8']
+    names = ['plate_detector', 'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8']
     rows = [{'name': n, 'state': 'READY', 'version': '1'} for n in names]
     if reader:
-        rows.append({'name': 'identity_text_reader', 'state': 'READY', 'version': '1'})
+        rows.append({'name': 'plate_reader', 'state': 'READY', 'version': '1'})
 
     async def index() -> list[dict[str, Any]]:
         return rows

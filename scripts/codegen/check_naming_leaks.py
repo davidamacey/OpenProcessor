@@ -13,9 +13,11 @@ whole tracked tree:
   themselves, so the pattern is stored ROT13-encoded: neither the public
   tree nor its history may spell them.
 * **Scan B** — domain-vocabulary scan (vendor model names the generic
-  plumbing must not hardcode: ``gemma``, ``lpr``, ``sam_worker``, ``v6``,
-  ``plate_*`` field literals, ``hdd_source``, and any spelling of
-  "license plate" used outside the public reference example).
+  plumbing must not hardcode: ``gemma``, the retired ``sam_worker`` /
+  ``sam_drain`` / ``Sam3Client`` / ``SAM3_*`` names, the retired ``v6``
+  classifier vocabulary and ``hdd_source``). Plate words (``plate_*``,
+  ``lpr``, ``nanov11``, "license plate") are public product words since the
+  owner's decision of 11 Dec 2026 and are not scanned.
 * **Scan C** — private class-registry vocabulary (private vehicle class
   names that must not leak into generic code or test fixtures).
 * **Scan D** -- the owner's real LAN host address. Examples use the RFC 5737
@@ -64,9 +66,8 @@ SCAN_A = codecs.decode(
     'rot13',
 )
 SCAN_B = (
-    r'(?i)gemma|(?<![a-z])lpr|nanov11|sam_worker|sam_drain|segment_plate|'
-    r'Sam3Client|SAM3_(URL|URLS|HTTPX|SKIP)|(?<![a-z])v6(?![0-9])|'
-    r'(?<![a-z_])plates?_|hdd_source|(?i)license[ _-]?plate'
+    r'(?i)gemma|sam_worker|sam_drain|Sam3Client|SAM3_(URL|URLS|HTTPX|SKIP)|'
+    r'(?<![a-z])v6(?![0-9])|hdd_source'
 )
 SCAN_C = r'(?i)sportbike|cruiserbike|dirtbike|touring-adventurebikes|harley|\bhonda\b'
 

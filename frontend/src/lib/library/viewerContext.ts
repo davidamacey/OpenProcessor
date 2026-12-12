@@ -48,8 +48,8 @@ const TEXT_TERMS = [
   'text',
   'smart_album',
   'quality',
-  'identity_text',
-  'identity_text_match',
+  'plate_text',
+  'plate_text_match',
   'media_kind',
 ] as const satisfies readonly FilterKey[];
 // `collapse_stacks` and `quality` are carried only when the person set them: left out, the server
@@ -60,7 +60,7 @@ const FLAG_TERMS = [
   'not_in_album',
   'has_location',
   'collapse_stacks',
-  'identity_text_to_check',
+  'plate_text_to_check',
 ] as const satisfies readonly FilterKey[];
 const LIST_TERMS = [
   'class_name',
@@ -196,7 +196,7 @@ const BACK_KEYS: ReadonlyArray<
   [(c) => has(c.filter.keyword), 'keyword'],
   [(c) => has(c.filter.place), 'place'],
   [(c) => has(c.filter.event) || has(c.filter.trip), 'event'],
-  [(c) => !!c.filter.identity_text, 'vehicle'],
+  [(c) => !!c.filter.plate_text, 'vehicle'],
   [(c) => c.filter.media_kind === 'video', 'videos'],
 ];
 

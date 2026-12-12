@@ -163,11 +163,7 @@ async fn each_family_answers_the_outputs_its_configuration_declares() {
             1,
             vec![("output0", "FP32", vec![300, 6])],
         ),
-        (
-            "identity_text_detector",
-            2,
-            vec![("output0", "FP32", vec![300, 6])],
-        ),
+        ("plate_detector", 2, vec![("output0", "FP32", vec![300, 6])]),
         (
             "scrfd_10g_bnkps_uint8",
             1,
@@ -217,7 +213,7 @@ async fn each_family_answers_the_outputs_its_configuration_declares() {
             vec![("image_embeddings", "FP32", vec![512])],
         ),
         (
-            "identity_text_reader",
+            "plate_reader",
             2,
             vec![("indices", "INT32", vec![10]), ("scores", "FP32", vec![10])],
         ),

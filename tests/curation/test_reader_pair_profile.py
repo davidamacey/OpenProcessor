@@ -17,7 +17,7 @@ from src.services.config_store.profile_validation import validate_profile
 from src.services.detection.region_text import ocr_reader, pair_readers
 
 
-READER = 'identity_text_reader'
+READER = 'plate_reader'
 PAIR = dataclasses.replace(
     NEUTRAL_REGION_PROFILE,
     text_reader='ocr',

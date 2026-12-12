@@ -87,7 +87,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPlaces.ts',
   'lib/api_libraryPoints.ts',
   'lib/api_libraryVideo.ts',
-  'lib/api_identityText.ts',
+  'lib/api_plateText.ts',
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
   'lib/api_librarySettings.ts',
@@ -187,9 +187,9 @@ const LIBRARY_FILTER_KEYS = [
   'size_max_bytes',
   'colour',
   'media_kind',
-  'identity_text',
-  'identity_text_match',
-  'identity_text_to_check',
+  'plate_text',
+  'plate_text_match',
+  'plate_text_to_check',
 ];
 
 /** The query keys `getPlayback` and `getMotionPlayback` send: the generated `PlaybackQuery`, repeated keys (`supported`,

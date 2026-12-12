@@ -28,8 +28,8 @@ from src.db.repos.records import get_label_operation, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
-from src.services.curation.identity_text_gate import texts_admitted
 from src.services.curation.next_steps import recluster_items
+from src.services.curation.plate_text_gate import texts_admitted
 from src.services.projects.combine import holdout, record_copy
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
@@ -243,7 +243,7 @@ async def _proposed_analyser(target: ProjectRecord, job_id: uuid.UUID) -> int:
 
 
 async def _target_admits_texts(target: ProjectRecord) -> bool:
-    """The target's mode of text on an object, read once for the whole job."""
+    """The target's mode of plate text, read once for the whole job."""
     assert target.id is not None
     async with async_session_factory()() as session, project_tx(session, target.id):
         return await texts_admitted(session, target.id)

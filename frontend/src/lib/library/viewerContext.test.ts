@@ -57,9 +57,9 @@ describe('the whole filter of a list rides in the address', () => {
       size_max_bytes: null,
       colour: null,
       media_kind: 'video',
-      identity_text: null,
-      identity_text_match: null,
-      identity_text_to_check: true,
+      plate_text: null,
+      plate_text_match: null,
+      plate_text_to_check: true,
     },
   };
 

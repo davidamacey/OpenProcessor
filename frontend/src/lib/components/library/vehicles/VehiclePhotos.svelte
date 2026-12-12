@@ -51,9 +51,7 @@
   // The viewer walks this list: its filter names the plate, so the arrows stay among the
   // vehicle's photos and the plate boxes open with each photo.
   const plateFilter = (): LibraryFilter =>
-    plate
-      ? { ...NO_FILTER, identity_text: plate, identity_text_match: 'exact' }
-      : NO_FILTER;
+    plate ? { ...NO_FILTER, plate_text: plate, plate_text_match: 'exact' } : NO_FILTER;
   const open = (photo: { image_id: string }): void =>
     void goto(
       resolve(

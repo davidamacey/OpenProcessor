@@ -46,7 +46,7 @@ compose_inactive_encoder_models() {
 # preloaded model it cannot load, so such a model is left out of the preload list (its feature then reports
 # itself unavailable, src/services/system_capabilities.py). Every other default model is published, and its
 # weights missing must stop the engine loudly.
-COMPOSE_USER_SUPPLIED_MODELS=(identity_text_detector)
+COMPOSE_USER_SUPPLIED_MODELS=(plate_detector)
 
 # compose_unsupplied_models DIR: the user-supplied models whose folder in DIR/models has a config and no
 # version folder with weights, as a space separated list.

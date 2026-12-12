@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 PROMPT_VERSION = 'p1'
-HOSTED_FORBIDDEN_KINDS = frozenset({'face', 'identity_text', 'plate'})
+HOSTED_FORBIDDEN_KINDS = frozenset({'face', 'plate_text', 'plate'})
 CONFIDENCE = ('high', 'medium', 'low')
 ANSWERS = ('yes', 'no', 'unsure')
 _PX_PER_TOKEN = 750
@@ -53,7 +53,7 @@ class RawReply:
 
 
 def assert_may_send(kind: str, *, hosted: bool) -> None:
-    """Refuse before any call: face, identity-text and plate sheets stay with local judges."""
+    """Refuse before any call: face, plate-text and plate sheets stay with local judges."""
     if hosted and kind in HOSTED_FORBIDDEN_KINDS:
         raise PrivacyRefusalError(f'a {kind} sheet is never sent to a hosted model')
 

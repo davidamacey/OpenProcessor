@@ -7,7 +7,7 @@
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import type { Box } from '$lib/components/library/viewer/drawBox';
-  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
+  import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { plateReadings } from '$lib/library/plateReadings.svelte';
 
   interface Props {

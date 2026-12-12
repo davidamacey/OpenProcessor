@@ -279,17 +279,17 @@ def test_the_command_line_entry_point_reports_refreshed_and_kept_configs(
 def test_the_live_upgrade_case_the_plate_detector_config_batch_32_becomes_8(
     repos: tuple[Path, Path],
 ) -> None:
-    shipped = (REPO_ROOT / 'models/identity_text_detector/config.pbtxt').read_text()
+    shipped = (REPO_ROOT / 'models/plate_detector/config.pbtxt').read_text()
     assert 'max_batch_size: 8' in shipped
     seed, dest = repos
-    _write(seed, 'identity_text_detector/config.pbtxt', shipped)
-    _write(seed, 'identity_text_detector/MODEL_VERSION', '1')
+    _write(seed, 'plate_detector/config.pbtxt', shipped)
+    _write(seed, 'plate_detector/MODEL_VERSION', '1')
     _write(
         dest,
-        'identity_text_detector/config.pbtxt',
+        'plate_detector/config.pbtxt',
         shipped.replace('max_batch_size: 8', 'max_batch_size: 32'),
     )
-    _write(dest, 'identity_text_detector/MODEL_VERSION', '1')
+    _write(dest, 'plate_detector/MODEL_VERSION', '1')
     report = _load().sync(seed, dest)
-    assert report.refreshed == ['identity_text_detector']
-    assert (dest / 'identity_text_detector/config.pbtxt').read_text() == shipped
+    assert report.refreshed == ['plate_detector']
+    assert (dest / 'plate_detector/config.pbtxt').read_text() == shipped

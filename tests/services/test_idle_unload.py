@@ -225,7 +225,7 @@ def test_a_marker_that_does_not_parse_is_dropped_not_trusted() -> None:
 def test_the_allow_list_is_the_installers_base_models() -> None:
     """``scripts/lib/model_groups.sh`` lists what each export group loads; the opt-in groups are not base, except the two plate groups, which the plate reading plan lists."""
     root = Path(__file__).resolve().parents[2]
-    groups = ('yolo', 'mobileclip', 'faces', 'ocr', 'pe', 'identity_text', 'identity_text_detector')
+    groups = ('yolo', 'mobileclip', 'faces', 'ocr', 'pe', 'plate_reader', 'plate_detector')
     script = (
         f'source scripts/lib/model_groups.sh; for g in {" ".join(groups)}; '
         'do model_setup_group_models "$g"; done'

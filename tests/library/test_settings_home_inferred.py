@@ -13,7 +13,7 @@ import pytest
 
 from src.domain.graph_places import HOME, INFERRED, SETTING, PlaceFact, StoredPlace
 from src.services.library import settings
-from src.services.system_capabilities import IdentityTextStatus
+from src.services.system_capabilities import PlateTextStatus
 
 
 PROJECT = uuid.UUID(int=31)
@@ -71,15 +71,15 @@ def test_no_home_serves_nothing(stored: list[StoredPlace]) -> None:
     assert _ask() is None
 
 
-PLATES = IdentityTextStatus(True, None, 'ok', 'pair')
+PLATES = PlateTextStatus(True, None, 'ok', 'pair')
 
 
 async def _no_plate_reading(*_a: Any) -> dict[str, Any]:
     return {
-        'identity_text_mode': 'raw',
-        'identity_text_available': True,
-        'identity_text_unavailable_reason': None,
-        'identity_text_reader': 'pair',
+        'plate_text_mode': 'raw',
+        'plate_text_available': True,
+        'plate_text_unavailable_reason': None,
+        'plate_text_reader': 'pair',
     }
 
 

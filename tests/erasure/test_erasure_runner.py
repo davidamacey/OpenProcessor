@@ -647,7 +647,7 @@ def test_an_erase_removes_the_memberships_of_a_ready_partition_and_keeps_it_read
     assert _rows(pg, status, (partition,)) == [('ready',)]
 
 
-# --- identity text (step 7) ------------------------------------------------------------------------
+# --- plate text (step 7) ------------------------------------------------------------------------
 
 
 class _Session:
@@ -749,7 +749,7 @@ def test_the_tick_starts_the_sweep_a_refused_erase_start_left_to_it(
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
-def test_identity_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
+def test_plate_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
     pg: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import json
@@ -770,14 +770,14 @@ def test_identity_text_purges_the_listed_tables_in_chunks_and_writes_counts_only
                 )
     # chapter 5 lists its own tables; a project-keyed table stands in for one here
     stand_in = catalogue.Entry('smart_albums', 'smart_album_key', 'explicit', 'projects')
-    monkeypatch.setattr(catalogue, 'IDENTITY_TEXT_TABLES', (stand_in,))
+    monkeypatch.setattr(catalogue, 'PLATE_TEXT_TABLES', (stand_in,))
     monkeypatch.setattr(runner, 'CHUNK', 2)
     job = _job(pg, project)
 
     async def scenario() -> runner.ErasureResult:
         async with asyncio.timeout(TIMEOUT_S):
-            first = await runner.erase_identity_text(job, project)
-            assert await runner.erase_identity_text(job, project) == first
+            first = await runner.erase_plate_text(job, project)
+            assert await runner.erase_plate_text(job, project) == first
         return first
 
     result = asyncio.run(scenario())
@@ -787,9 +787,9 @@ def test_identity_text_purges_the_listed_tables_in_chunks_and_writes_counts_only
     assert _rows(pg, left, ([project, neighbour],)) == [(neighbour,)]
     ((counts,),) = _rows(
         pg,
-        "SELECT counts FROM privacy_purges WHERE kind = 'identity_text' ORDER BY at DESC LIMIT 1",
+        "SELECT counts FROM privacy_purges WHERE kind = 'plate_text' ORDER BY at DESC LIMIT 1",
         (),
     )
     assert counts == {'smart_albums': 3}
     jobs = 'SELECT subject_kind, state FROM erasure_jobs WHERE project_id = %s'
-    assert _rows(pg, jobs, (project,)) == [('identity_text', 'done')]
+    assert _rows(pg, jobs, (project,)) == [('plate_text', 'done')]

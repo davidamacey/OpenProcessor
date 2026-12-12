@@ -62,7 +62,7 @@ the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 PROJECT_DELETE_SWEEP_INTERVAL_S = 60
 REGION_TEXT_VOTE_INTERVAL_S = 60
-IDENTITY_TEXT_PURGE_INTERVAL_S = 10 * 60
+PLATE_TEXT_PURGE_INTERVAL_S = 10 * 60
 """A flip of the deployment ceiling to ``off`` has no request, so the purge of a library follows within this
 interval; the read per library is three index-led existence probes, only for a library that is ``off``."""
 STAGED_ANALYSIS_INTERVAL_S = 10 * 60
@@ -76,7 +76,7 @@ LIBRARY_ZIP_EXPIRE_MINUTE = 45
 SHARE_SWEEP_MINUTE = 20
 LIBRARY_HEALTH_MINUTE = 45
 VIDEO_TRANSCRIPT_REFRESH_AT = (3, 40)
-IDENTITY_TEXT_RETENTION_AT = (2, 50)
+PLATE_TEXT_RETENTION_AT = (2, 50)
 """The daily sweep that reads transcripts again runs at this hour and minute (server time)."""
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
@@ -226,11 +226,11 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
     )
-    schedule['identity_text_purge'] = _every(
-        'op.periodic.identity_text_purge', IDENTITY_TEXT_PURGE_INTERVAL_S
+    schedule['plate_text_purge'] = _every(
+        'op.periodic.plate_text_purge', PLATE_TEXT_PURGE_INTERVAL_S
     )
-    schedule['identity_text_retention'] = _daily_at(
-        'op.periodic.identity_text_retention', *IDENTITY_TEXT_RETENTION_AT
+    schedule['plate_text_retention'] = _daily_at(
+        'op.periodic.plate_text_retention', *PLATE_TEXT_RETENTION_AT
     )
     schedule['phone_sync_prune'] = _every(
         'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S

@@ -21,7 +21,7 @@ from src.db.repos.text_search import (
 from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
 from src.domain.wire_ids import parse_wire
-from src.services.curation.identity_text_mode import (
+from src.services.curation.plate_text_mode import (
     project_mode,
     region_text_marked,
     require_text_admitted,
@@ -117,11 +117,11 @@ async def resolve_box_text(
     form reads its candidates (X7) and keeps the folds within distance 1, so what reaches the page
     is one equality on X33. Runs inside the caller's ``project_tx``.
 
-    Every search by text on an object passes here, so the project's ``off`` mode is checked here
+    Every search by plate text passes here, so the project's ``off`` mode is checked here
     and not only in one route (the region lists, review tabs, cohorts and POST-body filters too).
 
     Raises:
-        IdentityTextOffError: the mode is ``off`` for regions that are identity text (a library's
+        PlateTextOffError: the mode is ``off`` for regions that are plate text (a library's
             always, a workspace's when its profile marks them).
         TextTooShortError, FuzzyNotSupportedError, ValueError: as ``box_text_query``.
     """

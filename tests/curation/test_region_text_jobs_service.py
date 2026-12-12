@@ -24,7 +24,7 @@ async def test_a_filter_that_names_a_text_is_refused_before_a_job_starts(field: 
     item_filter = ItemFilter(**{field: 'CANARYAAAA01'})
     with pytest.raises(jobs.RereadRefusedError) as refused:
         await jobs.start_reread(None, PROJECT, item_filter, None)  # type: ignore[arg-type]
-    assert refused.value.code == 'identity_text_filter_refused'
+    assert refused.value.code == 'plate_text_filter_refused'
     assert 'CANARY' not in str(refused.value)
 
 

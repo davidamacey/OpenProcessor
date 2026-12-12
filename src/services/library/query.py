@@ -78,7 +78,6 @@ from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import parse_point_key
 from src.domain.region_text import TextMatch
 from src.domain.wire_ids import WireIdError, parse_dashed, to_uuid
-from src.services.curation.identity_text_mode import identity_text_searchable
 from src.services.curation.list_cursor import (
     CursorError,
     cursor_carry,
@@ -88,7 +87,8 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
-from src.services.library import culling_profile, identity_text_filter, settings as library_settings
+from src.services.curation.plate_text_mode import plate_text_searchable
+from src.services.library import culling_profile, plate_text_filter, settings as library_settings
 from src.services.library.meanings import document as meanings_document, status as meanings_status
 
 
@@ -222,14 +222,14 @@ async def library_scope(
     whether the loaded places-of-interest set holds each landmark id of ``points`` and of the rules (one
     read; a filter that names a landmark the set lacks is refused, never read as another one); and the
     ``typed_text`` (a typed plate: its text and match) resolved into the folds or items it matches
-    (:mod:`src.services.library.identity_text_filter`; 400 for a refusal), and ``reading_check`` (the filter
+    (:mod:`src.services.library.plate_readings_filter`; 400 for a refusal), and ``reading_check`` (the filter
     asks for the plates to check): refused while plate reading is off.
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
     ``project_tx``."""
     if reading_check:
-        await identity_text_filter.require_reading_on(session, project_id)
+        await plate_text_filter.require_reading_on(session, project_id)
     found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
     exclusion_rows = [dict(r) for r in found.mappings()]
     row = await settings_repo.get_settings(session, project_id)
@@ -269,7 +269,7 @@ async def library_scope(
     typed = (
         None
         if typed_text is None
-        else await identity_text_filter.resolve(session, project_id, *typed_text)
+        else await plate_text_filter.resolve(session, project_id, *typed_text)
     )
     return LibraryScope(
         location_policy=policy,
@@ -283,7 +283,7 @@ async def library_scope(
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         reading_check=reading_check,
-        identity_text_searchable=await identity_text_searchable(session, project_id),
+        plate_text_searchable=await plate_text_searchable(session, project_id),
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
@@ -307,9 +307,9 @@ def _point_ids(values: Iterable[str]) -> set[uuid.UUID]:
 
 def typed_text_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, TextMatch] | None:
     """The typed plate a filter names and how it matches: what :func:`library_scope` resolves for it."""
-    if f.identity_text is None:
+    if f.plate_text is None:
         return None
-    return f.identity_text, f.identity_text_match or 'exact'
+    return f.plate_text, f.plate_text_match or 'exact'
 
 
 def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

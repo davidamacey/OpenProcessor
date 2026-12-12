@@ -22,8 +22,8 @@ from src.services.curation.export_images import (
 from src.services.curation.export_models import (
     ARTIFACT_FILENAMES,
     CLASS_REGISTRY_FILENAME,
-    IDENTITY_TEXT_FILENAME,
     LABEL_STATS_FILENAME,
+    PLATE_TEXT_FILENAME,
     SingleClassExportProfile,
     SplitCounts,
 )
@@ -228,10 +228,10 @@ def write_image_labels(
     return written
 
 
-def render_identity_text_lines(
+def render_plate_text_lines(
     rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
 ) -> str:
-    """The text of ``identity_text.jsonl``: one JSON line per exported box that has a reading
+    """The text of ``plate_text.jsonl``: one JSON line per exported box that has a reading
     record, in label-file then line order. A line names the box (``box_id``), the label line it
     belongs to (``label`` is the file's path in the export, ``line`` its 0-based line), the dataset
     class by NAME (never its index), and the reading: ``text``, ``tier``, ``reader`` and
@@ -260,12 +260,12 @@ def render_identity_text_lines(
     return ''.join(json.dumps(e[2], separators=(',', ':')) + '\n' for e in entries)
 
 
-def write_identity_text(
+def write_plate_text(
     export_dir: Path, rows: Iterable[_FrameRow], splits: dict[str, str], names: list[str]
 ) -> None:
-    """``identity_text.jsonl`` next to the labels (see :func:`render_identity_text_lines`)."""
+    """``plate_text.jsonl`` next to the labels (see :func:`render_plate_text_lines`)."""
     atomic_write_text(
-        export_dir / IDENTITY_TEXT_FILENAME, render_identity_text_lines(rows, splits, names)
+        export_dir / PLATE_TEXT_FILENAME, render_plate_text_lines(rows, splits, names)
     )
 
 

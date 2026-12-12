@@ -113,7 +113,7 @@ async def test_a_question_naming_a_person_of_the_library_is_in_the_job_row_only(
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
     from _exclusion_worlds import _listed
     from _memories_world import bound
-    from test_identity_text_canary import tables_holding
+    from test_plate_text_canary import tables_holding
 
     from src.db.session import async_session_factory, project_tx
     from src.schemas.curation.library_create import LibrarySettingsPatch

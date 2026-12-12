@@ -51,7 +51,7 @@ RETIRED_REMOVED_ENV=(
     "SEGMENTER_COMPILE|the segmenter is native Rust; there is no torch.compile"
     "SEGMENTER_ENABLE_MASKS|the segmenter always produces masks"
     "SEGMENTER_DEVICE|the segmenter uses the first visible GPU; SEGMENTER_GPU_ID places it"
-    "OP_ONNX_ASSET_SOURCE|every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
+    "OP_ONNX_ASSET_SOURCE|every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
     "OP_STOP_GRACE_HOME|the combined container stops its members in order within the grace its image sets"
     "OP_HOME_BULK_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
     "OP_HOME_FAST_MEM_LIMIT|the home layout has one memory limit for the combined container: OP_HOME_APP_MEM_LIMIT"
@@ -71,6 +71,9 @@ RETIRED_RENAMED_ENV=(
     "TRITON_GPU_ID|FRAME_ENGINE_GPU_ID"
     "OP_FRAME_ENGINE_REGION_MIB|OP_FRAME_ENGINE_INPUT_MIB"
     "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS|OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS"
+    "OP_IDENTITY_TEXT_MAX_MODE|OP_PLATE_TEXT_MAX_MODE"
+    "OP_INGEST_PRIMARY_IDENTITY_TEXT|OP_INGEST_PRIMARY_PLATE_TEXT"
+    "OP_INGEST_SECONDARY_IDENTITY_TEXT|OP_INGEST_SECONDARY_PLATE_TEXT"
 )
 
 # The removed names the upgrade deletes from an existing .env: each only configured a part that no

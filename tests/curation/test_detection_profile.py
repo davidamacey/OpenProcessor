@@ -109,7 +109,7 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'TEXT_PLACEHOLDERS': 'XX11, YY22',
         'TEXT_REJECT_SEQUENCES': 'true',
         'TEXT_CONFUSABLES': '{"O": "0", "I": "1"}',
-        'IDENTITY_TEXT': 'true',
+        'PLATE_TEXT': 'true',
         'TEXT_CONFIDENT_CHAR_MIN': '0.95',
         'TEXT_VOTE_METHOD': 'aligned_vote',
         'TEXT_VOTE_BASIS': 'near_dup',
@@ -189,7 +189,7 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_placeholders == frozenset({'XX11', 'YY22'})
     assert profile.text_reject_sequences is True
     assert profile.text_confusables == {'O': '0', 'I': '1'}
-    assert profile.identity_text is True
+    assert profile.plate_text is True
     assert profile.text_confident_char_min == 0.95
     assert profile.text_vote_method == 'aligned_vote'
     assert profile.text_vote_basis == 'near_dup'
@@ -243,6 +243,6 @@ def test_two_distinct_profiles_are_independent() -> None:
     assert region_a.secondary_shape_groups == frozenset()
 
 
-def test_the_shipped_example_marks_its_regions_as_identity_text_with_no_confident_tier() -> None:
-    assert EXAMPLE_LICENSE_PLATE_PROFILE.identity_text is True
+def test_the_shipped_example_marks_its_regions_as_plate_text_with_no_confident_tier() -> None:
+    assert EXAMPLE_LICENSE_PLATE_PROFILE.plate_text is True
     assert EXAMPLE_LICENSE_PLATE_PROFILE.text_confident_char_min == 0.0

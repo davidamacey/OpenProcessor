@@ -1,4 +1,4 @@
-"""No export writer holds a reading of text on an object, in any mode (sink S10).
+"""No export writer holds a reading of plate text, in any mode (sink S10).
 
 The rows an export builds, the label files it writes and the manifest it reads its rows from carry a
 box, a class and an image, never the text read from a box. The test walks every dataclass of the

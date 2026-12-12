@@ -128,7 +128,7 @@ describe('the primary navigation', () => {
       'dashboard',
       'ingest',
       'classes',
-      'identity_text',
+      'plate_text',
       'workspace',
       'quality',
       'export',
@@ -150,7 +150,7 @@ describe('the primary navigation', () => {
     const NAV_GROUPS = navGroupsFor('workspace');
     expect(NAV_GROUPS.map((g) => [g.id, g.sections.map((s) => s.section)])).toEqual([
       ['home', ['dashboard']],
-      ['data', ['ingest', 'classes', 'identity_text']],
+      ['data', ['ingest', 'classes', 'plate_text']],
       ['work', ['workspace']],
       ['quality', ['quality']],
       ['model', ['export', 'train', 'bakeoff', 'models']],
@@ -202,7 +202,7 @@ describe('the nav of a library', () => {
       'ingest',
       'classes',
       'images',
-      'identity_text',
+      'plate_text',
       'workspace',
       'quality',
       'export',
@@ -231,20 +231,20 @@ describe('the nav of a library', () => {
   });
 });
 
-describe('Text on objects', () => {
+describe('Plate text', () => {
   it('is a Data page of a workspace project and on no library nav', () => {
     expect(
       navGroupsFor('workspace').find((g) => g.id === 'data')!.sections,
     ).toContainEqual({
-      section: 'identity_text',
-      label: 'Text on objects',
+      section: 'plate_text',
+      label: 'Plate text',
     });
     expect(
       navGroupsFor('library').flatMap((g) => g.sections.map((s) => s.section)),
-    ).not.toContain('identity_text');
-    expect(sectionOf('/p/alpha/identity_text/search')).toBe('identity_text');
-    expect(projectHref('/identity_text/privacy', 'alpha')).toBe(
-      '/p/alpha/identity_text/privacy',
+    ).not.toContain('plate_text');
+    expect(sectionOf('/p/alpha/plate_text/search')).toBe('plate_text');
+    expect(projectHref('/plate_text/privacy', 'alpha')).toBe(
+      '/p/alpha/plate_text/privacy',
     );
   });
 });
@@ -335,7 +335,7 @@ describe('backTo', () => {
     expect(backTo('/settings/models').label).toBe('Models and VLM');
     expect(backTo('/settings/processing').label).toBe('Processing');
     expect(backTo('/settings/region-profiles').label).toBe('Region profiles');
-    expect(backTo('/identity_text').label).toBe('Text on objects');
+    expect(backTo('/plate_text').label).toBe('Plate text');
   });
 
   it('names the page of one object, and lets the caller say a served name', () => {

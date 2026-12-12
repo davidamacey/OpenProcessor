@@ -331,7 +331,7 @@ passing verification and whose hashes match (fail closed, naming both hashes).
 
 ### 6.6 Weights and conversion
 
-Converters `export/weights/{common,yolo,scrfd,arcface,ppocr,pe,mobileclip,identity_text}.py` read the
+Converters `export/weights/{common,yolo,scrfd,arcface,ppocr,pe,mobileclip,plate_reader}.py` read the
 **upstream** checkpoint (never a mirror; pin its sha256), fold batch norm, write FP32 safetensors (FP16 is
 made at load, so one file serves every precision) and `model.json`, then **verify**: structure (every
 tensor present with its shape, nothing extra, class count equals names: fail closed), numbers (a NumPy FP32

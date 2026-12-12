@@ -20,8 +20,8 @@ from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import HOME_FOOTPRINTS, footprint, value
-from src.config.identity_text import TEXT_DETECTOR_MODEL, TEXT_READER_MODEL
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
+from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.video_engine import VideoEngineSettings
 from src.db.repos import gpu_devices, serving_reports
 from src.db.session import async_session_factory, deployment_tx
@@ -69,7 +69,7 @@ LABELS: Final[dict[CapabilityFeatureName, str]] = {
     'workspaces': 'Workspaces',
     'faces': 'Faces',
     'copy_text': 'Copy text from photos',
-    'identity_text': 'Plate text',
+    'plate_text': 'Plate text',
     'semantic_search': 'Search by meaning',
     'phone_upload': 'Phone backup',
     'model_upload': 'Model upload',
@@ -240,7 +240,7 @@ def _copy_text(facts: Facts) -> CapabilityFeature:
 
 
 @dataclass(frozen=True)
-class IdentityTextStatus:
+class PlateTextStatus:
     """Whether plates can be read here, why not, and which readers read them."""
 
     available: bool
@@ -249,24 +249,24 @@ class IdentityTextStatus:
     reader: Literal['pair', 'ocr_only']
 
 
-def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
+def plate_text_status_of(built: frozenset[str]) -> PlateTextStatus:
     """The plate detector and PP-OCR are needed; the plate reader is not (PP-OCR reads alone, and the
     screen says so)."""
     models = get_settings().models
-    reader: Literal['pair', 'ocr_only'] = 'pair' if TEXT_READER_MODEL in built else 'ocr_only'
-    if TEXT_DETECTOR_MODEL not in built:
-        return IdentityTextStatus(
+    reader: Literal['pair', 'ocr_only'] = 'pair' if PLATE_READER_MODEL in built else 'ocr_only'
+    if PLATE_DETECTOR_MODEL not in built:
+        return PlateTextStatus(
             False,
             'model_not_built',
-            f'Plate reading needs the plate detector ({TEXT_DETECTOR_MODEL}), which is not published and '
+            f'Plate reading needs the plate detector ({PLATE_DETECTOR_MODEL}), which is not published and '
             'which this server does not have. Put a one-class detector (a .pt or an ONNX export) at '
-            f'pytorch_models/{TEXT_DETECTOR_MODEL}/{TEXT_DETECTOR_MODEL}.pt in the model cache, then run: '
-            f'./openprocessor models install --only {TEXT_DETECTOR_MODEL}',
+            f'pytorch_models/{PLATE_DETECTOR_MODEL}/{PLATE_DETECTOR_MODEL}.pt in the model cache, then run: '
+            f'./openprocessor models install --only {PLATE_DETECTOR_MODEL}',
             reader,
         )
     missing = [m for m in (models.OCR_DET_MODEL, models.OCR_REC_MODEL) if m not in built]
     if missing:
-        return IdentityTextStatus(
+        return PlateTextStatus(
             False,
             'model_not_built',
             f'Plate reading needs {", ".join(missing)}, which this server does not have built. '
@@ -277,17 +277,17 @@ def identity_text_status_of(built: frozenset[str]) -> IdentityTextStatus:
         'Plates are found and read by two readers that check each other.'
         if reader == 'pair'
         else 'Plates are found and read by PP-OCR alone: the plate reader is not installed '
-        '(./openprocessor models install --only identity_text).'
+        '(./openprocessor models install --only plate_reader).'
     )
-    return IdentityTextStatus(True, None, words, reader)
+    return PlateTextStatus(True, None, words, reader)
 
 
-def _identity_text(facts: Facts) -> CapabilityFeature:
-    status = identity_text_status_of(facts.built_models)
+def _plate_text(facts: Facts) -> CapabilityFeature:
+    status = plate_text_status_of(facts.built_models)
     if status.available:
-        return _on('identity_text', status.words)
+        return _on('plate_text', status.words)
     assert status.reason is not None
-    return _off('identity_text', status.reason, status.words)
+    return _off('plate_text', status.reason, status.words)
 
 
 def _semantic_search(facts: Facts) -> CapabilityFeature:
@@ -337,7 +337,7 @@ _RULES: Final[tuple[Callable[[Facts], CapabilityFeature], ...]] = (
     _workspaces,
     _faces,
     _copy_text,
-    _identity_text,
+    _plate_text,
     _semantic_search,
     _phone_upload,
     _model_upload,
@@ -365,14 +365,14 @@ def _on_demand(name: str) -> bool:
     return env_bool('OP_MODEL_ON_DEMAND', value(name, 'OP_MODEL_ON_DEMAND') == 'true')
 
 
-async def identity_text_status() -> IdentityTextStatus:
+async def plate_text_status() -> PlateTextStatus:
     """The plate-reading status of this deployment: one read of the serving inventory."""
     async with (
         async_session_factory()() as session,
         deployment_tx(session, 'plate reading status: the serving inventory'),
     ):
         states = await session.run_sync(serving_reports.model_states)
-    return identity_text_status_of(built_models(states, on_demand=_on_demand(footprint())))
+    return plate_text_status_of(built_models(states, on_demand=_on_demand(footprint())))
 
 
 async def _read_facts() -> Facts:
@@ -426,12 +426,12 @@ async def system_capabilities() -> SystemCapabilities:
 
 __all__ = [
     'Facts',
-    'IdentityTextStatus',
+    'PlateTextStatus',
     'SystemCapabilities',
     'built_models',
     'export_off_words',
     'features',
-    'identity_text_status',
-    'identity_text_status_of',
+    'plate_text_status',
+    'plate_text_status_of',
     'system_capabilities',
 ]

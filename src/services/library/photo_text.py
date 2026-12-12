@@ -4,9 +4,9 @@ The lines are the whole-photo OCR rows (``text_lines`` with no item), each with 
 it in. The engine turns the pixels by the EXIF orientation before it reads (``photos.frame`` is the turn
 it applied), so a stored box is already in the oriented photo the viewer shows, the frame of the faces'
 boxes too: it is served as stored, never turned a second time. In a workspace whose regions are marked
-as text on an object while that text is off, a line that lies on a region box is left out
-(:func:`~src.services.curation.identity_text_mode.lines_hidden`, the rule of
-:mod:`src.services.curation.identity_text_scrub`, applied as a read); a library serves every line.
+as plate text while that text is off, a line that lies on a region box is left out
+(:func:`~src.services.curation.plate_text_mode.lines_hidden`, the rule of
+:mod:`src.services.curation.plate_text_scrub`, applied as a read); a library serves every line.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import library_photo_reads as reads
 from src.schemas.curation.library_organise import PhotoTextLine, PhotoTextLines
-from src.services.curation.identity_text_mode import lines_hidden
+from src.services.curation.plate_text_mode import lines_hidden
 from src.services.engine_inference import OCR_MAX_LINES
 
 

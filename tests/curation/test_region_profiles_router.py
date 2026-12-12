@@ -195,7 +195,7 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         return 'ready', None
 
     monkeypatch.setattr(segmenter_health, '_segmenter_health', _health)
-    # The example reads plates with the shipped detector and line reader (the identity_text group), so a
+    # The example reads plates with the shipped detector and line reader (the plate_text group), so a
     # clone of it validates only on a deployment that installed them.
     from src.services.models.model_control import ModelControlService
 
@@ -203,8 +203,8 @@ def test_clone_from_template(app_client: TestClient, monkeypatch: pytest.MonkeyP
         return [
             {'name': name, 'state': 'READY', 'version': '1'}
             for name in (
-                'identity_text_detector',
-                'identity_text_reader',
+                'plate_detector',
+                'plate_reader',
                 'paddleocr_det_trt_uint8',
                 'paddleocr_rec_trt_uint8',
             )

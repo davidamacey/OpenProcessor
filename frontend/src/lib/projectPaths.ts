@@ -45,7 +45,7 @@ const SECTION_TABLE = [
   { section: 'ingest', label: 'Ingest', group: 'data', kinds: BOTH },
   { section: 'classes', label: 'Classes', group: 'data', kinds: WORKSPACE },
   { section: 'images', label: 'Images', group: 'data', hidden: true, kinds: WORKSPACE },
-  { section: 'identity_text', label: 'Text on objects', group: 'data', kinds: WORKSPACE },
+  { section: 'plate_text', label: 'Plate text', group: 'data', kinds: WORKSPACE },
   { section: 'workspace', label: 'Workspace', group: 'work', kinds: WORKSPACE },
   { section: 'quality', label: 'Data quality', group: 'quality', kinds: WORKSPACE },
   { section: 'export', label: 'Export', group: 'model', kinds: WORKSPACE },

@@ -18,7 +18,7 @@ from src.db.queries.library_filter import exclusions, text
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import core_reads, search_copy
 from src.domain.library_visibility import ActiveRule
-from src.services.curation import identity_text_mode as mode
+from src.services.curation import plate_text_mode as mode
 
 
 PROJECT = uuid.uuid4()
@@ -31,9 +31,7 @@ def _plates_bound(b: Binder) -> list[Any]:
 @pytest.mark.parametrize('searchable', [False, True])
 def test_the_text_filter_binds_whether_plate_text_may_match(searchable: bool) -> None:
     b = Binder()
-    sql = text.condition(
-        'text', 'matches', 'abc', FilterScope(identity_text_searchable=searchable), b
-    )
+    sql = text.condition('text', 'matches', 'abc', FilterScope(plate_text_searchable=searchable), b)
     assert 'op_photos_matching(websearch_to_tsquery' in sql
     assert _plates_bound(b) == [searchable]
     assert 'AS boolean' in sql
@@ -48,7 +46,7 @@ def test_a_scope_that_never_read_the_mode_hides_plate_text() -> None:
 @pytest.mark.parametrize('searchable', [False, True])
 def test_a_text_exclusion_rule_reads_the_same_way(searchable: bool) -> None:
     rule = ActiveRule(1, 'text', 'hidden', {'text': 'abc'})
-    scope = LibraryScope(project_id=PROJECT, identity_text_searchable=searchable)
+    scope = LibraryScope(project_id=PROJECT, plate_text_searchable=searchable)
     b = Binder()
     (sql,) = exclusions._rule_keys(rule, scope, ':project', b)
     assert 'op_photos_matching(' in sql
@@ -64,10 +62,10 @@ def test_the_core_text_search_matches_and_ranks_without_hidden_plate_text(exact:
 
 
 def test_the_writer_stores_plate_text_under_a_weight_the_query_side_does_not_keep() -> None:
-    assert search_copy.IDENTITY_TEXT_WEIGHT not in revision.VISIBLE_WEIGHTS
-    assert set(revision.VISIBLE_WEIGHTS) | {search_copy.IDENTITY_TEXT_WEIGHT} == set('ABCD')
+    assert search_copy.PLATE_TEXT_WEIGHT not in revision.VISIBLE_WEIGHTS
+    assert set(revision.VISIBLE_WEIGHTS) | {search_copy.PLATE_TEXT_WEIGHT} == set('ABCD')
     assert (
-        f"setweight(to_tsvector('x', coalesce(bx.body, '')), '{search_copy.IDENTITY_TEXT_WEIGHT}')"
+        f"setweight(to_tsvector('x', coalesce(bx.body, '')), '{search_copy.PLATE_TEXT_WEIGHT}')"
         in (search_copy.rebuild_sql('x'))
     )
 
@@ -87,4 +85,4 @@ async def test_plate_text_is_searchable_only_while_the_effective_mode_is_not_off
         return effective
 
     monkeypatch.setattr(mode, 'project_mode', project_mode)
-    assert await mode.identity_text_searchable(cast('Any', None), PROJECT) is expected
+    assert await mode.plate_text_searchable(cast('Any', None), PROJECT) is expected

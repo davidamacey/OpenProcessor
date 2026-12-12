@@ -20,7 +20,7 @@ sections 7 and W8.
 
 Rules the code enforces (each has a test in `tests/test_contact_sheet.py` or `tests/research/`):
 the same inputs give byte-identical sheets and a manifest that rebuilds to the same `png_sha256`
-(a changed crop refuses); a sheet whose kind is `face`, `identity_text` or `plate` is refused for
+(a changed crop refuses); a sheet whose kind is `face`, `plate_text` or `plate` is refused for
 any hosted backend before a call and before a budget reservation; the call budget is written to
 disk before each call and never exceeded; verdicts are cached by `(png_sha256, model,
 prompt_version)`; invalid replies are recorded, not dropped; flagged cells map back to item ids

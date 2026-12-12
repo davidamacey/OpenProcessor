@@ -13,15 +13,17 @@ import io
 import re
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import _accounts_plan as accounts
 import _graph_schema_plan as graph
 import _library9_plan as chapter9
-import _library_advanced_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
+import _library_advanced_plan as head_plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
 import _memory_event_plan as event_plan
 import _video_plan as chapter14
 import pytest
+from _released_names import as_released
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -34,6 +36,14 @@ from src.db.models.gallery import ENTITY_KINDS
 from src.db.models.region_text import RUN_TRIGGERS
 
 
+class _PlanAt0020:
+    """The plan of the head with the names 0074 changed put back: this revision renders the names it created."""
+
+    def __getattr__(self, name: str) -> Any:
+        return as_released(getattr(head_plan, name))
+
+
+plan = _PlanAt0020()
 MODULE = 'src.db.migrations.versions.0020_library_advanced'
 VERSIONS = Path('src/db/migrations/versions')
 
@@ -85,7 +95,7 @@ def test_every_planned_table_is_created_once_in_dependency_order_with_its_column
 
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
-    for table, columns in plan.COLUMNS.items():
+    for table, columns in head_plan.COLUMNS.items():
         later = (
             *chapter8.ADDED_COLUMNS.get(table, ()),  # revision 0026 appends to some of these tables
             *event_plan.ADDED_COLUMNS.get(table, ()),  # and 0029 to one
@@ -98,7 +108,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         )  # revision 0036 renames one column in place
         planned = [new if c == old else c for c in columns]
         assert [c.name for c in Base.metadata.tables[table].columns] == [*planned, *later], table
-    for table, added in plan.ADDED_COLUMNS.items():
+    for table, added in head_plan.ADDED_COLUMNS.items():
         names = [
             c.name
             for c in Base.metadata.tables[table].columns
@@ -111,9 +121,9 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             )
         ]
         assert names[-len(added) :] == list(added), table
-    for table, dropped in plan.DROPPED_COLUMNS.items():
+    for table, dropped in head_plan.DROPPED_COLUMNS.items():
         assert not set(dropped) & {c.name for c in Base.metadata.tables[table].columns}, table
-    assert not set(plan.DROPPED_TABLES) & set(Base.metadata.tables)
+    assert not set(head_plan.DROPPED_TABLES) & set(Base.metadata.tables)
 
 
 def test_the_existing_tables_gain_exactly_the_planned_columns_and_lose_the_dropped_ones() -> None:
@@ -185,8 +195,8 @@ LATER_VALUES = {
         'video_objects',
         'video_transcript',
         'graph',  # 0051: the graph build's analyser
-        'identity_text_boxes',  # 0058: the library's plate reading
-        'identity_text_read',
+        'plate_boxes',  # 0058: the library's plate reading
+        'plate_read',
     ),
 }
 
@@ -446,8 +456,8 @@ def test_old_revisions_keep_the_sql_they_always_rendered() -> None:
 def test_every_new_table_states_its_writer_and_reader() -> None:
     from src.db.table_use import TABLE_USE
 
-    assert plan.TABLES - set(TABLE_USE) == set()
-    assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in plan.TABLES)
+    assert head_plan.TABLES - set(TABLE_USE) == set()
+    assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in head_plan.TABLES)
 
 
 def test_every_catalogue_kind_is_seeded_by_the_revision_and_the_new_ones_are_in_the_catalogue() -> (

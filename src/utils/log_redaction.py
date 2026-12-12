@@ -3,7 +3,7 @@
 A database error prints more than its message: SQLAlchemy's ``[parameters: ...]`` line (an engine
 with ``hide_parameters`` prints none; a library that builds its own engine may) and PostgreSQL's
 ``DETAIL:`` line, which names the key or the whole row (``Key (text)=(AB12) already exists``,
-``Failing row contains (...)``). A reading of text on an object must reach neither a log line nor a
+``Failing row contains (...)``). A reading of plate text must reach neither a log line nor a
 job's error message, so both the logging setup and the job runtime mask these lines here.
 """
 

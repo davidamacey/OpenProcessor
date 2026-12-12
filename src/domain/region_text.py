@@ -69,7 +69,7 @@ TEXT_TIERS: tuple[str, ...] = (TIER_CONFIDENT, TIER_PARTIAL, TIER_NONE)
 
 def text_tier(text: str | None, conf_char_min: float | None, confident_char_min: float) -> str:
     """The confidence tier of one reading (run R7's rule, ``assign_tier`` of
-    ``scripts/research/identity_text/score.py``): ``none`` for no text, ``confident`` when the weakest
+    ``scripts/research/plates/score.py``): ``none`` for no text, ``confident`` when the weakest
     character is at least ``confident_char_min``, else ``partial``. A cut of 0.0 is the profile's
     "no confident tier", and a reading with no per-character probability (a VLM's) is never confident.
     """
@@ -434,7 +434,7 @@ def confusables_issue(confusables: Mapping[str, str], charset: str) -> str | Non
 # Levenshtein opcodes (RapidFuzz, https://rapidfuzz.github.io/RapidFuzz/Usage/distance/Levenshtein.html),
 # each slot of the medoid is decided by the summed confidence of the characters aligned to it, and a
 # slot that most of the weight leaves empty is dropped. A tie is decided by the best single frame.
-# Ported from run R7's script (docs/research/identity_text_eval.md), whose tests moved with it.
+# Ported from run R7's script (docs/research/plate_reading_eval.md), whose tests moved with it.
 
 
 @dataclass(frozen=True)

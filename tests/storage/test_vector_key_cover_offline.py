@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
+from _released_names import revision_named
 from _schema_head import HEAD
 
 from src.db import vector_ddl
@@ -21,14 +22,12 @@ TABLES = [
 ]
 
 
-def test_the_revision_follows_the_playable_attempts_and_the_identity_text_library_follows_it() -> (
-    None
-):
+def test_the_revision_follows_the_playable_attempts_and_the_plate_text_library_follows_it() -> None:
     module = importlib.import_module(MODULE)
     assert module.revision == '0057_vector_key_cover'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0056_playable_attempts'
-    following = importlib.import_module('src.db.migrations.versions.0058_identity_text_library')
+    following = importlib.import_module(f'src.db.migrations.versions.{revision_named("0058")}')
     assert following.down_revision == module.revision
     assert code_head() == HEAD
 

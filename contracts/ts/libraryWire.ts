@@ -953,9 +953,9 @@ export interface ColourPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface CommentCreate {
@@ -1084,9 +1084,9 @@ export interface CullingSuggestionsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface DateRangeSubject {
@@ -1278,9 +1278,9 @@ export interface EventsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   kind: string | null;
   notable: boolean;
 }
@@ -1518,9 +1518,9 @@ export interface FacetsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   fields: string[];
   limit: number;
 }
@@ -1798,91 +1798,6 @@ export interface IcsUrlRequest {
   url: string;
 }
 
-export interface IdentityTextCorrection {
-  text: string;
-}
-
-export interface IdentityTextDraw {
-  bbox_norm: number[];
-  text: string;
-}
-
-export interface IdentityTextErrorDetail {
-  error: string;
-  message: string;
-}
-
-export interface IdentityTextEstimate {
-  photos: number;
-  sentence: string;
-}
-
-export interface IdentityTextGroup {
-  text: string | null;
-  n_items: number;
-  first_indexed_at: string;
-  last_indexed_at: string;
-  representative: RepresentativeBox;
-}
-
-export interface IdentityTextGroups {
-  next_cursor: string | null;
-  total: number;
-  total_capped: boolean;
-  total_unknown: boolean;
-  effective_mode: string;
-  groups: IdentityTextGroup[];
-}
-
-export interface IdentityTextPolicy {
-  mode: string;
-  ceiling: string;
-  effective_mode: string;
-  modes_offered: string[];
-  raw_retention_days: number | null;
-  revision: number;
-  purge_job_id: string | null;
-}
-
-export interface IdentityTextPolicyUpdate {
-  mode: string;
-  raw_retention_days: number | null;
-  expected_revision: number;
-}
-
-export interface IdentityTextPurge {
-  job_id: string;
-}
-
-export interface IdentityTextReading {
-  vehicle_item: string;
-  box_id: string;
-  bbox_norm: number[];
-  text: string;
-  tier: string | null;
-  agreement: string;
-  texts: Record<string, string> | null;
-  reader: string | null;
-  source: string;
-}
-
-export interface IdentityTextWord {
-  label: string;
-  help: string;
-}
-
-export interface IdentityTextWords {
-  modes: Record<string, IdentityTextWord>;
-  matches: Record<string, IdentityTextWord>;
-  tiers: Record<string, IdentityTextWord>;
-  agreements: Record<string, IdentityTextWord>;
-  states: Record<string, IdentityTextWord>;
-  unavailable: Record<string, IdentityTextWord>;
-  controls: Record<string, IdentityTextWord>;
-  off_sentence: string;
-  no_photos_sentence: string;
-}
-
 export interface ImportBatchRequest {
   items: ImportItem[];
 }
@@ -2133,9 +2048,9 @@ export interface LibraryFilter {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface LibraryOpResponse {
@@ -2206,10 +2121,10 @@ export interface LibrarySettings {
   health_check_minutes: number;
   health_check_share: number;
   video_transcript: boolean;
-  identity_text_mode: string;
-  identity_text_available: boolean;
-  identity_text_unavailable_reason: string | null;
-  identity_text_reader: string;
+  plate_text_mode: string;
+  plate_text_available: boolean;
+  plate_text_unavailable_reason: string | null;
+  plate_text_reader: string;
   revision: number;
 }
 
@@ -2804,9 +2719,9 @@ export interface NeighboursQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   context: string;
   order: string;
   reach: number;
@@ -3123,9 +3038,9 @@ export interface PersonPhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface PersonRelationFact {
@@ -3247,7 +3162,7 @@ export interface PhotoDetail {
   place: PlaceWire | null;
   objects: ObjectCount[];
   text: PhotoText;
-  identity_text: PhotoIdentityText;
+  plate_text: PhotoPlateText;
   title: string | null;
   caption: string | null;
   keywords: string[];
@@ -3313,17 +3228,6 @@ export interface PhotoHint {
   payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
 }
 
-export interface PhotoIdentityText {
-  state: string;
-  count: number;
-  to_check: number;
-}
-
-export interface PhotoIdentityTextReadings {
-  image_id: string;
-  readings: IdentityTextReading[];
-}
-
 export interface PhotoMeaning {
   meaning_id: string;
   name: string;
@@ -3364,6 +3268,17 @@ export interface PhotoPersonWire {
   person_id: string;
   name: string | null;
   age_years: number | null;
+}
+
+export interface PhotoPlateText {
+  state: string;
+  count: number;
+  to_check: number;
+}
+
+export interface PhotoPlateTextReadings {
+  image_id: string;
+  readings: PlateTextReading[];
 }
 
 export interface PhotoRow {
@@ -3523,9 +3438,9 @@ export interface PlacesQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   level: string;
   parent: string | null;
 }
@@ -3533,6 +3448,91 @@ export interface PlacesQuery {
 export interface PlateReadingErrorDetail {
   error: string;
   message: string;
+}
+
+export interface PlateTextCorrection {
+  text: string;
+}
+
+export interface PlateTextDraw {
+  bbox_norm: number[];
+  text: string;
+}
+
+export interface PlateTextErrorDetail {
+  error: string;
+  message: string;
+}
+
+export interface PlateTextEstimate {
+  photos: number;
+  sentence: string;
+}
+
+export interface PlateTextGroup {
+  text: string | null;
+  n_items: number;
+  first_indexed_at: string;
+  last_indexed_at: string;
+  representative: RepresentativeBox;
+}
+
+export interface PlateTextGroups {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  effective_mode: string;
+  groups: PlateTextGroup[];
+}
+
+export interface PlateTextPolicy {
+  mode: string;
+  ceiling: string;
+  effective_mode: string;
+  modes_offered: string[];
+  raw_retention_days: number | null;
+  revision: number;
+  purge_job_id: string | null;
+}
+
+export interface PlateTextPolicyUpdate {
+  mode: string;
+  raw_retention_days: number | null;
+  expected_revision: number;
+}
+
+export interface PlateTextPurge {
+  job_id: string;
+}
+
+export interface PlateTextReading {
+  vehicle_item: string;
+  box_id: string;
+  bbox_norm: number[];
+  text: string;
+  tier: string | null;
+  agreement: string;
+  texts: Record<string, string> | null;
+  reader: string | null;
+  source: string;
+}
+
+export interface PlateTextWord {
+  label: string;
+  help: string;
+}
+
+export interface PlateTextWords {
+  modes: Record<string, PlateTextWord>;
+  matches: Record<string, PlateTextWord>;
+  tiers: Record<string, PlateTextWord>;
+  agreements: Record<string, PlateTextWord>;
+  states: Record<string, PlateTextWord>;
+  unavailable: Record<string, PlateTextWord>;
+  controls: Record<string, PlateTextWord>;
+  off_sentence: string;
+  no_photos_sentence: string;
 }
 
 export interface PlaybackPlan {
@@ -4186,9 +4186,9 @@ export interface SearchQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface SearchSaveRequest {
@@ -4590,7 +4590,7 @@ export interface SharedPhotoDetail {
   exposure: string | null;
   file_name: string | null;
   people: SharedPerson[];
-  identity_text: string[];
+  plate_text: string[];
   can_download: boolean;
   can_comment: boolean;
   liked_by_me: boolean;
@@ -4817,9 +4817,9 @@ export interface StacksQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
 }
 
 export interface StatisticsDay {
@@ -5006,9 +5006,9 @@ export interface TimelineBucketsQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   granularity: string;
 }
 
@@ -5069,9 +5069,9 @@ export interface TimelineLocateQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -5132,9 +5132,9 @@ export interface TimelinePhotosQuery {
   size_max_bytes: number | null;
   colour: string[] | null;
   media_kind: string | null;
-  identity_text: string | null;
-  identity_text_match: string | null;
-  identity_text_to_check: boolean | null;
+  plate_text: string | null;
+  plate_text_match: string | null;
+  plate_text_to_check: boolean | null;
   bucket: string;
   order: string;
 }
@@ -5501,7 +5501,7 @@ export interface VehiclePage {
 
 export interface VehiclePhoto {
   tile: PhotoTile;
-  readings: IdentityTextReading[];
+  readings: PlateTextReading[];
 }
 
 export interface VehiclePhotos {

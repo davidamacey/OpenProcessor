@@ -1,6 +1,6 @@
 """The ``settings_defaults`` axis of project ``clone_settings``: the source's
 settings document, i.e. the strategy defaults, the ingest policy, the VLM policy and the processing
-choice, and the mode of text on an object (never a reading)."""
+choice, and the mode of plate text (never a reading)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from src.config.project_context import bind_project, current_project_id
 from src.db.session import async_session_factory
 from src.domain.processing_choice import ChoiceError
 from src.services.curation import processing_store
-from src.services.curation.identity_text_policy import clone_policy
 from src.services.curation.ingest_policy import IngestPolicyBody
 from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
+from src.services.curation.plate_text_policy import clone_policy
 from src.services.curation.vlm_policy import VlmPolicyBody
 from src.services.curation.vlm_policy_store import get_vlm_policy, put_vlm_policy
 
@@ -36,7 +36,7 @@ async def _source_choice(source: ProjectRecord) -> ProcessingChoice | None:
 
 async def clone_settings_document(*, source: ProjectRecord, target_record: ProjectRecord) -> None:
     """Copy the source's strategy defaults, ingest policy, VLM policy, processing choice (its stages
-    but ``faces``, a library setting) and the mode of text on an object (never a reading) into the
+    but ``faces``, a library setting) and the mode of plate text (never a reading) into the
     target (a source that never wrote a policy leaves the target on the defaults). A processing choice
     the target's kind cannot run refuses the clone before anything is written."""
     from src.services.curation.settings_store import get_curation_settings, update_curation_settings

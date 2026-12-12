@@ -63,7 +63,7 @@ approximation (cudakit 0.3.0 `Epilogue::Gelu`), not PE's exact erf.
 ## The plate reader
 
 A compact convolutional transformer over one 64 x 128 RGB crop, ten character slots, 37 classes
-(`export/weights/identity_text.py` converts the released ONNX graph; the manifest's class names are the
+(`export/weights/plate_reader.py` converts the released ONNX graph; the manifest's class names are the
 alphabet, a class is its character). One image's pass lowers to the existing steps plus one: a stem of `First`
 and three `Conv` 3x3 with SiLU and the new `MaxBlur` (a 2x2 max pool and a 3x3 stride-2 blur, both padded at the end:
 `conv_maxblur_f32`); the patch embedding as one `Conv` 2x2 stride 2 (the converter folds the source's one-hot unfolding
@@ -151,7 +151,7 @@ two that differ differs in one slot). MobileCLIP is checked on the tiny syntheti
 
 The plate reader's `cct::exec::DeviceSession` (shared `exec::ProgramSet` with the PE session) is written but has not run on a
 card; its device tests and the kernels it needs (`conv_maxblur_f32`, `attn_sdpa_*` at heads of 56 and 28) are pending wave run;
-the engine wiring is `frame_engine::models::identity_text` (refuses until the registry wiring, card P2.4).
+the engine wiring is `frame_engine::models::plate_reader` (refuses until the registry wiring, card P2.4).
 
 `exec::DeviceSession` runs both buckets in one arena, weights through the `WeightStore`, the products on
 cuBLASLt one per image, multiplied in FP32 (the exact forward rung 3 judges) or on TF32 tensor cores

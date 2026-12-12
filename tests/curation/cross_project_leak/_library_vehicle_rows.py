@@ -16,7 +16,7 @@ from typing import Any
 
 import psycopg
 
-from src.db.repos.identity_text_policies import put_policy
+from src.db.repos.plate_text_policies import put_policy
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
 from src.db.session import async_session_factory, project_tx
 from src.domain.wire_ids import to_wire

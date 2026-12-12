@@ -10,10 +10,10 @@ Models that share one conversion share a recipe: the pair is converted once and 
 the same weights under its own name (the frame and crop encoders of PE-Core hold one checkpoint at two
 buckets; the uint8 face models read the weights of the FP32 ones).
 
-One model has no public source: the plate detector (``identity_text_detector``) is the project's own and is
-not published. Its recipe reads a detector the user supplies, ``<source dir>/identity_text_detector/
-identity_text_detector.pt`` (or ``.onnx``), a single-class Ultralytics detector; without one the model is
-not installed and plate finding stays off (``system_capabilities.identity_text_status_of``).
+One model has no public source: the plate detector (``plate_detector``) is the project's own and is
+not published. Its recipe reads a detector the user supplies, ``<source dir>/plate_detector/
+plate_detector.pt`` (or ``.onnx``), a single-class Ultralytics detector; without one the model is
+not installed and plate finding stays off (``system_capabilities.plate_text_status_of``).
 """
 
 from __future__ import annotations
@@ -23,14 +23,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import download_pe_weights
-import identity_text_source
+import plate_reader_source
 import scrfd_constants
 from hub_pins import HubFilePin
 from source_fetch import SourceFile
 
 
-SUPPLIED_DETECTOR = 'identity_text_detector'
-SUPPLIED_DETECTOR_FILES = ('identity_text_detector.pt', 'identity_text_detector.onnx')
+SUPPLIED_DETECTOR = 'plate_detector'
+SUPPLIED_DETECTOR_FILES = ('plate_detector.pt', 'plate_detector.onnx')
 
 _ULTRALYTICS_ASSETS = 'https://github.com/ultralytics/assets/releases/download'
 YOLO11S = SourceFile(
@@ -105,14 +105,14 @@ MOBILECLIP2_S2 = SourceFile.from_pins(
     ),
 )
 LINE_READER = SourceFile(
-    identity_text_source.ONNX_FILE,
-    (f'{identity_text_source.SOURCE_BASE}/{identity_text_source.ONNX_FILE}',),
-    identity_text_source.SOURCE_FILES[identity_text_source.ONNX_FILE],
+    plate_reader_source.ONNX_FILE,
+    (f'{plate_reader_source.SOURCE_BASE}/{plate_reader_source.ONNX_FILE}',),
+    plate_reader_source.SOURCE_FILES[plate_reader_source.ONNX_FILE],
 )
 LINE_READER_CONFIG = SourceFile(
-    identity_text_source.CONFIG_FILE,
-    (f'{identity_text_source.SOURCE_BASE}/{identity_text_source.CONFIG_FILE}',),
-    identity_text_source.SOURCE_FILES[identity_text_source.CONFIG_FILE],
+    plate_reader_source.CONFIG_FILE,
+    (f'{plate_reader_source.SOURCE_BASE}/{plate_reader_source.CONFIG_FILE}',),
+    plate_reader_source.SOURCE_FILES[plate_reader_source.CONFIG_FILE],
 )
 
 #: ``(source paths by name, out folder, model name) -> converter arguments`` after ``python -m``.
@@ -174,7 +174,7 @@ def _rec_command(paths: dict[str, Path], out: Path, name: str) -> list[str]:
 
 
 def _line_reader_command(paths: dict[str, Path], out: Path, name: str) -> list[str]:
-    base = _with_url(_convert('identity_text'), LINE_READER.urls[0])(paths, out, name)
+    base = _with_url(_convert('plate_reader'), LINE_READER.urls[0])(paths, out, name)
     return [*base, '--config', str(paths[LINE_READER_CONFIG.name])]
 
 
@@ -206,7 +206,7 @@ def _recipes() -> tuple[Recipe, ...]:
             (MOBILECLIP2_S2,),
             onnx('mobileclip', MOBILECLIP2_S2, 'text'),
         ),
-        Recipe(('identity_text_reader',), (LINE_READER, LINE_READER_CONFIG), _line_reader_command),
+        Recipe(('plate_reader',), (LINE_READER, LINE_READER_CONFIG), _line_reader_command),
         Recipe(
             (SUPPLIED_DETECTOR,),
             (),

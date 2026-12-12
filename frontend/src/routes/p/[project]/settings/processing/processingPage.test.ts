@@ -100,7 +100,7 @@ describe('processing page', () => {
     expect(q('preset-card-full')).not.toBeNull();
     expect(q('preset-card-custom')).toBeNull();
     expect(q('processing-always-decode')!.textContent).toContain('Decoding');
-    expect(q('processing-linked-identity_text')!.textContent).toContain(
+    expect(q('processing-linked-plate_text')!.textContent).toContain(
       'in its own section',
     );
     expect(q('processing-linked-video')).not.toBeNull();

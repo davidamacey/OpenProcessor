@@ -150,7 +150,7 @@ class ItemFilter(BaseModel):
 
 
 TEXT_FIELDS: Final = ('region_text', 'region_text_match', 'item_text')
-"""The fields of a filter that hold text typed into a search: a reading of text on an object."""
+"""The fields of a filter that hold text typed into a search: a reading of plate text."""
 
 
 def manifest_form(item_filter: ItemFilter | None) -> dict[str, Any] | None:

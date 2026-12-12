@@ -21,7 +21,7 @@ from src.services.curation.bulk_ingest.object_store import (
 
 
 if TYPE_CHECKING:
-    from src.services.curation.identity_text_mode import IdentityTextOffError
+    from src.services.curation.plate_text_mode import PlateTextOffError
 
 
 def api_error(status: int, code: ErrorCode, message: str, **fields: Any) -> HTTPException:
@@ -30,8 +30,8 @@ def api_error(status: int, code: ErrorCode, message: str, **fields: Any) -> HTTP
     return HTTPException(status_code=status, detail=error_body(code, message, **fields))
 
 
-def identity_text_off_error(exc: IdentityTextOffError) -> HTTPException:
-    """The 400 ``identity_text_off`` for a request that needs text on objects while the project's
+def plate_text_off_error(exc: PlateTextOffError) -> HTTPException:
+    """The 400 ``plate_text_off`` for a request that needs plate text while the project's
     effective mode is ``off`` (a text search, an export that carries the readings)."""
     return HTTPException(status_code=400, detail={'error': exc.code, 'message': str(exc)})
 

@@ -28,7 +28,7 @@ def _loop_starts() -> list[tuple[str, int, ast.Call]]:
     files = [
         *(p for folder in FOLDERS for p in (ROOT / folder).rglob('*.py')),
         ROOT / 'scripts/purge_face_data.py',
-        ROOT / 'scripts/purge_identity_text.py',
+        ROOT / 'scripts/purge_plate_text.py',
         ROOT / 'scripts/purge_text_data.py',
         ROOT / 'src/services/library/places_load.py',
         ROOT / 'src/services/library/points_load.py',

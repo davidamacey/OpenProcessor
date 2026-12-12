@@ -160,11 +160,11 @@ class DetectionProfile:
     # reader confuses (O and 0), upper-case, one character each. Never rewrites
     # the shown text.
     text_confusables: dict[str, str] = field(default_factory=dict)
-    # Text on an object: the profile's regions carry identity text, so the library's mode
-    # (``OP_IDENTITY_TEXT_MAX_MODE`` and the project's policy) decides whether a reading is read,
+    # Plate text: the profile's regions carry plate text, so the library's mode
+    # (``OP_PLATE_TEXT_MAX_MODE`` and the project's policy) decides whether a reading is read,
     # stored and shown. ``text_confident_char_min`` is the per-character minimum probability from
     # which a reading is ``confident``; 0.0 means the profile has no confident tier.
-    identity_text: bool = False
+    plate_text: bool = False
     text_confident_char_min: float = 0.0
     # The vote over the frames of one object (``TEXT_VOTE_METHODS``, ``TEXT_VOTE_BASES``). ``off``
     # keeps every frame's own reading (run R7 did not measure a gain). ``text_vote_window_s`` only

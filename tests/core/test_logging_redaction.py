@@ -1,6 +1,6 @@
-"""A reading of text on an object never reaches a log line.
+"""A reading of plate text never reaches a log line.
 
-The processor ``redact_identity_text`` of ``src.core.logging`` replaces the value of every key that
+The processor ``redact_plate_text`` of ``src.core.logging`` replaces the value of every key that
 holds a reading, at any depth of a logged dictionary or list, in structlog events and in stdlib
 records alike (both pass the shared chain; a stdlib record carries only its message, which a free-text
 log call must never build from a reading). Synthetic marks only.
@@ -17,14 +17,14 @@ import pytest
 import structlog
 
 from src.core import logging as app_logging
-from src.core.logging import REDACTED, REDACTED_KEYS, redact_identity_text
+from src.core.logging import REDACTED, REDACTED_KEYS, redact_plate_text
 
 
 CANARY = 'ZZ99QQ88CANARY'
 
 
 def run(event: dict[str, Any]) -> dict[str, Any]:
-    return dict(redact_identity_text(None, 'info', dict(event)))
+    return dict(redact_plate_text(None, 'info', dict(event)))
 
 
 @pytest.mark.parametrize('key', sorted(REDACTED_KEYS))
@@ -39,7 +39,7 @@ def test_the_keys_cover_the_fields_of_a_stored_reading() -> None:
 
 
 def test_the_keys_cover_the_plate_filter_field_of_the_library() -> None:
-    assert 'identity_text' in REDACTED_KEYS
+    assert 'plate_text' in REDACTED_KEYS
 
 
 def test_a_reading_is_masked_inside_nested_dictionaries_and_lists() -> None:

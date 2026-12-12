@@ -162,7 +162,7 @@ def _repository(root: Path, model: str, *, weights: bool) -> None:
         (folder / '1' / 'model.safetensors').write_bytes(b'x')
 
 
-DETECTOR = 'identity_text_detector'
+DETECTOR = 'plate_detector'
 
 
 def test_the_plate_detector_with_no_weights_is_left_out_so_the_engine_still_starts(

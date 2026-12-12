@@ -40,7 +40,7 @@ from src.schemas.curation.processing import (
     StageRow,
 )
 from src.services.config_store.project_usage import UnreadableRegionProfileError
-from src.services.curation.identity_text_mode import project_mode
+from src.services.curation.plate_text_mode import project_mode
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.record.context import active_region_profile
 
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from src.domain.processing_choice import PresetName, ProcessingStage
 
 
-SECTION_IDENTITY_TEXT = 'identity_text'
+SECTION_PLATE_TEXT = 'plate_text'
 SECTION_VLM = 'vlm'
 
 
@@ -65,7 +65,7 @@ class ViewFacts:
     revision: int
     faces_deployment: bool
     staged: bool
-    identity_text_on: bool
+    plate_text_on: bool
     vlm_on: bool
     region_note: str | None
 
@@ -117,10 +117,10 @@ def _preset_option(choice: ProcessingChoice, name: PresetName, facts: ViewFacts)
 def _linked(choice: ProcessingChoice, facts: ViewFacts) -> list[LinkedSwitch]:
     out = [
         LinkedSwitch(
-            key='identity_text',
-            on=facts.identity_text_on,
-            sentence=words.LINKED_IDENTITY_TEXT,
-            section=SECTION_IDENTITY_TEXT,
+            key='plate_text',
+            on=facts.plate_text_on,
+            sentence=words.LINKED_PLATE_TEXT,
+            section=SECTION_PLATE_TEXT,
         ),
         LinkedSwitch(key='vlm', on=facts.vlm_on, sentence=words.LINKED_VLM, section=SECTION_VLM),
     ]
@@ -176,7 +176,7 @@ async def gather_context(
         revision=0 if row is None else row.revision,
         faces_deployment=faces_enabled(),
         staged=staged_ingest(),
-        identity_text_on=await project_mode(session, project_id) != 'off',
+        plate_text_on=await project_mode(session, project_id) != 'off',
         vlm_on=vlm.scope != 'off',
         region_note=await _region_note(session, project_id),
     )

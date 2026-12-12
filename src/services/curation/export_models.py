@@ -30,9 +30,9 @@ DATA_YAML_FILENAME = 'data.yaml'
 CLASS_REGISTRY_FILENAME = 'class_registry.json'
 LABEL_STATS_FILENAME = 'label_stats.json'
 STRATUM_MAP_FILENAME = 'stratum_map.json'
-# Written only when the export is asked for the readings of its boxes (``include_identity_text``);
+# Written only when the export is asked for the readings of its boxes (``include_plate_text``);
 # not an ``ARTIFACT_FILENAMES`` entry, so no route serves it.
-IDENTITY_TEXT_FILENAME = 'identity_text.jsonl'
+PLATE_TEXT_FILENAME = 'plate_text.jsonl'
 
 ARTIFACT_FILENAMES: dict[str, str] = {
     'manifest': MANIFEST_FILENAME,
@@ -61,7 +61,7 @@ class ExportProfile:
 
 @dataclass(frozen=True)
 class BoxReading:
-    """What an export written with ``include_identity_text`` says of one exported box: the box's
+    """What an export written with ``include_plate_text`` says of one exported box: the box's
     own id and its stored reading (the reading's fields are ``None`` for a box that has none)."""
 
     box_id: str

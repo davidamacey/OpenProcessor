@@ -82,9 +82,9 @@ FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
-#: The line reader of the ``ocr`` branch (``export/identity_text_source.py``, whose own copy of
+#: The line reader of the ``ocr`` branch (``export/plate_reader_source.py``, whose own copy of
 #: the numbers a test keeps equal to these): the Triton model, its input and its character classes.
-LINE_READER_MODEL = 'identity_text_reader'
+LINE_READER_MODEL = 'plate_reader'
 LINE_READER_HEIGHT = 64
 LINE_READER_WIDTH = 128
 LINE_READER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
@@ -229,7 +229,7 @@ def ocr_spec() -> wire.OcrSpec:
 
 
 def line_reader_spec(model: str) -> LineReaderSpec:
-    """The line reader ``model`` (a model of the identity text group) with its input size and classes."""
+    """The line reader ``model`` (a model of the plate text group) with its input size and classes."""
     return LineReaderSpec(
         model=model,
         height=LINE_READER_HEIGHT,

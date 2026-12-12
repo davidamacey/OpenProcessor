@@ -33,7 +33,7 @@ from src.domain.region_text import (
     vote_id_of,
 )
 from src.domain.region_text_watermark import with_mark
-from src.services.curation.identity_text_mode import project_mode, region_text_marked, text_admitted
+from src.services.curation.plate_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.jobs.bound import bound_job_project
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.detection_profile import DetectionProfile
-    from src.config.identity_text import IdentityTextMode
+    from src.config.plate_text import PlateTextMode
     from src.domain.region_text_watermark import Mark
     from src.tasks.runtime.context import JobContext
 
@@ -92,10 +92,10 @@ class Frame:
 
 
 def plan_of(
-    profile: DetectionProfile | None, mode: IdentityTextMode, *, marked: bool
+    profile: DetectionProfile | None, mode: PlateTextMode, *, marked: bool
 ) -> VotePlan | None:
     """The pass the profile asks for, or ``None`` when nothing may be written: no profile, the
-    method ``off``, or identity text (``marked``, :func:`region_text_marked`) under a mode ``off``."""
+    method ``off``, or plate text (``marked``, :func:`region_text_marked`) under a mode ``off``."""
     if profile is None or profile.text_vote_method == 'off':
         return None
     if not text_admitted(mode, marked=marked):

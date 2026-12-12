@@ -131,7 +131,7 @@ class FeatureEffect(_Wire):
 class LinkedSwitch(_Wire):
     """A switch shown here but stored elsewhere: this route never writes it."""
 
-    key: Literal['identity_text', 'vlm', 'video']
+    key: Literal['plate_text', 'vlm', 'video']
     on: bool | None = Field(description='Null for video, which has no switch on this page.')
     sentence: str
     section: str | None = Field(description='The settings section that changes it, or null.')

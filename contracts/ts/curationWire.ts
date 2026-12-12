@@ -326,7 +326,7 @@ export interface IngestUploadConfig {
 }
 
 export interface LinkedSwitch {
-  key: 'identity_text' | 'vlm' | 'video';
+  key: 'plate_text' | 'vlm' | 'video';
   on: boolean | null;
   sentence: string;
   section: string | null;

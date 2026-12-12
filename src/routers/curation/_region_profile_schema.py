@@ -101,9 +101,10 @@ _HELP: dict[str, str] = {
         'Characters a reader confuses, one per entry (for example O and 0). Used only to '
         'match text; the shown text is never rewritten.'
     ),
-    'identity_text': (
-        'The regions carry text that can identify someone or something, such as a registration '
-        "mark. The library's text mode then decides whether it is read, stored and shown."
+    'plate_text': (
+        'The regions carry plate text (a registration plate, or any text that can identify '
+        "someone or something). The project's plate text mode then decides whether it is read, "
+        'stored and shown.'
     ),
     'text_confident_char_min': (
         'A reading whose weakest character is at least this likely is marked confident. 0 gives '
@@ -134,7 +135,7 @@ def _group(name: str) -> str:
         return 'gating'
     if name.startswith('segmenter_'):
         return 'segmenter'
-    if name.startswith(('text_', 'ocr_')) or name == 'identity_text':
+    if name.startswith(('text_', 'ocr_')) or name == 'plate_text':
         return 'text'
     if name.startswith(('detector_', 'human_detector_')) or name in (
         'input_size',
@@ -152,7 +153,7 @@ def _group(name: str) -> str:
 def _applies_when(name: str) -> AppliesWhen | None:
     if name.startswith('text_hint_'):
         return 'text_hint'
-    if (name.startswith(('text_', 'ocr_')) and name != 'text_reader') or name == 'identity_text':
+    if (name.startswith(('text_', 'ocr_')) and name != 'text_reader') or name == 'plate_text':
         return 'reads_text'
     if name.startswith(('segmenter_', 'gate_')):
         return 'segmenter'

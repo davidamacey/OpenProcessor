@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 LIB = 'scripts/lib/model_setup.sh'
-GROUP = 'identity_text_detector'
+GROUP = 'plate_detector'
 MARKER = 'model unavailable'
 
 
@@ -27,7 +27,7 @@ def _prelude(tmp: Path) -> str:
 def _group_script(tmp: Path, step_output: str, rc: int) -> str:
     return (
         _prelude(tmp)
-        + f'dc() {{ if [[ "$*" == *install_weights.py*identity_text_detector* ]]; then echo "{step_output}" >&2; '
+        + f'dc() {{ if [[ "$*" == *install_weights.py*plate_detector* ]]; then echo "{step_output}" >&2; '
         + f'return {rc}; fi; return 0; }}; '
         + f'model_setup_run_groups core {GROUP}; echo "rc=$?"; '
         + 'echo "unavailable=${MODEL_SETUP_UNAVAILABLE_GROUPS:-}"'
@@ -64,7 +64,7 @@ def test_the_unavailable_marker_is_a_permanent_failure_whose_hint_says_where_to_
     got = bash(f'source {LIB}; classify_failure "{log}"').stdout.strip()
     assert got == 'permanent:not_supplied'
     hint = bash(f'source {LIB}; permanent_hint {got}').stdout
-    assert 'identity_text_detector.pt' in hint
+    assert 'plate_detector.pt' in hint
     assert 'OP_ONNX_ASSET_SOURCE' not in hint
 
 
@@ -83,7 +83,7 @@ def test_no_installer_text_points_at_a_release_asset_set() -> None:
 def test_the_summary_names_the_file_to_supply() -> None:
     text = (REPO_ROOT / 'scripts/lib/install_summary.sh').read_text()
     assert '$2 == "unavailable"' in text
-    assert 'identity_text_detector.pt' in text
+    assert 'plate_detector.pt' in text
 
 
 def test_the_yolo_group_installs_both_detectors_and_only_the_first_gates_readiness(bash) -> None:

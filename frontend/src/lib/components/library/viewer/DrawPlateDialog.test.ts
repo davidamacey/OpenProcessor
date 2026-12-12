@@ -11,17 +11,17 @@ const api = vi.hoisted(() => ({
   correctReading: vi.fn(),
   rejectReading: vi.fn(),
   drawReading: vi.fn(),
-  getIdentityTextWords: vi.fn(),
+  getPlateTextWords: vi.fn(),
 }));
 vi.mock('$lib/api_libraryPlates', () => api);
-vi.mock('$lib/api_identityText', () => ({
-  getIdentityTextWords: api.getIdentityTextWords,
+vi.mock('$lib/api_plateText', () => ({
+  getPlateTextWords: api.getPlateTextWords,
 }));
 
 import DrawPlateDialog from '$components/library/viewer/DrawPlateDialog.svelte';
 import { ApiError } from '$lib/api_errors';
-import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
-import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/plateText/wordsFixture';
+import { plateTextWords } from '$lib/plateText/wordsStore.svelte';
 import { plateReadings } from '$lib/library/plateReadings.svelte';
 import { mountUi } from '$lib/test/mountUi';
 
@@ -42,10 +42,10 @@ async function open() {
 beforeEach(async () => {
   vi.resetAllMocks();
   plateReadings.reset();
-  identityTextWords.reset();
-  api.getIdentityTextWords.mockResolvedValue(WORDS_FIXTURE);
+  plateTextWords.reset();
+  api.getPlateTextWords.mockResolvedValue(WORDS_FIXTURE);
   api.getPhotoReadings.mockResolvedValue({ image_id: 'p1', readings: [] });
-  await identityTextWords.ensure();
+  await plateTextWords.ensure();
   await plateReadings.ensure('p1');
 });
 

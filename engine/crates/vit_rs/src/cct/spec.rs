@@ -1,5 +1,5 @@
 //! The reader's graph attributes, read from the manifest's `spec` (written by
-//! `export/weights/identity_text.py` from the source graph) and the class names.
+//! `export/weights/plate_reader.py` from the source graph) and the class names.
 //!
 //! Every attribute the converter records is read and checked: a value this crate does not build
 //! is a [`SpecError`], never a silent default. The stem is the form the converter reads (four 3 x 3

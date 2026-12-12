@@ -71,7 +71,7 @@ Every model is a `model.safetensors` and a `model.json` under `models/<name>/<ve
 | `pe_text_encoder` | PE-Core text tower | 32 | 1 |
 | `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder` | MobileCLIP2 pair | 64 | 1 and 2 |
 | `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8` | Text detection and recognition | 1 and 16 | 2 |
-| `identity_text_detector`, `identity_text_reader` | Text on objects (plates and other identity text) | 8 and 32 | 2 |
+| `plate_detector`, `plate_reader` | Plate text (plates and other plate text) | 8 and 32 | 2 |
 
 A project's
 promoted model is written under a project prefix into the model repository and loaded at once (see

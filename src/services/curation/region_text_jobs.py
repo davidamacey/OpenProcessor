@@ -15,7 +15,7 @@ from src.db.repos.region_text import count_runs, list_runs
 from src.db.session import project_tx
 from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_identity_text import RegionTextRun as RunWire, RegionTextRuns
+from src.schemas.curation.library_plate_text import RegionTextRun as RunWire, RegionTextRuns
 from src.services.curation.list_cursor import (
     CursorError,
     cursor_carry,
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from src.domain.item_filter import ItemFilter
 
 SORT_ID = 'region_text_runs'
-REREAD = ('region_text_reread', 'Read text on objects again')
+REREAD = ('region_text_reread', 'Read plate text again')
 VOTE = ('region_text_vote', 'Vote over the photos of one object')
 
 
@@ -60,9 +60,7 @@ async def start_reread(
         RereadRefusedError: a filter that holds a reading (a job row never carries one).
     """
     if item_filter is not None and filter_has_text(item_filter):
-        raise RereadRefusedError(
-            'identity_text_filter_refused', 'a re-read filter cannot name a text'
-        )
+        raise RereadRefusedError('plate_text_filter_refused', 'a re-read filter cannot name a text')
     params: dict[str, Any] = (
         {'filter': item_filter.model_dump(exclude_defaults=True)}
         if (item_filter is not None)

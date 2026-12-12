@@ -7,7 +7,7 @@
   import { regionVocabularyStore } from '$stores/regionVocabulary.svelte';
   import { regionStatusesStore, toneChipClass } from '$stores/regionStatuses.svelte';
   import { pct } from '$lib/cropMeta/pct';
-  import IdentityTextReading from '$components/identityText/IdentityTextReading.svelte';
+  import PlateTextReading from '$components/plateText/PlateTextReading.svelte';
 
   let { crop }: { crop: Crop } = $props();
 
@@ -204,7 +204,7 @@
                       : ''}
                   </div>
                 {/if}
-                <IdentityTextReading box={b} />
+                <PlateTextReading box={b} />
                 <!-- Why the chosen reading won / why the VLM's own reading
                      was rejected as not text (served vocabulary ids). -->
                 {#if b.textChoice && b.textChoice !== 'human'}

@@ -474,7 +474,7 @@ def labeled_stats(**counts: int) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------- text on an object (lane PT-F)
+# ---------------------------------------------------------------- plate text (lane PT-F)
 
 _LIBRARY_SCHEMAS: dict[str, Any] = json.loads(
     (
@@ -492,15 +492,15 @@ def library_model(name: str, /, **over: Any) -> dict[str, Any]:
     return {**json.loads(json.dumps(schema['examples'][0])), **over}
 
 
-def identity_text_policy(**over: Any) -> dict[str, Any]:
-    """``GET {P}/identity_text/policy``: raw mode, ceiling raw, 90 days, revision 3."""
-    return library_model('IdentityTextPolicy', **over)
+def plate_text_policy(**over: Any) -> dict[str, Any]:
+    """``GET {P}/plate_text/policy``: raw mode, ceiling raw, 90 days, revision 3."""
+    return library_model('PlateTextPolicy', **over)
 
 
-def identity_text_off(**over: Any) -> dict[str, Any]:
+def plate_text_off(**over: Any) -> dict[str, Any]:
     """The policy of a project whose effective mode is off (the deployment ceiling is off)."""
     return library_model(
-        'IdentityTextPolicy',
+        'PlateTextPolicy',
         **{
             'mode': 'off',
             'ceiling': 'off',
@@ -512,14 +512,14 @@ def identity_text_off(**over: Any) -> dict[str, Any]:
     )
 
 
-def identity_text_words(**over: Any) -> dict[str, Any]:
-    """``GET {P}/identity_text/words``: the label and help of every mode, match kind and tier."""
+def plate_text_words(**over: Any) -> dict[str, Any]:
+    """``GET {P}/plate_text/words``: the label and help of every mode, match kind and tier."""
 
     def word(label: str, help_line: str) -> dict[str, str]:
         return {'label': label, 'help': help_line}
 
     return library_model(
-        'IdentityTextWords',
+        'PlateTextWords',
         **{
             'modes': {
                 'off': word(
@@ -590,16 +590,14 @@ def identity_text_words(**over: Any) -> dict[str, Any]:
                     'Removes every plate reading stored for your photos. Your photos stay.',
                 ),
             },
-            'off_sentence': 'Text on objects is not stored',
+            'off_sentence': 'Plate text is not stored',
             'no_photos_sentence': 'No photo has this text.',
             **over,
         },
     )
 
 
-def identity_text_group(
-    text: str | None, n_items: int, crop_id: str, **over: Any
-) -> dict[str, Any]:
+def plate_text_group(text: str | None, n_items: int, crop_id: str, **over: Any) -> dict[str, Any]:
     """One group of the groups page; its box is ``b2`` of ``crop_id``."""
     rep = library_model(
         'RepresentativeBox',
@@ -608,15 +606,13 @@ def identity_text_group(
         thumbnail_url=f'/curation/crops/{crop_id}/region_thumbnail?box_id=b2',
         same_text_as=f'{crop_id}:b2',
     )
-    return library_model(
-        'IdentityTextGroup', text=text, n_items=n_items, representative=rep, **over
-    )
+    return library_model('PlateTextGroup', text=text, n_items=n_items, representative=rep, **over)
 
 
-def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
-    """``GET {P}/identity_text/groups``: one page of ``groups``."""
+def plate_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    """``GET {P}/plate_text/groups``: one page of ``groups``."""
     return library_model(
-        'IdentityTextGroups',
+        'PlateTextGroups',
         **{'groups': groups, 'total': len(groups), 'next_cursor': None, **over},
     )
 

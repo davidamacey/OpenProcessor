@@ -256,7 +256,7 @@ const CASES: [Case; 9] = [
         outputs: &["text_embeddings"],
     },
     Case {
-        model: "identity_text_reader",
+        model: "plate_reader",
         edit: &[],
         fixture: "vit_rs/tests/fixtures/tiny_cct",
         input: ("x", "UINT8", &[2, 3, 64, 128]),

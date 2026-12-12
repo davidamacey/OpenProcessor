@@ -144,7 +144,7 @@ ligature characters. The test A1 writes:
 ## 3. Export on CPU torch (question 3)
 
 Which steps the installer runs: `scripts/lib/model_setup.sh:405-455` (groups `yolo`, `mobileclip`, `faces`, `ocr`,
-`identity_text`, `pe`), plus the engine builders in `export/`.
+`plate_text`, `pe`), plus the engine builders in `export/`.
 
 | Step | Needs CUDA torch? | Evidence |
 |---|---|---|

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { IdentityTextReading } from '$contracts/ts/libraryWire';
+import type { PlateTextReading } from '$contracts/ts/libraryWire';
 import {
   hasReadings,
   isPersonText,
@@ -8,7 +8,7 @@ import {
   platePhase,
 } from './plateView';
 
-const reading = (over: Partial<IdentityTextReading> = {}): IdentityTextReading => ({
+const reading = (over: Partial<PlateTextReading> = {}): PlateTextReading => ({
   vehicle_item: 'v1',
   box_id: 'b1',
   bbox_norm: [0.1, 0.1, 0.2, 0.2],

@@ -995,62 +995,6 @@
           "name": "images",
           "shape": [
             3,
-            640,
-            640
-          ]
-        }
-      ],
-      "max_batch_size": 8,
-      "name": "identity_text_detector",
-      "outputs": [
-        {
-          "datatype": "FP32",
-          "name": "output0",
-          "shape": [
-            300,
-            6
-          ]
-        }
-      ]
-    },
-    {
-      "inputs": [
-        {
-          "datatype": "UINT8",
-          "name": "x",
-          "shape": [
-            3,
-            64,
-            128
-          ]
-        }
-      ],
-      "max_batch_size": 32,
-      "name": "identity_text_reader",
-      "outputs": [
-        {
-          "datatype": "INT32",
-          "name": "indices",
-          "shape": [
-            10
-          ]
-        },
-        {
-          "datatype": "FP32",
-          "name": "scores",
-          "shape": [
-            10
-          ]
-        }
-      ]
-    },
-    {
-      "inputs": [
-        {
-          "datatype": "UINT8",
-          "name": "images",
-          "shape": [
-            3,
             256,
             256
           ]
@@ -1213,6 +1157,62 @@
           "name": "text_embeddings",
           "shape": [
             1024
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "images",
+          "shape": [
+            3,
+            640,
+            640
+          ]
+        }
+      ],
+      "max_batch_size": 8,
+      "name": "plate_detector",
+      "outputs": [
+        {
+          "datatype": "FP32",
+          "name": "output0",
+          "shape": [
+            300,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "inputs": [
+        {
+          "datatype": "UINT8",
+          "name": "x",
+          "shape": [
+            3,
+            64,
+            128
+          ]
+        }
+      ],
+      "max_batch_size": 32,
+      "name": "plate_reader",
+      "outputs": [
+        {
+          "datatype": "INT32",
+          "name": "indices",
+          "shape": [
+            10
+          ]
+        },
+        {
+          "datatype": "FP32",
+          "name": "scores",
+          "shape": [
+            10
           ]
         }
       ]

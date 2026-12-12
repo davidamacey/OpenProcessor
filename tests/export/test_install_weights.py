@@ -240,29 +240,29 @@ def test_a_name_no_recipe_converts_is_an_error(
 
 
 def _detector_recipe() -> object:
-    recipe = ms.recipe_of('identity_text_detector')
+    recipe = ms.recipe_of('plate_detector')
     return ms.Recipe(recipe.models, (), _command, supplied=recipe.supplied)
 
 
 def test_without_a_supplied_detector_the_model_is_unavailable_with_a_clear_message(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(iw.UnavailableError, match=r'model unavailable.*identity_text_detector.pt'):
-        _install(tmp_path, Fakes(), ['identity_text_detector'], _detector_recipe())
+    with pytest.raises(iw.UnavailableError, match=r'model unavailable.*plate_detector.pt'):
+        _install(tmp_path, Fakes(), ['plate_detector'], _detector_recipe())
     assert not (tmp_path / 'models').exists() or list((tmp_path / 'models').iterdir()) == []
 
 
 def test_a_missing_detector_leaves_the_rest_of_the_install_working_and_exits_three(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(ms, 'RECIPES', (RECIPE, ms.recipe_of('identity_text_detector')))
+    monkeypatch.setattr(ms, 'RECIPES', (RECIPE, ms.recipe_of('plate_detector')))
     fakes = Fakes()
     monkeypatch.setattr(iw, 'convert_in_subprocess', fakes.run)
     monkeypatch.setattr(sf, 'fetch', fakes.fetch)
     code = iw.main(
         [
             'tiny',
-            'identity_text_detector',
+            'plate_detector',
             '--models-dir',
             str(tmp_path / 'm'),
             '--source-dir',
@@ -277,14 +277,14 @@ def test_a_missing_detector_leaves_the_rest_of_the_install_working_and_exits_thr
 
 
 def _supplied(tmp_path: Path, content: bytes = b'my detector') -> Path:
-    path = tmp_path / 'sources' / 'identity_text_detector' / 'identity_text_detector.pt'
+    path = tmp_path / 'sources' / 'plate_detector' / 'plate_detector.pt'
     path.parent.mkdir(parents=True)
     path.write_bytes(content)
     return path
 
 
 def _class_labels(tmp_path: Path, text: str = 'target\n') -> None:
-    labels = tmp_path / 'models' / 'identity_text_detector' / 'labels.txt'
+    labels = tmp_path / 'models' / 'plate_detector' / 'labels.txt'
     labels.parent.mkdir(parents=True)
     labels.write_text(text)
 
@@ -307,16 +307,16 @@ def _one_class_run(classes: tuple[str, ...]) -> Callable[[list[str]], tuple[int,
 def test_a_supplied_detector_of_the_wrong_class_is_refused_and_not_placed(tmp_path: Path) -> None:
     _supplied(tmp_path)
     _class_labels(tmp_path)
-    with pytest.raises(iw.InstallError, match='identity_text_detector: verify failed'):
+    with pytest.raises(iw.InstallError, match='plate_detector: verify failed'):
         iw.install_recipe(
             _detector_recipe(),
-            ['identity_text_detector'],
+            ['plate_detector'],
             tmp_path / 'models',
             tmp_path / 'sources',
             run=_one_class_run(('car', 'truck')),
             fetch=Fakes().fetch,
         )
-    assert not (tmp_path / 'models' / 'identity_text_detector' / '1').exists()
+    assert not (tmp_path / 'models' / 'plate_detector' / '1').exists()
 
 
 def test_a_supplied_detector_that_matches_the_engine_config_is_installed_then_kept(
@@ -327,17 +327,13 @@ def test_a_supplied_detector_that_matches_the_engine_config_is_installed_then_ke
     run = _one_class_run(('a', 'b'))
     args = (
         _detector_recipe(),
-        ['identity_text_detector'],
+        ['plate_detector'],
         tmp_path / 'models',
         tmp_path / 'sources',
     )
-    assert iw.install_recipe(*args, run=run, fetch=Fakes().fetch) == {
-        'identity_text_detector': 'installed'
-    }
+    assert iw.install_recipe(*args, run=run, fetch=Fakes().fetch) == {'plate_detector': 'installed'}
     again = Fakes()
-    assert iw.install_recipe(*args, run=again.run, fetch=again.fetch) == {
-        'identity_text_detector': 'kept'
-    }
+    assert iw.install_recipe(*args, run=again.run, fetch=again.fetch) == {'plate_detector': 'kept'}
     assert again.converted == []
 
 
@@ -346,14 +342,14 @@ def test_an_installed_detector_is_kept_when_the_supplied_file_is_gone(tmp_path: 
     _class_labels(tmp_path, 'a\nb\n')
     args = (
         _detector_recipe(),
-        ['identity_text_detector'],
+        ['plate_detector'],
         tmp_path / 'models',
         tmp_path / 'sources',
     )
     iw.install_recipe(*args, run=_one_class_run(('a', 'b')), fetch=Fakes().fetch)
     source.unlink()
     assert iw.install_recipe(*args, run=Fakes().run, fetch=Fakes().fetch) == {
-        'identity_text_detector': 'kept'
+        'plate_detector': 'kept'
     }
 
 
@@ -415,7 +411,7 @@ def test_the_mobileclip_source_is_apples_own_checkpoint_not_the_openclip_repacka
 
 
 def test_the_plate_detector_is_the_only_recipe_without_a_public_source() -> None:
-    assert [r.models for r in ms.RECIPES if not r.sources] == [('identity_text_detector',)]
+    assert [r.models for r in ms.RECIPES if not r.sources] == [('plate_detector',)]
 
 
 def test_sources_only_downloads_the_publishers_files_and_converts_nothing(
@@ -459,7 +455,7 @@ def test_sources_only_with_all_fetches_every_public_file_once(
     assert set(fetched) == public
     assert len(fetched) == len(set(fetched)), 'a file two recipes share is fetched once'
     assert 'mobileclip2_s2.pt' in fetched
-    assert 'identity_text_detector.pt' not in fetched
+    assert 'plate_detector.pt' not in fetched
 
 
 def test_a_model_list_or_all_is_required(capsys: pytest.CaptureFixture[str]) -> None:

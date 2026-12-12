@@ -126,6 +126,10 @@
       "was": "renamed to OP_HOME_ENGINE_MEM_RESERVATION"
     },
     {
+      "name": "OP_IDENTITY_TEXT_MAX_MODE",
+      "was": "renamed to OP_PLATE_TEXT_MAX_MODE"
+    },
+    {
       "name": "OP_INGEST_GPU_DECODE",
       "was": "removed: the frame engine decodes every photo; the API has no host stage to fall back to"
     },
@@ -146,6 +150,10 @@
       "was": "removed: the profile feature_output field was removed"
     },
     {
+      "name": "OP_INGEST_PRIMARY_IDENTITY_TEXT",
+      "was": "renamed to OP_INGEST_PRIMARY_PLATE_TEXT"
+    },
+    {
       "name": "OP_INGEST_READ_THREADS",
       "was": "removed: the front hashes a photo and the engine reads it by key; the API reads no photo file"
     },
@@ -158,6 +166,10 @@
       "was": "removed: the profile feature_output field was removed"
     },
     {
+      "name": "OP_INGEST_SECONDARY_IDENTITY_TEXT",
+      "was": "renamed to OP_INGEST_SECONDARY_PLATE_TEXT"
+    },
+    {
       "name": "OP_LOAD_PROFILE",
       "was": "removed: OP_MODEL_PRELOAD lists the models the engine loads at start and OP_MODEL_ON_DEMAND=true loads every other model on first use"
     },
@@ -167,7 +179,7 @@
     },
     {
       "name": "OP_ONNX_ASSET_SOURCE",
-      "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/identity_text_detector/identity_text_detector.pt"
+      "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
     },
     {
       "name": "OP_OPEN_VOCAB_STALE_S",

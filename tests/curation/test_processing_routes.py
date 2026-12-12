@@ -199,7 +199,7 @@ class TestGet:
             'custom',
         }
         assert [a['key'] for a in body['always']] == ['decode', 'thumbnails', 'metadata']
-        assert [x['key'] for x in body['linked']] == ['identity_text', 'vlm', 'video']
+        assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm', 'video']
         assert all(e['available'] and e['sentence'] is None for e in body['effects'])
         assert body['staged'] is False
 
@@ -211,7 +211,7 @@ class TestGet:
         for stage in ('faces', 'ocr', 'signals', 'previews'):
             assert rows[stage]['available'] is False
             assert rows[stage]['unavailable_reason']
-        assert [x['key'] for x in body['linked']] == ['identity_text', 'vlm']
+        assert [x['key'] for x in body['linked']] == ['plate_text', 'vlm']
         presets = {p['name']: p for p in body['presets']}
         assert presets['like_immich']['available'] is False
         assert presets['like_immich']['unavailable_reason']

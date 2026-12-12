@@ -1,4 +1,4 @@
-"""Every database engine hides statement parameters (privacy of text on an object, sink S7/S8).
+"""Every database engine hides statement parameters (privacy of plate text, sink S7/S8).
 
 SQLAlchemy ``create_engine(hide_parameters=True)``: "SQL statement parameters will not be displayed in
 INFO logging nor will they be formatted into the string representation of StatementError objects"

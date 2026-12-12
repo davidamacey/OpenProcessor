@@ -17,14 +17,14 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DETECTORS = ('yolov11_small_trt_end2end', 'yolo26_small_trt', 'identity_text_detector')
+DETECTORS = ('yolov11_small_trt_end2end', 'yolo26_small_trt', 'plate_detector')
 ENCODERS = ('pe_image_encoder', 'pe_crop_encoder', 'mobileclip2_s2_image_encoder')
 FACES = ('arcface_w600k_r50', 'arcface_w600k_r50_uint8')
 #: The preferred sizes each model had before the delays were cut; the review kept them.
 PREFERRED = {
     'yolov11_small_trt_end2end': [8, 16, 32, 64],
     'yolo26_small_trt': [8, 16, 32],
-    'identity_text_detector': [8],
+    'plate_detector': [8],
     'pe_image_encoder': [4, 8, 16, 32],
     'pe_crop_encoder': [4, 8, 16, 32],
     'mobileclip2_s2_image_encoder': [8, 16, 32, 64],

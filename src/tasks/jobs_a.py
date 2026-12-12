@@ -39,15 +39,15 @@ async def _start_plate_pass(ctx: JobContext) -> None:
 
     from src.core.exceptions import RequestRejectedError
     from src.core.logging import get_logger
-    from src.services.library import identity_text_job
+    from src.services.library import plate_job
 
     assert ctx.project_id is not None  # a project-scoped kind
     try:
-        await identity_text_job.start_after_run(ctx.project_id, ctx.job_id)
+        await plate_job.start_after_run(ctx.project_id, ctx.job_id)
     except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
         get_logger(__name__).warning(
             'library_chain_not_started',
-            job='library_identity_text',
+            job='library_plates',
             run=str(ctx.job_id),
             error=str(exc),
         )

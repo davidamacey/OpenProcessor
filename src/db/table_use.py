@@ -460,9 +460,9 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the featured photos selection (lane L-C3c)',
         'chapter 5',
     ),
-    'identity_text_policies': (
+    'plate_text_policies': (
         'the policy routes (lane PT3a)',
-        'the read-side gate of text on an object (lane PT1)',
+        'the read-side gate of plate text (lane PT1)',
         'chapter 5',
     ),
     'meaning_details': (

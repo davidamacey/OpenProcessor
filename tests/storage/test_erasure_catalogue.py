@@ -99,9 +99,9 @@ def test_the_vector_delete_is_by_subject_key_in_the_spaces_table() -> None:
     )
 
 
-def test_an_identity_text_entry_names_a_project_keyed_table_and_its_key() -> None:
+def test_a_plate_text_entry_names_a_project_keyed_table_and_its_key() -> None:
     _registered_tables()  # registers every table
-    for entry in catalogue.IDENTITY_TEXT_TABLES:
+    for entry in catalogue.PLATE_TEXT_TABLES:
         table = Base.metadata.tables[entry.table]
         assert 'project_id' in table.c, entry
         assert entry.column in table.c, entry

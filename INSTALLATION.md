@@ -733,11 +733,11 @@ directory created. Run `./openprocessor help` for the list.
 | `health` | print the API `/health` JSON |
 | `models [status]` / `models list` | prints the model repository index and each model's state against this release (`[CURRENT]`, `[STALE]`, `[MISSING]` with `models install --only GROUP`), read from `models/` so it prints when the frame engine is down |
 | `models engines [--rebuild]` | build the TensorRT engines the frame engine's settings need and are missing or stale (all of them with `--rebuild`), check them (`op-frame-engine engines check`), restart the frame engine; refused with `OP_FRAME_ENGINE_EXECUTOR=rust` |
-| `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `identity_text_detector`, `identity_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
+| `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `plate_detector`, `plate_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
-| `identity-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of text on objects of one project; `--yes` requires the library's own mode `off` and an active region profile that marks identity text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-text-on-objects)) |
+| `plate-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of plate text of one project; `--yes` requires the library's own mode `off` and an active region profile that marks plate text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-plate-text)) |
 | `user list [--state STATE]` | list people: email, name, role, state and last sign-in (the install owner shows as `(install owner)` while it has no email); runs in the API image, so the stack must be up |
 | `user disable EMAIL` / `user enable EMAIL` | stop a person's way in (their sessions and keys end) or restore it; the whole email, any case; an unknown email exits 1 and says so; the install owner is refused |
 | `user sessions-revoke EMAIL` | end every session of a person without disabling them |
@@ -771,21 +771,21 @@ directory created. Run `./openprocessor help` for the list.
 
 Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
 
-- `identity_text_detector`: the plate detector, OpenProcessor's own YOLO26n trained on public Open Images
+- `plate_detector`: the plate detector, OpenProcessor's own YOLO26n trained on public Open Images
   photos (AGPL-3.0). It is not published, so a public install has no plate detector and plate finding stays off
   (the screens say so and the engine starts without it). To turn it on, put a one-class Ultralytics detector
-  (a `.pt` or an ONNX export; the class name must match `models/identity_text_detector/labels.txt`) at
-  `<model cache>/pytorch_models/identity_text_detector/identity_text_detector.pt` (or `.onnx`), then run
-  `./openprocessor models install --only identity_text_detector`. The file is converted on your machine like
+  (a `.pt` or an ONNX export; the class name must match `models/plate_detector/labels.txt`) at
+  `<model cache>/pytorch_models/plate_detector/plate_detector.pt` (or `.onnx`), then run
+  `./openprocessor models install --only plate_detector`. The file is converted on your machine like
   every other model and checked against its source on two public photos. Until then the group is reported
   `unavailable` and nothing fails. Intended use: reading plates in your own photos, not surveillance and not
   owner lookup.
-- `identity_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
+- `plate_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
   the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR, and a reading
   both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
   say so.
 
-`./openprocessor models install --only identity_text_detector` (or `--only identity_text`) fetches one group.
+`./openprocessor models install --only plate_detector` (or `--only plate_reader`) fetches one group.
 
 ### Choosing a VLM
 

@@ -1,5 +1,5 @@
 """The library's vehicles (offline: the statements are proved by
-``tests/db/test_identity_text_library_search_plans.py``, pending the wave run)."""
+``tests/db/test_plate_text_library_search_plans.py``, pending the wave run)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from _identity_text_library import bound_library
+from _plate_text_library import bound_library
 from _route_helpers import api_routes
 
 from src.core.exceptions import RequestRejectedError
@@ -139,14 +139,14 @@ async def test_the_last_page_has_no_cursor(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('how', ['row', 'ceiling'])
-async def test_every_vehicle_read_is_400_identity_text_off_while_the_mode_is_off(
+async def test_every_vehicle_read_is_400_plate_text_off_while_the_mode_is_off(
     served: dict[str, Any], monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
     with bound_library(monkeypatch, PROJECT) as library:
         if how == 'row':
             library['row'] = 'off'
         else:
-            monkeypatch.setenv('OP_IDENTITY_TEXT_MAX_MODE', 'off')
+            monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
         for call in (
             vehicles.list_vehicles(SESSION, PROJECT, VehiclesQuery()),
             vehicles.get_vehicle(SESSION, PROJECT, 'AB123CD'),
@@ -155,7 +155,7 @@ async def test_every_vehicle_read_is_400_identity_text_off_while_the_mode_is_off
             with pytest.raises(RequestRejectedError) as caught:
                 await call
             assert caught.value.status_code == 400
-            assert caught.value.detail['error'] == 'identity_text_off'
+            assert caught.value.detail['error'] == 'plate_text_off'
     assert served['asked'] == []
 
 
@@ -172,7 +172,7 @@ async def test_the_q_filter_is_the_plate_search_folded_and_bound(
         seen.append((text, match))
         return ResolvedBoxText(BoxTextQuery(folds=('AB123',)))
 
-    monkeypatch.setattr(vehicles.identity_text_filter, 'resolve', resolve)
+    monkeypatch.setattr(vehicles.plate_text_filter, 'resolve', resolve)
     with bound_library(monkeypatch, PROJECT):
         await vehicles.list_vehicles(SESSION, PROJECT, VehiclesQuery(q='ab-123', match='fuzzy'))
     assert seen == [('ab-123', 'fuzzy')]

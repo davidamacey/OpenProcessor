@@ -299,8 +299,8 @@ def test_groups_follow_the_tiers(bash) -> None:
         'yolo',
         'faces',
         'ocr',
-        'identity_text_detector',
-        'identity_text',
+        'plate_detector',
+        'plate_reader',
         'pe',
         'engines',
     ]
@@ -320,8 +320,8 @@ def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
         'mobileclip',
         'faces',
         'ocr',
-        'identity_text_detector',
-        'identity_text',
+        'plate_detector',
+        'plate_reader',
         'engines',
     ]
     explicit = bash(
@@ -379,8 +379,8 @@ def test_faces_off_skips_the_faces_group(bash) -> None:
         'preflight',
         'yolo',
         'ocr',
-        'identity_text_detector',
-        'identity_text',
+        'plate_detector',
+        'plate_reader',
         'pe',
         'engines',
     ]
@@ -499,13 +499,11 @@ def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(ba
     beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red, and
     the engine preloads it so a restart keeps it (the standard footprint's preload is the compose default)."""
     groups = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert 'identity_text' in groups
-    assert bash(_source('model_setup_group_models identity_text')).stdout.split() == [
-        'identity_text_reader'
-    ]
+    assert 'plate_reader' in groups
+    assert bash(_source('model_setup_group_models plate_reader')).stdout.split() == ['plate_reader']
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
-    assert 'identity_text_reader' not in required
-    assert 'identity_text_reader' in default_model_preload()
+    assert 'plate_reader' not in required
+    assert 'plate_reader' in default_model_preload()
 
 
 def test_classify_failure_a_step_killed_with_137_is_out_of_memory(tmp_path: Path, bash) -> None:

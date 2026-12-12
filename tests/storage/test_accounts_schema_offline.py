@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _released_names import as_head, as_released
 from _schema_head import HEAD
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -412,7 +413,7 @@ SEAMS = (
     ('config_documents', 'updated_by_user_id', 'updated_by_user_key'),
     ('assist_loop_runs', 'created_by_user_id', 'created_by_user_key'),
     ('assist_loop_reviews', 'reviewer_user_id', 'reviewer_user_key'),
-    ('identity_text_policies', 'updated_by_user_id', 'updated_by_user_key'),
+    (as_released('plate_text_policies'), 'updated_by_user_id', 'updated_by_user_key'),
 )  # fmt: skip
 
 
@@ -457,7 +458,7 @@ def test_the_two_updated_by_tables_stamp_the_row_with_the_acting_person(up: str)
     triggers = re.findall(r'CREATE TRIGGER (\w+) BEFORE UPDATE ON (\w+) FOR EACH ROW', up)
     assert triggers == [
         ('config_documents_updated_by', 'config_documents'),
-        ('identity_text_policies_updated_by', 'identity_text_policies'),
+        (as_released('plate_text_policies_updated_by'), as_released('plate_text_policies')),
     ]
 
 
@@ -477,7 +478,7 @@ def test_the_downgrade_restores_the_seven_uuid_columns_empty() -> None:
 def test_the_model_carries_the_person_key_and_no_uuid_attribution_column(
     table: str, old: str, new: str
 ) -> None:
-    columns = Base.metadata.tables[table].c
+    columns = Base.metadata.tables[as_head(table)].c
     assert old not in columns
     column = columns[new]
     assert str(column.type) == 'BIGINT'

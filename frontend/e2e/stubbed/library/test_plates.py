@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
-from identity_text_stub import (
+from plate_text_stub import (
     OFF_SENTENCE,
     UNAVAILABLE,
     UNAVAILABLE_SENTENCE,
@@ -128,7 +128,7 @@ def test_the_plate_boxes_show_over_the_picture_and_a_plate_list_opens_with_them(
     page.get_by_test_id('viewer-plates').click()
     expect(page.get_by_test_id('plate-box')).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
     # Opened from a list narrowed by a plate, the boxes are already on.
-    _open_photo(page, app_url, image_id, query='?identity_text=AB-123-CD&identity_text_match=exact')
+    _open_photo(page, app_url, image_id, query='?plate_text=AB-123-CD&plate_text_match=exact')
     expect(page.get_by_test_id('plate-box')).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
 
 
@@ -256,9 +256,7 @@ def test_vehicles_lists_the_plates_to_check_as_a_chip_and_a_list_asked_of_the_se
     expect(chip).to_have_text(re.compile(r'Plate text: To check'), timeout=ACTION_TIMEOUT_MS)
     _until(
         page,
-        lambda: any(
-            r.get('identity_text_to_check') == ['true'] for r in p.viewer.lib.photo_requests
-        ),
+        lambda: any(r.get('plate_text_to_check') == ['true'] for r in p.viewer.lib.photo_requests),
         'a photo list asked for the plates to check',
     )
     chip.get_by_test_id('filter-chip-remove').click()
@@ -271,14 +269,14 @@ def test_vehicles_lists_the_plates_to_check_as_a_chip_and_a_list_asked_of_the_se
 def test_a_plate_in_the_address_shows_as_a_chip_and_narrows_the_list(stub, page, app_url):
     p, _ = _photo(stub)
     page.set_viewport_size(DESKTOP)
-    page.goto(f'{app_url}{LIBRARY_URL}?identity_text=ABC-123&identity_text_match=fuzzy')
+    page.goto(f'{app_url}{LIBRARY_URL}?plate_text=ABC-123&plate_text_match=fuzzy')
     chip = page.get_by_test_id('filter-chip')
     expect(chip).to_have_text(
         re.compile(r'Plate text: ABC-123 \(close\)'), timeout=ACTION_TIMEOUT_MS
     )
     asked = p.viewer.lib.photo_requests
-    assert asked and asked[-1]['identity_text'] == ['ABC-123']
-    assert asked[-1]['identity_text_match'] == ['fuzzy']
+    assert asked and asked[-1]['plate_text'] == ['ABC-123']
+    assert asked[-1]['plate_text_match'] == ['fuzzy']
     chip.get_by_test_id('filter-chip-remove').click()
     expect(chip).to_have_count(0)
 
@@ -356,7 +354,7 @@ def test_a_vehicle_opens_its_photos_and_a_photo_opens_the_viewer_at_the_plates(s
     expect(page.get_by_role('heading', level=1)).to_have_text('AB-123-CD')
     expect(page.get_by_text('12 photos', exact=True)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('photo-tile').first.click()
-    expect(page).to_have_url(re.compile(r'identity_text=AB-123-CD'))
+    expect(page).to_have_url(re.compile(r'plate_text=AB-123-CD'))
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert isinstance(p.viewer, Viewer)
 

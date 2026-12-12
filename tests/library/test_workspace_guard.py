@@ -73,7 +73,7 @@ WORKSPACE_ONLY: dict[str, str] = {
     '/vlm': 'VLM labeling of the project photos',
     '/next_steps': 'the labeling loop of a workspace',
     '/exclude_reasons': 'the vocabulary of workspace crop exclusion',
-    '/identity_text': 'the groups of the text read on the objects of the project photos (its policy and words routes are open to a library)',
+    '/plate_text': 'the groups of the text read on the objects of the project photos (its policy and words routes are open to a library)',
     '/region_text': 'the text readings (reread, vote, runs) of the objects of the project photos',
 }
 
@@ -183,9 +183,9 @@ def test_a_refusal_inside_an_open_group_wins() -> None:
 
 
 def test_a_library_reads_the_plate_text_words_and_policy_but_not_the_groups() -> None:
-    assert library_may_use('/identity_text/words')
-    assert library_may_use('/identity_text/policy')
-    assert not library_may_use('/identity_text/groups')
+    assert library_may_use('/plate_text/words')
+    assert library_may_use('/plate_text/policy')
+    assert not library_may_use('/plate_text/groups')
 
 
 def test_every_workspace_only_group_names_a_real_route() -> None:

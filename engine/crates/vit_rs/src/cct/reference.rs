@@ -1,4 +1,4 @@
-//! The plate reader as `fast-plate-ocr`'s graph computes it (`export/weights/identity_text_numpy.py`
+//! The plate reader as `fast-plate-ocr`'s graph computes it (`export/weights/plate_reader_numpy.py`
 //! states the same model op by op), on the checkpoint's own tensors: FP32 storage with f64
 //! accumulation, the oracle the lowering and the kernels are judged against. Images are NHWC rows
 //! (`[h * w][channels]`); convolution weights are `PyTorch`'s `[oc][ic][ky][kx]`.

@@ -32,11 +32,11 @@ import calendar_views
 import confirm_views
 import exclusions_views
 import export_views
-import identity_text_views
 import locked_views
 import memories_views
 import people_settings_views
 import phone_views
+import plate_text_views
 import prints_views
 import project_views
 import recipient_views
@@ -1340,7 +1340,7 @@ def _dedicated_views() -> list[View]:
         + export_views.build()
         + video_views.build()
         + trash_views.build()
-        + identity_text_views.build()
+        + plate_text_views.build()
         + exclusions_views.build()
         + things_views.build()
         + calendar_views.build()

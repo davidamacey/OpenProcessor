@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.export_reads import negatives_path
 from src.services.curation.export_choice import ExportChoice
-from src.services.curation.identity_text_mode import require_text_admitted
+from src.services.curation.plate_text_mode import require_text_admitted
 from src.services.curation.training_set import UnknownDetectorError
 
 
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     import pytest
     from fastapi import FastAPI
 
-    from src.config.identity_text import IdentityTextMode
+    from src.config.plate_text import PlateTextMode
     from src.domain.item_filter import ItemFilter
 
 EXPORT_ID = uuid.UUID('01930000-0000-7000-8000-000000000001')
@@ -183,9 +183,9 @@ class FakeExportSource:
         export_id: uuid.UUID = EXPORT_ID,
         analysers: Mapping[str, int] | None = None,
         saved_excluded: Sequence[str] = (),
-        identity_text_mode: IdentityTextMode = 'raw',
+        plate_text_mode: PlateTextMode = 'raw',
     ) -> None:
-        self.identity_text_mode = identity_text_mode
+        self.plate_text_mode = plate_text_mode
         self.rows, self.negatives, self.export_id = list(rows), list(negatives), export_id
         self.analysers = dict(analysers or {})
         self.saved_excluded = tuple(saved_excluded)
@@ -240,8 +240,8 @@ class FakeExportSource:
     async def new_export_id(self) -> uuid.UUID:
         return self.export_id
 
-    async def require_identity_text_admitted(self) -> None:
-        require_text_admitted(self.identity_text_mode, marked=True, action='exported')
+    async def require_plate_text_admitted(self) -> None:
+        require_text_admitted(self.plate_text_mode, marked=True, action='exported')
 
     async def write_manifest(
         self,
@@ -274,7 +274,7 @@ class FakeExportSource:
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
-        with_identity_text: bool = False,
+        with_plate_text: bool = False,
     ) -> int:
         """The region manifest of the rows the test gave (rows with ``region_status`` and
         ``boxes``): what the real writer selects, without a database."""
@@ -285,7 +285,7 @@ class FakeExportSource:
                 'excluded_detector_ids': list(excluded_detector_ids),
                 'empty_bg_ratio': empty_bg_ratio,
                 'sample_seed': sample_seed,
-                'include_identity_text': with_identity_text,
+                'include_plate_text': with_plate_text,
             }
         )
         in_choice = self._in_choice(self.rows, excluded_detector_ids)

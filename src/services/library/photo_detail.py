@@ -51,8 +51,8 @@ from src.schemas.curation.library_organise import (
 from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, preview_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
-from src.services.library.identity_text import photo_summary
 from src.services.library.photo_text import info_text
+from src.services.library.plate_readings import photo_summary
 from src.services.phone.hints import served_hints
 
 
@@ -337,7 +337,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=photo_text(*await reads.text_read(session, photo_key), ocr, base['media_kind']),
-        identity_text=await photo_summary(session, project, photo_key),
+        plate_text=await photo_summary(session, project, photo_key),
         title=base['title'],
         caption=base['caption'],
         keywords=[(c['path'] or c['name']) for c in collections if c['kind'] == 'keyword'],

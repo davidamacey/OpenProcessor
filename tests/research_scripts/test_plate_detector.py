@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip('scipy')
 
-from scripts.research.identity_text import detector_scoring as ds, height_fit as hf
+from scripts.research.plates import detector_scoring as ds, height_fit as hf
 
 
 TRAINER_DIR = Path(__file__).resolve().parents[2] / 'docker' / 'trainer'
@@ -185,7 +185,7 @@ def trainer_path():
 
 
 def test_recipe_is_the_nano_profile_with_the_registered_changes():
-    from scripts.research.identity_text import train_plate_detector as t
+    from scripts.research.plates import train_plate_detector as t
     from src.services.training.profiles import PROFILES_YOLO26
 
     nano = {k: v for k, v in PROFILES_YOLO26['nano'].items() if k != 'model_size'}
@@ -201,7 +201,7 @@ def test_job_spec_passes_the_trainer_validation_and_carries_the_registered_recip
 ):
     from job_spec import parse_and_validate_spec
 
-    from scripts.research.identity_text import train_plate_detector as t
+    from scripts.research.plates import train_plate_detector as t
 
     export = tmp_path / 'set'
     export.mkdir()
@@ -217,7 +217,7 @@ def test_job_spec_passes_the_trainer_validation_and_carries_the_registered_recip
 
 
 def test_gpu_one_is_refused():
-    from scripts.research.identity_text import train_plate_detector as t
+    from scripts.research.plates import train_plate_detector as t
 
     for bad in ('1', '0,1', '2,1'):
         with pytest.raises(ValueError, match='GPU 1 is never used'):
@@ -225,7 +225,7 @@ def test_gpu_one_is_refused():
 
 
 def test_the_training_data_is_the_public_set_only(trainer_path, tmp_path):
-    from scripts.research.identity_text import train_plate_detector as t
+    from scripts.research.plates import train_plate_detector as t
 
     with pytest.raises(ValueError, match='not the fetched public set'):
         t.check_public_set(tmp_path)  # no manifest-complete marker
@@ -252,7 +252,7 @@ def _make_set(root: Path) -> None:
 
 
 def test_score_split_separates_cuts_from_frames_and_counts_eligible_truths(tmp_path):
-    from scripts.research.identity_text import score_plate_detector as sp
+    from scripts.research.plates import score_plate_detector as sp
 
     _make_set(tmp_path)
     assert sp.image_ids(tmp_path, 'test', 'cuts') == ['t1_c0']
@@ -275,7 +275,7 @@ def test_score_split_separates_cuts_from_frames_and_counts_eligible_truths(tmp_p
 def test_a_truth_under_sixteen_seen_pixels_is_not_eligible(tmp_path):
     from PIL import Image
 
-    from scripts.research.identity_text import score_plate_detector as sp
+    from scripts.research.plates import score_plate_detector as sp
 
     (tmp_path / 'images/test').mkdir(parents=True)
     (tmp_path / 'labels/test').mkdir(parents=True)
@@ -289,7 +289,7 @@ def test_a_truth_under_sixteen_seen_pixels_is_not_eligible(tmp_path):
 def test_correct_sets_bar_one_from_the_corrected_precision(tmp_path):
     import argparse
 
-    from scripts.research.identity_text import score_plate_detector as sp
+    from scripts.research.plates import score_plate_detector as sp
 
     agg = tmp_path / 'aggregates.json'
     agg.write_text(
@@ -327,7 +327,7 @@ def test_ladder_items_scale_the_photo_so_the_box_has_the_level_height(tmp_path):
     import cv2
     import numpy as np
 
-    from scripts.research.identity_text import height_ladder
+    from scripts.research.plates import height_ladder
 
     folder = tmp_path / 'endtoend' / 'us'
     folder.mkdir(parents=True)
@@ -340,17 +340,17 @@ def test_ladder_items_scale_the_photo_so_the_box_has_the_level_height(tmp_path):
 
 
 def test_the_trainer_lookup_works_for_a_script_mounted_outside_the_repo():
-    from scripts.research.identity_text import train_plate_detector as t
+    from scripts.research.plates import train_plate_detector as t
 
     assert t.trainer_dirs(Path('/work/train_plate_detector.py')) == (Path('/app'),)
-    repo_script = Path('/r/scripts/research/identity_text/train_plate_detector.py')
+    repo_script = Path('/r/scripts/research/plates/train_plate_detector.py')
     assert t.trainer_dirs(repo_script) == (Path('/app'), Path('/r/docker/trainer'))
 
 
 def test_the_predictor_runs_the_model_in_chunks_not_one_batch_per_split(monkeypatch, tmp_path):
     import types
 
-    from scripts.research.identity_text import score_plate_detector as sp
+    from scripts.research.plates import score_plate_detector as sp
 
     calls: list[int] = []
 

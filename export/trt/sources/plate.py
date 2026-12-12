@@ -1,6 +1,6 @@
 """The plate line reader: the published ONNX is the source; the engine answers the per-slot probabilities.
 
-The source graph (``cct-s-v2-global-model`` of ``fast-plate-ocr``, ``export/identity_text_source.py``) reads a
+The source graph (``cct-s-v2-global-model`` of ``fast-plate-ocr``, ``export/plate_reader_source.py``) reads a
 ``uint8`` NHWC batch ``[N, H, W, 3]`` with the cast and the ``1/255`` scale inside, and answers ``plate``
 ``[N, slots, classes]`` (softmax inside) and a ``region`` it does not need. The frame kernels write planar RGB, so
 the cut graph takes planes in ``0..1`` (what the engine's ``uint8`` prefix produces), scales them back to ``0..255``
@@ -8,8 +8,8 @@ and transposes to NHWC in front of the source graph's own cast, and ends at ``pl
 takes the best class of each slot itself (``PlateForward``). The v0.7.0 build did the same wrapping
 (its ``wrap_graph``, at git tag v0.7.0) and put an arg-max in the graph, which the frame engine's reader replaces.
 
-Docs read: ``export/identity_text_source.py`` (``EXPECTED_CONFIG``, the model's input and output names);
-ONNX 1.21 ``Transpose``, ``Mul``; ``export/weights/identity_text_numpy.py`` (``CctNumpy``).
+Docs read: ``export/plate_reader_source.py`` (``EXPECTED_CONFIG``, the model's input and output names);
+ONNX 1.21 ``Transpose``, ``Mul``; ``export/weights/plate_reader_numpy.py`` (``CctNumpy``).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
 from safetensors.numpy import load_file
-from weights import common, identity_text_numpy, public_images
+from weights import common, plate_reader_numpy, public_images
 
 from trt.onnx_cut import CutError, Prepared
 from trt.sources import single
@@ -154,7 +154,7 @@ def prove_identity(
         IdentityError: A slot's probabilities differ by more than ``reference.RTOL``.
     """
     tensors = load_file(str(folder / common.MODEL_FILE))
-    forward = identity_text_numpy.CctNumpy(spec, tensors)
+    forward = plate_reader_numpy.CctNumpy(spec, tensors)
     expected: dict[str, np.ndarray] = {}
     actual: dict[str, np.ndarray] = {}
     for key, bgr in public_images.load_bgr().items():

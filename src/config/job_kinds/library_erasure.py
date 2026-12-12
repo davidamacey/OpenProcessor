@@ -1,4 +1,4 @@
-"""The job kind of the erasure runner: a subject removed for good (trash, a person, identity text)."""
+"""The job kind of the erasure runner: a subject removed for good (trash, a person, plate text)."""
 
 from __future__ import annotations
 

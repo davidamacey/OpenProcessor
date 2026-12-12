@@ -16,7 +16,7 @@ have them read.
 The job reads pages of items in key order. For each page, with no transaction open, it reads the
 boxes one after another (the engine has its own back-pressure); then in one transaction it locks the
 items, checks that each box is still the one it read, and writes the readings through
-:func:`~src.services.record.apply.apply` (the identity-text gate sits inside it, so a library whose
+:func:`~src.services.record.apply.apply` (the plate-text gate sits inside it, so a library whose
 mode is ``off`` stores nothing). The engine being down or busy fails the job, which retries: a run
 that finished with no reading because the engine was down would be a fail-open. A reading with no
 valid text writes no row, so an older ``ocr`` row of the box stays.
@@ -50,9 +50,9 @@ from src.db.repos.region_text_reread import (
 from src.db.repos.results import ResultWrite
 from src.domain.item_filter import ItemFilter
 from src.services.curation.derived_files import DerivedPhoto
-from src.services.curation.identity_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.curation.item_cuts import ItemCuts
 from src.services.curation.item_selection import filter_where
+from src.services.curation.plate_text_mode import project_mode, region_text_marked, text_admitted
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 from src.services.detection.cascade_detect.sanity import source_norm_to_crop_norm
 from src.services.detection.region_text import ocr_reader
@@ -134,7 +134,7 @@ def _add(counts: dict[str, int], **more: int) -> None:
 
 async def _plan_of(ctx: JobContext, project: uuid.UUID, item_filter: ItemFilter) -> _Plan | None:
     """The run's plan, or ``None`` when nothing may be read: no profile, a profile that reads no
-    text, or an identity-text mode that stores none."""
+    text, or an plate-text mode that stores none."""
     async with ctx.session() as session:
         profile = await active_region_profile(session, project)
         mode = await project_mode(session, project)

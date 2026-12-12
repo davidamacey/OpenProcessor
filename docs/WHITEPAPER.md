@@ -465,7 +465,7 @@ verified live").
 
 Wave W8 built a contact-sheet harness (`src/services/labeling/contact_sheet.py`,
 `scripts/research/visual_judge.py`). It measured whether a VLM can judge cluster purity from one image
-grid. Hosted judges are refused for face, identity-text and plate sheets before any call
+grid. Hosted judges are refused for face, plate-text and plate sheets before any call
 ([research/visual_judge_e0.md](research/visual_judge_e0.md)). The hosted judge was Claude Haiku, run on 55
 cluster sheets and 12 pair sheets per set:
 
@@ -526,7 +526,7 @@ state:
 
 Sources: [../CHANGELOG.md](../CHANGELOG.md), Unreleased.
 
-**Privacy in research tooling.** Hosted judges refuse face, identity-text and plate sheets
+**Privacy in research tooling.** Hosted judges refuse face, plate-text and plate sheets
 ([research/visual_judge_e0.md](research/visual_judge_e0.md)). A remote audit VLM for the loop needs the
 deployment's external policy, the endpoint's `allow_external` flag and an explicit acknowledgement in the
 request ([design/auto_label_loop_plan.md](design/auto_label_loop_plan.md), section 7). The API itself has no

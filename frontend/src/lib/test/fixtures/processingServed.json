@@ -287,10 +287,10 @@
     ],
     "linked": [
       {
-        "key": "identity_text",
+        "key": "plate_text",
         "on": false,
-        "sentence": "Plate and sign text on objects is set in its own section.",
-        "section": "identity_text"
+        "sentence": "Plate text is set in its own section.",
+        "section": "plate_text"
       },
       {
         "key": "vlm",
@@ -610,10 +610,10 @@
     ],
     "linked": [
       {
-        "key": "identity_text",
+        "key": "plate_text",
         "on": false,
-        "sentence": "Plate and sign text on objects is set in its own section.",
-        "section": "identity_text"
+        "sentence": "Plate text is set in its own section.",
+        "section": "plate_text"
       },
       {
         "key": "vlm",
@@ -901,10 +901,10 @@
     ],
     "linked": [
       {
-        "key": "identity_text",
+        "key": "plate_text",
         "on": false,
-        "sentence": "Plate and sign text on objects is set in its own section.",
-        "section": "identity_text"
+        "sentence": "Plate text is set in its own section.",
+        "section": "plate_text"
       },
       {
         "key": "vlm",
@@ -1218,10 +1218,10 @@
     ],
     "linked": [
       {
-        "key": "identity_text",
+        "key": "plate_text",
         "on": false,
-        "sentence": "Plate and sign text on objects is set in its own section.",
-        "section": "identity_text"
+        "sentence": "Plate text is set in its own section.",
+        "section": "plate_text"
       },
       {
         "key": "vlm",

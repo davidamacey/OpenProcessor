@@ -123,7 +123,7 @@ def test_verdict_cells_map_back_to_item_ids_through_the_manifest() -> None:
     assert jp.odd_items(_manifest(), v) == [('i2', 'b'), ('i5', 'b')]
 
 
-@pytest.mark.parametrize('kind', ['face', 'identity_text', 'plate'])
+@pytest.mark.parametrize('kind', ['face', 'plate_text', 'plate'])
 def test_hosted_backend_refuses_sensitive_kinds_before_any_call(kind: str, tmp_path: Path) -> None:
     backend = FakeBackend([GOOD], hosted=True)
     budget = jr.Budget(tmp_path / 'b.json', max_calls=5, max_input_tokens=10_000)

@@ -594,18 +594,18 @@ async def _text_chunk(
     return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), n
 
 
-async def erase_identity_text(job_id: uuid.UUID, project_id: uuid.UUID) -> ErasureResult:
-    """Purge the project's plate and identity text: every row of the tables listed in
-    ``catalogue.IDENTITY_TEXT_TABLES``, in chunks, then one counts-only audit row of kind
-    ``identity_text`` (a table name and its number per entry). Resumable from the job's row."""
-    row = await open_row(job_id, project_id, 'identity_text')
-    entries = catalogue.IDENTITY_TEXT_TABLES
+async def erase_plate_text(job_id: uuid.UUID, project_id: uuid.UUID) -> ErasureResult:
+    """Purge the project's plate text: every row of the tables listed in
+    ``catalogue.PLATE_TEXT_TABLES``, in chunks, then one counts-only audit row of kind
+    ``plate_text`` (a table name and its number per entry). Resumable from the job's row."""
+    row = await open_row(job_id, project_id, 'plate_text')
+    entries = catalogue.PLATE_TEXT_TABLES
     if row.state == repo.RUNNING:
         for entry in entries:
             n = 1
             while n:
                 row, n = await _text_chunk(project_id, row, entry)
-        await finish(job_id, 'identity_text', tuple(e.table for e in entries))
+        await finish(job_id, 'plate_text', tuple(e.table for e in entries))
     return await _result(job_id)
 
 
@@ -657,7 +657,7 @@ LIBRARY = 'library'
 TRASH = 'trash'
 PHOTO = 'photo'
 PERSON = 'person'
-IDENTITY_TEXT = 'identity_text'
+PLATE_TEXT = 'plate_text'
 FACES_ALL = 'faces_all'
 WHILE_FACES_OFF = 'while_faces_off'
 """A ``faces_all`` job started for one library carries this param: it stops when the library's face
@@ -749,8 +749,8 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             guard = purges.library_faces_on if ctx.params.get(WHILE_FACES_OFF) else None
             return await purges.erase_all_faces(ctx.job_id, ctx.project_id, stop_if=guard)
         return await purges.erase_all_text(ctx.job_id, ctx.project_id)
-    if subject == IDENTITY_TEXT:
-        return job_result(await erase_identity_text(ctx.job_id, ctx.project_id))
+    if subject == PLATE_TEXT:
+        return job_result(await erase_plate_text(ctx.job_id, ctx.project_id))
     if subject == PERSON:
         key = await _person_key(ctx.job_id, ctx.project_id, ctx.params.get('person_entity_id'))
         keep = ctx.params.get('keep_faces', False)

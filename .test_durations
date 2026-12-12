@@ -7400,7 +7400,7 @@
     "tests/research/test_judge_protocol.py::test_cache_reuses_a_verdict_until_model_or_prompt_changes": 0.021633805008605123,
     "tests/research/test_judge_protocol.py::test_cluster_verdict_parses_with_fences_and_checks_cells": 0.004949136055074632,
     "tests/research/test_judge_protocol.py::test_hosted_backend_refuses_sensitive_kinds_before_any_call[face]": 0.006479743868112564,
-    "tests/research/test_judge_protocol.py::test_hosted_backend_refuses_sensitive_kinds_before_any_call[identity_text]": 0.006406662054359913,
+    "tests/research/test_judge_protocol.py::test_hosted_backend_refuses_sensitive_kinds_before_any_call[plate_text]": 0.006406662054359913,
     "tests/research/test_judge_protocol.py::test_hosted_backend_refuses_sensitive_kinds_before_any_call[plate]": 0.0064493241952732205,
     "tests/research/test_judge_protocol.py::test_local_backend_builds_an_openai_request_with_the_image": 0.0038882470689713955,
     "tests/research/test_judge_protocol.py::test_local_backend_marks_a_length_finish_as_truncated": 0.0038621649146080017,

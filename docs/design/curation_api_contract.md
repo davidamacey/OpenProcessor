@@ -421,7 +421,7 @@ that serves every model choice a form needs:
 |---|---|
 | `detectors[]` | Triton detector models (`name`, `source`, `ready`, `state`, `versions`, `job_id`, `promoted_at`, `choice`) |
 | `segmenters[]` | segmenter services (`name`, `endpoint`, `status`, `masks`, `default_min_score`, `max_candidates`) |
-| `ocr` | `available`, `det_models[]`, `rec_models[]`, `line_reader_models[]` (the models of the opt-in `identity_text` install group; `state` says whether Triton has it) |
+| `ocr` | `available`, `det_models[]`, `rec_models[]`, `line_reader_models[]` (the models of the opt-in `plate_text` install group; `state` says whether Triton has it) |
 | `vlm` | `active` and `endpoints[]` from the registry |
 | `text_reader_modes[]` | `none`, `vlm`, `ocr`, `vlm_then_ocr`, `both`, each with `reads_text`, `needs_vlm`, `needs_ocr` |
 | `text_recognizers[]` | `ocr` (the text detector and recogniser) and `line_reader` (one model reads the whole region cut as one line), each with `needs_line_reader_model` |
@@ -522,7 +522,7 @@ OCR and text reader, the parent classes it applies to, and
 `text_recognizer` picks what reads a region cut: `ocr` (the default: the text detector and
 recogniser, `ocr_rec_model`) or `line_reader`, where `text_line_reader_model` and
 `text_line_reader_version` (both required then, empty otherwise) name one model that reads the whole
-cut as one line. The line reader is built by `./openprocessor models install --only identity_text`
+cut as one line. The line reader is built by `./openprocessor models install --only plate_text`
 (opt in; see `ATTRIBUTION.md` for its licence). A profile that does not name it reads as before.
 
 | Method | Path | Body or query | Response | Errors |
@@ -3238,24 +3238,24 @@ library's undo); `409 revision_conflict` carries `current_revision` of the timel
 that are unknown or ineligible. The matched cuts and the blurred fill are encoded in the document as described in `docs/CURATION.md`
 (no extra field).
 
-## Text on an object: wire models and routes
+## Plate text: wire models and routes
 
-The models are in `src/schemas/curation/library_identity_text.py`; the routes are workspace routes under
-`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET identity_text/groups` and `GET identity_text/words` are built, the others are not yet. The
+The models are in `src/schemas/curation/library_plate_text.py`; the routes are workspace routes under
+`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET plate_text/groups` and `GET plate_text/words` are built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
-mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
+mode and the deployment ceiling `OP_PLATE_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
 
 | Route | Request | Answer |
 |---|---|---|
-| `GET identity_text/policy` | none | `IdentityTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
-| `PUT identity_text/policy` | `IdentityTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `IdentityTextPolicy`; `409 revision_conflict` and `422 identity_text_mode_above_ceiling` carry `IdentityTextErrorDetail`; the first call of a project creates its row |
-| `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
-| `GET identity_text/words` | none | `IdentityTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
+| `GET plate_text/policy` | none | `PlateTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
+| `PUT plate_text/policy` | `PlateTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `PlateTextPolicy`; `409 revision_conflict` and `422 plate_text_mode_above_ceiling` carry `PlateTextErrorDetail`; the first call of a project creates its row |
+| `GET plate_text/groups` | `PageQuery` | `PlateTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
+| `GET plate_text/words` | none | `PlateTextWords`: `modes`, `matches` and `tiers`, each a map from an id (`off`, `raw`; `exact`, `fuzzy`, `fragment`; `confident`, `partial`, `none`) to `{label, help}`, and the two sentences of an empty screen, `off_sentence` and `no_photos_sentence`; a screen holds no word of its own |
 | `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `POST region_text/vote` | `RegionTextVoteRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `GET region_text/runs` | `PageQuery` | `RegionTextRuns`: runs with codes and counts, never a reading |
 
-A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`, and answers `400 identity_text_off` to a text search while the effective mode is `off` for a project whose active region profile has `identity_text` set. The box wire (`region_boxes[]` and a
+A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`, and answers `400 plate_text_off` to a text search while the effective mode is `off` for a project whose active region profile has `plate_text` set. The box wire (`region_boxes[]` and a
 test-run candidate) gains `text_tier` (`partial` or `none` today: no profile ships a confident cut), `text_frames`, `text_frames_agree` and `text_vote_id` (the last three `null` until a vote fills them), and carries no `text*` field at all while the effective mode is `off` for such a project;
 `text_norm` and `text_fold` stay storage-only.
 
@@ -3522,7 +3522,7 @@ its `text`, its `box` (x1, y1, x2, y2 as shares of the photo, clamped to 0 to 1)
 reader's `score`. At most 128 lines (the engine's `OCR_MAX_LINES`), so the answer is not paged; a photo with no text answers an
 empty list; an id the library does not hold is 404. The engine turns the pixels by the EXIF orientation before it reads
 (`photos.frame` says which turn), so the stored boxes are already in the displayed photo, the frame the faces' boxes use: they
-are served as stored and never turned again. While text on objects is off for the library's marked regions
+are served as stored and never turned again. While plate text is off for the library's marked regions
 (`texts_admitted`), a line that lies at least half inside a region box is left out (the rule of the purge, applied as a read).
 `PhotoDetail.has_text_lines` is true when the photo has a text line a person can pick (a box with area); the info panel's joined
 text (`text.ocr`) and the flag come from the same policy-applying read as this route, so a line the route leaves out is in

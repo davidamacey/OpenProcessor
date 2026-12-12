@@ -399,7 +399,7 @@ async def test_the_answer_is_in_the_job_row_for_the_hour_and_nowhere_else(
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
     from _memories_world import bound
-    from test_identity_text_canary import tables_holding
+    from test_plate_text_canary import tables_holding
 
     from src.db.session import async_session_factory
 

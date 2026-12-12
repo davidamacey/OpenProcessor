@@ -94,7 +94,7 @@ choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` w
   `near_dup_pending` mark photos, once, in `near_duplicates/pending.py`).
 - A stage left out writes a `skipped` ledger row with the reason `stage_off` (`face_detector`, `text_reader`,
   `detector`, `signals`), which the reprocess selector `analysis_skipped` finds again when the stage is turned on.
-- The plate pass (`library_identity_text`) does nothing while `detect` is off, and never lists a photo stored with
+- The plate pass (`library_plate_text`) does nothing while `detect` is off, and never lists a photo stored with
   `detect` off: a "no vehicle" it never looked for is not stored.
 
 The built-in `core` library is a library like any other: its recipe comes from its own choice, and the `enable_*`

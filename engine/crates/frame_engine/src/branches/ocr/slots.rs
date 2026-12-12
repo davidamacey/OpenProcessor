@@ -5,7 +5,7 @@
 //!
 //! The text is the kept slots in order; `ocr_scores` is the mean of their probabilities and
 //! `ocr_char_min` the lowest (the definitions of run R7's script,
-//! `scripts/research/identity_text/readers.py`, which drops the pad slots anywhere in the line).
+//! `scripts/research/plates/readers.py`, which drops the pad slots anywhere in the line).
 
 use gpu_frame::OutputTensor;
 

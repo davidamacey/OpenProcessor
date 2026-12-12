@@ -20,10 +20,9 @@ from fastapi.testclient import TestClient
 from tests.curation.field_coverage_fakes import bind_app
 
 
-# \bplate\b (not bare 'plate'): 'template'/'templates' are core, generic
-# prompt-pack vocabulary here (str.format templates) and would otherwise
-# false-positive on the substring 'plate' inside 'tem-PLATE'.
-_LEAK_RE = re.compile(r'(?i)\bplate\b|licen[cs]e|vehicle|\blpr\b|bumper')
+# Plates are a built-in feature (owner decision of 11 Dec 2026), so plate words are product vocabulary
+# and not scanned; the region profile's `plate_text` flag says so in its own help.
+_LEAK_RE = re.compile(r'(?i)licen[cs]e|vehicle|bumper')
 
 
 @pytest.fixture(autouse=True)

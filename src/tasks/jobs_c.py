@@ -183,7 +183,7 @@ async def _start_after_library_run(ctx: JobContext) -> None:
     from sqlalchemy.exc import SQLAlchemyError
 
     from src.core.exceptions import RequestRejectedError
-    from src.services.library import first_reports, identity_text_job, stack_chain
+    from src.services.library import first_reports, plate_job, stack_chain
     from src.services.library.meanings import chain as meanings_chain
     from src.services.library.metadata import chain as metadata_chain, face_regions, motion_photos
     from src.services.library.people import chain as people_chain
@@ -196,7 +196,7 @@ async def _start_after_library_run(ctx: JobContext) -> None:
         ('library_face_regions', face_regions.start_after_run),
         ('library_motion_photos', motion_photos.start_after_run),
         ('library_meanings_build', meanings_chain.start_after_run),
-        ('library_identity_text', identity_text_job.start_after_run),
+        ('library_plates', plate_job.start_after_run),
         ('library_first_reports', first_reports.start_after_run),
     ):
         try:

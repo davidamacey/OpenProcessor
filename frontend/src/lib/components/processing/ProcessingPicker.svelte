@@ -28,8 +28,8 @@
   /** Where a linked switch is changed: the served section key mapped to this app's page. */
   function linkedPath(item: LinkedSwitch): ProjectSubPath | null {
     if (item.section === 'vlm') return '/settings/models';
-    if (item.section === 'identity_text')
-      return view?.kind === 'library' ? '/library/settings' : '/identity_text';
+    if (item.section === 'plate_text')
+      return view?.kind === 'library' ? '/library/settings' : '/plate_text';
     return null;
   }
   function hrefOf(item: LinkedSwitch): string | null {

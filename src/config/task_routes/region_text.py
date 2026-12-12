@@ -1,4 +1,4 @@
-"""Task routes of text on an object: the re-read, the vote, the purge and the library's plate pass."""
+"""Task routes of plate text: the re-read, the vote, the purge and the library's plate pass."""
 
 from __future__ import annotations
 

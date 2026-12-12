@@ -4,7 +4,7 @@ of a workspace), as SQL one place owns.
 A line and a box are ``[x1, y1, x2, y2]`` in the photo's frame (``text_lines.box_norm``, ``box_state.bbox``;
 SQL arrays count from 1). A line is on a box when the area it shares with that box is at least
 :data:`LINE_OVERLAP` of its own area. Boxes of any state count: a rejected plate box still marks where the text
-is. The readers are the scrub and the purge of sink S5 (:mod:`src.db.repos.identity_text_purge`), the text
+is. The readers are the scrub and the purge of sink S5 (:mod:`src.db.repos.plate_text_purge`), the text
 route (:mod:`src.db.repos.library_photo_reads`) and the word-search copy (:mod:`src.db.repos.search_copy`),
 which keeps such a line out of ``photo_search.doc``: one rule, so no reader can disagree about which lines are
 plate text.

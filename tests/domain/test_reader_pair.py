@@ -24,7 +24,7 @@ class _Rules:
         return 'placeholder' if text and '?' in text else None
 
 
-LINE = tc.Reader('identity_text_reader', '1')
+LINE = tc.Reader('plate_reader', '1')
 OCR = tc.Reader('paddleocr_rec_trt_uint8', '1')
 NORMALIZER = tc.TextNormalizer(uppercase=True, charset='[A-Z0-9]')
 

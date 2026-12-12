@@ -45,14 +45,14 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
 #: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr, pe and the two
-#: plate groups, ``identity_text_detector`` and ``identity_text``). A test keeps the two lists equal, less the models a frame-engine
+#: plate groups, ``plate_detector`` and ``plate_text``). A test keeps the two lists equal, less the models a frame-engine
 #: service loads itself (``model_setup_service_loaded_models``: the video detector, which the service loads once, at its start). The plate
 #: detector is a region detector too: a model that an active region profile names is not unloaded
 #: (``run_pass(protected=...)``).
 BASE_MODELS: frozenset[str] = frozenset(
     {
-        'identity_text_detector',
-        'identity_text_reader',
+        'plate_detector',
+        'plate_reader',
         'yolov11_small_trt_end2end',
         TritonModelConfig.CLIP_IMAGE_MODEL,
         TritonModelConfig.CLIP_TEXT_MODEL,

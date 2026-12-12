@@ -30,7 +30,7 @@ from src.schemas.curation.library_people import ForgetRequest
 from src.services.library import settings
 from src.services.library.people import chain, face_purge, face_switch
 from src.services.periodic import library_person_assign as assign_tick
-from src.services.system_capabilities import IdentityTextStatus
+from src.services.system_capabilities import PlateTextStatus
 
 
 if TYPE_CHECKING:
@@ -826,10 +826,10 @@ def _settings_write(monkeypatch: pytest.MonkeyPatch, *, purging: bool) -> None:
     async def put(*_a: Any, **_k: Any) -> Any:
         raise _ReachedError
 
-    async def plates() -> IdentityTextStatus:
-        return IdentityTextStatus(True, None, '', 'pair')
+    async def plates() -> PlateTextStatus:
+        return PlateTextStatus(True, None, '', 'pair')
 
-    monkeypatch.setattr(settings, 'identity_text_status', plates)
+    monkeypatch.setattr(settings, 'plate_text_status', plates)
     monkeypatch.setattr(settings, 'project_tx', _no_tx)
     monkeypatch.setattr(settings.repo, 'get_settings', get)
     monkeypatch.setattr(settings.erasure_purges, 'faces_purge_running', running)

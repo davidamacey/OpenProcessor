@@ -27,7 +27,7 @@ from tests._engine_fake import FakeEngine, install, ocr_outputs
 if TYPE_CHECKING:
     from src.domain import frame_engine_wire as wire
 
-READER = 'identity_text_reader'
+READER = 'plate_reader'
 PAIR = dataclasses.replace(
     NEUTRAL_REGION_PROFILE,
     text_reader='ocr',

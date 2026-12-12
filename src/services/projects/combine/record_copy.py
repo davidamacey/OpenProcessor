@@ -103,7 +103,7 @@ class PageContext:
     dedup_iou: float
     holdout: HoldoutMode
     texts_admitted: bool
-    """Whether the target may store readings of text on an object (its mode, read once per job)."""
+    """Whether the target may store readings of plate text (its mode, read once per job)."""
     containment: float = region_copy.DEFAULT_CONTAINMENT
 
 
