@@ -20,7 +20,7 @@
 //! - [`ring`]: the ring of a video's shown frames, each slot reused only after its readers' fences;
 //! - [`stage`]: the model calls of a frame as the video submits them, together, each owning its
 //!   input slot;
-//! - [`convert`] and [`kernel`]: the decoded frame (NV12 or P016) to the shown RGB frame, `video.cu`
+//! - [`convert`] and [`kernel`]: the decoded frame (NV12 or P016) to the shown RGB frame, the `vprep` kernels
 //!   and its host reference;
 //! - [`card`]: the real card side, over the photo engine's resources, and [`bands`]: the bytes of
 //!   a model input no resample writes, which alone are filled;

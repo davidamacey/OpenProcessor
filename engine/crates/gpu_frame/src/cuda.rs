@@ -23,7 +23,7 @@ use std::mem::MaybeUninit;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use cudakit::cudarc::driver::{CudaContext, result, sys};
+use cudakit::cudarc::driver::{CudaContext, CudaStream, result, sys};
 
 use crate::kernels::{KernelArg, LaunchConfig};
 
@@ -214,6 +214,8 @@ pub fn device_identity(ordinal: usize) -> Result<(String, String), CudaError> {
 pub struct Stream {
     ctx: Arc<Context>,
     raw: sys::CUstream,
+    /// cudarc's borrowed wrapper of `raw`, for launchers written on cudarc.
+    view: Arc<CudaStream>,
 }
 
 // SAFETY: a CUstream is a driver handle that the driver API accepts from any thread of the
@@ -243,10 +245,21 @@ impl Stream {
             "cuStreamCreate",
             result::stream::create(result::stream::StreamKind::NonBlocking),
         )?;
+        // SAFETY: `raw` is a live stream of `ctx`, destroyed only by this value's `Drop`, which
+        // also drops `view`; a borrowed wrapper never destroys the stream (cudarc 0.19.10).
+        let view = unsafe { ctx.inner.wrap_borrowed_stream(raw) };
         Ok(Arc::new(Self {
             ctx: ctx.clone(),
             raw,
+            view,
         }))
+    }
+
+    /// This stream as a cudarc stream: the same driver stream, so every ordering this value gives
+    /// (event waits, queued pool frees, `synchronize`) holds for work queued through the view,
+    /// with no event or host wait between the two. Do not keep a clone past this stream's life.
+    pub fn cuda_stream(&self) -> &Arc<CudaStream> {
+        &self.view
     }
 
     /// The context the stream belongs to.

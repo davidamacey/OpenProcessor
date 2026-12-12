@@ -6,11 +6,10 @@
 //! model-input canvases from one RGB frame in one launch.
 
 use cudakit::Error;
-use cudakit::cudarc::driver::{
-    CudaFunction, CudaStream, CudaView, CudaViewMut, LaunchConfig, PushKernelArg,
-};
+use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, LaunchConfig, PushKernelArg};
 
 use super::launch::{u32_of, unsupported};
+use super::track::SpanMut;
 use super::{NnKernels, NnRuntime};
 use crate::reference::vprep::{Coefficients, Cut, Format, Layout};
 
@@ -164,13 +163,17 @@ impl Vprep {
     }
 
     /// Converts `cut` of `frame` turned clockwise by `turns` quarter turns (0 to 3) to interleaved RGB
-    /// into `dst`, which holds `cut.shown(turns)` pixels of three bytes.
+    /// into `dst`, which holds `cut.shown(turns)` pixels of three bytes. The output is named by
+    /// address ([`SpanMut`]) because the caller's frame memory is not a cudarc slice; the caller
+    /// orders its other users of the memory against `stream`.
     ///
     /// # Safety
     ///
     /// `frame.planes` must be the address of luma rows followed, `pitch * coded_height` bytes on, by
     /// the interleaved chroma rows, all of them readable by this stream's work for the whole
     /// launch (`layout.bytes()` bytes), for a picture whose samples are of the layout's format.
+    /// `dst` must be writable device memory of the launching context, which nothing outside
+    /// `stream` reads or writes while the launch runs.
     ///
     /// # Errors
     ///
@@ -183,7 +186,7 @@ impl Vprep {
         frame: &Frame,
         (cut, turns): (&Cut, u32),
         c: &Coefficients,
-        dst: &mut CudaViewMut<'_, u8>,
+        dst: SpanMut<'_, u8>,
     ) -> Result<(), Error> {
         let context = "vprep_convert";
         let layout = &frame.layout;
@@ -253,10 +256,11 @@ impl Vprep {
             Format::Nv12 => &self.nv12,
             Format::P016 => &self.p016,
         };
+        let destination = dst.address();
         let mut launch = stream.launch_builder(function);
         launch
             .arg(&frame.planes)
-            .arg(&mut *dst)
+            .arg(&destination)
             .arg(&geometry[0])
             .arg(&chroma_offset)
             .arg(&geometry[1])

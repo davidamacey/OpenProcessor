@@ -1,4 +1,4 @@
-//! `video.cu` against its host reference on a card (measured bit-identical, so the bar is exact): random NV12 and P016 planes, every rotation,
+//! The `vprep` conversion kernels against their host reference on a card (measured bit-identical, so the bar is exact): random NV12 and P016 planes, every rotation,
 //! crops, both ranges and the three matrices, odd sizes and padded rows. Needs a card:
 //! `CUDA_VISIBLE_DEVICES=2 cargo test -p frame_engine --features gpu-tests --test video_convert_device`.
 #![cfg(feature = "gpu-tests")]
@@ -37,7 +37,7 @@ fn max_difference(case: &Case) -> u8 {
     let ctx = Context::new(0).expect("a card");
     let stream = Stream::new(&ctx).expect("stream");
     let pool = FramePool::new(&ctx, DeviceCap::new(256 << 20)).expect("pool");
-    let kernels = VideoKernels::load(&ctx).expect("kernels");
+    let kernels = VideoKernels::load(ctx.ordinal()).expect("kernels");
     let bytes_per = if case.format == PixelFormat::Nv12 {
         1
     } else {
