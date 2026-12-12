@@ -1,0 +1,8 @@
+# The tracker file's keys alone, as before the video gate: skipped frames do not count toward a target's age and
+# there is no recovery stage (plan 05 section 3.5, arm B0).
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "default_group.yml"
+rules = "previous"

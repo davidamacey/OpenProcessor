@@ -1,0 +1,9 @@
+# The default tracker profile: today's behaviour, one group for every class (faces included) with the values of
+# NVIDIA's NvDCF perf sample, its visual tracker and the adopted tracking rules (plan 05 section 3.5).
+# Format: docs/design/v080_rust/14_tracker_reid_plan.md section 4.6; read by `gpu_track::profile`.
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "default_group.yml"
+rules = "adopted"

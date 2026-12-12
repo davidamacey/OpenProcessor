@@ -1,0 +1,33 @@
+# Arm A2 (plan 14 section 7.4): arm A1 with per-group motion models. Person and vehicle take the REGULAR filter with
+# the aspect-ratio state and height-proportional noise (DeepSORT's published weights as the starting point, NVIDIA's
+# Gst-nvtracker page documents the keys only); long vehicle takes the REGULAR filter on the box itself with a larger
+# velocity weight; face and default keep A0's values. Starting values, tuned on the clean set (plan section 7).
+
+[[group]]
+name = "person"
+classes = ["person", "pedestrian"]
+mode = "cascade"
+tracker = "groups_tuned_person_vehicle.yml"
+
+[[group]]
+name = "vehicle"
+classes = ["car", "van", "vehicle", "motorcycle", "bicycle"]
+mode = "cascade"
+tracker = "groups_tuned_person_vehicle.yml"
+
+[[group]]
+name = "long_vehicle"
+classes = ["bus", "truck", "others"]
+mode = "cascade"
+tracker = "groups_tuned_long_vehicle.yml"
+
+[[group]]
+name = "face"
+classes = ["face"]
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"
+
+[[group]]
+name = "default"
+mode = "cascade"
+tracker = "../../../../engine/crates/frame_engine/configs/tracker/default_group.yml"

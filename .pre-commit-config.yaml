@@ -18,8 +18,9 @@ repos:
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
         # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
-        # engine checks them itself with yaml-cpp (engine/video_engine/src/pipeline/config_check.cpp).
-        exclude: ^(engine/video_engine/(configs|tests/fixtures/configs)/.*\.yml|deploy/helm/[^/]+/templates/.*)$
+        # engine checks them itself with yaml-cpp (engine/video_engine/src/pipeline/config_check.cpp). The tracker
+        # profiles' group files are the same format; gpu_track's parser reads every one in its tests.
+        exclude: ^(engine/video_engine/(configs|tests/fixtures/configs)/.*\.yml|engine/crates/frame_engine/configs/tracker/.*\.yml|scripts/research/video/tracker_profiles/.*\.yml|deploy/helm/[^/]+/templates/.*)$
       - id: check-json
       - id: check-toml
       - id: check-added-large-files
