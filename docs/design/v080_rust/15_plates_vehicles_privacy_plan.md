@@ -2,10 +2,14 @@
 
 Status: **plan only; nothing here is built.** Written 12 Dec 2026 against `int/v080` at `6bef0dc7a3` (worktree
 `.claude/worktrees/int-v080`), from the owner's ask of 12 Dec; fix pass the same day after the independent review
-and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). A fresh
+and the owner's answers (section 11), names re-checked at `5071fba776` (no `src/` change since `6bef0dc7a3`). Second
+amendment the same day from the owner's answers on shares and video (section 11, rows 9 and 10): everything that goes to
+a person outside the owner's account is a server-made copy with the blur or cover burned in (section 4.10), video
+burn-in is in 0.8.0 as a segment-only GPU job (section 4.11), and shares play video (section 4.12); names re-checked
+at `8584f17d16` (no `src/` or `docker/` change since `6bef0dc7a3`). A fresh
 implementation agent executes one card of section 8 from this file plus the files that card names. Paths are from the
 repository root. Marks: **[E]** read in the code (file given), **[P]** this plan's design, **[U]** unknown until the
-lane reads it (the lane reads it with the `rg` given and stops if the answer changes the card). Lane codes PV0 to PV10
+lane reads it (the lane reads it with the `rg` given and stops if the answer changes the card). Lane codes PV0 to PV14
 are local to this file.
 
 Rules this plan keeps (from `.claude/tmp/v8_wave7_common.md` and `docs/VISION_AND_GOALS.md`): no special plate
@@ -27,8 +31,11 @@ plates on them and the readers read the text. What the person wants from that:
    them, and the docs say how. When it is turned off, nothing is read, shown or searched and what was stored is removed.
 2. **Privacy is a display setting**, the same for faces and plates: show them, blur them, or hide (cover) them,
    separately for what the person sees in the app, what a share shows and what an export writes, or turn the feature
-   off. Every action starts at Show. Blur and cover are drawn at display time (photos, and videos while they play)
-   from boxes the backend serves; a file that leaves the app (a download, a zip, a print export) has them burned in.
+   off. Every action starts at Show. In the person's own app, blur and cover are drawn at display time (photos, and
+   videos while they play) from boxes the backend serves. Anything that goes to a person outside the account (a share's
+   pictures, its video, its downloads and zips) and every file that leaves the app (a library zip, a print export) is a
+   server-made copy with the blur or cover burned in; until that copy is ready the share shows a placeholder, never the
+   original (owner, 12 Dec).
 3. **A vehicles analyst view.** One entry per plate: every time it was seen, in photos and in video, with a thumbnail and
    its box, the time, the video time and the place; sorted by latest, first seen, most sightings or confidence; found by
    the exact plate, part of it, or a near plate. Look-alike characters (O, Q, D and 0; I and 1; Z and 2; S and 5; G and 6;
@@ -174,7 +181,13 @@ Each lane re-reads the pages for the versions it touches and cites them in its c
 | Position at a video moment | `src/domain/video_track_time.py` (`media_times`, `split_segments`, `best_covering`) | Already serves video-on-map; interpolate only inside one segment |
 | Grouping sightings into one vehicle | **SciPy 1.18 `scipy.cluster.hierarchy.DisjointSet`** (https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.DisjointSet.html) | Pinned (`requirements.txt:32`); the cannot-link check is a dictionary per root beside it, not a hand-written union-find |
 | Look similarity | NumPy 2.5 matrix product of L2-normalised vectors (https://numpy.org/doc/stable/reference/generated/numpy.matmul.html) over one batch read from plan 14's `video_track_vectors` | Pinned (`requirements.txt:31`); plan 14 sends the vectors L2-normalised |
-| Burned-in blur for files that leave | **Pillow 13.0** `ImageFilter.GaussianBlur`, `ImageDraw.rectangle`, `Image.save` without `exif` (https://pillow.readthedocs.io/en/stable/reference/ImageFilter.html, https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html, https://pillow.readthedocs.io/en/stable/reference/Image.html) | Pinned (`requirements.txt:28`); runs in a worker job, never in a request handler |
+| Burned-in blur for pictures that are shared or leave | **Pillow 13.0** `ImageFilter.GaussianBlur` (its `radius` is the standard deviation), `ImageDraw.rectangle`, `Image.thumbnail`, `Image.save` without `exif` (https://pillow.readthedocs.io/en/stable/reference/ImageFilter.html, https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html, https://pillow.readthedocs.io/en/stable/reference/Image.html) | Pinned (`requirements.txt:28`); runs in a worker job, never in a request handler |
+| Segment-only video burn-in: cutting and joining | **FFmpeg 8.1** (the pinned jellyfin-ffmpeg build of the product): the **segment muxer** ("Every segment starts with a keyframe of the selected reference stream"; a split time just before a keyframe starts the segment at that keyframe), **stream copy** (`-c copy`), the **concat demuxer** ("All files must have the same streams (same codecs, same time base, etc.)"; "The duration of each file is used to adjust the timestamps of the next file"; its `inpoint`/`outpoint` directives are *not* used because "for non-intra frame codecs you will usually get additional packets"), the bitstream filter **`h264_mp4toannexb`** (length-prefixed to start-code form, parameter sets in band) (https://ffmpeg.org/ffmpeg-formats.html#concat-1, https://ffmpeg.org/ffmpeg-formats.html#segment_002c-stream_005fsegment_002c-ssegment, https://ffmpeg.org/ffmpeg-bitstream-filters.html#h264_005fmp4toannexb, https://ffmpeg.org/ffmpeg.html#Stream-copy, https://trac.ffmpeg.org/wiki/Concatenate) | The only documented way to join stream-copied and re-encoded parts without re-encoding the copied ones; the requirement that every part carry the same codec, time base and frame size is what section 4.11's conditions enforce |
+| Reading packets and keyframes | **ffprobe** `-show_packets` (`pts`, `dts`, `duration`, `flags`, `pos`, `size`), `-show_streams`, `-show_data_hash sha256` ("Show a hash of payload data, for packets with -show_packets and for codec extradata with -show_streams"), `-select_streams v:0` (https://ffmpeg.org/ffprobe.html) | ffprobe is dropped from the image today ("nothing calls ffprobe", `scripts/release/build_ffmpeg_base.sh:120`); PV11 keeps it, from the same pinned build, because the burn-in needs packet timestamps and keyframe flags that no stored fact holds |
+| H.264 cut points and parameter sets | ITU-T H.264 section 7.3.1 and 7.4.1.2 (NAL unit types; an IDR picture (type 5) starts a coded video sequence and is the only place a new sequence parameter set may take effect) and ISO/IEC 14496-15 (length-prefixed samples; the `avc1` sample entry keeps the parameter sets in the sample description, the `avc3` sample entry also allows them in the samples) | A re-encoded part has the encoder's own SPS/PPS; written in band at its IDR (`avc3`) and with the source's sets in band at the next copied IDR, each part decodes with its own sets. A cut is legal only at an IDR with no leading picture |
+| Encoding the re-encoded parts | **NVENC** through FFmpeg (`h264_nvenc`): `-profile:v`, `-level`, `-coder` (`cabac`/`cavlc`), `-bf`, `-refs`, `-forced-idr`, `-no-scenecut`, `-rc vbr -cq` (https://ffmpeg.org/ffmpeg-codecs.html#nvenc; NVIDIA, "Using FFmpeg with NVIDIA GPU Hardware Acceleration", https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/ffmpeg-with-nvidia-gpu/index.html) | `src/services/library/video/gpu_media.py` is the one place NVENC arguments live (guard `tests/library/test_gpu_media_guard.py`); PV11 adds `burn_args` there |
+| Drawing the blur into video frames | FFmpeg filters `crop`, `gblur`, `overlay` (per-frame `x`, `y` with `eval=frame`; timeline `enable`), `drawbox` (`t=fill`, timeline `enable`), `sendcmd` (time-scheduled parameter changes) (https://ffmpeg.org/ffmpeg-filters.html#crop, #gblur, #overlay-1, #drawbox, #sendcmd_002c-asendcmd, "Timeline editing") | The documented region-blur pattern (crop, blur, overlay back); frames are decoded on NVDEC and handed to the filter graph in system memory, as the memory render does (`gpu_media.plan_decode(..., frames='system')`) |
+| Checking a joined file plays | Playwright (Chromium, Firefox, WebKit), the `HTMLMediaElement` `error` event and `currentTime` (https://playwright.dev/python/docs/browsers, https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/error_event) | The e2e harness already drives the three engines; row W10 |
 | Blur and cover at display | CSS `backdrop-filter: blur()` (https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter) and an opaque element over served boxes; for video, the same elements over the `<video>` element switched by its `timeupdate` / `requestVideoFrameCallback` (https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) | The frontend draws from served boxes (owner rule: backend data, frontend render) |
 | Periodic sweep | The repo's beat schedule and job rows (Celery periodic tasks, https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html) | Same pattern as the `plate_text_retention` and `plate_text_purge` ticks (`src/tasks/periodic.py`, `beat_schedule.py`) |
 
@@ -188,7 +201,10 @@ Each lane re-reads the pages for the versions it touches and cites them in its c
 | Plates as a task | A `plates` stage in the photo family (library) and the video family, governed by the plate switch exactly as `faces` is by the face switch; never stored in a choice document; on by default. |
 | The privacy row | `plate_text_policies` becomes `privacy_policies`: the plate mode and retention as today, plus a display action per subject and surface, every one defaulting to `show`. |
 | Display actions | `show`, `blur`, `hide` (an opaque cover) per subject (`face`, `plate`) per surface (`in_app`, `shares`, `exports`). Shares and exports keep their own `include_plate_text` switches as the text gate. Workspace dataset exports are never touched. |
-| Who blurs | Display time everywhere: the backend serves `redact` boxes (photos) and a redaction track (video playback); the frontend draws. Files that leave the app (share download, share zip, library zip, print export) have the blur or cover burned in by a worker job. |
+| Who blurs | **In the owner's own app:** display time; the backend serves `redact` boxes (photos) and a redaction track (video playback); the frontend draws. **Everything a person outside the account receives** (share pictures, share video, share downloads, share zips) **and every file that leaves** (library zip, print export): a server-made copy with the blur or cover burned in, made by a worker job; a share item whose copy is not ready is a placeholder or a 409 `redaction_pending`, never the original (section 4.10). |
+| Burned copies | Rows of a new table `outbound_copies`, files under `derived/exports/outbound/<image id>/<copy id>/`, keyed by (photo or video, privacy-setting revision, styles, box revision = a digest of the boxes and the content); a change of either makes a new key, a sweep removes the old copies (section 4.10). |
+| Video burn-in | In 0.8.0. Segment-only: only the GOPs that hold a redacted box are decoded on NVDEC, blurred and re-encoded on NVENC with the source's codec parameters; every other GOP is stream-copied; the parts are joined with the concat demuxer. A source where matching is impossible gets one full NVENC re-encode, recorded with a closed reason. A job on the `media_transcode` worker (section 4.11). |
+| Share video | Shares play video by byte range: the burned copy when a redaction applies, else the original when the share's details allow it, else a metadata-free share copy; share and library zips pack videos the same way (section 4.12). |
 | Look-alike characters | Applied to search keys and queries only; stored folds and entries never change. |
 | Sightings | Not a table. A photo sighting is a vehicle item with a reading (today's rows); a video sighting is a vehicle track with its best still, time and place on new columns of `video_object_tracks`. |
 | Analyst view | The library Vehicles screen grows into the analyst (photos + video, timeline, map, together, nearby, four sorts, closest-first for near search). The workspace Groups tab is unchanged. |
@@ -289,7 +305,8 @@ says so and links the action. Turning plates off purges at once, as today.
 
 **Surfaces.** `in_app`: the person's own screens (grid tiles, viewer, video player, posters, the analyst's thumbnails,
 the following screen). `shares`: what a share recipient's viewer shows (share list and detail, `thumbnail`, `preview`,
-`full`). `exports`: files that leave the app: the library zip (`src/services/library/zip_writer.py`), the print export
+`full`, and the share video of section 4.12), always served as a burned copy when its action is not `show` (section
+4.10). `exports`: files that leave the app: the library zip (`src/services/library/zip_writer.py`), the print export
 (job kind `library_print_export`), and, through a share, the share `download` and the share zip; a file that leaves
 through a share takes the stricter of `shares` and `exports`. **Workspace dataset exports** (`export_single_class*.py`)
 are training data for the person's own classes and are never blurred, covered or stripped of boxes; they keep their own
@@ -308,20 +325,23 @@ action outside the list, raises; no reader guesses `show`.
 off); a photo's `plate_read` `done` or settled (`no_vehicle`, `no_plate`, `below_read_floor`) (or plates off); a
 video's `video_object_reads` `done` (or plates off). Otherwise the tile or video carries `redact_pending: true` and the
 frontend draws a placeholder instead of the picture (and does not start playback); the person still owns the bytes, but
-a covered surface never draws them uncovered.
+a covered surface never draws them uncovered. On the `shares` surface the same rule decides whether a burned copy can be
+made at all: while the analysis is not settled the share item is pending (section 4.10) and no copy is started.
 
 **Video.** The backend serves a **redaction track** per video (section 4.9): for each subject whose action is not `show`,
 time spans with a box and a style, built from the boxes stored per sampled frame (faces on their frames; vehicles from
 the new per-track sample boxes, with the plate's place inside the vehicle box taken from the track's best still).
 The player draws them while the video plays. Posters are drawn with the boxes of the poster frame. Storyboard sheets and a
 Live photo's motion clip have no boxes per picture, so on a surface whose action for a subject is not `show` they are not
-served (the scrubber shows no thumbnails; `motion_url` is `null` with the served reason). Shares serve no video today
-(section 1.5); when a later plan adds share video playback, it serves the same track under the share's scope.
+served (the scrubber shows no thumbnails; `motion_url` is `null` with the served reason). Shares play video from a
+burned copy (sections 4.11, 4.12), never with a redaction track: the recipient's browser never receives the uncovered
+bytes.
 
-**Limits the docs state** (owner's 12 Dec choice: display-time blur): on a display surface the picture or video bytes are
-the stored ones and the blur is drawn over them, so a recipient who saves a share picture through the browser gets it
-unblurred; only files that leave through a download, a zip or a print export have the blur burned in. A face or plate
-that appears for less than one sampling interval in a video may have no box and is not covered.
+**Limits the docs state** (owner, 12 Dec): in the owner's own app the picture or video bytes are the stored ones and the
+blur is drawn over them (the owner owns the bytes); everything a share sends and every file that leaves has the blur or
+cover in its pixels, so a recipient who saves a share picture or video gets it covered. A face or plate that appears for
+less than one sampling interval in a video may have no box and is not covered; the burn-in pads each box in time
+(section 4.11) but cannot cover what was never sampled.
 
 ### 4.3 Video plates: storage
 
@@ -488,6 +508,12 @@ size named, failing on a sequential scan of `box_state`, `items`, `video_still_b
 | Q11 | Redact boxes of a page of photos: faces by `photo_key = ANY`, plate boxes by `items.photo_key = ANY`; for video tiles the poster frame's faces (`video_frame_key`) and the tracks' `sample_boxes` at `poster_t_s` | `fk_index('faces', 'photo_key')`, `fk_index('faces', 'video_frame_key')`, `ix_items_photo_key`, PK of `video_object_tracks` | page | 1M faces |
 | Q12 | The sweep's work list: ledger rows of kind `video_track_places` or `video_object_reads`, `done`, with `(updated_at, photo_key)` after the cursor | `ix_analysis_ledger_video_done` | 500 videos per sweep step | 100k videos |
 | Q13 | A video's redaction track: its face boxes per frame and its vehicle tracks' `sample_boxes` with their best still's `region` boxes, in a time range | `fk_index('faces', 'video_frame_key')` + `uq_video_frames_time`, PK of `video_object_tracks`, `ix_video_still_boxes_parent` | 900 frames; 20,000 spans per answer (else page by `from_s`, `to_s`) | the longest video at 900 frames |
+| Q14 | One burned copy by its key: `(project_id, photo_key, part, privacy_revision, styles, box_digest, recipe)`, read or inserted `ON CONFLICT DO NOTHING` then read (section 4.10) | `uq_outbound_copies_key` | 1 row | 1M copies |
+| Q15 | Copies of an older privacy revision, keyset `(privacy_revision, copy_key)` (the sweep) | `ix_outbound_copies_revision` | chunks of `CHUNK` | 1M copies |
+| Q16 | Copies not served for `OUTBOUND_KEEP_UNUSED_DAYS`, and failed copies older than a day, keyset `(used_at, copy_key)` (the sweep) | `ix_outbound_copies_used` | chunks of `CHUNK` | 1M copies |
+| Q17 | The copy state of a page of share or zip items: `photo_key = ANY(:keys)` with the page's styles and current revision; boxes of the page by Q11 | `uq_outbound_copies_key` (leads with `project_id, photo_key`), Q11's indexes | page, or `ZIP_MAX_PHOTOS` in slices of 500 | 1M copies, page of 200 |
+| Q18 | A video's ledger stamp: its `analysis_ledger` rows (`kind`, `analyser_id`, `state`, `updated_at`), digested in Python | PK `(photo_key, kind)` of `analysis_ledger` | one video's rows | 100k videos |
+| Q19 | The share lists with videos (links, partners, shared albums): today's share list statements with the video exclusion removed and `media_kind`, `duration_s` read | today's share list indexes [U: `rg -n "media_kind" src/db/repos/share_reads.py src/services/sharing/links.py src/services/sharing/partners.py`] | page | today's plan-test sizes |
 
 **Q1's shape is measured before PV5 starts** (row W2a, coordinator, DB tier, runs while PV0 codes): today's
 `vehicles_sql` with the `count` sort on `tests/db/_plate_text_world.py` scaled to 1M plate boxes and 50k folds, first
@@ -566,7 +592,15 @@ The owner's rule (12 Dec): look-alike characters improve search; two different r
   `src/services/erasure/catalogue.py` (`CATALOGUE`, `tests/storage/test_erasure_catalogue.py`) by PV0.
 - **Search** (PV5): the library plate filter and the typed search include videos (Q10); the word search weight C rule of
   0067 is unchanged.
-- **Shares and exports** (PV7, PV8): display and files follow section 4.2; `include_plate_text` gates text as today.
+- **Shares and exports** (PV7, PV8, PV11 to PV13): display and files follow sections 4.2 and 4.10 to 4.12;
+  `include_plate_text` gates text as today.
+- **Burned copies** (PV0, PV8, PV11): `outbound_copies` rows go with their photo or video (`ON DELETE CASCADE`) and are
+  registered in `CATALOGUE` as photo-subject rows; their files go through a new erasure entry `outbound:<image id>`
+  (the prefix `derived/exports/outbound/<image id>/`), written by the photo chunk beside `derived:`; a project delete
+  removes them with every derived file. A change of the privacy row or of the boxes makes a new key, so an old copy is
+  never served again, and the sweep deletes it (Q15, Q16). A copy holds no plate text, no names, no EXIF and no video
+  metadata or GPS track; purging faces or plate text therefore leaves only copies that cover more than is now stored,
+  which the sweep ages out.
 
 ### 4.8 "Is a vehicle following me": the rule, its storage and its sweep
 
@@ -686,28 +720,271 @@ spans: [{kind, style, t0_s, t1_s, box}], pending: bool, next_from_s}` for the su
 - `pending: true` while the rule of section 4.2 says the boxes are not all there; the player then shows the poster and
   the served sentence and does not start.
 
-**Files that leave the app** (PV8): `src/domain/redaction.py` (pure: the pixel rectangles of the boxes, the digest of
-boxes + actions + `REDACTION_VERSION`) and `src/services/privacy/redaction_render.py` (Pillow: Gaussian blur of each
-`blur` rectangle, radius `max(8, 0.15 * min(w, h))` of the rectangle, from Pillow 13's `GaussianBlur` page; an opaque
-fill for `cover`; saved as JPEG at the derived files' quality **without EXIF**, so no position or embedded thumbnail
-leaves). The source is the largest display rendition the derived-file engine already makes for the photo
-(`rendition_store_key`, imported by `src/routers/curation/sharing/_pictures.py`), never the original, so RAW and HEIC
-originals are handled and the original file is never replaced. A redacted file is a derived file keyed by the photo's
-content key and the digest [U: the key helper, `rg -n "def .*key" src/domain/derived_keys.py`], rendered by the job
-`privacy_redact` (kind in new `src/config/job_kinds/privacy_redact.py`, task `src/tasks/privacy_redact.py`, route on
-`TaskQueues.LIBRARY`; idempotency key = photo + digest). The share `download` route (`_pictures.send_download`) answers
-503 `redaction_pending` with `Retry-After` and queues the render until it exists, then serves the redacted JPEG (file
-name `.jpg`); the share zip (`src/services/sharing/share_zip.py`), the library zip (`zip_writer.py`) and the print export
-render inside their own jobs. A video in a library zip on a surface whose action is not `show` is left out and counted
-(`video_not_redactable`), because burning into video is not built [U: whether the library zip packs videos,
-`rg -n media_kind src/services/library/zip_writer.py src/services/library/zip_export.py`]. Workspace dataset exports are
-not touched.
+**Shares and files that leave the app** (PV8 pictures, PV11 video, PV12 zips, PV13 share video): burned copies,
+section 4.10. Workspace dataset exports are not touched.
 
-**Shares on display** (PV7): the share list and detail (`src/services/sharing/views.py`, share wire models) carry
-`redact` and `redact_pending` for the share's `shares` actions, from the same service; `shared_plate_text` serves text
+**Shares on display** (PV7 the text, PV13 the lists): a share's pictures are burned copies, so the share viewer draws no
+boxes and the share wire models carry no `redact` list. `shared_plate_text` (`src/services/sharing/views.py`) serves text
 only when `text_served(effective_action(..., 'shares'), scope.include_plate_text)`; `motion_url` is `null` on a share
-whose action is not `show`. The share viewer draws the boxes. **The analyst and following** (PV7): `VehicleSighting`,
+whose action is not `show`; the share list and detail carry `picture_pending` per item (Q17) so the viewer draws a
+placeholder without asking for a picture that is not ready. **The analyst and following** (PV7): `VehicleSighting`,
 `Vehicle` (cover) and `FollowingAlert` (cover) gain `redact` and `redact_pending` for the `in_app` surface.
+
+### 4.10 Burned copies for everything that leaves the account [P]
+
+The owner's rule (12 Dec): anything sent to a person outside the owner's account is a server-made copy with the blur or
+cover baked in; the owner's own viewing keeps display-time blur. This section is the one mechanism for photos (PV8) and
+videos (PV11); zips (PV12) and share video (PV13) use it.
+
+**Styles of a send.** `styles(values, sends) -> Styles` (pure, `src/domain/redaction.py`, PV8) gives one style per
+subject, `show`, `blur` or `hide`, for what is being sent: a share picture or share video playback takes the `shares`
+action; a share download or share zip takes the stricter of `shares` and `exports`; a library zip or print export takes
+`exports`. Its canonical text is `face=<style>;plate=<style>` (nine values). **A redaction applies** when a style is not
+`show` and the item holds at least one box of that subject (Q11 for pictures, Q13 for a video); a settled item with no
+such box is sent as today (pictures) or by the rules of section 4.12 (video), with no copy. An item whose analysis is
+not settled under the rule of section 4.2 is pending with reason `waiting_for_analysis` and no copy is started.
+
+**Table** (migration 0078, PV0). `outbound_copies`: `copy_key bigint` identity PK; `copy_id uuid NOT NULL UNIQUE`
+(server default `UUIDV7`, the wire id of a share video file); `project_id` (`project_column()`, forced row security);
+`photo_key bigint NOT NULL REFERENCES photos ON DELETE CASCADE`; `part text NOT NULL CHECK (part IN ('pictures',
+'video'))` (a video has both: its burned poster pictures and its burned file); `privacy_revision integer NOT NULL`;
+`styles text NOT NULL` (check: the nine canonical values); `box_digest text NOT NULL CHECK (box_digest ~
+'^[0-9a-f]{64}$')`; `recipe smallint NOT NULL` (`REDACTION_VERSION` for pictures, `BURN_RECIPE` for video: raised with
+any change of what a copy holds); `ledger_stamp text NULL` with `CHECK ((part = 'video') = (ledger_stamp IS NOT NULL))`;
+`state text NOT NULL DEFAULT 'pending' CHECK IN ('pending','ready','failed')`; `reason text NULL` with `CHECK ((state =
+'failed') = (reason IS NOT NULL))`; `method text NULL CHECK IN ('picture','copy','segments','full')`; `fallback text
+NULL` (section 4.11's closed list, only with `method = 'full'`); `bytes bigint NULL`; `job_id uuid NULL`; `made_at
+timestamptz NULL`; `used_at timestamptz NOT NULL DEFAULT now()`; `created_at`. Indexes: `uq_outbound_copies_key UNIQUE
+(project_id, photo_key, part, privacy_revision, styles, box_digest, recipe)` (Q14, Q17), `ix_outbound_copies_revision
+(project_id, privacy_revision, copy_key)` (Q15), `ix_outbound_copies_used (project_id, used_at, copy_key)` (Q16),
+`fk_index('outbound_copies', 'photo_key')` (the cascade).
+
+**Cache key** (owner: keyed by the item, the privacy-setting revision and the box revision). The key is `(photo_key,
+part, privacy_revision, styles, box_digest, recipe)`. `privacy_revision` is `privacy_policies.revision` when the copy was
+asked for; `styles` follows from it. The **box revision** is `box_digest` = SHA-256 of the canonical JSON of the
+photo's content identity (`photos.content_sha256`, else the file facts the refresh rule compares [U: `rg -n
+"content_sha256|def " src/domain/photo_refresh.py`]; so a file edited in place makes a new key), the styles, the recipe
+and the boxes the styles cover: for pictures the `redact` boxes of Q11 (kind, box rounded to 1e-4), sorted; for a video
+the per-sample track boxes of Q13 that section 4.11 burns, in time order. A video copy also records its `ledger_stamp`:
+the digest of the video's `analysis_ledger` rows (Q18). The files live at `store/projects/<key>/derived/exports/
+outbound/<image id>/<copy id>/` (`store_kind_key(..., 'exports', 'outbound', ...)`, a writable kind already sent by the
+Rust front; helper `src/domain/outbound_keys.py`, PV8): `thumb_256.jpg`, `thumb_512.jpg`, `preview_1600.jpg`,
+`full.jpg` for `pictures`, `video.mp4` for `video`.
+
+**Invalidation.** A change of the privacy row moves `revision`, and a change of a box or of the content moves the
+digest; either way the next request computes a new key, so an old copy is never served again. Nothing is rewritten in
+place. Serving a picture recomputes the digest from that one photo's boxes (Q11 for one photo; exact). Serving a video
+computes the digest once per playback open (Q13, at most 900 frames) and names the copy's `copy_id` in the file URL;
+each byte-range request then checks only that the row is `ready`, that its `privacy_revision` is the current one and
+that its `ledger_stamp` equals the video's current stamp (Q18, one PK range read). That check is sound because every
+writer that can **add** a box to a video is a ledger-tracked pass (the analysis, the face pass, `library_video_objects`;
+re-analysis forgets the ledger rows, section 4.4a); a box that is only removed (a purge, a person erased) leaves a copy
+that covers more than is stored, never less. A guard test lists the writers of `faces.video_frame_key`,
+`video_object_tracks.sample_boxes` and `region` rows and fails on a writer outside those passes.
+
+**Serving, fail closed** (`src/services/privacy/outbound.py`, PV8, the one function every send calls:
+`copy_for(session, project, item, sends) -> Copy`), in this order: (1) every style is `show`: the caller sends as
+today; (2) the analysis is not settled (section 4.2): `pending(waiting_for_analysis)`, checked **before** the boxes,
+because an unsettled item may simply have no boxes yet; (3) no box of a styled subject: the caller sends as today;
+(4) Q14: `ready` -> the copy (and `used_at` moved, at most once an hour per row,
+by an `UPDATE ... WHERE used_at < now() - interval '1 hour'`); missing -> the row is inserted `pending` and the job
+started with idempotency key `outbound:<copy id>` (`privacy_redact` for pictures, `privacy_video_burn` for video);
+`pending` -> pending; `failed` -> `failed(<reason>)`, and started again when the row failed more than an hour ago. A
+share picture route answers **409 `redaction_pending`** (or `redaction_failed`) with a served sentence and `Retry-After`;
+a share list item says `picture_pending: true`. No path sends the original or an unburned rendition while a redaction
+applies: the share `keep` download (`_pictures.send_download`, which today sends the original for `keep` with location
+policy `store`) sends the burned `full.jpg` named `photo-<n>.jpg` instead. Every share picture route goes through
+`_pictures.send_picture` or `send_download` [E] (`src/routers/curation/sharing/link.py`, `recipient.py`, and the phone
+app's shared-album routes `GET /curation/projects/{project}/library/phone/shared/{share_id}/photos/{image_id}/thumbnail`,
+`.../preview`, `.../download` in `src/routers/curation/phone.py`), so the check sits in those two functions and a test
+calls every share picture route of the contract with a redacted photo and expects no original byte.
+
+**The picture job** (`privacy_redact`, PV8; kind in new `src/config/job_kinds/privacy_redact.py`, task in new
+`src/tasks/privacy_redact.py`, route on `TaskQueues.LIBRARY`, `writes_store=True` as `library_zip`): params are up to 200 copy keys (one share page asks
+once, idempotency key = digest of the page's copy keys; a single picture request asks for one). Per copy it re-reads the
+boxes, recomputes the digest and ends the row `superseded` (deleted) when it no longer matches; else it reads the whole
+frame the engine makes for a share `full` (`whole_frame_store_key(photo, min(long side, 8192))`, never the original, so
+RAW and HEIC are handled), blurs each `blur` rectangle (Pillow `GaussianBlur`, radius `max(8, 0.15 * min(w, h))` of the
+rectangle), fills each `hide` rectangle opaque, saves `full.jpg`, then the 1600, 512 and 256 renditions from the burned
+frame (`Image.thumbnail`, the qualities of `RENDITIONS`), all **without EXIF**, writes them, and sets the row `ready`
+with `method = 'picture'`. A video's `pictures` part is the same job on the poster frame with the poster boxes of Q11.
+
+**The sweep** (`outbound_sweep`, PV8; LIBRARY queue, project scope, `maintenance`, `auto_resume`): deletes, files
+before rows, the copies of an older privacy revision (Q15) and the copies not served for `OUTBOUND_KEEP_UNUSED_DAYS`
+(30) or failed for more than a day (Q16). Started by a daily beat tick and by a privacy change that moves an action.
+
+### 4.11 Segment-only video burn-in [P]
+
+The owner's words: "I hope we do not have to re-transcode the whole video if it's just a segment that we can slice,
+blur and re-slice quickly." Design: only the GOPs that hold a redacted box are decoded on NVDEC, blurred and re-encoded
+on NVENC with the source's codec parameters; every other GOP is stream-copied; the parts are joined into one file.
+Where the source makes that impossible, one full NVENC re-encode with the same boxes, recorded with a reason. Code:
+pure rules in new `src/domain/video_burn.py` (the plan, the conditions, the per-frame boxes) and
+`src/domain/h264_nal.py` (the length-prefixed NAL walker); I/O in new `src/services/privacy/video_burn/`
+(`probe.py`, `run.py`, `job.py`); NVENC arguments in `gpu_media.burn_args`; input builders in
+`src/services/library/video/ffmpeg.py`. All PV11.
+
+**Boxes per frame** (`video_burn.frame_boxes`). Input: the per-sample boxes PV2 collects for the redaction track
+(`src/domain/redaction_track.py:track_samples`: faces per sampled frame matched by `video_face_tracks`, each vehicle
+track's `sample_boxes` with the plate's place inside it, the whole vehicle box for a track too small to search; PV2
+builds its display spans from the same samples), the styles, the sampling interval `interval_s` and the frame times
+from the probe. For each track and each frame time `t`: between two samples `t_i <= t < t_{i+1}` of the same track no
+more than `2 * interval_s` apart, the box is the linear interpolation of the two sample boxes; it is then padded in time
+(the union of the interpolated boxes over `[t - BURN_PAD_S, t + BURN_PAD_S]`, `BURN_PAD_S = 0.5`) and grown (faces 25%,
+plates 50% each side, as section 4.9). Before a track's first sample and after its last, its end box is held for
+`interval_s` and grown by a further 50% (`BURN_EDGE_GROW`), because the object may have been in view for up to one
+interval unsampled. Output: per frame index, the pixel rectangles to blur or cover (clipped to the frame). A frame is
+**dirty** when it has a rectangle.
+
+**Probe** (`probe.py`): `ffprobe` through the hardened runner (`FFPROBE` beside `FFMPEG` in `ffmpeg.py`, the same input
+rules as `input_args`: `-protocol_whitelist file -f mov`): the video stream's codec, profile, level, `pix_fmt`,
+`field_order`, width, height, `time_base`, `r_frame_rate`, `avg_frame_rate`, `has_b_frames`, rotation side data and the
+extradata hash; every video packet's `pts`, `dts`, `duration`, `flags`, `pos`, `size`. The edit lists come from the
+tracks reader that writes `library_videos.start_offset_s` (migration 0061) [U: the reader, `rg -n "start_offset_s|tracks@"
+src/services src/clients`]. For each keyframe packet the sample is read at `pos`, `size` and walked by `h264_nal` (the
+length size from the avcC) to find an IDR (NAL type 5).
+
+**The plan** (`video_burn.decide(facts, packets, edits, frames) -> SegmentPlan | FullPlan`). A GOP is the packets from
+one IDR to the next in decode order; a GOP is dirty when one of its frames is dirty; adjacent dirty GOPs merge into a
+run. The segment plan is chosen only when **every** condition holds; otherwise `FullPlan(fallback)` with the first
+failing reason of this closed list (`BurnFallback`, also the `outbound_copies.fallback` check):
+
+| Reason | Condition that fails | Why matching is impossible |
+|---|---|---|
+| `codec_not_h264` | the source is H.264 (`avc1`, `avc3`) | HEVC, AV1, VP9 and ProRes cannot be matched: the product encodes H.264 only (`TRANSCODE_TARGET_FAMILY`, `src/domain/video_codec.py`; the A6000 has no AV1 NVENC), and a re-encoded H.264 GOP cannot join an HEVC stream |
+| `profile_unsupported` | 8-bit 4:2:0, profile Constrained Baseline, Main or High, and NVDEC decodes it (`gpu_media.hardware_decodable`) | NVENC cannot produce High 10, 4:2:2 or 4:4:4 H.264 |
+| `interlaced` | `field_order` is progressive | field and MBAFF coding cannot be matched by NVENC's progressive output |
+| `variable_frame_rate` | every packet `duration` equals the first within one tick | the concat demuxer offsets each part by its duration; a part whose frames are not evenly spaced moves every later timestamp |
+| `rotated` | no rotation side data | the boxes are in display orientation and a stream-copied GOP keeps the coded orientation; mixing the two in one file is not attempted |
+| `edit_list` | no edit list, or a single entry that only offsets the composition delay of B-frames | other edits (empty edits, several entries) shift presentation in ways a joined file does not keep |
+| `parameter_change` | one sample description and one frame size throughout | the parts must share codec, frame size and time base (concat demuxer) |
+| `open_gop` | each cut keyframe is an IDR (NAL type 5) and no packet after it in decode order has a smaller `pts` (no leading picture) | a non-IDR keyframe or an open GOP references pictures before the cut, which the re-encoded part replaced; B-frame reordering across a cut is exactly this case |
+| `dirty_majority` | dirty frames are at most 60% of the frames (`BURN_SEGMENT_MAX_DIRTY`) | not impossible, but a full re-encode is then about as fast and has fewer joins |
+| `join_check_failed` | the post-check below passes | the joined file did not keep the source's timestamps or packets |
+
+**Segment path** (`run.py`). (1) **Split** by stream copy at the run boundaries with the segment muxer: input through
+`input_args` (the mov demuxer only), `-map 0:v:0 -c copy -bsf:v h264_mp4toannexb -f segment -segment_times <each
+boundary keyframe's time minus half a frame> -segment_format mp4 -reset_timestamps 1`, written with the `avc3` tag so
+the source's SPS and PPS are in band at the first IDR of every part. (2) **Burn** each dirty run: `-hwaccel cuda` from
+`gpu_media.plan_decode(facts, nvdec, frames='system')`, `-ss <run start>` before the input (a keyframe, so the seek is
+exact), `-frames:v <frames in the run>`, the filter graph from `frame_boxes` (crop, `gblur` with `sigma = max(8, 0.15 *
+min(w, h))` and overlay back for `blur`; `drawbox t=fill` for `hide`; positions per frame by `overlay` expressions with
+`eval=frame` or a `sendcmd` schedule, the lane's choice; a unit test evaluates the schedule in Python at every frame
+time and proves it covers `frame_boxes`), encoded with `gpu_media.burn_args(source)`: `h264_nvenc`, `-profile:v` and
+`-level` of the source, `-coder` of the source's entropy mode (`cavlc` for Baseline), `-pix_fmt yuv420p`, one IDR at the
+start (`-forced-idr 1`, `-g` = the run's frame count, `-no-scenecut 1`), `-bf 0` when the source has no B-frames, else
+the source's B-frame count with `-b_ref_mode disabled`, `-rc vbr -cq 19` with the transcode rate bound, `-fps_mode
+passthrough` and the source's timescale (`-video_track_timescale`), written as an `avc3` part with its own SPS and PPS
+in band. (3) **Join**: the concat demuxer over a list file the job writes, naming only the job's part files
+(`ffmpeg.concat_input_args(list_path)`: `-f concat -safe 1 -protocol_whitelist file`; it refuses a list that names
+anything outside the job's scratch folder, so no library file is ever read by the concat demuxer, which
+`src/services/library/video/ffmpeg.py` forbids today for that reason), `-c copy`, a second input of the source through
+`input_args` for audio (`-map 0:v:0 -map 1:a:0?`; audio is copied when its codec is in `BROWSER_AUDIO`, else encoded to
+AAC once for the whole track, never per part), `-map_metadata -1 -map_chapters -1` and no data streams (no GPS track,
+no metadata leaves), `-tag:v avc3 -movflags +faststart`. (4) **Post-check** (pure, `video_burn.check_join`, over the
+probes of the source and the output) before anything is committed: the same frame count and every video `pts` equal to
+the source's (after one constant shift); `dts` strictly increasing; every packet of a copied GOP holds the source
+packet's VCL and SEI NAL units unchanged (by hash) and, on its IDR, only parameter sets equal to the source's avcC
+sets; audio packets equal the source's when copied; both stream durations equal the source's within one frame and one
+audio frame. A failure throws the parts away and runs the full path with `join_check_failed`.
+
+**Full path.** One NVDEC decode, the same filter graph over every frame, one NVENC encode (`gpu_media.burn_args` with
+the transcode rate bound), the source's resolution up to H.264 NVENC's 4096 limit (scaled down to fit above it), HDR
+tone-mapped to SDR as every transcode (`transcode.video_filter`), audio and metadata as in the join. **No boxes** (a
+share copy of section 4.12 with nothing to cover): a matchable source is a pure stream copy into a metadata-free MP4
+(`method = 'copy'`); any other is the full path with its reason.
+
+**The job** (`privacy_video_burn`, kind in PV8's `src/config/job_kinds/privacy_redact.py`, task in
+`src/tasks/privacy_redact.py`, route `TaskQueues.MEDIA_TRANSCODE`: the `media-transcode-worker`, which owns NVDEC and
+NVENC on `MEDIA_GPU_ID`). Project scope, `soft_limit_s` 2 h and `hard_limit_s` 2 h 5 min as `library_video_transcode`,
+`max_queue_wait_s` 2 h 10 min, `exclusive_group='privacy_video_burn'`, `exclusive_scope='image_id'`,
+`gpu_affinity='none'`, `writes_store=True`, `auto_resume=True`; NVENC only (`gpu_media.NVENC_ONLY`: a worker without
+NVENC is not offered the job; a run that cannot open the encoder ends the row `failed(encoder_unavailable)`). Idempotency
+key `outbound:<copy id>`. Steps: read the row and the boxes (Q13), recompute the digest and the ledger stamp (Q18), and
+end `superseded` (row deleted) when either differs from the row; probe; plan; run; check; commit `video.mp4` whole
+(`reserve_path` then `commit`, as the clip job does); set the row `ready` with `method`, `fallback` and `bytes`; the job
+result carries `gpu_media.record('burn', ...)` (encoder, decoder, CPU fallback reasons) and the timings per step. No
+database transaction is open across an ffmpeg run. **Resume:** finished parts are staged in the store under
+`.../<copy id>/parts/` and listed in the job's checkpoint with their SHA-256 (`src/db/repos/jobs.py:checkpoint`); a
+re-delivered job reuses every listed part whose hash matches and makes only the rest; the parts folder is deleted after
+the commit. Counts and codes only in logs.
+
+**Verification** (owed rows W8, W9; the tests are written by PV11 and run by the coordinator on GPU 0 or 1). Public
+video only: video set V (`scripts/datasets/video_set_v.py`, manifest `manifests/video_set_v.json`): its `phone_h264`
+clips (libx264 defaults: B-frames, long GOPs), `phone_hevc`, `rot90`, `fps60`, and three derives PV11 adds to
+`scripts/datasets/_video_set_v_ffmpeg.py` and `_video_set_v_derive.py`: `dashcam_h264` (60 s, 1920x1080, 30 fps, Main,
+no B-frames, closed 2 s GOPs, AAC), `open_gop_h264` (x264 `open-gop=1`) and `vfr_h264` (irregular frame times).
+Synthetic track rows put redacted boxes on chosen frames, so the clips need no real face or plate.
+- `tests/live/test_video_burn_pixels.py`: decodes the source and the output frame by frame (rawvideo through the
+  hardened runner, NumPy); in every frame inside a redacted span, every `hide` rectangle equals the fill (within YUV
+  rounding) and every `blur` rectangle differs from the source and keeps at most 20% of the source's Laplacian
+  variance; outside the rectangles in re-encoded GOPs PSNR >= 35 dB; in copied GOPs the decoded frames are bit-equal;
+  the frame count is equal. Run on every clip, so each fallback output is checked too.
+- `tests/live/test_video_burn_packets.py`: ffprobe with `-show_data_hash sha256` on both files; every non-key packet of
+  a copied GOP has the source packet's hash, `pts` and `dts` (after the constant shift); every key packet of a copied GOP
+  equals the source's once its in-band SPS and PPS (equal to the source's avcC sets) are removed.
+- `tests/live/test_video_burn_sync.py`: the video and audio durations equal the source's within one frame and one audio
+  frame; the first `pts` of each stream keeps the source's offset; copied audio packets keep their hashes.
+- `tests/live/test_video_burn_fallbacks.py`: `phone_hevc` gives `full`/`codec_not_h264`, `rot90` `rotated`, `vfr_h264`
+  `variable_frame_rate`, `open_gop_h264` `open_gop`; `dashcam_h264` gives `segments`; `phone_h264` gives `segments` or
+  `full`/`join_check_failed`, recorded.
+- `tests/live/test_video_burn_resume.py`: a job stopped after its first part and re-delivered reuses that part and writes
+  the same bytes as an uninterrupted run.
+
+**Speed bar** (registered here, before any measurement; row W9). On `dashcam_h264` with one synthetic face track whose
+samples span 5 s: the segment path's wall time from probe to commit is at most **0.35** of the full path's on the same
+clip and boxes (medians of 3 runs each, same card, same session); on a 10-minute derive of the same encode with the same
+5 s span, at most **0.10**. Both outputs must pass the pixel, packet and sync tests. The `phone_h264` ratio is recorded
+with no bar. A miss is reported with the per-step timings of the job result; the bars are not moved after the run.
+
+**Browser playback of a joined file** (row W10). The `avc3` output plays in Chromium, Firefox and WebKit through a
+junction (no `error` event; `currentTime` passes each part boundary; the last frame is reached). Rule registered now: if
+an engine refuses `avc3`, the join is repeated with the `avc1` tag and the parameter sets still in band; if that also
+fails, share **playback** uses the full path (`fallback = 'browser_join'`, added to the list then) and the segment path
+stays for downloads and zips; the docs say which.
+
+### 4.12 Share video playback and videos in zips [P]
+
+Shares serve no video today (section 1.5). PV13 adds it to links, partner shares and shared albums; PV12 adds videos
+to share zips and library zips. Services in new `src/services/sharing/videos.py`; route helpers in new
+`src/routers/curation/sharing/_videos.py` (beside `_pictures.py`, the same share rule first: `files.shared_source`, the
+one 404).
+
+**Which file a share sends** (`videos.share_file(scope, image_id, sends) -> ShareFile`):
+1. a redaction applies (section 4.10) -> the burned copy (`part = 'video'`), or pending, or failed;
+2. else the original, only when the share's details choice is `keep`, the library's location policy is `store` and the
+   in-app playback decision is `direct` (`src/services/library/video/playback.py`) (the same rule as a `keep` photo
+   download);
+3. else a **share copy**: the same job with no boxes (`styles = 'face=show;plate=show'`), a metadata-free stream copy or
+   full encode, so no GPS track, no embedded metadata and no format the browser cannot open leaves.
+
+Playback takes the `shares` styles; a download takes the stricter of `shares` and `exports`.
+
+**Routes** (wire in new `src/schemas/curation/shared_video.py`; each refuses with the share's own 404 rules):
+
+| Route | Answer |
+|---|---|
+| `GET /curation/s/{link_id}/videos/{image_id}/playback`, `GET /curation/shared/albums/{share_id}/videos/{image_id}/playback`, `GET /curation/shared/partners/{partner_id}/videos/{image_id}/playback` | `SharedVideoPlayback {state, file_url, poster_url, duration_s, width, height, mime, words, retry_after_s}` with `state` one of `ready`, `preparing`, `failed`; `file_url` names the copy by `copy_id` (or `original`) |
+| `GET .../videos/{image_id}/file` (same three prefixes), query `copy` | the file through `store_response` (the Rust front honours one byte range, `src/core/store_response.py`); 409 `redaction_pending` with `Retry-After` when the named copy is not `ready`, not of the current revision or not of the current ledger stamp (section 4.10) |
+| `GET .../videos/{image_id}/download` (same three prefixes) | as `file` with the download styles and `Content-Disposition: attachment; filename="video-<n>.mp4"`; 404 `download_off` when the share does not allow downloads |
+
+The share lists (Q19: `src/services/sharing/links.py`, `partners.py`, the shared-album reads) include videos under the
+same share rule as photos; the item wire gains `media_kind`, `duration_s` and `picture_pending`; a video's thumbnail and
+preview are its burned poster (`part = 'pictures'`) through `_pictures.send_picture` when a redaction applies. The
+phone app's shared-album routes keep serving pictures only (section 11, open question 1).
+
+**Zips** (PV12). The share zip (`src/services/sharing/share_zip.py`) and the library zip (`src/services/library/zip_job.py`)
+pack videos instead of leaving them out: a video entry is the file rule above with the zip's styles (share zip: the
+download styles; library zip: `exports`; with no redaction, the library zip packs the original for `keep` and the share
+copy for any other details choice, since a video copy carries no position at all). Photos in either zip are the burned
+`full.jpg` when a redaction applies. The zip **start** routes (`POST /curation/s/{link_id}/zip`, `POST
+/curation/projects/{project}/library/exports/zip`) read the copy state of every item that needs one (Q17, in slices):
+missing picture copies are made inside the zip job (the picture job's function, rows written so later sends reuse
+them); a video whose copy is not ready answers **409 `zip_redaction_pending`** with `Retry-After`, starts the burns and
+serves "Some videos are still being prepared with faces and plates covered. Try again in a few minutes." No zip job
+waits on another job. The zip job re-checks at its start and leaves out, counted in the manifest as
+`video_redaction_pending`, a video whose copy is not ready then; nothing is packed unburned. The print export takes
+photos only, burned when a redaction applies.
 
 ---
 
@@ -732,9 +1009,15 @@ only (no frontend wording of a decision).
   the new route (no copy kept).
 - **Blur and cover drawing** (PV10): `RedactLayer.svelte` draws one absolutely positioned element per served `redact`
   box (`backdrop-filter: blur(...)` for `blur`, an opaque fill for `cover`) over `PhotoTile.svelte`, the viewer
-  (`PhotoViewer.svelte`), the share viewer (`frontend/src/routes/s/`), the analyst timeline, the following cards, and over
-  the video player from the served redaction track (spans switched on `requestVideoFrameCallback`, with `timeupdate` as
-  the fallback); `redact_pending` draws the placeholder. No frontend reads the privacy row to decide.
+  (`PhotoViewer.svelte`), the analyst timeline, the following cards, and over the in-app video player from the served
+  redaction track (spans switched on `requestVideoFrameCallback`, with `timeupdate` as the fallback); `redact_pending`
+  draws the placeholder. The share viewers draw nothing over pictures: they receive burned copies. No frontend reads the
+  privacy row to decide.
+- **Share video and pending pictures** (PV14): the share viewers (`frontend/src/routes/s/`, the shared-album and partner
+  screens) show video tiles with their poster and duration, play a video from `GET .../videos/{image_id}/playback` in a
+  plain `<video>` element over `file_url`, show the served words and retry after `retry_after_s` while `preparing`, draw
+  a placeholder for an item with `picture_pending` (and for a picture answer 409 `redaction_pending`), offer the video
+  download when allowed, and show the served sentence of a 409 `zip_redaction_pending`.
 - **Processing** (PV10): the Plates row for photos and videos is served like the Faces row; nothing new to decide.
 - Each screen is opened in a browser at desktop and 430 px by the coordinator's wave (full-page screenshots, viewed).
 
@@ -745,14 +1028,15 @@ only (no frontend wording of a decision).
 | Standard | Applies to | Checked by |
 |---|---|---|
 | Integer keys inside, public ids outside | all new tables and wire ids (`alert_id` UUID; sighting ids from `crop_id`, `image_id`; still by `t_ms`) | wire-model tests reject integer-key fields; review question |
-| SQL only in repositories; no query per row | Q1 to Q13; look edges from one batch | layering ratchet (`scripts/codegen/check_layering.py`); review |
-| Keyset paging, never `OFFSET` | every list route | tests on cursor round-trips; `rg OFFSET` in the new repos is empty |
-| An index and a plan test as `op_app` per query | Q1 to Q13 | `tests/db/test_*_plans.py` (DB tier, coordinator's wave) |
-| Fail closed | privacy actions, redaction pending, stage switches, engine down, purge race | red-first unit tests for each refusal |
+| SQL only in repositories; no query per row | Q1 to Q19; look edges from one batch; copy state per page (Q17) | layering ratchet (`scripts/codegen/check_layering.py`); review |
+| Keyset paging, never `OFFSET` | every list route and sweep | tests on cursor round-trips; `rg OFFSET` in the new repos is empty |
+| An index and a plan test as `op_app` per query | Q1 to Q19 | `tests/db/test_*_plans.py` (DB tier, coordinator's wave) |
+| Fail closed | privacy actions, redaction pending, burned copy not ready or failed, unchecked join, stage switches, engine down, purge race | red-first unit tests for each refusal; the share-route sweep test of section 4.10 (no original byte from any share route while a redaction applies) |
+| Untrusted files through ffmpeg | the burn-in's probe, split, burn and join | inputs only through `input_args` and `concat_input_args` (a list naming only the job's own parts); the existing ffmpeg guard tests extended; NVENC arguments only in `gpu_media` (`test_gpu_media_guard.py`) |
 | Lock rule: a person's decision is never overwritten | dismissed alerts (merge keeps state), known vehicles, typed photo readings | sweep merge tests |
 | No shims, no dead code | `/vehicles/{id}/photos`, `plate_text/policy` routes, `faces_allowed`/`library_faces` parameters, `plate_text_policies` names | unused-code ratchet; caller sweep with an `rg` zero check per removed name (section 8) |
 | Class identity by name | `VEHICLE_CLASSES` names, `class_name` columns | existing guards |
-| Handlers never block; long work to jobs | redaction render, video follow-up, sweep | review; no Pillow import under `src/routers` |
+| Handlers never block; long work to jobs | picture render, video burn-in, video follow-up, sweeps; zip start answers 409 instead of waiting | review; no Pillow import and no ffmpeg run under `src/routers`; no job waits on another job |
 | Contract from code | every route and wire change | `make contracts` + `make contracts-check` exit code |
 | Format, lint, type gates | every touched file | hooks on touched files; `npm run check` + vitest for frontend |
 | Docs vs code | every new route and setting | `scripts/docs/check_docs_vs_code.py` |
@@ -767,7 +1051,7 @@ the `video_track` target, and the coordinator renumbers whichever merges second 
 No other lane of this plan adds a migration: a lane that finds a missing column stops and reports.
 
 - `0078_privacy_and_video_reads`: section 4.2 (rename + display columns), 4.3 (still boxes, `still_box_texts`, track
-  columns, ledger kinds and index), 4.8 (following tables). `SET LOCAL lock_timeout` as 0077. Downgrade reverses each
+  columns, ledger kinds and index), 4.8 (following tables), 4.10 (`outbound_copies` with its checks and indexes). `SET LOCAL lock_timeout` as 0077. Downgrade reverses each
   step (the rename back as 0074's downgrade does).
 - `0079_plate_lookalike_keys`: section 4.6 (`txt.lookalike_key`, the grant, `ix_box_state_text_key` built
   `CONCURRENTLY`, the chunked refresh of `txt.item_box_text`). Downgrade drops the index and rebuilds the copies from the
@@ -794,17 +1078,29 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 | B | PV5 `v8-pv-analyst-api` | PV0 merged and W2a reported |
 | B | PV6 `v8-pv-following` | PV0 and plan 14 TK11a merged |
 | B2 | PV4b `v8-pv-video-plates` | PV3 and PV4a merged |
-| C | PV7 `v8-pv-redact-surfaces` | wave B (with PV4b) merged, contracts regenerated |
-| C | PV8 `v8-pv-redact-files` | wave B merged |
-| C | PV9 `v8-pv-ui-analyst` | wave B merged, contracts regenerated |
+| B2 | PV8 `v8-pv-redact-files` (burned copies, pictures) | PV0, PV1 and PV2 merged |
+| C | PV7 `v8-pv-redact-surfaces` | waves B and B2 merged, contracts regenerated |
+| C | PV9 `v8-pv-ui-analyst` | waves B and B2 merged, contracts regenerated |
+| C | PV11 `v8-pv-video-burn` (segment-only burn-in) | PV2 and PV8 merged |
 | D | PV10 `v8-pv-ui-privacy` | wave C merged, contracts regenerated |
+| D | PV12 `v8-pv-outbound-zips` | PV8 and PV11 merged |
+| D | PV13 `v8-pv-share-video` | PV7, PV8 and PV11 merged, contracts regenerated |
+| E | PV14 `v8-pv-ui-share-video` | PV12 and PV13 merged, contracts regenerated |
+
+The coordinator rebuilds the `ffmpeg-base` image with PV11's ffprobe change (`make ffmpeg-base`) once PV11 merges, before
+rows W8 to W10; no lane builds an image.
 
 **Shared files and who owns them** (S16). Each hotspot has one writer per wave; the others do not touch it.
 
 | File | Owner in its wave | How the others stay out |
 |---|---|---|
-| `src/tasks/app.py`, `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py` | B: PV6 (new `library_following` modules); C: PV8 (`privacy_redact`) | PV4a adds its kind to the existing `job_kinds/library_video.py`, `task_routes/library_video.py` and `src/tasks/library_video.py`, so it touches no list |
-| `src/tasks/periodic.py`, `beat_schedule.py`, `task_routes/periodic.py` | B: PV6 | PV1 changes only the retention service |
+| `src/tasks/app.py`, `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py` | B: PV6 (new `library_following` modules); B2: PV8 (new `privacy_redact` modules, which hold `privacy_redact`, `outbound_sweep` and, from PV11, `privacy_video_burn`) | PV4a adds its kind to the existing `job_kinds/library_video.py`, `task_routes/library_video.py` and `src/tasks/library_video.py`, so it touches no list; PV11 adds its kind and route inside PV8's modules |
+| `src/tasks/periodic.py`, `beat_schedule.py`, `task_routes/periodic.py` | B: PV6; B2: PV8 (the daily `outbound_sweep` tick) | PV1 changes only the retention service |
+| `src/services/curation/privacy_policy.py` | B: PV1; B2: PV8 (starts `outbound_sweep` when an action changes) | |
+| `src/routers/curation/sharing/_pictures.py` | B2: PV8 | PV13 puts video in new `_videos.py` |
+| `src/services/sharing/views.py`, share list services and share wire models | C: PV7 (text gate, `motion_url`); D: PV13 (videos in the lists, `media_kind`, `picture_pending`) | |
+| `src/services/library/video/gpu_media.py`, `ffmpeg.py` | C: PV11 | |
+| `src/services/sharing/share_zip.py`, `src/services/library/zip_job.py`, `zip_writer.py`, `zip_export.py` | D: PV12 | PV8 changes no zip; PV13 changes no zip |
 | `src/routers/curation/__init__.py` | B: PV1 replaces the `plate_text_policy` import line (line 54) with `privacy`; PV6 adds `library_following` among the `library_*` imports (lines 87-106) | separate hunks more than 30 lines apart; PV2 and PV5 put their routes in existing routers |
 | `src/services/library/settings.py`, `src/schemas/curation/library_create.py` | B: PV6 (the `following_*` keys, bounds and machine key; `LibrarySettings`, `LibrarySettingsPatch`; it also replaces `PUT {P}/plate_text/policy` with `PUT {P}/privacy` in the `plate_text_mode` description, line 374) | PV1 sets no setting (faces go through `PATCH {L}/settings`) |
 | `src/schemas/curation/library_organise.py`, `src/services/library/tiles.py`, `photo_detail.py` | B: PV2 | PV5 uses its own schema module |
@@ -815,7 +1111,7 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 | `src/services/erasure/catalogue.py` | A: PV0 (new tables); B: PV1 (`PLATE_TEXT_TABLES`) | |
 | `tests/curation/cross_project_leak/_route_bodies.py` | B: PV1 (the `('PUT', '/plate_text/policy')` body at line 303 becomes `('PUT', '/privacy')`); PV6 (the `alert_id` path parameter in `route_params`, near line 74) | separate hunks; PV5's still route takes `t_ms` as a query parameter, so it adds no path parameter |
 | `docs-site/sidebars.ts` | B: PV2 (`developer-guide/redaction` in the developer category); PV6 (`guides/following` after `guides/plate-text`, line 33) | separate hunks |
-| docs pages | PV0, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV1: `privacy-and-location.mdx`; PV2 then PV8: `developer-guide/redaction.mdx`; PV5: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV7: `guides/library-albums-and-sharing.mdx` | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
+| docs pages | PV0, PV4a, PV4b: `plate-text-dev.mdx` (separate headings, sequential lanes); PV1: `privacy-and-location.mdx`; PV2, then PV8, then PV11: `developer-guide/redaction.mdx` (separate headings, sequential waves); PV5 then PV7: `guides/plate-text.mdx` (including the user text of PV3's Plates row); PV6: `guides/following.mdx`; PV13 then PV12: `guides/library-albums-and-sharing.mdx` (same wave D: PV13 writes the share sections, PV12 adds one zip paragraph under its own heading) | `guides/processing.mdx` and `cropwright/user-guide/*` belong to the `v8-release-docs` lane (plan 14 section 9): PV3, PV9 and PV10 hand their sentences to it in their reports |
 | `contracts/` | every backend lane runs `make contracts` and commits its own | a conflict is resolved by regenerating on the integration branch (coordinator) |
 
 **Caller sweeps** (S5): a lane that removes or renames a name lists every caller below, edits it, and ends with an
@@ -827,7 +1123,9 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 - **Files:** `src/db/migrations/versions/0078_privacy_and_video_reads.py` + `schema_0078/`,
   `0079_plate_lookalike_keys.py` + `schema_0079/`; models in `src/db/models/library_advanced.py` (`PrivacyPolicy`
   replaces `PlateTextPolicy`), `library_video.py` (still box and track columns, `StillBoxText`), new
-  `src/db/models/following.py`, `analysis.py` (kinds, index), `src/db/models/__init__.py`; `src/db/roles.py` (grant on
+  `src/db/models/following.py`, new `src/db/models/outbound.py` (`OutboundCopy`, section 4.10, with the closed lists
+  `COPY_PARTS`, `COPY_STATES`, `COPY_METHODS`, `BURN_FALLBACKS` and the nine canonical `COPY_STYLES` that the checks
+  use), `analysis.py` (kinds, index), `src/db/models/__init__.py`; `src/db/roles.py` (grant on
   `txt.lookalike_key`); `src/db/sql/txt_search.sql` (the function, for a fresh bootstrap) [U: whether bootstrap reads
   this file or only migrations, `rg -n txt_search.sql src/db`]; `src/db/repos/text_search.py` (`_PUT_BOX_TEXT` aggregates
   keys); `src/db/repos/privacy_policies.py` (replaces `plate_text_policies.py`: same statements renamed); new
@@ -836,8 +1134,10 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
   `src/schemas/curation/privacy_display.py` (`RedactBox`, `VideoRedaction`); `src/config/library_plates.py`
   (`PLATE_LOOKALIKES`); `src/domain/region_text.py` (`lookalike_key`).
 - **Registries** (S6): `src/services/erasure/catalogue.py` (`CATALOGUE` entries for `still_box_texts`,
-  `following_alerts`, `following_alert_sightings`, `following_known`), `src/db/phone_marks.py:206 READ_TIME_ONLY`,
-  `src/domain/photo_refresh.py:321` (`_NA` / `_FOLLOW` of `REFRESH_POLICY`), `src/db/table_use.py`,
+  `following_alerts`, `following_alert_sightings`, `following_known`, `outbound_copies`), `src/db/phone_marks.py:206
+  READ_TIME_ONLY`, `src/domain/photo_refresh.py:321` (`_NA` / `_FOLLOW` of `REFRESH_POLICY`; `outbound_copies` needs no
+  action on a refresh because its digest holds the content hash, so the lane picks the bucket that says so [U: the
+  buckets' meaning, `rg -n "_NA|_FOLLOW" src/domain/photo_refresh.py`]), `src/db/table_use.py`,
   `tests/db/_schema_head.py`, `tests/db/test_schema_matches_plan.py`,
   `tests/curation/cross_project_leak/_pg_rows.py`, `tests/storage/_released_names.py` (`privacy_policies` beside the
   released name of `plate_text_policies`).
@@ -852,7 +1152,8 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
   lookalike_key(fold('ABC102'))`; `fold` itself unchanged); `tests/storage/test_plate_text_names_offline.py` gains the
   privacy names (no `plate_text_policies` outside the allow-list above); `tests/db/test_migration_0078.py` and
   `test_migration_0079.py` (upgrade, downgrade, one head; the twin equals `lookalike_key` per row; the refresh leaves
-  `box_state` untouched) **pending wave run**.
+  `box_state` untouched; `outbound_copies` refuses a style, part, method or fallback outside its list, a failed row
+  without a reason and a video row without a ledger stamp, and goes with its photo) **pending wave run**.
 - **Checks:** ruff, mypy, hooks on touched files; `tests/db/test_migrations.py` one-head check if it runs offline [U].
 - **Owed:** migration up/down on a copy of a live-sized database (coordinator); the refresh's duration on the owner's
   library (timing row, no lane number).
@@ -893,7 +1194,11 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 
 - **Model, effort:** Sonnet, high (privacy surface).
 - **Files:** new `src/services/privacy/__init__.py`, `src/services/privacy/redact_boxes.py` (photos, poster frames, the
-  video redaction track), new `src/db/repos/redact_box_reads.py` (Q11, Q13); `src/services/library/tiles.py`;
+  video redaction track; it takes the styles as a parameter, so PV8 and PV11 call it for the `shares` and `exports`
+  styles), new `src/domain/redaction_track.py` (pure: `track_samples`, the per-sample boxes of each face track and
+  vehicle track with the plate's place mapped inside the vehicle box, and the display spans built from them; PV11 adds
+  `frame_boxes` beside them in `src/domain/video_burn.py`, reading the same samples), new
+  `src/db/repos/redact_box_reads.py` (Q11, Q13); `src/services/library/tiles.py`;
   `src/schemas/curation/library_organise.py` (`PhotoTile.redact`, `redact_pending`; `PhotoDetail` the same plus
   `faces_hidden`); `src/services/library/photo_detail.py`; `src/services/library/plate_readings.py` (`hidden`);
   `src/routers/curation/library_video_playback.py` (`GET {L}/videos/{image_id}/redaction`); the storyboard routes in
@@ -1018,37 +1323,51 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
 - **Docs:** `docs-site/docs/guides/following.mdx` (new, sidebar entry), with the settings table and the limits (GPS video
   only; look matching only where the tracker stores a vector).
 
-### PV7 `v8-pv-redact-surfaces` (wave C): shares on display, the analyst and following
+### PV7 `v8-pv-redact-surfaces` (wave C): the share text gate, the analyst and following
 
 - **Model, effort:** Sonnet, high (privacy surface).
-- **Files:** `src/services/sharing/views.py` (share list and detail `redact`, `redact_pending`, `motion_url`; the text
-  gate through `text_served`), the share wire models they fill [U: `rg -n "class Shared" src/schemas/curation`];
+- **Files:** `src/services/sharing/views.py` (the text gate through `text_served`; `motion_url` `null` on a share whose
+  action is not `show`; no `redact` list: share pictures are burned copies, section 4.10);
   `src/schemas/curation/library_vehicles.py`, `src/services/library/sightings.py`, `vehicles.py` (`redact` on sightings
   and covers); `src/schemas/curation/library_following.py`, `src/services/library/following/alerts.py` (cover and
   member redaction).
-- **Red first:** `tests/sharing/test_share_display_redaction.py` (share with `include_plate_text = true` and the default
-  row still serves text; `blur` serves boxes and no text; motion clip not served); `tests/library/test_sightings_redact.py`;
+- **Red first:** `tests/sharing/test_share_text_gate.py` (share with `include_plate_text = true` and the default row
+  still serves text; `blur` or `hide` serves no text; motion clip not served); `tests/library/test_sightings_redact.py`;
   `tests/library/test_following_redact.py`.
-- **Owed:** share viewer screenshots; a shared album opened by a second account in the e2e wave.
-- **Docs:** `docs-site/docs/guides/library-albums-and-sharing.mdx` (what a recipient sees under Blur and Hide, and the
-  display-time limit).
+- **Owed:** analyst and following screenshots in W6.
+- **Docs:** `docs-site/docs/guides/plate-text.mdx` (a short note: the analyst's thumbnails follow the in-app action).
 
-### PV8 `v8-pv-redact-files` (wave C): burned-in redaction for files that leave
+### PV8 `v8-pv-redact-files` (wave B2): burned copies, the picture half
 
-- **Model, effort:** Sonnet, high (privacy surface).
-- **Files:** new `src/domain/redaction.py`, `src/services/privacy/redaction_render.py`, new
-  `src/config/job_kinds/privacy_redact.py` + `src/tasks/privacy_redact.py` + its route, `src/tasks/app.py`,
-  `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py`; `src/routers/curation/sharing/_pictures.py`
-  (`send_download`); `src/services/sharing/share_zip.py`; `src/services/library/zip_writer.py`; the print export writer
-  [U: `rg -l library_print_export src/tasks src/services`].
-- **Red first:** `tests/domain/test_redaction.py` (rectangles; digest changes with boxes or action);
-  `tests/services/test_redaction_render.py` (pixels inside a `blur` rectangle change, inside a `cover` rectangle are the
-  fill, outside are equal on a public COCO image fixture; no EXIF in the output); `tests/sharing/test_share_download_redaction.py`
-  (pending answer, never the original, the stricter of `shares` and `exports`); `tests/library/test_zip_redaction.py`
-  (a video left out and counted); a dataset export test proving `export_single_class` output is unchanged under every
-  action.
-- **Owed:** W5.
-- **Docs:** `docs-site/docs/developer-guide/redaction.mdx` (the outbound section, after PV2's).
+- **Model, effort:** Sonnet, high (privacy surface; fail-closed serving).
+- **Read first:** section 4.10; Pillow 13 `ImageFilter`, `ImageDraw`, `Image` pages; Celery periodic tasks; the clip
+  job (`src/services/library/video/clip_job.py`) as the model of a keyed file in the `exports` kind.
+- **Files:** new `src/domain/redaction.py` (`Styles`, `styles(values, sends)`, the canonical text, `box_digest`, the
+  pixel rectangles, `REDACTION_VERSION`), new `src/domain/outbound_keys.py`, new `src/db/repos/outbound_copies.py` (Q14 to
+  Q17, state changes, `used_at` touch), new `src/services/privacy/outbound.py` (`copy_for`, job start, retry of failed
+  rows), new `src/services/privacy/redaction_render.py` (Pillow), new `src/services/privacy/outbound_sweep.py`, new
+  `src/services/periodic/outbound_tick.py`; new `src/config/job_kinds/privacy_redact.py` (`privacy_redact`,
+  `outbound_sweep`), new `src/tasks/privacy_redact.py`, new `src/config/task_routes/privacy_redact.py`,
+  `src/tasks/app.py`, `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py`, `src/tasks/periodic.py`,
+  `src/tasks/beat_schedule.py`, `src/config/task_routes/periodic.py`; `src/routers/curation/sharing/_pictures.py`
+  (`send_picture`, `send_download`: `copy_for` first; the `keep` download sends the burned `full.jpg`; the new 409 is
+  raised outside `_share_answer`, which turns a sender's 409 into the one 404);
+  `src/services/erasure/files.py` (entry `outbound:<image id>`) and the photo chunk of `src/services/erasure/runner.py`
+  that writes it; `src/services/curation/privacy_policy.py` (start the sweep when an action changes).
+- **Red first:** `tests/domain/test_redaction.py` (styles per send, the stricter rule; the digest changes with a box, a
+  style, the content hash or the recipe and not with the retention days); `tests/services/test_outbound_copy_for.py` (no
+  redaction: no copy; analysis not settled: pending, no job; missing: one row and one job, a second call joins it;
+  failed: retried only after an hour; ready: `used_at` moved at most once an hour); `tests/services/test_redaction_render.py`
+  (pixels inside a `blur` rectangle change, inside a `hide` rectangle are the fill, outside are equal on a public COCO
+  image fixture; the 1600, 512 and 256 renditions come from the burned frame; no EXIF); `tests/sharing/test_share_pictures_burned.py`
+  (every share picture route of the contract, the phone shared-album routes included, answers 409 `redaction_pending`
+  with `Retry-After` while the copy is pending and the burned bytes when ready, never an original or unburned byte; the
+  `keep` download sends the burned file; a change of the privacy row or of a box gives a new copy);
+  `tests/services/test_outbound_sweep.py`; an erasure test for the `outbound:` entry; a dataset export test proving
+  `export_single_class` output is unchanged under every action; `tests/db/test_outbound_plans.py` (Q14 to Q17) **pending
+  wave run**.
+- **Owed:** W5 (pictures).
+- **Docs:** `docs-site/docs/developer-guide/redaction.mdx` (section "Burned copies", after PV2's).
 
 ### PV9 `v8-pv-ui-analyst` (wave C): vehicles analyst, video plates panel, following
 
@@ -1075,8 +1394,8 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
   `frontend/src/routes/p/[project]/plate_text/+layout.svelte`, `frontend/src/lib/components/plateText/ModeGate.svelte`,
   `frontend/src/lib/components/plateText/PrivacyMode.svelte` (removed), the API module `frontend/src/lib/api_privacy.ts`
   (replaces the policy calls and their tests in `api_plateText.ts`), new `frontend/src/lib/components/privacy/RedactLayer.svelte`
-  used by `PhotoTile.svelte`, `PhotoViewer.svelte`, the share viewer (`frontend/src/routes/s/`), the video player, the
-  analyst timeline and the following cards; the e2e stubs `frontend/e2e/stubbed/library/{plate_text,calendar,tidy}_stub.py`,
+  used by `PhotoTile.svelte`, `PhotoViewer.svelte`, the in-app video player, the analyst timeline and the following
+  cards (not by the share viewers, which receive burned copies); the e2e stubs `frontend/e2e/stubbed/library/{plate_text,calendar,tidy}_stub.py`,
   `frontend/e2e/stubbed/test_plate_text.py`, `frontend/e2e/fixtures/wire.py`, `frontend/e2e/audit/plate_text_views.py`.
 - **Caller sweep:** `rg -n "plate_text/policy|policyController|PrivacyMode" frontend` is empty at the end.
 - **Red first:** vitest for `RedactLayer` (one element per served box, the style drawn, pending placeholder, a video span
@@ -1084,13 +1403,100 @@ lane. Every lane cites the docs pages it read (with version) in its commit bodie
   `npm run check`.
 - **Owed:** browser check desktop + 430 px (coordinator's wave).
 
+### PV11 `v8-pv-video-burn` (wave C): the segment-only video burn-in engine and job
+
+- **Model, effort:** Opus, high (a new media engine whose mistakes leak pixels; GPU, containers and timestamps).
+- **Start:** PV2 and PV8 merged (it reads PV2's `track_samples` and Q13, and PV8's table repository, `copy_for` and job
+  modules).
+- **Read first, and cite in the commit bodies:** section 4.11 and the section 2 rows on the burn-in: FFmpeg 8.1
+  ffmpeg-formats (concat demuxer, segment muxer, mov/mp4 muxer `movflags`), ffmpeg-bitstream-filters
+  (`h264_mp4toannexb`), ffmpeg (stream copy, `-ss`, `-frames`, `-fps_mode`), ffmpeg-codecs (NVENC), ffmpeg-filters
+  (`crop`, `gblur`, `overlay`, `drawbox`, `sendcmd`, timeline editing), ffprobe; NVIDIA's FFmpeg guide for the Video
+  Codec SDK 13.0; ITU-T H.264 7.3.1 and 7.4.1.2; ISO/IEC 14496-15 (AVC sample entries, length-prefixed samples).
+- **Files:** new `src/domain/video_burn.py` (`frame_boxes`, `decide`, `BurnFallback`, `check_join`, `BURN_PAD_S`,
+  `BURN_EDGE_GROW`, `BURN_SEGMENT_MAX_DIRTY`, `BURN_RECIPE`), new `src/domain/h264_nal.py`, new
+  `src/services/privacy/video_burn/{__init__,probe,run,job}.py`; `src/services/library/video/ffmpeg.py` (`FFPROBE`, the
+  probe argv, `concat_input_args`); `src/services/library/video/gpu_media.py` (`burn_args`);
+  `src/config/job_kinds/privacy_redact.py`, `src/config/task_routes/privacy_redact.py`, `src/tasks/privacy_redact.py`
+  (the `privacy_video_burn` kind, route and registration, beside PV8's); `src/services/privacy/outbound.py` (the `video`
+  part: digest from Q13, ledger stamp, the byte-range check); `src/db/repos/outbound_copies.py` (Q18);
+  `scripts/release/build_ffmpeg_base.sh` (keep `ffprobe` beside `ffmpeg`, with the reason) and `Dockerfile` (copy
+  `ffprobe` next to the `ffmpeg` copy at line 569, and the comment at line 379); `scripts/datasets/_video_set_v_ffmpeg.py`
+  and `_video_set_v_derive.py` (`dashcam_h264`, a 10-minute `dashcam_h264_long`, `open_gop_h264`, `vfr_h264`); new
+  `tests/privacy/test_video_box_writers.py` (the guard of section 4.10).
+- **Red first (offline):** `tests/domain/test_video_burn_frames.py` (a linearly moving box is covered at every frame;
+  the time pad and the edge hold; no interpolation across a gap longer than two intervals; plate place mapped and grown);
+  `tests/domain/test_video_burn_plan.py` (GOPs and dirty runs from synthetic packet lists; each row of the fallback table
+  gives its reason, in the table's order; a stream with no dirty frame plans `copy`); `tests/domain/test_h264_nal.py`
+  (length-prefixed walk, IDR found, a malformed length refused, parameter sets stripped); `tests/domain/test_video_burn_check.py`
+  (a shifted `pts`, a backwards `dts`, a changed copied packet and a lost audio packet each fail the check);
+  `tests/library/test_burn_argv.py` (inputs only through `input_args` and `concat_input_args`; a list naming a path
+  outside the scratch folder is refused; `-map_metadata -1`, no data stream; NVENC arguments only from `gpu_media`, guard
+  extended); `tests/privacy/test_video_burn_job.py` with a stubbed runner (segment path commits; a failed check falls back
+  to `full` with `join_check_failed`; a changed digest or ledger stamp ends `superseded`; a re-delivered job reuses its
+  checkpointed parts; no NVENC ends `failed(encoder_unavailable)`; nothing is committed before the check);
+  `tests/privacy/test_video_box_writers.py`. **Pending wave run (GPU):** the five `tests/live/test_video_burn_*.py` files
+  of section 4.11.
+- **Checks:** ruff, mypy, hooks on touched files; `shellcheck` through the hooks on the build script.
+- **Owed:** W8, W9, W10 (coordinator, GPU 0 or 1 through `oplock.sh`, after the `ffmpeg-base` rebuild and the video set
+  V derive of the new clips).
+- **Docs:** `docs-site/docs/developer-guide/redaction.mdx` (section "Video burn-in": the segment path, the fallback
+  table, the verification and the speed bar).
+
+### PV12 `v8-pv-outbound-zips` (wave D): burned photos and videos in share and library zips
+
+- **Model, effort:** Sonnet, high (privacy surface).
+- **Files:** `src/services/sharing/share_zip.py`, `src/services/library/zip_job.py`, `zip_writer.py`, `zip_export.py`
+  (the start check and its 409), the print export writer [U: `rg -l library_print_export src/tasks src/services`],
+  `src/domain/export_words.py` (the manifest count `video_redaction_pending`, the 409 sentence); whether the library zip
+  packs videos today [U: `rg -n "media_kind" src/services/library/query.py src/db/repos/library_zip.py`]: either way the
+  rule of section 4.12 replaces it.
+- **Red first:** `tests/library/test_zip_redaction.py` (photo entries are the burned `full.jpg` when a redaction applies;
+  a video entry follows the file rule; the start answers 409 `zip_redaction_pending` with `Retry-After` and starts the
+  burns once; a video not ready at the job's start is left out and counted; no entry is ever unburned);
+  `tests/sharing/test_share_zip_videos.py` (videos packed under the share rule; the download styles used).
+- **Owed:** W5 (zips).
+- **Docs:** `guides/library-albums-and-sharing.mdx` (one paragraph under its own heading, after PV13's sections).
+
+### PV13 `v8-pv-share-video` (wave D): video in shares
+
+- **Model, effort:** Sonnet, high (a new share surface).
+- **Files:** new `src/services/sharing/videos.py` (`share_file`), new `src/routers/curation/sharing/_videos.py`,
+  `src/routers/curation/sharing/link.py` and `recipient.py` (the nine routes of section 4.12), new
+  `src/schemas/curation/shared_video.py`; `src/services/sharing/links.py` (`_chosen_photos` keeps videos),
+  `partners.py`, the shared-album reads (Q19), `src/services/sharing/views.py` and the share item wire models
+  (`media_kind`, `duration_s`, `picture_pending` from Q17); `src/routers/_access.py` (it lists every share route, lines
+  324 and 339 [E]: the new routes beside them); `tests/curation/cross_project_leak/_route_bodies.py` (the new routes).
+- **Red first:** `tests/sharing/test_share_video_file.py` (the three cases of the file rule; the file answer names the
+  store key for the front; 409 when the named copy is not ready, of an older revision or of an older ledger stamp;
+  `download_off`); `tests/sharing/test_share_lists_videos.py` (videos listed under the share rule; a hidden or trashed
+  video is not; `picture_pending` true while a poster copy is pending); `tests/sharing/test_share_video_scope.py` (another
+  share's video is the one 404); `tests/db/test_share_list_plans.py` gains the Q19 statements **pending wave run**.
+- **Owed:** W11.
+- **Docs:** `docs-site/docs/guides/library-albums-and-sharing.mdx` (shared videos; what a recipient receives under Blur
+  and Hide: burned copies; the sampling limit).
+
+### PV14 `v8-pv-ui-share-video` (wave E): share viewers play video and show pending items
+
+- **Model, effort:** Sonnet, medium.
+- **Files:** `frontend/src/routes/s/+page.svelte`, `frontend/src/routes/s/[slug]/+page.svelte`, the shared-album and
+  partner screens [U: `rg -ln "api_sharingRecipient" frontend/src/routes frontend/src/lib/components`], new
+  `frontend/src/lib/components/sharing/SharedVideo.svelte`, `frontend/src/lib/api_sharingRecipient.ts` and the link API
+  module [U: `rg -ln "/s/" frontend/src/lib/api_*.ts`], `frontend/src/lib/test/fixtures/sharing.ts`, the share e2e stubs.
+- **Red first:** vitest for `SharedVideo` (preparing shows the served words and asks again after `retry_after_s`;
+  `failed` shows the served words and no player; the download button only when allowed) and for the grid
+  (`picture_pending` draws the placeholder; a 409 picture answer draws it too); `npm run check`.
+- **Owed:** W6 (share screens) and W11.
+
 ---
 
 ## 9. The coordinator's test round and owed rows
 
-One wave after B (with B2): full offline suite, DB tier with every plan test of PV0 to PV6, `--all-files` pre-commit and
-pre-push, contracts check, docs check. Frontend checks (`npm run check`, vitest, build) and e2e run in the wave after D,
-because B changes wire types the frontend only follows in waves C and D. Rows that need the stack, GPU or real data:
+One wave after B (with B2): full offline suite, DB tier with every plan test of PV0 to PV6 and PV8, `--all-files`
+pre-commit and pre-push, contracts check, docs check. One GPU window after C: the `ffmpeg-base` rebuild, the video set V
+derive of PV11's clips, then W8, W9 and W10 in one sitting on one card. Frontend checks (`npm run check`, vitest, build),
+the DB tier for Q19 and e2e run once in the wave after E, because the backend waves change wire types the frontend only
+follows in waves C to E. Rows that need the stack, GPU or real data:
 
 | Row | What | Data | Where |
 |---|---|---|---|
@@ -1099,9 +1505,13 @@ because B changes wire types the frontend only follows in waves C and D. Rows th
 | W2 | Analyst queries at size: Q1 to Q5, Q10 plans and timings on 1M plate boxes | as W2a | DB tier |
 | W3 | Look similarity calibration on plan 14's `video_track` vectors: share of same-car and different-car pairs above 0.80 to 0.95 on vehicle tracks from real drives; the default is set from it | owner's dashcam clips; public COCO vehicle crops as a negative set | GPU 1, after plan 14 TK11b |
 | W4 | A staged follow: a second car follows for 15 min with turns; it is flagged; ordinary traffic on the same drive is not | owner question 7 (later) | GPU 1 |
-| W5 | Faces and plates on Blur and on Hide: grid, viewer, poster and playback drawn covered in the app; a share's viewer draws them; a share download, a share zip and a library zip carry burned-in pixels and no EXIF; a dataset export is unchanged | COCO images with faces and cars | e2e |
-| W6 | Screens at desktop and 430 px: Privacy, Vehicles analyst (each tab), Following, Plates panel, a covered video playing | as W1, W5 | e2e, viewed |
+| W5 | Faces and plates on Blur and on Hide: grid, viewer, poster and playback drawn covered in the app; a share's pictures (thumbnail, preview, full), its download and its zip, and a library zip carry burned-in pixels and no EXIF; the browser of a second account never receives an unburned share picture (network log); a pending copy shows the placeholder; a dataset export is unchanged | COCO images with faces and cars | e2e |
+| W6 | Screens at desktop and 430 px: Privacy, Vehicles analyst (each tab), Following, Plates panel, a covered video playing in the app, a share with a pending item, a shared video playing | as W1, W5 | e2e, viewed |
 | W7 | Timing of the follow-up per video, of the sweep per window and of 0079's refresh (owed, no lane claims a number) | W1 | coordinator |
+| W8 | The burn-in verification of section 4.11: pixels, copied packets, A/V sync, fallbacks, resume | video set V (`phone_h264`, `phone_hevc`, `rot90`, `fps60`, PV11's `dashcam_h264`, `open_gop_h264`, `vfr_h264`) with synthetic track rows | GPU 0 or 1 via `oplock.sh`, `-p` test stack, `MEDIA_GPU_ID` set to that card |
+| W9 | The speed bar of section 4.11 (registered there): segment path at most 0.35 of the full path on the 1-minute clip, at most 0.10 on the 10-minute clip, medians of 3 | `dashcam_h264`, `dashcam_h264_long`; `phone_h264` recorded with no bar | as W8, exclusive card for the timings |
+| W10 | A joined `avc3` file plays through its junctions in Chromium, Firefox and WebKit; the registered rule of section 4.11 if one refuses | W8's outputs | e2e (Playwright), after W8 |
+| W11 | Share video end to end: a link and a shared album with a video on Blur play the burned copy (preparing first, then ready), the download is burned, the share zip packs it; with Show and details `keep` the original plays; the network log holds no original byte while a redaction applies | video set V clip with seeded face rows | e2e, GPU 0 or 1 for the burn |
 
 ---
 
@@ -1112,7 +1522,8 @@ because B changes wire types the frontend only follows in waves C and D. Rows th
 2. The Processing page shows Plates for photos and videos, on by default, governed by the one switch; new videos get
    plates with no other step; presets keep their names.
 3. The Privacy table sets show/blur/hide per subject and surface, every one starting at Show; every surface obeys it; a
-   covered surface never draws uncovered pixels; a file that leaves has the blur burned in (W5); dataset exports are
+   covered surface never draws uncovered pixels; everything a share sends and every file that leaves is a burned copy,
+   and a share item whose copy is not ready is a placeholder or a 409, never the original (W5, W11); dataset exports are
    unchanged.
 4. The analyst lists, sorts and searches (exact, part, near, with look-alikes) photos and videos server-side; two different
    plates stay two entries; any sighting opens at its moment (W1, W6); map, together and nearby answer within the
@@ -1122,6 +1533,10 @@ because B changes wire types the frontend only follows in waves C and D. Rows th
 6. Purge, retention and erasure remove video readings and plate alerts; re-analysis reads a video again; the offline
    guards and plan tests are green.
 7. Docs pages listed in the cards exist and pass `check_docs_vs_code.py`.
+8. Video burn-in re-encodes only the dirty GOPs of a matchable source, stream-copies the rest byte for byte, keeps
+   A/V sync, and records a closed reason whenever it re-encodes the whole video (W8); it meets its registered speed bar
+   or the miss is reported with its timings (W9); joined files play in the three browser engines (W10).
+9. Shares play video and share and library zips pack videos under the rules of section 4.12 (W11).
 
 ---
 
@@ -1130,22 +1545,29 @@ because B changes wire types the frontend only follows in waves C and D. Rows th
 | Question | Owner's answer | Where it lands |
 |---|---|---|
 | 1. Display defaults | Everything on: plate reading on, `following_enabled` on, every display action `show`; shares and exports keep their text switches as the gate | 4.2, 4.8 |
-| 2. Videos and blur | Blur is a display and playback matter: videos play with the blur drawn from served boxes, never refused; photos blur at display; burning in only where a file leaves the app; never on workspace dataset exports | 4.2, 4.9 |
-| 3. Where faces on/off lives | (recommendation kept) `faces_enabled` stays in the library settings; the Privacy page shows it and sets it through `PATCH {L}/settings` (each row keeps its own revision) | 4.2 |
+| 2. Videos and blur | Blur is a display and playback matter in the owner's own app: videos play with the blur drawn from served boxes, never refused; photos blur at display; never on workspace dataset exports. Narrowed by answer 9: what a share sends is burned in | 4.2, 4.9 |
+| 3. Where faces on/off lives | Accepted as written (12 Dec, second answer): `faces_enabled` stays in the library settings; the privacy route shows it and the Privacy page sets it through `PATCH {L}/settings` (each row keeps its own revision) | 4.2, PV1, PV10 |
 | 4. Look-alike characters | They improve search; applied to query and search keys; distinct stored plates stay distinct; the refold becomes a search-key refresh | 4.6, 7 |
 | 5. Following defaults | Accepted: 10 min, 5 km, 3 sightings at 3 places, 2 turns, GPS video only | 4.8 |
 | 6. Matching by look | Use the crop-space vectors; read plan 14's per-track store, plan none here | 4.3, 4.8 |
 | 7. A staged test drive | Owner test row for later | W4 |
 | 8. Live camera streams | No live feeds: a static post-analysis library | 0 |
+| 9. Share pictures and the display-time blur | **Shares are burned in.** Anything sent to a person outside the owner's account is a server-made copy with the blur or cover baked in: share display pictures, share downloads, share zips. The owner's own viewing keeps display-time blur. Fail closed: a share picture whose copy is not ready is a placeholder or a 409 with a served reason, never the original | 3, 4.2, 4.10, PV8, PV12, PV13 |
+| 10. Video in files that leave, and share video | **Video burn-in is in 0.8.0, with share video playback.** "I hope we do not have to re-transcode the whole video if it's just a segment that we can slice, blur and re-slice quickly." Segment-only burn-in on the GPU, full re-encode only where matching is impossible (recorded with a reason); a job on the GPU video worker; output keyed by video, privacy revision and box revision; verified frame by frame, by copied packets and by A/V sync; shares play video; zips pack burned videos; a registered speed bar | 4.11, 4.12, PV11 to PV14, W8 to W11 |
 
-Still open (each has a fail-closed default in this plan, so no lane waits on it):
+Self-answered by this amendment (standards and the owner's earlier rules; no owner input needed): the burned copy keeps
+the source resolution up to H.264 NVENC's limit and tone-maps HDR to SDR as every transcode does; a video copy carries no
+metadata or GPS track, whatever the share's details choice, unless the original itself is sent (details `keep`, location
+policy `store`, no redaction); the cache key holds the privacy revision as asked, so an edit of the privacy row that
+changes no action (the retention days) makes shared items be burned again, which is rare and costs only time.
 
-1. **Share pictures and the display-time blur.** Under the owner's rule a share's viewer draws the blur over the stored
-   picture, so the recipient's browser receives unblurred bytes; only downloads and zips are burned. Keep that, or burn
-   share display pictures too (the PV8 job already makes the files)?
-2. **Video in files that leave.** Burning blur into video is not built: a video in a library zip under Blur or Hide is left
-   out and counted. Shares serve no video at all today, so there is no share playback to blur yet. Is a video burn-in
-   job or share video playback wanted in a later plan?
+Still open (with a fail-closed default, so no lane waits on it):
+
+1. **Video in the phone app's shared albums.** The phone app's shared-album routes serve pictures (burned under this
+   plan, since they go through `_pictures`). No phone route serves a shared video, because the phone app has no player
+   for it in this plan. Recommendation: leave it to the phone app's own plan, which adds the route through
+   `src/services/sharing/videos.py:share_file` with no new rule; until then a shared video shows its burned poster there
+   and does not play.
 
 ---
 
@@ -1159,7 +1581,21 @@ and cites it): PostgreSQL 18 pg_trgm, fuzzystrmatch, string functions (`translat
 (`CONCURRENTLY`), geometric functions and operators, GiST built-in operator classes, generated columns, row security,
 ALTER TABLE, PL/pgSQL transaction management; PostGIS `ST_DWithin` (considered, not adopted); SciPy 1.18 `DisjointSet`;
 NumPy 2.5 `matmul`; Pillow 13 `ImageFilter`, `ImageDraw`, `Image`; rapidfuzz 3.14 Levenshtein; SymSpell; MDN
-`backdrop-filter` and `requestVideoFrameCallback`; Celery periodic tasks. URLs in section 2.
+`backdrop-filter` and `requestVideoFrameCallback`; Celery periodic tasks. Second amendment (12 Dec): FFmpeg 8.1
+ffmpeg-formats (concat demuxer, segment muxer), ffmpeg-bitstream-filters (`h264_mp4toannexb`, `dump_extra`,
+`h264_metadata`), ffmpeg (stream copy), ffmpeg-codecs (NVENC private options), ffmpeg-filters (`crop`, `gblur`,
+`overlay`, `drawbox`, `sendcmd`, timeline editing), ffprobe (`-show_packets`, `-show_data_hash`); the FFmpeg wiki
+"Concatenate"; NVIDIA's FFmpeg guide for Video Codec SDK 13.0; ITU-T H.264 (NAL unit types, IDR and parameter set
+activation); ISO/IEC 14496-15 (`avc1` and `avc3` sample entries); MDN `HTMLMediaElement` `error` event and the codecs
+parameter page; Playwright browsers. Code re-read at `8584f17d16` for it: `src/services/library/video/gpu_media.py`,
+`ffmpeg.py`, `clip_job.py`, `transcode.py`; `src/config/job_kinds/library_video.py`, `library_video_clip.py`,
+`library_render.py`; `src/config/queue.py`; the `media-transcode-worker` service of `docker-compose.yml`;
+`src/domain/video_codec.py`, `video_keys.py`, `storage_keys.py`, `derived_keys.py`;
+`src/routers/curation/sharing/_pictures.py`, `link.py`, `recipient.py`, `src/routers/curation/phone.py`,
+`src/routers/_access.py`; `src/services/sharing/share_zip.py`, `links.py`, `partners.py`;
+`src/services/library/zip_job.py`, `zip_export.py`; `src/core/store_response.py`; `src/services/erasure/files.py`,
+`media.py`; `src/db/repos/jobs.py` (checkpoint); `scripts/release/build_ffmpeg_base.sh`; `Dockerfile`; video set V
+(`scripts/datasets/video_set_v.py`, `_video_set_v_ffmpeg.py`). URLs in section 2.
 
 ---
 
@@ -1187,5 +1623,8 @@ NumPy 2.5 `matmul`; Pillow 13 `ImageFilter`, `ImageDraw`, `Image`; rapidfuzz 3.1
 | S12 PV4 too large | Split into PV4a (samples, places, follow-up pass, re-analysis) and PV4b (best still, plates); unknowns resolved from code (cuts of a kept still via `face_source`, `detect_batch_multi` on bytes, superseded pick handling); GPU row is a PV4b output | 1.2, 4.4, PV4a, PV4b |
 | S13 the refold | No refold: strict folds stay, look-alike keys only on the search side (`txt.lookalike_key`, expression index, search copy refresh as `op_text_owner` in chunks per `schema_0058`), exact downgrade from `box_state.text_fold`; word document untouched | 4.6, 7 |
 | S14 scope | Kept per owner: following rule, known vehicles, turns. Dropped: workspace Groups timeline and map, Groups routes and sort changes, the new vector target | 3, 4.5, 5 |
-| S15 RAW/HEIC, EXIF, motion clips | Burn-in from the largest rendition as JPEG without EXIF; motion clips and storyboards not served on a non-`show` surface; video previews play with the redaction track; shares serve no video (fact) | 4.2 Video, 4.9 |
+| S15 RAW/HEIC, EXIF, motion clips | Burn-in from the whole frame the engine makes (never the original) as JPEG without EXIF (amended by O9: whole frame rather than the largest rendition, so share `full` and downloads are burned too); motion clips and storyboards not served on a non-`show` surface; in-app video previews play with the redaction track; share video comes from burned copies (O10) | 4.2 Video, 4.9, 4.10 |
 | S16 lane overlaps | Hotspot owner table; registrations placed so wave B lanes never edit the same list; PV4b and PV7 start conditions; docs page owners, including the `v8-release-docs` lane's pages | 8 |
+| O9 shares burned in (owner answer 9) | Everything a share sends is a burned copy: table `outbound_copies` keyed by item, privacy revision, styles and box revision; files under the `exports` kind; serving through `_pictures.send_picture`/`send_download` answers 409 `redaction_pending` (never the original, the `keep` download included); invalidation by key; sweep; erasure entry; share viewers draw nothing; PV8 moves to wave B2 and grows the picture half; PV7 keeps only the text gate and the in-app analyst | 0, 3, 4.2, 4.7, 4.9, 4.10, Q14 to Q17, PV0, PV7, PV8 |
+| O10 video burn-in and share video (owner answer 10) | Segment-only burn-in (split by the segment muxer at IDRs, dirty GOPs burned on NVDEC/NVENC with the source's parameters, concat demuxer over the job's own parts, `avc3` with in-band parameter sets), closed fallback list for full re-encode, per-frame boxes interpolated and padded in time, job `privacy_video_burn` on the `media_transcode` worker with idempotency and resume, keyed copy in the store, post-check before commit, verification and speed bar registered; share video routes and file rule; videos in share and library zips | 2, 3, 4.11, 4.12, Q18, Q19, PV11 to PV14, W8 to W11 |
+| O3 faces on/off (owner answer 3) | Accepted as written; no change | 4.2, 11 |
