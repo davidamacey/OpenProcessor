@@ -938,6 +938,7 @@ async fn a_run_hands_its_stage_totals_to_the_sink() {
         (clip.name, shown.len() as u64)
     );
     assert_eq!(t.detector_frames, detector);
+    assert_eq!((t.outcome, t.decode_errors), ("finished", 0));
     let stages: Vec<&str> = t.stages.iter().map(|s| s.stage).collect();
     for stage in [
         "vdec.demux",

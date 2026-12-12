@@ -24,6 +24,7 @@ use super::analyser::{AnalyserConfig, FaceModel, ObjectModel};
 use super::analysers::{Detectors, EngineAnalysers, OBJECT_FILL};
 use super::card::{Card, CardParts, GpuPixelsFactory};
 use super::device::{FileSources, NvdecDecoders};
+use super::metrics::VideoMetrics;
 use super::models::{self, DetectorFacts, ModelFactsError};
 use super::proto::ModelStatus;
 use super::service::{Decoders, Deps, Facts, ServiceConfig, VideoService, serve};
@@ -52,10 +53,16 @@ const RECT_FACE_SIDE: u32 = 640;
 const CARD: usize = 0;
 
 /// The running service.
-#[derive(Debug)]
 pub struct VideoTask {
     stop: oneshot::Sender<()>,
     handle: JoinHandle<()>,
+    service: VideoService,
+}
+
+impl std::fmt::Debug for VideoTask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VideoTask").finish_non_exhaustive()
+    }
 }
 
 impl VideoTask {
@@ -296,7 +303,7 @@ pub struct Resources<C: VideoCalls> {
     pub model_dir: PathBuf,
     /// The detectors' precision as `Status` names it.
     pub precision: &'static str,
-    /// Where each run's stage totals go ([`crate::video::metrics::log_sink`] in the engine).
+    /// Where each run's stage totals go ([`crate::video::metrics::VideoMetrics::sink`] in the engine).
     pub on_run_end: crate::video::metrics::RunSink,
 }
 
@@ -367,6 +374,7 @@ pub fn start<C: VideoCalls>(
         }
     });
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
+    let serving = service.clone();
     let handle = tokio::spawn(async move {
         let stop = async {
             tokio::select! {
@@ -375,13 +383,14 @@ pub fn start<C: VideoCalls>(
                 _ = stop_rx => {}
             }
         };
-        if let Err(e) = serve(listener, service, DRAIN, stop).await {
+        if let Err(e) = serve(listener, serving, DRAIN, stop).await {
             tracing::error!("the video service stopped: {e}");
         }
     });
     Ok(VideoTask {
         stop: stop_tx,
         handle,
+        service,
     })
 }
 
@@ -393,6 +402,7 @@ pub fn start<C: VideoCalls>(
 pub async fn spawn(
     settings: &Settings,
     pipeline: &Arc<GpuPipeline>,
+    metrics: &VideoMetrics,
 ) -> Result<Option<VideoTask>, String> {
     let video = settings.video.clone();
     let Some(port) = video.port else {
@@ -423,10 +433,12 @@ pub async fn spawn(
             .yolo_precision
             .resolve(capability, "the video detectors")
             .name(),
-        on_run_end: crate::video::metrics::log_sink(),
+        on_run_end: metrics.sink(),
     };
     let slots = video.slots;
     let task = start(video, listener, res)?;
+    let service = task.service.clone();
+    metrics.set_running(move || service.running());
     tracing::info!("video service listening on {port} ({slots} slots)");
     Ok(Some(task))
 }

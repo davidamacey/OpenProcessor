@@ -456,6 +456,13 @@ end in `_total`; the seconds series are counters too, so divide their rates by t
 | `op_frame_engine_weight_store_bytes` | Bytes of weights resident, shared tensors once |
 | `op_frame_engine_stage_seconds_total`, `..._stage_observations_total` | Time and count per pipeline stage |
 | `op_frame_engine_overloads_total` | Requests refused because the engine was full |
+| `op_frame_engine_video_frames_total{kind}` | Frames of finished video runs: `shown` (ticketed to the track side) and `detector` (a detector ran on it) |
+| `op_frame_engine_video_stage_seconds_total{stage}`, `..._stage_calls_total{stage}` | Time and count per stage of a video's two threads (`vdec.*` decode thread, `vtrk.*` track thread); the rate of the seconds is the stage's busy share |
+| `op_frame_engine_video_blocking_calls_total{thread}` | Host waits for the card, `dec` or `trk`; over the shown frames, the waits per frame |
+| `op_frame_engine_video_decode_errors_total` | Pictures the decoder or the demuxer lost and the run went on without |
+| `op_frame_engine_video_runs_total{outcome}` | Finished video runs by how they ended (`finished`, `cancelled`, `client_gone`, `idle`, `draining`, `busy`, `stopped`, `refused`, `fault`) |
+| `op_frame_engine_video_slots_busy`, `..._lookahead` | Videos running now, and the detector frames each looks ahead with that many running (read at each scrape) |
+| `op_frame_engine_video_ring_slots` | Shown-frame slots the ring of the run that ended last held at its end |
 
 ### GPU metrics (DCGM exporter)
 

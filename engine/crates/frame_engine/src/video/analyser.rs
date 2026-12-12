@@ -437,7 +437,7 @@ impl<F: FrontCard> DecodeHalf<F> {
             t_s,
             geometry,
             ran,
-            decode_errors: std::mem::take(&mut self.pending_errors),
+            decode_errors: self.clock.take_lost(&mut self.pending_errors),
         };
         // a video with no detector converts a frame only for a still that is due on it
         let still_due = !ran.any() && self.schedule.due(t_s, false);
@@ -678,7 +678,7 @@ impl<F: FrontCard> DecodeStage for DecodeHalf<F> {
 
     fn end(&mut self) -> Result<(), StageError> {
         let end = EndOfStream {
-            trailing_errors: std::mem::take(&mut self.pending_errors),
+            trailing_errors: self.clock.take_lost(&mut self.pending_errors),
             last_error: self.last_error.take(),
         };
         self.send(Flow::End(end))

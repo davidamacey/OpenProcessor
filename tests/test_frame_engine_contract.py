@@ -395,3 +395,21 @@ def test_the_per_plan_series_are_counters_split_by_plan_only() -> None:
     for name in ('op_frame_engine_plan_photos', 'op_frame_engine_plan_seconds'):
         assert families[name]['type'] == 'counter'
         assert families[name]['labels'] == ['plan']
+
+
+def test_the_video_series_are_listed_with_their_kinds_and_labels() -> None:
+    """The video service's series on the engine's endpoint (``video/metrics.rs``): counters by closed lists."""
+    families = {m['name']: m for m in PROTOCOL['metrics']}
+    expected = {
+        'op_frame_engine_video_frames': ('counter', ['kind']),
+        'op_frame_engine_video_stage_seconds': ('counter', ['stage']),
+        'op_frame_engine_video_stage_calls': ('counter', ['stage']),
+        'op_frame_engine_video_blocking_calls': ('counter', ['thread']),
+        'op_frame_engine_video_decode_errors': ('counter', []),
+        'op_frame_engine_video_runs': ('counter', ['outcome']),
+        'op_frame_engine_video_slots_busy': ('gauge', []),
+        'op_frame_engine_video_ring_slots': ('gauge', []),
+        'op_frame_engine_video_lookahead': ('gauge', []),
+    }
+    for name, (kind, labels) in expected.items():
+        assert (families[name]['type'], families[name]['labels']) == (kind, labels), name
